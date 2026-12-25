@@ -489,8 +489,9 @@ impl AppCore {
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
             | self.tick_programs()
-            | self.tick_scenes(&writes)
+            // Before the scenes: one can ask the same device next, and then its answer is gone.
             | self.tick_one_colour()
+            | self.tick_scenes(&writes)
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -1338,6 +1339,9 @@ impl AppCore {
             }
             self.scenes.deleting = false;
             self.scenes.adding = None;
+            if self.route == Route::OneColour {
+                self.leave_lights();
+            }
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }

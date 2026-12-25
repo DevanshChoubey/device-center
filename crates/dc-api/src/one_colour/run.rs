@@ -3,15 +3,18 @@
 //!
 //! - One device after the other, and one change at a time.
 //! - A device is read right before its turn, and what it does is worked out again from that.
-//! - What it has is kept on disk before the first change is sent.
+//! - What a light has is kept on disk right before its change is sent, so nothing counts as changed that was not. What is
+//!   on disk is read again before each device: another program can have changed it.
 //! - Nothing is sent twice. Only [`Run::again`] takes the failed ones up again, when the person asks.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use dc_core::{DeviceId, Timestamp};
 
-use super::kept::{Kept, KeptError};
-use super::plan::{Change, Deed, Plan, Wish, away, current, plan, plan_back, profile};
+use super::back::plan_back;
+use super::disk::KeptError;
+use super::kept::{Edit, Kept, Whose};
+use super::plan::{Change, Deed, Losses, Plan, Wish, away, current, plan};
 use super::words;
 use crate::input_devices::{
     InputField, InputSetting, InputSnapshot, InputState, NO_ANSWER, NOT_SENT,
@@ -35,8 +38,9 @@ pub enum Goal {
 pub enum Do {
     /// Read the settings of this device, then call [`Run::was_read`].
     Read(DeviceId),
-    /// Write this to disk ([`Kept::save`]), then call [`Run::was_kept`].
-    Keep(Kept),
+    /// Make these changes on disk ([`Store::edit`](super::Store::edit)), then call [`Run::was_kept`]. An empty list has
+    /// the lock taken and the file read again.
+    Keep(Vec<Edit>),
     /// Ask this device for this change, then call [`Run::answered`].
     Set(DeviceId, InputSetting),
 }
@@ -121,15 +125,21 @@ pub struct Line {
     pub done: Vec<InputField>,
     /// Every setting the wish stands for on it.
     pub targets: Vec<InputSetting>,
-    /// It is changed even when what it has could not be put back.
-    anyway: bool,
+    /// What the person agreed to lose on it.
+    agreed: Losses,
+    /// What something else set on it that the person saw, and agreed to undo.
+    seen: Vec<InputSetting>,
     /// Changes still to send.
     left: VecDeque<Change>,
+    /// The first of them is on disk; whether that made a new entry.
+    noted: Option<bool>,
     /// The worst that came so far.
     worst: Option<End>,
-    /// The stored profile its values are of.
-    profile: Option<u8>,
+    /// Which device it was when it was read, and in which of its stored profiles.
+    whose: Option<Whose>,
     counted: bool,
+    /// Nothing more is sent to it: the person chose something else.
+    cut: bool,
 }
 
 impl Line {
@@ -177,13 +187,17 @@ impl Line {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Waits {
     Nothing,
+    /// What is on disk, before the device is read.
+    Disk,
+    /// That was read, and the device is next.
+    Fresh,
     Read,
     /// The settings were read; the next look at the device says what it does.
     Look,
-    Keep,
+    Keep(Vec<Edit>),
     Set(Change),
     /// What is kept has changed after the last change.
-    Forget,
+    Forget(Vec<Edit>),
 }
 
 /// One time a colour is sent, or what was before is put back.
@@ -198,8 +212,8 @@ pub struct Run {
     /// When the last change of a device that counts them was answered, or when the run began.
     rests_from: Option<Timestamp>,
     kept_error: Option<KeptError>,
-    /// Something was put back, and the file still has it.
-    owed: bool,
+    /// What the file does not have yet.
+    owed: Vec<Edit>,
 }
 
 /// Whether the device is not plugged in any more.
@@ -244,35 +258,39 @@ fn ended(error: &ApiError, gone: bool) -> End {
 }
 
 impl Run {
-    /// Starts sending `wish` to `devices`. For the ids in `anyway` the person agreed that what they have now cannot
-    /// be put back. `kept` is what is on disk.
+    /// Starts sending `wish` to `devices`. `agreed`: what the person agreed to lose on them, by [`Deed::loses`]. `kept`
+    /// is what is on disk.
     #[must_use]
     pub fn new(
         wish: Wish,
         devices: &[(DeviceId, String)],
-        anyway: &BTreeSet<DeviceId>,
+        agreed: &BTreeMap<DeviceId, Losses>,
         kept: Kept,
     ) -> Self {
-        Self::start(Goal::Set(wish), devices, anyway, kept)
+        let mut run = Self::start(Goal::Set(wish), devices, kept);
+        for line in &mut run.lines {
+            line.agreed = agreed.get(&line.id).cloned().unwrap_or_default();
+        }
+        run
     }
 
-    /// Starts putting back all of `kept`. `name` says what a device is called; without it, it has its model's name.
+    /// Starts putting back what is kept of `devices`. `seen`: what something else set on them since
+    /// ([`changes_elsewhere`](super::changes_elsewhere)) and the person agreed to undo. One that shows anything else
+    /// at its turn is left out.
     #[must_use]
-    pub fn back(kept: Kept, name: &dyn Fn(DeviceId) -> Option<String>) -> Self {
-        let named = |(id, model): (DeviceId, &str)| {
-            let name = name(id).unwrap_or_else(|| model.to_owned());
-            (id, name)
-        };
-        let devices: Vec<_> = kept.devices().into_iter().map(named).collect();
-        Self::start(Goal::Back, &devices, &BTreeSet::new(), kept)
+    pub fn back(
+        kept: Kept,
+        devices: &[(DeviceId, String)],
+        seen: &BTreeMap<DeviceId, Vec<InputSetting>>,
+    ) -> Self {
+        let mut run = Self::start(Goal::Back, devices, kept);
+        for line in &mut run.lines {
+            line.seen = seen.get(&line.id).cloned().unwrap_or_default();
+        }
+        run
     }
 
-    fn start(
-        goal: Goal,
-        devices: &[(DeviceId, String)],
-        anyway: &BTreeSet<DeviceId>,
-        kept: Kept,
-    ) -> Self {
+    fn start(goal: Goal, devices: &[(DeviceId, String)], kept: Kept) -> Self {
         let line = |(id, name): &(DeviceId, String)| Line {
             id: *id,
             name: name.clone(),
@@ -280,11 +298,14 @@ impl Run {
             state: State::Waiting,
             done: Vec::new(),
             targets: Vec::new(),
-            anyway: anyway.contains(id),
+            agreed: Losses::default(),
+            seen: Vec::new(),
             left: VecDeque::new(),
+            noted: None,
             worst: None,
-            profile: None,
+            whose: None,
             counted: false,
+            cut: false,
         };
         Self {
             goal,
@@ -294,7 +315,7 @@ impl Run {
             waits: Waits::Nothing,
             rests_from: None,
             kept_error: None,
-            owed: false,
+            owed: Vec::new(),
         }
     }
 
@@ -316,17 +337,17 @@ impl Run {
         &self.kept
     }
 
-    /// Why what the lights showed before could not be kept.
+    /// Why what is on disk could not be read or written: nothing was sent then, or the file still has what is back.
     #[must_use]
     pub const fn kept_error(&self) -> Option<KeptError> {
         self.kept_error
     }
 
-    /// Whether nothing is left to do or to wait for.
+    /// Whether nothing is left to do or to wait for. Then the disk is free for others ([`Store::end`](super::Store::end)).
     #[must_use]
     pub fn done(&self) -> bool {
         let over = |l: &Line| matches!(l.state, State::Ended(_));
-        self.waits == Waits::Nothing && !self.owed && self.lines.iter().all(over)
+        self.waits == Waits::Nothing && self.owed.is_empty() && self.lines.iter().all(over)
     }
 
     /// What was asked for and has no answer yet.
@@ -336,8 +357,9 @@ impl Run {
         match &self.waits {
             Waits::Read => id.map(Do::Read),
             Waits::Set(change) => id.map(|id| Do::Set(id, change.sends.clone())),
-            Waits::Keep | Waits::Forget => Some(Do::Keep(self.kept.clone())),
-            Waits::Nothing | Waits::Look => None,
+            Waits::Disk => Some(Do::Keep(Vec::new())),
+            Waits::Keep(edits) | Waits::Forget(edits) => Some(Do::Keep(edits.clone())),
+            Waits::Nothing | Waits::Fresh | Waits::Look => None,
         }
     }
 
@@ -363,6 +385,34 @@ impl Run {
         }
     }
 
+    /// Nothing more is sent: the person chose something else. What is on its way is still answered.
+    pub fn cut(&mut self) {
+        let all: Vec<DeviceId> = self.lines.iter().map(|l| l.id).collect();
+        for id in all {
+            self.leave_alone(id);
+        }
+        // Nobody needs that reading any more.
+        if self.waits == Waits::Read {
+            self.waits = Waits::Look;
+        }
+    }
+
+    /// Whether [`Run::cut`] ended it: what is due then is only the end of it, and nothing for a device.
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
+        self.lines.iter().all(|l| l.cut)
+    }
+
+    /// The same for one device, whose lights the person set themselves meanwhile.
+    pub fn leave_alone(&mut self, id: DeviceId) {
+        for line in self.lines.iter_mut().filter(|l| l.id == id) {
+            line.cut = true;
+            if line.state == State::Waiting {
+                line.state = State::Ended(End::Stopped);
+            }
+        }
+    }
+
     /// The devices that can be tried again: those that are here now, and those that are not plugged in.
     #[must_use]
     pub fn failed(&self, devices: &[InputSnapshot]) -> (Vec<DeviceId>, Vec<DeviceId>) {
@@ -379,6 +429,7 @@ impl Run {
         self.kept_error = None;
         for line in self.lines.iter_mut().filter(|l| here.contains(&l.id)) {
             line.state = State::Waiting;
+            line.cut = false;
             line.left.clear();
             line.done.clear();
             line.worst = None;
@@ -393,6 +444,7 @@ impl Run {
     fn end(&mut self, end: End) {
         if let Some(line) = self.line() {
             line.left.clear();
+            line.noted = None;
             line.state = State::Ended(end);
         }
         self.turn = None;
@@ -405,18 +457,25 @@ impl Run {
         // What was changed right before this run is not known here, so it counts as now.
         self.rests_from.get_or_insert(now);
         loop {
+            let idle = matches!(self.waits, Waits::Nothing | Waits::Fresh | Waits::Look);
+            if idle && self.line().is_some_and(|l| l.cut) {
+                self.end_cut();
+            }
+            if self.waits == Waits::Fresh {
+                self.waits = Waits::Read;
+                return self.turn().map(Do::Read);
+            }
             if self.waits == Waits::Look {
-                if let Some(next) = self.look(devices, now) {
-                    return Some(next);
-                }
+                self.look(devices);
                 continue;
             }
             if self.waits != Waits::Nothing {
                 return None;
             }
-            if std::mem::take(&mut self.owed) {
-                self.waits = Waits::Forget;
-                return Some(Do::Keep(self.kept.clone()));
+            if !self.owed.is_empty() {
+                let edits = std::mem::take(&mut self.owed);
+                self.waits = Waits::Forget(edits.clone());
+                return Some(Do::Keep(edits));
             }
             if self.turn.is_some() {
                 if let Some(next) = self.send(now) {
@@ -437,8 +496,8 @@ impl Run {
             }) {
                 None | Some(InputState::NotReadYet | InputState::NoAnswer | InputState::Off) => {
                     line.state = State::Preparing;
-                    self.waits = Waits::Read;
-                    return Some(Do::Read(id));
+                    self.waits = Waits::Disk;
+                    return Some(Do::Keep(Vec::new()));
                 }
                 Some(InputState::Unplugged) => self.end(End::Unplugged),
                 Some(other) => {
@@ -449,28 +508,48 @@ impl Run {
         }
     }
 
-    /// Works out what the device does, now that it was read, and has what it shows kept first.
-    fn look(&mut self, devices: &[InputSnapshot], now: Timestamp) -> Option<Do> {
+    /// Ends the device whose turn it is, without what was still to be sent.
+    fn end_cut(&mut self) {
+        let Some(line) = self.line() else { return };
+        let new = line.noted.take() == Some(true);
+        let unsent = line.left.front().filter(|_| new);
+        if let (Some(change), Some(whose)) = (unsent, &line.whose) {
+            let edit = Edit::not_sent(whose.clone(), change.becomes.field());
+            self.owed.push(edit);
+        }
+        let Some(line) = self.line() else { return };
+        let all = line.left.is_empty() && matches!(line.state, State::Sending(_));
+        let end = line.worst.take();
+        let end = end.unwrap_or(if all { End::Confirmed } else { End::Stopped });
+        self.end(end);
+    }
+
+    /// Works out what the device does, now that it was read.
+    fn look(&mut self, devices: &[InputSnapshot]) {
         let goal = self.goal;
-        let id = self.line()?.id;
+        let Some(id) = self.turn() else { return };
         let Some(device) = devices.iter().find(|d| d.peripheral.id == id) else {
             self.end(End::Unplugged);
-            return None;
+            return;
         };
         let plan = match goal {
             Goal::Set(wish) => plan(device, wish, &self.kept),
             Goal::Back => plan_back(device, &self.kept),
         };
         let settings = device.settings.as_ref();
-        let of = settings.and_then(profile);
         let counted = settings.is_some_and(|s| s.light_traits.most_a_day.is_some());
-        let line = self.line()?;
-        line.profile = of;
+        let elsewhere = match goal {
+            Goal::Set(_) => Vec::new(),
+            Goal::Back => self.kept.elsewhere(device),
+        };
+        let Some(line) = self.line() else { return };
+        line.whose = Some(Whose::of(device));
         line.counted = counted;
+        // The person was not asked about this: it was asleep then, or it was changed after that.
+        let unseen = elsewhere.iter().any(|e| !line.seen.contains(e));
         match plan {
             Plan::NotRead => {
                 self.end(End::NoAnswer);
-                None
             }
             Plan::LeftOut(why) => {
                 let end = if device.state == InputState::Unplugged {
@@ -479,7 +558,6 @@ impl Run {
                     End::LeftOut(why)
                 };
                 self.end(end);
-                None
             }
             Plan::Nothing {
                 line: words,
@@ -489,41 +567,41 @@ impl Run {
                 line.line = Some(words);
                 line.done = targets.iter().map(InputSetting::field).collect();
                 line.targets = targets;
-                self.already(id, of);
-                None
+                self.already();
             }
-            Plan::Does(deed) => self.keep(device, of, deed, now),
+            Plan::Does(_) if unseen => {
+                self.end(End::LeftOut(words::left_elsewhere(&elsewhere)));
+            }
+            Plan::Does(deed) => {
+                self.take_up(deed);
+            }
         }
     }
 
     /// Nothing is to be sent. What a device has again is not kept any longer.
-    fn already(&mut self, id: DeviceId, of: Option<u8>) {
+    fn already(&mut self) {
         if self.goal == Goal::Back {
-            let fields = self.line().map_or_else(Vec::new, |l| l.done.clone());
-            self.is_back(id, of, &fields);
+            let again = self.line().map_or_else(Vec::new, |l| l.targets.clone());
+            self.is_back(again);
         }
         self.end(End::Already);
     }
 
-    fn is_back(&mut self, id: DeviceId, of: Option<u8>, fields: &[InputField]) {
-        for field in fields {
-            self.kept.is_back(id, of, *field);
+    /// The device whose turn it is says that it has these again, so they are not kept any longer.
+    fn is_back(&mut self, again: Vec<InputSetting>) {
+        if let Some(whose) = self.line().and_then(|l| l.whose.clone()) {
+            self.owed.push(Edit::back(whose, again));
         }
-        self.owed = true;
     }
 
-    fn keep(
-        &mut self,
-        device: &InputSnapshot,
-        of: Option<u8>,
-        deed: Deed,
-        now: Timestamp,
-    ) -> Option<Do> {
+    /// What it is to do; [`Run::send`] does it.
+    fn take_up(&mut self, deed: Deed) {
         let goal = self.goal;
-        let line = self.line()?;
-        if let Some(why) = deed.no_way_back.filter(|_| !line.anyway) {
+        let Some(line) = self.line() else { return };
+        let agreed = line.agreed.cover(&deed.loses);
+        if let Some(why) = deed.no_way_back.filter(|_| !agreed) {
             self.end(End::LeftOut(why));
-            return None;
+            return;
         }
         let changes = deed.changes.iter().map(|c| c.becomes.field());
         let changes: Vec<InputField> = changes.collect();
@@ -534,26 +612,13 @@ impl Run {
         line.left = deed.changes.into();
         if goal == Goal::Back {
             // What is the same already is not kept any longer.
-            let (id, same) = (line.id, line.done.clone());
-            self.waits = Waits::Nothing;
+            let mut same = line.targets.clone();
+            same.retain(|t| line.done.contains(&t.field()));
             if !same.is_empty() {
-                self.is_back(id, of, &same);
+                self.is_back(same);
             }
-            return None;
         }
-        let with_now = |change: &Change| {
-            let values = device.settings.as_ref().map(|s| &s.values);
-            let now = values
-                .and_then(|v| v.get(&change.becomes.field()))
-                .and_then(dc_core::Reading::value)
-                .map(|v| v.shown().clone());
-            (change.clone(), now)
-        };
-        let changes: Vec<_> = line.left.iter().map(with_now).collect();
-        let (id, model) = (line.id, device.peripheral.name.clone().unwrap_or_default());
-        self.kept.note((id, of, &model), now, &changes);
-        self.waits = Waits::Keep;
-        Some(Do::Keep(self.kept.clone()))
+        self.waits = Waits::Nothing;
     }
 
     /// The next change of the device whose turn it is; ends its line when there is none.
@@ -562,6 +627,9 @@ impl Run {
             let since = now.as_millis().saturating_sub(from.as_millis());
             (0..REST_MS).contains(&since)
         });
+        let goal = self.goal;
+        let whose = self.line()?.whose.clone();
+        let kept = whose.map_or_else(Vec::new, |w| self.kept.fields(&w));
         let line = self.line()?;
         if line.left.is_empty() {
             let end = line.worst.take().unwrap_or(End::Confirmed);
@@ -571,6 +639,15 @@ impl Run {
         if rests && line.counted {
             return None;
         }
+        if goal != Goal::Back && line.noted.is_none() {
+            let (whose, change) = (line.whose.clone()?, line.left.front()?.clone());
+            let new = !kept.contains(&change.becomes.field());
+            line.noted = Some(new);
+            let edits = vec![Edit::note(whose, now, change)];
+            self.waits = Waits::Keep(edits.clone());
+            return Some(Do::Keep(edits));
+        }
+        line.noted = None;
         let change = line.left.pop_front()?;
         let id = line.id;
         line.state = State::Sending(change.becomes.field());
@@ -595,19 +672,32 @@ impl Run {
         }
     }
 
-    /// The writing of [`Do::Keep`] ended. When it failed, nothing is sent to the device.
-    pub fn was_kept(&mut self, result: &Result<(), KeptError>) {
-        match (&self.waits, result) {
-            (Waits::Keep, Ok(())) => self.waits = Waits::Nothing,
-            (Waits::Keep, Err(error)) => {
-                self.kept_error = Some(*error);
-                self.end(End::Refused(words::NOT_KEPT.to_owned()));
+    /// [`Do::Keep`] ended, and this is on disk now. When it failed, nothing is sent to the device.
+    pub fn was_kept(&mut self, result: Result<Kept, KeptError>) {
+        let next = match self.waits {
+            Waits::Disk => Waits::Fresh,
+            Waits::Keep(_) | Waits::Forget(_) => Waits::Nothing,
+            Waits::Nothing | Waits::Fresh | Waits::Read | Waits::Look | Waits::Set(_) => return,
+        };
+        let is_first = !matches!(self.waits, Waits::Forget(_));
+        self.waits = next;
+        match result {
+            Ok(kept) => self.kept = kept,
+            // The others would hear the same.
+            Err(KeptError::Busy) if is_first => {
+                self.end(End::Refused(words::BUSY.to_owned()));
+                for line in &mut self.lines {
+                    if line.state == State::Waiting {
+                        line.state = State::Ended(End::Refused(words::BUSY.to_owned()));
+                    }
+                }
             }
-            (Waits::Forget, _) => {
-                self.kept_error = result.err();
-                self.waits = Waits::Nothing;
+            Err(error) => {
+                self.kept_error = Some(error);
+                if is_first {
+                    self.end(End::Refused(words::NOT_KEPT.to_owned()));
+                }
             }
-            (Waits::Nothing | Waits::Read | Waits::Look | Waits::Set(_), _) => {}
         }
     }
 
@@ -636,16 +726,19 @@ impl Run {
             Ok(WriteOutcome::NotConfirmed) => Some(End::NotConfirmed),
             Err(error) => Some(ended(error, gone)),
         };
-        let (of, counted) = (line.profile, line.counted);
+        let (whose, counted) = (line.whose.clone(), line.counted);
         let well = end.is_none();
-        if well && self.goal != Goal::Back {
+        if well {
+            line.agreed.done(field);
+        }
+        if let (true, Some(whose), Goal::Set(_)) = (well, whose, self.goal) {
             // It may have rounded what it was told: that is still ours.
             let says = devices
                 .iter()
                 .find(|d| d.peripheral.id == id)
                 .and_then(|d| current(d.settings.as_ref()?, field));
-            if let Some(says) = says {
-                self.owed |= self.kept.became(id, of, says);
+            if let Some(says) = says.filter(|s| **s != change.becomes) {
+                self.owed.push(Edit::became(whose, says.clone()));
             }
         }
         let Some(line) = self.line() else { return };
@@ -667,7 +760,7 @@ impl Run {
         }
         self.waits = Waits::Nothing;
         if well && self.goal == Goal::Back {
-            self.is_back(id, of, &[field]);
+            self.is_back(vec![change.becomes]);
         }
     }
 }

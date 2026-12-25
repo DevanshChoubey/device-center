@@ -47,9 +47,9 @@ const LIGHTS_AFTER: [u16; 3] = [120, 180, 600];
 /// The same for deep sleep (3163, 3488, 3599 and 4258).
 const DEEP_AFTER: [u16; 4] = [600, 1200, 1680, 1800];
 
-/// How far the answer to the question for the light goes into a report: the seven bytes that are known, the check, and
-/// some of what is behind them.
-const LIGHT_TOLD: usize = 17;
+/// How far the answer to the question for the light goes into a report: the seven bytes that are known. No source says
+/// what the ones behind them hold.
+const LIGHT_TOLD: usize = 8;
 
 /// Starts reading every setting.
 pub(crate) fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {

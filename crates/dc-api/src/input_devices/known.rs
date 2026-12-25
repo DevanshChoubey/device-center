@@ -48,6 +48,7 @@ impl Known {
             identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
                 plugged: plugged_id(key, &interface.identity),
+                ids: interface.ids,
                 peripheral: Peripheral {
                     id: peripheral_id(key, Source::InputDevice, &identity),
                     name: Some(interface.name.clone().unwrap_or_else(|| {

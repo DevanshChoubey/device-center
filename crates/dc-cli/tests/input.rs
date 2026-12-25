@@ -33,17 +33,21 @@ fn dcx(recording: &str, args: &[&str]) -> (i32, String, String) {
 }
 
 fn run(recording: &str, args: &[&str]) -> (i32, String, String) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mouse.txt");
+    run_in(tempfile::tempdir().unwrap().path(), recording, args)
+}
+
+/// With what an earlier one left in `dir`.
+fn run_in(dir: &std::path::Path, recording: &str, args: &[&str]) -> (i32, String, String) {
+    let path = dir.join("mouse.txt");
     std::fs::write(&path, recording).unwrap();
     let Output {
         status,
         stdout,
         stderr,
     } = Command::new(env!("CARGO_BIN_EXE_dcx"))
-        .env("XDG_DATA_HOME", dir.path().join("data"))
-        .env("HOME", dir.path())
-        .env("APPDATA", dir.path().join("data"))
+        .env("XDG_DATA_HOME", dir.join("data"))
+        .env("HOME", dir)
+        .env("APPDATA", dir.join("data"))
         .env("TZ", "UTC")
         .arg("--replay")
         .arg(&path)
@@ -550,4 +554,94 @@ fn one_colour_is_only_sent_with_a_yes() {
     assert_eq!(code, 1);
     assert!(err.contains("nothing to put back"), "{err}");
     assert_eq!(dcx(START, &["lights-all", "bluish"]).0, 2);
+}
+
+/// The change of one light, and its answer.
+fn set_light(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> String {
+    format!("{ASK}{}", lit(&[lamp(zone, effect, colour)]))
+}
+
+/// V5, V9 and V13 of the review of 2026-12-25.
+#[test]
+fn put_back_warns_first_and_forgets_only_what_is_back() {
+    use LightEffect::{Off, Spectrum, Static};
+    let dir = tempfile::tempdir().unwrap();
+    let lights_all = |recording: &str, args: &[&str]| {
+        run_in(
+            dir.path(),
+            recording,
+            &[&["input", "lights-all"], args].concat(),
+        )
+    };
+    let was = lights([Spectrum, Spectrum]);
+    let blue = lights([Static, Static]);
+    let send = format!(
+        "{START}{was}{was}{}{}{}{blue}",
+        set_light(LightZone::Logo, Static, Some(BLUE)),
+        lights([Static, Spectrum]),
+        set_light(LightZone::Wheel, Static, Some(BLUE)),
+    );
+    let (code, out, _) = lights_all(&send, &["2f6bff", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+
+    // Something else switched the wheel off. That is said, also with --yes, and nothing goes out.
+    let foreign = lights([Static, Off]);
+    for yes in [&["put-back"][..], &["put-back", "--yes"]] {
+        let (_, out, _) = lights_all(&format!("{START}{foreign}"), yes);
+        assert!(
+            out.contains("Left out: Was changed elsewhere since: Off. Put back goes to what it had before that. Name it with --changed-elsewhere to put it back."),
+            "{out}"
+        );
+        assert!(
+            out.ends_with("Nothing was sent: there is nothing to change.\n"),
+            "{out}"
+        );
+    }
+    let (_, out, _) = lights_all(
+        &format!("{START}{foreign}"),
+        &["put-back", "--changed-elsewhere", NAME],
+    );
+    assert!(
+        out.ends_with("Nothing was sent. Add --yes to send this.\n"),
+        "{out}"
+    );
+    let back = format!(
+        "{START}{foreign}{foreign}{}{}{}{was}",
+        set_light(LightZone::Logo, Spectrum, None),
+        lights([Spectrum, Off]),
+        set_light(LightZone::Wheel, Spectrum, None),
+    );
+    let named = ["put-back", "--yes", "--changed-elsewhere", NAME];
+    let (code, out, _) = lights_all(&back, &named);
+    assert!(
+        code == 0 && out.ends_with("Confirmed: All colours, as before.\n1 of 1 confirmed.\n"),
+        "{out}"
+    );
+    assert_eq!(lights_all(START, &["put-back"]).0, 1, "nothing is left");
+
+    // As before already: nothing is sent, and it is not kept any longer.
+    assert_eq!(lights_all(&send, &["2f6bff", "--yes"]).0, 0);
+    let (code, out, _) = lights_all(&format!("{START}{was}{was}"), &["put-back", "--yes"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Sending"), "{out}");
+    assert_eq!(lights_all(START, &["put-back"]).0, 1);
+
+    // It is given up only with --yes, and each device is named first.
+    assert_eq!(lights_all(&send, &["2f6bff", "--yes"]).0, 0);
+    let (code, out, _) = lights_all(START, &["forget"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        format!(
+            "{NAME}: All colours.\nNothing was forgotten. Add --yes to forget this: it can never be put back then.\n"
+        )
+    );
+    let (_, out, _) = lights_all(START, &["forget", "--yes", "--json"]);
+    // `--json` is of `dcx` itself, wherever it stands.
+    let said = json(&out);
+    assert_eq!(
+        (&said["forgotten"], &said["devices"][0]["had"]),
+        (&true.into(), &"All colours".into())
+    );
+    assert_eq!(lights_all(START, &["put-back"]).0, 1);
 }

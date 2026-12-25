@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use dc_core::{Freshness, Reading};
 use dc_protocol::input::settings::nearest_hue;
 
-use super::kept::Kept;
+use super::kept::{Before, Kept, Whose};
 use super::words;
 use crate::input_devices::{
     Colour, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight, Light,
@@ -40,8 +40,40 @@ pub struct Change {
     pub sends: InputSetting,
     /// What the device then says: it can only keep the nearest colour it has.
     pub becomes: InputSetting,
-    /// What it has now, when that can be set again.
-    pub before: Option<InputSetting>,
+    /// What there is to go back to; `None` when this change is itself the way back.
+    pub before: Option<Before>,
+}
+
+/// What would be lost on a device: the settings that cannot be put back, with what each shows now. The person agrees to
+/// this and nothing else.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Losses(Vec<(InputField, Option<InputSetting>)>);
+
+impl Losses {
+    fn of(changes: &[Change]) -> Self {
+        let lost = |c: &Change| {
+            let before = c.before.as_ref().filter(|b| !b.goes_back())?;
+            Some((c.becomes.field(), before.was().cloned()))
+        };
+        Self(changes.iter().filter_map(lost).collect())
+    }
+
+    /// Whether nothing is lost.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether who agreed to this agreed to `other`.
+    #[must_use]
+    pub fn cover(&self, other: &Self) -> bool {
+        other.0.iter().all(|l| self.0.contains(l))
+    }
+
+    /// `field` was changed: what it shows later is not what was agreed to.
+    pub(super) fn done(&mut self, field: InputField) {
+        self.0.retain(|(f, _)| *f != field);
+    }
 }
 
 /// What the lights show afterwards.
@@ -68,6 +100,8 @@ pub struct Deed {
     pub shows: Shows,
     /// Why what it has now could not be put back; `None` when it can.
     pub no_way_back: Option<String>,
+    /// The same, to agree to.
+    pub loses: Losses,
 }
 
 /// What one device does.
@@ -113,7 +147,10 @@ enum Part {
 /// Works out one device.
 struct Desk<'a> {
     settings: &'a InputSettings,
-    kept: &'a dyn Fn(InputField) -> Option<InputSetting>,
+    kept: &'a Kept,
+    whose: Whose,
+    /// What was set here on this model at another port.
+    moved: Vec<InputField>,
     changes: Vec<Change>,
     targets: Vec<InputSetting>,
 }
@@ -176,6 +213,11 @@ pub(super) fn profile(settings: &InputSettings) -> Option<u8> {
         Some(InputSetting::Profile(n)) => Some(*n),
         _ => None,
     }
+}
+
+/// Whether the device does not say all of this effect, such as its speed.
+pub(super) fn partly_read(settings: &InputSettings, setting: &InputSetting) -> bool {
+    matches!(setting, InputSetting::Light(_, l) if settings.light_traits.partly_read.contains(&l.effect))
 }
 
 /// The levels a brightness takes, from the lowest to the highest.
@@ -249,11 +291,18 @@ impl Desk<'_> {
         if now.as_ref() == Some(&becomes) {
             return;
         }
-        let before = now.and_then(|n| self.way_back(n));
+        let before = match now {
+            None => Before::Lost(None),
+            Some(now) if self.moved.contains(&becomes.field()) => Before::Moved(now),
+            Some(now) => match self.way_back(now.clone()) {
+                Some(sets) => Before::Kept { sets, was: now },
+                None => Before::Lost(Some(now)),
+            },
+        };
         self.changes.push(Change {
             sends,
             becomes,
-            before,
+            before: Some(before),
         });
     }
 
@@ -279,8 +328,8 @@ impl Desk<'_> {
         }
         let offer = self.can(field)?;
         let highest = ends(&offer.limits).and_then(|(_, most)| u8::try_from(most).ok())?;
-        let percent = match (self.kept)(field) {
-            Some(before @ InputSetting::Brightness(_, had @ 1..)) if offer.takes(&before) => had,
+        let percent = match self.kept.before(&self.whose, field) {
+            Some(before @ InputSetting::Brightness(_, had @ 1..)) if offer.takes(before) => *had,
             Some(_) | None => highest,
         };
         let on = InputSetting::Brightness(zone, percent);
@@ -389,8 +438,8 @@ impl Desk<'_> {
                 let automatic = InputSetting::KeyLight(KeyLight::Automatic);
                 let (_, most) = ends(&offer.limits)?;
                 let highest = InputSetting::KeyLight(KeyLight::of_number(most)?);
-                let kept = (self.kept)(InputField::KeyLight)
-                    .filter(|k| *k != InputSetting::KeyLight(KeyLight::Level(0)));
+                let kept = self.kept.before(&self.whose, InputField::KeyLight).cloned();
+                let kept = kept.filter(|k| *k != InputSetting::KeyLight(KeyLight::Level(0)));
                 let on = [kept, Some(automatic), Some(highest)]
                     .into_iter()
                     .flatten()
@@ -448,11 +497,11 @@ pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     if zones.is_empty() && !has(InputField::KeyLight) {
         return Plan::LeftOut(words::NO_LIGHT.to_owned());
     }
-    let id = device.peripheral.id;
-    let before = |field| kept.before(id, profile(settings), field);
     let mut desk = Desk {
         settings,
-        kept: &before,
+        kept,
+        whose: Whose::of(device),
+        moved: kept.moved(device),
         changes: Vec::new(),
         targets: Vec::new(),
     };
@@ -542,8 +591,17 @@ fn for_colour(
         } else {
             format!("Gets the nearest colour it can show: {zones}")
         };
+        let on = parts.iter().filter(|(_, p)| matches!(p, Part::On(_)));
+        let on: Vec<_> = on.map(|(zone, _)| *zone).collect();
+        if !on.is_empty() {
+            let _ = write!(line, ". Goes on: {}", words::zones(&on));
+        }
         if let Some(percent) = raised {
             line.push_str(&words::raised(percent));
+        }
+        let left = named(parts, |p| matches!(p, Part::ReadOnly(_) | Part::Uncertain));
+        if !left.is_empty() {
+            let _ = write!(line, ". Stays as it is: {left}");
         }
         return does(settings, line, shows, changes, targets);
     }
@@ -623,11 +681,9 @@ fn does(
     changes: Vec<Change>,
     targets: Vec<InputSetting>,
 ) -> Plan {
-    let lost = changes.iter().find(|c| c.before.is_none());
-    let no_way_back = lost.map(|c| {
-        let now = current(settings, c.becomes.field());
-        words::no_way_back(now)
-    });
+    let befores = || changes.iter().filter_map(|c| c.before.as_ref());
+    let no_way_back = befores().find(|b| !b.goes_back()).map(words::no_way_back);
+    let loses = Losses::of(&changes);
     if let Some(most) = settings.light_traits.most_a_day {
         let count = changes.len();
         let _ = write!(
@@ -636,8 +692,10 @@ fn does(
         );
     }
     let partly = |c: &Change| {
-        matches!(&c.before, Some(InputSetting::Light(_, l))
-            if settings.light_traits.partly_read.contains(&l.effect))
+        let before = c.before.as_ref().filter(|b| b.goes_back());
+        before
+            .and_then(Before::was)
+            .is_some_and(|b| partly_read(settings, b))
     };
     if changes.iter().any(partly) {
         line.push_str(words::PARTLY);
@@ -654,77 +712,6 @@ fn does(
         line,
         shows,
         no_way_back,
-    })
-}
-
-/// That something else changed the lights of `device` since they were kept; `None` when nothing did, or it cannot be
-/// told. To be said before they are put back.
-#[must_use]
-pub fn changed_elsewhere(device: &InputSnapshot, kept: &Kept) -> Option<String> {
-    let settings = device.settings.as_ref()?;
-    let now = |field| current(settings, field).cloned();
-    let found = kept.elsewhere(device.peripheral.id, profile(settings), &now);
-    (!found.is_empty()).then(|| words::elsewhere(&found))
-}
-
-/// What `device` does to have again what is kept of it.
-#[must_use]
-pub fn plan_back(device: &InputSnapshot, kept: &Kept) -> Plan {
-    if let Some(why) = away(&device.state) {
-        return Plan::LeftOut(why.to_owned());
-    }
-    let Some(settings) = &device.settings else {
-        return Plan::NotRead;
-    };
-    let id = device.peripheral.id;
-    let mut had = kept.all_before(id, profile(settings));
-    if had.is_empty() {
-        return Plan::LeftOut(words::OTHER_PROFILE.to_owned());
-    }
-    // A light that is off may take nothing else, so it goes off last; one that is on comes on first.
-    had.sort_by_key(|s| {
-        if let InputSetting::Light(_, light) = s {
-            if light.effect == LightEffect::Off {
-                2
-            } else {
-                0
-            }
-        } else {
-            1
-        }
-    });
-    let line = words::as_before(&had);
-    let mut changes = Vec::new();
-    for before in &had {
-        if current(settings, before.field()) == Some(before) {
-            continue;
-        }
-        let offer = settings.offers.iter().find(|o| o.field == before.field());
-        match offer {
-            Some(o) if o.takes(before) => changes.push(Change {
-                sends: before.clone(),
-                becomes: before.clone(),
-                before: None,
-            }),
-            Some(o) => {
-                let why = o.read_only.as_deref().unwrap_or(words::NOT_TAKEN);
-                return Plan::LeftOut(why.trim_end_matches('.').to_owned());
-            }
-            None => return Plan::LeftOut(words::NOT_TAKEN.to_owned()),
-        }
-    }
-    if changes.is_empty() {
-        return Plan::Nothing {
-            line,
-            shows: Shows::Same,
-            targets: had,
-        };
-    }
-    Plan::Does(Deed {
-        changes,
-        targets: had,
-        line,
-        shows: Shows::Same,
-        no_way_back: None,
+        loses,
     })
 }

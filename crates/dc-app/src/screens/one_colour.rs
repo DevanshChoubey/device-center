@@ -3,7 +3,8 @@
 
 use dc_api::input_devices::{Colour, InputState};
 use dc_api::one_colour::{
-    End, Goal, Kept, Line, Plan, Shows, State, Wish, not_read, plan, plan_back,
+    End, Goal, Kept, Line, Losses, Plan, Shows, State, Wish, not_read, plan, plan_back,
+    what_is_kept,
 };
 use dc_core::DeviceId;
 use egui::{Color32, Sense, Stroke, Ui, WidgetInfo, WidgetType, vec2};
@@ -84,6 +85,15 @@ pub const ELSEWHERE: (&str, &str) = (
     "A light was changed elsewhere since.",
     "Look below before you put it back.",
 );
+/// Gives up what was kept, and the question before it.
+pub const FORGET: &str = "Forget what was kept\u{2026}";
+/// That question.
+pub const FORGET_ASK: (&str, &str) = (
+    "Forget what the lights showed before?",
+    "Their lights stay as they are now, and it can never be put back.",
+);
+/// Does it.
+pub const FORGET_NOW: &str = "Forget";
 /// Does not.
 pub const CANCEL: &str = "Cancel";
 /// Before the time that Put back goes to.
@@ -129,6 +139,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     match core.one_colour.step() {
         Step::Before => before(ui, core, svgs, pal),
         Step::AskBack => ask_back(ui, core, svgs, pal),
+        Step::AskForget => ask_forget(ui, core, svgs, pal),
         Step::Sending | Step::Ended(_) => running(ui, core, svgs, pal),
     }
 }
@@ -147,7 +158,7 @@ impl Device<'_> {
 
     /// Whether it is changed, as the switches stand.
     fn goes(&self, core: &AppCore) -> bool {
-        matches!(&self.plan, Plan::Does(d) if core.one_colour.is_on(self.id, d.no_way_back.is_some()))
+        matches!(&self.plan, Plan::Does(d) if core.one_colour.is_on(self.id, &d.loses))
     }
 }
 
@@ -294,6 +305,9 @@ fn under(
         all.push(((PUT_BACK, BtnKind::Plain, true), OneIntent::PutBack));
     }
     all.push(((LOOK, BtnKind::Plain, true), OneIntent::Look));
+    if back.is_some() {
+        all.push(((FORGET, BtnKind::Plain, true), OneIntent::Forget));
+    }
     let specs: Vec<_> = all.iter().map(|(s, _)| *s).collect();
     let clicked = buttons(ui, &specs, pal).map(|i| ask(all.swap_remove(i).1));
     if let Some(note) = back {
@@ -376,6 +390,7 @@ fn will(
     pal: &Palette,
 ) -> Option<Intent> {
     let on = device.goes(core);
+    let mut loses = Losses::default();
     let (text, shows, turns) = match &device.plan {
         Plan::Does(deed) => {
             let text = match &deed.no_way_back {
@@ -383,6 +398,7 @@ fn will(
                 Some(why) if on => format!("{}. {why}", deed.line),
                 Some(why) => format!("{why}, so it is left out unless you turn it on"),
             };
+            loses = deed.loses.clone();
             let lost = deed.no_way_back.is_some() && !on;
             (text, if lost { Shows::Same } else { deed.shows }, true)
         }
@@ -400,7 +416,7 @@ fn will(
                 SwitchState::Off
             };
             if switch(ui, state, false, true, pal).clicked() {
-                intent = Some(ask(OneIntent::Turn(device.id, !on)));
+                intent = Some(ask(OneIntent::Turn(device.id, !on, loses)));
             }
         }
         dot(ui, shows, pal);
@@ -528,6 +544,9 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     let run = core.one_colour.run()?;
     let goal = run.goal();
     let over = core.one_colour.step() != Step::Sending;
+    if let Some(error) = run.kept_error() {
+        banner(ui, BannerKind::Err, &error.to_string(), "", svgs, pal);
+    }
     if over {
         ended(ui, core, goal, svgs, pal);
     }
@@ -558,7 +577,9 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     }
     // What was left out can be put back once its reason is gone.
     let nothing_failed = here.is_empty() && away.is_empty();
-    let kept = back_note(core).filter(|_| !back || nothing_failed);
+    let left = |l: &Line| matches!(l.state, State::Ended(End::LeftOut(_)));
+    let asks = nothing_failed || run.lines().iter().any(left);
+    let kept = back_note(core).filter(|_| !back || asks);
     if kept.is_some() {
         let kind = if here.is_empty() {
             BtnKind::Primary
@@ -627,6 +648,38 @@ fn ask_back(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     clicked.map(|i| {
         ask(if i == 0 {
             OneIntent::PutBackNow
+        } else {
+            OneIntent::Cancel
+        })
+    })
+}
+
+/// Before what is kept is given up: of which devices, and what each had.
+fn ask_forget(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let (bold, rest) = FORGET_ASK;
+    banner(ui, BannerKind::Warn, bold, rest, svgs, pal);
+    if let Some(Ok(kept)) = core.one_colour.kept() {
+        group_title(ui, DEVICES, pal);
+        group(ui, pal, |ui| {
+            for (id, model) in kept.devices() {
+                let shown = core.input_devices.get(id);
+                let name = shown.map_or_else(|| model.to_owned(), |s| crate::view::input::name(s));
+                let what = what_is_kept(kept, id);
+                row(ui, svgs, &spec(&name, Some(&what)), pal);
+            }
+        });
+    }
+    let all = [
+        (FORGET_NOW, BtnKind::Red, true),
+        (CANCEL, BtnKind::Plain, true),
+    ];
+    let clicked = buttons(ui, &all, pal);
+    if let Some(note) = back_note(core) {
+        note_in(ui, &note, pal.text_2a);
+    }
+    clicked.map(|i| {
+        ask(if i == 0 {
+            OneIntent::ForgetNow
         } else {
             OneIntent::Cancel
         })

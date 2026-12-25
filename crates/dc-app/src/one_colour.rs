@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
-use dc_api::one_colour::{Kept, KeptError, Run, Wish};
+use dc_api::one_colour::{Edit, Kept, KeptError, Losses, Run, Store, Wish};
 use dc_api::{ApiError, Repaint};
 use dc_core::{DeviceId, Timestamp};
 
@@ -18,8 +18,8 @@ use dc_core::{DeviceId, Timestamp};
 pub enum OneIntent {
     /// This colour, or Off.
     Choose(Wish),
-    /// Whether this device is changed.
-    Turn(DeviceId, bool),
+    /// Whether this device is changed, and what the page said would be lost then.
+    Turn(DeviceId, bool, Losses),
     /// Read the devices again.
     Look,
     /// Send it to these.
@@ -34,6 +34,10 @@ pub enum OneIntent {
     PutBackNow,
     /// Do not.
     Cancel,
+    /// Give up what the lights showed before: asks first.
+    Forget,
+    /// Give it up now.
+    ForgetNow,
     /// Open the page of a new scene with what was set.
     KeepScene,
 }
@@ -45,6 +49,8 @@ pub enum Step {
     Before,
     /// Something else changed a light since: put it back?
     AskBack,
+    /// Give up what is kept?
+    AskForget,
     /// It is being sent.
     Sending,
     /// It ended then.
@@ -62,12 +68,17 @@ pub enum Look {
 
 enum Job {
     Load,
-    Save(Box<Kept>),
+    Edit(Vec<Edit>),
+    /// The run is over.
+    End,
+    /// Give up what the page showed.
+    Forget(Edit),
 }
 
 enum Done {
     Loaded(Result<Kept, KeptError>),
-    Saved(Result<(), KeptError>),
+    Edited(Result<Kept, KeptError>),
+    Nothing,
 }
 
 /// The thread that reads and writes. Dropping it writes what waits and ends it.
@@ -75,6 +86,8 @@ struct Disk {
     jobs: Option<Sender<Job>>,
     done: Receiver<Done>,
     thread: Option<JoinHandle<()>>,
+    /// How many of its jobs have no answer yet.
+    waits: std::cell::Cell<usize>,
 }
 
 impl Drop for Disk {
@@ -92,9 +105,10 @@ pub struct OneColour {
     /// What can be put back; `None` while it is read.
     kept: Option<Result<Kept, KeptError>>,
     pub(crate) wish: Option<Wish>,
-    /// The devices the person turned off, and those turned on though what they show cannot be put back.
+    /// The devices the person turned off.
     pub(crate) off: BTreeSet<DeviceId>,
-    pub(crate) anyway: BTreeSet<DeviceId>,
+    /// Those turned on though what they show cannot be put back: what the page said is lost. Only while it says so.
+    pub(crate) agreed: BTreeMap<DeviceId, Losses>,
     pub(crate) looks: BTreeMap<DeviceId, Look>,
     pub(crate) step: Step,
     pub(crate) run: Option<Run>,
@@ -102,7 +116,7 @@ pub struct OneColour {
     pub(crate) back_wanted: bool,
     /// The run waits for the disk; the answer, once it is there.
     pub(crate) writing: bool,
-    written: Option<Result<(), KeptError>>,
+    written: Option<Result<Kept, KeptError>>,
 }
 
 impl Default for OneColour {
@@ -113,7 +127,7 @@ impl Default for OneColour {
             kept: Some(Ok(Kept::default())),
             wish: None,
             off: BTreeSet::new(),
-            anyway: BTreeSet::new(),
+            agreed: BTreeMap::new(),
             looks: BTreeMap::new(),
             step: Step::Before,
             run: None,
@@ -133,10 +147,20 @@ impl OneColour {
         let thread = std::thread::Builder::new()
             .name("dc-one-colour".to_owned())
             .spawn(move || {
+                let mut store = Store::new(dir);
                 for job in inbox {
                     let done = match job {
-                        Job::Load => Done::Loaded(Kept::load(&dir)),
-                        Job::Save(kept) => Done::Saved(kept.save(&dir)),
+                        Job::Load => Done::Loaded(store.load()),
+                        Job::Edit(edits) => Done::Edited(store.edit(&edits)),
+                        Job::End => {
+                            store.end();
+                            Done::Nothing
+                        }
+                        Job::Forget(edit) => {
+                            let left = store.edit(&[edit]);
+                            store.end();
+                            Done::Loaded(left)
+                        }
                     };
                     // The app is gone when this fails; what waits is still written.
                     let _ = tx.send(done);
@@ -154,6 +178,7 @@ impl OneColour {
                 jobs: Some(jobs),
                 done,
                 thread: Some(thread),
+                waits: std::cell::Cell::default(),
             }),
             kept: None,
             ..Self::default()
@@ -170,9 +195,17 @@ impl OneColour {
         }
     }
 
+    /// Whether the thread that has the file has something to do (tests).
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn waits_for_disk(&self) -> bool {
+        self.disk.as_ref().is_some_and(|d| d.waits.get() != 0)
+    }
+
     fn ask(&self, job: Job) -> bool {
-        let jobs = self.disk.as_ref().and_then(|d| d.jobs.as_ref());
-        jobs.is_some_and(|j| j.send(job).is_ok())
+        let Some(disk) = &self.disk else { return false };
+        disk.waits.update(|n| n.saturating_add(1));
+        disk.jobs.as_ref().is_some_and(|j| j.send(job).is_ok())
     }
 
     /// Reads the file again: `dcx` may have put something back, or set a colour itself.
@@ -182,18 +215,47 @@ impl OneColour {
         }
     }
 
-    /// Has what there was before written; [`Self::written`] tells how that ended.
-    pub(crate) fn save(&mut self, kept: Kept) {
+    /// Has these changes written; [`Self::written`] tells how that ended.
+    pub(crate) fn edit(&mut self, edits: Vec<Edit>) {
         self.writing = true;
         if self.disk.is_none() {
-            self.written = Some(Ok(()));
-        } else if !self.ask(Job::Save(Box::new(kept))) {
+            let kept = self.kept.clone().unwrap_or_else(|| Ok(Kept::default()));
+            let written = kept.map(|k| k.with(&edits));
+            if let Ok(kept) = &written {
+                self.kept = Some(Ok(kept.clone()));
+            }
+            self.written = Some(written);
+        } else if !self.ask(Job::Edit(edits)) {
             self.written = Some(Err(KeptError::Io(std::io::ErrorKind::Other)));
         }
     }
 
+    /// Gives up what the page showed.
+    pub(crate) fn forget(&mut self) {
+        let Some(Ok(shown)) = self.kept.clone() else {
+            return;
+        };
+        let edit = Edit::forget(shown.clone());
+        if self.disk.is_none() {
+            self.kept = Some(Ok(shown.with(&[edit])));
+        } else if self.ask(Job::Forget(edit)) {
+            self.kept = None;
+        } else {
+            self.kept = Some(Err(KeptError::Io(std::io::ErrorKind::Other)));
+        }
+    }
+
+    /// What was only said yes to for the page as it was is asked for again.
+    pub(crate) fn start_over(&mut self) {
+        self.back_wanted = false;
+        self.agreed.clear();
+        if matches!(self.step, Step::AskBack | Step::AskForget) {
+            self.step = Step::Before;
+        }
+    }
+
     /// How the last writing ended, once.
-    pub(crate) fn written(&mut self) -> Option<Result<(), KeptError>> {
+    pub(crate) fn written(&mut self) -> Option<Result<Kept, KeptError>> {
         let written = self.written.take()?;
         self.writing = false;
         Some(written)
@@ -205,9 +267,11 @@ impl OneColour {
         let mut came = false;
         while let Ok(done) = disk.done.try_recv() {
             came = true;
+            disk.waits.update(|n| n.saturating_sub(1));
             match done {
                 Done::Loaded(kept) => self.kept = Some(kept),
-                Done::Saved(result) => self.written = Some(result),
+                Done::Edited(result) => self.written = Some(result),
+                Done::Nothing => {}
             }
         }
         came
@@ -215,9 +279,11 @@ impl OneColour {
 
     /// The run is over: what is left of it is what can be put back now.
     pub(crate) fn ended(&mut self, at: Timestamp) {
+        self.ask(Job::End);
         if let Some(run) = &self.run {
             self.kept = Some(Ok(run.kept().clone()));
         }
+        self.agreed.clear();
         self.step = Step::Ended(at);
     }
 
@@ -262,9 +328,11 @@ impl OneColour {
         (read < all || self.kept.is_none()).then_some((read, all))
     }
 
-    /// Whether the person turned this device off; `lost`: what it shows cannot be put back.
+    /// Whether this device is changed: not when the person turned it off, and one that `loses` something only when they
+    /// said yes to that.
     #[must_use]
-    pub fn is_on(&self, id: DeviceId, lost: bool) -> bool {
-        !self.off.contains(&id) && (!lost || self.anyway.contains(&id))
+    pub fn is_on(&self, id: DeviceId, loses: &Losses) -> bool {
+        let agreed = || self.agreed.get(&id).is_some_and(|a| a.cover(loses));
+        !self.off.contains(&id) && (loses.is_empty() || agreed())
     }
 }

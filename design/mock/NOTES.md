@@ -1481,6 +1481,16 @@ opened nothing.
 - The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
 - From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
   device is not listed.
+- **What counts as before** (after the review of 2026-12-25): the first thing kept of a light stays, whatever the app or `dcx` sends later. What could not be
+  kept is noted too and named at Put back, so our own colour is never called what the device had. A brightness between two steps comes back as "the nearest".
+  The same model showing our colour at another port starts turned off, like a wave. Another model at the same port gets nothing.
+- **A yes** for a wave is for that wave, until another colour is chosen, the page is left or the colour was sent.
+- **Put back** that was only asked for ends when another colour is chosen or the page is left. A device that slept at the question and shows something else at its
+  turn is left out, and Put back asks about it. A scene put on by hand ends a run; a light set by hand on a device's own page is left so.
+- **Forget what was kept…** asks first, with each device and what it had. Nothing is sent.
+- **One at a time:** while the app or `dcx` sends colours, the other says "Device Center or dcx is changing lights at this moment. Nothing was sent".
+- Drawn after the approval, with that review, and not approved yet: `one-forget`, `one-back-left`, and the button "Forget what was kept…" in `one-kept`.
+- **Pauses:** only a device that counts its changes rests between two of them, about a second. All others get the next change once they answered.
 - "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
 - A headset with a USB dongle has no row yet: there is no check for one.
 
@@ -1735,10 +1745,10 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | What | Scenes |
 |---|---|
 | The row on Home, below the connected devices, only while two or more mice and keyboards with a light that can be set are connected | `one-home` |
-| Before: reading, no colour yet, opened later with something to put back, a colour, another colour, Off, all have it already, nothing to set | `one-reading`, `one-choose`, `one-kept`, `one-ready`, `one-own`, `one-off`, `one-same`, `one-none` |
+| Before: reading, no colour yet, opened later with something to put back, the question before that is forgotten, a colour, another colour, Off, all have it already, nothing to set | `one-reading`, `one-choose`, `one-kept`, `one-forget`, `one-ready`, `one-own`, `one-off`, `one-same`, `one-none` |
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
-| Putting back; one that something else changed in between | `one-back-ask`, `one-back-run`, `one-back`, `one-back-part` |
+| Putting back; one that something else changed in between | `one-back-ask`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.

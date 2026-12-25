@@ -59,6 +59,8 @@ struct State {
     list: Vec<InputSnapshot>,
     sets: Vec<(DeviceId, InputSetting)>,
     how: BTreeMap<DeviceId, How>,
+    /// It has no answer to a question for its settings before the test says so.
+    reads_wait: bool,
 }
 
 /// Devices that keep what they are told.
@@ -150,7 +152,8 @@ impl InputService for Desk {
     }
 
     fn read(&self, _id: DeviceId) -> Answer<()> {
-        Box::new(|| Some(Ok(())))
+        let state = Arc::clone(&self.0);
+        Box::new(move || (!state.lock().unwrap().reads_wait).then_some(Ok(())))
     }
 
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
@@ -372,6 +375,10 @@ fn every_text_is_the_mocks() {
         words::KEEP_SCENE,
         words::ELSEWHERE.0,
         words::ELSEWHERE.1,
+        words::FORGET,
+        words::FORGET_ASK.0,
+        words::FORGET_ASK.1,
+        words::FORGET_NOW,
         words::BACK_TO,
         words::WHEN_BACK,
     ] {
@@ -720,6 +727,27 @@ fn it_looks_like_the_mock() {
         settle(&mut rig, 20);
         rig.snapshot(&format!("one_colour_back_{word}"));
         results.extend(rig.take_snapshot_results());
+
+        // What was kept, and a wave that was not; then something else changed one that slept at the question.
+        let desk = Desk::of(vec![basilisk(), keychron(), naga()]);
+        let mut rig = page(&desk, theme);
+        blue(&mut rig);
+        rig.click("Razer Naga V2 Pro");
+        settle(&mut rig, 1);
+        rig.click("Set on 3 devices");
+        settle(&mut rig, 20);
+        rig.go(Route::Home);
+        rig.go(Route::OneColour);
+        settle(&mut rig, 3);
+        rig.click(words::FORGET);
+        settle(&mut rig, 1);
+        rig.snapshot(&format!("one_colour_forget_{word}"));
+        rig.click(words::CANCEL);
+        settle(&mut rig, 1);
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 20);
+        rig.snapshot(&format!("one_colour_left_{word}"));
+        results.extend(rig.take_snapshot_results());
     }
 }
 
@@ -732,4 +760,266 @@ fn blue_is_the_blue_of_the_swatches() {
     settle(&mut rig, 10);
     let first = shows(LightZone::Logo, LightEffect::Static, Some(BLUE));
     assert!(desk.sets().contains(&first));
+}
+
+/// Sends blue to a desk of two, and has the page there afterwards.
+fn sent_blue(desk: &Desk) -> Rig {
+    let mut rig = page(desk, ThemeMode::Dark);
+    blue(&mut rig);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 10);
+    assert!(has(&rig, "Blue: 2 of 2 devices confirmed it."));
+    rig
+}
+
+fn reads_wait(desk: &Desk, wait: bool) {
+    desk.0.lock().unwrap().reads_wait = wait;
+}
+
+/// V2 of the review of 2026-12-25: "Put back" was clicked, and something else was chosen while the devices were read.
+#[test]
+fn a_put_back_that_was_only_asked_for_ends_with_the_next_choice() {
+    type Choice = fn(&mut Rig);
+    let choices: [Choice; 3] = [
+        |rig| rig.click("Colour: Green"),
+        |rig| rig.go(Route::Home),
+        |rig| {
+            rig.go(Route::Home);
+            rig.go(Route::OneColour);
+        },
+    ];
+    for choose in choices {
+        let desk = Desk::of(vec![basilisk(), keychron()]);
+        let mut rig = sent_blue(&desk);
+        let sent = desk.sets().len();
+        reads_wait(&desk, true);
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 2);
+        choose(&mut rig);
+        reads_wait(&desk, false);
+        settle(&mut rig, 10);
+        assert_eq!(desk.sets().len(), sent, "nothing goes out");
+        rig.go(Route::Home);
+        rig.go(Route::OneColour);
+        settle(&mut rig, 3);
+        assert_eq!(desk.sets().len(), sent);
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 10);
+        assert!(has(&rig, "Put back: 2 of 2 devices confirmed it."));
+    }
+}
+
+/// V3: the yes for one wave is not one for the next.
+#[test]
+fn a_later_wave_needs_a_yes_of_its_own() {
+    let wave = shows(LightZone::Wheel, LightEffect::Wave, None);
+    let desk = Desk::of(vec![basilisk(), naga()]);
+    let mut rig = page(&desk, ThemeMode::Dark);
+    blue(&mut rig);
+    assert!(has(&rig, "Set on 1 device"));
+    rig.click("Razer Naga V2 Pro");
+    settle(&mut rig, 1);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 10);
+    // That it had a wave is said, and its colour of ours is not called what it had.
+    rig.click(words::PUT_BACK);
+    settle(&mut rig, 10);
+    assert_eq!(
+        sub(&rig, "Razer Naga V2 Pro"),
+        "Does not come back, because it could not be kept: a wave"
+    );
+    desk.elsewhere(6, &wave);
+    rig.go(Route::Home);
+    rig.go(Route::OneColour);
+    settle(&mut rig, 3);
+    blue(&mut rig);
+    assert!(sub(&rig, "Razer Naga V2 Pro").ends_with("left out unless you turn it on"));
+    // A switch that was only turned off and on again is no yes for a wave that comes later.
+    rig.click("Razer Basilisk V3 Pro");
+    rig.click("Razer Basilisk V3 Pro");
+    desk.elsewhere(1, &shows(LightZone::Logo, LightEffect::Wave, None));
+    let sent = desk.sets().len();
+    settle(&mut rig, 5);
+    assert!(sub(&rig, "Razer Basilisk V3 Pro").ends_with("left out unless you turn it on"));
+    assert!(has(&rig, words::NOTHING));
+    assert_eq!(desk.sets().len(), sent);
+}
+
+/// V6: it slept at the question.
+#[test]
+fn a_keyboard_that_wakes_with_another_colour_is_asked_about() {
+    let desk = Desk::of(vec![basilisk(), keychron()]);
+    let mut rig = sent_blue(&desk);
+    let awake = desk.0.lock().unwrap().list[1].clone();
+    desk.0.lock().unwrap().list[1] = away(awake.clone(), InputState::Off);
+    settle(&mut rig, 1);
+    // The mouse answers late, and the keyboard wakes before its turn.
+    desk.how(1, How::Waits);
+    rig.click(words::PUT_BACK);
+    settle(&mut rig, 1);
+    desk.0.lock().unwrap().list[1] = awake;
+    desk.elsewhere(3, &shows(KEYS, LightEffect::Static, Some(GREEN)));
+    desk.how(1, How::Takes);
+    settle(&mut rig, 10);
+    assert_eq!(
+        sub(&rig, "Keychron Q1 HE"),
+        "Was changed elsewhere since: One colour, #34D058. Nothing was sent. Put back asks about it first",
+        "{:#?}",
+        painted(&rig)
+    );
+    rig.click(words::PUT_BACK);
+    settle(&mut rig, 3);
+    assert!(has(&rig, words::ELSEWHERE.0));
+    rig.click(words::PUT_BACK);
+    settle(&mut rig, 10);
+    assert_eq!(
+        sub(&rig, "Keychron Q1 HE"),
+        "One colour, #FFFFFF, as before"
+    );
+}
+
+/// V9: it is given up only after a question that names each device and what it had.
+#[test]
+fn what_was_kept_can_be_forgotten() {
+    let desk = Desk::of(vec![basilisk(), keychron()]);
+    let mut rig = sent_blue(&desk);
+    let sent = desk.sets().len();
+    rig.go(Route::Home);
+    rig.go(Route::OneColour);
+    settle(&mut rig, 3);
+    rig.click(words::FORGET);
+    settle(&mut rig, 1);
+    assert!(has(&rig, words::FORGET_ASK.0));
+    assert_eq!(sub(&rig, "Razer Basilisk V3 Pro"), "All colours");
+    rig.click(words::CANCEL);
+    settle(&mut rig, 1);
+    assert!(has(&rig, words::PUT_BACK));
+    rig.click(words::FORGET);
+    settle(&mut rig, 1);
+    rig.click(words::FORGET_NOW);
+    settle(&mut rig, 3);
+    hides("forgotten", &rig, &[words::PUT_BACK, words::FORGET]);
+    assert_eq!(desk.sets().len(), sent);
+}
+
+/// V10: a scene put on by hand is the newer wish.
+#[test]
+fn a_scene_put_on_by_hand_ends_the_run() {
+    let desk = Desk::of(vec![basilisk(), keychron()]);
+    let mut rig = sent_blue(&desk);
+    rig.click(words::KEEP_SCENE);
+    settle(&mut rig, 2);
+    rig.click("Name of the scene");
+    rig.type_text("Blue desk");
+    rig.advance_ms(50);
+    rig.click("Save scene");
+    settle(&mut rig, 2);
+    rig.go(Route::OneColour);
+    settle(&mut rig, 3);
+    rig.click("Colour: Green");
+    settle(&mut rig, 1);
+    desk.how(1, How::Waits);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 5);
+    rig.go(Route::Home);
+    settle(&mut rig, 1);
+    rig.click("Blue desk");
+    settle(&mut rig, 1);
+    desk.how(1, How::Takes);
+    settle(&mut rig, 30);
+    let green =
+        |s: &InputSetting| matches!(s, InputSetting::Light(_, l) if l.colour == Some(GREEN));
+    assert_eq!(
+        desk.sets().iter().filter(|s| green(s)).count(),
+        1,
+        "the one on its way"
+    );
+    let values = desk.0.lock().unwrap().list[0]
+        .settings
+        .clone()
+        .unwrap()
+        .values;
+    assert!(
+        values.values().all(|v| !green(v.value().unwrap().shown())),
+        "{values:?}"
+    );
+}
+
+/// The same for one device whose own page the person used meanwhile.
+#[test]
+fn a_light_the_person_sets_meanwhile_is_left_so() {
+    let desk = Desk::of(vec![basilisk(), keychron()]);
+    let mut rig = page(&desk, ThemeMode::Dark);
+    blue(&mut rig);
+    desk.how(1, How::Waits);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 5);
+    let id = DeviceId::from_bytes([3; 16]);
+    rig.go(Route::Device(id));
+    settle(&mut rig, 2);
+    rig.click("Effect: Off");
+    settle(&mut rig, 3);
+    let sent = desk.sets().len();
+    desk.how(1, How::Takes);
+    settle(&mut rig, 10);
+    // The other light of the mouse, and nothing for the keyboard.
+    assert_eq!(desk.sets().len(), sent + 1, "{:?}", desk.sets());
+}
+
+/// V14: a device that had the colour already is part of what the person sees, so it is in the scene.
+#[test]
+fn a_scene_has_the_devices_that_had_the_colour_already() {
+    let mut had = basilisk();
+    had.peripheral.id = DeviceId::from_bytes([9; 16]);
+    had.peripheral.name = Some("Razer Cobra".to_owned());
+    let desk = Desk::of(vec![basilisk(), keychron(), had]);
+    for zone in [LightZone::Logo, LightZone::Wheel] {
+        desk.elsewhere(9, &shows(zone, LightEffect::Static, Some(BLUE)));
+    }
+    let mut rig = page(&desk, ThemeMode::Dark);
+    blue(&mut rig);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 10);
+    rig.click(words::KEEP_SCENE);
+    settle(&mut rig, 2);
+    rig.click("Name of the scene");
+    rig.type_text("Blue desk");
+    rig.advance_ms(50);
+    rig.click("Save scene");
+    settle(&mut rig, 1);
+    let library = rig.core().scenes.library();
+    let scene = library.get(dc_api::scenes::Group::Scenes, "Blue desk");
+    assert_eq!(scene.unwrap().len(), 5);
+}
+
+/// V15: the file is damaged while the page is open.
+#[test]
+fn a_file_that_fails_during_the_run_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let desk = Desk::of(vec![basilisk(), keychron()]);
+    let mut rig = page(&desk, ThemeMode::Dark);
+    let repaint: dc_api::Repaint = Arc::new(|| {});
+    rig.core_mut().one_colour = OneColour::start(dir.path().to_owned(), repaint);
+    rig.go(Route::Home);
+    rig.go(Route::OneColour);
+    disk(&mut rig, 10);
+    blue(&mut rig);
+    std::fs::write(dir.path().join(dc_api::one_colour::FILE), "{").unwrap();
+    rig.click("Set on 2 devices");
+    disk(&mut rig, 20);
+    assert!(
+        has(&rig, "Blue: 0 of 2 devices confirmed it."),
+        "{:#?}",
+        painted(&rig)
+    );
+    assert!(has(&rig, "lights-before.json"));
+    assert_eq!(desk.sets(), []);
+}
+
+/// As [`settle`], with time for the thread that has the file.
+fn disk(rig: &mut Rig, times: usize) {
+    for _ in 0..times {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        settle(rig, 1);
+    }
 }

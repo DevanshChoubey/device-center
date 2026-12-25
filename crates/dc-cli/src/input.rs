@@ -103,8 +103,9 @@ pub(crate) enum InputCommand {
     /// One colour, or none, on every connected mouse and keyboard whose lights can be set. Says what each device
     /// would do; with `--yes` sends it, one device after the other, and waits for each to confirm it.
     LightsAll {
-        /// Six hex digits, such as 2f6bff; `off`; or `put-back`, for what the lights showed before the first colour.
-        #[arg(value_name = "COLOUR|off|put-back", value_parser = lights_all::asked)]
+        /// Six hex digits, such as 2f6bff; `off`; `put-back`, for what the lights showed before the first colour; or
+        /// `forget`, to give that up for good.
+        #[arg(value_name = "COLOUR|off|put-back|forget", value_parser = lights_all::asked)]
         light: lights_all::Asked,
         /// Only say what each device would do, and send nothing. So it is without `--yes`, too.
         #[arg(long, conflicts_with = "yes")]
@@ -116,6 +117,10 @@ pub(crate) enum InputCommand {
         /// once for each such device.
         #[arg(long, value_name = "DEVICE")]
         no_way_back: Vec<String>,
+        /// With `put-back`: also this device, though something else changed its lights since. Give it once for each such
+        /// device.
+        #[arg(long, value_name = "DEVICE")]
+        changed_elsewhere: Vec<String>,
     },
 }
 
@@ -160,10 +165,12 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             dry_run,
             yes,
             no_way_back,
+            changed_elsewhere,
         } => {
             let options = lights_all::Options {
                 yes: *yes && !dry_run,
                 no_way_back,
+                changed_elsewhere,
             };
             lights_all::run(cli, &devices, *light, &options)
         }

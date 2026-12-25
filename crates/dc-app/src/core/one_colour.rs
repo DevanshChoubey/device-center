@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use dc_api::input_devices::InputState;
-use dc_api::one_colour::{Do, Kept, Run, Wish, changed_elsewhere, has_light};
+use dc_api::one_colour::{
+    Do, Goal, Kept, Plan, Run, Shows, Wish, changed_elsewhere, changes_elsewhere, has_light, plan,
+};
 use dc_api::scenes::Item;
 use dc_core::DeviceId;
 
@@ -28,6 +30,7 @@ impl AppCore {
 
     /// The page opens: it begins anew, but for a run that goes or that can be tried again.
     pub(super) fn open_lights(&mut self) {
+        self.one_colour.start_over();
         let over = self.one_colour.run().is_some_and(|r| {
             let (here, away) = r.failed(self.input_devices.list());
             here.is_empty() && away.is_empty()
@@ -36,6 +39,26 @@ impl AppCore {
             self.one_colour.step = Step::Before;
         }
         self.look_at_lights();
+    }
+
+    /// The page is left: a put back that was only asked for does not go out. A run goes on.
+    pub(super) fn leave_lights(&mut self) {
+        self.one_colour.start_over();
+    }
+
+    /// The person chose something else for the devices, such as a scene: nothing more is sent for a colour.
+    pub(super) fn cut_lights(&mut self) {
+        self.one_colour.start_over();
+        if let Some(run) = &mut self.one_colour.run {
+            run.cut();
+        }
+    }
+
+    /// The person set the lights of this device themselves: a run leaves them so.
+    pub(super) fn leave_lights_of(&mut self, id: DeviceId) {
+        if let Some(run) = &mut self.one_colour.run {
+            run.leave_alone(id);
+        }
     }
 
     /// Reads what the lights show, and what can be put back. Not while something is sent.
@@ -63,8 +86,11 @@ impl AppCore {
     /// Its part of a tick: the readings, the disk, and the next step of the run.
     pub(super) fn tick_one_colour(&mut self) -> bool {
         let mut changed = self.one_colour.poll();
-        // Both read devices aside, and a reading is told only once: a scene goes first.
+        // Both read devices aside, and a reading is told only once: a scene goes first. What is on its way is answered.
         if self.scenes.run.is_some() || self.closing.is_some() {
+            if self.one_colour.step == Step::Sending {
+                changed |= self.drive_lights(false);
+            }
             return changed;
         }
         changed |= self.take_looks();
@@ -78,7 +104,7 @@ impl AppCore {
             }
         }
         if self.one_colour.step == Step::Sending {
-            changed |= self.drive_lights();
+            changed |= self.drive_lights(true);
         }
         changed
     }
@@ -105,19 +131,20 @@ impl AppCore {
         ended
     }
 
-    /// Takes in the answers of the run and does what is due.
-    fn drive_lights(&mut self) -> bool {
+    /// Takes in the answers of the run and, when it is its turn (`goes`), does what is due.
+    fn drive_lights(&mut self, goes: bool) -> bool {
         let Some(mut run) = self.one_colour.run.take() else {
             return false;
         };
+        let goes = goes || run.is_cut();
         let now = self.clock.now();
         let mut changed = false;
         if let Some(result) = self.one_colour.written() {
-            run.was_kept(&result);
+            run.was_kept(result);
             changed = true;
         }
         match run.asked() {
-            Some(Do::Read(id)) => {
+            Some(Do::Read(id)) if goes => {
                 if let Some(result) = self.read_of(id) {
                     run.was_read(id, &result, self.input_devices.list());
                     changed = true;
@@ -129,16 +156,24 @@ impl AppCore {
                     changed = true;
                 }
             }
-            Some(Do::Keep(_)) | None => {}
+            Some(Do::Read(_) | Do::Keep(_)) | None => {}
         }
         let busy = run.turn().is_some_and(|id| self.input_devices.busy(id));
-        if !busy && let Some(next) = run.due(self.input_devices.list(), now) {
+        while goes
+            && !busy
+            && let Some(next) = run.due(self.input_devices.list(), now)
+        {
             changed = true;
             match next {
                 Do::Read(id) => self.input_devices.read_aside(id, false),
                 Do::Set(id, setting) => self.input_devices.request(id, setting),
-                Do::Keep(kept) => self.one_colour.save(kept),
+                Do::Keep(edits) => self.one_colour.edit(edits),
             }
+            // Without a disk that is done already.
+            let Some(result) = self.one_colour.written() else {
+                break;
+            };
+            run.was_kept(result);
         }
         let done = run.done();
         self.one_colour.run = Some(run);
@@ -175,10 +210,16 @@ impl AppCore {
         let Some(kept) = self.kept_lights() else {
             return;
         };
-        let run = Run::back(kept, &|id| {
+        let seen = self.input_devices.list().iter();
+        let seen = seen.map(|d| (d.peripheral.id, changes_elsewhere(d, &kept)));
+        let seen = seen.collect();
+        let named = |(id, model): (DeviceId, &str)| {
             let shown = self.input_devices.get(id);
-            shown.map(|s| crate::view::input::name(s))
-        });
+            let name = shown.map_or_else(|| model.to_owned(), |s| crate::view::input::name(s));
+            (id, name)
+        };
+        let devices: Vec<_> = kept.devices().into_iter().map(named).collect();
+        let run = Run::back(kept, &devices, &seen);
         self.start_lights(run);
         self.one_colour.wish = None;
     }
@@ -193,21 +234,29 @@ impl AppCore {
     /// Does what the page asked for; the page to go to.
     pub(crate) fn apply_one_colour(&mut self, intent: OneIntent) -> Option<Route> {
         let page = &mut self.one_colour;
+        // While it is sent, only the end of it can be asked for.
+        if page.step == Step::Sending && intent != OneIntent::Stop {
+            return None;
+        }
         match intent {
             OneIntent::Choose(wish) => {
+                page.start_over();
                 page.wish = Some(wish);
                 page.step = Step::Before;
             }
-            OneIntent::Turn(id, on) => {
+            OneIntent::Turn(id, on, loses) => {
+                page.agreed.remove(&id);
                 if on {
                     page.off.remove(&id);
-                    page.anyway.insert(id);
+                    if !loses.is_empty() {
+                        page.agreed.insert(id, loses);
+                    }
                 } else {
-                    page.anyway.remove(&id);
                     page.off.insert(id);
                 }
             }
             OneIntent::Look => {
+                page.start_over();
                 page.step = Step::Before;
                 self.look_at_lights();
             }
@@ -215,7 +264,7 @@ impl AppCore {
                 let (Some(wish), Some(kept)) = (self.one_colour.wish, self.kept_lights()) else {
                     return None;
                 };
-                let run = Run::new(wish, &devices, &self.one_colour.anyway, kept);
+                let run = Run::new(wish, &devices, &self.one_colour.agreed, kept);
                 self.start_lights(run);
             }
             OneIntent::Stop => {
@@ -230,12 +279,21 @@ impl AppCore {
                 }
             }
             OneIntent::PutBack => {
+                page.start_over();
                 page.step = Step::Before;
                 page.back_wanted = true;
                 self.look_at_lights();
             }
             OneIntent::PutBackNow => self.put_lights_back(),
             OneIntent::Cancel => page.step = Step::Before,
+            OneIntent::Forget => {
+                page.start_over();
+                page.step = Step::AskForget;
+            }
+            OneIntent::ForgetNow => {
+                page.step = Step::Before;
+                page.forget();
+            }
             OneIntent::KeepScene => return self.keep_lights_as_scene(),
         }
         None
@@ -248,7 +306,19 @@ impl AppCore {
             let items = l.targets.iter().cloned().map(Item::Input);
             items.map(|i| (l.id, i)).collect::<Vec<_>>()
         };
-        let chosen: Vec<_> = run.lines().iter().filter(well).flat_map(of).collect();
+        let mut chosen: Vec<_> = run.lines().iter().filter(well).flat_map(of).collect();
+        if let Goal::Set(wish) = run.goal() {
+            // Those that had it already were not in the run.
+            let others = self.input_devices.list().iter();
+            for device in others.filter(|d| run.lines().iter().all(|l| l.id != d.peripheral.id)) {
+                let id = device.peripheral.id;
+                if let Plan::Nothing { shows, targets, .. } = plan(device, wish, run.kept())
+                    && shows != Shows::Same
+                {
+                    chosen.extend(targets.into_iter().map(|t| (id, Item::Input(t))));
+                }
+            }
+        }
         Some(self.new_scene_of(&chosen))
     }
 
@@ -259,5 +329,25 @@ impl AppCore {
             Wish::Colour(colour) => crate::view::input::colour_name(colour),
             Wish::Off => "Off".to_owned(),
         }
+    }
+}
+
+/// What the page's buttons do, for a test without a window.
+#[cfg(feature = "test-seams")]
+impl AppCore {
+    /// As if the page asked for this.
+    pub fn one_colour_does(&mut self, intent: OneIntent) {
+        self.apply_one_colour(intent);
+    }
+
+    /// Takes in what the disk did, and nothing else.
+    pub fn one_colour_polls(&mut self) {
+        self.one_colour.poll();
+    }
+
+    /// As if the person put this scene on.
+    pub fn scene_by_hand(&mut self, name: &str) -> bool {
+        use dc_api::scenes::{By, Group};
+        self.put_on(Group::Scenes, name, By::Hand, false)
     }
 }

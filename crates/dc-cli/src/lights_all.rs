@@ -2,15 +2,16 @@
 //! (`dc_api::one_colour`), and what they showed before.
 //!
 //! Without `--yes` it reads the devices, says what each would do and sends nothing. What the lights showed is kept in the
-//! same file as the app's, so either can put back what the other set.
+//! same file as the app's, so either can put back what the other set, also while both run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
-use dc_api::input_devices::{Colour, InputDevices, InputSnapshot};
+use dc_api::input_devices::{Colour, InputDevices, InputSetting, InputSnapshot};
 use dc_api::one_colour::{
-    Do, Kept, Plan, Run, Shows, State, Wish, changed_elsewhere, not_read, plan, plan_back,
+    Deed, Do, Edit, Kept, KeptError, Plan, Run, Shows, State, Store, Wish, changed_elsewhere,
+    changes_elsewhere, not_read, plan, plan_back, what_is_kept,
 };
 use dc_core::{Clock, DeviceId, Timestamp};
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ const TICK: Duration = Duration::from_millis(50);
 pub(crate) enum Asked {
     Wish(Wish),
     PutBack,
+    /// Give up what is kept.
+    Forget,
 }
 
 impl Asked {
@@ -34,6 +37,7 @@ impl Asked {
             Self::Wish(Wish::Off) => "off".to_owned(),
             Self::Wish(Wish::Colour(c)) => hex(c),
             Self::PutBack => "put-back".to_owned(),
+            Self::Forget => "forget".to_owned(),
         }
     }
 }
@@ -42,14 +46,15 @@ fn hex(c: Colour) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// `off`, `put-back`, or a colour as `dcx input set` takes it.
+/// `off`, `put-back`, `forget`, or a colour as `dcx input set` takes it.
 pub(crate) fn asked(text: &str) -> Result<Asked, String> {
     match text {
         "off" => Ok(Asked::Wish(Wish::Off)),
         "put-back" => Ok(Asked::PutBack),
+        "forget" => Ok(Asked::Forget),
         colour => crate::args_input::colour(colour)
             .map(|c| Asked::Wish(Wish::of(c)))
-            .map_err(|e| format!("{e}, or `off`, or `put-back`")),
+            .map_err(|e| format!("{e}, or `off`, `put-back` or `forget`")),
     }
 }
 
@@ -57,6 +62,7 @@ pub(crate) fn asked(text: &str) -> Result<Asked, String> {
 pub(crate) struct Options<'a> {
     pub(crate) yes: bool,
     pub(crate) no_way_back: &'a [String],
+    pub(crate) changed_elsewhere: &'a [String],
 }
 
 /// What one device would do, and how it ended.
@@ -64,9 +70,10 @@ struct Row {
     id: DeviceId,
     name: String,
     plan: Plan,
-    /// Something else changed its lights since they were kept.
+    /// Something else changed its lights since they were kept, and to this.
     elsewhere: Option<String>,
-    /// The person said that it may be changed though it cannot be put back.
+    changes: Vec<InputSetting>,
+    /// The person named it: it is changed though what it shows now is lost then.
     anyway: bool,
     /// How it ended, once it was sent: a word and a sentence, and whether it has what was asked for.
     ended: Option<(&'static str, String, bool)>,
@@ -75,7 +82,13 @@ struct Row {
 impl Row {
     /// Whether it is changed.
     fn goes(&self) -> bool {
-        matches!(&self.plan, Plan::Does(deed) if deed.no_way_back.is_none() || self.anyway)
+        let lost = |d: &Deed| d.no_way_back.is_some() || self.elsewhere.is_some();
+        matches!(&self.plan, Plan::Does(deed) if self.anyway || !lost(deed))
+    }
+
+    /// Whether the run of a put back has it: not one that waits for the person to name it.
+    fn is_asked(&self) -> bool {
+        self.goes() || !matches!(self.plan, Plan::Does(_))
     }
 
     fn text(&self) -> String {
@@ -94,9 +107,12 @@ impl Row {
             Plan::LeftOut(why) => format!("Left out: {why}"),
             Plan::NotRead => "Left out: its settings could not be read".to_owned(),
         };
-        match &self.elsewhere {
-            Some(elsewhere) => format!("{text}. {elsewhere}"),
-            None => text,
+        match (&self.elsewhere, &self.plan) {
+            (Some(elsewhere), Plan::Does(_)) if !self.anyway => {
+                format!("Left out: {elsewhere}. Name it with --changed-elsewhere to put it back")
+            }
+            (Some(elsewhere), _) => format!("{text}. {elsewhere}"),
+            (None, _) => text,
         }
     }
 
@@ -137,24 +153,34 @@ pub(crate) fn run(
 ) -> Result<u8, Failure> {
     let dir = app::data_dir()?;
     let kept = Kept::load(&dir).map_err(|e| Failure::new(1, e.to_string()))?;
-    if asked == Asked::PutBack && kept.is_empty() {
+    if matches!(asked, Asked::PutBack | Asked::Forget) && kept.is_empty() {
         return Err(Failure::new(
             1,
             "There is nothing to put back: no light was changed with `lights-all`, or all are as before.",
         ));
     }
+    if asked == Asked::Forget {
+        return forget(cli, devices, kept, &dir, options.yes);
+    }
+    let named = match asked {
+        Asked::PutBack => options.changed_elsewhere,
+        Asked::Wish(_) | Asked::Forget => options.no_way_back,
+    };
     let mut anyway = BTreeSet::new();
-    for query in options.no_way_back {
+    for query in named {
         anyway.insert(input::find(devices, query)?.peripheral.id);
     }
     let mut rows = rows(devices, asked, &kept, &anyway);
     let any = rows.iter().any(Row::goes);
     let since = kept.read_at();
-    if options.yes && any {
-        if !cli.json {
+    // One that is as before already gets nothing, and is not kept any longer.
+    let is_back = |r: &Row| asked == Asked::PutBack && matches!(r.plan, Plan::Nothing { .. });
+    let mut error = None;
+    if options.yes && (any || rows.iter().any(is_back)) {
+        if any && !cli.json {
             say("Sending, one device after the other…")?;
         }
-        send(devices, asked, &dir, kept, &mut rows);
+        error = send(devices, asked, &dir, kept, &mut rows);
     }
     let sent = rows.iter().any(|r| r.ended.is_some());
     if cli.json {
@@ -165,13 +191,19 @@ pub(crate) fn run(
             "asked": asked.word(),
             "sent": sent,
             "kept_since": since,
+            "error": error.map(|e| e.to_string()),
             "devices": all,
         });
         say(&out.to_string())?;
     } else {
         tell(&rows, asked, since, sent)?;
+        if let Some(error) = error {
+            say(&error.to_string())?;
+        }
     }
-    let failed = |r: &Row| r.ended.as_ref().is_some_and(|(_, _, well)| !well);
+    // One that was only left out because nobody named it is not put back, and a script is to know that.
+    let waits = |r: &Row| sent && asked == Asked::PutBack && !r.is_asked();
+    let failed = |r: &Row| waits(r) || r.ended.as_ref().is_some_and(|(_, _, well)| !well);
     Ok(if rows.iter().any(failed) {
         NOT_CONFIRMED
     } else {
@@ -191,7 +223,7 @@ fn rows(
         let now = input::now(devices, device.clone());
         let mut plan = match asked {
             Asked::Wish(wish) => plan(&now, wish, kept),
-            Asked::PutBack => plan_back(&now, kept),
+            Asked::PutBack | Asked::Forget => plan_back(&now, kept),
         };
         if let (Plan::NotRead, Err(error)) = (&plan, &read) {
             plan = Plan::LeftOut(not_read(error));
@@ -203,6 +235,7 @@ fn rows(
             elsewhere: (asked == Asked::PutBack)
                 .then(|| changed_elsewhere(&now, kept))
                 .flatten(),
+            changes: changes_elsewhere(&now, kept),
             anyway: anyway.contains(&id),
             ended: None,
         }
@@ -221,6 +254,7 @@ fn rows(
                         .to_owned(),
                 ),
                 elsewhere: None,
+                changes: Vec::new(),
                 anyway: false,
                 ended: None,
             },
@@ -230,22 +264,80 @@ fn rows(
     kept.devices().into_iter().map(of).collect()
 }
 
-/// Sends what the rows say, and writes down how each ended.
-fn send(devices: &InputDevices, asked: Asked, dir: &Path, kept: Kept, rows: &mut [Row]) {
+/// Gives up what is kept, once with `--yes`; before that it names the devices and what each had.
+fn forget(
+    cli: &Cli,
+    devices: &InputDevices,
+    kept: Kept,
+    dir: &Path,
+    yes: bool,
+) -> Result<u8, Failure> {
+    let here = input::shown(devices);
+    let of = |(id, model): (DeviceId, &str)| {
+        let shown = here.iter().find(|d| d.peripheral.id == id);
+        let name = shown.and_then(|d| d.peripheral.name.clone());
+        let name = name.unwrap_or_else(|| model.to_owned());
+        (id, name, what_is_kept(&kept, id))
+    };
+    let all: Vec<_> = kept.devices().into_iter().map(of).collect();
+    if yes {
+        let mut store = Store::new(dir.to_owned());
+        store
+            .edit(&[Edit::forget(kept)])
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+    }
+    if cli.json {
+        let one = |(id, name, had): &(DeviceId, String, String)| json!({"id": id.to_string(), "name": name, "had": had});
+        let out = json!({
+            "format": dc_api::json::FORMAT,
+            "asked": Asked::Forget.word(),
+            "forgotten": yes,
+            "devices": all.iter().map(one).collect::<Vec<_>>(),
+        });
+        say(&out.to_string())?;
+        return Ok(0);
+    }
+    for (_, name, had) in &all {
+        say(&format!("{name}: {had}."))?;
+    }
+    say(if yes {
+        "Forgotten. The lights stay as they are now, and this can never be put back."
+    } else {
+        "Nothing was forgotten. Add --yes to forget this: it can never be put back then."
+    })?;
+    Ok(0)
+}
+
+/// Sends what the rows say, and writes down how each ended. Why the file could not be read or written, if so.
+fn send(
+    devices: &InputDevices,
+    asked: Asked,
+    dir: &Path,
+    kept: Kept,
+    rows: &mut [Row],
+) -> Option<KeptError> {
     let going = || rows.iter().filter(|r| r.goes());
     let mut run = match asked {
         Asked::Wish(wish) => {
             let list: Vec<_> = going().map(|r| (r.id, r.name.clone())).collect();
-            let anyway = going().filter(|r| r.anyway).map(|r| r.id).collect();
-            Run::new(wish, &list, &anyway, kept)
+            let agreed = going().filter(|r| r.anyway).filter_map(|r| match &r.plan {
+                Plan::Does(deed) => Some((r.id, deed.loses.clone())),
+                Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => None,
+            });
+            Run::new(wish, &list, &agreed.collect(), kept)
         }
-        Asked::PutBack => {
-            let names: Vec<_> = rows.iter().map(|r| (r.id, r.name.clone())).collect();
-            Run::back(kept, &|id| {
-                names.iter().find(|n| n.0 == id).map(|n| n.1.clone())
-            })
+        Asked::PutBack | Asked::Forget => {
+            let asked = || rows.iter().filter(|r| r.is_asked());
+            let list: Vec<_> = asked().map(|r| (r.id, r.name.clone())).collect();
+            // What was said of it a moment ago is what the person agreed to by naming it.
+            let seen: BTreeMap<_, _> = asked()
+                .filter(|r| r.anyway)
+                .map(|r| (r.id, r.changes.clone()))
+                .collect();
+            Run::back(kept, &list, &seen)
         }
     };
+    let mut store = Store::new(dir.to_owned());
     let clock = Clock::system();
     while !run.done() {
         match run.due(&devices.snapshots(), clock.now()) {
@@ -253,7 +345,7 @@ fn send(devices: &InputDevices, asked: Asked, dir: &Path, kept: Kept, rows: &mut
                 let read = devices.read_settings(id).wait();
                 run.was_read(id, &read, &devices.snapshots());
             }
-            Some(Do::Keep(kept)) => run.was_kept(&kept.save(dir)),
+            Some(Do::Keep(edits)) => run.was_kept(store.edit(&edits)),
             Some(Do::Set(id, setting)) => {
                 let answer = devices.set(id, setting).wait();
                 run.answered(id, &answer, &devices.snapshots(), clock.now());
@@ -269,6 +361,7 @@ fn send(devices: &InputDevices, asked: Asked, dir: &Path, kept: Kept, rows: &mut
             row.ended = Some((end.word(), sentence, end.is_well()));
         }
     }
+    run.kept_error()
 }
 
 fn tell(
@@ -292,7 +385,15 @@ fn tell(
     if sent {
         let ended = || rows.iter().filter_map(|r| r.ended.as_ref());
         let well = ended().filter(|(_, _, well)| *well).count();
-        return say(&format!("{well} of {} confirmed.", ended().count()));
+        say(&format!("{well} of {} confirmed.", ended().count()))?;
+        return if rows
+            .iter()
+            .any(|r| r.ended.is_none() && r.elsewhere.is_some())
+        {
+            say("What was changed elsewhere stays as it is until you name its device.")
+        } else {
+            Ok(())
+        };
     }
     if rows.iter().any(Row::goes) {
         say("Nothing was sent. Add --yes to send this.")
@@ -316,6 +417,7 @@ mod tests {
         assert_eq!(asked("off"), Ok(Asked::Wish(Wish::Off)));
         assert_eq!(asked("#000000"), Ok(Asked::Wish(Wish::Off)));
         assert_eq!(asked("put-back"), Ok(Asked::PutBack));
+        assert_eq!(asked("forget"), Ok(Asked::Forget));
         assert!(asked("dark").unwrap_err().contains("put-back"));
         assert_eq!(asked("#2F6BFF").unwrap().word(), "#2f6bff");
     }

@@ -7,7 +7,7 @@ const ONE = (() => {
   const go = (k, label, cls = "small", off) => `<button class="btn ${cls}" ${off ? "disabled" : ""} data-fx="one::${k}:">${label}</button>`;
   const dot = c => c === "off" ? `<i class="one-dot none" role="img" aria-label="Off"></i>` : c ? `<i class="one-dot" style="--sw:#${c}" role="img" aria-label="Colour"></i>` : "";
   const tick = (on, name, off) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${name}" ${off ? "disabled" : ""} data-toggle="one"></button>`;
-  const mark = { ok: `<span class="one-mark ok">Confirmed</span>`, wait: `<span class="one-mark">Waiting</span>`, sent: `<span class="spin-s"></span>`, bad: `<span class="one-mark bad">Unplugged</span>`, ref: `<span class="one-mark bad">Refused</span>`, mute: `<span class="one-mark bad">No answer</span>`, none: `<span class="one-mark warn">Not confirmed</span>` };
+  const mark = { ok: `<span class="one-mark ok">Confirmed</span>`, wait: `<span class="one-mark">Waiting</span>`, sent: `<span class="spin-s"></span>`, bad: `<span class="one-mark bad">Unplugged</span>`, ref: `<span class="one-mark bad">Refused</span>`, mute: `<span class="one-mark bad">No answer</span>`, left: `<span class="one-mark">Left out</span>`, none: `<span class="one-mark warn">Not confirmed</span>` };
   const row = (title, sub, right) => `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span><span class="row-actions">${right || ""}</span></div>`;
   const grp = (title, rows, note) => rows.length ? `<div class="group-title">${title}</div><div class="group">${rows.join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}` : "";
   const banner = (cls, bold, rest) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest}</span></div>`;
@@ -48,9 +48,11 @@ const ONE = (() => {
     part: [["Basilisk V3 Pro", "Logo, wheel and strip", "ok"], ["G502 HERO", "Is not plugged in. Has it: logo. Not: DPI lights", "bad"], ["Keychron Q1 HE", "Sent, and it did not say that it has it", "none"], ["Attack Shark X85 PRO", "It gave no answer and may be asleep or out of reach", "mute"], ["Cobra Pro", "This device cannot be asked for this change", "ref"]],
     backrun: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Waiting for it to confirm", "sent"], ["Keychron Q1 HE", "Its turn comes later", "wait"], ["Attack Shark X85 PRO", "Its turn comes later", "wait"]],
     back: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Breathing, #FF3B30, as before", "ok"], ["Keychron Q1 HE", "One colour, #FFFFFF, as before", "ok"], ["Attack Shark X85 PRO", "Wave, brightness 0%, as before", "ok"]],
+    backleft: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Was changed elsewhere since: One colour, #34D058. Nothing was sent. Put back asks about it first", "left"], ["Keychron Q1 HE", "One colour, #FFFFFF, as before", "ok"], ["Attack Shark X85 PRO", "Brightness 50%: the nearest to brightness 40%, which it had", "ok"], ["Naga V2 Pro", "Does not come back, because it could not be kept: a wave", "left"]],
     backpart: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Is not plugged in", "bad"], ["Keychron Q1 HE", "One colour, #FFFFFF, as before", "ok"], ["Attack Shark X85 PRO", "Sent, and it did not say that it has it. Came back: keys. Not: brightness", "none"]]
   };
   const ASK = [["Basilisk V3 Pro", "Was changed elsewhere since: Breathing, #34D058. Put back goes to what it had before that"], ["G502 HERO", "Breathing, #FF3B30, as before"], ["Keychron Q1 HE", "One colour, #FFFFFF, as before"], ["Attack Shark X85 PRO", "Wave, brightness 0%, as before"]];
+  const KEPT = [["Basilisk V3 Pro", "All colours"], ["G502 HERO", "Breathing, #FF3B30"], ["Keychron Q1 HE", "One colour, #FFFFFF"], ["Naga V2 Pro", "Does not come back, because it could not be kept: a wave"]];
   const list = k => grp(k.startsWith("back") ? "Put back" : "Devices", states[k].map(([n, t, m]) => row(n, t, mark[m])), k.startsWith("back") ? "" : NOTE);
   const BACK = "Put back goes to what each device had before the first colour, read at 14:31.";
   const STOPS = "A device that has its colour already keeps it. You can put it back.";
@@ -61,7 +63,8 @@ const ONE = (() => {
     switch (k) {
       case "reading": return `${HEAD}${LEAD}${picker("")}<div class="group-title">Devices</div><div class="group"><div class="status-line" role="status"><span class="spin-s"></span><span>Reading the lights of 11 devices: 3 read…</span></div></div>`;
       case "choose": return `${HEAD}${LEAD}${picker("")}${grp("Can be set", [...DEV.map(d => row(d.n, d.n === "Apex 3 TKL" ? "Only brightness" : "Colour and Off")), row("MonsGeek M1 V5 TMR", "Only Off"), row(WAVE.n, "Colour and Off")])}${grp("Left out", OUT.slice(1).map(([n, t]) => row(n, t)))}`;
-      case "kept": return `${HEAD}${LEAD}${picker("")}${grp("Can be set", DEV.map(d => row(d.n, d.n === "Apex 3 TKL" ? "Only brightness" : "Colour and Off")))}<div class="chk-actions">${go("backrun", "Put back", "")}${go("reading", "Look again", "")}</div><div class="chk-note">${BACK}</div>`;
+      case "kept": return `${HEAD}${LEAD}${picker("")}${grp("Can be set", DEV.map(d => row(d.n, d.n === "Apex 3 TKL" ? "Only brightness" : "Colour and Off")))}<div class="chk-actions">${go("backrun", "Put back", "")}${go("reading", "Look again", "")}${go("forget", "Forget what was kept…", "")}</div><div class="chk-note">${BACK}</div>`;
+      case "forget": return `${HEAD}${banner("warn", "Forget what the lights showed before?", "Their lights stay as they are now, and it can never be put back.")}${grp("Devices", KEPT.map(([n, t]) => row(n, t)))}<div class="chk-actions">${go("choose", "Forget", "red")}${go("kept", "Cancel", "")}</div><div class="chk-note">${BACK}</div>`;
       case "off": return plan("o", "off"); case "own": return plan("c", "2f6bff", { own: true }); case "wave": return plan("c", "2f6bff", { wave: true });
       case "none": return `${HEAD}${LEAD}${grp("Left out", OUT.slice(3).map(([n, t]) => row(n, t)))}<p class="chk-lead" style="margin-top:14px">No connected mouse or keyboard has lights that can be set here now.</p><div class="chk-actions">${go("reading", "Look again", "")}</div>`;
       case "run": return after(k, "", go("done", "Stop after this one", ""), STOPS);
@@ -73,15 +76,16 @@ const ONE = (() => {
       case "backrun": return after(k, "", "");
       case "back": return after(k, banner("info", "Put back: 4 of 4 devices confirmed it.", "They have what they had at 14:31."), "");
       case "backpart": return after(k, banner("warn", "Put back: 2 of 4 devices confirmed it.", "Nothing is tried again by itself."), go("backrun", "Try again on 1 device", "primary"), LATER);
+      case "backleft": return after(k, banner("warn", "Put back: 3 of 5 devices confirmed it.", "Nothing is tried again by itself."), go("backask", "Put back", "primary"), BACK);
       default: return plan("c", "2f6bff");
     }
   };
   const V = f => ({ view: "onecolour", f: { one: f } });
   const all = {
     "one-home": ["Home: the row", { view: "home", f: { one: "home" } }],
-    "one-reading": ["Reading what the devices have", V("reading")], "one-choose": ["No colour chosen yet", V("choose")], "one-kept": ["Opened later, with something to put back", V("kept")], "one-ready": ["Blue: what will happen", V("ready")], "one-own": ["Another colour", V("own")], "one-off": ["Off: what will happen", V("off")],
+    "one-reading": ["Reading what the devices have", V("reading")], "one-choose": ["No colour chosen yet", V("choose")], "one-kept": ["Opened later, with something to put back", V("kept")], "one-forget": ["Forget what was kept?", V("forget")], "one-ready": ["Blue: what will happen", V("ready")], "one-own": ["Another colour", V("own")], "one-off": ["Off: what will happen", V("off")],
     "one-wave": ["One that cannot be put back, turned on", V("wave")], "one-none": ["Nothing can be set", V("none")], "one-run": ["Sending", V("run")], "one-run-read": ["Sending: the next one is read", V("runread")], "one-done": ["All confirmed", V("done")], "one-same": ["All had it already", V("same")],
-    "one-part": ["Unplugged, not confirmed, refused", V("part")], "one-back-ask": ["Put back: one was changed elsewhere", V("backask")], "one-back-run": ["Putting back", V("backrun")], "one-back": ["All put back", V("back")], "one-back-part": ["Not all put back", V("backpart")]
+    "one-part": ["Unplugged, not confirmed, refused", V("part")], "one-back-ask": ["Put back: one was changed elsewhere", V("backask")], "one-back-run": ["Putting back", V("backrun")], "one-back": ["All put back", V("back")], "one-back-part": ["Not all put back", V("backpart")], "one-back-left": ["Two of them left out", V("backleft")]
   };
   return {
     open: () => S.view === "onecolour", page,

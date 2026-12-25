@@ -121,6 +121,8 @@ pub struct InputSnapshot {
     pub peripheral: Peripheral,
     /// The id of what is plugged in: the same for all devices of one receiver.
     pub plugged: DeviceId,
+    /// The maker's and the product's number of what is plugged in.
+    pub ids: (u16, u16),
     /// Its slot at the receiver.
     pub slot: u8,
     /// Its entries in the system's list of batteries, where the system says which device is in which slot; `None`

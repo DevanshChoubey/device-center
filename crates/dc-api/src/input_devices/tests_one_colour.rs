@@ -14,7 +14,8 @@ use super::tests_razer::{Mood, Mouse as Basilisk};
 use super::tests_via::Keyboard as Via;
 use super::*;
 use crate::one_colour::{
-    Do, End, Goal, Kept, Plan, Run, State, Wish, changed_elsewhere, has_light, plan,
+    Do, End, Goal, Kept, Losses, Plan, Run, State, Store, Wish, changed_elsewhere,
+    changes_elsewhere, has_light, plan,
 };
 
 const BLUE: Colour = Colour {
@@ -42,7 +43,11 @@ impl Board {
         let mut answer = vec![sent[0]];
         match sent[0] {
             0x8F => answer.extend(state.0.to_le_bytes()),
-            0x87 => answer.extend(state.1),
+            0x87 => {
+                answer.extend(state.1);
+                // What nobody knows the meaning of.
+                answer.extend([0xC5; 9]);
+            }
             0x07 => state.1.copy_from_slice(&sent[1..8]),
             0x89 => answer.extend([0, 0, 0, 0, 1]),
             0x86 | 0x83 => answer.push(4),
@@ -204,16 +209,19 @@ impl Rig {
 
     fn start(&self, wish: Wish, anyway: &[DeviceId]) -> Run {
         let kept = Kept::load(self.dir.path()).unwrap();
-        Run::new(
-            wish,
-            &self.devices(),
-            &anyway.iter().copied().collect(),
-            kept,
-        )
+        let loses = |s: &InputSnapshot| match plan(s, wish, &kept) {
+            Plan::Does(deed) => deed.loses,
+            Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } => Losses::default(),
+        };
+        let all = self.service.snapshots();
+        let named = all.iter().filter(|s| anyway.contains(&s.peripheral.id));
+        let agreed = named.map(|s| (s.peripheral.id, loses(s))).collect();
+        Run::new(wish, &self.devices(), &agreed, kept)
     }
 
     /// Does all that is due, as a front end does.
     fn finish(&self, mut run: Run) -> Run {
+        let mut store = Store::new(self.dir.path().to_owned());
         while !run.done() {
             let next = run.due(&self.service.snapshots(), self.clock.now());
             match next {
@@ -221,7 +229,7 @@ impl Rig {
                     let read = self.service.read_settings(id).wait();
                     run.was_read(id, &read, &self.service.snapshots());
                 }
-                Some(Do::Keep(kept)) => run.was_kept(&kept.save(self.dir.path())),
+                Some(Do::Keep(edits)) => run.was_kept(store.edit(&edits)),
                 Some(Do::Set(id, setting)) => {
                     let kept = Kept::load(self.dir.path()).unwrap();
                     assert!(!kept.is_empty(), "what it had is on disk first");
@@ -240,7 +248,11 @@ impl Rig {
 
     fn back(&self) -> Run {
         let kept = Kept::load(self.dir.path()).unwrap();
-        self.finish(Run::back(kept, &|_| None))
+        let seen = |s: &InputSnapshot| (s.peripheral.id, changes_elsewhere(s, &kept));
+        let seen = self.service.snapshots().iter().map(seen).collect();
+        let devices = kept.devices().into_iter();
+        let devices: Vec<_> = devices.map(|(id, model)| (id, model.to_owned())).collect();
+        self.finish(Run::back(kept, &devices, &seen))
     }
 
     fn setting(&self, id: DeviceId, field: InputField) -> InputSetting {
@@ -466,28 +478,29 @@ fn an_effect_that_cannot_be_set_again_needs_a_yes() {
     assert_eq!(rig.back().count(), (1, 1));
     // This one rounds every brightness down by a little.
     assert_eq!(via.with(|k| (k.light[0], k.light[1])), ([252, 0], [17, 0]));
-    let run = rig.start(Wish::Colour(BLUE), &[rig.id("Hobby")]);
-    // There is nothing to keep, and it is sent all the same.
-    let mut run = run;
-    while !run.done() {
-        match run.due(&rig.service.snapshots(), rig.clock.now()) {
-            Some(Do::Read(id)) => {
-                let read = rig.service.read_settings(id).wait();
-                run.was_read(id, &read, &rig.service.snapshots());
-            }
-            Some(Do::Keep(kept)) => {
-                assert!(kept.is_empty());
-                run.was_kept(&Ok(()));
-            }
-            Some(Do::Set(id, setting)) => {
-                let answer = rig.service.set(id, setting).wait();
-                run.answered(id, &answer, &rig.service.snapshots(), rig.clock.now());
-            }
-            None => rig.clock.advance(100),
-        }
-    }
+    let run = rig.finish(rig.start(Wish::Colour(BLUE), &[rig.id("Hobby")]));
     assert_eq!(run.count(), (1, 1));
     assert_eq!(via.with(|k| k.light[1]), [1, 0]);
+    // That it had something else is kept, and named; the colour does not count as what it had.
+    let lost = End::LeftOut(
+        "Does not come back, because it could not be kept: an effect that Device Center cannot set"
+            .to_owned(),
+    );
+    assert_eq!(end(&rig.back(), "Hobby"), lost);
+    let green = Wish::Colour(Colour { r: 0, g: 255, b: 0 });
+    assert_eq!(
+        rig.put(green).count(),
+        (1, 1),
+        "nothing is lost by this one"
+    );
+    assert_eq!(end(&rig.back(), "Hobby"), lost);
+    // It has such an effect again: the yes was for the first one.
+    via.with(|k| k.light[1] = [18, 0]);
+    let run = rig.put(Wish::Colour(BLUE));
+    assert!(
+        matches!(end(&run, "Hobby"), End::LeftOut(why) if why.contains("could not be put back"))
+    );
+    assert_eq!(via.with(|k| k.light[1]), [18, 0]);
 }
 
 /// Every report that changes something is one that the page of the device sends for a value it offers.
@@ -711,10 +724,10 @@ fn a_report_has_the_light_byte_by_byte() {
         let text = rig.service.check(device).wait().unwrap().text;
         let colours = light[3];
         let bytes = format!(
-            "light bytes, model {id}: 01 02 04 {colours:02x} 00 00 ff (effect, speed, brightness, colours, red, green, blue), \
-             then 00 00 00 00 00 00 00 00 00"
+            "light bytes, model {id}: 01 02 04 {colours:02x} 00 00 ff (effect, speed, brightness, colours, red, green, blue)\n"
         );
         assert!(text.contains(&bytes), "{text}");
+        assert!(!text.contains("c5"), "{text}");
         let words = "Set the light to one still colour with the keyboard's own keys, then press Check again.";
         assert_eq!(text.contains(words), asks, "{text}");
         assert_eq!(changing(&keyboard, "board").len(), 0);

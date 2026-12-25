@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use dc_api::desktop::notify::Notice;
-use dc_api::input_devices::{KeyRequest, once_each};
+use dc_api::input_devices::{InputSetting, KeyRequest, once_each};
 use dc_api::scenes::{By, Do, Group, Item, Place, Reach, Run, Scene, places, read_first};
 use dc_api::{ApiError, Setting, WriteOutcome};
 use dc_core::DeviceId;
@@ -59,6 +59,7 @@ impl AppCore {
         };
         if by == By::Hand {
             self.put_on_by_hand();
+            self.cut_lights();
         }
         self.scenes.run = Some(Run::new(&scene, &self.scene_places(), by));
         self.scenes.ended = None;
@@ -73,6 +74,12 @@ impl AppCore {
     pub(crate) fn changed_by_hand(&mut self, id: DeviceId, item: &Item) {
         if let Some(run) = &mut self.scenes.run {
             run.changed_by_hand(id, item);
+        }
+        if let Item::Input(
+            InputSetting::Light(..) | InputSetting::Brightness(..) | InputSetting::KeyLight(_),
+        ) = item
+        {
+            self.leave_lights_of(id);
         }
     }
 

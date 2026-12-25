@@ -1,7 +1,8 @@
 //! The plan and the run on made-up devices, without a service. What goes over the wire is in
 //! `input_devices/tests_one_colour.rs`. All values are synthetic.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use dc_core::{Clock, DeviceId, Freshness, Reading, Timestamp, WriteState};
@@ -13,14 +14,14 @@ use crate::input_devices::{
 };
 use crate::{ApiError, WriteOutcome};
 
-const KEYS: LightZone = LightZone::Keys;
-const RED: Colour = Colour { r: 255, g: 0, b: 0 };
+pub(super) const KEYS: LightZone = LightZone::Keys;
+pub(super) const RED: Colour = Colour { r: 255, g: 0, b: 0 };
 
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
     Timestamp::from_millis(1_000)
 }
 
-fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
+pub(super) fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
     let clock = Clock::fixed(now());
     let base = InputDevices::replay("device 1532 00ab\n", [0; 32], clock, Arc::new(|| {})).unwrap();
     base.listed().wait().unwrap();
@@ -42,7 +43,7 @@ fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
     device
 }
 
-fn offer(field: InputField, limits: Limits, read_only: Option<&str>) -> Offer {
+pub(super) fn offer(field: InputField, limits: Limits, read_only: Option<&str>) -> Offer {
     Offer {
         field,
         limits,
@@ -51,7 +52,7 @@ fn offer(field: InputField, limits: Limits, read_only: Option<&str>) -> Offer {
     }
 }
 
-fn lamp(effects: &[LightEffect], colours: bool) -> Offer {
+pub(super) fn lamp(effects: &[LightEffect], colours: bool) -> Offer {
     let limits = Limits::Light {
         effects: effects.to_vec(),
         speeds: 0,
@@ -60,7 +61,7 @@ fn lamp(effects: &[LightEffect], colours: bool) -> Offer {
     offer(InputField::Light(KEYS), limits, None)
 }
 
-fn dimmer() -> Offer {
+pub(super) fn dimmer() -> Offer {
     let limits = Limits::Range {
         min: 0,
         max: 100,
@@ -69,7 +70,7 @@ fn dimmer() -> Offer {
     offer(InputField::Brightness(KEYS), limits, None)
 }
 
-fn shows(effect: LightEffect, colour: Option<Colour>) -> InputSetting {
+pub(super) fn shows(effect: LightEffect, colour: Option<Colour>) -> InputSetting {
     let light = Light {
         effect,
         colour,
@@ -78,18 +79,18 @@ fn shows(effect: LightEffect, colour: Option<Colour>) -> InputSetting {
     InputSetting::Light(KEYS, light)
 }
 
-fn dims(percent: u8) -> InputSetting {
+pub(super) fn dims(percent: u8) -> InputSetting {
     InputSetting::Brightness(KEYS, percent)
 }
 
-const ALL: [LightEffect; 4] = [
+pub(super) const ALL: [LightEffect; 4] = [
     LightEffect::Off,
     LightEffect::Static,
     LightEffect::Breathing,
     LightEffect::Spectrum,
 ];
 
-fn set(device: &mut InputSnapshot, to: &InputSetting) {
+pub(super) fn set(device: &mut InputSnapshot, to: &InputSetting) {
     let value = Reading::Value {
         value: WriteState::Confirmed(to.clone()),
         freshness: Freshness::Snapshot { read_at: now() },
@@ -99,10 +100,35 @@ fn set(device: &mut InputSnapshot, to: &InputSetting) {
 }
 
 /// Plays a run on devices that answer as `answers` says. What was sent.
-fn play(
+pub(super) fn play(
     run: &mut Run,
     devices: &mut [InputSnapshot],
     answers: &dyn Fn(&InputSetting) -> Result<WriteOutcome, ApiError>,
+) -> Vec<InputSetting> {
+    play_with(run, devices, answers, &mut |kept, edits| {
+        Ok(kept.with(edits))
+    })
+}
+
+/// Plays a run on devices that confirm everything, with the file in `dir`.
+pub(super) fn on_disk(
+    run: &mut Run,
+    devices: &mut [InputSnapshot],
+    dir: &Path,
+) -> Vec<InputSetting> {
+    let well = |_: &InputSetting| Ok(WriteOutcome::Confirmed);
+    let mut store = Store::new(dir.to_owned());
+    play_with(run, devices, &well, &mut |_, edits| store.edit(edits))
+}
+
+/// What has the changes written.
+type Disk<'a> = &'a mut dyn FnMut(Kept, &[Edit]) -> Result<Kept, KeptError>;
+
+fn play_with(
+    run: &mut Run,
+    devices: &mut [InputSnapshot],
+    answers: &dyn Fn(&InputSetting) -> Result<WriteOutcome, ApiError>,
+    disk: Disk<'_>,
 ) -> Vec<InputSetting> {
     let mut sent = Vec::new();
     while let Some(next) = run.due(devices, now()) {
@@ -110,7 +136,7 @@ fn play(
         assert_eq!(run.due(devices, now()), None, "one thing at a time");
         match next {
             Do::Read(id) => run.was_read(id, &Ok(()), devices),
-            Do::Keep(_) => run.was_kept(&Ok(())),
+            Do::Keep(edits) => run.was_kept(disk(run.kept().clone(), &edits)),
             Do::Set(id, setting) => {
                 sent.push(setting.clone());
                 let answer = answers(&setting);
@@ -126,21 +152,41 @@ fn play(
     sent
 }
 
-fn named(devices: &[InputSnapshot]) -> Vec<(DeviceId, String)> {
+pub(super) fn named(devices: &[InputSnapshot]) -> Vec<(DeviceId, String)> {
     let one = |d: &InputSnapshot| (d.peripheral.id, d.peripheral.name.clone().unwrap());
     devices.iter().map(one).collect()
 }
 
-fn start(wish: Wish, devices: &[InputSnapshot], kept: Kept) -> Run {
-    Run::new(wish, &named(devices), &BTreeSet::new(), kept)
+pub(super) fn start(wish: Wish, devices: &[InputSnapshot], kept: Kept) -> Run {
+    Run::new(wish, &named(devices), &BTreeMap::new(), kept)
 }
 
-fn words(run: &Run) -> Vec<String> {
+/// Putting back all of `kept`, by who saw no change of something else.
+pub(super) fn back(kept: &Kept) -> Run {
+    let devices = kept.devices().into_iter();
+    let devices: Vec<_> = devices.map(|(id, model)| (id, model.to_owned())).collect();
+    Run::back(kept.clone(), &devices, &BTreeMap::new())
+}
+
+/// What `wish` would lose on these, as one who agrees to all of it.
+pub(super) fn agreed(
+    wish: Wish,
+    devices: &[InputSnapshot],
+    kept: &Kept,
+) -> BTreeMap<DeviceId, Losses> {
+    let of = |d: &InputSnapshot| match plan(d, wish, kept) {
+        Plan::Does(deed) => Some((d.peripheral.id, deed.loses)),
+        Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } => None,
+    };
+    devices.iter().filter_map(of).collect()
+}
+
+pub(super) fn words(run: &Run) -> Vec<String> {
     let lines = run.lines().iter();
     lines.map(|l| l.outcome(run.goal()).unwrap()).collect()
 }
 
-fn said(device: &InputSnapshot, wish: Wish) -> String {
+pub(super) fn said(device: &InputSnapshot, wish: Wish) -> String {
     match plan(device, wish, &Kept::default()) {
         Plan::Does(deed) => deed.line,
         Plan::Nothing { line, .. } => line,
@@ -251,7 +297,7 @@ fn colour_and_brightness_come_back_and_half_of_it_is_told() {
     assert_eq!(sent, [shows(LightEffect::Static, Some(RED)), dims(100)]);
     assert_eq!(words(&run), ["Keys, and brightness"]);
 
-    let mut back = Run::back(run.kept().clone(), &|_| None);
+    let mut back = back(run.kept());
     let sent = play(&mut back, &mut all, &|s| {
         let dims = matches!(s, InputSetting::Brightness(..));
         Ok(if dims {
@@ -300,17 +346,23 @@ fn nothing_is_sent_when_what_was_there_cannot_be_kept_and_a_stop_spares_the_rest
     let all = [one(1), one(2), one(3)];
     let mut run = start(Wish::Off, &all, Kept::default());
     let id = |n: usize| all[n].peripheral.id;
+    // What is on disk is read before the device.
+    assert_eq!(run.due(&all, now()), Some(Do::Keep(Vec::new())));
+    run.was_kept(Ok(Kept::default()));
     assert_eq!(run.due(&all, now()), Some(Do::Read(id(0))));
     run.was_read(id(0), &Ok(()), &all);
-    let Some(Do::Keep(kept)) = run.due(&all, now()) else {
+    let Some(Do::Keep(edits)) = run.due(&all, now()) else {
         panic!("it is kept first");
     };
+    assert_ne!(edits, []);
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a file");
     std::fs::write(&file, "").unwrap();
     // A folder that is a file.
-    run.was_kept(&kept.save(&file));
+    run.was_kept(Store::new(file).edit(&edits));
     assert!(run.kept_error().is_some());
+    assert_eq!(run.due(&all, now()), Some(Do::Keep(Vec::new())));
+    run.was_kept(Ok(Kept::default()));
     assert_eq!(
         run.due(&all, now()),
         Some(Do::Read(id(1))),
@@ -336,23 +388,29 @@ fn the_file_keeps_everything_and_a_strange_one_is_left_as_it_is() {
         vec![(lamp(&ALL, true), shows(LightEffect::Breathing, Some(RED)))],
     )];
     let mut run = start(Wish::Off, &all, Kept::default());
-    play(&mut run, &mut all, &|_| Ok(WriteOutcome::Confirmed));
-    run.kept().save(dir.path()).unwrap();
+    on_disk(&mut run, &mut all, dir.path());
     assert_eq!(Kept::load(dir.path()).as_ref(), Ok(run.kept()));
     let path = dir.path().join(FILE);
     let good = std::fs::read_to_string(&path).unwrap();
     for bad in [
         "{".to_owned(),
-        good.replace("\"version\": 1", "\"version\": 2"),
+        good.replace("\"version\":1", "\"version\":2"),
         good.replace("\"model\"", "\"modell\""),
         good.replace("\"Light\"", "\"Lights\""),
     ] {
         assert_ne!(bad, good);
         std::fs::write(&path, &bad).unwrap();
         assert_eq!(Kept::load(dir.path()), Err(KeptError::NotOurs));
+        let give_up = [Edit::forget(run.kept().clone())];
+        assert_eq!(
+            Store::new(dir.path().to_owned()).edit(&give_up),
+            Err(KeptError::NotOurs),
+            "and it is not written to"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
     }
-    Kept::default().save(dir.path()).unwrap();
+    std::fs::write(&path, &good).unwrap();
+    on_disk(&mut back(run.kept()), &mut all, dir.path());
     assert!(!path.exists());
 }
 
@@ -389,16 +447,25 @@ fn every_change_is_one_that_the_offers_take() {
                     for wish in [Wish::Off, Wish::Colour(RED)] {
                         let mut all = vec![device(1, own.clone())];
                         let offers = all[0].settings.clone().unwrap().offers;
-                        let ids = [all[0].peripheral.id].into();
+                        let ids = agreed(wish, &all, &Kept::default());
                         let mut run = Run::new(wish, &named(&all), &ids, Kept::default());
                         let mut sent = play(&mut run, &mut all, &|_| Ok(WriteOutcome::Confirmed));
-                        let mut back = Run::back(run.kept().clone(), &|_| None);
+                        let mut back = back(run.kept());
                         sent.extend(play(&mut back, &mut all, &|_| Ok(WriteOutcome::Confirmed)));
-                        assert!(
-                            back.lines()
-                                .iter()
-                                .all(|l| l.state == State::Ended(End::Confirmed))
-                        );
+                        // All of it, but for what the person agreed to lose: that is said, and stays noted.
+                        let lost = ids.values().any(|l| !l.is_empty());
+                        assert_eq!(!back.kept().is_empty(), lost);
+                        for (line, said) in back.lines().iter().zip(words(&back)) {
+                            let State::Ended(end) = &line.state else {
+                                panic!("{line:?}");
+                            };
+                            let told = said.contains("Does not come back")
+                                || said.contains("was not kept");
+                            assert_eq!(told, lost, "{said}");
+                            assert!(
+                                *end == End::Confirmed || lost && matches!(end, End::LeftOut(_))
+                            );
+                        }
                         changes = changes.saturating_add(sent.len());
                         for one in sent {
                             assert!(offers.iter().any(|o| o.takes(&one)), "{one:?} {offers:?}");

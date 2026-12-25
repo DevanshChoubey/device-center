@@ -19,7 +19,11 @@ pub(super) struct State {
     name: &'static [u8],
     list: Vec<u8>,
     pub(super) profile: Vec<u8>,
+    /// Its second stored profile, once it has one, and whether that one is in use.
+    pub(super) second: Vec<u8>,
+    pub(super) on_second: bool,
     writing: Vec<u8>,
+    sector: u8,
     /// How many profiles were stored.
     pub(super) stored: usize,
     /// 1: its profiles decide, 2: the computer.
@@ -65,11 +69,24 @@ impl Mouse {
             name,
             list: sealed(list),
             profile: sealed(profile),
+            second: Vec::new(),
+            on_second: false,
             writing: Vec::new(),
+            sector: 0,
             stored: 0,
             mode: 1,
             copies: dir.join("key-backups"),
         })))
+    }
+
+    /// Gives it a second stored profile, with the same in it.
+    pub(super) fn with_two(self) -> Self {
+        self.with(|m| {
+            m.list[6] = 1;
+            m.list = sealed(m.list.clone());
+            m.second = m.profile.clone();
+        });
+        self
     }
 
     pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
@@ -90,9 +107,13 @@ impl State {
                 Vec::new()
             }
             2 => vec![self.mode],
-            4 => vec![0, 1],
+            4 => vec![0, if self.on_second { 2 } else { 1 }],
             5 => {
-                let sector = if p[1] == 0 { &self.list } else { &self.profile };
+                let sector = match p[1] {
+                    0 => &self.list,
+                    1 => &self.profile,
+                    _ => &self.second,
+                };
                 sector[usize::from(p[3])..]
                     .iter()
                     .copied()
@@ -101,8 +122,9 @@ impl State {
             }
             6 => {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
-                assert_eq!(copies.count(), 1, "a copy is kept first");
+                assert_ne!(copies.count(), 0, "a copy is kept first");
                 self.writing.clear();
+                self.sector = p[1];
                 Vec::new()
             }
             7 => {
@@ -110,7 +132,12 @@ impl State {
                 Vec::new()
             }
             8 => {
-                self.profile = self.writing[..SIZE].to_vec();
+                let new = self.writing[..SIZE].to_vec();
+                if self.sector == 2 {
+                    self.second = new;
+                } else {
+                    self.profile = new;
+                }
                 self.stored = self.stored.saturating_add(1);
                 Vec::new()
             }
@@ -275,4 +302,30 @@ fn a_mode_that_was_changed_elsewhere_is_noticed_before_a_change() {
     let result = rig.set(dpi(2450));
     assert_ne!(result, Ok(WriteOutcome::Confirmed));
     assert_eq!(mouse.with(|m| m.stored), 0);
+}
+
+/// Its profile button was pressed after its settings were read: what the page showed was of the first profile, so
+/// nothing is written to the second.
+#[test]
+fn a_profile_chosen_on_the_mouse_meanwhile_is_not_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path()).with_two();
+    let rig = rig(&mouse, Some(dir.path()));
+    let before = mouse.with(|m| {
+        m.on_second = true;
+        (m.profile.clone(), m.second.clone())
+    });
+    let result = rig.set(dpi(2450));
+    assert!(
+        matches!(&result, Err(ApiError::Refused { reason }) if reason.contains("another profile")),
+        "{result:?}"
+    );
+    assert_eq!(
+        mouse.with(|m| (m.stored, m.profile.clone(), m.second.clone())),
+        (0, before.0, before.1)
+    );
+    // Its settings are read again, and then it can be changed.
+    rig.service.read_settings(rig.id).wait().unwrap();
+    assert_eq!(rig.set(dpi(2450)), Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.with(|m| m.stored), 1);
 }

@@ -374,17 +374,13 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
 /// Below step 4: what a keyboard with one of the chips of `MonsGeek` and Akko said of its light. Which byte is one
 /// colour differs from board to board, and one report with a light of one colour shows it.
 fn light_bytes(page: &mut Page, light: &LightBytes) {
-    let hex = |bytes: &[u8]| {
-        let all: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        all.join(" ")
-    };
-    let (known, rest) = light.bytes.split_at(light.bytes.len().min(7));
+    let known = light.bytes.iter().map(|b| format!("{b:02x}"));
+    let known: Vec<String> = known.collect();
     let _ = writeln!(
         page.text,
-        "   light bytes, model {}: {} (effect, speed, brightness, colours, red, green, blue), then {}",
+        "   light bytes, model {}: {} (effect, speed, brightness, colours, red, green, blue)",
         light.model,
-        hex(known),
-        hex(rest)
+        known.join(" ")
     );
     if !light.settled {
         let _ = writeln!(page.text, "   {ONE_COLOUR}");

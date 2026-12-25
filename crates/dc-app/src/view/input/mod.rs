@@ -156,6 +156,7 @@ impl Shown {
                 batteries: own.map_or_else(Vec::new, |p| p.batteries.clone()),
             },
             plugged: c.id,
+            ids: (0, 0),
             slot: 0,
             system_entries: None,
             state,

@@ -56,7 +56,7 @@ pub trait Dialog: Send {
 pub struct LightBytes {
     /// The number of its model.
     pub model: u32,
-    /// Effect, speed, brightness, which colours, red, green and blue; then what no source explains.
+    /// Effect, speed, brightness, which colours, red, green and blue.
     pub bytes: Vec<u8>,
     /// Whether it is known which byte means one colour on this model.
     pub settled: bool,
