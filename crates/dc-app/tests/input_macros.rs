@@ -647,7 +647,7 @@ fn gone(there: MacroThere) -> InputSnapshot {
     let mut all = two();
     if let Some(last) = all.last_mut() {
         (last.there, last.can_delete) = (there, false);
-        last.can_hide = matches!(there, MacroThere::Gone | MacroThere::Other);
+        last.can_hide = there != MacroThere::Unsure;
     }
     with(InputMacros::made_up((98, 100), 1, all))
 }
@@ -657,6 +657,7 @@ fn an_entry_whose_macro_is_not_there_can_be_hidden() {
     for (there, line) in [
         (MacroThere::Gone, "It is not in this mouse any more."),
         (MacroThere::Other, "Something else is in its place now."),
+        (MacroThere::Damaged, "Its place in the mouse is damaged."),
     ] {
         let (mut rig, fake) = open(&gone(there), InputSub::Macros);
         assert!(says(&rig, line));
@@ -668,7 +669,11 @@ fn an_entry_whose_macro_is_not_there_can_be_hidden() {
                     "If the macro turns up in this mouse again, it is shown again."
                 )
         );
-        hides("gone", &rig, &["Delete\u{2026}"]);
+        hides(
+            "gone",
+            &rig,
+            &["Delete\u{2026}", "It can be over in a moment."],
+        );
         hides(
             "gone",
             &rig,
@@ -905,6 +910,7 @@ fn pictures_of_what_is_not_there_or_not_known() {
         for (name, mut rig) in [
             ("gone", one(MacroThere::Gone)),
             ("unsure", one(MacroThere::Unsure)),
+            ("damaged", one(MacroThere::Damaged)),
             (
                 "room_unknown",
                 open_in(&with(macros), InputSub::Macros, mode).0,

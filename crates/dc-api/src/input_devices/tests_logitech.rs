@@ -2,6 +2,7 @@
 //! the real conversation. The mouse is synthetic, built from what `docs/research/input/logitech.md` ("Stored profiles")
 //! describes. These tests are about the copy on disk and what the service says.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use dc_core::Timestamp;
@@ -9,7 +10,7 @@ use dc_core::input::Dpi;
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
-use super::tests_walk::{Trouble, Truth, Walked};
+use super::tests_walk::{Trouble, Truth, Upset, Walked, When, fetched};
 use super::*;
 use crate::peripherals::Kind;
 
@@ -34,9 +35,10 @@ struct State {
     copies: PathBuf,
     /// Profile 3, when that is not as the others.
     third: Option<Vec<u8>>,
-    /// Whether this is a random walk: then what must hold at each write is looked at there.
-    walks: bool,
-    trouble: Option<(usize, Trouble)>,
+    /// It says yes to a profile and does not store it.
+    keeps_nothing: bool,
+    /// What goes wrong in a random walk.
+    upset: Upset,
     /// How often it was plugged in. A handle from before is dead.
     plugs: usize,
 }
@@ -81,14 +83,22 @@ impl Mouse {
             mode: 1,
             copies: dir.join("key-backups"),
             third: None,
-            walks: false,
-            trouble: None,
+            keeps_nothing: false,
+            upset: Upset::default(),
             plugs: 0,
         })))
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-        f(&mut self.0.lock().unwrap())
+        // Who asks after it stopped hears why.
+        let mut state = match self.0.lock() {
+            Ok(state) => state,
+            Err(stopped) => panic!(
+                "the made-up mouse stopped: {}",
+                stopped.get_ref().upset.reason()
+            ),
+        };
+        f(&mut state)
     }
 }
 
@@ -120,7 +130,8 @@ impl State {
             }
             6 => {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
-                assert!(self.walks || copies.count() == 1, "a copy is kept first");
+                let kept = self.upset.walks || copies.count() == 1;
+                self.upset.must(kept, "a copy is kept first");
                 self.writing.clear();
                 self.target = p[1];
                 Vec::new()
@@ -130,19 +141,23 @@ impl State {
                 Vec::new()
             }
             8 => {
+                // One that was cut off before says nothing here.
+                if self.writing.len() < SIZE {
+                    return Vec::new();
+                }
                 let sector = self.writing[..SIZE].to_vec();
                 let plays = bindings(&self.profile).any(|(_, b)| b[..2] == [0, self.target]);
                 if let Some(place) = self.macros.get_mut(&self.target) {
-                    assert!(!plays, "no button plays what is there");
+                    self.upset.must(!plays, "no button plays what is emptied");
                     let blank = |s: &[u8]| s[..SIZE - 2].iter().all(|b| *b == 0xFF);
-                    assert!(
-                        blank(place) || blank(&sector),
-                        "it was empty, or is emptied"
-                    );
+                    let fits = blank(place) || blank(&sector);
+                    self.upset.must(fits, "it was empty, or is emptied");
                     *place = sector;
                     return Vec::new();
                 }
-                self.profile = sector;
+                if !self.keeps_nothing {
+                    self.profile = sector;
+                }
                 self.stored = self.stored.saturating_add(1);
                 Vec::new()
             }
@@ -198,25 +213,31 @@ fn bindings(profile: &[u8]) -> impl Iterator<Item = (KeyPosition, [u8; 4])> {
 
 impl State {
     /// The same, unless something goes wrong once.
-    fn troubled(&mut self, q: &[u8]) -> Result<Vec<u8>, HidError> {
-        let trouble = self.trouble.take_if(|(after, _)| *after == 0);
-        if let Some((after, _)) = &mut self.trouble {
-            *after = after.saturating_sub(1);
-        }
-        match trouble.map(|(_, t)| t) {
-            None => Ok(self.respond(q)),
-            Some(Trouble::Refuses) => {
-                let mut error = vec![0x11, q[1], 0xFF, q[2], q[3], 2];
-                error.resize(20, 0);
-                Ok(error)
-            }
+    fn troubled(&mut self, q: &[u8]) -> Result<VecDeque<Vec<u8>>, HidError> {
+        let (onboard, function) = (q[1] == 1 && q[2] == 2, q[3] >> 4);
+        let changes = onboard && matches!(function, 6..=8);
+        // Only the last of a write stores something.
+        let stores = onboard && function == 8;
+        let keeps = |t: &Trouble| matches!(t, Trouble::KeepsNothing | Trouble::KeepsHalf);
+        let trouble = self.upset.now(if stores {
+            true
+        } else {
+            changes && !self.waits(keeps)
+        });
+        let error = |code: u8| {
+            let mut error = vec![0x11, q[1], 0xFF, q[2], q[3], code];
+            error.resize(20, 0);
+            error
+        };
+        let answer = match trouble {
+            Some(Trouble::Refuses) => error(2),
             Some(Trouble::Garbles) => {
                 let mut answer = self.respond(q);
                 // A part of a sector, which has a checksum.
-                if answer.len() == 20 && q[3] >> 4 == 5 && q[2] == 2 {
+                if answer.len() == 20 && onboard && function == 5 {
                     answer[7] ^= 0x10;
                 }
-                Ok(answer)
+                answer
             }
             Some(Trouble::Pulled(arrives)) => {
                 if arrives {
@@ -224,19 +245,63 @@ impl State {
                 }
                 self.writing.clear();
                 self.plugs = self.plugs.saturating_add(1);
-                Err(HidError::Unplugged)
+                return Err(HidError::Unplugged);
             }
+            Some(Trouble::KeepsNothing | Trouble::KeepsHalf) => {
+                let half = trouble == Some(Trouble::KeepsHalf);
+                let before = (self.profile.clone(), self.macros.clone());
+                let answer = self.respond(q);
+                let mix = |old: &[u8], new: &[u8]| {
+                    let at = if half { SIZE / 2 } else { 0 };
+                    [&new[..at], &old[at..]].concat()
+                };
+                self.profile = mix(&before.0, &self.profile);
+                for (number, new) in &mut self.macros {
+                    *new = mix(&before.1[number], new);
+                }
+                answer
+            }
+            Some(Trouble::Meddles(place, key)) => {
+                self.puts(place, Some(key));
+                self.respond(q)
+            }
+            Some(Trouble::Busy(_) | Trouble::Late | Trouble::Lost | Trouble::Silent) | None => {
+                self.respond(q)
+            }
+        };
+        Ok(self.upset.answers(trouble, answer, |_| error(8)))
+    }
+
+    fn waits(&self, is: impl Fn(&Trouble) -> bool) -> bool {
+        self.upset.waits().is_some_and(|t| is(&t))
+    }
+
+    fn puts(&mut self, place: u16, theirs: Option<u8>) {
+        let mut bytes = vec![0xFF; SIZE];
+        if let Some(key) = theirs {
+            bytes.splice(..7, [0x43, 0, key, 0x44, 0, key, 0xFF]);
         }
+        let place = u8::try_from(place).unwrap();
+        self.macros.insert(place, sealed(bytes));
     }
 }
 
 impl Walked for Mouse {
     const BUTTONS: [KeyPosition; 3] = [DPI_SHIFT, KeyPosition(3), KeyPosition(4)];
+    const WALKS: u64 = 3;
+    const GIVES: usize = 150;
+    const LONG: std::ops::Range<usize> = 10..18;
     const PLACES: std::ops::Range<u16> = 6..12;
+    const OFF: &'static [u8] = &[0xFF; 4];
+
+    fn cut(trouble: Trouble, _: usize) -> When {
+        // The sector is stored with the last of 18 reports, and only that one can store nothing or half.
+        When::Change(if trouble == Trouble::Silent { 17 } else { 0 })
+    }
 
     fn made(dir: &Path, _: &'static str) -> Self {
         let mouse = Self::new(dir);
-        mouse.with(|m| m.walks = true);
+        mouse.with(|m| m.upset.walks = true);
         mouse
     }
 
@@ -244,27 +309,33 @@ impl Walked for Mouse {
         self.with(|m| {
             let full = |s: &[u8]| s[..SIZE - 2].iter().any(|b| *b != 0xFF);
             let there = m.macros.iter().filter(|(_, s)| full(s));
-            let used = bindings(&m.profile).filter(|(_, b)| b[0] == 0);
-            let used: Vec<_> = used.map(|(at, b)| (at, u16::from(b[1]))).collect();
-            // It has the same bytes in each of its five profiles.
-            let in_each = |(at, n): (KeyPosition, u16)| (1..=5).map(move |p| (p, at, n));
+            // It has the same bytes in each of its five profiles, unless the third is another one.
+            let uses = (1..=5).flat_map(|p| {
+                let third = m.third.as_ref().filter(|_| p == 3);
+                let used = bindings(third.unwrap_or(&m.profile)).filter(|(_, b)| b[0] == 0);
+                used.map(move |(at, b)| (p, at, u16::from(b[1])))
+            });
             Truth {
                 macros: there.map(|(n, s)| (u16::from(*n), s.clone())).collect(),
-                uses: used.into_iter().flat_map(in_each).collect(),
+                uses: uses.collect(),
                 blocks: bindings(&m.profile)
                     .map(|(at, b)| (at, b.to_vec()))
                     .collect(),
+                // Without the byte that the walk damages, and the checksum.
+                settings: [&m.profile[..32], &m.profile[160..200], &m.profile[201..253]].concat(),
+                damaged: if sealed(m.profile.clone()) == m.profile {
+                    let third = m.third.as_ref();
+                    let bad = third.is_some_and(|t| sealed(t.clone()) != *t);
+                    bad.then_some(3)
+                } else {
+                    Some(1)
+                },
             }
         })
     }
 
     fn put(&self, place: u16, theirs: Option<u8>) {
-        let mut bytes = vec![0xFF; SIZE];
-        if let Some(key) = theirs {
-            bytes.splice(..7, [0x43, 0, key, 0x44, 0, key, 0xFF]);
-        }
-        let place = u8::try_from(place).unwrap();
-        self.with(|m| m.macros.insert(place, sealed(bytes)));
+        self.with(|m| m.puts(place, theirs));
     }
 
     fn bind(&self, button: KeyPosition, place: u16) {
@@ -281,17 +352,30 @@ impl Walked for Mouse {
         self.with(|m| m.plugs = m.plugs.saturating_add(1));
     }
 
-    fn trouble(&self, trouble: Option<(usize, Trouble)>) {
-        self.with(|m| m.trouble = trouble);
+    fn upset<T>(&self, f: impl FnOnce(&mut Upset) -> T) -> T {
+        self.with(|m| f(&mut m.upset))
     }
 
-    fn damage(&self, damaged: bool) -> bool {
+    fn damage(&self, profile: Option<u8>) {
         self.with(|m| {
-            let mut third = m.profile.clone();
-            third[60] ^= 1;
-            m.third = damaged.then_some(third);
+            // Where no button and no setting is.
+            m.profile = sealed(m.profile.clone());
+            m.third = None;
+            let mut damaged = m.profile.clone();
+            damaged[200] ^= 1;
+            match profile {
+                Some(1) => {
+                    m.third = Some(m.profile.clone());
+                    m.profile = damaged;
+                }
+                Some(_) => m.third = Some(damaged),
+                None => {}
+            }
         });
-        true
+    }
+
+    fn has_rate(&self, rate: u16) -> Option<bool> {
+        Some(self.with(|m| m.profile[0]) == if rate == 1000 { 1 } else { 2 })
     }
 }
 
@@ -309,11 +393,11 @@ impl InputBus for Mouse {
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
         let plugs = self.with(|m| m.plugs);
-        Ok(Box::new(Link(self.clone(), Vec::new(), plugs)))
+        Ok(Box::new(Link(self.clone(), VecDeque::new(), plugs)))
     }
 }
 
-struct Link(Mouse, Vec<u8>, usize);
+struct Link(Mouse, VecDeque<Vec<u8>>, usize);
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
@@ -325,7 +409,7 @@ impl InputLink for Link {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
-        Ok(self.1.clone())
+        Ok(fetched(&mut self.1))
     }
 }
 
@@ -548,6 +632,70 @@ fn only_a_real_no_says_that_the_mouse_has_no_memory() {
         panic!("it was read before");
     };
     assert!(matches!(freshness, dc_core::Freshness::Stale { .. }));
+}
+
+/// Another service on the same mouse, with a clock that goes on by itself.
+fn walking(mouse: &Mouse, dir: &Path) -> Rig {
+    let now = std::sync::atomic::AtomicI64::new(0);
+    let tick = move || Timestamp::from_millis(now.fetch_add(1_000, Ordering::Relaxed));
+    rig_at(mouse, Some(dir), Clock::from_source(Arc::new(tick)))
+}
+
+#[test]
+fn putting_all_back_is_confirmed_only_when_all_of_it_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let rig = walking(&mouse, dir.path());
+    let first = mouse.with(|m| m.profile.clone());
+    // No button differs, only the rate.
+    let rate = InputSetting::PollingRate(1000);
+    assert_eq!(rig.set(rate), Ok(WriteOutcome::Confirmed));
+    mouse.with(|m| m.keeps_nothing = true);
+    let end = rig.service.restore_keys(rig.id).wait();
+    assert_eq!(end, Ok(WriteOutcome::NotConfirmed));
+    mouse.with(|m| m.keeps_nothing = false);
+    let end = rig.service.restore_keys(rig.id).wait();
+    assert_eq!(end, Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.with(|m| m.profile.clone()), first);
+}
+
+#[test]
+fn the_same_keys_in_the_same_place_are_one_macro_with_the_newest_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let before = mouse.with(|m| (m.profile.clone(), m.macros.clone()));
+    let rig = walking(&mouse, dir.path());
+    let store = |name: &str| {
+        let press = MacroPress::Key(KeyStroke::new(0, 4).unwrap());
+        let new = Macro::new(vec![MacroStep { press, wait_ms: 50 }], MacroPlay::Times(1)).unwrap();
+        let stored = rig.service.store_macro(rig.id, DPI_SHIFT, name, new);
+        assert_eq!(stored.wait(), Ok(MacroEnd::Done));
+    };
+    let stored = || {
+        rig.service.read_macros(rig.id).wait().unwrap();
+        rig.snapshot()
+            .macros
+            .unwrap()
+            .value()
+            .unwrap()
+            .stored
+            .clone()
+    };
+    store("Old");
+    mouse.with(|m| (m.profile, m.macros) = before);
+    rig.service.read_keys(rig.id).wait().unwrap();
+    store("New");
+    let all = stored();
+    let names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["New"]);
+    rig.service.read_keys(rig.id).wait().unwrap();
+    let on = rig.snapshot().macro_on(DPI_SHIFT).map(|m| m.name.clone());
+    assert_eq!(on.as_deref(), Some("New"));
+    let back = rig.service.set_key(rig.id, DPI_SHIFT, KeyChange::Original);
+    assert_eq!(back.wait(), Ok(WriteOutcome::Confirmed));
+    let gone = rig.service.delete_macro(rig.id, all[0].id).wait();
+    assert_eq!(gone, Ok(MacroEnd::Done));
+    assert_eq!(stored(), [], "nobody else deleted it");
 }
 
 // The owner allowed this for mice only. A keyboard at the same receiver can have the same memory.

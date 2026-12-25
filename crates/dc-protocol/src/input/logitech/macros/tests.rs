@@ -1130,6 +1130,10 @@ fn a_sector_that_is_not_whole_or_not_read_is_not_called_of_another_program() {
     assert_eq!(there(&mut once), There::Whole);
     let mut damaged = mouse.clone();
     damaged.memory[6].as_mut().unwrap()[2] ^= 1;
+    // The same both times, and not whole: that is what is there, and it does not go by itself.
+    assert_eq!(there(&mut damaged), There::Damaged);
+    // Another thing each time.
+    damaged.misreads = Some((6, 1));
     assert_eq!(there(&mut damaged), There::Unsure);
     let mut silent = mouse.clone();
     silent.memory[6] = None;
@@ -1175,4 +1179,57 @@ fn a_macro_that_cannot_be_read_now_is_not_called_gone() {
     mouse.memory[6] = sector;
     let end = set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
     assert!(matches!(end, KeyOutcome::Confirmed(_)), "{end:?}");
+}
+
+// ---- What the third review of 2026-12-25 found.
+
+#[test]
+fn a_damaged_profile_gets_no_macro_back_from_the_copy() {
+    let mut mouse = Mouse::default();
+    // The macro of another program, on a button, in the second layer, and on a place without a button.
+    mouse.fill(9, &[0x43, 0, 9, 0x44, 0, 9, 0xFF]);
+    let theirs = [0, 9, 0, 0];
+    for (layer, position) in [(0, 5), (1, 6), (0, 15)] {
+        mouse.bind(1, layer, position, theirs);
+    }
+    let mut copy = backup(&mut mouse);
+    // Gone since, and the profile in use is damaged.
+    mouse.memory[9] = Some(vec![0xFF; 255]);
+    mouse.memory[1].as_mut().unwrap()[100] ^= 1;
+    let end = run!(
+        keys::restore(model(), 1, &mut copy, at(0)).unwrap(),
+        &mut mouse
+    );
+    let KeyOutcome::Differs(now, places) = end else {
+        panic!("{end:?}");
+    };
+    assert_eq!(places, [KeyPosition(5), KeyPosition::in_layer(1, 6)]);
+    assert!(sector::is_whole(mouse.bytes(1)));
+    for (layer, position) in places_of_all() {
+        let does = shape().binding(mouse.bytes(1), layer, position);
+        assert!(!does.is_some_and(sector::is_macro), "{layer} {position}");
+    }
+    // What it is now is all that can go back.
+    assert!(!keys::is_back(&copy, &now));
+    copy.mark_unknown(&places);
+    assert!(keys::is_back(&copy, &now));
+}
+
+fn places_of_all() -> impl Iterator<Item = (u8, u8)> {
+    (0..2).flat_map(|layer| (1..=16).map(move |position| (layer, position)))
+}
+
+#[test]
+fn a_button_loses_ours_only_while_that_is_there() {
+    let mut mouse = Mouse::default();
+    let mut backup = backup(&mut mouse);
+    let there = stored(&mut mouse);
+    set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
+    // Another program wrote there after it was read back.
+    mouse.fill(6, &[0x43, 0, 9, 0x44, 0, 9, 0xFF]);
+    mouse.written.clear();
+    let off = ButtonTo::Key(KeyChange::Off);
+    let end = set(&mut mouse, &mut backup, off, &[there]);
+    assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroGone));
+    assert_eq!(mouse.written, Vec::<u8>::new());
 }

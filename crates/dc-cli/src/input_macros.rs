@@ -207,6 +207,7 @@ fn described(one: &StoredMacro) -> String {
         (MacroThere::Part, _) => "only a part of it is in the mouse".to_owned(),
         (MacroThere::Other, _) => "something else is in its place now".to_owned(),
         (MacroThere::Gone, _) => "it is not in this mouse any more".to_owned(),
+        (MacroThere::Damaged, _) => "its place in the mouse is damaged".to_owned(),
         (MacroThere::Unsure, _) => "it could not be read now; try again".to_owned(),
         (MacroThere::Whole, []) => "no button has it".to_owned(),
         (MacroThere::Whole, on) => {

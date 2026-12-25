@@ -102,6 +102,9 @@ struct Mouse {
     refuses_size: u32,
     /// So many times it refuses to give a part of a macro.
     refuses_part: u32,
+    /// After a delete it keeps the macro, and gives its length only so many times more.
+    lengths_left: Option<u32>,
+    refuses_length_later: bool,
     /// Its refusals name this number.
     names: Option<u16>,
     rival: Rival,
@@ -158,6 +161,8 @@ impl Mouse {
             silent_profiles: Vec::new(),
             refuses_size: 0,
             refuses_part: 0,
+            lengths_left: None,
+            refuses_length_later: false,
             names: None,
             rival: Rival::None,
             asked_buttons: false,
@@ -216,7 +221,9 @@ impl Mouse {
                 self.refuses_size = self.refuses_size.saturating_sub(1);
                 return None;
             }
+            SIZE if self.lengths_left == Some(0) => return None,
             SIZE => {
+                self.lengths_left = self.lengths_left.map(|n| n.saturating_sub(1));
                 let size = u32::try_from(self.macros.get(&number)?.len()).unwrap();
                 said[2..6].copy_from_slice(&size.to_be_bytes());
             }
@@ -264,6 +271,7 @@ impl Mouse {
                 there[..kept].copy_from_slice(&a[7..][..kept]);
             }
             DELETE if self.fault == Fault::KeepsAll => {
+                self.lengths_left = self.refuses_length_later.then_some(1);
                 self.refuses_size = self.refuses_after_delete;
             }
             DELETE => {
@@ -1656,4 +1664,71 @@ fn a_part_that_is_refused_is_not_called_of_another_program() {
     mouse.refuses_part = u32::MAX;
     let end = mouse.talk_keys(talk.unwrap());
     assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroUnread));
+}
+
+// ---- What the third review of 2026-12-25 found.
+
+#[test]
+fn a_macro_whose_length_is_refused_later_is_not_said_to_be_there() {
+    let mut mouse = Mouse::new(V3);
+    let there = mouse.stored(&new_macro(3));
+    (mouse.fault, mouse.refuses_length_later) = (Fault::KeepsAll, true);
+    let not_sure = MacroOutcome::NotConfirmed(ReadError::NoReply, Progress::Whole);
+    assert_eq!(mouse.remove(there.copy()), not_sure);
+}
+
+#[test]
+fn a_button_that_plays_it_already_is_given_it_only_while_it_is_there() {
+    let mut mouse = Mouse::new(V3);
+    let mut backup = mouse.backup();
+    let there = mouse.stored(&new_macro(20));
+    let ours = std::slice::from_ref(&there);
+    let place = KeyPosition(4);
+    let give = |mouse: &mut Mouse, backup: &mut _, now| {
+        let to = ButtonTo::Macro(&there);
+        let talk = api::set_button(model(V3), 0, backup, place, to, (ours, &[]), at(now));
+        mouse.talk_keys(talk.unwrap())
+    };
+    let end = give(&mut mouse, &mut backup, 9000);
+    assert!(matches!(end, KeyOutcome::Confirmed(_)), "{end:?}");
+    (mouse.asked_buttons, mouse.writes) = (false, Vec::new());
+    // Nothing is to be written now, and "done" still says that the button plays this macro.
+    let end = give(&mut mouse, &mut backup, 18000);
+    assert!(matches!(end, KeyOutcome::Read(_)), "{end:?}");
+    mouse.asked_buttons = false;
+    mouse.rival = Rival::AfterButtons(vec![1, 9, 2, 9]);
+    let end = give(&mut mouse, &mut backup, 27000);
+    assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroGone));
+    assert_eq!(mouse.wrote(), NOTHING);
+}
+
+#[test]
+fn a_button_loses_ours_only_while_that_is_there() {
+    let mut mouse = Mouse::new(V3);
+    let mut backup = mouse.backup();
+    let first = mouse.stored(&new_macro(20));
+    let second = {
+        let reading = mouse.read(std::slice::from_ref(first.copy()));
+        let copy = api::place(&reading, &new_macro(3)).unwrap();
+        let MacroOutcome::Stored(there) = mouse.store(&copy) else {
+            panic!("not stored");
+        };
+        there
+    };
+    let place = KeyPosition(4);
+    let give = ButtonTo::Macro(&first);
+    let talk = api::set_button(model(V3), 0, &mut backup, place, give, (&[], &[]), at(0));
+    mouse.talk_keys(talk.unwrap());
+    for to in [ButtonTo::Key(KeyChange::Off), ButtonTo::Macro(&second)] {
+        let mut mouse = mouse.clone();
+        // Another program makes its own of it once the buttons were read.
+        mouse.rival = Rival::AfterButtons(vec![1, 9, 2, 9]);
+        (mouse.asked_buttons, mouse.writes) = (false, Vec::new());
+        let ours = std::slice::from_ref(&first);
+        let mut backup = backup.clone();
+        let talk = api::set_button(model(V3), 0, &mut backup, place, to, (ours, &[]), at(9000));
+        let end = mouse.talk_keys(talk.unwrap());
+        assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroGone), "{to:?}");
+        assert_eq!(mouse.wrote(), NOTHING);
+    }
 }

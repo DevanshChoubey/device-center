@@ -169,6 +169,12 @@ impl MacroCopy {
         self.progress = progress;
     }
 
+    /// Whether the two are of the same bytes at the same place of such a model.
+    #[must_use]
+    pub fn is_same(&self, other: &Self) -> bool {
+        (self.layout, self.place, &self.bytes) == (other.layout, other.place, &other.bytes)
+    }
+
     /// What the mouse has of it, or should have.
     pub(super) fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -215,6 +221,8 @@ pub enum There {
     Nothing,
     /// The mouse does not say for certain.
     Unsure,
+    /// It was read twice alike and is not whole: nobody can tell whose it is, and it does not go by itself.
+    Damaged,
 }
 
 /// A macro of ours, as the mouse has it.
@@ -489,12 +497,28 @@ pub fn confirm(
     slot: u8,
     copy: &MacroCopy,
 ) -> Result<Box<dyn MacroDialog>, NotStored> {
-    Ok(match (model.family, copy.place) {
+    confirm_one_of(model, slot, std::slice::from_ref(copy))
+}
+
+/// The same for several copies of one place, which is read once: [`MacroOutcome::Stored`] with the one that is there. When two
+/// are of the same bytes, it is the first of them.
+///
+/// # Errors
+/// [`NotStored`] when the first copy is not of such a mouse, or there is none.
+pub fn confirm_one_of(
+    model: &'static Model,
+    slot: u8,
+    copies: &[MacroCopy],
+) -> Result<Box<dyn MacroDialog>, NotStored> {
+    let first = copies.first().ok_or(NotStored::OtherDevice)?;
+    let same_place = |c: &&MacroCopy| (c.layout, c.place) == (first.layout, first.place);
+    let copies: Vec<MacroCopy> = copies.iter().filter(same_place).cloned().collect();
+    Ok(match (model.family, first.place) {
         (Family::Logitech, Place::Sector(_)) => {
-            Box::new(logitech::Macros::confirm(model, slot, copy).ok_or(NotStored::Model)?)
+            Box::new(logitech::Macros::confirm(model, slot, copies).ok_or(NotStored::Model)?)
         }
         (Family::Razer, Place::Number(_)) if slot == 0 => {
-            Box::new(razer::Macros::confirm(model, copy).ok_or(NotStored::OtherDevice)?)
+            Box::new(razer::Macros::confirm(model, &copies).ok_or(NotStored::OtherDevice)?)
         }
         _ => return Err(NotStored::OtherDevice),
     })

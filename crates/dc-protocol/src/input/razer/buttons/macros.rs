@@ -67,8 +67,8 @@ enum Job {
     Read(Vec<(usize, MacroCopy)>),
     Store(MacroCopy),
     Remove(MacroCopy),
-    /// Whether it is there.
-    Confirm(MacroCopy),
+    /// Which of these, all of one number, is there.
+    Confirm(Vec<MacroCopy>),
 }
 
 /// Talks with one mouse about its macros.
@@ -148,8 +148,9 @@ impl Macros {
         Some(Self { copied, ..dialog })
     }
 
-    pub(in crate::input) fn confirm(model: &'static Model, copy: &MacroCopy) -> Option<Self> {
-        Self::new(model, Job::Confirm(copy.clone())).filter(|m| m.is_for(copy))
+    pub(in crate::input) fn confirm(model: &'static Model, copies: &[MacroCopy]) -> Option<Self> {
+        let dialog = Self::new(model, Job::Confirm(copies.to_vec()))?;
+        copies.iter().all(|c| dialog.is_for(c)).then_some(dialog)
     }
 
     fn is_for(&self, copy: &MacroCopy) -> bool {
@@ -764,9 +765,15 @@ impl Macros {
                 Ok(None) if self.is_gone(number, Some(&before), round)? => {
                     return Ok(MacroOutcome::Removed);
                 }
-                Ok(Some(_)) if again >= READY => break,
-                Ok(Some(_)) => there = true,
-                Ok(None) | Err(()) => {}
+                Ok(Some(_)) => {
+                    there = true;
+                    if again >= READY {
+                        break;
+                    }
+                }
+                // What it said before is over.
+                Ok(None) => there = false,
+                Err(()) => {}
             }
         }
         Ok(if there {
@@ -774,6 +781,22 @@ impl Macros {
         } else {
             self.unheard(self.line.why())
         })
+    }
+
+    fn confirming(&self, copies: &[MacroCopy]) -> Walk<MacroOutcome> {
+        let mut unread = false;
+        for copy in copies {
+            let Some(number) = number(copy) else { continue };
+            if self.is_there(copy, number)? {
+                return Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())));
+            }
+            unread |= self.is_unread(copy, number)?;
+        }
+        stop(MacroOutcome::Refused(if unread {
+            NotStored::Mouse(proof::PART_UNREAD)
+        } else {
+            NotStored::NotOurs
+        }))
     }
 
     fn walk(&self) -> Walk<MacroOutcome> {
@@ -784,16 +807,7 @@ impl Macros {
                 Some((copy, number)) => self.storing(copy, number),
                 None => stop(MacroOutcome::Refused(NotStored::OtherDevice)),
             },
-            Job::Confirm(copy) => match of(copy) {
-                Some((copy, number)) if self.is_there(copy, number)? => {
-                    Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())))
-                }
-                Some((copy, number)) if self.is_unread(copy, number)? => {
-                    stop(MacroOutcome::Refused(NotStored::Mouse(proof::PART_UNREAD)))
-                }
-                Some(_) => stop(MacroOutcome::Refused(NotStored::NotOurs)),
-                None => stop(MacroOutcome::Refused(NotStored::OtherDevice)),
-            },
+            Job::Confirm(copies) => self.confirming(copies),
             Job::Remove(copy) => match of(copy) {
                 Some((copy, number)) => self.removing(copy, number),
                 None => stop(MacroOutcome::Refused(NotStored::OtherDevice)),

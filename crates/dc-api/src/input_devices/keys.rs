@@ -445,8 +445,14 @@ impl Worker {
         choice: KeyCopyChoice,
     ) -> Result<(), ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
+        // A new copy must know whether a button plays a macro of ours.
+        let stores_macros = known.find(id).is_some_and(|(_, s)| s.stores_macros);
+        let _turn = stores_macros
+            .then(|| shared.turn_if_there_is_one())
+            .transpose()?;
         desk.choose_key_copy(known, slot, id, choice, &backups)
     }
 
@@ -749,9 +755,12 @@ impl Desk<'_> {
             Some(Ok(Some(kept))) => Some(&kept.backup),
             Some(Ok(None) | Err(_)) | None => None,
         };
-        let own = self.own_macros(known, slot, |copy| {
+        let (own, not_asked) = match self.own_macros(known, slot, |copy| {
             plays(reading, copy) || old.is_some_and(|b| macros::is_an_original(b, copy))
-        });
+        }) {
+            Ok(own) => (own, Vec::new()),
+            Err(not_asked) => (Vec::new(), not_asked),
+        };
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
             let backup = match &kept {
@@ -777,6 +786,17 @@ impl Desk<'_> {
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
             if let Some(keys) = &mut snapshot.keys {
                 keys.own = on_buttons(reading, &own);
+                // Whose macro it is was not asked now.
+                let unsure = on_buttons(reading, &not_asked);
+                let mut offers = keys.offers.iter_mut();
+                for offer in offers.by_ref().filter(|o| o.read_only.is_some()) {
+                    if unsure
+                        .iter()
+                        .any(|(position, _)| *position == offer.position)
+                    {
+                        offer.read_only = Some(super::turns::OTHER.to_owned());
+                    }
+                }
             }
             snapshot.free_our_buttons();
         }
@@ -1024,9 +1044,10 @@ impl Desk<'_> {
                 ended(known, None);
                 Ok(WriteOutcome::Confirmed)
             }
-            // What cannot go back because nobody knows it is no failure: the page says so.
+            // What cannot go back because nobody knows it is no failure: the page says so. Everything else must be back.
             KeyOutcome::Differs(reading, places)
-                if requested == KeyRequest::PutAllBack && known.none_known(slot, places) =>
+                if requested == KeyRequest::PutAllBack
+                    && known.is_all_back(slot, reading, places, backups) =>
             {
                 self.keys_are(known, slot, reading, Some(backups), true);
                 ended(known, None);
@@ -1106,10 +1127,22 @@ impl Known {
         }
     }
 
-    /// Whether the originals of all these buttons are not known.
-    fn none_known(&mut self, slot: u8, places: &[KeyPosition]) -> bool {
-        let keys = self.keys(slot);
-        keys.is_some_and(|k| places.iter().all(|p| k.no_original.contains(p)))
+    /// Whether nothing is left that could go back: these buttons, and all that differs from the copy, are buttons whose
+    /// original is not known.
+    fn is_all_back(
+        &self,
+        slot: u8,
+        reading: &KeyReading,
+        places: &[KeyPosition],
+        backups: &Backups,
+    ) -> bool {
+        let id = self.snapshots.get(&slot).map(|s| s.peripheral.id);
+        let kept = id.and_then(|id| backups.load(id, reading.map.profile).ok()?);
+        kept.is_some_and(|kept| {
+            let unknown = kept.backup.unknown();
+            let known = places.iter().any(|p| !unknown.contains(p));
+            !places.is_empty() && !known && keys::is_back(&kept.backup, reading)
+        })
     }
 
     fn keys(&mut self, slot: u8) -> Option<&mut InputKeys> {

@@ -210,7 +210,7 @@ enum Job {
     Store(MacroCopy),
     Remove(MacroCopy),
     /// Whether it is there.
-    Confirm(MacroCopy),
+    Confirm(Vec<MacroCopy>),
 }
 
 /// Talks with one mouse about its macros.
@@ -271,9 +271,9 @@ impl Macros {
     pub(in crate::input) fn confirm(
         model: &'static Model,
         slot: u8,
-        copy: &MacroCopy,
+        copies: Vec<MacroCopy>,
     ) -> Option<Self> {
-        Self::new(model, slot, Job::Confirm(copy.clone()))
+        Self::new(model, slot, Job::Confirm(copies))
     }
 
     fn sector(&self, round: u8, number: u8, shape: Shape) -> Walk<Reply> {
@@ -342,6 +342,13 @@ impl Macros {
         Ok(survey)
     }
 
+    /// A sector that is damaged comes alike both times; one that was read wrong does not.
+    fn is_damaged(&self, number: u8, shape: Shape) -> Go<bool> {
+        let first = self.sector(0, number, shape)?;
+        let again = self.certain(number, shape)?;
+        Ok(again.is_some_and(|b| !is_known(&b) && first == Ok(b)))
+    }
+
     /// A sector, read once more when it could not be read or is neither whole by its checksum nor empty. `None` when it could
     /// not be read either time.
     fn certain(&self, number: u8, shape: Shape) -> Go<Option<Vec<u8>>> {
@@ -391,8 +398,12 @@ impl Macros {
         let survey = self.survey()?;
         let shape = survey.held.shape;
         let mut there = BTreeMap::new();
+        let mut damaged = BTreeSet::new();
         for number in survey.places() {
             there.insert(number, self.certain(number, shape)?);
+            if self.is_damaged(number, shape)? {
+                damaged.insert(number);
+            }
         }
         let layout = survey.held.layout();
         let ours: Vec<Ours> = of_layout(ours, layout)
@@ -401,10 +412,12 @@ impl Macros {
                     return None;
                 };
                 let now = there.get(&number)?.as_ref();
+                let there = compare(copy, now.map(Vec::as_slice));
+                let is_damaged = there == There::Unsure && damaged.contains(&number);
                 Some(Ours {
                     of,
                     place: copy.place(),
-                    there: compare(copy, now.map(Vec::as_slice)),
+                    there: if is_damaged { There::Damaged } else { there },
                     on: survey.on(number),
                 })
             })
@@ -538,15 +551,19 @@ impl Macros {
         })
     }
 
-    fn confirmed(&self, copy: &MacroCopy) -> Go<MacroOutcome> {
+    /// Which of these, all of one place, is there.
+    fn confirmed(&self, copies: &[MacroCopy]) -> Go<MacroOutcome> {
         let held = self.held()?;
-        let (Place::Sector(number), true) = (copy.place(), held.layout() == copy.layout()) else {
+        let first = copies.iter().find(|c| c.layout() == held.layout());
+        let Some(Place::Sector(number)) = first.map(MacroCopy::place) else {
             return refused(NotStored::OtherDevice);
         };
-        match self.certain(number, held.shape)? {
-            Some(now) if now == copy.bytes() => {
-                Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())))
-            }
+        let now = self.certain(number, held.shape)?;
+        let mut copies = copies.iter();
+        if let Some(copy) = copies.find(|c| now.as_deref() == Some(c.bytes())) {
+            return Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())));
+        }
+        match now {
             Some(now) if is_known(&now) => refused(NotStored::NotOurs),
             Some(_) | None => refused(UNREAD),
         }
@@ -557,7 +574,7 @@ impl Macros {
             Job::Read(ours) => self.reading(ours).map(MacroOutcome::Read),
             Job::Store(copy) => self.stored(copy),
             Job::Remove(copy) => self.removed(copy),
-            Job::Confirm(copy) => self.confirmed(copy),
+            Job::Confirm(copies) => self.confirmed(copies),
         }
     }
 }

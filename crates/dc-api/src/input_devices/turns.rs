@@ -5,8 +5,8 @@
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::Shared;
@@ -18,7 +18,8 @@ const FILE: &str = "input-devices.lock";
 const PATIENCE: Duration = Duration::from_millis(300);
 const AGAIN: Duration = Duration::from_millis(50);
 
-const OTHER: &str =
+/// Why nothing is done with macros while the other one has its turn.
+pub(super) const OTHER: &str =
     "another Device Center, the app or dcx, reads or stores macros now; try again when it is done";
 const NO_LOCK: &str = "the file input-devices.lock in Device Center's data folder cannot be opened, so nothing is done with macros. \
                        After \"sudo dcx\" it can belong to another user: delete that file, then try again";
@@ -27,9 +28,29 @@ const NO_LOCK: &str = "the file input-devices.lock in Device Center's data folde
 #[derive(Debug)]
 pub(super) struct Turn {
     _file: Option<File>,
+    has: Arc<AtomicBool>,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.has.store(false, Ordering::Relaxed);
+    }
 }
 
 impl Shared {
+    fn takes(&self, file: Option<File>) -> Turn {
+        self.has_turn.store(true, Ordering::Relaxed);
+        Turn {
+            _file: file,
+            has: Arc::clone(&self.has_turn),
+        }
+    }
+
+    /// Whether this program has the turn already: then what is asked now belongs to it.
+    pub(super) fn has_turn(&self) -> bool {
+        self.has_turn.load(Ordering::Relaxed)
+    }
+
     pub(super) fn take_turns_in(&self, dir: &Path) {
         let mut path = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         *path = Some(dir.join(FILE));
@@ -38,7 +59,7 @@ impl Shared {
     /// The same for what has nothing to do with macros, and to read them: where no file can be locked, it goes on without.
     pub(super) fn turn_if_there_is_one(&self) -> Result<Turn, ApiError> {
         match self.turn() {
-            Err(error) if error == refused(NO_LOCK) => Ok(Turn { _file: None }),
+            Err(error) if error == refused(NO_LOCK) => Ok(self.takes(None)),
             turn => turn,
         }
     }
@@ -75,12 +96,12 @@ impl Shared {
     /// Waits a moment for the turn of this program.
     pub(super) fn turn(&self) -> Result<Turn, ApiError> {
         let Some(file) = self.lock_file()? else {
-            return Ok(Turn { _file: None });
+            return Ok(self.takes(None));
         };
         let began = Instant::now();
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(Turn { _file: Some(file) }),
+                Ok(()) => return Ok(self.takes(Some(file))),
                 Err(TryLockError::WouldBlock) if self.stop.load(Ordering::Relaxed) => {
                     return Err(ApiError::Shutdown);
                 }

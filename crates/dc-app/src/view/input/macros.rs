@@ -167,6 +167,7 @@ fn stored_line(s: &InputSnapshot, m: &StoredMacro) -> Line {
         MacroThere::Other => ("Something else is in its place now.".to_owned(), true),
         MacroThere::Gone => ("It is not in this mouse any more.".to_owned(), true),
         MacroThere::Unsure => ("It could not be read now.".to_owned(), true),
+        MacroThere::Damaged => ("Its place in the mouse is damaged.".to_owned(), true),
     };
     Line {
         wrong,
@@ -520,7 +521,7 @@ pub fn one_page(
         }),
         todo: match m.there {
             MacroThere::Part => half(m),
-            MacroThere::Other | MacroThere::Gone => gone(),
+            MacroThere::Other | MacroThere::Gone | MacroThere::Damaged => gone(),
             MacroThere::Unsure => vec![(
                 line("Read the macros again", "It can be over in a moment.", None),
                 Some(OneAct::Read),
@@ -531,7 +532,7 @@ pub fn one_page(
         on_note,
         in_mouse: match m.there {
             MacroThere::Whole | MacroThere::Part | MacroThere::Unsure => true,
-            MacroThere::Other | MacroThere::Gone => false,
+            MacroThere::Other | MacroThere::Gone | MacroThere::Damaged => false,
         },
     })
 }
@@ -552,6 +553,10 @@ fn what_is_wrong(there: MacroThere) -> Option<Banner> {
             "It is not in this mouse any more.",
             "Another program deleted it, or this is another mouse of the same model.",
         ),
+        MacroThere::Damaged => (
+            "Its place in the mouse is damaged.",
+            "Nobody can tell what is there, and it does not go by itself. The maker's program can write it again.",
+        ),
         MacroThere::Unsure => (
             "It could not be read now.",
             "What is in its place is not known, so it is not given to a button and not deleted.",
@@ -571,7 +576,9 @@ fn where_it_is(s: &InputSnapshot, m: &StoredMacro) -> Places {
             let row = |u: &MacroUse| (line(&button(s, u.position), sub, None), None);
             (m.on.iter().map(row).collect(), None)
         }
-        MacroThere::Other | MacroThere::Gone => (none("No button can get it any more."), None),
+        MacroThere::Other | MacroThere::Gone | MacroThere::Damaged => {
+            (none("No button can get it any more."), None)
+        }
         MacroThere::Whole if m.on.is_empty() => (
             none("Choose a button on the page of the buttons, then Macros."),
             None,

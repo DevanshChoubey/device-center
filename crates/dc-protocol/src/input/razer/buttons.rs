@@ -551,6 +551,8 @@ pub struct Buttons {
     macros: Vec<MacroCopy>,
     /// The one of them that the button is to get. It is read back once more before the button is written.
     gives: Option<MacroCopy>,
+    /// What is still to be read back right before the write: the macro that the button plays now, and the one it gets.
+    checks: Vec<MacroCopy>,
     /// Nothing is written.
     only_looks: bool,
     outcome: Option<KeyOutcome>,
@@ -583,6 +585,7 @@ impl Buttons {
             found: Found::default(),
             macros: Vec::new(),
             gives: None,
+            checks: Vec::new(),
             only_looks: false,
             outcome: None,
         })
@@ -729,9 +732,9 @@ impl Buttons {
         }
     }
 
-    /// The question about the macro that the button is to get.
+    /// The question about the macro that is read back.
     fn about_macro(&self) -> Option<macros::Key> {
-        let copy = self.gives.as_ref()?;
+        let copy = self.checks.first()?;
         let (id, arguments) = match self.step {
             // Its number, and how long it is.
             Step::Length => (
@@ -757,7 +760,9 @@ impl Buttons {
 
     /// Takes in what the mouse says of that macro: the button is written once all of it was the same.
     fn take_macro(&mut self, said: &[u8]) {
-        let Some(copy) = &self.gives else { return };
+        let Some(copy) = self.checks.first() else {
+            return;
+        };
         let same = match self.step {
             Step::Length => {
                 let size = said.get(2..).and_then(<[u8]>::first_chunk::<4>);
@@ -789,7 +794,14 @@ impl Buttons {
         } else {
             Some(0)
         };
-        self.go_to(next.map_or(Step::Write(0), Step::Part));
+        if next.is_none() {
+            self.checks.remove(0);
+        }
+        match next {
+            Some(from) => self.go_to(Step::Part(from)),
+            None if self.checks.is_empty() => self.write_or_compare(),
+            None => self.go_to(Step::Length),
+        }
     }
 
     fn hear_macro(&mut self, key: &macros::Key, report: &[u8]) {
@@ -1032,6 +1044,10 @@ impl Buttons {
                 if !self.writes.iter().all(back) {
                     return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
                 }
+                let now = self.raw.iter().find(|k| same_place(k, &new));
+                let plays = |c: &&MacroCopy| macros::block(c) == now.map(|k| k.block);
+                let old = self.macros.iter().find(plays).cloned();
+                self.checks = old.into_iter().chain(self.gives.clone()).collect();
                 if !self.writes.is_empty() && !self.mouse.can_click(&self.asked) {
                     return self.end(KeyOutcome::Refused(NotChanged::LeftClick));
                 }
@@ -1052,10 +1068,17 @@ impl Buttons {
         }
         if self.only_looks {
             self.end(KeyOutcome::Read(self.reading(profile)));
-        } else if self.writes.is_empty() {
-            self.compare(profile);
-        } else if self.gives.is_some() {
+        } else if !self.checks.is_empty() && (!self.writes.is_empty() || self.gives.is_some()) {
+            // Also when the button plays the one it is given already: "done" says that this one is there.
             self.go_to(Step::Length);
+        } else {
+            self.write_or_compare();
+        }
+    }
+
+    fn write_or_compare(&mut self) {
+        if self.writes.is_empty() {
+            self.compare(self.profile.unwrap_or(LIVE));
         } else {
             self.go_to(Step::Write(0));
         }

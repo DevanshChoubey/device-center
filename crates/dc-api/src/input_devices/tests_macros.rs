@@ -2,6 +2,7 @@
 //! cable. It is synthetic, built from what `docs/research/stored-macros.md`
 //! describes. These tests are about the copies on disk, the order of things, and what the service says.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use dc_core::Timestamp;
@@ -9,7 +10,7 @@ use dc_core::macros::HOLD_MS;
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
-use super::tests_walk::{Trouble, Truth, Walked};
+use super::tests_walk::{Trouble, Truth, Upset, Walked, When, fetched};
 use super::*;
 
 type Block = [u8; 7];
@@ -61,11 +62,17 @@ struct State {
     none: bool,
     /// How many reports it got.
     asked: usize,
+    /// How many questions about macros it got.
+    asked_macros: usize,
     /// How often it was plugged in. A handle from before is dead.
     plugs: usize,
-    /// Whether this is a random walk: then what must hold at each write is looked at there.
-    walks: bool,
-    trouble: Option<(usize, Trouble)>,
+    /// The handle that asks now; one that was opened later has a higher number.
+    link: usize,
+    links: usize,
+    /// The macros that were begun: the handle that began them, how many bytes were sent, and which.
+    sent: BTreeMap<u16, (usize, usize, Vec<u8>)>,
+    /// What goes wrong in a random walk.
+    upset: Upset,
     /// So many times it refuses to give the length of the second macro.
     refuses_length: usize,
 }
@@ -96,7 +103,15 @@ impl Mouse {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-        f(&mut self.0.lock().unwrap())
+        // Who asks after it stopped hears why.
+        let mut state = match self.0.lock() {
+            Ok(state) => state,
+            Err(stopped) => panic!(
+                "the made-up mouse stopped: {}",
+                stopped.get_ref().upset.reason()
+            ),
+        };
+        f(&mut state)
     }
 
     fn thumb(&self) -> Block {
@@ -174,22 +189,22 @@ impl State {
                     .get(..usize::from(a[6]))?;
                 said[7..][..part.len()].copy_from_slice(part);
             }
-            0x0608 if self.walks => {
-                assert!(!self.macros.contains_key(&number), "the number was free");
+            0x0608 if self.upset.walks => {
+                let free = !self.macros.contains_key(&number);
+                self.upset.must(free, "the number was free");
                 self.macros.insert(number, vec![0; usize::from(a[5])]);
+                let sent = (self.link, 0, vec![0; usize::from(a[5])]);
+                self.sent.insert(number, sent);
             }
             0x0608 => {
                 let copies = self.files("macro-copies");
-                assert!(
-                    copies.iter().any(|c| c.contains("{\"Begun\":0}")),
-                    "the copy of the macro is on the disk first"
-                );
-                assert_eq!(
-                    self.files("key-backups").len(),
-                    1,
-                    "and that of the buttons"
-                );
-                assert!(!self.macros.contains_key(&number), "the number was free");
+                let kept = copies.iter().any(|c| c.contains("{\"Begun\":0}"));
+                let buttons = self.files("key-backups").len() == 1;
+                let free = !self.macros.contains_key(&number);
+                let upset = &mut self.upset;
+                upset.must(kept, "the copy of the macro is on the disk first");
+                upset.must(buttons, "and that of the buttons");
+                upset.must(free, "the number was free");
                 self.macros.insert(number, vec![0; usize::from(a[5])]);
             }
             0x0609 if self.mood == Mood::Blank => {}
@@ -198,6 +213,10 @@ impl State {
                 let (from, length) = (usize::from(a[5]), usize::from(a[6]));
                 let bytes = self.macros.get_mut(&number)?;
                 bytes[from..][..length].copy_from_slice(&a[7..][..length]);
+                if let Some((_, count, sent)) = self.sent.get_mut(&number) {
+                    *count = count.saturating_add(length);
+                    sent[from..][..length].copy_from_slice(&a[7..][..length]);
+                }
                 if self.mood == Mood::ButtonTaken {
                     for profile in [0, 1] {
                         self.keys.insert((profile, 0, 0x0F), THEIRS);
@@ -205,13 +224,22 @@ impl State {
                 }
             }
             0x0603 => {
-                assert!(self.walks || number != 1, "never one of another program");
-                assert_eq!(self.uses(number), [], "no button plays it");
+                let free = self.uses(number).is_empty();
+                let ours = self.upset.walks || number != 1;
+                self.upset.must(free, "no button plays what is deleted");
+                self.upset.must(ours, "never one of another program");
+                // One opened later could be of another mouse, and bytes that are not all there do not say whose they are.
+                let has = self.macros.get(&number);
+                let known = self.sent.remove(&number).is_none_or(|(link, count, sent)| {
+                    self.link <= link || (count == sent.len() && has == Some(&sent))
+                });
+                self.upset
+                    .must(known, "a part is deleted by the handle that was there");
                 self.macros.remove(&number)?;
             }
             0x020C => {
                 let block: Block = a[3..10].try_into().unwrap();
-                if block[0] == 3 && !self.walks {
+                if block[0] == 3 && !self.upset.walks {
                     let copies = self.files("macro-copies");
                     assert!(copies.iter().all(|c| c.contains("\"Whole\"")));
                 }
@@ -227,21 +255,22 @@ impl State {
         Some(said)
     }
 
-    fn respond(&mut self, frame: &[u8]) -> Result<Vec<u8>, HidError> {
+    fn respond(&mut self, frame: &[u8]) -> Result<VecDeque<Vec<u8>>, HidError> {
         self.asked = self.asked.saturating_add(1);
-        let trouble = self.trouble.take_if(|(after, _)| *after == 0);
-        if let Some((after, _)) = &mut self.trouble {
-            *after = after.saturating_sub(1);
+        self.asked_macros = self.asked_macros.saturating_add((frame[6] == 6).into());
+        let id = u16::from_be_bytes([frame[6], frame[7]]);
+        let trouble = self.upset.now(id & 0x80 == 0);
+        if let Some(Trouble::Meddles(place, key)) = trouble {
+            self.macros.insert(place, vec![1, key, 2, key]);
+            self.sent.remove(&place);
         }
-        let trouble = trouble.map(|(_, t)| t);
         if let Some(Trouble::Pulled(arrives)) = trouble {
             if arrives {
-                let _ = self.said(u16::from_be_bytes([frame[6], frame[7]]), &frame[8..88]);
+                let _ = self.said(id, &frame[8..88]);
             }
             self.plugs = self.plugs.saturating_add(1);
             return Err(HidError::Unplugged);
         }
-        let id = u16::from_be_bytes([frame[6], frame[7]]);
         if id & 0x80 == 0 {
             if self.mood == Mood::GoneAfter(self.writes.len()) {
                 return Err(HidError::Unplugged);
@@ -250,7 +279,22 @@ impl State {
         }
         let mut answer = frame.to_vec();
         let refuses = trouble == Some(Trouble::Refuses);
-        match (!refuses).then(|| self.said(id, &frame[8..88])).flatten() {
+        let before = (self.keys.clone(), self.macros.clone());
+        let said = (!refuses).then(|| self.said(id, &frame[8..88])).flatten();
+        match trouble {
+            Some(Trouble::KeepsNothing) => (self.keys, self.macros) = before,
+            // The class of a button is stored, and not which macro; a part of a macro is stored to its middle.
+            Some(Trouble::KeepsHalf) if id != 0x0609 => (self.keys, self.macros) = before,
+            Some(Trouble::KeepsHalf) => {
+                let number = u16::from_be_bytes([frame[8], frame[9]]);
+                if let Some(bytes) = self.macros.get_mut(&number) {
+                    let half = bytes.len() / 2;
+                    bytes[half..].fill(0);
+                }
+            }
+            _ => {}
+        }
+        match said {
             Some(said) => {
                 answer[0] = 2;
                 answer[8..88].copy_from_slice(&said);
@@ -261,7 +305,14 @@ impl State {
         if trouble == Some(Trouble::Garbles) {
             answer[12] ^= 0x10;
         }
-        Ok(answer)
+        let busy = |answer: &[u8]| {
+            let mut busy = answer.to_vec();
+            busy[0] = 1;
+            busy[8..88].fill(0);
+            busy[88] = busy[2..88].iter().fold(0, |sum, b| sum ^ b);
+            busy
+        };
+        Ok(self.upset.answers(trouble, answer, busy))
     }
 }
 
@@ -280,24 +331,30 @@ impl InputBus for Mouse {
     }
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
-        let plugs = self.with(|m| m.plugs);
-        Ok(Box::new(Link(self.clone(), Vec::new(), plugs)))
+        let (plugs, number) = self.with(|m| {
+            m.links = m.links.saturating_add(1);
+            (m.plugs, m.links)
+        });
+        Ok(Box::new(Link(self.clone(), VecDeque::new(), plugs, number)))
     }
 }
 
-struct Link(Mouse, Vec<u8>, usize);
+struct Link(Mouse, VecDeque<Vec<u8>>, usize, usize);
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         if self.0.with(|m| m.plugs) != self.2 {
             return Err(HidError::Unplugged);
         }
-        self.1 = self.0.with(|m| m.respond(frame.bytes()))?;
+        self.1 = self.0.with(|m| {
+            m.link = self.3;
+            m.respond(frame.bytes())
+        })?;
         Ok(())
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
-        Ok(self.1.clone())
+        Ok(fetched(&mut self.1))
     }
 }
 
@@ -315,11 +372,20 @@ fn at(layer: u8, button: u8) -> KeyPosition {
 
 impl Walked for Mouse {
     const BUTTONS: [KeyPosition; 3] = [THUMB, KeyPosition(4), KeyPosition(5)];
+    const WALKS: u64 = 10;
+    const GIVES: usize = 150;
+    const LONG: std::ops::Range<usize> = 16..25;
     const PLACES: std::ops::Range<u16> = 1..7;
+    const OFF: &'static [u8] = &[0; 7];
+
+    fn cut(_: Trouble, n: usize) -> When {
+        // The first one makes the macro.
+        When::Change(n.saturating_add(1))
+    }
 
     fn made(dir: &Path, port: &'static str) -> Self {
         let mouse = Self::new(dir);
-        mouse.with(|m| (m.walks, m.port) = (true, port));
+        mouse.with(|m| (m.upset.walks, m.port) = (true, port));
         mouse
     }
 
@@ -334,14 +400,19 @@ impl Walked for Mouse {
                     .filter_map(|(k, b)| Some((1, of(k), played(*b)?)))
                     .collect(),
                 blocks: stored.map(|(k, b)| (of(k), b.to_vec())).collect(),
+                settings: Vec::new(),
+                damaged: None,
             }
         })
     }
 
     fn put(&self, place: u16, theirs: Option<u8>) {
-        self.with(|m| match theirs {
-            Some(key) => m.macros.insert(place, vec![1, key, 2, key]),
-            None => m.macros.remove(&place),
+        self.with(|m| {
+            m.sent.remove(&place);
+            match theirs {
+                Some(key) => m.macros.insert(place, vec![1, key, 2, key]),
+                None => m.macros.remove(&place),
+            }
         });
     }
 
@@ -359,12 +430,14 @@ impl Walked for Mouse {
         self.with(|m| m.plugs = m.plugs.saturating_add(1));
     }
 
-    fn trouble(&self, trouble: Option<(usize, Trouble)>) {
-        self.with(|m| m.trouble = trouble);
+    fn upset<T>(&self, f: impl FnOnce(&mut Upset) -> T) -> T {
+        self.with(|m| f(&mut m.upset))
     }
 
-    fn damage(&self, _: bool) -> bool {
-        false
+    fn damage(&self, _: Option<u8>) {}
+
+    fn has_rate(&self, _: u16) -> Option<bool> {
+        None
     }
 }
 
@@ -1045,4 +1118,34 @@ fn a_length_that_is_refused_once_says_nothing() {
     let one = macros(&service, id).stored.remove(0);
     assert_eq!((one.there, one.can_hide), (MacroThere::Unsure, false));
     assert!(service.hide_macro(id, one.id).wait().is_err());
+}
+
+// ---- What the third review of 2026-12-25 found.
+
+#[test]
+fn reading_the_buttons_asks_nothing_of_macros_while_dcx_stores_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    store(&service, id).unwrap();
+    after(&service);
+    let dcx = std::fs::File::create(dir.path().join("input-devices.lock")).unwrap();
+    dcx.lock().unwrap();
+    mouse.with(|m| m.asked_macros = 0);
+    service.read_keys(id).wait().unwrap();
+    assert_eq!(mouse.with(|m| m.asked_macros), 0);
+    let why = |service: &InputDevices| {
+        let offers = snapshot(service).keys.unwrap().offers;
+        let thumb = offers.into_iter().find(|o| o.position == THUMB);
+        thumb.unwrap().read_only
+    };
+    let said = why(&service).unwrap();
+    assert!(said.contains("another Device Center"), "{said}");
+    // No copy of the buttons is made without knowing whose macro it is.
+    std::fs::remove_dir_all(dir.path().join("key-backups")).unwrap();
+    let copy = service.choose_key_copy(id, KeyCopyChoice::New).wait();
+    assert!(copy.is_err());
+    drop(dcx);
+    service.read_keys(id).wait().unwrap();
+    assert_eq!(why(&service), None);
 }

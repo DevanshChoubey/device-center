@@ -1736,7 +1736,7 @@ owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene ch
 |---|---|
 | The row on the page of the mouse | `mc-row`, `mc-row-no` |
 | Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-untold`, `mc-reading`, `mc-none`, `mc-unread`, `mc-uncertain`, `mc-room-unknown`, `mc-hidden` |
-| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
+| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-damaged`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
 | Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-choose`, `mc-record` |
 | Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-kept-3`, `-pulled`, `-button-failed` |
 | On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi` |
@@ -1759,6 +1759,8 @@ the mouse and works without it, also on another computer. On the page of a butto
 - **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
   sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
   button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
+- **A place that is damaged** (`mc-damaged`, Logitech): read twice alike, and its checksum is wrong. It does not go by itself, so it has "Hide", and no "Try again". (Added after the third
+  review.)
 - **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Approved 2026-12-25 by
   the coordinator, under the owner's delegation.)
 - **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays

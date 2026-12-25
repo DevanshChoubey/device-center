@@ -70,6 +70,8 @@ pub enum MacroThere {
     Gone,
     /// The mouse does not say for certain. Reading it again can tell.
     Unsure,
+    /// It is damaged, by its checksum: nobody can tell whose it is, and reading it again does not help.
+    Damaged,
 }
 
 /// A macro that this app stored.
@@ -935,6 +937,11 @@ impl Desk<'_> {
         note.sent = Some(heard.changes);
         match &heard.outcome {
             MacroOutcome::Removed => {
+                // Every record of what was there in this mouse is over with it.
+                let same = |k: &Kept| k.device == at.1 && k.copy.is_same(&kept.copy);
+                for one in copies.all().into_iter().filter(same) {
+                    copies.forget(one.id);
+                }
                 copies.forget(which);
                 known.cut_off.remove(&which);
                 Ok(MacroEnd::Done)
@@ -1038,31 +1045,45 @@ impl Desk<'_> {
         copies.into_iter().map(|kept| kept.copy).collect()
     }
 
-    /// The macros of ours that this mouse gives back whole now, of those for which `is` holds. A number or a sector alone never
-    /// says that what is there is ours, and neither does a record: it can be of another mouse of the model.
+    /// The macros of ours that this mouse gives back whole now, of those for which `is` holds, the newest of each place. A
+    /// number or a sector alone never says that what is there is ours, and neither does a record: it can be of another mouse of
+    /// the model.
+    ///
+    /// `Err` with those that would have been asked for, when another Device Center has the turn: an answer to it could be taken.
     pub(super) fn own_macros(
         &self,
         known: &Known,
         slot: u8,
         is: impl Fn(&macros::MacroCopy) -> bool,
-    ) -> Vec<Kept> {
+    ) -> Result<Vec<Kept>, Vec<Kept>> {
         let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
-        let Some(id) = id else { return Vec::new() };
         let all = self.shared.macro_copies().map_or_default(|c| c.all());
+        let mut asked: Vec<Kept> = all.into_iter().filter(|k| is(&k.copy)).collect();
+        asked.reverse();
+        let Some(id) = id.filter(|_| !asked.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let turn = (!self.shared.has_turn()).then(|| self.shared.turn_if_there_is_one());
+        let Ok(_turn) = turn.transpose() else {
+            return Err(asked);
+        };
+        let places: std::collections::BTreeSet<Place> =
+            asked.iter().map(|k| k.copy.place()).collect();
         let mut own: Vec<Kept> = Vec::new();
-        for kept in all.into_iter().filter(|k| is(&k.copy)) {
-            if own.iter().any(|o| o.copy.place() == kept.copy.place()) {
-                continue;
-            }
-            let Ok(dialog) = macros::confirm(known.interface.model, slot, &kept.copy) else {
+        for place in places {
+            // Each place is read once, however many records there are of it.
+            let of_it = asked.iter().filter(|k| k.copy.place() == place);
+            let of_it: Vec<_> = of_it.map(|k| k.copy.clone()).collect();
+            let Ok(dialog) = macros::confirm_one_of(known.interface.model, slot, &of_it) else {
                 continue;
             };
             let heard = self.talk_macros(known, dialog, id, false);
-            if matches!(heard.outcome, MacroOutcome::Stored(_)) {
-                own.push(kept);
+            if let MacroOutcome::Stored(there) = heard.outcome {
+                let is_it = |k: &&Kept| k.copy.is_same(there.copy());
+                own.extend(asked.iter().find(is_it).cloned());
             }
         }
-        own
+        Ok(own)
     }
 
     /// Waits until the memory rested from the write before this one, which was the macro of this button. When that does not
@@ -1186,9 +1207,16 @@ fn complete(reading: &MacroReading, kept: &mut [Kept], copies: Option<&MacroCopi
         let mut ours = reading.ours.iter();
         ours.any(|o| o.of == index && o.there == There::Whole)
     };
+    // Of several records of the same bytes at one place the newest is the one that counts.
+    let copies_of: Vec<_> = kept.iter().map(|k| k.copy.clone()).collect();
+    let is_newest = |index: usize| {
+        let one = copies_of.get(index);
+        let mut later = copies_of.iter().skip(index.saturating_add(1));
+        one.is_some_and(|one| !later.any(|c| c.is_same(one)))
+    };
     for (index, one) in kept.iter_mut().enumerate() {
         let news = one.hidden || one.copy.progress() != Progress::Whole;
-        if whole(index) && news {
+        if whole(index) && is_newest(index) && news {
             one.copy.came_to(Progress::Whole);
             one.hidden = false;
             if let Some(Err(failure)) = copies.map(|c| c.keep(one)) {
@@ -1216,13 +1244,18 @@ fn shown(
             There::Other if here && kept.copy.progress() == Progress::Whole => MacroThere::Other,
             There::Nothing if here && kept.copy.progress() == Progress::Whole => MacroThere::Gone,
             There::Unsure if here => MacroThere::Unsure,
-            There::Part | There::Other | There::Nothing | There::Unsure => return None,
+            There::Damaged if here => MacroThere::Damaged,
+            There::Part | There::Other | There::Nothing | There::Unsure | There::Damaged => {
+                return None;
+            }
         };
         let can_delete = ours.on.is_empty()
             && match there {
                 MacroThere::Whole => true,
                 MacroThere::Part => begun && cut_off.contains(&kept.id),
-                MacroThere::Other | MacroThere::Gone | MacroThere::Unsure => false,
+                MacroThere::Other | MacroThere::Gone | MacroThere::Unsure | MacroThere::Damaged => {
+                    false
+                }
             };
         let stays = match there {
             MacroThere::Part if can_delete => None,
@@ -1231,10 +1264,14 @@ fn shown(
                 Place::Number(_) if !cut_off.contains(&kept.id) => STAYS_UNPLUGGED,
                 Place::Number(_) => STAYS_UNCONFIRMED,
             }),
-            MacroThere::Whole | MacroThere::Other | MacroThere::Gone | MacroThere::Unsure => None,
+            MacroThere::Whole
+            | MacroThere::Other
+            | MacroThere::Gone
+            | MacroThere::Unsure
+            | MacroThere::Damaged => None,
         };
         let can_hide = match there {
-            MacroThere::Gone | MacroThere::Other => true,
+            MacroThere::Gone | MacroThere::Other | MacroThere::Damaged => true,
             MacroThere::Whole | MacroThere::Part | MacroThere::Unsure => false,
         };
         Some(StoredMacro {
@@ -1249,18 +1286,17 @@ fn shown(
         })
     });
     let mut stored: Vec<StoredMacro> = stored.collect();
-    // Two copies of the same bytes at the same place are one macro.
-    let mut seen = Vec::new();
+    // Two copies of the same bytes at the same place are one macro, which has the newest name.
+    let of = |m: &StoredMacro| kept.iter().find(|k| k.id == m.id).map(|k| &k.copy);
+    let mut seen: Vec<&macros::MacroCopy> = Vec::new();
+    stored.reverse();
     stored.retain(|m| {
-        let place = reading
-            .ours
-            .iter()
-            .find(|o| kept.get(o.of).is_some_and(|k| k.id == m.id));
-        let key = place.map(|o| (o.place, m.there));
-        let new = !seen.contains(&key);
-        seen.push(key);
+        let copy = of(m);
+        let new = copy.is_some_and(|c| !seen.iter().any(|s| s.is_same(c)));
+        seen.extend(copy);
         new
     });
+    stored.reverse();
     // Every other one is of another program, or not known for one of ours in this mouse.
     let shown: std::collections::BTreeSet<Place> = stored
         .iter()

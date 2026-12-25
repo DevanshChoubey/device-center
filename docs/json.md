@@ -386,7 +386,7 @@ read, which then counts as used; `others`, how many are from other programs; and
 | --- | --- |
 | `id`, `name` | What names it here. The mouse has neither |
 | `steps`, `plays` | How many steps it has, and `{"times": 2}` or `"while-held"`. What it presses is not in the output: only `show <macro>` prints it, without `--json` |
-| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place; `gone` when it is not in this mouse any more; `unsure` when it could not be read now |
+| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place; `gone` when it is not in this mouse any more; `unsure` when it could not be read now; `damaged` when its place in the mouse is damaged |
 | `on` | The buttons that play it, each with `profile` and `position`. Profile 0 is what the mouse does now without having stored it |
 | `can_delete` | Whether `delete` can be asked for. The mouse is read again before it is done |
 

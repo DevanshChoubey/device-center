@@ -157,6 +157,7 @@ fn macros(m: &InputMacros) -> Value {
                 MacroThere::Other => "other",
                 MacroThere::Gone => "gone",
                 MacroThere::Unsure => "unsure",
+                MacroThere::Damaged => "damaged",
             };
             let plays = match one.made_of.play() {
                 MacroPlay::Times(times) => json!({ "times": times }),

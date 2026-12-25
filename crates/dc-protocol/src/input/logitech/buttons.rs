@@ -94,7 +94,7 @@ pub(in crate::input) fn settings_differ(
 /// Buttons, resolutions, rate and the lights that are changed here go back; what else the profile has stays. A damaged one goes back whole.
 fn back(shape: Shape, name: &str, copy: &[u8], now: &[u8]) -> (Vec<u8>, Vec<KeyPosition>) {
     if !(sector::is_whole(now) && shape.has_left(now)) {
-        return (copy.to_vec(), Vec::new());
+        return whole_back(shape, copy);
     }
     let mut new = now.to_vec();
     let start = copy.iter().zip(&mut new).take(shape.settings());
@@ -121,6 +121,42 @@ fn back(shape: Shape, name: &str, copy: &[u8], now: &[u8]) -> (Vec<u8>, Vec<KeyP
     }
     sector::seal(&mut new);
     (new, left_out)
+}
+
+/// The whole copy, for a damaged profile. A binding to a macro is never written from it: what was in that sector then can be
+/// gone, or be another macro by now. The button does nothing instead, and is named.
+fn whole_back(shape: Shape, copy: &[u8]) -> (Vec<u8>, Vec<KeyPosition>) {
+    let mut new = copy.to_vec();
+    // Also on the places that this mouse has no button for.
+    for layer in [NORMAL, HELD] {
+        for position in 1..=sector::PLACES {
+            if shape
+                .binding(copy, layer, position)
+                .is_some_and(sector::is_macro)
+            {
+                shape.set_binding(&mut new, layer, position, sector::OFF);
+            }
+        }
+    }
+    sector::seal(&mut new);
+    let macros = shape.keys(copy).into_iter().filter(|k| {
+        let [a, b, c, d, ..] = k.block;
+        sector::is_macro([a, b, c, d])
+    });
+    (new, macros.map(|k| sector::position(&k)).collect())
+}
+
+/// Whether a whole profile has everything back that can go back; `unknown` are the buttons whose original is not known.
+pub(in crate::input) fn is_back(
+    backup: &KeyBackup,
+    current: &KeyReading,
+    unknown: &[KeyPosition],
+) -> bool {
+    let (Some(shape), now) = (Shape::of_copy(backup.layout()), &current.stored) else {
+        return false;
+    };
+    let (new, left_out) = back(shape, &current.name, backup.stored(), now);
+    sector::is_whole(now) && new == *now && left_out.iter().all(|p| unknown.contains(p))
 }
 
 /// How to get from `now` to `backup`.
@@ -192,6 +228,8 @@ pub(in crate::input) struct Buttons {
     copy: Option<Copy>,
     /// What a button has that plays a macro of ours: it can be given back, so such a button is changed.
     ours: Vec<Binding>,
+    /// The macros of ours that were read back a moment ago: the one that the button plays now is among them, when it does.
+    takes: Vec<MacroCopy>,
     /// The macro that the button is to get. It is read back once more before the profile is written.
     gives: Option<MacroCopy>,
     /// Nothing is written.
@@ -316,6 +354,7 @@ impl Buttons {
             }),
             ours: Vec::new(),
             gives: None,
+            takes: Vec::new(),
             only_looks: false,
         })
     }
@@ -355,6 +394,7 @@ impl Buttons {
             }
         };
         dialog.ours = ours.iter().filter_map(|c| binding_of(c)).collect();
+        dialog.takes = ours.iter().map(|c| (*c).clone()).collect();
         if let ButtonTo::Macro(new) = to {
             dialog.gives = Some(new.copy().clone());
         }
@@ -461,21 +501,30 @@ impl Buttons {
         self.end(&held, &new, &left_out)
     }
 
-    /// Why the button cannot get its macro: that is not in its sector, byte for byte. Nothing was written before this.
+    /// Why the button cannot be changed from its macro or to it: one is not in its sector, byte for byte. Nothing was written before this.
     fn is_missing(&self, held: &Held) -> Walk<Option<NotChanged>> {
-        let Some(copy) = &self.gives else {
-            return Ok(None);
+        // The one that the button plays now, too: only while it is there nothing is lost.
+        let plays = |c: &&MacroCopy| match self.job {
+            Job::Change {
+                layer, position, ..
+            } => binding_of(c) == held.shape.binding(&held.sector, layer, position),
+            Job::Read | Job::Restore => false,
         };
-        let Place::Sector(number) = copy.place() else {
-            return Ok(Some(NotChanged::MacroGone));
-        };
-        let now = self.line.sector(0, (0, number), held.shape.size)?;
-        Ok(match now {
-            Ok(now) if now == copy.bytes() => None,
-            Ok(now) if super::macros::is_known(&now) => Some(NotChanged::MacroGone),
-            // One that could not be read, or was read wrong, says nothing of it.
-            Ok(_) | Err(_) => Some(NotChanged::MacroUnread),
-        })
+        let old = self.takes.iter().find(plays);
+        for copy in old.into_iter().chain(&self.gives) {
+            let Place::Sector(number) = copy.place() else {
+                return Ok(Some(NotChanged::MacroGone));
+            };
+            match self.line.sector(0, (0, number), held.shape.size)? {
+                Ok(now) if now == copy.bytes() => {}
+                Ok(now) if super::macros::is_known(&now) => {
+                    return Ok(Some(NotChanged::MacroGone));
+                }
+                // One that could not be read, or was read wrong, says nothing of it.
+                Ok(_) | Err(_) => return Ok(Some(NotChanged::MacroUnread)),
+            }
+        }
+        Ok(None)
     }
 
     /// Stores it and says how that ended.
@@ -506,10 +555,10 @@ impl KeyDialog for Buttons {
             return Some(waiting);
         }
         let question = self.walk().err()?;
-        // Beside its profile it asks only for the sector of the macro that a button is to get.
-        let number = self.gives.as_ref().map(MacroCopy::place);
+        // Beside its profile it asks only for the sectors of the macros that a button gets and loses.
+        let mut places = self.takes.iter().chain(&self.gives).map(MacroCopy::place);
         let about_macro = match (question.feature, question.function, &*question.params) {
-            (ONBOARD_PROFILES, 5, [0, asked, ..]) => number == Some(Place::Sector(*asked)),
+            (ONBOARD_PROFILES, 5, [0, asked, ..]) => places.any(|p| p == Place::Sector(*asked)),
             _ => false,
         };
         let may = about_macro.then(MacroUse::to_read);

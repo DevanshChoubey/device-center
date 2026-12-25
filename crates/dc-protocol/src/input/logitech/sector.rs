@@ -63,7 +63,7 @@ pub(super) const HELD: u8 = 1;
 pub(super) type Binding = [u8; BYTES];
 
 const LEFT: Binding = [0x80, 1, 0, 1];
-const OFF: Binding = [0xFF; BYTES];
+pub(super) const OFF: Binding = [0xFF; BYTES];
 
 /// What the memory of a mouse is like, as it says itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

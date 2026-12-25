@@ -231,6 +231,8 @@ struct Shared {
     backups: Mutex<Option<Backups>>,
     /// The same of the macros that were stored.
     macro_copies: Mutex<Option<MacroCopies>>,
+    /// Whether this program has the turn now (`turns.rs`).
+    has_turn: Arc<AtomicBool>,
     /// The file that lets one Device Center at a time talk about macros and change keys.
     turns: Mutex<Option<std::path::PathBuf>>,
     /// The device whose page is open.
@@ -334,6 +336,7 @@ impl InputDevices {
             changing: Mutex::default(),
             backups: Mutex::default(),
             macro_copies: Mutex::default(),
+            has_turn: Arc::default(),
             turns: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),

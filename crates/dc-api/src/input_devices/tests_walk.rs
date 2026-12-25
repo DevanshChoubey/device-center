@@ -10,6 +10,7 @@
     reason = "small numbers of a random walk"
 )]
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use dc_core::Timestamp;
@@ -27,6 +28,122 @@ pub(super) enum Trouble {
     Garbles,
     /// The cable is pulled and put back. A command that was on its way arrived, or not.
     Pulled(bool),
+    /// It says "busy" so many times before it gives this answer.
+    Busy(usize),
+    /// The answer from before comes once more, and then this one.
+    Late,
+    /// It does what it was asked, and its answer is lost.
+    Lost,
+    /// The same, and from then on every answer is lost until the order is over. The cable stays in.
+    Silent,
+    /// It says yes to the next command that changes it, and stores nothing.
+    KeepsNothing,
+    /// The same, and stores half of it.
+    KeepsHalf,
+    /// Another program stores a macro there, before we wrote anything. What comes after our last look nobody can see.
+    Meddles(u16, u8),
+}
+
+/// After how many reports, or after how many that change something.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum When {
+    Report(usize),
+    Change(usize),
+}
+
+/// The troubles of one mouse, and what it did wrong itself.
+#[derive(Debug, Default)]
+pub(super) struct Upset {
+    pub(super) walks: bool,
+    due: Option<(When, Trouble)>,
+    silent: bool,
+    last: Vec<u8>,
+    /// What must never happen, and did.
+    wrong: Option<String>,
+    /// What another program stored in between.
+    meddled: Option<u16>,
+}
+
+impl Upset {
+    pub(super) fn arm(&mut self, trouble: Option<(When, Trouble)>) {
+        self.due = trouble;
+        self.silent = false;
+    }
+
+    /// Notes what must not happen. It is told with the steps before it; in the tests of one thing it stops at once.
+    pub(super) fn must(&mut self, holds: bool, what: &str) {
+        if !holds && self.wrong.is_none() {
+            self.wrong = Some(what.to_owned());
+        }
+        assert!(holds || self.walks, "{what}");
+    }
+
+    /// Why it stopped, for who asks it later.
+    pub(super) fn reason(&self) -> &str {
+        self.wrong.as_deref().unwrap_or("the reason is above")
+    }
+
+    pub(super) fn waits(&self) -> Option<Trouble> {
+        self.due.map(|(_, t)| t)
+    }
+
+    /// What goes wrong with this report.
+    pub(super) fn now(&mut self, changes: bool) -> Option<Trouble> {
+        if self.silent {
+            return Some(Trouble::Lost);
+        }
+        let (when, trouble) = self.due.as_mut()?;
+        let (after, counts) = match when {
+            When::Report(n) => (n, true),
+            When::Change(n) => (n, changes),
+        };
+        if changes && matches!(trouble, Trouble::Meddles(..)) {
+            self.due = None;
+            return None;
+        }
+        let keeps = matches!(trouble, Trouble::KeepsNothing | Trouble::KeepsHalf);
+        if !counts || (keeps && !changes) {
+            return None;
+        }
+        if *after > 0 {
+            *after = after.saturating_sub(1);
+            return None;
+        }
+        let now = self.due.take().map(|(_, t)| t);
+        if let Some(Trouble::Meddles(place, _)) = now {
+            self.meddled = Some(place);
+        }
+        self.silent = now == Some(Trouble::Silent);
+        now
+    }
+
+    /// The answers that come for this one, one after the other; the last one stays.
+    pub(super) fn answers(
+        &mut self,
+        trouble: Option<Trouble>,
+        answer: Vec<u8>,
+        busy: impl Fn(&[u8]) -> Vec<u8>,
+    ) -> VecDeque<Vec<u8>> {
+        let before = std::mem::replace(&mut self.last, answer.clone());
+        match trouble {
+            Some(Trouble::Busy(n)) => {
+                let busy = std::iter::repeat_n(busy(&answer), n);
+                busy.chain([answer]).collect()
+            }
+            Some(Trouble::Late) => VecDeque::from([before, answer]),
+            Some(Trouble::Lost | Trouble::Silent) => VecDeque::from([Vec::new()]),
+            _ => VecDeque::from([answer]),
+        }
+    }
+}
+
+/// The next answer.
+pub(super) fn fetched(answers: &mut VecDeque<Vec<u8>>) -> Vec<u8> {
+    if answers.len() > 1 {
+        answers.pop_front().unwrap()
+    } else {
+        answers.front().cloned().unwrap_or_default()
+    }
 }
 
 /// What a mouse has, as nobody but the test can see it.
@@ -38,13 +155,34 @@ pub(super) struct Truth {
     pub(super) uses: BTreeSet<(u8, KeyPosition, u16)>,
     /// What the buttons of the profile in use hold.
     pub(super) blocks: BTreeMap<KeyPosition, Vec<u8>>,
+    /// What else is stored in that profile.
+    pub(super) settings: Vec<u8>,
+    /// The profile that is damaged.
+    pub(super) damaged: Option<u8>,
+}
+
+impl Truth {
+    fn played(&self, button: KeyPosition) -> Option<u16> {
+        let mut uses = self.uses.iter();
+        uses.find(|u| u.0 == 1 && u.1 == button).map(|u| u.2)
+    }
 }
 
 pub(super) trait Walked: InputBus + Clone + Sync + 'static {
     /// The buttons that can be changed.
     const BUTTONS: [KeyPosition; 3];
+    /// How many walks each test takes, when nobody asks for more.
+    const WALKS: u64;
     /// The numbers another program would take.
     const PLACES: std::ops::Range<u16>;
+    /// What a button has that does nothing.
+    const OFF: &'static [u8];
+    /// How many steps a macro has that is long here.
+    const LONG: std::ops::Range<usize>;
+    /// About how many questions there are before a button is given a macro.
+    const GIVES: usize;
+    /// The write of a store at which this leaves something behind; `n` is below 4.
+    fn cut(trouble: Trouble, n: usize) -> When;
     fn made(dir: &Path, port: &'static str) -> Self;
     fn truth(&self) -> Truth;
     /// Another program stores a macro there, or deletes the one that is there.
@@ -52,9 +190,11 @@ pub(super) trait Walked: InputBus + Clone + Sync + 'static {
     /// Another program has a button play that one.
     fn bind(&self, button: KeyPosition, place: u16);
     fn plug_again(&self);
-    fn trouble(&self, trouble: Option<(usize, Trouble)>);
-    /// A profile that is not in use is damaged, or whole again. Whether this family can tell.
-    fn damage(&self, damaged: bool) -> bool;
+    fn upset<T>(&self, f: impl FnOnce(&mut Upset) -> T) -> T;
+    /// The profile in use, or another one, is damaged, or both are whole again. Not every family can tell.
+    fn damage(&self, profile: Option<u8>);
+    /// Whether it has the 500 or 1000 reports a second that were set; `None` when that is not stored with its buttons.
+    fn has_rate(&self, rate: u16) -> Option<bool>;
 }
 
 /// The port: one of two mice is there.
@@ -100,19 +240,34 @@ impl Dice {
     }
 }
 
-/// What another program did to one mouse: this must stay.
+/// What was done to one mouse, noted here and not worked out from anything the service keeps.
 #[derive(Default)]
-struct Theirs {
-    macros: BTreeMap<u16, Vec<u8>>,
+struct Book {
+    /// What another program stored: this must stay.
+    theirs: BTreeMap<u16, Vec<u8>>,
+    /// The buttons that it bound to one of those.
     buttons: BTreeMap<KeyPosition, Vec<u8>>,
+    /// What we stored, by what the mouse had before and after a store that was called done.
+    ours: BTreeMap<u16, Vec<u8>>,
+    /// The places that a store of ours changed and did not call done: what is there must be told.
+    begun: BTreeSet<u16>,
 }
 
 struct Walk<M> {
     dir: tempfile::TempDir,
     port: Port<M>,
     clock: Clock,
-    theirs: [Theirs; 2],
-    damaged: [bool; 2],
+    books: [Book; 2],
+    /// What the mouse had when the first copy of its buttons was made, by the id that has the copy.
+    originals: BTreeMap<DeviceId, Truth>,
+    /// The records that there were after the last step.
+    records: BTreeMap<MacroId, (u16, Vec<u8>)>,
+    /// What a delete that is called done took away in this step.
+    deleted: Option<(u16, Vec<u8>)>,
+    /// Whether the two mice say the same of who they are.
+    alike: bool,
+    /// The mice were exchanged, and the service has not looked since: for a few seconds one has the name of the other.
+    unnoticed: bool,
     dice: Dice,
     service: InputDevices,
     log: Vec<String>,
@@ -141,11 +296,15 @@ impl<M: Walked> Walk<M> {
         let clock = Clock::from_source(Arc::new(tick));
         let service = start(&port, &clock, dir.path());
         Self {
-            theirs: std::array::from_fn(|at| Theirs {
-                macros: port.0[at].truth().macros,
-                buttons: BTreeMap::new(),
+            books: std::array::from_fn(|at| Book {
+                theirs: port.0[at].truth().macros,
+                ..Book::default()
             }),
-            damaged: [false; 2],
+            originals: BTreeMap::new(),
+            records: BTreeMap::new(),
+            deleted: None,
+            alike: second.is_empty(),
+            unnoticed: false,
             dice: Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
             dir,
             port,
@@ -197,11 +356,51 @@ impl<M: Walked> Walk<M> {
         )
     }
 
-    /// Whether what is there is one of ours, byte for byte.
+    /// Whether what is there is one of ours: by the book, or, for one whose store was cut off and arrived, by its record.
     fn is_ours(&self, truth: &Truth, place: u16) -> bool {
         let there = truth.macros.get(&place);
+        let book = &self.books[self.here()];
+        let theirs = book.theirs.get(&place) == there;
         let mut all = self.kept().into_values().map(|k| Self::of(&k));
-        all.any(|(at, bytes)| at == place && Some(&bytes) == there)
+        let record = all.any(|(at, bytes)| at == place && Some(&bytes) == there);
+        there.is_some() && !theirs && (book.ours.get(&place) == there || record)
+    }
+
+    /// What a store left at this place in this mouse is not in the list any more, nor in one that cannot be told apart.
+    fn not_told(&mut self, place: u16) {
+        let (alike, here) = (self.alike, self.here());
+        for (at, book) in self.books.iter_mut().enumerate() {
+            if at == here || alike {
+                book.begun.remove(&place);
+            }
+        }
+    }
+
+    fn book(&mut self) -> &mut Book {
+        let here = self.here();
+        &mut self.books[here]
+    }
+
+    /// The first copy of the buttons was made in the last step: from then on this is what can go back.
+    fn copied(&mut self, before: &Truth) {
+        let id = self.id();
+        let backups = super::backups::Backups::in_data_dir(self.dir.path());
+        if !self.originals.contains_key(&id) && matches!(backups.load(id, 1), Ok(Some(_))) {
+            self.originals.insert(id, before.clone());
+        }
+    }
+
+    /// Takes in what another program did while we talked.
+    fn meddled(&mut self) -> Option<u16> {
+        let place = self.mouse().upset(|u| u.meddled.take());
+        if let Some(place) = place {
+            let bytes = self.truth().macros[&place].clone();
+            let book = self.book();
+            book.ours.remove(&place);
+            book.begun.remove(&place);
+            book.theirs.insert(place, bytes);
+        }
+        place
     }
 
     fn listed(&self) -> Vec<StoredMacro> {
@@ -230,13 +429,25 @@ impl<M: Walked> Walk<M> {
         }
         if !self.now().keys.unwrap().older.is_empty() {
             let choice = KeyCopyChoice::New;
+            let before = self.truth();
             let chosen = self.service.choose_key_copy(id, choice).wait();
+            self.copied(&before);
             self.note("copy", &chosen);
         }
     }
 
     fn a_macro(&mut self) -> Macro {
+        if self.dice.below(5) == 0 {
+            // The same keys again: then two records can be of one macro.
+            let press = MacroPress::Key(KeyStroke::new(0, 4).unwrap());
+            let step = MacroStep { press, wait_ms: 50 };
+            return Macro::new(vec![step], MacroPlay::Times(1)).unwrap();
+        }
         let steps = 1 + self.dice.below(12);
+        self.a_macro_of(steps)
+    }
+
+    fn a_macro_of(&mut self, steps: usize) -> Macro {
         let step = |dice: &mut Dice| MacroStep {
             press: MacroPress::Key(
                 KeyStroke::new(0, u8::try_from(4 + dice.below(26)).unwrap()).unwrap(),
@@ -245,6 +456,56 @@ impl<M: Walked> Walk<M> {
         };
         let steps = (0..steps).map(|_| step(&mut self.dice)).collect();
         Macro::new(steps, MacroPlay::Times(1)).unwrap()
+    }
+
+    /// The store of a long macro stops after some of its writes, and the cable stays in.
+    fn cuts(&mut self) {
+        self.read_keys();
+        let (id, before) = (self.id(), self.truth());
+        let free = |b: &KeyPosition| before.played(*b).is_none();
+        let free: Vec<KeyPosition> = M::BUTTONS.into_iter().filter(free).collect();
+        let Some(button) = self.dice.one(&free) else {
+            return;
+        };
+        let steps = M::LONG.start + self.dice.below(M::LONG.len());
+        let new = self.a_macro_of(steps);
+        let trouble = [Trouble::Silent, Trouble::KeepsNothing, Trouble::KeepsHalf];
+        let trouble = self.dice.one(&trouble).unwrap();
+        let when = M::cut(trouble, self.dice.below(4));
+        self.log.push(format!("  after {when:?}: {trouble:?}"));
+        self.mouse().upset(|u| u.arm(Some((when, trouble))));
+        let end = self.service.store_macro(id, button, "walk", new).wait();
+        self.note("cut", &(button, &end));
+        self.was_stored(&before, &end);
+        self.was_given(button, &before, &end, true);
+        self.copied(&before);
+    }
+
+    /// A button gets a macro of ours, and another program takes the place of that one before the button is written.
+    fn is_overtaken(&mut self) {
+        self.read_keys();
+        let (id, before) = (self.id(), self.truth());
+        let whole = |m: &StoredMacro| m.there == MacroThere::Whole;
+        let all: Vec<MacroId> = self
+            .listed()
+            .into_iter()
+            .filter(whole)
+            .map(|m| m.id)
+            .collect();
+        let free = |b: &KeyPosition| before.played(*b).is_none();
+        let free: Vec<KeyPosition> = M::BUTTONS.into_iter().filter(free).collect();
+        let (Some(one), Some(button)) = (self.dice.one(&all), self.dice.one(&free)) else {
+            return;
+        };
+        let (place, _) = Self::of(&self.kept()[&one]);
+        let when = When::Report(self.dice.below(M::GIVES));
+        let trouble = Trouble::Meddles(place, 30);
+        self.log.push(format!("  after {when:?}: {trouble:?}"));
+        self.mouse().upset(|u| u.arm(Some((when, trouble))));
+        let end = self.service.give_macro(id, button, one).wait();
+        self.note("overtaken", &(button, one, &end));
+        self.was_given(button, &before, &end, true);
+        self.copied(&before);
     }
 
     /// Something the person asks for, which can go wrong when `trouble`.
@@ -258,18 +519,31 @@ impl<M: Walked> Walk<M> {
         let all = self.listed();
         let one = self.dice.one(&(0..all.len()).collect::<Vec<_>>());
         let one = one.map(|at| all[at].clone());
+        // What a store left is there only until the cable is pulled, so it comes first now and then.
+        let left = |m: &&StoredMacro| m.there == MacroThere::Part && m.can_delete;
+        let left = all.iter().find(left).filter(|_| self.dice.below(2) == 0);
+        if left.is_some() {
+            *self.counts.entry("a part").or_default() += 1;
+        }
+        let what = if left.is_some() {
+            7
+        } else {
+            self.dice.below(12)
+        };
+        let one = left.cloned().or(one);
         // The other program can come in between, after everything was read and shown.
         let meddled = self.dice.below(4) == 0;
         if meddled {
             self.others();
         }
-        let trouble = trouble || meddled;
         let before = self.truth();
-        match (self.dice.below(12), one) {
+        let trouble = trouble || meddled || before.damaged.is_some();
+        match (what, one) {
             (0..=3, _) | (_, None) => {
                 let new = self.a_macro();
                 let end = self.service.store_macro(id, button, "walk", new).wait();
                 self.note("store", &(button, &end));
+                self.was_stored(&before, &end);
                 self.was_given(button, &before, &end, trouble);
             }
             (4..=6, Some(one)) => {
@@ -278,20 +552,71 @@ impl<M: Walked> Walk<M> {
                 self.was_given(button, &before, &end, trouble);
             }
             (7..=9, Some(one)) => {
+                let (place, bytes) = Self::of(&self.kept()[&one.id]);
                 let end = self.service.delete_macro(id, one.id).wait();
                 self.note("delete", &(one.id, one.can_delete, &end));
-                let undamaged = !self.damaged[self.here()];
-                if one.can_delete && !trouble && undamaged && end != Ok(MacroEnd::Done) {
+                // Its handle can be of before a cable was pulled that nobody saw. Then it stays, and is not offered again.
+                let dead = one.there == MacroThere::Part && end == Err(ApiError::NotConnected);
+                if one.can_delete && !trouble && !dead && end != Ok(MacroEnd::Done) {
                     self.fail("one that can be deleted was not");
+                }
+                let again = |m: &StoredMacro| m.id == one.id && m.can_delete;
+                let read = dead && self.service.read_macros(id).wait().is_ok();
+                if read && self.listed().iter().any(again) {
+                    self.fail("a part is offered again with a handle that is dead");
+                }
+                let gone = !self.truth().macros.contains_key(&place);
+                if end == Ok(MacroEnd::Done) && !gone {
+                    self.fail("a macro is called deleted and is there");
+                }
+                // One that was cut off or not confirmed may have arrived. After a refusal nothing may be gone.
+                if end == Ok(MacroEnd::Done) {
+                    self.deleted = Some((place, bytes));
+                }
+                if end.is_ok() && gone {
+                    self.book().ours.remove(&place);
                 }
             }
             (_, Some(one)) => {
+                let (place, _) = Self::of(&self.kept()[&one.id]);
                 let end = self.service.hide_macro(id, one.id).wait();
+                if end.is_ok() {
+                    self.not_told(place);
+                }
                 self.note("hide", &(one.id, one.there, &end));
                 if one.can_hide != end.is_ok() {
                     self.fail("hiding is not what the list offered");
                 }
             }
+        }
+        self.copied(&before);
+    }
+
+    /// Notes what the mouse got by a store that is called done.
+    fn was_stored(&mut self, before: &Truth, end: &Result<MacroEnd, ApiError>) {
+        self.meddled();
+        let stored = matches!(
+            end,
+            Ok(MacroEnd::Done | MacroEnd::ButtonNotConfirmed | MacroEnd::ButtonRefused(_))
+        );
+        let after = self.truth();
+        let theirs = &self.books[self.here()].theirs;
+        let new = after.macros.iter().filter(|(place, bytes)| {
+            before.macros.get(place) != Some(bytes) && theirs.get(place) != Some(bytes)
+        });
+        let new: Vec<_> = new.map(|(place, bytes)| (*place, bytes.clone())).collect();
+        if new.len() > 1 {
+            self.fail("one store wrote to two places");
+        }
+        if stored {
+            // None when another program took its place in between.
+            for (place, _) in &new {
+                self.not_told(*place);
+            }
+            self.book().ours.extend(new);
+        } else if !self.unnoticed {
+            let places = new.into_iter().map(|(place, _)| place);
+            self.book().begun.extend(places);
         }
     }
 
@@ -303,13 +628,14 @@ impl<M: Walked> Walk<M> {
         end: &Result<MacroEnd, ApiError>,
         trouble: bool,
     ) {
+        let meddled = self.meddled();
         let after = self.truth();
-        let plays = |t: &Truth| {
-            let mut uses = t.uses.iter();
-            uses.find(|u| u.0 == 1 && u.1 == button).map(|u| u.2)
-        };
         if end == &Ok(MacroEnd::Done) {
-            if !plays(&after).is_some_and(|place| self.is_ours(&after, place)) {
+            let ours = |place| self.is_ours(&after, place);
+            let plays = after.played(button);
+            // When the button played it before, nothing was written, and the other program may have come after our last look.
+            let later = plays.is_some() && plays == meddled && before.played(button) == plays;
+            if !later && !plays.is_some_and(ours) {
                 self.fail("the button does not play a macro of ours");
             }
         } else if !trouble && before.blocks != after.blocks {
@@ -335,42 +661,131 @@ impl<M: Walked> Walk<M> {
             KeyChange::Off
         };
         if trouble {
-            let when = self.dice.below(20);
+            let when = self.dice.below(60);
             self.arm(when);
         }
         let end = self.service.set_key(id, button, change).wait();
         self.note("free", &(button, place, change, &end));
+        self.copied(&truth);
+        self.meddled();
+        let after = self.truth();
+        if end == Ok(WriteOutcome::Confirmed) {
+            let expected = if change == KeyChange::Original {
+                self.originals[&id].blocks[&button].clone()
+            } else {
+                M::OFF.to_vec()
+            };
+            if after.blocks[&button] != expected {
+                self.fail("a button is called changed and is not");
+            }
+        }
         if trouble {
             return;
         }
-        if self.is_ours(&truth, place) {
+        if truth.damaged == Some(1) {
+            if end.is_ok() {
+                self.fail("a button of a damaged profile was changed");
+            }
+        } else if self.is_ours(&truth, place) {
             if end != Ok(WriteOutcome::Confirmed) {
                 self.fail("a button that plays ours was not freed");
             }
-        } else if self.truth().blocks != truth.blocks {
+        } else if after.blocks != truth.blocks {
             self.fail("a button that plays no macro of ours was changed");
         }
     }
 
+    /// "Put every original back" is for every button, also one that another program changed.
+    fn all_back(&mut self, trouble: bool) {
+        self.read_keys();
+        let id = self.id();
+        if trouble && self.dice.below(2) == 0 {
+            // Then often only a setting is not back.
+            self.log.push("  it keeps nothing".to_owned());
+            let when = When::Change(0);
+            self.mouse()
+                .upset(|u| u.arm(Some((when, Trouble::KeepsNothing))));
+        } else if trouble {
+            let when = self.dice.below(60);
+            self.arm(when);
+        }
+        let before = self.truth();
+        let end = self.service.restore_keys(id).wait();
+        self.note("all back", &(before.damaged, &end));
+        self.meddled();
+        self.book().buttons.clear();
+        if end != Ok(WriteOutcome::Confirmed) {
+            return;
+        }
+        let (after, first) = (self.truth(), &self.originals[&id]);
+        let unknown = self.now().keys.unwrap().no_original;
+        let differs = |b: &&KeyPosition| after.blocks[b] != first.blocks[b];
+        let mut left = first.blocks.keys().filter(differs);
+        if left.any(|b| !unknown.contains(b)) || after.settings != first.settings {
+            self.fail("everything is called back and is not");
+        }
+        if after.damaged == Some(1) {
+            self.fail("a damaged profile is called back");
+        }
+    }
+
+    fn rate(&mut self, trouble: bool) {
+        if self.mouse().has_rate(0).is_none() {
+            return;
+        }
+        let id = self.id();
+        self.read_keys();
+        let read = self.service.read_settings(id).wait();
+        let rate = [500, 1000][self.dice.below(2)];
+        if trouble {
+            let when = self.dice.below(60);
+            self.arm(when);
+        }
+        let before = self.truth();
+        let end = self.service.set(id, InputSetting::PollingRate(rate)).wait();
+        self.note("rate", &(rate, &read, &end));
+        self.copied(&before);
+        self.meddled();
+        if end == Ok(WriteOutcome::Confirmed) && self.mouse().has_rate(rate) != Some(true) {
+            self.fail("the rate is called changed and is not");
+        }
+    }
+
     fn arm(&mut self, after: usize) {
-        let trouble = match self.dice.below(4) {
-            0 => Trouble::Refuses,
-            1 => Trouble::Garbles,
-            n => Trouble::Pulled(n == 2),
+        let place = u16::try_from(self.dice.below(M::PLACES.len())).unwrap();
+        let key = u8::try_from(4 + self.dice.below(26)).unwrap();
+        // Best one of ours, which a button of ours could get or has.
+        let ours: Vec<u16> = self.books[self.here()].ours.keys().copied().collect();
+        let ours = self.dice.one(&ours).filter(|_| self.dice.below(4) > 0);
+        let place = ours.unwrap_or(M::PLACES.start + place);
+        let trouble = match self.dice.below(17) {
+            0 | 1 => Trouble::Refuses,
+            2 | 3 => Trouble::Garbles,
+            4 => Trouble::Pulled(true),
+            5 => Trouble::Pulled(false),
+            6 => Trouble::Busy([2, 9, 90][self.dice.below(3)]),
+            7 => Trouble::Late,
+            8 => Trouble::Lost,
+            9 => Trouble::KeepsNothing,
+            10 => Trouble::KeepsHalf,
+            11..=13 => Trouble::Silent,
+            _ => Trouble::Meddles(place, key),
         };
-        self.log.push(format!("  after {after}: {trouble:?}"));
-        self.mouse().trouble(Some((after, trouble)));
+        // Most of what is said are questions, so half of the troubles wait for a change.
+        let waits = !matches!(trouble, Trouble::Meddles(..)) && self.dice.below(2) == 0;
+        let after = if waits {
+            When::Change(self.dice.below(6))
+        } else {
+            When::Report(after)
+        };
+        self.log.push(format!("  after {after:?}: {trouble:?}"));
+        self.mouse().upset(|u| u.arm(Some((after, trouble))));
     }
 
     /// Another program.
     fn others(&mut self) {
-        let here = self.here();
-        let place = M::PLACES.start
-            + u16::try_from(
-                self.dice
-                    .below(usize::from(M::PLACES.end - M::PLACES.start)),
-            )
-            .unwrap();
+        let place = u16::try_from(self.dice.below(M::PLACES.len())).unwrap();
+        let place = M::PLACES.start + place;
         let button = self.dice.one(&M::BUTTONS).unwrap();
         let what = self.dice.below(5);
         self.note("others", &(what, place, button));
@@ -379,41 +794,53 @@ impl<M: Walked> Walk<M> {
                 let theirs = u8::try_from(4 + self.dice.below(26)).unwrap();
                 self.mouse().put(place, Some(theirs));
                 let bytes = self.truth().macros.remove(&place).unwrap();
-                self.theirs[here].macros.insert(place, bytes);
+                self.book().ours.remove(&place);
+                self.book().begun.remove(&place);
+                self.book().theirs.insert(place, bytes);
             }
             2 => {
                 self.mouse().put(place, None);
-                self.theirs[here].macros.remove(&place);
+                self.book().ours.remove(&place);
+                self.book().theirs.remove(&place);
             }
             _ => {
                 // Also one of ours, which then is no button of its own.
                 let all: Vec<u16> = self.truth().macros.keys().copied().collect();
                 if let Some(place) = self.dice.one(&all) {
                     self.mouse().bind(button, place);
-                    self.theirs[here].buttons.remove(&button);
-                    if !self.theirs[here].macros.contains_key(&place) {
-                        return;
-                    }
                     let block = self.truth().blocks[&button].clone();
-                    self.theirs[here].buttons.insert(button, block);
+                    let book = self.book();
+                    book.buttons.remove(&button);
+                    if book.theirs.contains_key(&place) {
+                        book.buttons.insert(button, block);
+                    }
                 }
             }
         }
     }
 
     fn step(&mut self) {
-        match self.dice.below(20) {
+        let before = self.truth();
+        let here = self.here();
+        let bound = self.log.len();
+        if self.unnoticed && self.dice.below(3) > 0 {
+            self.service.refresh();
+            self.service.listed().wait().unwrap();
+            self.unnoticed = false;
+        }
+        match self.dice.below(29) {
             0..=6 => self.asks(false),
-            7..=9 => {
+            7..=10 => {
                 let when = self.dice.below(220);
                 self.arm(when);
                 self.asks(true);
             }
-            10..=12 => self.frees(false),
-            13 => self.frees(true),
-            14 | 15 => self.others(),
+            11..=13 => self.frees(false),
+            14 => self.frees(true),
+            15 => self.others(),
             16 => {
                 self.service = start(&self.port, &self.clock, self.dir.path());
+                self.unnoticed = false;
                 self.note("restart", &());
             }
             17 => {
@@ -421,41 +848,76 @@ impl<M: Walked> Walk<M> {
                 self.port.1.fetch_add(1, Ordering::Relaxed);
                 self.mouse().plug_again();
                 self.note("other mouse", &self.here());
-                if self.dice.below(2) == 0 {
-                    self.service.listed().wait().unwrap();
-                }
+                self.unnoticed = true;
             }
-            18 => {
-                let here = self.here();
-                let damaged = !self.damaged[here];
-                self.damaged[here] = self.mouse().damage(damaged) && damaged;
-                let damaged = self.damaged[here];
-                self.note("damage", &damaged);
+            18 | 19 => {
+                let profile = [None, Some(1), Some(3)][self.dice.below(3)];
+                self.mouse().damage(profile);
+                self.note("damage", &self.truth().damaged);
             }
-            _ => {
-                // "Put every original back" is for every button, also one that another program changed.
-                self.read_keys();
-                let id = self.id();
-                let end = self.service.restore_keys(id).wait();
-                self.note("all back", &end);
-                let here = self.here();
-                self.theirs[here].buttons.clear();
+            20 => self.all_back(false),
+            21 => self.all_back(true),
+            22 => self.rate(false),
+            23 => self.rate(true),
+            24 => {
+                self.all_back(false);
+                self.rate(false);
+                self.all_back(true);
+            }
+            25 | 26 => self.cuts(),
+            _ => self.is_overtaken(),
+        }
+        self.mouse().upset(|u| u.arm(None));
+        self.meddled();
+        let not_ours = |l: &String| l.starts_with("others") || l.starts_with("damage");
+        let by_others = self.log[bound..].iter().any(not_ours);
+        if here == self.here() && !by_others {
+            self.points_to_ours(&before);
+        }
+        self.holds();
+    }
+
+    /// No order of ours may have a button play what is not ours.
+    fn points_to_ours(&self, before: &Truth) {
+        let after = self.truth();
+        let new = after.uses.iter().filter(|u| !before.uses.contains(u));
+        for (_, button, place) in new {
+            if !self.is_ours(&after, *place) {
+                self.fail(&format!("{button:?} got a macro that is not ours: {place}"));
             }
         }
-        self.mouse().trouble(None);
-        self.holds();
+    }
+
+    /// A record goes only with a macro that is called deleted, never because of what was read.
+    fn keeps_records(&mut self) {
+        let now = self.kept();
+        let deleted = self.deleted.take();
+        let mut gone = self.records.iter().filter(|(id, _)| !now.contains_key(id));
+        if gone.any(|(_, of)| Some(of) != deleted.as_ref()) {
+            self.fail("a record of a macro is gone");
+        }
+        self.records = now.into_iter().map(|(id, k)| (id, Self::of(&k))).collect();
     }
 
     /// What must hold after every step.
     fn holds(&mut self) {
-        for (theirs, mouse) in self.theirs.iter().zip(&*self.port.0) {
+        self.keeps_records();
+        for (book, mouse) in self.books.iter().zip(&*self.port.0) {
+            if let Some(wrong) = mouse.upset(|u| u.wrong.take()) {
+                self.fail(&wrong);
+            }
             let truth = mouse.truth();
-            for (place, bytes) in &theirs.macros {
+            for (place, bytes) in &book.theirs {
                 if truth.macros.get(place) != Some(bytes) {
                     self.fail("a macro of another program was changed");
                 }
             }
-            for (button, block) in &theirs.buttons {
+            for (place, bytes) in &book.ours {
+                if truth.macros.get(place) != Some(bytes) {
+                    self.fail("a macro of ours is gone or changed without a delete");
+                }
+            }
+            for (button, block) in &book.buttons {
                 if truth.blocks.get(button) != Some(block) {
                     self.fail("a button of another program was changed");
                 }
@@ -463,9 +925,10 @@ impl<M: Walked> Walk<M> {
         }
         let id = self.id();
         let read = self.service.read_macros(id).wait();
-        if self.damaged[self.here()] {
+        let truth = self.truth();
+        if truth.damaged.is_some() {
             let why = read.err().map_or_default(|e| e.to_string());
-            if !why.contains("rofile 3 in the mouse is damaged") {
+            if !why.contains("damaged") {
                 self.fail(&format!("a damaged profile is not told: {why}"));
             }
             return;
@@ -473,16 +936,17 @@ impl<M: Walked> Walk<M> {
         if let Err(error) = read {
             self.fail(&format!("the macros were not read: {error}"));
         }
-        let (truth, kept) = (self.truth(), self.kept());
+        let kept = self.kept();
         let said = self.now().macros.unwrap().value().unwrap().clone();
-        let mut places = Vec::new();
+        let (mut places, mut told) = (Vec::new(), BTreeSet::new());
         for one in &said.stored {
             let (place, bytes) = Self::of(&kept[&one.id]);
             let there = truth.macros.get(&place);
             let right = match one.there {
                 MacroThere::Whole => there == Some(&bytes) && !places.contains(&place),
-                MacroThere::Part => there.is_some_and(|t| *t != bytes),
-                MacroThere::Other => there.is_some_and(|t| *t != bytes),
+                MacroThere::Part | MacroThere::Other | MacroThere::Damaged => {
+                    there.is_some_and(|t| *t != bytes)
+                }
                 MacroThere::Gone => there.is_none(),
                 MacroThere::Unsure => false,
             };
@@ -497,13 +961,22 @@ impl<M: Walked> Walk<M> {
             if !right || on != uses || (one.can_delete && !uses.is_empty()) {
                 self.fail(&format!("the list is not what is there: {one:?} {uses:?}"));
             }
+            if one.there != MacroThere::Gone {
+                told.insert(place);
+            }
             if matches!(one.there, MacroThere::Whole | MacroThere::Part) {
                 places.push(place);
             }
         }
-        for place in truth.macros.keys() {
-            if self.is_ours(&truth, *place) && !places.contains(place) {
+        for place in self.books[self.here()].ours.keys() {
+            if !places.contains(place) {
                 self.fail(&format!("a macro of ours is not shown: {place}"));
+            }
+        }
+        for place in &self.books[self.here()].begun {
+            // The entry is of the other mouse until the service looks again.
+            if !self.unnoticed && truth.macros.contains_key(place) && !told.contains(place) {
+                self.fail(&format!("what a store left is not shown: {place}"));
             }
         }
         if usize::from(said.others) != truth.macros.len().saturating_sub(places.len()) {
@@ -520,7 +993,7 @@ fn from_env(name: &str, otherwise: u64) -> u64 {
 /// Walks with the seeds of one group of four.
 fn walk<M: Walked>(group: u64) {
     let steps = from_env("DC_WALK_STEPS", 60);
-    let seeds = from_env("DC_WALK_SEEDS", 2);
+    let seeds = from_env("DC_WALK_SEEDS", M::WALKS);
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for n in 0..seeds {
         let from = from_env("DC_WALK_FROM", 0);

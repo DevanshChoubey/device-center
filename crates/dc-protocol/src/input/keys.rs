@@ -903,6 +903,30 @@ pub fn changed_settings(
     ))
 }
 
+/// Whether everything of `backup` is back that can go back: all of a whole profile, but for the buttons whose original is not
+/// known. Only for mice.
+#[must_use]
+pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
+    if changed(backup, current).is_err() {
+        return false;
+    }
+    match family(backup.layout) {
+        Family::Logitech => logitech::is_back(backup, current, &backup.unknown),
+        Family::Razer => buttons::differing(&backup.keys, &current.raw)
+            .iter()
+            .all(|k| {
+                backup
+                    .unknown
+                    .contains(&buttons::macros::place(backup.layout, k))
+            }),
+        Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
 /// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no
 /// whole number of hundredths of a millimetre, which is not rounded. Empty when `current` has no depths.
 ///
