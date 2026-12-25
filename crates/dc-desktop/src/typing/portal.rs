@@ -174,6 +174,8 @@ fn broken(error: &dyn std::fmt::Display) -> TypeError {
 
 /// Whether the desktop took so long to open a session that it must have shown its window: nothing else says that. A person
 /// needs longer to click, and a computer that is slower than that only has to be asked again.
+///
+/// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: with a leave, opening a session and typing three letters took 0.15 s.
 fn was_asked(took: Duration) -> bool {
     took >= Duration::from_secs(1)
 }

@@ -37,7 +37,8 @@ of the Store have none and are not listed); the folders Applications on macOS. I
 
 A desktop takes all shortcuts of the app in one bind and drops those that are left out (`dc-desktop/src/shortcuts/keeper.rs`). So every bind has what the person agreed to and what
 the desktop lists for the app. A bind that did not take is not remembered, and what there was is bound again. When a key from `actions.json` is refused at the start, the
-other shortcuts are bound without it. Plasma was not tried: that it lists the shortcuts at once and calls a key "Shift+Launch (7)" is from the review of 2026-12-25.
+other shortcuts are bound without it; the keys of actions rest then until the person asks for them on the page of an action, since the desktop does not say which of them it
+does not know. Plasma was not tried: that it lists the shortcuts at once and calls a key "Shift+Launch (7)" is from the review of 2026-12-25.
 
 ## Seen on GNOME
 
@@ -53,6 +54,8 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
   taken away stays away when it is bound again.
 - The person can give the shortcut another key on that page. The button still sends the old one then, so the words of the portal ("Press Launch7", "Press <Control>g") are
   compared with the key; words that cannot be read are not taken for a change. A key that is taken away while the app runs is told once, and the page of the action says it.
+- With a leave, `dcx action run` opened a session, typed 3 letters and ended in 0.13 to 0.15 s, three times. With a token the desktop does not know, its window came up at the press:
+  Ctrl C ended the wait in 0.02 s and closed the window; the limit of 30 s ended it too; after "Share" nothing was typed for that press, and the next one typed.
 - The window for typing is called "Remote Desktop" and does not name the app. While something is typed, the sharing sign is shown. Letters the layout lacks are dropped
   without an error, so the app looks them up first.
 
