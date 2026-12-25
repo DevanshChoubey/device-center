@@ -36,11 +36,11 @@ pub(crate) enum SennheiserChange {
         /// The time.
         time: PowerOffArg,
     },
-    /// One band of the five-band equalizer (Momentum 4 Wireless only). The others keep theirs.
+    /// One band of the equalizer: five bands, or eight on the Momentum 5. The others keep theirs.
     /// It is heard only while the sound mode is the equalizer.
     EqBand {
-        /// The band, 1 (lowest) to 5.
-        #[arg(value_parser = clap::value_parser!(u8).range(1..=5))]
+        /// The band, 1 (lowest) to 5 or 8.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=8))]
         band: u8,
         /// The gain in tenths of a decibel, -60 to 60.
         #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i8).range(-60..=60))]

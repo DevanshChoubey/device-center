@@ -10,7 +10,7 @@ use crate::sony::v1::{
     self, AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MessageError, NcAsmSetting,
     PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
-use crate::sony::v2::{self, Context, PowerOffListing, TouchListing};
+use crate::sony::v2::{self, Context, PowerOffListing, TenBandPreset, TouchListing, VoiceListing};
 use crate::wire::Source;
 
 mod never_sent;
@@ -205,6 +205,7 @@ kinds!(
     SetEqPreset,
     SetEqBands,
     SetTenBands,
+    SetTenBandPreset,
     SpeakToChat,
     SetSpeakToChat,
     SpeakToChatConfig,
@@ -237,6 +238,7 @@ fn kind_of(request: &Request) -> Kind {
         Request::SetEqPreset(_) => Kind::SetEqPreset,
         Request::SetEqBands { .. } => Kind::SetEqBands,
         Request::SetTenBands(_) => Kind::SetTenBands,
+        Request::SetTenBandPreset(_) => Kind::SetTenBandPreset,
         Request::SpeakToChat => Kind::SpeakToChat,
         Request::SetSpeakToChat(_) => Kind::SetSpeakToChat,
         Request::SpeakToChatConfig => Kind::SpeakToChatConfig,
@@ -343,6 +345,9 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::SetTenBands => [[0i8; 10], [-6; 10], [6; 10], [7; 10]]
             .into_iter()
             .map(Request::SetTenBands)
+            .collect(),
+        Kind::SetTenBandPreset => (0..=u8::MAX)
+            .map(|code| Request::SetTenBandPreset(TenBandPreset::from_code(code)))
             .collect(),
         Kind::SpeakToChat => vec![Request::SpeakToChat],
         Kind::SetSpeakToChat => bools(Request::SetSpeakToChat),
@@ -460,6 +465,9 @@ fn caps_variants() -> Vec<SonyCaps> {
             equalizer_ten_bands: true,
             ten_band_writes: true,
             adaptive_ambient_writes: true,
+            ten_band_preset_types: &[0x00, 0x04],
+            dual_single_writes: true,
+            voice_guidance: true,
             read_only,
             ..SonyCaps::NONE
         });
@@ -488,6 +496,10 @@ fn reachable_contexts() -> Vec<Context> {
     // The paired-host type comes from the T2 list ([`Context::learn_t2`]).
     for id in 0..=u8::MAX {
         let mut c = base.clone();
+        c.learn_t2(&[id]);
+        all.push(c.clone());
+        // On a model two sources agree on, it also decides the voice notifications.
+        c.voice = VoiceListing::Waiting;
         c.learn_t2(&[id]);
         all.push(c);
     }
@@ -536,6 +548,7 @@ fn context_variants() -> Vec<Context> {
         power_off: PowerOffListing::Wearing,
         nc_cycle: true,
         ten_bands: false,
+        voice: VoiceListing::Listed,
         adaptive: None,
     };
     let mut all = vec![Context::default(), base.clone()];

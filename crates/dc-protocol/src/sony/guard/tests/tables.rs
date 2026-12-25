@@ -61,8 +61,12 @@ fn every_sent_command_has_a_second_source_that_agrees() {
             // 2026-12-21: the ten-band equalizer and adaptive-ambient rows (Sony-Sound-Studio).
             // 2026-12-21: the noise-control read of type 0x16.
             // 2026-12-22: the power-off timer read of type 0x04.
+            // 2026-12-25: voice notifications 0x01 and the noise-control write of type 0x16.
             assert!(
-                matches!(date, "2026-12-01" | "2026-12-21" | "2026-12-22"),
+                matches!(
+                    date,
+                    "2026-12-01" | "2026-12-21" | "2026-12-22" | "2026-12-25"
+                ),
                 "{label}: {date}"
             );
             assert_eq!(sub, c.sub, "{label}");

@@ -345,6 +345,7 @@ mod tests {
             [
                 F::AudioMode,
                 F::Eq,
+                F::Spatial,
                 F::Multipoint,
                 F::Sidetone,
                 F::AutoAnswer,
@@ -366,7 +367,7 @@ mod tests {
         );
         assert_eq!(
             changeable("QuietComfort Ultra Earbuds (2nd Gen)"),
-            [F::AudioMode]
+            [F::AudioMode, F::Eq]
         );
         assert_eq!(
             changeable("Noise Cancelling Headphones 700"),
@@ -374,10 +375,14 @@ mod tests {
                 F::NoiseCancelling,
                 F::NoiseCancellingSwitch,
                 F::Eq,
-                F::Sidetone
+                F::Sidetone,
+                F::AutoPowerOff
             ]
         );
-        assert_eq!(changeable("QuietComfort 45"), [F::AudioMode, F::Sidetone]);
+        assert_eq!(
+            changeable("QuietComfort 45"),
+            [F::AudioMode, F::Eq, F::Multipoint, F::Sidetone]
+        );
         assert_eq!(
             changeable("QuietComfort Headphones"),
             [F::AudioMode, F::Eq, F::Multipoint, F::Sidetone]
@@ -387,9 +392,13 @@ mod tests {
             [F::NoiseCancelling, F::AudioMode]
         );
         assert_eq!(changeable("Ultra Open Earbuds"), [F::AudioMode, F::Eq]);
+        // Since 2026-12-25; the sources are at the rows of `dc_protocol::bose::models`.
+        assert_eq!(
+            changeable("QuietComfort Headphones (2nd Gen)"),
+            [F::AudioMode]
+        );
         for name in [
             "QuietComfort Earbuds II",
-            "QuietComfort Headphones (2nd Gen)",
             "Sport Earbuds",
             "Sport Open Earbuds",
             "Ultra Open Earbuds (2nd Gen)",

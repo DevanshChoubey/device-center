@@ -59,11 +59,11 @@ fn the_ultra_earbuds_page_draws_their_settings() {
     }
 }
 
-// provenance: derived-doc: scene `bose-reads-headphones`: nothing to change, so no control, and the
+// provenance: derived-doc: scene `bose-reads-headphones` (since 2026-12-25 with earbuds, the headphones have a setting): nothing to change, so no control, and the
 // reason is the footnote.
 #[test]
 fn a_model_with_nothing_to_change_has_no_control() {
-    let mut rig = headphones();
+    let mut rig = bose("bose_sport_open_init_derived.txt");
     rig.show(Screen::Device);
     assert!(rig.has("Readings"));
     assert!(rig.has("Firmware"));
@@ -71,6 +71,18 @@ fn a_model_with_nothing_to_change_has_no_control() {
     assert!(!rig.has(NOT_IN_APP_YET));
     assert_eq!(rig.drawn_switches(), []);
     assert_eq!(rig.sliders().len(), 0);
+}
+
+// Since 2026-12-25 (dc-protocol `bose::models`, 4083): the mode alone, on the approved strip.
+#[test]
+fn the_second_quietcomfort_headphones_have_their_mode() {
+    let mut rig = headphones();
+    rig.show(Screen::Device);
+    for text in ["Mode", "Quiet", "Aware", "Immersion"] {
+        assert!(rig.has(text), "{text}");
+    }
+    assert!(!rig.has(&format!("{NO_SETTINGS_YET}.")));
+    assert_eq!(rig.drawn_switches(), []);
 }
 
 // our rule A1: what the session read is shown, part by part. No part says it is charging: earbuds

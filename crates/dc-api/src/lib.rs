@@ -82,6 +82,7 @@ pub mod jbl;
 pub mod json;
 mod manager;
 pub mod noise;
+mod not_tried;
 pub mod nothing;
 pub mod oppo;
 mod pairing;

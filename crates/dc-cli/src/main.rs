@@ -557,6 +557,12 @@ fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     for (label, text) in render::status_lines(&s) {
         say(&render::value_line(&label, &text))?;
     }
+    // While it is connected: nothing can be changed otherwise.
+    if matches!(s.link, LinkState::Connected { .. })
+        && let Some(text) = s.settings_not_tried()
+    {
+        say(&text)?;
+    }
     Ok(0)
 }
 
@@ -676,6 +682,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::EqTenBands { bands } => <[i8; 10]>::try_from(bands.as_slice())
             .map(Setting::TenBandEqBands)
             .map_err(|_| Failure::new(USAGE, "eq-ten-bands takes exactly ten values")),
+        Change::EqTenPreset { preset } => Ok(Setting::TenBandEqPreset(preset.preset())),
     }
 }
 
@@ -803,7 +810,7 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::EqPreset(_) | Setting::EqBands(_) => {
             confirmed(&s.equalizer, |v| render::equalizer(*v))
         }
-        Setting::TenBandEqBands(_) => match &s.ten_band_equalizer {
+        Setting::TenBandEqBands(_) | Setting::TenBandEqPreset(_) => match &s.ten_band_equalizer {
             Some(reading) => confirmed(reading, |v| render::ten_band_equalizer(*v)),
             None => Err("the device has no ten-band equalizer".to_owned()),
         },

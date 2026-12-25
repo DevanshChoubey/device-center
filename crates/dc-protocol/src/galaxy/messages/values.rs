@@ -248,16 +248,15 @@ impl CycleSet {
             | u8::from(self.anc) << 3
     }
 
-    pub(super) fn is_empty(self) -> bool {
-        !(self.off || self.ambient || self.anc || self.adaptive)
-    }
-
-    /// The three bytes of the legacy form, which has none for adaptive.
+    /// The three bytes of the legacy form, which has none for adaptive: noise cancelling, ambient sound, off. The sources are
+    /// at `noise_cycle_per_model` (`mode_tests.rs`). BudsLink alone has them the other way round (`setNcCycleLegacy`,
+    /// `galaxyBudsSocket.js:794-813`, a7fce99), one function for every older model; real Buds2 and Buds2 Pro read back
+    /// what this order says.
     pub(super) fn bytes(self) -> [u8; 3] {
         [
-            u8::from(self.off),
-            u8::from(self.ambient),
             u8::from(self.anc),
+            u8::from(self.ambient),
+            u8::from(self.off),
         ]
     }
 }

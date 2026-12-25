@@ -280,6 +280,17 @@ pub struct SonyCaps {
     /// Two independent sources agree on the noise-control write of the adaptive-ambient type
     /// (`0x19`) for this model (ours, not an upstream flag; `docs/sony-id-audit.md`).
     pub adaptive_ambient_writes: bool,
+    /// The equalizer types (the byte after `58`) with which two separate sources choose a preset of
+    /// this model's ten-band equalizer; empty when none does (ours; `docs/sony-id-audit.md`).
+    pub ten_band_preset_types: &'static [u8],
+    /// Two separate sources agree on the noise-control write of type `0x16` for this model (ours;
+    /// `docs/sony-id-audit.md`).
+    pub dual_single_writes: bool,
+    /// Two separate sources agree on the protocol v2 command of the voice notifications (`46 01`,
+    /// `48 01`) for this model (ours; `docs/sony-id-audit.md`).
+    pub voice_guidance: bool,
+    /// Pause when taken off is only read: one source has it on this model (ours).
+    pub pause_read_only: bool,
     /// The model is only read: nothing is changed on it, because only one source knows it (ours).
     pub read_only: bool,
 }
@@ -304,6 +315,10 @@ impl SonyCaps {
         nc_cycle: false,
         ten_band_writes: false,
         adaptive_ambient_writes: false,
+        ten_band_preset_types: &[],
+        dual_single_writes: false,
+        voice_guidance: false,
+        pause_read_only: false,
         read_only: false,
     };
 }
@@ -534,13 +549,14 @@ mod tests {
     // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b;
     // observed: plus LinkBuds Clip, which upstream does not have (mos9527 tests/WF-LC900-2.0.3, 6d6296ad)
     // plus WH-1000XM4C, which upstream does not have (duckysilicon/BudsLink 61fb995)
+    // plus WH-CH520, which upstream does not have (ridhomujizat/halo-sony-mac 620d3bf)
     #[test]
-    fn table_has_25_unique_names() {
+    fn table_has_26_unique_names() {
         let mut names: Vec<&str> = SONY_MODELS.iter().map(|m| m.name).collect();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 26);
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 25);
+        assert_eq!(names.len(), 26);
     }
 
     // derived-upstream: cfg/LinkBuds.js pattern /^LinkBuds$/, cfg/LinkBudsS.js pattern /.*LinkBuds S.*/, cfg/LinkBudsFit.js pattern /.*LinkBuds Fit.*/, c7d169b
@@ -584,9 +600,32 @@ mod tests {
                 .map(|m| m.name)
                 .collect()
         };
-        assert_eq!(names(|c| c.ten_band_writes), ["WH-1000XM6"]);
-        assert_eq!(names(|c| c.adaptive_ambient_writes), ["WH-1000XM6"]);
-        assert_eq!(names(|c| c.read_only), ["WH-1000XM4C", "LinkBuds Clip"]);
+        // More since 2026-12-25; the sources of each are in `sony::v2::opened_tests`.
+        assert_eq!(
+            names(|c| c.ten_band_writes),
+            ["WF-1000XM6", "WH-1000XM4C", "WH-1000XM6"]
+        );
+        assert_eq!(
+            names(|c| c.adaptive_ambient_writes),
+            ["WF-1000XM6", "WH-1000XM6"]
+        );
+        assert_eq!(
+            names(|c| !c.ten_band_preset_types.is_empty()),
+            ["WF-1000XM6", "WH-1000XM6"]
+        );
+        assert_eq!(names(|c| c.dual_single_writes), ["WH-1000XM4C"]);
+        assert_eq!(names(|c| c.pause_read_only), ["WH-1000XM4C"]);
+        assert_eq!(
+            names(|c| c.voice_guidance),
+            [
+                "LinkBuds S",
+                "WF-1000XM5",
+                "WF-1000XM6",
+                "WF-C700N",
+                "WH-1000XM5"
+            ]
+        );
+        assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);
     }
 
     // provenance: observed, the name and modalias BlueZ gives for a real WH-1000XM4C, which offers
@@ -610,7 +649,7 @@ mod tests {
         assert_eq!(named("WH-1000XM4C", "bluetooth:v0000p0000"), "WH-1000XM4C");
         assert_eq!(named("WH-1000XM4", "usb:v054Cp0D58d0C00"), "WH-1000XM4");
         // One source knows its settings, so none is changed.
-        assert!(model("WH-1000XM4C").caps.read_only);
+        assert!(model("LinkBuds Clip").caps.read_only);
         assert!(!model("WH-1000XM4").caps.read_only);
     }
 
@@ -684,7 +723,7 @@ mod tests {
         const FULL: Dual = Some((true, true, true));
         const IND: Dual = Some((true, false, false));
         // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
-        let table: [(&str, bool, bool, Dual); 25] = [
+        let table: [(&str, bool, bool, Dual); 26] = [
             ("LinkBuds", true, false, FULL),     // LinkBuds.js
             ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
             ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
@@ -705,10 +744,12 @@ mod tests {
             ("WH-1000XM4", true, false, IND),  // WH-1000XM4.js
             ("WH-1000XM5", true, false, FULL), // WH-1000XM5.js
             ("WH-1000XM6", true, false, FULL), // WH-1000XM6.js
-            ("WH-CH720N", false, true, IND),   // WH-CH720N.js, but by time: mos9527 f918ec3
-            ("WH-XB900N", false, true, None),  // WH-XB900N.js
-            ("WH-XB910N", false, false, IND),  // WH-XB910N.js
-            ("WI-C100", false, false, None),   // WI-C100.js
+            // not upstream
+            ("WH-CH520", false, false, None),
+            ("WH-CH720N", false, true, IND), // WH-CH720N.js, but by time: mos9527 f918ec3
+            ("WH-XB900N", false, true, None), // WH-XB900N.js
+            ("WH-XB910N", false, false, IND), // WH-XB910N.js
+            ("WI-C100", false, false, None), // WI-C100.js
             ("WI-SP600N", false, false, None), // WI-SP600N.js
             // observed: not upstream; mos9527 tests/WF-LC900-2.0.3, 6d6296ad (its support list has
             // neither setting; it lists the paired hosts and which one plays)

@@ -492,13 +492,15 @@ mod tests {
     }
 
     // derived-doc: preset 03 is "more bass" on a real Ear (2) (Zyrecx/noctalia-plugins PROTOCOL.md
-    // L176, 3018710). On the Nothing Ear the sources disagree (`guard::OFF_PRESETS`): not named.
+    // L176, 3018710). On the CMF Buds Neo the sources disagree on 06 (`guard::OFF_PRESETS`): not named.
     #[test]
     fn a_preset_is_named_only_where_its_number_is_settled() {
         let ear_2 = model_by_id(0xB155).unwrap();
-        let (mut s, ear) = ear();
-        apply(&mut s, ear, Message::Eq(3), live());
-        assert_eq!(raw_of(&s.nothing.as_ref().unwrap().eq_preset), Some(3));
+        let neo = model_by_id(0xB193).unwrap();
+        let (mut s, _) = ear();
+        set_identity(&mut s, neo);
+        apply(&mut s, neo, Message::Eq(6), live());
+        assert_eq!(raw_of(&s.nothing.as_ref().unwrap().eq_preset), Some(6));
         set_identity(&mut s, ear_2);
         apply(&mut s, ear_2, Message::Eq(3), live());
         assert_eq!(

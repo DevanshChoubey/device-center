@@ -13,23 +13,21 @@
 //! says the model has the setting) and nothing reaches the earbuds. The disagreements are
 //! listed per flag.
 //!
-//! The Galaxy Buds Pro has one flag, low latency (0x85); its other settings are unchanged (the
-//! brief for this check covers the other twelve models). The doubts about it that this check found
-//! are in the commit message.
+//! Since 2026-12-25 two separate sources that agree on the number, the bytes and the model are enough, without one from real
+//! earbuds (the owner's rule for earbuds). What no real one of a model was seen to take is in [`not_tried`], and the front
+//! ends say so.
 //!
-//! Low latency is not a BudsLink feature. Its two sources are GalaxyBudsClient's feature lists and
-//! PairFree's reading of Samsung's own apps, see [`Disputes::low_latency`].
+//! The Galaxy Buds Pro has no flag. Low latency is not a BudsLink feature, see [`Disputes::low_latency`].
 //!
 //! [`disputes`] matches every [`GalaxyModelId`] without a wildcard arm, so a new model does not
 //! compile until it is looked at here.
 //!
 //! The adaptive mode, the noise cycle layouts and the noise cycle byte order were read again on
-//! 2026-12-21 in BudsLink a7fce99, GalaxyBudsClient 9896f5e and PairFree 0ebba78; what each says and
-//! what a capture still has to show is in `docs/galaxy-id-audit.md` ("Adaptive and the noise
-//! cycle").
+//! 2026-12-21 in BudsLink a7fce99, GalaxyBudsClient 9896f5e and PairFree 0ebba78, and on 2026-12-25 with real earbuds'
+//! read-backs: `docs/galaxy-id-audit.md` ("Adaptive and the noise cycle").
 
 use super::MessageError;
-use super::values::{NoiseControl, NoiseCycle};
+use super::values::NoiseControl;
 use crate::galaxy::models::{GalaxyModel, GalaxyModelId};
 
 /// Why the custom ambient sound is only shown where [`Disputes::custom_ambient_longer`] is set.
@@ -65,8 +63,6 @@ pub(super) struct Disputes {
     touch: bool,
     /// The touch-and-hold noise cycle (0x79) is a newer layout than the one we encode.
     cycle_layout: bool,
-    /// The legacy cycle's byte order, see [`Disputes::cycle_order`].
-    cycle_order: bool,
     /// The ambient sound mode of the mode byte (0x78).
     ambient_mode: bool,
     /// The adaptive mode of the mode byte (0x78).
@@ -81,16 +77,11 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
     match id {
         // The Buds and Buds+: ambient level 4 (BudsLink GalaxyBuds.js:13, PairFree
         // devices.json:24) and 2 on the Buds+ (GalaxyBudsPlus.js:15, devices.json:65) agree.
-        GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
-        GalaxyModelId::BudsPro => Disputes {
-            // Samsung's app (`atticmgr`) has the switch, PairFree PROTOCOL.md:421-422;
-            // GalaxyBudsClient's BudsProDeviceSpec.cs does not list `AdjustSoundSync`.
-            low_latency: true,
-            // GalaxyBudsClient 9896f5e and Gadgetbridge a0948ee against BudsLink, and no recording:
-            // see `Disputes::cycle_order`. Sent in BudsLink's order until 2026-12-22.
-            cycle_order: true,
-            ..none
-        },
+        // The Buds Pro: low latency has no flag since 2026-12-25. Gadgetbridge a0948ee writes 0x85 with 1 or 0 for it
+        // (`GalaxyBudsProtocol.java` L96, L416-L419; `devicesettings_galaxy_buds_pro.xml` L233), and Samsung's own app
+        // (`atticmgr`) has the switch (PairFree 629c134, `docs/samsung/PROTOCOL.md`, "Gaming mode"). GalaxyBudsClient does not
+        // list it for the model and says nothing against it.
+        GalaxyModelId::Buds | GalaxyModelId::BudsPlus | GalaxyModelId::BudsPro => none,
         // BudsLink has no ambient volume; GalaxyBudsClient lists the feature (highest step 0).
         GalaxyModelId::BudsLive => Disputes {
             ambient_level: true,
@@ -104,16 +95,25 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             one_earbud: true,
             // MacBuds f0df28a (`docs/PROTOCOL.md`, 4.0) saw no answer to the four bytes on a real one.
             custom_ambient_longer: true,
-            cycle_order: true,
             ..none
         },
-        GalaxyModelId::Buds2Pro => Disputes {
+        GalaxyModelId::Buds2Pro | GalaxyModelId::Buds3Pro => Disputes {
+            // The Buds2 Pro.
             // The ambient level has no flag since 2026-12-24: 0 to 2, GalaxyBudsClient's highest step, and
             // furkanisikay/BudsSwitch (4e6f679, `docs/PROTOCOL.md` L122) saw a real one take it. The 3 a real state holds
             // (derived-private: PN-SAM-2) is the step of the extra high volume (0x96, a setting of its own): read as out of range, never sent.
             // Six bytes, the last two kept as they were, on a real one: BudsSwitch `docs/PROTOCOL.md` L128, L144-146.
+            // The Buds3 Pro.
+            // Neither level has a flag since 2026-12-24. Samsung's own plugin has 0 to 4 for both (shu-vro/openbuds 80cc97a,
+            // `re/vendors/samsung/PROTOCOL.md` L183-184), as BudsLink, and linziyou0601/galaxy-buds-mac-control (f1ec18f,
+            // `README.md` L71) has the five steps of both verified on a real one. GalaxyBudsClient's table has 2 and none.
+            // The adaptive mode has no flag since 2026-12-21: BudsLink and
+            // jcarmog/galaxybook-settings (277defa, `PLAN.md:81`: acknowledged by a real Buds3 Pro)
+            // both write 3, and GalaxyBudsClient, which does not list it, is the source of neither.
+            // See `docs/galaxy-id-audit.md`, "Adaptive, mode 3 of 0x78".
+            // Six bytes in Samsung's plugin, and the fourth is the conversation boost: shu-vro/openbuds 80cc97a,
+            // `re/vendors/samsung/PROTOCOL.md` L185.
             custom_ambient_longer: true,
-            cycle_order: true,
             ..none
         },
         GalaxyModelId::BudsFe => Disputes {
@@ -146,19 +146,6 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             adaptive_mode: true,
             ..none
         },
-        GalaxyModelId::Buds3Pro => Disputes {
-            // Neither level has a flag since 2026-12-24. Samsung's own plugin has 0 to 4 for both (shu-vro/openbuds 80cc97a,
-            // `re/vendors/samsung/PROTOCOL.md` L183-184), as BudsLink, and linziyou0601/galaxy-buds-mac-control (f1ec18f,
-            // `README.md` L71) has the five steps of both verified on a real one. GalaxyBudsClient's table has 2 and none.
-            // The adaptive mode has no flag since 2026-12-21: BudsLink and
-            // jcarmog/galaxybook-settings (277defa, `PLAN.md:81`: acknowledged by a real Buds3 Pro)
-            // both write 3, and GalaxyBudsClient, which does not list it, is the source of neither.
-            // See `docs/galaxy-id-audit.md`, "Adaptive, mode 3 of 0x78".
-            // Six bytes in Samsung's plugin, and the fourth is the conversation boost: shu-vro/openbuds 80cc97a,
-            // `re/vendors/samsung/PROTOCOL.md` L185.
-            custom_ambient_longer: true,
-            ..none
-        },
         GalaxyModelId::Buds3Fe => Disputes {
             // BudsLink: ambient volume up to 4; GalaxyBudsClient: not listed, highest step 2.
             ambient_level: true,
@@ -180,7 +167,6 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             anc_level: true,
             // Six bytes, no answer to them seen: buds-studio a0ef0a2, `docs/PROTOCOLO.md`, table 12.2.
             custom_ambient_longer: true,
-            cycle_order: true,
             // Low latency has no flag since 2026-12-24: Samsung's app (`pianomgr`) has the switch (PairFree
             // PROTOCOL.md:421-422), and a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489,
             // `docs/FUNCIONALIDADES.md` L38). GalaxyBudsClient's BudsCoreDeviceSpec.cs does not list it.
@@ -232,11 +218,15 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
 /// independent of GalaxyBudsClient. BudsLink agrees for the Buds4 Pro (`setNcCycle`, a7fce99); its
 /// Buds4 config lacks the flag for it and would send the legacy form.
 ///
-/// Not the Buds3 family: GalaxyBudsClient's encoder leaves the ambient bit out for it (`:35-45`),
-/// BudsLink's does not, and PairFree waits for a report before it writes.
+/// The Buds3 Pro since 2026-12-25: GalaxyBudsClient, whose encoder left the ambient bit out for it until then, writes the
+/// same two bytes now (`TouchAndHoldNoiseControlsEncoder.cs` L18-L24, b5906c4), and Samsung's own app for that model has the
+/// same bits (shu-vro/openbuds 80cc97a, `re/vendors/samsung/PROTOCOL.md` L187, L244). Two recorded states hold them too.
+///
+/// Not the Buds3 and Buds3 FE: only GalaxyBudsClient writes it for them. The Buds3 has two modes, so there is nothing to
+/// choose on it.
 pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
     match id {
-        GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro => true,
+        GalaxyModelId::Buds3Pro | GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro => true,
         GalaxyModelId::Buds
         | GalaxyModelId::BudsPlus
         | GalaxyModelId::BudsLive
@@ -245,7 +235,6 @@ pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
         | GalaxyModelId::Buds2Pro
         | GalaxyModelId::BudsFe
         | GalaxyModelId::Buds3
-        | GalaxyModelId::Buds3Pro
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::BudsCore => false,
     }
@@ -254,9 +243,8 @@ pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
 /// Whether the equalizer preset (0x86, one byte: 0 off, else the preset number plus one) may be sent
 /// to a model.
 ///
-/// It is sent only where a source other than GalaxyBudsClient's encoder shows it: a capture, an
-/// owner's report from real earbuds, or Samsung's own app. BudsLink cannot be that source (its id,
-/// 0x56, is the RF test command). `docs/galaxy-id-audit.md`, "0x86", has every source, how
+/// It is sent only where a source other than GalaxyBudsClient's encoder has it for the model, with the same number, one
+/// byte and the same values. BudsLink cannot be that source (its id, 0x56, is the RF test command). `docs/galaxy-id-audit.md`, "0x86", has every source, how
 /// independent it is, and the capture that would settle each refused model.
 ///
 /// # Errors
@@ -285,6 +273,13 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         // `42 [86 01]`, and 1 in the next 0x61; `docs/FUNCIONALIDADES.md` L23: all six. Buds3: Sliv3er/Silverbud fd579bb,
         // `docs/PROTOCOL.md` L117: a real one answers `[134, 02]`. Buds FE: agentsc07/buds-sidekick 0c9cc51,
         // `docs/research/buds-hardware-findings.md` L16, and Oak-Master/PerfectSound bed3636, `README.md` L20, two owners.
+        //
+        // Read 2026-12-25, not from real earbuds. Buds Pro: tommie/pygalaxybuds 2ba710a, written for this model alone from
+        // Samsung's app (`requests.py` L23-L24, `device.py` L11-L17, L122-L131), and Gadgetbridge a0948ee
+        // (`GalaxyBudsProtocol.java` L80, L436-L437, `devicesettings_galaxy_buds_pro.xml` L120-L123, `arrays.xml` L3258-L3274).
+        // Buds Live: the same Gadgetbridge lines, `devicesettings_galaxy_buds_live.xml` L14-L17, and LiveBudsCli 37f27b5, first written for that model (`README.md` L8, L26). Buds+: JojiiOfficial's
+        // GalaxyBuds-rs e9e6492 (`simple.rs` L47-L49, `ids.rs` L7, `bud_property.rs` L134-L166, and the preset it reads back for
+        // this model, `extended_status_updated.rs` L103), whose LiveBudsCli lists the Buds+ (`README.md` L8, L25).
         GalaxyModelId::Buds2
         | GalaxyModelId::Buds2Pro
         | GalaxyModelId::Buds3Pro
@@ -292,15 +287,35 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         | GalaxyModelId::Buds4Pro
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds3
-        | GalaxyModelId::BudsFe => Ok(()),
-        // The Buds Pro waits for a check on a real one (the audit's rule after the RF test
-        // incident); the first Buds use another payload; for the rest GalaxyBudsClient, or a
-        // project that may have copied it, is the only source.
-        GalaxyModelId::Buds
-        | GalaxyModelId::BudsPlus
-        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsFe
         | GalaxyModelId::BudsPro
-        | GalaxyModelId::Buds3Fe => Err(MessageError::Disabled { what: "equalizer" }),
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPlus => Ok(()),
+        // The first Buds take two bytes, and whether the two projects that have them are separate is not known; for the Buds3 FE
+        // GalaxyBudsClient is the only source.
+        GalaxyModelId::Buds | GalaxyModelId::Buds3Fe => {
+            Err(MessageError::Disabled { what: "equalizer" })
+        }
+    }
+}
+
+/// The settings that can be changed on a model though no real one of it was seen to take the change: the sources are other
+/// programs and Samsung's app. Words for a sentence, in the order of the app's pages.
+#[must_use]
+pub fn not_tried(id: GalaxyModelId) -> &'static [&'static str] {
+    match id {
+        GalaxyModelId::BudsPro => &["equalizer", "low latency", "noise control cycle"],
+        GalaxyModelId::BudsLive | GalaxyModelId::BudsPlus => &["equalizer"],
+        GalaxyModelId::Buds3Pro => &["noise control cycle"],
+        GalaxyModelId::Buds
+        | GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::Buds4
+        | GalaxyModelId::Buds4Pro => &[],
     }
 }
 
@@ -377,9 +392,9 @@ impl Disputes {
         )
     }
 
-    /// Low latency (0x85): written only where GalaxyBudsClient's feature list has
-    /// `AdjustSoundSync` and PairFree found the switch, and its one-byte write, in Samsung's own app
-    /// for the model (`docs/galaxy-id-audit.md`, "0x85"). One of the two is missing here.
+    /// Low latency (0x85): written only where a client that writes it for the model (GalaxyBudsClient's `AdjustSoundSync`,
+    /// Gadgetbridge's game mode) and Samsung's own app for it (PairFree) both have the switch
+    /// (`docs/galaxy-id-audit.md`, "0x85"). One of the two is missing here.
     pub(super) fn low_latency(self) -> Result<(), MessageError> {
         refuse(
             self.low_latency,
@@ -400,23 +415,6 @@ impl Disputes {
         refuse(
             self.cycle_layout,
             "noise cycle of this model: the sources give another layout",
-        )
-    }
-
-    /// The legacy noise cycle's byte order.
-    ///
-    /// BudsLink writes each side as `[off, ambient, anc]` (`setNcCycleLegacy`,
-    /// `galaxyBudsSocket.js:794-813`); PairFree writes it as `[anc, ambient, off]`
-    /// (`SamsungSession.kt:577-585`, `PROTOCOL.md:185`). The two readings give the same bytes only
-    /// for a side whose off and anc are both in the cycle or both out of it, so any other cycle
-    /// is refused on the models that carry the flag. GalaxyBudsClient (9896f5e) and Gadgetbridge
-    /// (a0948ee) have PairFree's order too; no recording settles it (docs/galaxy-id-audit.md, "Byte
-    /// order of 0x79").
-    pub(super) fn cycle_order(self, cycle: NoiseCycle) -> Result<(), MessageError> {
-        let symmetric = |side: super::values::CycleSet| side.off == side.anc;
-        refuse(
-            self.cycle_order && !(symmetric(cycle.left) && symmetric(cycle.right)),
-            "this noise cycle: the sources give the bytes in another order",
         )
     }
 

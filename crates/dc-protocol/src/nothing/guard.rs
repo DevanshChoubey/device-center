@@ -27,7 +27,7 @@ mod lists;
 
 pub use lists::{
     NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, ONE_BYTE, READS_BY_MODEL, SENT_IDS, WRITES_BY_MODEL,
-    WRITES_OFF,
+    WRITES_OFF, not_tried,
 };
 
 /// One command id we deliberately send.

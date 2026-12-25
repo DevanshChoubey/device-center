@@ -107,8 +107,6 @@ impl GalaxyFeature {
             Self::NoiseControl => GalaxySetting::NoiseControl(NoiseControl::Off),
             Self::AmbientLevel => GalaxySetting::AmbientLevel(0),
             Self::AncLevel => GalaxySetting::AncLevel(0),
-            // Off and noise cancelling are in or out together, so the byte order the sources
-            // disagree on does not matter for this cycle.
             Self::NoiseCycle => GalaxySetting::NoiseCycle(NoiseCycle {
                 left: all,
                 right: all,

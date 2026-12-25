@@ -211,13 +211,13 @@ async fn qc35_ii_init_reads_every_value() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn headphones_without_settings_read_battery_and_firmware_only() {
+async fn headphones_with_one_setting_read_the_mode_battery_and_firmware_only() {
     let mut h = start(QCH2, BoseModelId::QcHeadphones2, None).await;
     let s = h
-        .until("the charging", |s| {
-            s.battery
-                .iter()
-                .any(|p| p.reading.value().is_some_and(|b| b.charging.is_some()))
+        .until("the mode", |s| {
+            s.bose
+                .as_ref()
+                .is_some_and(|b| b.audio_mode.value().is_some())
         })
         .await;
     assert_eq!(
@@ -242,7 +242,16 @@ async fn headphones_without_settings_read_battery_and_firmware_only() {
     assert_eq!(b.in_ear, Vec::new());
     assert_eq!(b.anr, unsupported(name));
     assert_eq!(b.noise_cancelling, unsupported(name));
-    assert_eq!(b.audio_mode, unsupported(name));
+    assert_eq!(
+        b.audio_mode,
+        confirmed(
+            AudioMode {
+                index: 0,
+                name: Some("Quiet")
+            },
+            snapshot_at(104)
+        )
+    );
     assert_eq!(b.eq, unsupported(name));
     assert_eq!(b.spatial, unsupported(name));
     assert_eq!(b.multipoint, unsupported(name));
@@ -360,15 +369,15 @@ async fn battery_edge_values() {
 
 // ours (plan call 9): a charging report before the level is held, and attached when the level
 // arrives. The battery reply is left out of the fixture (its GET goes unanswered) and the battery
-// arrives as a push at 700, after the charging reply. Headphones: earbuds are not asked.
+// arrives as a push at 1700, after the charging reply. Headphones: earbuds are not asked.
 #[tokio::test(start_paused = true)]
 async fn charging_before_level_is_held() {
     let text = format!(
-        "{}700 in 02 02 03 04 3c 00 00 00\n",
+        "{}1700 in 02 02 03 04 3c 00 00 00\n",
         QCH2.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
     );
     let mut h = start(&text, BoseModelId::QcHeadphones2, None).await;
-    h.at(600).await;
+    h.at(1600).await;
     let s = h.state.borrow().clone();
     // no level yet: no part has a value, so nothing claims to be charging
     assert_eq!(
@@ -384,7 +393,7 @@ async fn charging_before_level_is_held() {
         part_battery(&s, Part::Single),
         Some(&Reading::Value {
             value: battery(60, Some(true)),
-            freshness: live_at(700)
+            freshness: live_at(1700)
         })
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

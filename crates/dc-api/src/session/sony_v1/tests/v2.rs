@@ -26,6 +26,7 @@ mod power_off;
 mod silence;
 mod streams;
 mod touch;
+mod voice;
 mod write;
 
 const XM5_INIT: &str = include_str!("../../../../tests/fixtures/xm5_init_derived.txt");
@@ -38,6 +39,10 @@ const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
 // ours: the six-band reading of a ten-band model, whose equalizer is `ten_band_equalizer`.
 const TEN_BANDS: &str =
     "Choosing a preset of this model's ten-band equalizer is not supported yet.";
+/// The same on a model whose own presets can be chosen.
+const TEN_BANDS_APART: &str = "This model has a ten-band equalizer instead.";
+/// The models with voice notifications two sources agree on, when the device lists none of them.
+const NO_VOICE: &str = "the device lists no voice notifications setting";
 
 /// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
 const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";
@@ -120,9 +125,10 @@ fn disabled_reason(kind: MessageType, opcode: u8, sub: u8) -> &'static str {
         .reason
 }
 
-/// Voice notifications (`46 03`) are turned off on every v2 model: never asked, never written.
+/// The voice notifications of a WH-1000XM5 or WF-1000XM5 whose list names none, as these fixtures' lists: never
+/// asked, never written.
 fn voice_off() -> Reading<WriteState<bool>> {
-    turned_off(MessageType::Command2, 0x46, 0x03)
+    unsupported(NO_VOICE)
 }
 
 /// The EBB equalizer (`56 01`) is turned off: never asked, never written.
@@ -511,8 +517,8 @@ async fn v2_support2_unanswered_fails_init() {
     assert_eq!(s.battery, single(no_reply.clone()));
     assert_eq!(s.listening, Reading::Error(ReadError::NoReply));
     assert_eq!(s.equalizer, Reading::Error(ReadError::NoReply));
-    // wire safety: turned off, so it would not have been asked
-    assert_eq!(s.voice_notifications, voice_off());
+    // The list that would name them never came.
+    assert_eq!(s.voice_notifications, Reading::Error(ReadError::NoReply));
     assert_eq!(s.dsee, Reading::Error(ReadError::NoReply));
     assert_eq!(s.pause_when_taken_off, Reading::Error(ReadError::NoReply));
     assert_eq!(s.auto_power_off, Reading::Error(ReadError::NoReply));
@@ -550,8 +556,7 @@ async fn v2_t1_list_with_a_trailing_byte_is_a_typed_error() {
     assert_eq!(s.battery, single(Reading::Error(support_list_error())));
     assert_eq!(s.listening, Reading::Error(support_list_error()));
     assert_eq!(s.equalizer, Reading::Error(support_list_error()));
-    // wire safety: turned off, so it would not have been asked
-    assert_eq!(s.voice_notifications, voice_off());
+    assert_eq!(s.voice_notifications, Reading::Error(support_list_error()));
     assert_eq!(s.dsee, Reading::Error(support_list_error()));
     assert_eq!(s.pause_when_taken_off, Reading::Error(support_list_error()));
     assert_eq!(s.auto_power_off, Reading::Error(support_list_error()));
@@ -612,7 +617,7 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
     snapshot.battery = vec![part(ten.parts[0], unsupported(NO_BATTERY_FUNCTION))];
     snapshot.listening = unsupported(NO_NC_FUNCTION);
     snapshot.dsee = unsupported(NOTHING_LISTED);
-    snapshot.equalizer = unsupported(TEN_BANDS);
+    snapshot.equalizer = unsupported(TEN_BANDS_APART);
     let (state, _) = watch::channel(snapshot);
     let (_commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let mut session =
@@ -626,7 +631,7 @@ async fn v2_list_reasons_of_the_last_link_are_cleared_on_a_new_link() {
     assert_eq!(s.listening, Reading::Error(ReadError::NotReadYet));
     assert_eq!(s.dsee, Reading::Error(ReadError::NotReadYet));
     // not a list reason: the model's own gate stays
-    assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    assert_eq!(s.equalizer, unsupported(TEN_BANDS_APART));
 }
 
 // Plan Focus 5: a refresh after an init that failed (here, the command-2 list never came) runs
@@ -699,7 +704,7 @@ async fn v2_ten_band_model_reads_its_ten_bands() {
     // has no value (ours, rule A1).
     let mut h = start_v2(&xm6_init(), model("WH-1000XM6"), None).await;
     let s = hosts_done(&mut h).await;
-    assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    assert_eq!(s.equalizer, unsupported(TEN_BANDS_APART));
     assert_eq!(
         s.ten_band_equalizer,
         Some(value(
@@ -740,11 +745,15 @@ fn unreadable_ten_band_model_says_why() {
         Some(ten.class),
     );
     crate::session::sony_v1::unreadable(&mut s, ten, &ReadError::NotConnected);
-    assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    assert_eq!(s.equalizer, unsupported(TEN_BANDS_APART));
     assert_eq!(
         s.ten_band_equalizer,
         Some(Reading::Error(ReadError::NotConnected))
     );
+    // a ten-band model whose presets have one source says that instead
+    let other = model("LinkBuds Clip");
+    crate::session::sony_v1::unreadable(&mut s, other, &ReadError::NotConnected);
+    assert_eq!(s.equalizer, unsupported(TEN_BANDS));
     // a six-band model's equalizer is readable, so it shows the error
     let six = xm5();
     crate::session::sony_v1::unreadable(&mut s, six, &ReadError::NotConnected);

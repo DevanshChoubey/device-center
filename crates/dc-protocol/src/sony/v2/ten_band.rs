@@ -89,6 +89,47 @@ impl TenBandPreset {
     }
 }
 
+/// The presets of the maker, which can be chosen where two sources agree. The user's own ones are
+/// not among them: [`set_bands`] selects Custom, and one source has the other two.
+pub const TEN_BAND_PRESETS: [TenBandPreset; 5] = [
+    TenBandPreset::Off,
+    TenBandPreset::Heavy,
+    TenBandPreset::Clear,
+    TenBandPreset::Hard,
+    TenBandPreset::Soft,
+];
+
+/// Refuses a preset that is not one of [`TEN_BAND_PRESETS`].
+pub(in super::super) fn check_preset(preset: TenBandPreset) -> Result<(), MessageError> {
+    if TEN_BAND_PRESETS.contains(&preset) {
+        return Ok(());
+    }
+    Err(MessageError::OutOfRange {
+        what: "eq preset",
+        raw: preset.code(),
+    })
+}
+
+/// `58 type preset 00`: no bands, so the device loads the preset's own.
+pub(super) fn set_preset(
+    preset: TenBandPreset,
+    caps: &SonyCaps,
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    if !caps.equalizer_ten_bands {
+        return Err(MessageError::NotOnModel {
+            what: "a ten-band equalizer",
+        });
+    }
+    if !caps.ten_band_preset_types.contains(&context.eq_inquiry) {
+        return Err(MessageError::NotPorted {
+            what: TEN_BANDS_READ_ONLY,
+        });
+    }
+    check_preset(preset)?;
+    Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
+}
+
 /// `57|59 type preset 0A band*10`, exactly 14 bytes; a band is `gain + 6`, at most 12.
 pub(super) fn decode(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     let [_, _, preset, count, raw @ ..] = payload else {

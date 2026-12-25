@@ -719,6 +719,8 @@ fn check_sent(id: u8) -> Result<(), MessageError> {
 mod noise;
 mod send_gate;
 
+pub use send_gate::not_tried;
+
 #[cfg(test)]
 mod mode_tests;
 #[cfg(test)]

@@ -345,8 +345,6 @@ const SPATIAL_OFF: &str = NOT_SHOWN;
 // The sources disagree on the preset's number.
 const DIRAC_OFF: &str = NOT_SET;
 
-// The sources disagree on the preset's number.
-const PRESET_OFF: &str = NOT_SET;
 // The sources disagree on its command.
 const EQ_READ_ONLY: &str = ONLY_SHOWN;
 // The sources disagree on its command.
@@ -396,14 +394,6 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         NOISE_OFF,
         "BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01",
     ),
-    // One owner (YTArmen/cmf-buds-linux 1e4dc03, `README.md` L134) has 01 to 03, 05 and 07, the vendor's list has one strength
-    // (Omega-Destroyer/PairFree 629c1344, `data/nothing/devices.json`). Kept closed by the coordinator, 2026-12-24.
-    off(
-        0xB168,
-        Feature::Noise,
-        NOISE_OFF,
-        "BudsLink: noise cancelling 04. A real pair, ear-web and the vendor mask (49): 01; only the real pair has 02 and 03 too",
-    ),
     off(
         0xB171,
         Feature::PersonalizedAnc,
@@ -450,22 +440,12 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         0xB172,
         Feature::Spatial,
         SPATIAL_OFF,
-        "BudsLink: one byte. ear-web: two; Gadgetbridge has none for it",
-    ),
-    off(
-        0xB173,
-        Feature::Spatial,
-        SPATIAL_OFF,
-        "BudsLink: one byte. ear-web: two",
+        // A real one answers with one byte, and ezvk/nadamas (4b3b3d95, `features.py` L64-73) says that a pair written there is
+        // acknowledged and ignored; FizzyGS/cmf-buds-control (b0e6ff2e) and the vendor app write two. Read 2026-12-25.
+        "BudsLink and nadamas: one byte. ear-web and the vendor app: two; Gadgetbridge has none for it",
     ),
     off(
         0xB187,
-        Feature::Spatial,
-        SPATIAL_OFF,
-        "BudsLink: one byte. ear-web: two",
-    ),
-    off(
-        0xB190,
         Feature::Spatial,
         SPATIAL_OFF,
         "BudsLink: one byte. ear-web: two",
@@ -479,37 +459,18 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
 ];
 
 /// Equalizer presets whose number is disputed. Sources: docs/nothing-id-audit.md.
-pub const OFF_PRESETS: &[OffPreset] = &[
-    OffPreset {
-        models: &[0xB179, 0xB187],
-        presets: &[EqPreset::Dirac],
-        others: "BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only",
-        reason: DIRAC_OFF,
-    },
-    OffPreset {
-        models: &[0xB193],
-        presets: &[EqPreset::Dirac, EqPreset::Custom],
-        others: "06: BudsLink has it as the custom preset, a real pair said it while the vendor app showed Immersion Boost \
+// Until 2026-12-25 Voice (01) and More bass (03) were here for twelve models, and Dirac (00) for B168, B179 and B187. The vendor
+// app itself sends `F010 03 00` for More bass and `F010 01 00` for Voice (Omega-Destroyer/PairFree 629c1344,
+// `data/nothing/emulator_vectors.json` L36-L58, `docs/nothing/PROTOCOL.md` L146: the other order is that of its screen), as BudsLink has it. Dirac is 0 in its
+// own list (the same file, L312) and in BudsLink; read back as 00 on a B179 (usamabinshahid97/cmf-companion 817e0274,
+// `Protocol.swift` L113) and in an answer of a B187 (Abberate/nothing-x-app-macos 693163a9, `message.rs` L597, L656).
+pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
+    models: &[0xB193],
+    presets: &[EqPreset::Dirac, EqPreset::Custom],
+    others: "06: BudsLink has it as the custom preset, a real pair said it while the vendor app showed Immersion Boost \
             (kbmod/earlink README, commit 2748530). 00: BudsLink alone",
-        reason: DIRAC_OFF,
-    },
-    OffPreset {
-        models: &[0xB168],
-        presets: &[EqPreset::Dirac],
-        others: "BudsLink: 00 is Dirac. something-x: 00 is Balanced",
-        reason: DIRAC_OFF,
-    },
-    OffPreset {
-        models: &[
-            0xB157, 0xB162, 0xB163, 0xB164, 0xB171, 0xB173, 0xB174, 0xB181, 0xB183, 0xB186, 0xB190,
-            0xB198,
-        ],
-        presets: &[EqPreset::Voice, EqPreset::MoreBass],
-        others: "BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): \
-            01 more bass, 03 voice. Real devices settle BudsLink's order for B155 and B170 only",
-        reason: PRESET_OFF,
-    },
-];
+    reason: DIRAC_OFF,
+}];
 
 /// Writes that go only to the models where a second source uses the two bytes we send.
 pub const WRITES_BY_MODEL: &[WriteByModel] = &[
@@ -517,9 +478,16 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         id: kind::EQ_SET,
         // derived-doc: noctalia-plugins PROTOCOL.md L168 (B155); nothing-ear-linux
         // equalizer.rs `encode` (B171); nothing-toolbox PROTOCOL.md L115 (B170, one byte).
-        models: &[0xB155, 0xB170, 0xB171],
-        others: "Two bytes on B155 and B171. One byte on a real B170 (nothing-toolbox) and in the \
-            vendor app",
+        // Read 2026-12-25, two bytes on real ones: B162, Louis15c/eartray `docs/PROTOCOL.md` L434, L465 (194c9384); B181,
+        // Shaykhy/NothingBar `PROTOCOL.md` L3, L36 (3dada21c). The others: BudsLink's file for the model, and the vendor app, which
+        // sends two bytes (PairFree 629c1344 `emulator_vectors.json` L36-L58) and lists presets for each (`devices.json`, `eq_presets`).
+        // Not B190: a real one took one byte (ezvk/nadamas 4b3b3d95, `protocol.py` L52).
+        models: &[
+            0xB155, 0xB157, 0xB162, 0xB163, 0xB164, 0xB170, 0xB171, 0xB173, 0xB174, 0xB181, 0xB183,
+            0xB186, 0xB198,
+        ],
+        others: "Two bytes on B155, B162, B171 and B181, in BudsLink and from the vendor app. One byte on a real B170 \
+            (nothing-toolbox) and a real B190 (nadamas)",
         reason: EQ_READ_ONLY,
     },
     WriteByModel {
@@ -533,19 +501,29 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         // `src/app/capabilities.rs` L20-31 (commit 85150a0), both on real pairs; B168, YTArmen/cmf-buds-linux `README.md` L131-141
         // (commit 1e4dc03, real) and BudsLink; B193, kbmod/earlink `protocol.py` L398 (commit 2748530, real) and BudsLink. One byte: B174, the vendor
         // app itself, recorded: Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt` L140-142 (commit 629c1344).
+        // Read 2026-12-25. Two bytes, real: B162, Louis15c/eartray `docs/PROTOCOL.md` L467 (194c9384), and BudsLink; B181,
+        // Shaykhy/NothingBar `PROTOCOL.md` L3, L37 (3dada21c), and BudsLink. One byte: B190, ezvk/nadamas `features.py` L134-145
+        // (4b3b3d95, the delay measured) and the vendor app (PairFree 629c1344 `docs/nothing/PROTOCOL.md` L180).
         models: &[
-            0xB155, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB193,
+            0xB155, 0xB162, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB181, 0xB184,
+            0xB185, 0xB190, 0xB193,
         ],
-        others: "Two bytes on B155, B168, B171, B185 and B193. One byte on real B170, B173, B174, B175, B179 and \
-            B184, in Gadgetbridge and in the vendor app",
+        others: "Two bytes on B155, B162, B168, B171, B181, B185 and B193. One byte on real B170, B173, B174, B175, B179, \
+            B184 and B190, in Gadgetbridge and in the vendor app",
         reason: LATENCY_READ_ONLY,
     },
     WriteByModel {
         id: kind::CUSTOM_EQ_SET,
         // derived-doc: noctalia-plugins PROTOCOL.md L420-429 (B155, written and read back); nada
         // crates/protocol/src/command.rs L383-413 (B172, eight captured writes).
-        models: &[0xB155, 0xB172],
-        others: "The frequencies differ by model. B170: nothing-toolbox read 6900 Hz back, the \
+        // Read 2026-12-25: B175, six writes of the vendor app, recorded (vishnu-v-a/CMF-Headphones-Companion 79f88d98
+        // `tests/fixtures/eq-capture-packets.json` L7-L14), and Garlics07/Nothing-Headphones afe76a41 `protocol.py` L64-L73, on a
+        // real one; B185, FRSRD/BudsControl 85150a0e `src/app/commands.rs` L62-L75, `README.md` L138, on a real one, and the
+        // vendor's list (PairFree `devices.json`). Not B184: its two owners' programs (lucaciuc/NothingX 95fddeca
+        // `SimpleEq.cs`, WorkingRobot/buds-tray da48332e `src/protocol.rs` L479-L488) send 44 bytes, not 53, and disagree
+        // on the overall gain.
+        models: &[0xB155, 0xB172, 0xB175, 0xB185],
+        others: "The frequencies differ by model. B184: 44 or 53 bytes. B170: nothing-toolbox read 6900 Hz back, the \
             vendor config says 3500",
         reason: CUSTOM_EQ_READ_ONLY,
     },
@@ -556,8 +534,18 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         // Read 2026-12-24: B174, four writes of the vendor app, recorded (Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt`
         // L112-130, commit 629c1344), and BudsLink `NothingEarOpen.js`; B193, kbmod/earlink `protocol.py` L380-392 and `session.py` (commit
         // 2748530, on a real pair), BudsLink `CMFBudsNeo.js` (from an owner) and the vendor's list in PairFree.
-        models: &[0xB170, 0xB172, 0xB174, 0xB193],
-        others: "noctalia-plugins read the table on a B155 and never wrote it",
+        // Read 2026-12-25, each with the vendor's list for the model (PairFree 629c1344 `devices.json`) and written to a real one
+        // and read back: B162, Louis15c/eartray `docs/PROTOCOL.md` L265-L266, L460 (194c9384); B173, oneydef/EarA-linux issue 29
+        // ("Verified SET ... gestures 0x03") with its two logs; B175, Kaizeur-io/simple-nothing-macos `docs/protocol.md` L81, L97
+        // (617d3ff8); B179, usamabinshahid97/cmf-companion `README.md` L82, `Protocol.swift` L125-L134, L185 (817e0274);
+        // B184, lucaciuc/NothingX `PROTOCOL.md` L125-L135 (95fddeca); B185, abhinavbahadursingh/cmfBuds2
+        // `docs/CMF_Buds_2a_app_build_brief.md` L98, L110-L125 (9772e36b); B187, VesselWave/nothing-x `docs/investigation.md`
+        // L113, L119 (f16f157a: the changed presses did what they were changed to).
+        models: &[
+            0xB162, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB187, 0xB193,
+        ],
+        others: "B155: the one program that wrote it has another order for the right earbud. B190: a real one keeps the \
+            change, reads it back and goes on doing the old thing (nadamas)",
         reason: GESTURES_READ_ONLY,
     },
 ];
@@ -579,7 +567,8 @@ pub const READS_BY_MODEL: &[ReadByModel] = &[
         // derived-doc: noctalia-plugins PROTOCOL.md L420-429 (B155); nothing-toolbox PROTOCOL.md
         // L117 (B170); nada VERIFIED.md L51 (B172); two answers of a real B185 in Omega-Destroyer/PairFree
         // `data/nothing/reports/` (commit 629c1344, read 2026-12-24). Not B193: a real one has half decibels.
-        models: &[0xB155, 0xB170, 0xB172, 0xB185],
+        // B175: the sources at `WRITES_BY_MODEL`; B184: the two owners' programs named there. Both read it back.
+        models: &[0xB155, 0xB170, 0xB172, 0xB175, 0xB184, 0xB185],
         others: "nothing-ear-linux read a B171 (3500 Hz, where ear-web has 3400). Left out until a new \
             recording of a B171's connection can cover the request",
         reason: CUSTOM_EQ_UNCHECKED,
@@ -589,7 +578,11 @@ pub const READS_BY_MODEL: &[ReadByModel] = &[
         // derived-doc: noctalia-plugins PROTOCOL.md L217-222 (B155); nothing-toolbox PROTOCOL.md
         // L145-162 (B170); nada VERIFIED.md L54 (B172); answers of real B174, B185 and B193 in
         // Omega-Destroyer/PairFree `data/nothing/reports/` (commit 629c1344, read 2026-12-24).
-        models: &[0xB155, 0xB170, 0xB172, 0xB174, 0xB185, 0xB193],
+        // The rest: the sources at `WRITES_BY_MODEL`, which read it back.
+        models: &[
+            0xB155, 0xB162, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB187,
+            0xB193,
+        ],
         others: "nothing-ear-linux read a B171. Left out until a new recording of a B171's connection \
             can cover the request",
         reason: GESTURES_UNCHECKED,
@@ -616,4 +609,22 @@ pub const ONE_BYTE: &[(u16, u16)] = &[
     (0xB175, kind::LATENCY_SET),
     (0xB179, kind::LATENCY_SET),
     (0xB184, kind::LATENCY_SET),
+    (0xB190, kind::LATENCY_SET),
+    // chukfinley/nada (4e7b1a7, `docs/PROTOCOL.md` L103-109) writes one byte to it; the others take two, `01 00` and `00 00`:
+    // B173 and B179, DaanHessen/earctl `src/models.rs` L95-L100, `src/types.rs` L186-L192 (e31159c7, heard on a B173);
+    // B179 also usamabinshahid97/cmf-companion; B190, ezvk/nadamas `README.md` L93, `features.py` L64-L80 (4b3b3d95, heard); and the
+    // vendor app (lucaciuc/NothingX 95fddeca `PROTOCOL.md` L93-L98). The B179 got one byte until 2026-12-25.
+    (0xB184, kind::SPATIAL_SET),
 ];
+
+/// The settings that can be changed on the model `id` though no real one of it was seen to take the change. Words for a sentence.
+#[must_use]
+pub fn not_tried(id: u16) -> &'static [&'static str] {
+    match id {
+        0xB157 | 0xB163 | 0xB164 | 0xB173 | 0xB174 | 0xB183 | 0xB186 | 0xB198 => {
+            &["equalizer presets"]
+        }
+        0xB168 => &["the Dirac preset"],
+        _ => &[],
+    }
+}

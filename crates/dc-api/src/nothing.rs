@@ -641,9 +641,13 @@ mod tests {
         assert_eq!(n.choices.noise, []);
         assert_eq!(n.off_reason(NothingFeature::Spatial), None);
         assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
+        // A CMF Buds Neo (B193). A CMF Buds 2 stood here until 2026-12-25: `guard::OFF_PRESETS`.
+        let neo = NothingReadings::for_model(model_by_id(0xB193), &ReadError::NotReadYet);
+        assert!(neo.choices.eq_off.contains(&NothingEq::Dirac));
+        assert!(!neo.choices.eq.contains(&NothingEq::Dirac));
         let buds_2 = NothingReadings::for_model(model_by_id(0xB179), &ReadError::NotReadYet);
-        assert_eq!(buds_2.choices.eq_off, [NothingEq::Dirac]);
-        assert!(!buds_2.choices.eq.contains(&NothingEq::Dirac));
+        assert_eq!(buds_2.choices.eq_off, []);
+        assert!(buds_2.choices.eq.contains(&NothingEq::Dirac));
     }
 
     // A reading no source shows on this model says so and is not on the list of disputes; a model

@@ -231,24 +231,86 @@ fn disputed_bytes_never_leave() {
     assert!(bass.frame(Some(ear), 1).is_ok());
 }
 
-// derived-doc: Dirac is 00 in BudsLink and 07 in Gadgetbridge for the CMF Buds 2 (B179). On the
-// CMF Buds Pro 2 (B172) a capture has 00 (arslanovngc/nada `VERIFIED.md` L49, 415eb84).
+// derived-doc: 06 on a CMF Buds Neo is the custom preset in BudsLink and Immersion Boost on a real pair (kbmod/earlink, 2748530);
+// 00 is Dirac in BudsLink alone. On the CMF Buds Pro 2 (B172) a capture has 00 (arslanovngc/nada `VERIFIED.md` L49, 415eb84).
+// The B179 and B187 were refused 00 until 2026-12-25 (`OFF_PRESETS`).
 #[test]
 fn a_disputed_preset_is_refused_there_only() {
-    let dirac = Request::SetEq {
+    let set = |raw| Request::SetEq {
         listening_mode: true,
-        raw: 0,
+        raw,
     };
     assert!(matches!(
-        dirac.frame(model_by_id(0xB179), 1),
+        set(0).frame(model_by_id(0xB193), 1),
         Err(FrameError::Refused(Refusal::Disabled { .. }))
     ));
-    assert!(dirac.frame(model_by_id(0xB172), 1).is_ok());
-    let rock = Request::SetEq {
-        listening_mode: true,
-        raw: 1,
-    };
-    assert!(rock.frame(model_by_id(0xB179), 1).is_ok());
+    assert!(set(1).frame(model_by_id(0xB193), 1).is_ok());
+    for id in [0xB168, 0xB172, 0xB179, 0xB187] {
+        assert_eq!(
+            set(0).frame(model_by_id(id), 9).unwrap(),
+            encode(0xF01D, 9, &[0, 0]).unwrap(),
+            "{id:04X}"
+        );
+    }
+}
+
+// provenance: observed: the frames the vendor app sent (Omega-Destroyer/PairFree 629c1344 `data/nothing/emulator_vectors.json`
+// L36-L58): More bass, more treble, voice, with its sequence numbers.
+#[test]
+fn a_preset_is_the_frame_the_vendor_app_sent() {
+    use crate::nothing::models::EqPreset;
+    for (preset, seq, frame) in [
+        (EqPreset::MoreBass, 4, "55 60 01 10 f0 02 00 04 03 00 37 58"),
+        (
+            EqPreset::MoreTreble,
+            5,
+            "55 60 01 10 f0 02 00 05 02 00 67 08",
+        ),
+        (EqPreset::Voice, 6, "55 60 01 10 f0 02 00 06 01 00 97 f8"),
+    ] {
+        for id in [
+            0xB155, 0xB157, 0xB162, 0xB163, 0xB164, 0xB171, 0xB173, 0xB174, 0xB181, 0xB183, 0xB186,
+            0xB198,
+        ] {
+            let model = model_by_id(id).unwrap();
+            let request = Request::SetEq {
+                listening_mode: false,
+                raw: model.eq.raw(preset).unwrap(),
+            };
+            assert_eq!(
+                request.frame(Some(model), seq).unwrap(),
+                hex(frame),
+                "{id:04X}"
+            );
+        }
+    }
+}
+
+// provenance: derived-doc: two bytes, the second head tracking: DaanHessen/earctl `src/types.rs` L186-L192, `src/models.rs` L95-L100
+// (e31159c7, heard on a B173); ezvk/nadamas `README.md` L93 (4b3b3d95, a B190); lucaciuc/NothingX `PROTOCOL.md` L93-L98 (95fddeca,
+// the vendor app). One byte on a B184: chukfinley/nada `docs/PROTOCOL.md` L103-109 (4e7b1a7).
+#[test]
+fn spatial_audio_is_two_bytes_except_on_a_buds_2_plus() {
+    for model in &NOTHING_MODELS {
+        let sent = [true, false].map(|on| Request::SetSpatial(on).frame(Some(model), 9));
+        let want: Option<[&[u8]; 2]> = match model.id {
+            0xB173 | 0xB179 | 0xB190 => Some([&[1, 0], &[0, 0]]),
+            0xB184 => Some([&[1], &[0]]),
+            _ => None,
+        };
+        // A model without it is refused by the session, which looks at the table first.
+        if !model.caps.spatial_audio {
+            continue;
+        }
+        match (sent, want) {
+            ([Ok(on), Ok(off)], Some([a, b])) => {
+                assert_eq!(on, encode(0xF052, 9, a).unwrap(), "{}", model.name);
+                assert_eq!(off, encode(0xF052, 9, b).unwrap(), "{}", model.name);
+            }
+            ([Err(_), Err(_)], None) => {}
+            other => panic!("{} {:04X}: {other:?}", model.name, model.id),
+        }
+    }
 }
 
 // derived-doc: the two-byte form of these writes is seen on the Ear (2) (B155,
@@ -264,12 +326,18 @@ fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
         raw: 0,
     };
     let checked: [(Request, &[u16]); 2] = [
-        (eq, &[0xB155, 0xB170, 0xB171]),
+        (
+            eq,
+            &[
+                0xB155, 0xB157, 0xB162, 0xB163, 0xB164, 0xB170, 0xB171, 0xB173, 0xB174, 0xB181,
+                0xB183, 0xB186, 0xB198,
+            ],
+        ),
         (
             Request::SetLatency(true),
             &[
-                0xB155, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185,
-                0xB193,
+                0xB155, 0xB162, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB181,
+                0xB184, 0xB185, 0xB190, 0xB193,
             ],
         ),
     ];
@@ -336,10 +404,11 @@ fn hex(text: &str) -> Vec<u8> {
 // 2026-12-21), each set and read back on a real device: `nothing-ear-3.txt` L84, L91 (B173, firmware
 // 1.0.1.68), `nothing-headphone-pro.txt` L75, L81 (B175), `nothing-cmf-buds-2.txt` L68, L75 (B179).
 // The B174: the vendor app itself (Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt` L140-142, commit 629c1344).
-// The B184 takes the same (lucaciuc/NothingX `PROTOCOL.md` L106-108, commit 95fddec).
+// The B184 takes the same (lucaciuc/NothingX `PROTOCOL.md` L106-108, commit 95fddec), and the B190 (ezvk/nadamas
+// `features.py` L134-145, commit 4b3b3d95).
 #[test]
 fn captured_low_latency_is_one_byte() {
-    for id in [0xB173, 0xB174, 0xB175, 0xB179, 0xB184] {
+    for id in [0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB190] {
         for (on, frame) in [
             (true, "55 60 01 40 f0 01 00 01 01 50 32"),
             (false, "55 60 01 40 f0 01 00 01 02 10 33"),
@@ -427,11 +496,12 @@ fn a_buds_2a_gets_twice_the_level_and_two_bytes_of_low_latency() {
 // derived-doc: the vendor's list for each model in Omega-Destroyer/PairFree `data/nothing/devices.json` (commit 629c1344); real pairs
 // in kbmod/earlink (2748530) and YTArmen/cmf-buds-linux (1e4dc03).
 #[test]
-fn the_noise_modes_of_a_neo_and_none_for_the_first_cmf_buds() {
+fn the_noise_modes_of_a_neo_and_of_the_first_cmf_buds() {
     for (id, taken) in [
         (0xB193, &[1, 2, 3, 4, 5, 7][..]),
-        // Off on this model: the sources disagree on its strengths (`OFF_ON_MODEL`).
-        (0xB168, &[]),
+        // The three that a real pair (YTArmen/cmf-buds-linux `README.md` L134) and the vendor's list both have. The real pair
+        // takes 2 and 3 too, which the vendor does not list.
+        (0xB168, &[1, 5, 7]),
         (0xB185, &[1, 5, 7]),
     ] {
         for raw in 0..=u8::MAX {
@@ -461,10 +531,16 @@ fn the_noise_modes_of_a_neo_and_none_for_the_first_cmf_buds() {
 #[test]
 fn an_unchecked_reading_is_asked_only_where_it_is_checked() {
     let checked: [(Request, &[u16]); 3] = [
-        (Request::CustomEq, &[0xB155, 0xB170, 0xB172, 0xB185]),
+        (
+            Request::CustomEq,
+            &[0xB155, 0xB170, 0xB172, 0xB175, 0xB184, 0xB185],
+        ),
         (
             Request::Gestures,
-            &[0xB155, 0xB170, 0xB172, 0xB174, 0xB185, 0xB193],
+            &[
+                0xB155, 0xB162, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185,
+                0xB187, 0xB193,
+            ],
         ),
         (Request::PairedDevices, &[0xB170, 0xB172]),
     ];

@@ -148,6 +148,7 @@ impl Session {
         loop {
             self.pump().await?;
             if self.asked.is_none() && self.queue.is_empty() {
+                self.no_curve();
                 first_read_over(&self.state);
             }
             let due = [
@@ -259,7 +260,8 @@ impl Session {
             Feature::Switch(switch) => Some(Request::Switch(*switch)),
             Feature::TransparencyLevel(dial) => Some(Request::Dial(*dial)),
             Feature::PowerOff => Some(Request::PowerOff),
-            Feature::Equalizer => Some(Request::Equalizer),
+            // On the others the device tells it once its reports are asked for.
+            Feature::Equalizer => (!model.eq_by_report).then_some(Request::Equalizer),
             Feature::PairedDevices => Some(Request::PairedCount),
         })
     }
@@ -648,6 +650,14 @@ impl Session {
     }
 
     fn equalizer(&mut self, gains: Result<Gains, BadGains>, fit: Fit, freshness: Freshness) {
+        let bands = self.model.map_or(0, |m| m.eq_bands);
+        let gains = gains.and_then(|gains| {
+            if gains.len() == bands {
+                Ok(gains)
+            } else {
+                Err(BadGains::Bands(gains.len()))
+            }
+        });
         self.value(
             Feature::Equalizer,
             |h| &mut h.equalizer,
@@ -661,6 +671,20 @@ impl Session {
             fit,
             freshness,
         );
+    }
+
+    /// Everything was asked and the curve that the device tells by itself has not come.
+    fn no_curve(&mut self) {
+        let missing = self.model.is_some_and(|m| m.eq_by_report)
+            && self
+                .state
+                .borrow()
+                .sennheiser
+                .as_ref()
+                .is_some_and(|h| matches!(h.equalizer, Reading::Error(ReadError::NotReadYet)));
+        if missing {
+            self.readings(|h| h.equalizer = Reading::Error(ReadError::NoReply));
+        }
     }
 
     /// How many paired devices there are: each is asked for in turn.

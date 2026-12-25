@@ -632,11 +632,11 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
     quiet(&h, 5_000).await;
 }
 
-// The equalizer on a model it is not shown to work on: refused with its reason, nothing sent.
-// (Moved from the Buds2, which takes it now.)
+// The equalizer on a model without two sources: refused with its reason, nothing sent.
+// (Moved from the Buds2 and then from the Buds Live, which take it now.)
 #[tokio::test(start_paused = true)]
-async fn the_live_refuses_the_equalizer_and_nothing_is_sent() {
-    let mut h = session(GalaxyModelId::BudsLive, LIVE, "").await;
+async fn the_first_buds_refuse_the_equalizer_and_nothing_is_sent() {
+    let mut h = session(GalaxyModelId::Buds, BUDS, "").await;
     h.init_done().await;
     let answer = h.set(eq_setting(GalaxyEq::BassBoost)).await;
     assert_eq!(
@@ -840,11 +840,11 @@ async fn a_low_latency_write_is_confirmed_by_the_next_status() {
     }
 }
 
-// Only one source has the switch for the Buds Pro and Buds FE (send_gate.rs `Disputes::low_latency`):
+// Only one source has the switch for the Buds FE (send_gate.rs `Disputes::low_latency`):
 // the value is read, the write is refused and nothing is sent.
 #[tokio::test(start_paused = true)]
 async fn a_single_source_low_latency_write_is_refused_and_still_read() {
-    for (id, status) in [(GalaxyModelId::BudsPro, PRO), (GalaxyModelId::BudsFe, FE)] {
+    for (id, status) in [(GalaxyModelId::BudsFe, FE)] {
         let mut h = session(id, status, "").await;
         h.init_done().await;
         assert_eq!(

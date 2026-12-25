@@ -717,6 +717,7 @@ impl Session {
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
             | Setting::TenBandEqBands(_)
+            | Setting::TenBandEqPreset(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

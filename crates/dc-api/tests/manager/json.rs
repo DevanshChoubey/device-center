@@ -281,15 +281,8 @@ async fn nothing_readings() {
             "battery_case": { "percent": 40, "charging": true }, "model_id": "B171",
             "firmware": "2.0.9.98", "noise_control": "transparency",
             "enhanced_bass": { "enabled": true, "level": 3 }, "low_latency": false,
-            "in_ear_detection": true, "multipoint": true,
+            "in_ear_detection": true, "multipoint": true, "equalizer": "more-bass",
         }),
-    );
-    assert_eq!(
-        r["equalizer"],
-        json!({
-            "state": "unsupported",
-            "reason": "preset number 3 has no confirmed name on this model yet",
-        })
     );
     assert_eq!(r["spatial_audio"]["state"], "unsupported");
 }

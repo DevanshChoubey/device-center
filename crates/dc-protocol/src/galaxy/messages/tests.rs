@@ -374,7 +374,12 @@ fn encodes_settings() {
     let cases: Vec<(Request, &str)> = vec![
         (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
         (Request::SetAncLevel(0), "fd 04 00 83 00 cb 4e dd"),
-        // No SetEq case: the Buds Pro does not take one (see `equalizer_requests_are_refused`).
+        // The whole frame, CRC by the independent script. The number, the one byte and its values for the Pro:
+        // see `the_buds_pro_equalizer_is_what_its_sources_send`.
+        (
+            Request::SetEq(GalaxyEq::BassBoost),
+            "fd 04 00 86 01 1f a1 dd",
+        ),
         (Request::SetTouchLock(true), "fd 04 00 90 01 ca 08 dd"),
         (
             Request::SetDetectConversations(false),
@@ -391,8 +396,7 @@ fn encodes_settings() {
             Request::SetOutsideDoubleTap(false),
             "fd 04 00 95 00 1e e7 dd",
         ),
-        // The right side was ambient and noise cancelling until 2026-12-22: a cycle the sources
-        // write in another order is refused now (mode_tests.rs `noise_cycle_per_model`).
+        // The order of the three bytes: mode_tests.rs `noise_cycle_per_model`.
         (
             Request::SetNoiseCycle(NoiseCycle {
                 left: set(true, false, true),
@@ -531,10 +535,12 @@ fn unknown_values_are_not_sent() {
             raw: 9
         }
     );
-    // On the Buds Pro an equalizer request is refused before its value is looked at.
     assert_eq!(
         err(Request::SetEq(GalaxyEq::Unknown(9))),
-        MessageError::Disabled { what: "equalizer" }
+        MessageError::Unknown {
+            what: "equalizer",
+            raw: 9
+        }
     );
     assert!(matches!(
         err(Request::SetConversationTimeout(
@@ -599,7 +605,7 @@ fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
         .collect();
     assert_ne!(newer.len(), 0);
     for m in newer {
-        if m.id == GalaxyModelId::Buds4Pro {
+        if matches!(m.id, GalaxyModelId::Buds4Pro | GalaxyModelId::Buds3Pro) {
             // ambient 1, off 4, noise cancelling 8, the same on both sides.
             assert_eq!(req.frame(m).unwrap().payload, [13, 13], "{}", m.name);
             continue;
@@ -627,7 +633,6 @@ fn no_ring_request_but_find_exists() {
         // The Pro's option codes are 1 to 6 (BudsLink `touchOptions`, PairFree `touch_hold`): 0 is
         // refused, so the sample is a listed code.
         Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
-        // Off and noise cancelling: the sources give one byte order for it (`Disputes::cycle_order`).
         Request::SetNoiseCycle(NoiseCycle {
             left: CycleSet {
                 off: true,
@@ -1165,7 +1170,7 @@ fn no_encoded_request_uses_a_denied_id() {
 // provenance: observed for the Buds2 and Buds4 Pro (galaxy/captures/*_equalizer.txt); derived-doc for
 // the Buds2 Pro (Gadgetbridge 84e452b), the Buds3 Pro (two owners' reports) and the Buds4 (PairFree
 // PROTOCOL.md:321-323, 0ebba78, from Samsung's plugin): docs/galaxy-id-audit.md, "0x86".
-const EQ_MODELS: [GalaxyModelId; 8] = [
+const EQ_MODELS: [GalaxyModelId; 11] = [
     // The first three since 2026-12-24: `send_gate::equalizer` names the owners.
     GalaxyModelId::BudsCore,
     GalaxyModelId::Buds3,
@@ -1175,10 +1180,13 @@ const EQ_MODELS: [GalaxyModelId; 8] = [
     GalaxyModelId::Buds3Pro,
     GalaxyModelId::Buds4,
     GalaxyModelId::Buds4Pro,
+    GalaxyModelId::BudsPro,
+    GalaxyModelId::BudsLive,
+    GalaxyModelId::BudsPlus,
 ];
 
-// The hotfix still holds on every model the equalizer write is not shown to work on: no equalizer
-// request reaches the wire, with any value. The Buds Pro is one of them.
+// The hotfix still holds on every model that has no two sources for the equalizer: no request
+// reaches the wire, with any value.
 #[test]
 fn equalizer_requests_are_refused() {
     let mut refused = 0;
@@ -1193,8 +1201,40 @@ fn equalizer_requests_are_refused() {
             );
         }
     }
-    assert_eq!(refused, 5);
-    assert!(!EQ_MODELS.contains(&GalaxyModelId::BudsPro));
+    assert_eq!(refused, 2);
+}
+
+// provenance: derived-doc, three clients that write to a Buds Pro, read 2026-12-25; BudsLink is not one of them (its number,
+// 0x56, put the owner's pair into the RF test mode).
+// - tommie/pygalaxybuds 2ba710a, written for this model alone from Samsung's app: requests.py L23-L24 (0x86, one unsigned
+//   byte), device.py L11-L17 (0 normal, 1 bass boost, 2 soft, 3 dynamic, 4 clear, 5 treble boost), L122-L131 (waits for 0x42
+//   that names 0x86).
+// - Gadgetbridge a0948ee: GalaxyBudsProtocol.java L74 (0x86), L436-L437 (one byte on this model's framing),
+//   devicesettings_galaxy_buds_pro.xml (the mode list), arrays.xml L3258-L3274 (0 to 5, the same names).
+// - GalaxyBudsClient b5906c4: SppMessageEnums.cs (134), SetEqualizerEncoder.cs L33, BudsProDeviceSpec.cs (`ToggleEqualizer`).
+#[test]
+fn the_buds_pro_equalizer_is_what_its_sources_send() {
+    let sources: [(&str, u8, [u8; 6]); 3] = [
+        ("pygalaxybuds", 0x86, [0, 1, 2, 3, 4, 5]),
+        ("Gadgetbridge", 0x86, [0, 1, 2, 3, 4, 5]),
+        ("GalaxyBudsClient", 134, [0, 1, 2, 3, 4, 5]),
+    ];
+    let presets = [
+        GalaxyEq::Off,
+        GalaxyEq::BassBoost,
+        GalaxyEq::Soft,
+        GalaxyEq::Dynamic,
+        GalaxyEq::Clear,
+        GalaxyEq::TrebleBoost,
+    ];
+    for (source, id, bytes) in sources {
+        for (preset, byte) in presets.into_iter().zip(bytes) {
+            let request = Request::SetEq(preset);
+            let frame = request.frame(pro()).unwrap();
+            assert_eq!((frame.id, frame.payload), (id, vec![byte]), "{source}");
+            assert!(request.acknowledged_by(pro(), id, &[byte]), "{source}");
+        }
+    }
 }
 
 // provenance: derived-doc, GalaxyBudsClient SetEqualizerEncoder.cs:17-36 (9896f5e): one byte, 0 off,
@@ -1320,7 +1360,8 @@ fn only_an_equalizer_acknowledgement_with_the_value_confirms() {
     assert!(!soft.acknowledged_by(buds2, 0x86, &[]));
     assert!(!soft.acknowledged_by(buds2, 0x86, &[0]));
     assert!(!soft.acknowledged_by(buds2, 0x78, &[2]));
-    assert!(!soft.acknowledged_by(pro(), 0x86, &[2]));
+    // Nothing is sent to the first Buds, so no answer confirms anything there.
+    assert!(!soft.acknowledged_by(model(GalaxyModelId::Buds), 0x86, &[2]));
 }
 
 // Wire safety, rule "every id we send needs two independent sources": every allowlisted id names a

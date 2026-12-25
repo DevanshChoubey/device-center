@@ -2,8 +2,8 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
-    AntiWind, Body, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings,
-    SennheiserSetting, Switch, model_of,
+    AntiWind, Body, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings, SennheiserSetting,
+    Switch, model_of,
 };
 use dc_core::{Freshness, Reading};
 
@@ -59,7 +59,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ),
         (
             "Equalizer".to_owned(),
-            reading(&h.equalizer, |w| write_state(w, |v| gains(*v))),
+            reading(&h.equalizer, |w| write_state(w, |v| gains(v))),
         ),
         (
             "Paired devices".to_owned(),
@@ -102,16 +102,19 @@ fn power_off(v: PowerOff) -> String {
 }
 
 /// The gains in decibels, lowest band first.
-fn gains(v: Gains) -> String {
-    let bands = v.map(|g| {
-        let sign = match g {
-            ..0 => "-",
-            0 => "",
-            1.. => "+",
-        };
-        let tenths = g.unsigned_abs();
-        format!("{sign}{}.{}", tenths / 10, tenths % 10)
-    });
+fn gains(v: &[i8]) -> String {
+    let bands: Vec<String> = v
+        .iter()
+        .map(|g| {
+            let sign = match g {
+                ..0 => "-",
+                0 => "",
+                1.. => "+",
+            };
+            let tenths = g.unsigned_abs();
+            format!("{sign}{}.{}", tenths / 10, tenths % 10)
+        })
+        .collect();
     format!("{} dB", bands.join(", "))
 }
 
@@ -157,7 +160,7 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::AutoPowerOff(_) => {
             crate::confirmed(&h.auto_power_off, |v| power_off(*v))
         }
-        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(*v)),
+        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(v)),
     }
 }
 

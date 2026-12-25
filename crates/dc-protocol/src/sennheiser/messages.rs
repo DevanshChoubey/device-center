@@ -175,12 +175,12 @@ impl PowerOff {
     }
 }
 
-/// How many bands the equalizer this app reads has.
-pub const EQ_BANDS: usize = 5;
+/// How many bands an equalizer has: five, or eight on the Momentum 5.
+pub const EQ_BANDS: [usize; 2] = [5, 8];
 /// The furthest a band goes up or down, in tenths of a decibel.
 pub const EQ_LIMIT: i8 = 60;
 /// The gain of each band, lowest first, in tenths of a decibel.
-pub type Gains = [i8; EQ_BANDS];
+pub type Gains = Vec<i8>;
 
 /// The most paired devices that are read.
 pub const MAX_PAIRED: u8 = 16;
@@ -379,7 +379,7 @@ pub enum Origin {
 /// Why the gains of the equalizer could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadGains {
-    /// Not five bands, but this many.
+    /// Not as many bands as an equalizer has ([`EQ_BANDS`]), but this many.
     Bands(usize),
     /// A gain further than [`EQ_LIMIT`].
     Gain(i8),
@@ -491,10 +491,10 @@ fn power_off(seconds: u16) -> Result<PowerOff, u16> {
 }
 
 fn gains(payload: &[u8]) -> Result<Gains, BadGains> {
-    let raw: [u8; EQ_BANDS] = payload
-        .try_into()
-        .map_err(|_| BadGains::Bands(payload.len()))?;
-    let gains = raw.map(|b| i8::from_be_bytes([b]));
+    if !EQ_BANDS.contains(&payload.len()) {
+        return Err(BadGains::Bands(payload.len()));
+    }
+    let gains: Gains = payload.iter().map(|b| i8::from_be_bytes([*b])).collect();
     match gains
         .iter()
         .find(|g| g.unsigned_abs() > EQ_LIMIT.unsigned_abs())
@@ -712,12 +712,12 @@ mod tests {
             (
                 0x1103,
                 &[0x3C, 0x3C, 0x16, 0x16, 0x0A],
-                Message::Equalizer(answer, Ok([60, 60, 22, 22, 10])),
+                Message::Equalizer(answer, Ok(vec![60, 60, 22, 22, 10])),
             ),
             (
                 0x1082,
                 &[0xE2, 0xF6, 0x16, 0x16, 0],
-                Message::Equalizer(Origin::Report, Ok([-30, -10, 22, 22, 0])),
+                Message::Equalizer(Origin::Report, Ok(vec![-30, -10, 22, 22, 0])),
             ),
             (0x1500, &[0, 4], Message::PairedCount(4)),
             (
@@ -805,11 +805,13 @@ mod tests {
             decode(&frame(0x0701, &[0, 0, 1])),
             Message::PowerOff(Err(1))
         );
-        // eight bands, as the Momentum 5 has, and a gain no band has
-        assert_eq!(
-            decode(&frame(0x1103, &[0; 8])),
-            Message::Equalizer(Origin::Answer, Err(BadGains::Bands(8)))
-        );
+        // a number of bands no model has, and a gain no band has
+        for n in [0, 4, 6, 7, 9] {
+            assert_eq!(
+                decode(&frame(0x1103, &vec![0; n])),
+                Message::Equalizer(Origin::Answer, Err(BadGains::Bands(n)))
+            );
+        }
         assert_eq!(
             decode(&frame(0x1103, &[0, 0, 0, 0, 0x80])),
             Message::Equalizer(Origin::Answer, Err(BadGains::Gain(-128)))
@@ -817,7 +819,7 @@ mod tests {
         assert_eq!(decode(&frame(0x1501, &[0, 0])), Message::Paired(Err(2)));
         assert_eq!(decode(&frame(0x1905, &[1, 1])), Message::Other);
         assert!(Request::SetDial(Dial::NoiseControl, 101).encode().is_err());
-        assert!(Request::SetBand { band: 5, gain: 0 }.encode().is_err());
+        assert!(Request::SetBand { band: 8, gain: 0 }.encode().is_err());
         assert!(Request::SetBand { band: 0, gain: 61 }.encode().is_err());
         assert!(Request::Paired(MAX_PAIRED).encode().is_err());
     }

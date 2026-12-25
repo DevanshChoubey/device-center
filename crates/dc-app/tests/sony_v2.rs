@@ -198,26 +198,43 @@ fn an_xm6_band_changes_from_its_slider() {
     assert_eq!(bands, [4.0, 3.0, 1.0, 0.0, 0.0, 6.0, 0.0, 2.0, 3.0, 1.0]);
 }
 
-// Scene `sonyv2-xm6-buds`: values and reasons, and no slider or strip.
+// The WF-1000XM6 has the page of the WH-1000XM6 (scene `sonyv2-xm6`) since 2026-12-25; scene
+// `sonyv2-xm6-buds`, values and reasons, was its page while it was only read.
 #[test]
-fn the_xm6_earbuds_show_values_and_why() {
+fn the_xm6_earbuds_have_the_controls_of_the_headphones() {
     let rig = xm6_page(WF_XM6, ThemeMode::Dark);
-    assert_eq!(rig.sliders().len(), 0);
-    assert!(!rig.has("Noise Cancelling"), "no strip");
-    let listening = dc_api::sony::refuses_listening(rig.device()).expect("only read");
-    assert_eq!(rig.subs_of("Listening mode"), [listening.to_owned()]);
-    let bands = dc_api::sony::refuses_ten_bands("WF-1000XM6").expect("only read");
-    assert_eq!(rig.subs_of("Bands"), [bands.to_owned()]);
+    assert_eq!(rig.sliders().len(), 11, "the ambient level and ten bands");
+    assert!(rig.has("Noise Cancelling"), "the strip");
+    for preset in ["Off", "Heavy", "Clear", "Hard", "Soft"] {
+        assert!(!rig.disabled(&format!("Preset: {preset}")), "{preset}");
+    }
+    assert!(rig.has("Preset: Custom. No option is selected."));
+}
+
+// The WH-1000XM4C (scene `sonyv2-readonly` until 2026-12-25): what two owners have can be changed,
+// the rest is a value with its reason.
+#[test]
+fn the_xm4c_changes_what_two_sources_have() {
+    let rig = xm6_page(XM4C, ThemeMode::Dark);
+    assert_eq!(rig.sliders().len(), 11);
+    assert!(rig.has("Noise Cancelling") && !rig.has("Wind"));
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(titles, ["Focus on voice", "DSEE", "Auto power off"]);
+    let why = dc_api::sony::refuses_pause("WH-1000XM4C").expect("only read");
+    assert_eq!(
+        rig.subs_of("Pause when you take them off"),
+        [why.to_owned()]
+    );
 }
 
 const XM4C: &str = "sony_v2_xm4c_init_derived.txt";
+const CLIP: &str = "sony_v2_clip_init_derived.txt";
 
 // Scene `sonyv2-readonly`: a model that is only read has its values, no control and no notice.
 #[test]
 fn a_model_that_is_only_read_shows_its_values() {
-    let rig = xm6_page(XM4C, ThemeMode::Dark);
+    let rig = xm6_page(CLIP, ThemeMode::Dark);
     assert!(!rig.has(dc_app::view::device::NO_SETTINGS_YET), "no notice");
-    assert!(rig.has("Ambient Sound"));
     assert!(rig.has("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"));
     assert!(rig.has(
         "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."

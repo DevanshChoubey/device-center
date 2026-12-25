@@ -470,7 +470,9 @@ const fn allowed(command: u16, payload: &[u8]) -> bool {
     )
 }
 
-/// The other settings. A band goes up or down by 60 tenths of a decibel (`C4` to `3C`); the time
+/// The other settings. A band goes up or down by 60 tenths of a decibel (`C4` to `3C`); the bands 5 to 7
+/// are the Momentum 5's (Asfax03L/momentum-5-control ee40f99 `docs/MOMENTUM5.md` L261 and Ariazonaa/momentum-control
+/// 48e6dee `tests/CapturedPackets/M5/m5-6.21.5-hardware.json` L830-L867, both changed on a real one); the time
 /// until the device turns itself off is never, 900, 1800 or 3600 seconds, of the first timer.
 const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
     matches!(
@@ -488,7 +490,7 @@ const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
                 0x0600,
                 [0, 0, 0] | [0, 0x03, 0x84] | [0, 0x07, 0x08] | [0, 0x0E, 0x10]
             )
-            | (0x1001, [0..=4, 0..=60 | 0xC4..=0xFF])
+            | (0x1001, [0..=7, 0..=60 | 0xC4..=0xFF])
             | (0x1401, [0..=15])
     )
 }
@@ -561,7 +563,7 @@ mod tests {
         for level in 0..=100 {
             out.extend([(0x1A02, vec![level]), (0x1802, vec![level])]);
         }
-        for band in 0..5 {
+        for band in 0..8 {
             for gain in -60_i8..=60 {
                 out.push((0x1001, vec![band, gain.to_be_bytes()[0]]));
             }

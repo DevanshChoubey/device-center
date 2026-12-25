@@ -286,7 +286,7 @@ async fn a_momentum_4_is_named_and_read() {
     );
     assert_eq!(
         r.equalizer.value(),
-        Some(&WriteState::Confirmed([60, 60, 22, 22, 0]))
+        Some(&WriteState::Confirmed(vec![60, 60, 22, 22, 0]))
     );
     let paired = r.paired_devices.value().unwrap();
     assert_eq!(
@@ -296,6 +296,11 @@ async fn a_momentum_4_is_named_and_read() {
     assert!(!format!("{r:?}").contains("PC-A"));
     e.check();
 }
+
+/// Every gain, as the device sends them by itself: 0, +2.0, +2.5, +1.5 and -2.0 decibels.
+// provenance: derived-doc, jeffsmith82/sennheiser-controls 6a16264 core/src/gaia.rs L324-L332 (what a real HDB 630
+// sent when its reports were asked for), read 2026-12-25; the version byte is this model's.
+const CURVE_TW4: &str = "in ff 04 00 05 04 95 10 82 00 14 19 0f ec";
 
 /// The start of a Momentum True Wireless 4 link, which takes 78 ms.
 fn tw4_start() -> Vec<(u32, &'static str)> {
@@ -320,6 +325,7 @@ fn tw4_start() -> Vec<(u32, &'static str)> {
         (62, SUB_TRANSPARENCY),
         (64, SUBSCRIBED),
         (64, SUB_EQ),
+        (65, CURVE_TW4),
         (66, SUBSCRIBED),
         (66, "out ff 03 00 00 04 95 18 03"),
         (68, "in ff 04 00 01 04 95 19 03 32"),
@@ -367,7 +373,11 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
     );
     // It has no adaptive mode, and nobody changed its smart pause.
     assert!(matches!(r.adaptive, Reading::Unsupported { .. }));
-    assert!(matches!(r.equalizer, Reading::Unsupported { .. }));
+    // The equalizer comes with the report asked for at the start (gabors0 L31-L32).
+    assert_eq!(
+        r.equalizer.value(),
+        Some(&WriteState::Confirmed(vec![0, 20, 25, 15, -20]))
+    );
     for (setting, feature) in [
         (SET_ADAPTIVE_OFF, "adaptive noise cancelling"),
         (switch(Switch::SmartPause, true), "smart pause"),
@@ -775,7 +785,7 @@ async fn the_other_settings_are_confirmed_by_reading_them_back() {
     let r = e.readings();
     assert_eq!(
         r.equalizer.value(),
-        Some(&WriteState::Confirmed([60, 60, 22, 22, 10]))
+        Some(&WriteState::Confirmed(vec![60, 60, 22, 22, 10]))
     );
     assert_eq!(
         r.auto_power_off.value(),
@@ -859,6 +869,8 @@ fn accentum_start(transparency: &'static str) -> Vec<(u32, &'static str)> {
         (60, SUBSCRIBED),
         (60, SUB_TRANSPARENCY),
         (70, SUBSCRIBED),
+        (70, PAUSE_ASK),
+        (80, PAUSE_OFF),
     ]
 }
 
@@ -973,5 +985,214 @@ fn a_setting_is_only_shown_where_the_session_refuses_it() {
         .filter(|m| !has_settings(m))
         .map(|m| m.id)
         .collect();
-    assert_eq!(without, ["ATW1", "MTW3", "MSPORT1"]);
+    assert_eq!(without, ["ATW1", "MTW3"]);
+}
+
+// ---- opened on 2026-12-25 -----------------------------------------------------------------------
+
+fn band(band: u8, gain: i8) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain })
+}
+
+const BAND_ACK: &str = "in ff 04 00 00 04 95 11 01";
+
+fn curve(e: &Device) -> Option<WriteState<Vec<i8>>> {
+    e.readings().equalizer.value().cloned()
+}
+
+// provenance: derived-doc, gabors0/smartcontrol-linux 786b396 docs/PROTOCOL.md L31-L32, L64 (a real Momentum True Wireless
+// 4): asking for the reports brings the curve, `1001 band gain` changes a band, and the report has every band.
+#[tokio::test(start_paused = true)]
+async fn a_curve_only_reports_tell_is_confirmed_by_the_report() {
+    let mut lines = tw4_start();
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 10 01 04 0a"),
+        // an older report, then the acknowledgement, then the report of the change
+        (105, CURVE_TW4),
+        (110, BAND_ACK),
+        (130, "in ff 04 00 05 04 95 10 82 00 14 19 0f 0a"),
+        // the report may come before the acknowledgement
+        (130, "out ff 03 00 02 04 95 10 01 00 c4"),
+        (135, "in ff 04 00 05 04 95 10 82 c4 14 19 0f 0a"),
+        (140, BAND_ACK),
+    ]);
+    let e = connect(&lines).await;
+    assert_eq!(
+        curve(&e),
+        Some(WriteState::Confirmed(vec![0, 20, 25, 15, -20]))
+    );
+    assert_eq!(e.set(band(4, 10)).await, CONFIRMED);
+    assert_eq!(
+        curve(&e),
+        Some(WriteState::Confirmed(vec![0, 20, 25, 15, 10]))
+    );
+    assert_eq!(e.set(band(0, -60)).await, CONFIRMED);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        curve(&e),
+        Some(WriteState::Confirmed(vec![-60, 20, 25, 15, 10]))
+    );
+    e.check();
+}
+
+// Rule A5: the report is lost, or says something else: not confirmed, and nothing is asked or sent again.
+#[tokio::test(start_paused = true)]
+async fn a_lost_report_of_a_curve_is_not_confirmed() {
+    for (report, now) in [
+        (None, -20),
+        (Some("in ff 04 00 05 04 95 10 82 00 14 19 0f 05"), 5),
+    ] {
+        let mut lines = tw4_start();
+        lines.extend([(100, "out ff 03 00 02 04 95 10 01 04 0a"), (110, BAND_ACK)]);
+        lines.extend(report.map(|frame| (130, frame)));
+        let e = connect(&lines).await;
+        assert_eq!(e.set(band(4, 10)).await, NOT_CONFIRMED);
+        sleep(Duration::from_secs(30)).await;
+        assert_eq!(
+            curve(&e),
+            Some(WriteState::NotConfirmed {
+                requested: vec![0, 20, 25, 15, 10],
+                last_confirmed: vec![0, 20, 25, 15, now],
+            })
+        );
+        e.check();
+    }
+}
+
+// Rule A2: a device that has not told its curve is not changed. The firmware before 5.0.0 may be one.
+#[tokio::test(start_paused = true)]
+async fn a_curve_that_never_came_is_no_reply_and_is_not_changed() {
+    let mut lines = tw4_start();
+    lines.retain(|(_, frame)| *frame != CURVE_TW4);
+    let e = connect(&lines).await;
+    assert_eq!(e.readings().equalizer, Reading::Error(ReadError::NoReply));
+    assert_eq!(
+        e.set(band(0, 10)).await,
+        Err(ApiError::StateUnknown {
+            feature: "equalizer"
+        })
+    );
+    e.check();
+}
+
+/// The start of a link with "M5AEBT Black", whose curve the device sends with `curve`.
+fn m5_start(curve: &'static str) -> Vec<(u32, &'static str)> {
+    let mut lines = m4_start();
+    for (_, frame) in &mut lines {
+        if *frame == MODEL_M4 {
+            *frame = "in ff 03 00 0d 04 95 13 06 4d 35 41 45 42 54 20 42 6c 61 63 6b 00";
+        }
+    }
+    lines.retain(|(_, frame)| *frame != GAINS_ASK && *frame != GAINS);
+    let after = lines.iter().take_while(|(_, f)| *f != SUB_EQ).count();
+    let mut rest = lines.split_off(after);
+    lines.push(rest.remove(0));
+    lines.push((63, curve));
+    lines.extend(rest);
+    lines
+}
+
+// provenance: observed by others, a real Momentum 5 on 6.21.5: Scharkenberg/Momentum5 0f02671
+// captures/2026-10-15-session3-tier1/frames.json L1913 (the report); the change of a band: Asfax03L/momentum-5-control ee40f99
+// docs/MOMENTUM5.md L261 and Ariazonaa/momentum-control 48e6dee M5/m5-6.21.5-hardware.json L830-L867. Read 2026-12-25.
+#[tokio::test(start_paused = true)]
+async fn the_momentum_5_has_eight_bands() {
+    let mut lines = m5_start("in ff 03 00 08 04 95 10 82 f8 00 08 12 14 10 08 00");
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 10 01 07 ec"),
+        (110, "in ff 03 00 00 04 95 11 01"),
+        (120, "in ff 03 00 08 04 95 10 82 f8 00 08 12 14 10 08 ec"),
+    ]);
+    let e = connect(&lines).await;
+    assert_eq!(
+        curve(&e),
+        Some(WriteState::Confirmed(vec![-8, 0, 8, 18, 20, 16, 8, 0]))
+    );
+    assert_eq!(e.set(band(7, -20)).await, CONFIRMED);
+    assert!(e.set(band(8, 0)).await.is_err());
+    e.check();
+    // Another number of bands is not this model's equalizer.
+    let e = connect(&m5_start("in ff 03 00 05 04 95 10 82 f8 00 08 12 14")).await;
+    assert!(matches!(
+        e.readings().equalizer,
+        Reading::Error(ReadError::InvalidValue { raw: 5, .. })
+    ));
+    assert!(e.set(band(0, 0)).await.is_err());
+    e.check();
+}
+
+// provenance: derived-doc, onlyilkr/sennsei d1f4165 docs/PROTOCOL.md L114, L156-L159 (a real Accentum Wireless SE), read
+// 2026-12-25.
+#[tokio::test(start_paused = true)]
+async fn an_accentum_takes_the_pause_in_transparency() {
+    let mut lines = accentum_start(TRANSPARENCY_ON);
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 18 00 01"),
+        (110, "in ff 03 00 00 04 95 19 00"),
+        (110, PAUSE_ASK),
+        (120, "in ff 03 00 01 04 95 19 01 01"),
+    ]);
+    let e = connect(&lines).await;
+    let set = switch(Switch::PauseInTransparency, true);
+    assert_eq!(e.set(set).await, CONFIRMED);
+    e.check();
+}
+
+// provenance: derived-doc, fagostini/Budkeeper 11046fc docs/SPEC.md L138-L161 (a real Momentum Sport on 3.18.51: the answers, and
+// the changes read back and listened to), read 2026-12-25.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_sport_takes_its_noise_control() {
+    let mut lines = vec![
+        (0, MODEL_ASK),
+        (
+            10,
+            "in ff 03 00 11 04 95 13 06 4d 53 50 4f 52 54 31 20 47 72 61 70 68 69 74 65 00",
+        ),
+        (10, SUB_BATTERY),
+        (20, SUBSCRIBED),
+        (20, BATTERY_ASK),
+        (30, "in ff 03 00 03 04 95 07 03 50 50 64"),
+        (30, CHARGING_ASK),
+        (40, CHARGING_TW4),
+        (40, TRANSPARENCY_ASK),
+        (45, TRANSPARENCY_OFF_TW4),
+        (45, NOISE_ASK),
+        (50, NOISE_ON),
+        (50, MODES_ASK),
+        (55, "in ff 03 00 06 04 95 1b 01 01 00 02 00 03 00"),
+        (55, SUB_NOISE),
+        (60, SUBSCRIBED),
+        (60, SUB_TRANSPARENCY),
+        (65, SUBSCRIBED),
+        (65, "out ff 03 00 00 04 95 18 03"),
+        (70, "in ff 03 00 01 04 95 19 03 32"),
+    ];
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 1a 00 01 01"),
+        (105, ADAPTIVE_ACK),
+        (105, MODES_ASK),
+        (110, "in ff 03 00 06 04 95 1b 01 01 01 02 00 03 00"),
+        (110, "out ff 03 00 01 04 95 18 04 01"),
+        (115, "in ff 03 00 00 04 95 19 04"),
+        (115, TRANSPARENCY_ASK),
+        // the switch follows up to 0.4 s later
+        (120, "in ff 03 00 01 04 95 19 05 00"),
+        (1120, TRANSPARENCY_ASK),
+        (1130, TRANSPARENCY_ON),
+        (1130, NOISE_ASK),
+        (1140, NOISE_ON),
+    ]);
+    let e = connect(&lines).await;
+    assert_eq!(e.state.borrow().model, Some("Momentum Sport"));
+    assert_eq!(e.state.borrow().settings, SettingsSupport::CliOnly);
+    let wind = |w| Setting::Sennheiser(SennheiserSetting::AntiWind(w));
+    assert_eq!(e.set(wind(AntiWind::Max)).await, CONFIRMED);
+    assert!(e.set(wind(AntiWind::Auto)).await.is_err());
+    // Its level has three steps and is only shown.
+    let level = Setting::Sennheiser(SennheiserSetting::TransparencyLevel(50));
+    assert!(e.set(level).await.is_err());
+    assert_eq!(e.set(switch(Switch::Transparency, true)).await, CONFIRMED);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(e.mode().value(), Some(&NoiseMode::Transparency));
+    e.check();
 }

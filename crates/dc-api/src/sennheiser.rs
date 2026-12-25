@@ -111,7 +111,7 @@ pub enum SennheiserSetting {
     AutoPowerOff(PowerOff),
     /// Change the gain of one equalizer band. The others keep theirs.
     EqualizerBand {
-        /// The band, 0 the lowest, less than [`EQ_BANDS`].
+        /// The band, 0 the lowest, less than the model has ([`SennheiserModel::eq_bands`]).
         band: u8,
         /// The gain in tenths of a decibel, no further from 0 than [`EQ_LIMIT`].
         gain: i8,

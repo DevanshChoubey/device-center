@@ -39,8 +39,10 @@ impl Curve {
 pub enum Bands {
     /// Ear (2): mid Q 0.7, treble 3400 Hz.
     Ear2,
-    /// CMF Buds Pro 2: mid Q 0.66, treble 3500 Hz.
+    /// CMF Buds Pro 2 and CMF Headphone Pro: mid Q 0.66, treble 3500 Hz.
     BudsPro2,
+    /// CMF Buds 2a: mid Q 0.7, treble 6900 Hz.
+    Buds2a,
 }
 
 const BASS_HZ_140: [u8; 4] = [0x00, 0x00, 0x0C, 0x43];
@@ -52,19 +54,20 @@ impl Bands {
     /// The bands of the model `id`; `None` where they are not checked.
     // derived-doc: Zyrecx/noctalia-plugins `nothing-ear/PROTOCOL.md` L420-429 (B155: written and
     // read back), commit 3018710; arslanovngc/nada `crates/protocol/src/command.rs` L385-386
-    // (B172: captured), commit 415eb84; both read 2026-12-21.
+    // (B172: captured), commit 415eb84; both read 2026-12-21. B175 and B185: at `guard/lists.rs` `WRITES_BY_MODEL`.
     #[must_use]
     pub const fn of(id: u16) -> Option<Self> {
         match id {
             0xB155 => Some(Self::Ear2),
-            0xB172 => Some(Self::BudsPro2),
+            0xB172 | 0xB175 => Some(Self::BudsPro2),
+            0xB185 => Some(Self::Buds2a),
             _ => None,
         }
     }
 
     const fn mid_q(self) -> [u8; 4] {
         match self {
-            Self::Ear2 => [0x33, 0x33, 0x33, 0x3F],
+            Self::Ear2 | Self::Buds2a => [0x33, 0x33, 0x33, 0x3F],
             Self::BudsPro2 => [0xC3, 0xF5, 0x28, 0x3F],
         }
     }
@@ -73,6 +76,7 @@ impl Bands {
         match self {
             Self::Ear2 => [0x00, 0x80, 0x54, 0x45],
             Self::BudsPro2 => [0x00, 0xC0, 0x5A, 0x45],
+            Self::Buds2a => [0x00, 0xA0, 0xD7, 0x45],
         }
     }
 }

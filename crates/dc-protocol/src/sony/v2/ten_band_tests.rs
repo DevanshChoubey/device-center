@@ -145,13 +145,17 @@ fn ten_bands_are_written_as_the_custom_preset() {
     }
 }
 
-// provenance: ours (rule H2): only BudsLink has the write for the WF-1000XM6, and only one source
-// knows the LinkBuds Clip at all (docs/sony-id-audit.md).
+// provenance: ours (rule H2): only one source knows the LinkBuds Clip (docs/sony-id-audit.md). The
+// WF-1000XM6 stood here until a second source was found on 2026-12-25 (`super::opened_tests`).
 #[test]
 fn ten_band_writes_without_a_second_source_are_refused() {
     let request = Request::SetTenBands([0; 10]);
+    let one_source = SonyCaps {
+        ten_band_writes: false,
+        ..caps("WF-1000XM6")
+    };
     assert_eq!(
-        payload(&request, &caps("WF-1000XM6"), &ten(0x04)),
+        payload(&request, &one_source, &ten(0x04)),
         Err(MessageError::NotPorted {
             what: TEN_BANDS_READ_ONLY
         })
@@ -343,17 +347,13 @@ fn adaptive_ambient_writes_are_refused_without_a_report_or_a_second_source() {
     context.note_adaptive(C1, &[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03]);
     assert!(context.awaits_adaptive());
 
-    // The WF-1000XM6: BudsLink and one other client have the write, but no report from that model
-    // shows it, so it is only read (docs/sony-id-audit.md).
-    for model in ["WF-1000XM6", "LinkBuds Fit"] {
-        assert_eq!(
-            payload(&on, &caps(model), &adaptive(known)),
-            Err(MessageError::NotPorted {
-                what: ADAPTIVE_AMBIENT
-            }),
-            "{model}"
-        );
-    }
+    // The WF-1000XM6 stood here until 2026-12-25 (`super::opened_tests`).
+    assert_eq!(
+        payload(&on, &caps("LinkBuds Fit"), &adaptive(known)),
+        Err(MessageError::NotPorted {
+            what: ADAPTIVE_AMBIENT
+        })
+    );
     assert!(matches!(
         payload(
             &setting(ListeningMode::Wind, false, 5),

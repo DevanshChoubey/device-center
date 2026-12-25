@@ -5,6 +5,7 @@
 //! listed at all, by the same checks the pages and the sessions use.
 
 use dc_core::{Freshness, LinkState, Reading, WriteState};
+use dc_protocol::sony::v2::TEN_BAND_PRESETS;
 
 use super::item::Item;
 use super::words::{self, BANDS, EQUALIZER, LEVEL, NOISE, sennheiser_band};
@@ -317,6 +318,11 @@ fn sony(f: &mut Finder<'_>, s: &DeviceSnapshot) {
     });
     f.take(BANDS, &s.equalizer, |e| Some(Setting::EqBands(e.bands)));
     if let Some(ten) = &s.ten_band_equalizer {
+        f.take(EQUALIZER, ten, |e| {
+            TEN_BAND_PRESETS
+                .contains(&e.preset)
+                .then_some(Setting::TenBandEqPreset(e.preset))
+        });
         f.take(BANDS, ten, |e| {
             // A write makes them the user's own preset, so only that one can be brought back.
             (e.preset == crate::TenBandPreset::Custom).then_some(Setting::TenBandEqBands(e.bands))
@@ -502,6 +508,11 @@ fn sennheiser(f: &mut Finder<'_>, h: &SennheiserReadings) {
     }
 }
 
+/// Whether the Sony model of `s` has no reason of its own against a change.
+fn sony_takes(s: &DeviceSnapshot, refuses: fn(&str) -> Option<&'static str>) -> bool {
+    s.model.and_then(refuses).is_none() && !sony_reads_only(s)
+}
+
 /// Whether this app changes `setting` on this device, by the check its brand's session makes.
 #[must_use]
 pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
@@ -511,15 +522,14 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                 && crate::sony::refuses_listening(s).is_none()
                 && !sony_reads_only(s)
         }
-        Setting::TenBandEqBands(_) => {
-            s.model.and_then(crate::sony::refuses_ten_bands).is_none() && !sony_reads_only(s)
-        }
+        Setting::TenBandEqBands(_) => sony_takes(s, crate::sony::refuses_ten_bands),
+        Setting::TenBandEqPreset(_) => sony_takes(s, crate::sony::refuses_ten_band_presets),
+        Setting::PauseWhenTakenOff(_) => sony_takes(s, crate::sony::refuses_pause),
         Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::Dsee(_)
-        | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)

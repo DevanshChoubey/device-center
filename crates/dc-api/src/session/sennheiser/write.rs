@@ -9,15 +9,15 @@
 //! A change is confirmed only by reading the value back: the acknowledgement is empty, and a report
 //! the device sends on its own may be lost or about something else. The read-back is asked after
 //! the acknowledgement; without one the change runs out (its 5 s end with the request's), and
-//! nothing more is sent. An answer with another value asks again a second later. An error answer to the change ends it as not confirmed. A change that has not been
+//! nothing more is sent. The one exception is the equalizer of a model whose curve only its reports tell
+//! (`SennheiserModel::eq_by_report`): there the report with the whole wanted curve confirms, and a lost
+//! one ends the change as not confirmed. An answer with another value asks again a second later. An error answer to the change ends it as not confirmed. A change that has not been
 //! sent when its time runs out is dropped, never sent late.
 
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::sennheiser::messages::{
-    AntiWind, Dial, EQ_BANDS, EQ_LIMIT, Gains, Request, Switch,
-};
+use dc_protocol::sennheiser::messages::{AntiWind, Dial, EQ_LIMIT, Gains, Request, Switch};
 use dc_protocol::sennheiser::models::{Feature, SennheiserModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -52,6 +52,8 @@ enum Stage {
     Queued,
     /// The change is sent.
     Sent,
+    /// The change is acknowledged, and only a report tells the value.
+    Reported,
     /// The read-back is asked for, or waits to be.
     Asking,
     /// The read-back is asked for again at this time.
@@ -63,7 +65,7 @@ impl Write {
     pub(super) fn next(&self) -> Instant {
         match self.stage {
             Stage::AskAt(at) => at.min(self.due),
-            Stage::Queued | Stage::Sent | Stage::Asking => self.due,
+            Stage::Queued | Stage::Sent | Stage::Reported | Stage::Asking => self.due,
         }
     }
 }
@@ -161,7 +163,7 @@ fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) 
         SennheiserSetting::TransparencyLevel(level) => start(&mut h.transparency_level, level, now),
         SennheiserSetting::AutoPowerOff(after) => start(&mut h.auto_power_off, after, now),
         SennheiserSetting::EqualizerBand { band, gain } => {
-            let gains = current(&h.equalizer).map(|w| *w.shown());
+            let gains = current(&h.equalizer).map(|w| w.shown().clone());
             gains
                 .and_then(|gains| with_band(gains, band, gain))
                 .is_some_and(|gains| start(&mut h.equalizer, gains, now))
@@ -237,7 +239,7 @@ impl Session {
                 feature: called(setting),
                 model: name,
             })?;
-        in_range(setting)?;
+        in_range(setting, self.model.map_or(0, |m| m.eq_bands))?;
         self.heard(setting)?;
         let now = self.clock.now();
         let mut begun = false;
@@ -294,8 +296,33 @@ impl Session {
             .as_ref()
             .is_some_and(|w| w.stage == Stage::Sent && w.change.command() == command);
         if ours && fit == Fit::Current {
-            self.ask_back();
+            if self.report_only() {
+                if let Some(write) = self.write.as_mut() {
+                    write.stage = Stage::Reported;
+                }
+            } else {
+                self.ask_back();
+            }
         }
+    }
+
+    /// Whether the change in flight is one that only a report confirms.
+    fn report_only(&self) -> bool {
+        self.model.is_some_and(|m| m.eq_by_report)
+            && self
+                .write
+                .as_ref()
+                .is_some_and(|w| w.feature == Feature::Equalizer)
+    }
+
+    /// Whether a report may confirm the change in flight: it is such a change, and it was sent.
+    fn report_confirms(&self, fit: Fit) -> bool {
+        fit == Fit::Report
+            && self.report_only()
+            && self
+                .write
+                .as_ref()
+                .is_some_and(|w| matches!(w.stage, Stage::Sent | Stage::Reported))
     }
 
     /// The device refused the request with `command`.
@@ -355,7 +382,8 @@ impl Session {
     }
 
     /// The value the device sent for `feature`, or why it is none. During a change of it, only the
-    /// answer to the read-back can confirm; any other value keeps the change waiting.
+    /// answer to the read-back can confirm (see [`Self::report_confirms`] for the one exception); any
+    /// other value keeps the change waiting.
     pub(super) fn value<T: Clone + PartialEq>(
         &mut self,
         feature: Feature,
@@ -375,11 +403,12 @@ impl Session {
             return;
         }
         let read_back = self.is_read_back(fit);
+        let decides = read_back || self.report_confirms(fit);
         let mut confirmed = false;
         if let Ok(value) = got {
             self.readings(|h| {
                 let reading = field(h);
-                if read_back && wants(reading, &value) {
+                if decides && wants(reading, &value) {
                     observe(reading, value, freshness);
                     confirmed = true;
                 } else {
@@ -479,13 +508,13 @@ const fn called(setting: SennheiserSetting) -> &'static str {
 }
 
 /// Refuses a value no device accepts.
-const fn in_range(setting: SennheiserSetting) -> Result<(), ApiError> {
+const fn in_range(setting: SennheiserSetting, bands: usize) -> Result<(), ApiError> {
     match setting {
         SennheiserSetting::TransparencyLevel(101..) => Err(ApiError::InvalidValue {
             what: "transparency level",
         }),
         SennheiserSetting::EqualizerBand { band, gain }
-            if band as usize >= EQ_BANDS || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
+            if band as usize >= bands || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
         {
             Err(ApiError::InvalidValue {
                 what: "equalizer band or gain",
@@ -509,6 +538,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

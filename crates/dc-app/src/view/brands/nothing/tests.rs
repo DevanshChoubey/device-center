@@ -17,7 +17,7 @@ use crate::view::labels::ModeStatus;
 const NAME: &str = "Pocket Buds";
 const EAR: u16 = 0xB171;
 const EAR_2: u16 = 0xB155;
-const EAR_OPEN: u16 = 0xB174;
+const HEADPHONE_A: u16 = 0xB190;
 const BUDS_NEO: u16 = 0xB193;
 const HEADPHONE_1: u16 = 0xB170;
 const BUDS_PRO_2: u16 = 0xB172;
@@ -245,9 +245,13 @@ fn the_nothing_ear_has_its_settings() {
         Some(nothing(NothingSetting::NoiseControl(NothingNoise::AncLow)))
     );
     let eq = choice(&s, "EQ preset").unwrap();
-    assert_eq!(labels(&eq), ["Balanced", "More treble", "Custom"]);
-    assert!(rows(&s).contains(&Row::Reason(
-        "Voice and More bass are turned off for this model until they are checked on a real device."
+    assert_eq!(
+        labels(&eq),
+        ["Balanced", "Voice", "More treble", "More bass", "Custom"]
+    );
+    // The CMF Buds Neo has the two presets whose number is disputed (`guard::OFF_PRESETS`).
+    assert!(rows(&device(BUDS_NEO)).contains(&Row::Reason(
+        "Dirac and Custom are turned off for this model until they are checked on a real device."
             .to_owned()
     )));
     let personal = value(&s, "Personalised noise cancelling").unwrap();
@@ -620,17 +624,26 @@ fn paired_devices_are_listed_with_what_is_known() {
     );
 }
 
-// Scene `nothing-open`: nothing is changed, so the footnote says why once. Low latency and gestures of this model
-// can be changed since 2026-12-24; here the earbuds have not told them, and the equalizer is only read.
+// Scene `nothing-open`: nothing is changed, so the footnote says why once. No model is left where everything is only read
+// (the Ear (open) was one until 2026-12-24, its presets until 2026-12-25), so this one has told only its preset, which is.
 #[test]
 fn a_model_that_is_only_read_says_so_once() {
-    let s = with(EAR_OPEN, |n| {
-        n.low_latency = Reading::Unsupported {
+    fn untold<T>(reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
             reason: "not told".to_owned(),
         };
-        n.gestures = Reading::Unsupported {
-            reason: "not told".to_owned(),
-        };
+    }
+    let s = with(HEADPHONE_A, |n| {
+        untold(&mut n.noise_control);
+        untold(&mut n.personalized_anc);
+        untold(&mut n.enhanced_bass);
+        untold(&mut n.low_latency);
+        untold(&mut n.in_ear_detection);
+        untold(&mut n.spatial_audio);
+        untold(&mut n.multipoint);
+        untold(&mut n.custom_eq);
+        untold(&mut n.gestures);
+        untold(&mut n.paired_devices);
     });
     let (groups, footnote) = groups(&s);
     assert_eq!(

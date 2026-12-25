@@ -70,7 +70,7 @@ const V2_SUB_PAUSE: u8 = 0x01;
 const V2_SUB_TOUCH: u8 = 0x03;
 const V2_SUB_SPEAK_TO_CHAT: u8 = 0x0C;
 const V2_SUB_DSEE: u8 = 0x01;
-const V2_SUB_VOICE: u8 = 0x03;
+const V2_SUBS_VOICE: [u8; 2] = [0x01, 0x03];
 /// `payload[1]` of a `67`/`69` that is the ambient-sound button, not the control (:1170).
 const V2_NC_BUTTON: u8 = 0x30;
 /// The sub-types of the v2 paired-host list (`_parseDeviceList`, :1019-1064).
@@ -139,13 +139,15 @@ impl Protocol {
     }
 
     /// Stores what the T1 support list `ids` decides (v2); v1 keeps nothing here. The list does not
-    /// say how many bands the equalizer has: that is the model table's `ten_bands`.
-    pub(super) fn learn(&mut self, ids: &[u8], ten_bands: bool) {
+    /// say how many bands the equalizer has, nor which commands two sources agree on: that is the
+    /// model table's `caps`.
+    pub(super) fn learn(&mut self, ids: &[u8], caps: &SonyCaps) {
         match self {
             Self::V1 => {}
             Self::V2 { context } => {
                 *context = Some(v2::Context {
-                    ten_bands,
+                    ten_bands: caps.equalizer_ten_bands,
+                    voice: v2::VoiceListing::of(caps),
                     ..v2::Context::from_support(ids)
                 });
             }
@@ -381,7 +383,7 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
         },
         MessageType::Command2 => match (opcode, param) {
             (V2_RET_SUPPORT, _) => Some(Failed::Support(Want::Support2)),
-            (V2_RET_VOICE | V2_NTFY_VOICE, Some(V2_SUB_VOICE)) => {
+            (V2_RET_VOICE | V2_NTFY_VOICE, Some(sub)) if V2_SUBS_VOICE.contains(&sub) => {
                 Some(Failed::Setting(Want::VoiceNotifications))
             }
             (V2_RET_PAIRED_HOSTS | V2_NTFY_PAIRED_HOSTS, Some(sub))

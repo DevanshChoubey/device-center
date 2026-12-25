@@ -238,7 +238,13 @@ fn a_model_has_the_groups_of_its_table_entry() {
     );
     assert_eq!(
         titles(&device("WF-C700N", DeviceClass::Earbuds)),
-        ["Listening mode", "Equalizer", "Enhancements", "Battery"]
+        [
+            "Listening mode",
+            "Equalizer",
+            "Enhancements",
+            "Battery",
+            "Voice notifications", // ours: dc-protocol `sony::v2::opened_tests`
+        ]
     );
     assert_eq!(
         titles(&device("Sony ULT", DeviceClass::Headphones)),
@@ -428,7 +434,7 @@ fn the_xm6_strip_is_off_until_the_link_reports() {
 }
 
 // Scene sonyv2-xm6: ten sliders from -6 to 6; one band sends all ten gains, the others as last
-// confirmed (rule A5). The preset is shown with dc-api's reason. The frequencies are
+// confirmed (rule A5). The frequencies are
 // derived-upstream (BudsLink configureWindow.js L234, a7fce99).
 #[test]
 fn a_band_of_ten_sends_all_ten_gains() {
@@ -438,12 +444,13 @@ fn a_band_of_ten_sends_all_ten_gains() {
         group.note.as_deref(),
         Some("A change to a band selects the Custom preset.")
     );
+    // The presets of the maker, since 2026-12-25; the user's own is on, which is none of them.
+    let preset = choice(&group.rows, "Preset");
+    assert_eq!(labels(preset), ["Off", "Heavy", "Clear", "Hard", "Soft"]);
+    assert_eq!(on(preset), [""; 0]);
     assert_eq!(
-        plain(&group.rows, "Preset"),
-        (
-            Some("Custom".to_owned()),
-            Some("No preset, for the test.".to_owned())
-        )
+        preset.write(1),
+        Some(Setting::TenBandEqPreset(TenBandPreset::Heavy))
     );
     let bands: Vec<(&str, i32, i32, i32)> = group
         .rows
@@ -483,16 +490,15 @@ fn a_band_of_ten_sends_all_ten_gains() {
 // reason, and there is nothing to move.
 #[test]
 fn ten_bands_that_are_only_read_are_one_row_with_the_reason() {
-    let group = groups(&xm6_buds()).remove(1);
+    // No model that takes other changes is left with this: the WF-1000XM6 was one until 2026-12-25. The
+    // LinkBuds Clip is only read, so its footnote has the reason.
+    let group = groups(&clip()).remove(0);
     assert_eq!(group.rows.len(), 2);
     assert_eq!(group.note, None);
-    let reason = refuses_ten_bands("WF-1000XM6").expect("dc-api refuses the bands");
+    assert!(refuses_ten_bands("LinkBuds Clip").is_some());
     assert_eq!(
         plain(&group.rows, "Bands"),
-        (
-            Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1".to_owned()),
-            Some(reason.to_owned())
-        )
+        (Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1".to_owned()), None)
     );
 }
 
@@ -675,20 +681,22 @@ fn a_lost_link_offers_no_change() {
     assert_eq!(slider(&rows, "Ambient level").write(0), None);
 }
 
-/// The inputs of the mock's Loft Cans: a WH-1000XM4C, which is only read.
-fn xm4c() -> DeviceSnapshot {
+/// The inputs of the mock's Loft Cans as a `LinkBuds` Clip, the one model that is only read. (The
+/// WH-1000XM4C was one until 2026-12-25.)
+fn clip() -> DeviceSnapshot {
     let mut s = xm6();
-    s.model = Some("WH-1000XM4C");
+    s.model = Some("LinkBuds Clip");
+    s.class = Some(DeviceClass::Earbuds);
     s.settings = SettingsSupport::ReadingsOnly;
     s.listening_modes = &[];
     s
 }
 
 // Scene sonyv2-readonly (approved 2026-12-21 by the coordinator, under the owner's delegation).
-// Which groups there are is the model table's (duckysilicon/BudsLink 61fb995).
+// Which groups there are is the model table's.
 #[test]
 fn a_model_that_is_only_read_shows_values_and_one_footnote() {
-    let s = xm4c();
+    let s = clip();
     assert!(has_page(&s));
     let Some(Page::Groups { groups, footnote }) = page(&s, &Writes::new(), &now()) else {
         panic!("the device has a page");
@@ -714,14 +722,9 @@ fn a_model_that_is_only_read_shows_values_and_one_footnote() {
     assert_eq!(
         shown,
         [
-            ("Listening mode", Some("Ambient Sound"), None),
-            ("Ambient level", Some("12"), None),
-            ("Focus on voice", Some("On"), None),
             ("Preset", Some("Custom"), None),
             ("Bands", Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"), None),
             ("DSEE", Some("On"), None),
-            ("Pause when you take them off", Some("On"), None),
-            ("Auto power off", Some("When taken off"), None),
             (
                 "Voice notifications",
                 None,
@@ -734,9 +737,7 @@ fn a_model_that_is_only_read_shows_values_and_one_footnote() {
 // Scene sonyv2-readonly-buds: the LinkBuds Clip has no noise control (observed, the model table).
 #[test]
 fn the_linkbuds_clip_shows_its_equalizer_and_dsee() {
-    let mut s = xm4c();
-    s.model = Some("LinkBuds Clip");
-    s.class = Some(DeviceClass::Earbuds);
+    let s = clip();
     assert!(has_page(&s));
     assert_eq!(
         titles(&s),

@@ -238,6 +238,7 @@ fn each_model_accepts_exactly_the_listed_changes() {
             M::QcUltraHeadphones => &[
                 "eq",
                 "mode",
+                "spatial",
                 "multipoint",
                 "sidetone",
                 "answer",
@@ -246,14 +247,12 @@ fn each_model_accepts_exactly_the_listed_changes() {
                 "auto off",
             ],
             M::QcUltraHeadphones2 => &["eq", "mode", "multipoint", "sidetone", "answer", "pause"],
-            M::QcUltraEarbuds2 => &["mode"],
-            M::Nc700 => &["cnc", "eq", "sidetone"],
-            M::Qc45 => &["mode", "sidetone"],
-            M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone"],
+            M::Nc700 => &["cnc", "eq", "sidetone", "auto off"],
+            M::Qc45 | M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone"],
             M::QcEarbuds => &["cnc", "mode"],
-            M::UltraOpen => &["eq", "mode"],
+            M::UltraOpen | M::QcUltraEarbuds2 => &["eq", "mode"],
+            M::QcHeadphones2 => &["mode"],
             M::QcEarbudsIi
-            | M::QcHeadphones2
             | M::SportEarbuds
             | M::SportOpen
             | M::UltraOpen2
@@ -269,5 +268,106 @@ fn each_model_accepts_exactly_the_listed_changes() {
             .map(|(name, _)| *name)
             .collect();
         assert_eq!(got, want, "{}", m.name);
+    }
+}
+
+// provenance: derived-doc, read 2026-12-25: the bytes each source gives for the changes opened that day. The sources are named
+// at the rows of `lists.rs` and `models.rs`; for Immersive Audio airvzxf/audiovek e8ec809 `docs/protocol.md` L1750-1760 and
+// narendran-kannan/quietcontrol 0030dd9 `docs/hardware-notes.md` L178-187 (each its own 4066, firmware 1.6.7).
+const OPENED: [(BoseModelId, Request, &[u8]); 15] = [
+    (
+        BoseModelId::Qc45,
+        Request::SetEqBand { band: 0, gain: -10 },
+        &[0x01, 0x07, 0x02, 0x02, 0xF6, 0x00],
+    ),
+    (
+        BoseModelId::Qc45,
+        Request::SetEqBand { band: 0, gain: 10 },
+        &[0x01, 0x07, 0x02, 0x02, 0x0A, 0x00],
+    ),
+    (
+        BoseModelId::QcUltraEarbuds2,
+        Request::SetEqBand { band: 2, gain: -1 },
+        &[0x01, 0x07, 0x02, 0x02, 0xFF, 0x02],
+    ),
+    (
+        BoseModelId::QcUltraEarbuds2,
+        Request::SetEqBand { band: 2, gain: 4 },
+        &[0x01, 0x07, 0x02, 0x02, 0x04, 0x02],
+    ),
+    (
+        BoseModelId::Qc45,
+        Request::SetMultipoint(true),
+        &[0x01, 0x0A, 0x02, 0x01, 0x01],
+    ),
+    (
+        BoseModelId::Qc45,
+        Request::SetMultipoint(false),
+        &[0x01, 0x0A, 0x02, 0x01, 0x00],
+    ),
+    (
+        BoseModelId::QcUltraHeadphones,
+        Request::SetSpatial(SpatialMode::Still),
+        &[0x05, 0x0F, 0x02, 0x01, 0x01],
+    ),
+    (
+        BoseModelId::QcUltraHeadphones,
+        Request::SetSpatial(SpatialMode::Motion),
+        &[0x05, 0x0F, 0x02, 0x01, 0x02],
+    ),
+    (
+        BoseModelId::QcUltraHeadphones,
+        Request::SetSpatial(SpatialMode::Off),
+        &[0x05, 0x0F, 0x02, 0x01, 0x00],
+    ),
+    (
+        BoseModelId::Nc700,
+        Request::SetAutoPowerOff(20),
+        &[0x01, 0x04, 0x02, 0x01, 0x14],
+    ),
+    (
+        BoseModelId::Nc700,
+        Request::SetAutoPowerOff(0),
+        &[0x01, 0x04, 0x02, 0x01, 0x00],
+    ),
+    (
+        BoseModelId::QcUltraHeadphones,
+        Request::SetAutoPowerOff(180),
+        &[0x01, 0x04, 0x02, 0x01, 0xB4],
+    ),
+    (
+        BoseModelId::QcHeadphones2,
+        Request::SelectAudioMode(0),
+        &[0x1F, 0x03, 0x05, 0x02, 0x00, 0x00],
+    ),
+    (
+        BoseModelId::QcHeadphones2,
+        Request::SelectAudioMode(1),
+        &[0x1F, 0x03, 0x05, 0x02, 0x01, 0x00],
+    ),
+    (
+        BoseModelId::QcHeadphones2,
+        Request::SelectAudioMode(2),
+        &[0x1F, 0x03, 0x05, 0x02, 0x02, 0x00],
+    ),
+];
+
+#[test]
+fn the_changes_opened_in_december_are_what_their_sources_send() {
+    use BoseModelId as M;
+    for (model, request, bytes) in OPENED {
+        assert_eq!(
+            encode_request(&request, model_by_id(model)).unwrap(),
+            bytes,
+            "{model:?} {request:?}"
+        );
+    }
+    // A gain out of range locks the equalizer of a QC Ultra until it is switched off and on (audiovek L567).
+    for (band, gain) in [(1, 11), (0, -11), (3, 0)] {
+        for model in [M::Qc45, M::QcUltraEarbuds2] {
+            assert!(
+                encode_request(&Request::SetEqBand { band, gain }, model_by_id(model)).is_err()
+            );
+        }
     }
 }
