@@ -644,4 +644,235 @@ pub(super) static LISTED: &[Board] = &[
         LETTERS, F_ROW_FAR, FLAT_ENTER, TALL_ENTER, FAR, RIGHT, ARROWS,
         &[(84, "Delete"), (85, "Home"), (86, "Page Up"), (87, "Page Down"), (88, "End")],
     ]),
+    // Read from the maker's firmware for that very model: official ([`crate::sources`]). dniminenn/sharkfin 5402ec28,
+    // `app/src-tauri/data/keymap-evidence.json`, with the version, the file and the place in it for each.
+    // cherry MX8.2 TMR DE, firmware v320.
+    magnetic(&[3098], Some(71), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, TALL_ENTER, NEAR,
+        &[
+            (65, "Right Alt"), (77, "Menu"), (83, "Right Ctrl"), (84, "Print Screen"), (85, "Insert"),
+            (86, "Delete"), (89, "Left"), (90, "Scroll Lock"), (91, "Home"), (92, "End"), (94, "Up"), (95, "Down"),
+            (96, "Pause"), (97, "Page Up"), (98, "Page Down"), (101, "Right"),
+        ],
+    ]),
+    // CoolKiller CK75, firmware v307.
+    older(&[391], Some(65), &[
+        LETTERS, F_ROW, FLAT_ENTER, TALL_ENTER, FAR, RIGHT, ARROWS,
+        &[
+            (86, "Delete"), (87, "Page Up"), (88, "Page Down"),
+        ],
+    ]),
+    // Akko ACR75 v2, firmware v303.
+    older(&[606], Some(71), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, TALL_ENTER, FAR, ARROWS,
+        &[
+            (65, "Right Alt"), (84, "Delete"), (85, "Home"), (86, "Page Up"), (87, "Page Down"), (88, "End"),
+        ],
+    ]),
+    // ROYALAXE L98, firmware v110_oledv108.
+    older(&[768], Some(41), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, TALL_ENTER,
+        &[
+            (5, "Left Ctrl"), (17, "Left Win"), (23, "Left Alt"), (29, "Space"), (35, "Right Alt"),
+            (47, "Right Ctrl"), (53, "Left"), (59, "Down"), (65, "Right"), (71, "Num 0"), (77, "Num ."), (82, "Up"),
+            (83, "Page Down"), (84, "Delete"), (85, "Num Lock"), (86, "Num 7"), (87, "Num 4"), (88, "Num 1"),
+            (89, "Num -"), (90, "Insert"), (91, "Num /"), (92, "Num 8"), (93, "Num 5"), (94, "Num 2"), (95, "Num +"),
+            (96, "Page Up"), (97, "Num *"), (98, "Num 9"), (99, "Num 6"), (100, "Num 3"), (101, "Num Enter"),
+        ],
+    ]),
+    // EPOMAKER RT100 Wired, firmware v507_oledv506.
+    older(&[946], Some(59), &[
+        F_ROW, FLAT_ENTER, FAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"),
+            (53, "Right Alt"), (55, "9"), (56, "O"), (57, "L"), (58, ","), (61, "0"), (62, "P"), (63, ";"),
+            (64, "."), (65, "Right Ctrl"), (67, "-"), (68, "["), (69, "'"), (70, "/"), (71, "Left"), (73, "="),
+            (74, "]"), (75, "Enter"), (76, "Right Shift"), (77, "Down"), (78, "Delete"), (79, "Backspace"),
+            (81, "Num 4"), (82, "Up"), (83, "Right"), (84, "Page Up"), (85, "Num Lock"), (86, "Num 7"),
+            (87, "Num 5"), (88, "Num 1"), (89, "Num 0"), (90, "Page Down"), (91, "Num /"), (92, "Num 8"),
+            (93, "Num 6"), (94, "Num 2"), (95, "Num ."), (96, "Num -"), (97, "Num *"), (98, "Num 9"), (99, "Num +"),
+            (100, "Num 3"), (101, "Num Enter"),
+        ],
+    ]),
+    // Darmoshark Top75, firmware v113_oledv108.
+    older(&[957], Some(65), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, TALL_ENTER, NEAR, RIGHT, ARROWS,
+        &[
+            (85, "Delete"), (86, "Home"), (87, "Page Up"), (88, "Page Down"),
+        ],
+    ]),
+    // Keydous NJ87, firmware v118.
+    older(&[1151], Some(65), &[
+        F_ROW_FAR, FLAT_ENTER, NEAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"), (55, "9"),
+            (56, "O"), (57, "L"), (58, ","), (59, "Right Alt"), (61, "0"), (62, "P"), (63, ";"), (64, "."),
+            (67, "-"), (68, "["), (69, "'"), (70, "/"), (71, "Menu"), (73, "="), (74, "]"), (75, "Enter"),
+            (76, "Right Shift"), (77, "Right Ctrl"), (79, "Backspace"), (81, "Page Down"), (83, "Left"),
+            (84, "Print Screen"), (85, "Insert"), (86, "Delete"), (87, "Page Up"), (88, "Up"), (89, "Down"),
+            (90, "Scroll Lock"), (91, "Home"), (92, "End"), (93, "Pause"), (95, "Right"),
+        ],
+    ]),
+    // Keydous NJ98-CP, firmware v130_oledv112_mledv109.
+    older(&[1259], Some(65), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, FAR, RIGHT, ARROWS,
+        &[
+            (84, "Delete"), (85, "Page Up"), (86, "Page Down"), (87, "Num 4"), (88, "Num 1"), (91, "Num Lock"),
+            (92, "Num 7"), (93, "Num 5"), (94, "Num 2"), (95, "Num 0"), (97, "Num /"), (98, "Num 8"), (99, "Num 6"),
+            (100, "Num 3"), (101, "Num ."), (103, "Num *"), (104, "Num 9"), (105, "Num -"), (106, "Num +"),
+            (107, "Num Enter"),
+        ],
+    ]),
+    // Monka A75, firmware v105.
+    older(&[1549], Some(59), &[
+        LETTERS, F_ROW, FLAT_ENTER, FAR, COLUMN_68, ARROWS,
+        &[
+            (65, "Right Ctrl"), (78, "Insert"),
+        ],
+    ]),
+    // KiiBoom81 V3, firmware v104.
+    older(&[1768], Some(65), &[
+        LETTERS, F_ROW, FLAT_ENTER, RIGHT, ARROWS,
+        &[
+            (5, "Left Ctrl"), (11, "Left Win"), (23, "Left Alt"), (41, "Space"), (78, "Delete"), (85, "Home"),
+            (86, "Page Up"), (87, "Page Down"),
+        ],
+    ]),
+    // From the map of an owner's keyboard: the same project, `app/src/lib/layouts/vendor/Local*.json`. An ordinary source; the
+    // second is the map in the keyboard itself, as for all above.
+    // Ajazz ALUX68 PLUS.
+    magnetic(&[2303], Some(65), &[
+        LETTERS, ESC, FLAT_ENTER, FAR, RIGHT, COLUMN_68, ARROWS,
+    ]),
+    // VGN Neon75 Extreme.
+    magnetic(&[3288, 3391], Some(71), &[
+        LETTERS, F_ROW, FLAT_ENTER, NEAR, ARROWS,
+        &[
+            (65, "Right Alt"), (78, "Print Screen"), (84, "Delete"), (85, "Insert"), (86, "Page Up"),
+            (87, "Page Down"),
+        ],
+    ]),
+    // Siukie ACH105W.
+    plain(&[3488], Some(71), &[
+        F_ROW, FLAT_ENTER, NEAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"), (55, "9"),
+            (56, "O"), (57, "L"), (58, ","), (61, "0"), (62, "P"), (63, ";"), (64, "."), (65, "Right Alt"),
+            (67, "-"), (68, "["), (69, "'"), (70, "/"), (73, "="), (74, "]"), (77, "Menu"), (78, "Print Screen"),
+            (79, "Backspace"), (81, "Enter"), (82, "Right Shift"), (83, "Right Ctrl"), (84, "Scroll Lock"),
+            (85, "Insert"), (86, "Delete"), (89, "Left"), (90, "Pause"), (91, "Home"), (92, "End"), (94, "Up"),
+            (95, "Down"), (97, "Page Up"), (98, "Page Down"), (101, "Right"), (103, "Num Lock"), (104, "Num 7"),
+            (105, "Num 4"), (106, "Num 1"), (107, "Num 0"), (108, "Num -"), (109, "Num /"), (110, "Num 8"),
+            (111, "Num 5"), (112, "Num 2"), (113, "Num ."), (114, "Num +"), (115, "Num *"), (116, "Num 9"),
+            (117, "Num 6"), (118, "Num 3"), (119, "Num Enter"),
+        ],
+    ]),
+    // Siukie PL87W.
+    plain(&[3489], Some(71), &[
+        F_ROW_FAR, FLAT_ENTER, NEAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"), (55, "9"),
+            (56, "O"), (57, "L"), (58, ","), (61, "0"), (62, "P"), (63, ";"), (64, "."), (65, "Right Alt"),
+            (67, "-"), (68, "["), (69, "'"), (70, "/"), (73, "="), (74, "]"), (77, "Menu"), (79, "Backspace"),
+            (81, "Enter"), (82, "Right Shift"), (83, "Right Ctrl"), (84, "Print Screen"), (85, "Insert"),
+            (86, "Delete"), (89, "Left"), (90, "Scroll Lock"), (91, "Home"), (92, "End"), (94, "Up"), (95, "Down"),
+            (96, "Pause"), (97, "Page Up"), (98, "Page Down"), (101, "Right"),
+        ],
+    ]),
+    // akko 5087 V5 HE TMR.
+    magnetic(&[3813], Some(71), &[
+        LETTERS, F_ROW, FLAT_ENTER, NEAR,
+        &[
+            (59, "Right Alt"), (65, "Menu"), (77, "Right Ctrl"), (83, "Left"), (84, "Print Screen"), (85, "Insert"),
+            (86, "Delete"), (87, "Pause"), (88, "Up"), (89, "Down"), (90, "Scroll Lock"), (91, "Home"), (92, "End"),
+            (93, "Page Up"), (94, "Page Down"), (95, "Right"),
+        ],
+    ]),
+    // FEKER IK75 PRO.
+    older(&[762], Some(59), &[
+        LETTERS, F_ROW, FLAT_ENTER, FAR, ARROWS,
+        &[
+            (53, "Right Alt"), (71, "Right Ctrl"), (78, "Delete"), (85, "Insert"), (86, "End"), (87, "Page Up"),
+            (88, "Page Down"),
+        ],
+    ]),
+    // OUSAID DK67 V2.
+    older(&[840], Some(59), &[
+        LETTERS, ESC, FLAT_ENTER, FAR, ARROWS,
+        &[
+            (53, "Right Alt"), (71, "Right Ctrl"), (86, "Page Up"), (87, "Page Down"),
+        ],
+    ]),
+    // KOODO Solar.
+    older(&[1087], Some(65), &[
+        LETTERS, F_ROW_FAR, FLAT_ENTER, FAR, RIGHT, ARROWS,
+        &[
+            (84, "Home"), (86, "Delete"), (87, "Page Up"), (88, "Page Down"),
+        ],
+    ]),
+    // EPOMAKER RT100 Wired.
+    older(&[1265], Some(59), &[
+        F_ROW, TALL_ENTER, FAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"),
+            (53, "Right Alt"), (55, "9"), (56, "O"), (57, "L"), (58, ","), (61, "0"), (62, "P"), (63, ";"),
+            (64, "."), (65, "Right Ctrl"), (67, "-"), (68, "["), (69, "'"), (70, "/"), (71, "Left"), (73, "="),
+            (74, "]"), (76, "Right Shift"), (77, "Down"), (78, "Delete"), (79, "Backspace"), (80, "Enter"),
+            (81, "Num 4"), (82, "Up"), (83, "Right"), (84, "Page Up"), (85, "Num Lock"), (86, "Num 7"),
+            (87, "Num 5"), (88, "Num 1"), (89, "Num 0"), (90, "Page Down"), (91, "Num /"), (92, "Num 8"),
+            (93, "Num 6"), (94, "Num 2"), (95, "Num ."), (96, "Num -"), (97, "Num *"), (98, "Num 9"), (99, "Num +"),
+            (100, "Num 3"), (101, "Num Enter"),
+        ],
+    ]),
+    // Machenike K600-B82.
+    older(&[1721], Some(65), &[
+        LETTERS, F_ROW, FLAT_ENTER, FAR, RIGHT, ARROWS,
+        &[
+            (84, "Delete"), (85, "Home"), (86, "End"), (87, "Page Up"), (88, "Page Down"),
+        ],
+    ]),
+    // Luminkey Luminkey60 Pro.
+    older(&[1855], Some(82), &[
+        ESC, FAR,
+        &[
+            (2, "Tab"), (3, "Caps Lock"), (4, "Left Shift"), (7, "1"), (8, "Q"), (9, "A"), (13, "2"), (14, "W"),
+            (15, "S"), (16, "Z"), (19, "3"), (20, "E"), (21, "D"), (22, "X"), (25, "4"), (26, "R"), (27, "F"),
+            (28, "C"), (31, "5"), (32, "T"), (33, "G"), (34, "V"), (37, "6"), (38, "Y"), (39, "H"), (40, "B"),
+            (43, "7"), (44, "U"), (45, "J"), (46, "N"), (49, "8"), (50, "I"), (51, "K"), (52, "M"), (55, "9"),
+            (56, "O"), (57, "L"), (58, ","), (59, "Right Alt"), (61, "0"), (62, "P"), (63, ";"), (64, "."),
+            (65, "Right Win"), (67, "-"), (68, "["), (69, "'"), (70, "/"), (73, "="), (74, "]"), (75, "\\"),
+            (76, "Right Shift"), (77, "Right Ctrl"), (81, "Enter"), (85, "Backspace"),
+        ],
+    ]),
+    // Typhoon Ultimate TKL.
+    older(&[2045], Some(65), &[
+        LETTERS, F_ROW, FLAT_ENTER, FAR,
+        &[
+            (59, "Right Alt"), (71, "Menu"), (77, "Right Ctrl"), (78, "Print Screen"), (83, "Left"),
+            (84, "Scroll Lock"), (85, "Insert"), (87, "Delete"), (88, "Up"), (89, "Down"), (90, "Pause"),
+            (91, "Home"), (92, "Page Up"), (93, "End"), (94, "Page Down"), (95, "Right"),
+        ],
+    ]),
+    // Atas A75.
+    older(&[2379], Some(65), &[
+        LETTERS, F_ROW, FLAT_ENTER, FAR, ARROWS,
+        &[
+            (59, "Right Alt"), (78, "Delete"), (85, "Print Screen"), (86, "Page Up"), (87, "Page Down"),
+        ],
+    ]),
 ];

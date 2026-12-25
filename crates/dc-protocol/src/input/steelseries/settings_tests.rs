@@ -810,6 +810,22 @@ fn the_sensor_values_of_a_rival_3_gen_2_are_those_of_both_sources() {
     }
 }
 
+// Known harm: a wrong write of the DPI made a Rival 3 Wireless Gen 2 unusable (rivalcfg 189ff05f, README.rst, 4.16.1). Its name is
+// nearly that of the Rival 3 Gen 2 with a cable, so neither may ever get what is for the other.
+#[test]
+fn the_wireless_rival_3_gen_2_takes_nothing_of_the_one_with_a_cable() {
+    let with_cable = asked(0x1870, &rival_3_gen_2());
+    let light = InputSetting::Brightness(LightZone::Whole, 50);
+    for wanted in [stages(&[800], 0), light] {
+        assert!(change(known(0x1870), 0, &with_cable, &wanted).is_some());
+        assert!(change(known(0x1872), 0, &with_cable, &wanted).is_none());
+    }
+    let offers = read(known(0x1872), 0).unwrap().settings().offers;
+    assert!(offers.iter().all(|o| o.field != InputField::DpiStages));
+    assert!(Frame::steelseries_level(0x1872, packet(&[0x23, 50])).is_err());
+    assert!(super::buttons::layout(known(0x1872)).is_none());
+}
+
 #[test]
 fn a_prime_mini_has_its_report_rate() {
     // Made up, in the layout of GG's `prime_mini.lisp` (OpenMouse `prime-mini.ts` L27-L28): 1 to 4 are 1000 to 125 Hz.
