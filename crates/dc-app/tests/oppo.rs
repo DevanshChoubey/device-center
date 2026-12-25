@@ -404,6 +404,40 @@ fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
     }
 }
 
+// `oppo-unconf-eq`: an OPPO Enco X3, whose presets were read back too. Their names are the maker's (docs/oppo-id-audit.md, "Equalizer of
+// two unconfirmed models").
+#[test]
+fn a_model_whose_presets_were_read_back_has_their_chips() {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_x3_unconfirmed_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        for preset in [
+            "Ultimate sound",
+            "HD clarity",
+            "Vocal",
+            "Thundering bass",
+            "Dynaudio featured",
+        ] {
+            assert!(rig.has(preset), "{preset}");
+        }
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_unconf_eq_{theme}"));
+        #[cfg(not(feature = "snapshots"))]
+        let _ = theme;
+        to_the_end(&mut rig);
+        assert!(rig.has("Only noise control and the EQ preset are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        #[cfg(feature = "snapshots")]
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
 // A DIZO GoPods (derived-private: PN-OPPO-240): no setting data, so the page has its battery and
 // the footnote, and no setting row.
 #[test]

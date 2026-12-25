@@ -894,7 +894,7 @@ fn every_mode_that_was_read_back_has_its_records() {
 
 // The tier rule (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
 // off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes. Since 2026-12-25 but for the noise
-// control modes that were set on a real pair and read back (`READ_BACK`).
+// control modes and the equalizer presets that were set on a real pair and read back (`READ_BACK`, `PRESETS_READ_BACK`).
 #[test]
 fn an_unconfirmed_model_takes_no_change() {
     let unconfirmed: Vec<&OppoModel> = crate::oppo::models::unconfirmed_models().collect();
@@ -902,7 +902,12 @@ fn an_unconfirmed_model_takes_no_change() {
     for m in unconfirmed {
         let open = opened(m.product_id);
         for r in every_change(m) {
-            let sent = matches!(r, Request::SetNoiseControl(set) if open.contains(&set));
+            let sent = match &r {
+                Request::SetNoiseControl(set) => open.contains(set),
+                Request::SetEqPreset(id) => m.product_id == 0x06_0C14 && *id <= 3,
+                Request::SetModelEqPreset(..) => m.product_id == 0x06_7410,
+                _ => false,
+            };
             let expected = (!sent).then_some(NOT_CONFIRMED);
             assert_eq!(write_off(m, &r), expected, "{} {r:?}", m.name);
         }
@@ -919,6 +924,39 @@ fn an_unconfirmed_model_takes_no_change() {
     // A confirmed row keeps its own reasons: the Buds 4's noise control is written.
     let buds4 = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
     assert_eq!(write_off(buds4, &Request::SetNoiseControl(&[0x04])), None);
+}
+
+// observed, second hand: the presets a real pair took and then reported: GazzasaurusRex/oneplus-buds-omarchy
+// docs/devices/oneplus-buds-pro.md:21-26, b85229d (0 to 3), JonathanChan-geek/EncoX3-Mac
+// docs/evidence/2026-09-23-audio-verified.md:11-16, 1aec5e6 (0, 1, 2, 3, 7, and 4, which is the owner's own curve).
+#[test]
+fn the_presets_that_were_read_back_and_no_other() {
+    let row = |id| crate::oppo::models::model_by_product_id(id).unwrap();
+    for (id, takes) in [
+        (0x06_0C14, &[0, 1, 2, 3][..]),
+        (0x06_7410, &[0, 1, 2, 3, 7]),
+    ] {
+        let m = row(id);
+        let sent: Vec<u8> = (0..=u8::MAX)
+            .filter(|n| {
+                let request = set_eq_preset(m, *n);
+                write_off(m, &request).is_none() && request.encode(1).is_ok()
+            })
+            .collect();
+        assert_eq!(sent, takes, "{}", m.name);
+        for n in takes {
+            assert!(!matches!(
+                m.preset_of(*n),
+                crate::oppo::models::OppoEqPreset::Unknown(_)
+            ));
+        }
+    }
+    let ids: Vec<u32> = PRESETS_READ_BACK.iter().map(|r| r.model).collect();
+    assert_eq!(ids, [0x06_0C14, 0x06_7410]);
+    for r in PRESETS_READ_BACK {
+        assert!(row(r.model).is_unconfirmed());
+        assert!(!r.owner.contains("PairFree") && r.maker.contains("PairFree"));
+    }
 }
 
 // The `0x0404` payload rule takes every row's SET bytes; an unconfirmed row must not widen it. Each of

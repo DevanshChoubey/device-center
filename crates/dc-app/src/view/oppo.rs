@@ -234,6 +234,11 @@ pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
         OppoEqPreset::Bass => Some("Bass"),
         OppoEqPreset::DeepBass => Some("Deep bass"),
         OppoEqPreset::ClearBass => Some("Clear bass"),
+        OppoEqPreset::Bold => Some("Bold"),
+        OppoEqPreset::UltimateSound => Some("Ultimate sound"),
+        OppoEqPreset::HdClarity => Some("HD clarity"),
+        OppoEqPreset::ThunderingBass => Some("Thundering bass"),
+        OppoEqPreset::Dynaudio => Some("Dynaudio featured"),
         OppoEqPreset::Unknown(_) => None,
     }
 }
@@ -267,7 +272,12 @@ fn preset_label(preset: OppoEqPreset) -> Option<&'static str> {
         | OppoEqPreset::Vocal
         | OppoEqPreset::Bass
         | OppoEqPreset::DeepBass
-        | OppoEqPreset::ClearBass => eq_label(preset),
+        | OppoEqPreset::ClearBass
+        | OppoEqPreset::Bold
+        | OppoEqPreset::UltimateSound
+        | OppoEqPreset::HdClarity
+        | OppoEqPreset::ThunderingBass
+        | OppoEqPreset::Dynaudio => eq_label(preset),
     }
 }
 
@@ -834,11 +844,16 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
             let note = unconfirmed::note(model, brand);
             return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
         };
-        let note = unconfirmed::noise_only_note(model, brand);
-        return Some(OppoPage::Groups(Groups {
-            noise: Some(noise_group(&ctx, noise)),
-            ..values_only(&ctx, &drawn, note)
-        }));
+        let eq = drawn.eq.filter(|_| read_only_preset(model).is_none());
+        let eq = eq.filter(|_| !model.eq_presets.is_empty());
+        let note = unconfirmed::partly_note(model, brand, eq.is_some());
+        let mut groups = values_only(&ctx, &drawn, note);
+        groups.noise = Some(noise_group(&ctx, noise));
+        // Its presets were read back too: the row of a confirmed model in place of the value.
+        if let (Some(eq), Some(row)) = (eq, groups.sound.first_mut()) {
+            *row = eq_control(&ctx, eq);
+        }
+        return Some(OppoPage::Groups(groups));
     }
     if dc_api::oppo::changes_nothing(model) {
         let note = if stale {
@@ -1255,7 +1270,12 @@ fn preset_words(p: OppoEqPreset) -> String {
             | OppoEqPreset::DeepBass
             | OppoEqPreset::Vocal
             | OppoEqPreset::ClearBass
-            | OppoEqPreset::Bass,
+            | OppoEqPreset::Bass
+            | OppoEqPreset::Bold
+            | OppoEqPreset::UltimateSound
+            | OppoEqPreset::HdClarity
+            | OppoEqPreset::ThunderingBass
+            | OppoEqPreset::Dynaudio,
         ) => "a preset this model does not list".to_owned(),
     }
 }
@@ -1312,7 +1332,12 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         | OppoEqPreset::DeepBass
         | OppoEqPreset::Vocal
         | OppoEqPreset::ClearBass
-        | OppoEqPreset::Bass => None,
+        | OppoEqPreset::Bass
+        | OppoEqPreset::Bold
+        | OppoEqPreset::UltimateSound
+        | OppoEqPreset::HdClarity
+        | OppoEqPreset::ThunderingBass
+        | OppoEqPreset::Dynaudio => None,
     };
     let refused = refused_write(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)));
     let (line, retry) = refused.unwrap_or_else(|| match value {

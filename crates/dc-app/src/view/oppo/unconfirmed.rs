@@ -31,10 +31,16 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
     )
 }
 
-/// The footnote of a model whose noise control somebody read back on a real pair, and nothing else.
-pub(super) fn noise_only_note(model: &OppoModel, brand: &str) -> String {
+/// The footnote of a model whose noise control somebody read back on a real pair, with (`eq`) or without its equalizer presets, and
+/// nothing else.
+pub(super) fn partly_note(model: &OppoModel, brand: &str, eq: bool) -> String {
+    let what = if eq {
+        "noise control and the EQ preset are"
+    } else {
+        "noise control is"
+    };
     format!(
-        "Only noise control is confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
+        "Only {what} confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
         model.name
     )
 }
@@ -62,7 +68,12 @@ pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
             | OppoEqPreset::DeepBass
             | OppoEqPreset::Vocal
             | OppoEqPreset::ClearBass
-            | OppoEqPreset::Bass,
+            | OppoEqPreset::Bass
+            | OppoEqPreset::Bold
+            | OppoEqPreset::UltimateSound
+            | OppoEqPreset::HdClarity
+            | OppoEqPreset::ThunderingBass
+            | OppoEqPreset::Dynaudio,
             None,
         ) => format!("{} sent a value Device Center could not read.", ctx.name),
     };

@@ -274,11 +274,24 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
         assert!(strip.block.buttons.iter().all(|b| b.enabled), "{name}");
         let chips = strip.levels.as_ref().map_or(0, |l| l.chips.len());
         assert_eq!(chips, levels, "{name}");
+        // Its presets were read back too (`oppo-unconf-eq`): the names are the maker's.
+        let presets = id == BUDS_PRO;
         for c in g.sound.iter().chain(&g.controls) {
-            assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
+            match c {
+                Control::Eq(eq) if presets => {
+                    let labels: Vec<&str> = eq.chips.iter().map(|c| c.label).collect();
+                    assert_eq!(labels, ["Balanced", "Bass", "Vocal", "Bold"]);
+                }
+                _ => assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}"),
+            }
         }
+        let what = if presets {
+            "noise control and the EQ preset are"
+        } else {
+            "noise control is"
+        };
         let said = format!(
-            "Only noise control is confirmed on the {name}, so Device Center shows the other settings and does not change them. Change them in the {brand} app."
+            "Only {what} confirmed on the {name}, so Device Center shows the other settings and does not change them. Change them in the {brand} app."
         );
         assert_eq!(g.note, said);
     }
@@ -491,9 +504,15 @@ fn every_unconfirmed_row_has_the_footnote() {
             .unwrap_or(m.name);
         // the four of docs/oppo-id-audit.md, "Noise control of four unconfirmed models"
         let noise = [0x06_0C14, 0x06_7410, 0x06_8C10, 0x06_C010].contains(&m.product_id);
+        // and the two of "Equalizer of two unconfirmed models"
+        let presets = [0x06_0C14, 0x06_7410].contains(&m.product_id);
         let (before, after) = if noise {
             (
-                "Only noise control is confirmed on the ",
+                if presets {
+                    "Only noise control and the EQ preset are confirmed on the "
+                } else {
+                    "Only noise control is confirmed on the "
+                },
                 ", so Device Center shows the other settings and does not change them. Change them in the ",
             )
         } else {

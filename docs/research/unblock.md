@@ -153,7 +153,7 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Gestures, find | OnePlus Buds 4 | pacceka-buddha/BudsControl 7a93986 L38-39, erratos/OpoMelodyTray 2b3bf7b L128-130 | **Open** |
 | Voice assistant gesture | realme | 04 in captures of four models, 03 in the maker's data for 57 | Closed. Opens, for each model: a phone's log of setting it, and the tap that starts it |
 | Noise control | OPPO Enco X3, Enco Free4, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
-| Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same | Ready: the presets need names of their own in the app first |
+| Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same; the names are the maker's own, in PairFree 629c134 `data/oneplus/devices.json` L597-L614, L8398-L8419 | **Open**, five and four presets by name |
 | Enco Free4 Dynaudio, `18` `1B` `0422` | | **Known harm: they drop the link** | Closed |
 | Equalizer | Galaxy Buds Core, Buds3, Buds FE | Mr-L3gne/buds-studio a0ef0a2 L455, Sliv3er/Silverbud fd579bb L117, agentsc07/buds-sidekick 0c9cc51 L16; GalaxyBudsClient | **Open** |
 | Low latency | Galaxy Buds Core | buds-studio L489; Samsung's app in PairFree | **Open** |

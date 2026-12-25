@@ -28,7 +28,7 @@ mod lists;
 pub use lists::{
     ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GAME_SHORT_BITMAP, GESTURE_WRITES,
     HEARING_WRITES, INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL,
-    READ_BACK, SENT, SWITCHES,
+    PRESETS_READ_BACK, READ_BACK, SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -185,16 +185,34 @@ pub struct ReadBack {
     pub maker: &'static str,
 }
 
-/// Whether [`READ_BACK`] has the mode this request sets. The bytes are the row's own.
+/// The equalizer presets of a model no owner has confirmed: every one of its row was set on a real pair of it and read back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresetsReadBack {
+    /// The product id.
+    pub model: u32,
+    /// The record of the real pair, pinned to a commit.
+    pub owner: &'static str,
+    /// The maker's names and numbers for the same model, from another project.
+    pub maker: &'static str,
+}
+
+/// Whether [`READ_BACK`] has the mode this request sets, or [`PRESETS_READ_BACK`] the model whose preset it sets. The bytes
+/// are the row's own.
 fn read_back(model: &OppoModel, request: &Request) -> bool {
-    let Request::SetNoiseControl(set) = request else {
-        return false;
-    };
-    READ_BACK
-        .iter()
-        .filter(|r| r.model == model.product_id)
-        .flat_map(|r| r.modes)
-        .any(|mode| model.noise_of(*mode).is_some_and(|n| n.set == *set))
+    match request {
+        Request::SetNoiseControl(set) => READ_BACK
+            .iter()
+            .filter(|r| r.model == model.product_id)
+            .flat_map(|r| r.modes)
+            .any(|mode| model.noise_of(*mode).is_some_and(|n| n.set == *set)),
+        Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id) => {
+            let known = PRESETS_READ_BACK
+                .iter()
+                .any(|r| r.model == model.product_id);
+            known && model.eq_presets.iter().any(|(_, listed)| listed == id)
+        }
+        _ => false,
+    }
 }
 
 /// What an [`Off`] row turns off.

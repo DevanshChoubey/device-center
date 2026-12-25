@@ -147,9 +147,19 @@ fn each_devices_md_row_says_what_the_table_says() {
         let expected: &[&str] = if !confirmed(m) && m.has_no_data() {
             &["not confirmed by an owner: the app and `dcx` read its battery only"]
         } else if !confirmed(m) && changes_something(m) {
-            &[
-                "noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
-            ]
+            // the two of docs/oppo-id-audit.md, "Equalizer of two unconfirmed models"
+            if m.eq_presets
+                .iter()
+                .any(|(p, _)| changes(m, OppoSetting::EqPreset(*p)))
+            {
+                &[
+                    "noise control and the EQ preset are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
+                ]
+            } else {
+                &[
+                    "noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
+                ]
+            }
         } else if !confirmed(m) {
             &["not confirmed by an owner: the app and `dcx` read its settings and change none"]
         } else if !changes_something(m) {

@@ -422,7 +422,7 @@ words! {
         LastSaved: "last-saved", Custom: "custom",
     };
     OppoEqPreset {
-        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass",
+        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass", Bold: "bold", UltimateSound: "ultimate-sound", HdClarity: "hd-clarity", ThunderingBass: "thundering-bass", Dynaudio: "dynaudio",
         Bass: "bass",
     } Unknown;
     NothingNoise {

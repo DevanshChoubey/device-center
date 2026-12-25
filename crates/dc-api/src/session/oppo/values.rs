@@ -542,7 +542,12 @@ pub(super) fn apply(
                     | OppoEqPreset::DeepBass
                     | OppoEqPreset::Vocal
                     | OppoEqPreset::ClearBass
-                    | OppoEqPreset::Bass) => seen(&mut o.eq_preset, preset, freshness),
+                    | OppoEqPreset::Bass
+                    | OppoEqPreset::Bold
+                    | OppoEqPreset::UltimateSound
+                    | OppoEqPreset::HdClarity
+                    | OppoEqPreset::ThunderingBass
+                    | OppoEqPreset::Dynaudio) => seen(&mut o.eq_preset, preset, freshness),
                 }
             }
         }

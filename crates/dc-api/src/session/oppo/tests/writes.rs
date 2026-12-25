@@ -129,6 +129,11 @@ async fn buds4_transparency_confirms_on_event_bytes() {
 
 /// An OPPO Enco X3 (`067410`; PN-OPPO-195) in Off, which it reports as `08`.
 fn enco_x3() -> Script {
+    enco_x3_on(4)
+}
+
+/// The same with this preset; 4 is the owner's own curve, which no list has a name for.
+fn enco_x3_on(preset: u8) -> Script {
     let ids = [0x04, 0x11, 0x18, 0x1B];
     Script::head("OPPO Enco X3", [0x10, 0x74, 0x06])
         .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -138,7 +143,44 @@ fn enco_x3() -> Script {
             &feature_request(&ids),
             &feature_reply(&ids.map(|id| (id, 0))),
         ))
+        .push_step(step(0x010F, &[], &[0, preset]))
         .with_gestures()
+}
+
+// observed, second hand: the numbers a real pair took and then reported (JonathanChan-geek/EncoX3-Mac
+// docs/evidence/2026-09-23-audio-verified.md:11-16, 1aec5e6); the names are the maker's (Omega-Destroyer/PairFree
+// data/oneplus/devices.json:8398-8419, 629c134).
+#[tokio::test(start_paused = true)]
+async fn an_enco_x3_takes_the_presets_that_were_read_back() {
+    for (preset, id) in [
+        (OppoEqPreset::UltimateSound, 0),
+        (OppoEqPreset::HdClarity, 1),
+        (OppoEqPreset::Vocal, 2),
+        (OppoEqPreset::ThunderingBass, 3),
+        (OppoEqPreset::Dynaudio, 7),
+    ] {
+        let before = if id == 0 { 1 } else { 0 };
+        let script = enco_x3_on(before)
+            .push_step(set_step(0x0406, &[id], &[0], Some(1000)))
+            .push_step(step(0x010F, &[], &[0, id]));
+        let (h, outcome, s) = write(&script, OppoSetting::EqPreset(preset)).await;
+        assert_eq!(outcome, Ok(WriteOutcome::Confirmed), "{preset:?}");
+        let now = &oppo(&s).eq_preset;
+        assert!(
+            matches!(now, Reading::Value { value: WriteState::Confirmed(p), .. } if *p == preset)
+        );
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+    // One of another model, and the owner's own curve.
+    for other in [OppoEqPreset::Balanced, OppoEqPreset::Unknown(4)] {
+        let (_h, outcome, _) = write(&enco_x3_on(0), OppoSetting::EqPreset(other)).await;
+        assert!(outcome.is_err(), "{other:?}: {outcome:?}");
+    }
+    // While a curve of the owner's own is selected nothing is sent: it could not be selected again here.
+    let own = OppoSetting::EqPreset(OppoEqPreset::Vocal);
+    let (h, outcome, _) = write(&enco_x3(), own).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 // observed, second hand: the bytes a real pair took and then reported. The Enco Free4: Zeno-cc/OPPO-Earbuds-Mac-Controller

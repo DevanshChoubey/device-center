@@ -1297,6 +1297,18 @@ own data for the same product id, in PairFree `629c134` `data/oneplus/devices.js
 - **Known harm on the Enco Free4（丹拿版）:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent: every switch of these models stays off.
 - **What is missing for the rest:** each switch set, read with `010D`, and set back, with the product id and the firmware. An acknowledgement alone proves nothing.
 
+## Equalizer of two unconfirmed models
+
+Read 2026-12-25. The same two kinds of source as for noise control. The names and numbers are the maker's own catalogue, in PairFree `629c134` `data/oneplus/devices.json`. Rows: `PRESETS_READ_BACK` in
+`guard/lists.rs`. The command is `0406` with the number, read back with `010F`.
+
+| Model | Id | The owner's record | Presets |
+| :--- | :--- | :--- | :--- |
+| OnePlus Buds Pro | `060C14` | GazzasaurusRex/oneplus-buds-omarchy `b85229d` `docs/devices/oneplus-buds-pro.md` L21-L26 (MIT): each selected, read again and heard, the first put back | 0 Balanced, 1 Bass, 2 Clear Vocals (`Vocal`), 3 Bold; L597-L614. The owner calls 1 to 3 Deep Sea Bass, Pure Vocals and Bright & Crisp, and its `profiles.py` L99-L101 treats those as other names of Bass, Serenade and Bold |
+| OPPO Enco X3 | `067410` | JonathanChan-geek/EncoX3-Mac `1aec5e6` `docs/evidence/2026-09-23-audio-verified.md` L9-L16 (GPL-3.0): each set and read back, the first put back | 0 Ultimate sound, 1 HD clarity, 2 Pure vocals (`Vocal`), 3 Thundering bass, 7 Dynaudio featured; L8398-L8419. The owner did not compare names: these are the maker's alone |
+
+- **4 on the Enco X3** is the owner's own curve. It has no name here and cannot be selected here, so while it is in use nothing is offered and nothing is sent.
+
 ## Never sent
 
 | Command | Why |

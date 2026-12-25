@@ -229,6 +229,11 @@ fn eq_preset(p: OppoEqPreset) -> String {
         OppoEqPreset::Vocal => "vocal".to_owned(),
         OppoEqPreset::ClearBass => "clear bass".to_owned(),
         OppoEqPreset::Bass => "bass".to_owned(),
+        OppoEqPreset::Bold => "bold".to_owned(),
+        OppoEqPreset::UltimateSound => "ultimate sound".to_owned(),
+        OppoEqPreset::HdClarity => "HD clarity".to_owned(),
+        OppoEqPreset::ThunderingBass => "thundering bass".to_owned(),
+        OppoEqPreset::Dynaudio => "Dynaudio featured".to_owned(),
         OppoEqPreset::Unknown(id) => format!("preset {id} (no name known)"),
     }
 }

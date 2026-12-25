@@ -1604,7 +1604,8 @@ device already has. Nothing else on that page moves.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the
   noise control strip in place of its value, and the footnote "Only noise control is confirmed on the {model}, so Device Center shows the other settings and does
-  not change them. Change them in the {brand} app."
+  not change them. Change them in the {brand} app." Where the presets were read back too and the maker names them (`oppo-unconf-eq`, the Enco X3 and the OnePlus Buds
+  Pro), the preset row has its chips, and the footnote begins "Only noise control and the EQ preset are confirmed on the {model}".
 - **Jabra Elite 8 Active** (`jabra`, `jabra-pause-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
   Only the pause has a switch. The other two show their value and why it is not changed.
 - **JBL Live 770NC** (`jbl`, `jbl-balance-wait`, `jbl-poweroff-failed`): "Balance" is a slider at the end of "Sound", from 15 steps to the left to 15 to the right. A new

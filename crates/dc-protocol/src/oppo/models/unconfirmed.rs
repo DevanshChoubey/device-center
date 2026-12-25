@@ -185,12 +185,11 @@ pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows
-/// list no preset. OPPO Enco X2, X3, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
-/// and Buds3s (PN-OPPO-187, PN-OPPO-195, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
+/// list no preset. OPPO Enco X2, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
+/// and Buds3s (PN-OPPO-187, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
 /// PN-OPPO-95, PN-OPPO-152).
-const EQ_NOT_PORTED: [u32; 9] = [
-    0x06_3C10, 0x06_7410, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810,
-    0x06_F450,
+const EQ_NOT_PORTED: [u32; 8] = [
+    0x06_3C10, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810, 0x06_F450,
 ];
 
 /// The switches an unconfirmed entry lists that its row leaves out on purpose: they read "not
