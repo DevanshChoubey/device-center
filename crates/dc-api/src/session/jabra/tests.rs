@@ -320,7 +320,7 @@ fn mode_alone(product: &str, levels: &str, curve: bool) -> Script {
 // docs/JABRA.md L32 (6c6eadd, a real Elite 85t), with BlueCaster jabra.rs L199-L209 (9907ae8) for both. The answers are synthetic: the 75t's battery
 // record is the one of JabraLibre's README L119-L120, the other earbud's level is not shown, and no sides are known.
 #[tokio::test(start_paused = true)]
-async fn a_75t_and_an_85t_take_the_noise_mode_alone() {
+async fn a_75t_and_an_85t_take_the_noise_mode() {
     for (name, product) in [(ELITE_75T, "02 11 cc 24"), (ELITE_85T, "02 11 cd 24")] {
         let script = mode_alone(product, "12 02 94 29 0e bf 01 15 00 64", true)
             .change(100, TO_ANC)
@@ -339,10 +339,32 @@ async fn a_75t_and_an_85t_take_the_noise_mode_alone() {
         assert!(r.equalizer.value().is_some());
         assert_eq!(e.set(SET_ANC).await, CONFIRMED, "{name}");
         assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Anc)));
-        let refused = e.set(SET_BASS).await;
-        assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
+        if name == ELITE_75T {
+            let refused = e.set(SET_BASS).await;
+            assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
+        }
         e.check();
     }
+}
+
+// provenance: derived-doc, hush docs/JABRA.md L35-L36 and L48 (6c6eadd), read 2026-12-25: Jabra Sound+ 5.21.0, and a real Elite 85t, firmware 2.0.0, that
+// took `7E` and its curve and gave them back. The answers are synthetic; a curve with other bands than ours is not read, so no preset is offered on it.
+#[tokio::test(start_paused = true)]
+async fn an_elite_85t_takes_a_preset() {
+    let read = || mode_alone("02 11 cd 24", "12 02 94 29 0e bf 01 15 00 64", true);
+    let script = read()
+        .change(100, EQ_ON)
+        .taken(110)
+        .change(110, TO_BASS)
+        .taken(120)
+        .ask(120, CURVE)
+        .answer(130, BASS);
+    let e = connect(ELITE_85T, script).await;
+    assert_eq!(e.set(SET_BASS).await, CONFIRMED);
+    e.check();
+    let e = connect(ELITE_85T, read().change(100, EQ_ON).refused(110)).await;
+    assert_eq!(e.set(SET_BASS).await, NOT_CONFIRMED);
+    e.check();
 }
 
 // provenance: derived-doc, read 2026-12-25: Gadgetbridge JabraEvolve255Support.kt L147 (the battery: flags, level and two bytes) and L1033-L1041 (04 is on
@@ -370,23 +392,19 @@ async fn an_evolve2_55_switches_noise_cancelling_on_and_off() {
     e.check();
 }
 
+// provenance: derived-doc, hush docs/JABRA.md L33-L46 (6c6eadd), read 2026-12-25: a real Elite 10, firmware 4.6.0, whose level (0 to 4, 0 is the most) and
+// pause (`8E`, a byte of 0, then the value) were set and read back. The answers are synthetic. The other two settings are in no source with their values.
 #[tokio::test(start_paused = true)]
-async fn an_elite_10_level_is_neither_read_nor_changed() {
-    let script = Script::default()
-        .ask(0, PRODUCT)
-        .answer(10, "02 11 46 2e")
-        .change(10, SUBSCRIBE)
-        .taken(20)
-        .ask(20, BATTERY)
-        .answer(30, LEVELS)
-        .change(30, SUBSCRIBE)
-        .taken(40)
-        .ask(40, FIRMWARE)
-        .answer(50, VERSION)
-        .ask(50, MODE)
-        .answer(60, MODE_OFF)
-        .ask(60, CURVE)
-        .answer(70, NEUTRAL);
+async fn an_elite_10_takes_the_level_and_the_pause() {
+    let script = elite_10()
+        .change(100, TO_LEVEL_4)
+        .taken(110)
+        .ask(110, LEVEL)
+        .answer(120, LEVEL_4)
+        .change(120, "13 8e 00 01")
+        .taken(130)
+        .ask(130, "13 8e")
+        .answer(140, "13 8e 00 01");
     let e = connect(ELITE_10, script).await;
     // No link event came: the levels have no side.
     assert_eq!(e.levels(), [None, None, Some(90)]);
@@ -394,22 +412,24 @@ async fn an_elite_10_level_is_neither_read_nor_changed() {
         e.state.borrow().battery[0].reading,
         Reading::Error(ReadError::NotReported)
     );
-    let refused = e
-        .set(Setting::Jabra(JabraSetting::HearThroughLevel(level(4))))
-        .await;
-    assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
-    // nobody showed these on an Elite 10
-    for switch in Switch::ALL {
+    assert_eq!(
+        e.readings().hear_through_level.value(),
+        Some(&WriteState::Confirmed(level(3)))
+    );
+    let set = |switch, on| e.set(Setting::Jabra(JabraSetting::Switch(switch, on)));
+    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
         assert!(matches!(
             e.readings().switch(switch),
             Reading::Unsupported { .. }
         ));
-        let set = Setting::Jabra(JabraSetting::Switch(switch, true));
         assert!(matches!(
-            e.set(set).await,
+            set(switch, true).await,
             Err(ApiError::NotSupported { .. })
         ));
     }
+    let to_4 = Setting::Jabra(JabraSetting::HearThroughLevel(level(4)));
+    assert_eq!(e.set(to_4).await, CONFIRMED);
+    assert_eq!(set(Switch::AutoPause, true).await, CONFIRMED);
     e.check();
 }
 
@@ -563,8 +583,12 @@ fn elite_10() -> Script {
         .answer(50, VERSION)
         .ask(50, MODE)
         .answer(60, MODE_OFF)
-        .ask(60, CURVE)
+        .ask(60, LEVEL)
+        .answer(65, LEVEL_3)
+        .ask(65, CURVE)
         .answer(70, NEUTRAL)
+        .ask(70, "13 8e")
+        .answer(75, "13 8e 00 00")
 }
 
 // provenance: derived-doc, undone37/EarCtl src/jabra.rs (8ea6751), read 2026-12-22: a real Elite 10

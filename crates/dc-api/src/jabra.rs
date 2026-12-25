@@ -133,7 +133,8 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
         Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
         Access::Reads => Some(CHANGE_NOT_SEEN),
-        Access::Mode { .. } => match feature {
+        Access::Mode { equalizer, .. } => match feature {
+            JabraFeature::Equalizer if equalizer => None,
             JabraFeature::NoiseMode => None,
             JabraFeature::HearThroughLevel => Some(LEVEL_NOT_SEEN),
             JabraFeature::Equalizer => Some(EQ_NOT_SEEN),
@@ -145,7 +146,7 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             ..
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
-            JabraFeature::Switch(_) if !switches => Some(SWITCH_NOT_SEEN),
+            JabraFeature::Switch(switch) if !reads(switches, switch) => Some(SWITCH_NOT_SEEN),
             JabraFeature::Switch(Switch::InEarDetection) => Some(WEAR_DISPUTED),
             JabraFeature::Switch(Switch::ReduceWind) => Some(WIND_ONE_SOURCE),
             JabraFeature::NoiseMode
@@ -154,6 +155,16 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             | JabraFeature::Switch(Switch::AutoPause) => None,
         },
     }
+}
+
+const fn reads(mut switches: &[Switch], switch: Switch) -> bool {
+    while let [first, rest @ ..] = switches {
+        if *first as u8 == switch as u8 {
+            return true;
+        }
+        switches = rest;
+    }
+    false
 }
 
 /// That nobody has tried the change this app offers on `model`, where that is so.
@@ -224,17 +235,17 @@ impl JabraReadings {
         if let Some(reason) = nothing_sent(model) {
             return Self::unsupported(reason);
         }
-        let switch = || {
-            if model.has_switches() {
+        let switch = |switch| {
+            if model.switches().contains(&switch) {
                 Reading::Error(why.clone())
             } else {
                 unsupported(SWITCH_NOT_SEEN)
             }
         };
         Self {
-            in_ear_detection: switch(),
-            auto_pause: switch(),
-            reduce_wind: switch(),
+            in_ear_detection: switch(Switch::InEarDetection),
+            auto_pause: switch(Switch::AutoPause),
+            reduce_wind: switch(Switch::ReduceWind),
             noise_mode: Reading::Error(why.clone()),
             hear_through_level: if model.has_hear_through_level() {
                 Reading::Error(why.clone())
@@ -369,13 +380,13 @@ mod tests {
         );
         assert_eq!(
             open("Jabra Elite 10"),
+            [true, true, true, false, true, false]
+        );
+        assert_eq!(
+            open("Jabra Elite 85t"),
             [true, false, true, false, false, false]
         );
-        for name in [
-            "Jabra Elite Active 75t",
-            "Jabra Elite 85t",
-            "Jabra Evolve2 55",
-        ] {
+        for name in ["Jabra Elite Active 75t", "Jabra Evolve2 55"] {
             assert_eq!(open(name), [true, false, false, false, false, false]);
         }
         assert_eq!(open("Jabra Elite 7 Active"), [false; 6]);

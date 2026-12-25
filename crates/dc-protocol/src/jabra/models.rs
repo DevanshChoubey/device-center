@@ -9,9 +9,9 @@
 //! Bluetooth name decides, and the session then checks the product id before anything else. A
 //! device the owner renamed is not recognised.
 
-use super::messages::NoiseMode;
+use super::messages::{NoiseMode, Switch};
 use crate::model::{DeviceFacts, SPP_UUID};
-use crate::wire::Source;
+use crate::wire::{Basis, Source};
 
 /// The shape of a device, which decides its battery parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,13 +41,15 @@ pub enum Access {
     None(NameOnly),
     /// Questions only: answers of a real one are known, changes are not.
     Reads,
-    /// Questions and the noise mode: two separate sources have that change for the model, and no other ([`MODE_SOURCES`]). It is not asked for
-    /// events, as they do not agree on which ones it takes.
+    /// Questions, the noise mode, and on some the equalizer: only what [`BASES`] has a source for on the model. It is not asked for
+    /// events, as the sources do not agree on which ones it takes.
     Mode {
-        /// The modes both sources have.
+        /// The modes the sources have.
         modes: &'static [NoiseMode],
-        /// Whether both sources have the question for the equalizer curve too.
+        /// Whether the question for the equalizer curve is known on the model.
         equalizer_read: bool,
+        /// Whether the change of the equalizer is known on it too.
+        equalizer: bool,
         /// Whether no source shows a real one taking the change.
         not_tried: bool,
     },
@@ -58,8 +60,8 @@ pub enum Access {
         /// Whether a real one was seen to take an equalizer curve that did not follow the request
         /// that turns the equalizer on. Then a refusal of that request does not end the change.
         curve_alone: bool,
-        /// Whether the on/off settings (in-ear detection, pause, wind) can be read and changed.
-        switches: bool,
+        /// The on/off settings that are read. Which of them can be changed is dc-api's answer.
+        switches: &'static [Switch],
     },
 }
 
@@ -106,6 +108,16 @@ impl JabraModel {
         }
     }
 
+    /// Whether the equalizer can be changed.
+    #[must_use]
+    pub const fn sets_equalizer(&self) -> bool {
+        match self.access {
+            Access::None(_) | Access::Reads => false,
+            Access::Mode { equalizer, .. } => equalizer,
+            Access::Settings { .. } => true,
+        }
+    }
+
     /// Whether no source shows a real one taking the change that is offered.
     #[must_use]
     pub const fn not_tried(&self) -> bool {
@@ -135,11 +147,11 @@ impl JabraModel {
         }
     }
 
-    /// Whether the on/off settings can be read and changed.
+    /// The on/off settings that are read.
     #[must_use]
-    pub const fn has_switches(&self) -> bool {
+    pub const fn switches(&self) -> &'static [Switch] {
         match self.access {
-            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
+            Access::None(_) | Access::Reads | Access::Mode { .. } => &[],
             Access::Settings { switches, .. } => switches,
         }
     }
@@ -191,7 +203,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         Access::Settings {
             hear_through_level: true,
             curve_alone: false,
-            switches: true,
+            switches: &Switch::ALL,
         },
     ),
     // undone37/EarCtl src/jabra.rs (8ea6751) changes the curve of a real one without that request.
@@ -199,9 +211,9 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         "Jabra Elite 10",
         11846,
         Access::Settings {
-            hear_through_level: false,
+            hear_through_level: true,
             curve_alone: true,
-            switches: false,
+            switches: &[Switch::AutoPause],
         },
     ),
     // The question for the curve was seen answered by a real one (docs/jabra-id-audit.md).
@@ -211,6 +223,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         Access::Mode {
             modes: ALL_MODES,
             equalizer_read: true,
+            equalizer: false,
             not_tried: true,
         },
     ),
@@ -220,6 +233,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         Access::Mode {
             modes: ALL_MODES,
             equalizer_read: true,
+            equalizer: true,
             not_tried: false,
         },
     ),
@@ -232,6 +246,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
             Access::Mode {
                 modes: &[NoiseMode::Off, NoiseMode::Anc],
                 equalizer_read: false,
+                equalizer: false,
                 not_tried: false,
             },
         )
@@ -266,66 +281,112 @@ pub static JABRA_MODELS: &[JabraModel] = &[
     named("Jabra Evolve2 85", Body::Headband),
 ];
 
-/// The two sources of the noise mode of a model with [`Access::Mode`].
+/// What a change of a model rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModeSources {
+pub struct SettingBasis {
     /// The product id.
     pub product: u16,
-    /// The first saw a real one; the second lists the product with this setting. Neither copies the other (`docs/jabra-id-audit.md`).
-    pub sources: [Source; 2],
+    /// The setting byte after `13`.
+    pub setting: u8,
+    /// Something official, or two separate sources (`docs/jabra-id-audit.md`).
+    pub basis: Basis,
 }
 
-const fn mode_source(name: &'static str, url: &'static str, at: &'static str) -> Source {
-    Source::DerivedDoc {
+const fn at(name: &'static str, id: u16, url: &'static str) -> Source {
+    Source::Command {
         name,
-        opcode: 0x13,
-        sub: 0xBE,
+        id,
         url,
-        at,
         date: "2026-12-25",
     }
 }
 
-const BLUECASTER: Source = mode_source(
+/// It reads the maker's app and names no place in it, so it is an ordinary source.
+const BLUECASTER: Source = at(
     "AMBIENCE_PRODUCTS, 13 BE 01",
+    0x13BE,
     "https://github.com/SeiyaFunaokaJP/BlueCaster/blob/9907ae8ee1ffd4c64a00c500e5a65a06c71907c0/crates/profiles/vendor-control/src/jabra.rs#L199-L209",
-    "the vendor's app",
 );
 
-/// Why the noise mode of each model with [`Access::Mode`] is offered.
-pub static MODE_SOURCES: &[ModeSources] = &[
-    ModeSources {
+/// A line of hush's notes: Jabra Sound+ 5.21.0 with the places in it (L7), and its own runs on a real Elite 10 and Elite 85t (L62).
+macro_rules! hush {
+    ($name:literal, $id:literal, $line:literal) => {
+        at(
+            $name,
+            $id,
+            concat!(
+                "https://github.com/dmitthedazed/hush/blob/6c6eaddee22245984e2c053929dffdbf5f5da3ea/docs/JABRA.md#L",
+                $line
+            ),
+        )
+    };
+}
+
+/// What each change rests on that is not in the guard's own list of sources for the Elite 8 Active and the Elite 10.
+pub static BASES: &[SettingBasis] = &[
+    // hush set the level of a real one and read it back: 0 to 4, 0 is the most (L33-L46). PairFree has the command and the values from the
+    // maker's app. The mode has the sources of the guard's list.
+    SettingBasis {
+        product: 11846,
+        setting: 0xBE,
+        basis: Basis::Separate([
+            hush!("13be strengths, selector 02", 0x13BE, "33-46"),
+            Source::Command {
+                name: "13/BE, selector 2, HearThrough level",
+                id: 0x13BE,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/docs/jabra/PROTOCOL.md#L68",
+                date: "2026-12-21",
+            },
+        ]),
+    },
+    SettingBasis {
+        product: 11846,
+        setting: 0x8E,
+        basis: Basis::Official {
+            app: "Jabra Sound+ 5.21.0",
+            place: "res/raw/device_info.zip, the pause command of the Elite 10",
+            read_in: hush!("138e Elite 10 auto-pause", 0x138E, "39"),
+        },
+    },
+    SettingBasis {
         product: 9420,
-        sources: [
-            mode_source(
+        setting: 0xBE,
+        basis: Basis::Separate([
+            // a recording of the maker's app with a real one, firmware 2.0.0
+            at(
                 "setMode, 13 BE 01 over the serial port",
+                0x13BE,
                 "https://github.com/pLum0/JabraLibre/blob/0abedd6146280c8ca0376a1b955dc0616bee9066/README.md#L68-L99",
-                "a recording of the vendor's app with a real Elite Active 75t, firmware 2.0.0",
             ),
             BLUECASTER,
-        ],
+        ]),
     },
-    ModeSources {
+    SettingBasis {
         product: 9421,
-        sources: [
-            mode_source(
-                "13be mode",
-                "https://github.com/dmitthedazed/hush/blob/6c6eaddee22245984e2c053929dffdbf5f5da3ea/docs/JABRA.md#L32",
-                "a real Elite 85t, firmware 2.0.0",
-            ),
-            BLUECASTER,
-        ],
+        setting: 0xBE,
+        basis: Basis::Separate([hush!("13be mode", 0x13BE, "32"), BLUECASTER]),
     },
-    ModeSources {
+    SettingBasis {
+        product: 9421,
+        setting: 0x7D,
+        basis: Basis::Official {
+            app: "Jabra Sound+ 5.21.0",
+            place: "libjabralib.so, the equalizer structures",
+            read_in: hush!("137d EQ, 137e EQ enable", 0x137D, "35-48"),
+        },
+    },
+    SettingBasis {
         product: 9461,
-        sources: [
-            mode_source(
+        setting: 0xBE,
+        basis: Basis::Separate([
+            // recordings of the maker's app with a real one
+            at(
                 "FEAT_ANC, 13 BE 01",
+                0x13BE,
                 "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/jabra/JabraEvolve255Support.kt#L1033-L1041",
-                "recordings of the vendor's app with a real Evolve2 55",
             ),
             BLUECASTER,
-        ],
+        ]),
     },
 ];
 
@@ -379,42 +440,65 @@ mod tests {
                     m.has_settings(),
                     m.has_hear_through_level(),
                     m.modes().len(),
+                    m.sets_equalizer(),
+                    m.switches().len(),
                 )
             })
             .collect();
         assert_eq!(
             readable,
             [
-                ("Jabra Elite 8 Active", Some(0x2E47), true, true, 3),
-                ("Jabra Elite 10", Some(0x2E46), true, false, 3),
-                ("Jabra Elite Active 75t", Some(0x24CC), false, false, 3),
-                ("Jabra Elite 85t", Some(0x24CD), false, false, 3),
-                ("Jabra Evolve2 55", Some(0x24F5), false, false, 2),
-                ("Jabra Elite 7 Active", Some(0x24E7), false, false, 0),
+                ("Jabra Elite 8 Active", Some(0x2E47), true, true, 3, true, 3),
+                ("Jabra Elite 10", Some(0x2E46), true, true, 3, true, 1),
+                (
+                    "Jabra Elite Active 75t",
+                    Some(0x24CC),
+                    false,
+                    false,
+                    3,
+                    false,
+                    0
+                ),
+                ("Jabra Elite 85t", Some(0x24CD), false, false, 3, true, 0),
+                ("Jabra Evolve2 55", Some(0x24F5), false, false, 2, false, 0),
+                (
+                    "Jabra Elite 7 Active",
+                    Some(0x24E7),
+                    false,
+                    false,
+                    0,
+                    false,
+                    0
+                ),
             ]
         );
     }
 
-    // Rule H2, per model: the mode of a model that only takes the mode has two pinned sources that are not one project, and give 13 BE.
+    // Rule H2, per model and setting: each change has something official, or two separate sources. The mode of the Elite 10 and everything of the
+    // Elite 8 Active are in the guard's own list.
     #[test]
-    fn a_model_that_takes_the_mode_alone_has_two_sources() {
+    fn every_change_of_a_model_has_a_basis() {
         for m in JABRA_MODELS {
-            let listed = MODE_SOURCES.iter().find(|s| Some(s.product) == m.product);
-            let alone = matches!(m.access, Access::Mode { .. });
-            assert_eq!(listed.is_some(), alone, "{}", m.name);
-            let Some(ModeSources { sources, .. }) = listed else {
-                continue;
-            };
-            let urls = sources.map(|source| {
-                assert!(source.agrees(0x13, Some(0xBE)), "{}", m.name);
-                let Source::DerivedDoc { url, date, .. } = source else {
-                    panic!("{}: no pinned source", m.name);
-                };
-                assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
-                assert_eq!(date, "2026-12-25");
-                url.split('/').nth(3).unwrap()
-            });
-            assert_ne!(urls[0], urls[1], "{}", m.name);
+            let mut want = Vec::new();
+            match m.access {
+                Access::None(_) | Access::Reads => {}
+                Access::Mode { equalizer, .. } => {
+                    want.push(0xBE);
+                    want.extend(equalizer.then_some(0x7D));
+                }
+                Access::Settings { .. } if m.name == "Jabra Elite 10" => want.extend([0xBE, 0x8E]),
+                Access::Settings { .. } => assert_eq!(m.name, "Jabra Elite 8 Active"),
+            }
+            let listed: Vec<_> = BASES
+                .iter()
+                .filter(|b| Some(b.product) == m.product)
+                .collect();
+            let settings: Vec<_> = listed.iter().map(|b| b.setting).collect();
+            assert_eq!(settings, want, "{}", m.name);
+            for b in listed {
+                let id = u16::from_be_bytes([0x13, b.setting]);
+                assert_eq!(b.basis.lacks(id), None, "{} {id:04X}", m.name);
+            }
         }
     }
 

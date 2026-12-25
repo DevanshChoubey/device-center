@@ -260,10 +260,8 @@ impl Session {
         if self.model.reads_equalizer() {
             self.ask(Request::Equalizer);
         }
-        if self.model.has_switches() {
-            for switch in Switch::ALL {
-                self.ask(Request::Switch(switch));
-            }
+        for switch in self.model.switches() {
+            self.ask(Request::Switch(*switch));
         }
     }
 

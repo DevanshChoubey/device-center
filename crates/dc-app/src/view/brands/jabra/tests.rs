@@ -280,15 +280,17 @@ fn a_curve_that_is_no_preset_selects_none() {
     );
 }
 
-// `jabra-10`
+// `jabra-10`: with the level and the pause since 2026-12-25 (docs/jabra-id-audit.md)
 #[test]
-fn an_elite_10_has_no_level() {
-    let rows = rows(&device("Jabra Elite 10", fewer()));
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(matches!(
-        (&rows[0], &rows[1]),
-        (Row::ModeStrip(_), Row::Choice(_))
-    ));
+fn an_elite_10_has_a_level_and_the_pause() {
+    let mut r = fewer();
+    r.hear_through_level = live(level(3));
+    r.auto_pause = live(false);
+    let rows = rows(&device("Jabra Elite 10", r));
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(slider(&rows).enabled && choice(&rows).enabled);
+    assert!(matches!(&rows[0], Row::ModeStrip(_)));
+    assert!(values(&rows).is_empty(), "each has a control: {rows:?}");
 }
 
 // `jabra-read`
@@ -308,10 +310,10 @@ fn a_model_that_is_only_read_shows_values() {
     );
 }
 
-// Two separate sources have the noise mode of these and no other change (docs/jabra-id-audit.md). Our rule A2: the page says where nobody was seen
+// Of these the noise mode can be changed, and on the Elite 85t the equalizer too (docs/jabra-id-audit.md). Our rule A2: the page says where nobody was seen
 // to try it.
 #[test]
-fn a_model_with_the_noise_mode_alone_shows_the_rest() {
+fn a_model_with_the_noise_mode_shows_the_rest() {
     for (model, modes, untried) in [
         ("Jabra Elite Active 75t", 3, true),
         ("Jabra Elite 85t", 3, false),
@@ -334,7 +336,8 @@ fn a_model_with_the_noise_mode_alone_shows_the_rest() {
             panic!("{model}: {rows:?}");
         };
         assert_eq!(strip.targets.len(), modes, "{model}");
-        assert!(!rows.iter().any(|r| matches!(r, Row::Choice(_))));
+        let presets = rows.iter().any(|r| matches!(r, Row::Choice(_)));
+        assert_eq!(presets, model == "Jabra Elite 85t", "{model}");
         assert_eq!(rows.len(), modes - 1, "{model}: {rows:?}");
     }
 }

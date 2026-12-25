@@ -147,6 +147,52 @@ macro_rules! pairfree {
     };
 }
 
+/// A line of `HellzYeahh/earshot`'s reading of JBL Headphones 5.37.10: the commands of the classes `u3.bes` and `u3.protocol3`, which name
+/// the TUNE BUDS, Tune Buds 2, Tune Flex 2 and Wave Buds 2 (L115 and L123-L124).
+macro_rules! earshot {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/research/research_notes/Top%20brand%20headset%20protocols/jbl.md#L",
+                $line
+            ),
+            date: "2026-12-25",
+        }
+    };
+}
+
+/// A line of Gadgetbridge's `JblTwsSupport.java`: the Tune Buds 2 and the Tune Flex 2.
+macro_rules! gadgetbridge {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/jbl/JblTwsSupport.java#L",
+                $line
+            ),
+            date: "2026-12-25",
+        }
+    };
+}
+
+/// A line of gijogadds/JBL-Headphones' reading of JBL Headphones 5.38.2 (`LeftRightSoundBalanceCmd`).
+macro_rules! gijogadds {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/gijogadds/JBL-Headphones/blob/797cb5afce7ace7bab9b6454c73e9a825fb71016/REA.md#L",
+                $line
+            ),
+            date: "2026-12-25",
+        }
+    };
+}
+
 /// Every request we send. Those on a model are the ones its table entry allows.
 pub static SENT: &[Sent] = &[
     Sent {
@@ -180,6 +226,8 @@ pub static SENT: &[Sent] = &[
             open_headphones!(0x9111, "17", "MODE_REQUEST"),
             jbl_control!(0x9111, "134", "mode_get"),
             pairfree!(0x9111, "155", "read"),
+            earshot!(0x9111, "330", "CmdGen, listening mode, query"),
+            gadgetbridge!(0x9111, "84", "GET_MODES"),
         ],
     },
     Sent {
@@ -188,6 +236,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             flex_ctrl!(0x9121, "29", "GetAncLevel"),
             pairfree!(0x9121, "338", "AA 91 01 21"),
+            earshot!(0x9121, "332", "AdvancedAncCmd, get"),
+            gadgetbridge!(0x9121, "85", "GET_ADVANCED_ANC"),
         ],
     },
     Sent {
@@ -198,6 +248,7 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0xA201, "135", "eq"),
             flex_ctrl!(0xA201, "79", "GetEq"),
             open_headphones!(0xA201, "19", "EQ_REQUEST"),
+            gadgetbridge!(0xA201, "89", "GET_EQ"),
         ],
     },
     Sent {
@@ -227,6 +278,8 @@ pub static SENT: &[Sent] = &[
             jbl_control!(0x9110, "138", "mode_set"),
             omarchy!(0x9110, "65", "set off"),
             pairfree!(0x9110, "156", "noise cancelling"),
+            earshot!(0x9110, "330", "CmdGen, listening mode, set"),
+            gadgetbridge!(0x9110, "498-505", "buildModeCommand"),
         ],
     },
     Sent {
@@ -237,6 +290,8 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0x9113, "202", "off"),
             flex_ctrl!(0x9113, "19", "NoiseMode.Off"),
             open_headphones!(0x9113, "78", "NoiseMode::Off"),
+            earshot!(0x9113, "330", "CmdGen, listening mode, all off"),
+            gadgetbridge!(0x9113, "507", "buildModeCommand"),
         ],
     },
     Sent {
@@ -245,6 +300,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             flex_ctrl!(0x9120, "34", "SetAncLevel"),
             open_headphones!(0x9120, "84", "Command::AncLevel"),
+            earshot!(0x9120, "332", "AdvancedAncCmd, 04"),
+            gadgetbridge!(0x9120, "516-520", "buildAncLevelCommand"),
         ],
     },
     Sent {
@@ -255,6 +312,7 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0xA203, "206", "eq"),
             flex_ctrl!(0xA203, "87", "SetEq"),
             open_headphones!(0xA203, "141", "encode_eq"),
+            gadgetbridge!(0xA203, "547-568", "buildEqSettingsCommand"),
         ],
     },
     Sent {
@@ -281,6 +339,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             jbl_ctl!(0x9304, "169", "prompts"),
             pairfree!(0x9304, "211", "VoicePromptCard, read"),
+            earshot!(0x9304, "347", "voice prompts, get"),
+            gadgetbridge!(0x9304, "88", "GET_VOICE_PROMPTS"),
         ],
     },
     Sent {
@@ -289,6 +349,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             jbl_ctl!(0x9303, "266", "prompts"),
             pairfree!(0x9303, "211", "VoicePromptCard, write"),
+            earshot!(0x9303, "347", "voice prompts, set"),
+            gadgetbridge!(0x9303, "642-645", "buildVoicePromptsCommand"),
         ],
     },
     Sent {
@@ -313,6 +375,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             jbl_ctl!(0xA801, "161", "balance"),
             pairfree!(0xA801, "212", "LeftRightBalanceCard, read"),
+            gijogadds!(0xA801, "290", "LeftRightSoundBalanceCmd, status"),
+            gadgetbridge!(0xA801, "87", "GET_BALANCE"),
         ],
     },
     Sent {
@@ -321,6 +385,8 @@ pub static SENT: &[Sent] = &[
         sources: &[
             jbl_ctl!(0xA800, "254", "balance"),
             pairfree!(0xA800, "212", "LeftRightBalanceCard, write"),
+            gijogadds!(0xA800, "291-296", "LeftRightSoundBalanceCmd, set"),
+            gadgetbridge!(0xA800, "633-639", "buildChannelBalanceCommand"),
         ],
     },
     Sent {
@@ -552,7 +618,7 @@ fn listed(bytes: &[u8]) -> bool {
 mod tests {
     use super::super::frame::tests::hex;
     use super::super::messages::{Equalizer, VoiceLevel};
-    use super::super::models::JBL_MODELS;
+    use super::super::models::{BASES, JBL_MODELS};
     use super::*;
 
     fn model(name: &str) -> &'static JblModel {
@@ -640,6 +706,102 @@ mod tests {
                     .iter()
                     .any(|n| n.command == s.id.to_be_bytes()[0])
             );
+        }
+    }
+
+    // Rule H2: a change of these models that no owner's program or capture shows rests on the maker's app, with the place in it, and nothing on that
+    // list is missing on the model.
+    #[test]
+    fn every_change_taken_from_the_makers_app_names_the_place_in_it() {
+        for b in BASES {
+            let id = b.id;
+            assert_eq!(b.basis.lacks(id), None, "{:04X} {id:04X}", b.product_id);
+            assert!(SENT.iter().any(|s| s.id == id), "{id:04X}");
+        }
+        for (name, others) in [
+            ("JBL Live 770NC", None),
+            (
+                "JBL Tune Flex 2",
+                Some(&[0x9110, 0x9113, 0x9120, 0xA203][..]),
+            ),
+            ("JBL Wave Buds 2", Some(&[0x9110][..])),
+            ("JBL TUNE BUDS", Some(&[][..])),
+            ("JBL Tune Buds 2", Some(&[][..])),
+        ] {
+            let model = model(name);
+            let mut based: Vec<u16> = BASES
+                .iter()
+                .filter(|b| b.product_id == model.product_id)
+                .map(|b| b.id)
+                .collect();
+            // the owners' programs have every change of this one (`SENT`)
+            let Some(others) = others else {
+                assert!(based.is_empty());
+                continue;
+            };
+            based.extend(others);
+            based.sort_unstable();
+            let mut sent: Vec<u16> = every_request()
+                .into_iter()
+                .filter(|r| format!("{r:?}").starts_with("Set"))
+                .filter_map(|r| encode(model, r).ok())
+                .map(|bytes| id(&bytes))
+                .collect();
+            sent.sort_unstable();
+            sent.dedup();
+            assert_eq!(sent, based, "{name}");
+        }
+        assert_eq!(JBL_MODELS.len(), 5);
+    }
+
+    // provenance: derived-doc, read 2026-12-25: earshot's jbl.md L330-L347 (2da98aa, JBL Headphones 5.37.10), gijogadds' REA.md L290-L296 (797cb5a,
+    // 5.38.2) and Gadgetbridge JblTwsSupport.java L498-L507, L516-L520 and L633-L645 (a96c488)
+    #[test]
+    fn the_earbuds_are_sent_what_the_makers_app_sends() {
+        for name in ["JBL TUNE BUDS", "JBL Tune Buds 2"] {
+            for (request, bytes) in [
+                (Request::NoiseMode, "aa 91 01 11"),
+                (
+                    Request::SetNoiseMode(NoiseMode::NoiseCancelling),
+                    "aa 91 07 10 01 01 02 00 03 00",
+                ),
+                (
+                    Request::SetNoiseMode(NoiseMode::AmbientAware),
+                    "aa 91 07 10 01 00 02 01 03 00",
+                ),
+                (
+                    Request::SetNoiseMode(NoiseMode::TalkThru),
+                    "aa 91 07 10 01 00 02 00 03 01",
+                ),
+                (Request::SetNoiseMode(NoiseMode::Off), "aa 91 01 13"),
+            ] {
+                assert_eq!(encode(model(name), request), Ok(hex(bytes)), "{name}");
+            }
+        }
+        for name in [
+            "JBL TUNE BUDS",
+            "JBL Tune Buds 2",
+            "JBL Tune Flex 2",
+            "JBL Wave Buds 2",
+        ] {
+            for (request, bytes) in [
+                (Request::VoicePrompts, "aa 93 01 04"),
+                (Request::SetVoicePrompts(true), "aa 93 02 03 01"),
+                (Request::Balance, "aa a8 01 01"),
+                (Request::SetBalance(0), "aa a8 05 00 01 01 02 64"),
+                (Request::SetBalance(-10), "aa a8 05 00 01 01 02 5a"),
+            ] {
+                assert_eq!(encode(model(name), request), Ok(hex(bytes)), "{name}");
+            }
+        }
+        let buds2 = model("JBL Tune Buds 2");
+        assert_eq!(
+            encode(buds2, Request::SetAncLevel(7)),
+            Ok(hex("aa 91 03 20 04 07"))
+        );
+        for preset in [Equalizer::Jazz, Equalizer::Studio, Equalizer::ExtremeBass] {
+            let set = Request::SetEqualizer(preset);
+            assert_eq!(encode(buds2, set), encode(model("JBL Live 770NC"), set));
         }
     }
 
@@ -823,14 +985,14 @@ mod tests {
         for (model, request) in [
             (flex, Request::SetSpatial(SpatialSound::Music)),
             (flex, Request::LowVolumeEq),
-            (tune, Request::SetNoiseMode(NoiseMode::Off)),
+            (tune, Request::AncLevel),
             (wave, Request::SetEqualizer(Equalizer::Bass)),
             (wave, Request::SetAncLevel(3)),
-            (tune, Request::SetNoiseMode(NoiseMode::NoiseCancelling)),
+            (tune, Request::VoiceAware),
             (tune, Request::Equalizer),
-            (flex, Request::SetVoicePrompts(true)),
+            (flex, Request::SetPowerOff(PowerOff::Never)),
             (flex, Request::VoiceAware),
-            (wave, Request::SetBalance(1)),
+            (wave, Request::VoiceAware),
             (tune, Request::SetPowerOff(PowerOff::Never)),
         ] {
             assert_eq!(encode(model, request), Err(Refusal::NotOnModel));

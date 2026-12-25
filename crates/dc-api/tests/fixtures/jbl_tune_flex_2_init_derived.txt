@@ -3,7 +3,7 @@
 # model: JBL Tune Flex 2
 # address: 02:00:00:00:00:01
 # name: JBL Tune Flex 2
-# note: the order of the requests and the times are ours
+# note: the order of the requests and the times are ours; the voice prompts and the balance are synthetic, in the layout of the answers of a Live 770NC (jbl-ctl jbl.py:148-181, 0927c9f)
 100 in aa 12 1d 4a 42 4c 20 54 75 6e 65 20 46 6c 65 78 20 32 00 0e 21 00 64 01 00 00 00 00 02 03 05 00
 100 out aa 25 01 00
 150 in aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00
@@ -13,3 +13,7 @@
 1050 in aa 91 09 22 01 01 04 06 05 01 a1 06
 1450 out aa a2 02 01 ff
 1500 in aa a2 10 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+1900 out aa 93 01 04
+1950 in aa 93 02 05 01
+2350 out aa a8 01 01
+2400 in aa a8 05 02 01 01 02 64

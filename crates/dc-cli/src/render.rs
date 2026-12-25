@@ -451,7 +451,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_vivo::lines(s, vivo);
     }
     if let Some(jbl) = &s.jbl {
-        return crate::render_jbl::lines(jbl);
+        let mut lines = crate::render_jbl::lines(jbl);
+        lines.extend(dc_api::jbl::not_tried(s).map(|text| ("Note".to_owned(), text)));
+        return lines;
     }
     sony_lines(s)
 }
