@@ -266,7 +266,7 @@ mod tests {
         type Item = u8;
 
         fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u8>> {
-            self.looks += 1;
+            self.looks = self.looks.saturating_add(1);
             assert!(self.looks < 100, "it goes on although it is to end");
             if self.looks == 3
                 && let Some(stop) = &self.stop

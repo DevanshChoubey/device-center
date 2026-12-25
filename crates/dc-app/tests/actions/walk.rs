@@ -309,10 +309,10 @@ impl World {
     /// The mouse goes to another USB port, where it has another id; or a mouse of the same model comes or goes.
     fn plug(&mut self, dice: &mut Dice) {
         if dice.yes() {
-            self.ports += 1;
+            self.ports = self.ports.saturating_add(1);
             self.story
                 .push(format!("the mouse is at port {}", self.ports));
-            self.mouse.peripheral.id = DeviceId::from_bytes([100 + self.ports; 16]);
+            self.mouse.peripheral.id = DeviceId::from_bytes([self.ports.saturating_add(100); 16]);
         } else if self.twin.take().is_none() {
             self.story
                 .push("another one of this model comes".to_owned());
@@ -395,7 +395,7 @@ impl World {
 
 fn walk(style: Style) {
     for seed in 1..=6 {
-        let mut dice = Dice(seed * 0x9E37_79B9);
+        let mut dice = Dice(0x9E37_79B9_u64.saturating_mul(seed));
         let mut world = World::new(style);
         world.settle();
         for _ in 0..25 {

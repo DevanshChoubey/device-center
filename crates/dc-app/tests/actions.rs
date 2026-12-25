@@ -499,9 +499,9 @@ fn a_new_key_is_one_that_no_button_can_send_yet() {
 }
 
 /// The stages in which giving waits: the devices are read, the desktop's window is open, or the mouse takes another change.
-fn waits_at(stage: usize) -> Scene {
+fn waits_at(at: usize) -> Scene {
     let mut scene = Scene::with(library());
-    if stage == 0 {
+    if at == 0 {
         let mut other = mouse_with_keys();
         other.peripheral.id = DeviceId::from_bytes([9; 16]);
         other.keys = None;
@@ -512,7 +512,7 @@ fn waits_at(stage: usize) -> Scene {
         scene.rig.advance_ms(2_000);
         scene.give("Sign-off");
         assert_eq!(scene.stage(), Some(GiveStage::Looking));
-    } else if stage == 1 {
+    } else if at == 1 {
         scene.give("Sign-off");
         assert_eq!(scene.stage(), Some(GiveStage::System(key("f16"))));
     } else {
@@ -521,7 +521,7 @@ fn waits_at(stage: usize) -> Scene {
         let mouse = scene.mouse;
         scene.rig.core_mut().change_button(mouse, forward);
         scene.give("Sign-off");
-        let request = scene.asked()[0].0;
+        let request = scene.asked().pop().unwrap().0;
         scene.answer(request, Ok(&["f16"]));
         assert_eq!(scene.stage(), Some(GiveStage::Device(key("f16"))));
         scene.fake.0.lock().unwrap().key_sets.clear();
@@ -535,11 +535,11 @@ fn go_on(scene: &mut Scene) {
     state.key_read_ends = Some(Ok(()));
     state.set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
     drop(state);
-    let mut rounds = 0;
+    let mut rounds = 0_usize;
     for _ in 0..4 {
         scene.rig.advance_ms(300);
         while let Some((request, keys)) = scene.asked().pop() {
-            rounds += 1;
+            rounds = rounds.saturating_add(1);
             assert!(rounds < 6, "it asks again and again");
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             scene.answer(request, Ok(&keys));

@@ -214,14 +214,21 @@ enum Change {
     Copy(KeyCopyChoice),
 }
 
-/// The button whose work a change replaces, or (`Some(None)`) those of all.
-fn buttons_of(change: &Change) -> Option<Option<KeyPosition>> {
+/// Of which buttons a change replaces what they do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Buttons {
+    None,
+    One(KeyPosition),
+    All,
+}
+
+fn buttons_of(change: &Change) -> Buttons {
     match change {
-        Change::Keys(KeyRequest::One(position, _)) => Some(Some(*position)),
+        Change::Keys(KeyRequest::One(position, _)) => Buttons::One(*position),
         Change::Keys(KeyRequest::PutAllBack)
         | Change::Copy(_)
-        | Change::Setting(InputSetting::Profile(_)) => Some(None),
-        Change::Keys(KeyRequest::Depth(..)) | Change::Setting(_) => None,
+        | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
+        Change::Keys(KeyRequest::Depth(..)) | Change::Setting(_) => Buttons::None,
     }
 }
 
@@ -252,8 +259,8 @@ pub struct InputHub {
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
     putting_back: Option<DeviceId>,
-    /// How often a change of what a button does was asked for, and (`None`) one of all of them.
-    changes: BTreeMap<(DeviceId, Option<KeyPosition>), usize>,
+    /// How often a change of what these buttons do was asked for.
+    changes: BTreeMap<(DeviceId, Buttons), usize>,
     /// Readings for a scene, whichever page is open: of settings, or (`true`) of keys.
     aside: BTreeMap<(DeviceId, bool), Aside>,
 }
@@ -515,14 +522,12 @@ impl InputHub {
     /// How often something else was asked of this button so far, also by a change of all of them and when it was left out.
     pub(crate) fn changes_of(&self, id: DeviceId, position: KeyPosition) -> usize {
         let times = |key| self.changes.get(&(id, key)).copied().unwrap_or(0);
-        times(Some(position)).saturating_add(times(None))
+        times(Buttons::One(position)).saturating_add(times(Buttons::All))
     }
 
     fn send(&mut self, id: DeviceId, change: Change) {
-        if let Some(of) = buttons_of(&change) {
-            let times = self.changes.entry((id, of)).or_default();
-            *times = times.saturating_add(1);
-        }
+        let times = self.changes.entry((id, buttons_of(&change))).or_default();
+        *times = times.saturating_add(1);
         if self.asked.contains_key(&id) {
             // The pages offer none meanwhile, and what is done without one waits until the device is free.
             tracing::warn!("a change of a device was left out: another one waits");

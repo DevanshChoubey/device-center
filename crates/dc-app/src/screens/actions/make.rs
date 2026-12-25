@@ -19,7 +19,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::kbd::kbd;
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg_of;
-use crate::widgets::status_line::{Retry, StatusLine, caution_in_card, status_line_in_card};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 mod programs;
 

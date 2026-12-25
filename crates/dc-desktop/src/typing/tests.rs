@@ -75,14 +75,14 @@ impl Clock for Test {
     }
 
     fn sleep(&self, wait: Duration) {
-        self.rests.set(self.rests.get() + 1);
+        self.rests.set(self.rests.get().saturating_add(1));
         let hangs = self.hangs_at == Some(self.rests.get());
         let took = if hangs {
             Duration::from_mins(1)
         } else {
-            wait * self.slow
+            wait.saturating_mul(self.slow)
         };
-        self.now.set(self.now.get() + took);
+        self.now.set(self.now.get().saturating_add(took));
     }
 }
 
