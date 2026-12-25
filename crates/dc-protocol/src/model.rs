@@ -291,6 +291,9 @@ pub struct SonyCaps {
     pub voice_guidance: bool,
     /// Pause when taken off is only read: one source has it on this model (ours).
     pub pause_read_only: bool,
+    /// The equalizer and DSEE are read and set only when the device's own function list names them
+    /// (the other settings always go by it, where the list has a function for them).
+    pub by_list: bool,
     /// The model is only read: nothing is changed on it, because only one source knows it (ours).
     pub read_only: bool,
 }
@@ -319,6 +322,7 @@ impl SonyCaps {
         dual_single_writes: false,
         voice_guidance: false,
         pause_read_only: false,
+        by_list: false,
         read_only: false,
     };
 }
@@ -615,6 +619,7 @@ mod tests {
         );
         assert_eq!(names(|c| c.dual_single_writes), ["WH-1000XM4C"]);
         assert_eq!(names(|c| c.pause_read_only), ["WH-1000XM4C"]);
+        assert_eq!(names(|c| c.by_list), ["WH-1000XM4C", "WH-CH520"]);
         assert_eq!(
             names(|c| c.voice_guidance),
             [

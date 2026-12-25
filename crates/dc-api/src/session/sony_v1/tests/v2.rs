@@ -21,6 +21,7 @@ use crate::{
 
 mod firmware;
 mod hosts;
+mod listed;
 mod modes;
 mod power_off;
 mod silence;

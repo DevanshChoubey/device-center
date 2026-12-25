@@ -10,7 +10,9 @@ use super::super::models::SONY_MODELS;
 use super::super::v1::{
     EqPreset, ListeningMode, Message, MessageError, NcAsmSetting, READ_ONLY_MODEL, Request,
 };
-use super::{ADAPTIVE_AMBIENT, Context, TEN_BANDS_READ_ONLY, TenBandPreset, decode, payload};
+use super::{
+    ADAPTIVE_AMBIENT, Context, Listing, TEN_BANDS_READ_ONLY, TenBandPreset, decode, payload,
+};
 use crate::model::SonyCaps;
 
 const C1: MessageType = MessageType::Command1;
@@ -26,6 +28,7 @@ fn caps(model: &str) -> SonyCaps {
 fn ten(eq_inquiry: u8) -> Context {
     Context {
         eq_inquiry,
+        equalizer: Listing::Listed,
         ten_bands: true,
         ..Context::default()
     }

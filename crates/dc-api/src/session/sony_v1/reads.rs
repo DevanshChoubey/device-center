@@ -40,6 +40,10 @@ pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
 pub(crate) const NO_POWER_OFF: &str = v2::NO_POWER_OFF;
 /// The v2 T2 list names no voice notifications this app knows (0x41, 0x42).
 pub(crate) const NO_VOICE: &str = v2::NO_VOICE;
+/// The v2 list names no equalizer the model can use (a ten-band model, or one that goes by its list).
+pub(crate) const NO_EQUALIZER: &str = v2::NO_EQUALIZER;
+/// The v2 list does not name DSEE, on a model that goes by its list.
+pub(crate) const NO_DSEE: &str = v2::NO_DSEE;
 /// The six-band equalizer of a ten-band model whose presets have two sources: the ten bands have
 /// their own reading and settings.
 pub(super) const TEN_BANDS_APART: &str = "This model has a ten-band equalizer instead.";
@@ -78,6 +82,8 @@ fn is_list_reason<T>(reading: &Reading<T>) -> bool {
                 NO_NC_CYCLE,
                 NO_POWER_OFF,
                 NO_VOICE,
+                NO_EQUALIZER,
+                NO_DSEE,
             ]
             .contains(&reason.as_str())
     )
@@ -165,6 +171,7 @@ impl Session {
         match want {
             Want::TouchFunctions => context.is_none_or(|c| c.touch == TouchListing::Listed),
             Want::NcCycle => context.is_none_or(|c| c.nc_cycle),
+            Want::Dsee => context.is_none_or(|c| c.has_dsee(&self.model.caps)),
             Want::AutoPowerOff => context.is_none_or(|c| c.power_off != PowerOffListing::NotListed),
             // On any other model the request itself is refused, with the reason.
             Want::VoiceNotifications if self.model.caps.voice_guidance => {
@@ -179,16 +186,24 @@ impl Session {
             | Want::Equalizer
             | Want::SpeakToChat
             | Want::SpeakToChatConfig
-            | Want::Dsee
             | Want::PauseWhenTakenOff
             | Want::VoiceNotifications
             | Want::PairedHosts => true,
         }
     }
 
+    /// Whether the v2 list, once known, has the equalizer of this model (v1 has no such rule).
+    fn equalizer_listed(&self) -> bool {
+        self.protocol
+            .context()
+            .is_none_or(|c| c.has_equalizer(&self.model.caps))
+    }
+
     /// Whether the model's ten-band equalizer is read on this link (protocol v2 only).
     pub(super) fn ten_bands_on(&self) -> bool {
-        matches!(self.protocol, Protocol::V2 { .. }) && self.model.caps.equalizer_ten_bands
+        matches!(self.protocol, Protocol::V2 { .. })
+            && self.model.caps.equalizer_ten_bands
+            && self.equalizer_listed()
     }
 
     /// Whether the model's six-band equalizer is read (on v2, a ten-band model has none).
@@ -196,7 +211,9 @@ impl Session {
         let caps = &self.model.caps;
         match self.protocol {
             Protocol::V1 => caps.equalizer_six_bands,
-            Protocol::V2 { .. } => caps.equalizer_six_bands && !caps.equalizer_ten_bands,
+            Protocol::V2 { .. } => {
+                caps.equalizer_six_bands && !caps.equalizer_ten_bands && self.equalizer_listed()
+            }
         }
     }
 
@@ -342,6 +359,19 @@ impl Session {
         if model.caps.nc_cycle && !context.nc_cycle {
             self.state
                 .send_modify(|s| s.nc_cycle = unsupported_because(NO_NC_CYCLE));
+        }
+        if !context.has_equalizer(&model.caps) {
+            self.state.send_modify(|s| {
+                if let Some(reading) = s.ten_band_equalizer.as_mut() {
+                    *reading = unsupported_because(NO_EQUALIZER);
+                } else if model.caps.equalizer_six_bands {
+                    s.equalizer = unsupported_because(NO_EQUALIZER);
+                }
+            });
+        }
+        if has_setting(model, Want::Dsee) && !context.has_dsee(&model.caps) {
+            self.state
+                .send_modify(|s| s.dsee = unsupported_because(NO_DSEE));
         }
         if has_setting(model, Want::AutoPowerOff) && context.power_off == PowerOffListing::NotListed
         {

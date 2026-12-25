@@ -168,6 +168,18 @@ const FN_NC_MODE_SELECT: u8 = 0x69;
 // Our deviation: upstream asks on the model flags alone.
 const FN_AUTO_POWER_OFF: u8 = 0x24;
 const FN_AUTO_POWER_OFF_WEARING: u8 = 0x25;
+/// DSEE (`UPSCALING_AUTO_OFF`: mos9527 `ProtocolV2.hpp`, 5e02de2; `HeadphonesV2.cpp` L221 asks for it only
+/// when it is listed). A WF-C700N and a `LinkBuds` Clip list it (its device-support pages).
+const FN_UPSCALING_AUTO_OFF: u8 = 0xE2;
+
+/// Whether the device's T1 list names a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// It does.
+    Listed,
+    /// It does not, or no list arrived.
+    NotListed,
+}
 
 /// How the device's T1 list names automatic power off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,6 +256,10 @@ pub struct Context {
     pub touch: TouchListing,
     /// Whether, and how, the device lists automatic power off.
     pub power_off: PowerOffListing,
+    /// Whether the device lists an equalizer; [`Context::eq_inquiry`] is a default when not.
+    pub equalizer: Listing,
+    /// Whether the device lists DSEE.
+    pub dsee: Listing,
     /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
     pub nc_cycle: bool,
     /// The model's equalizer has ten bands: an equalizer reply is read as one. Not from the
@@ -301,6 +317,8 @@ impl Default for Context {
             connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
             power_off: PowerOffListing::NotListed,
+            equalizer: Listing::NotListed,
+            dsee: Listing::NotListed,
             nc_cycle: false,
             ten_bands: false,
             voice: VoiceListing::NotOnModel,
@@ -342,9 +360,43 @@ impl Context {
         .unwrap_or(HOSTS_CLASS_OF_DEVICE);
     }
 
+    /// Whether the equalizer of a model with these capabilities is read and set. A ten-band one must be
+    /// listed, as a type a ten-band model is known to use; a model whose settings go by the list
+    /// ([`SonyCaps::by_list`]) must list one too.
+    #[must_use]
+    pub fn has_equalizer(&self, caps: &SonyCaps) -> bool {
+        let listed = self.equalizer == Listing::Listed;
+        if caps.equalizer_ten_bands {
+            listed && ten_band::is_known_type(self.eq_inquiry)
+        } else {
+            listed || !caps.by_list
+        }
+    }
+
+    /// Whether DSEE is read and set on a model with these capabilities ([`SonyCaps::by_list`]).
+    #[must_use]
+    pub fn has_dsee(&self, caps: &SonyCaps) -> bool {
+        self.dsee == Listing::Listed || !caps.by_list
+    }
+
     /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430).
     pub fn from_support(t1: &[u8]) -> Context {
+        let listing = |ids: &[u8]| {
+            if t1.iter().any(|id| ids.contains(id)) {
+                Listing::Listed
+            } else {
+                Listing::NotListed
+            }
+        };
         Context {
+            equalizer: listing(&[
+                FN_EQ_PRESET,
+                FN_EQ_EBB,
+                FN_EQ_NON_CUSTOMIZABLE,
+                FN_EQ_AND_ERRORCODE,
+                FN_EQ_CUSTOM,
+            ]),
+            dsee: listing(&[FN_UPSCALING_AUTO_OFF]),
             listed: !t1.is_empty(),
             battery_single: first_listed(
                 t1,
@@ -441,6 +493,10 @@ pub const NO_POWER_OFF: &str = "the device lists no automatic power off";
 pub const POWER_OFF_TIMER_READ_ONLY: &str = ADAPTIVE_AMBIENT;
 /// The error for a voice-notifications request on a device that did not list it.
 pub const NO_VOICE: &str = "the device lists no voice notifications setting";
+/// The error for an equalizer request on a device that must list one and does not.
+pub const NO_EQUALIZER: &str = "the device lists no equalizer setting this app knows";
+/// The error for a DSEE request on a device that must list it and does not.
+pub const NO_DSEE: &str = "the device lists no DSEE setting";
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
@@ -493,6 +549,7 @@ pub(super) fn build_unguarded(
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
     request.check_writable(caps)?;
+    check_listed(request, caps, context)?;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
         Request::Firmware => Ok(vec![OP_GET_DEVICE_INFO, VALUE_FW_VERSION]),
@@ -576,6 +633,25 @@ pub(super) fn build_unguarded(
         }
         Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
     }
+}
+
+/// Refuses the equalizer and DSEE of a model that must list them, when its list does not.
+fn check_listed(request: &Request, caps: &SonyCaps, context: &Context) -> Result<(), MessageError> {
+    let equalizer = matches!(
+        request,
+        Request::Equalizer
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SetTenBands(_)
+            | Request::SetTenBandPreset(_)
+    );
+    if equalizer && !context.has_equalizer(caps) {
+        return Err(MessageError::NotListed { what: NO_EQUALIZER });
+    }
+    if matches!(request, Request::Dsee | Request::SetDsee(_)) && !context.has_dsee(caps) {
+        return Err(MessageError::NotListed { what: NO_DSEE });
+    }
+    Ok(())
 }
 
 /// The sub-id of the voice notifications. A model no two sources agree on keeps BudsLink's, which the

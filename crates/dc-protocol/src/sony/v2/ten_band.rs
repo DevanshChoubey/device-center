@@ -22,6 +22,11 @@ const TYPE_PRESET: u8 = 0x00;
 /// `EqInquiredType.PRESET_EQ_AND_ERRORCODE`, which the WH-1000XM6 uses on firmware 3.1.5.
 pub(super) const TYPE_ERRORCODE: u8 = 0x04;
 
+/// Whether a ten-band model is known to use the equalizer type.
+pub(super) fn is_known_type(kind: u8) -> bool {
+    matches!(kind, TYPE_PRESET | TYPE_ERRORCODE)
+}
+
 /// The error for a ten-band write on a model for which only one source has it.
 pub const TEN_BANDS_READ_ONLY: &str =
     "Not confirmed on this model yet, so Device Center only shows it.";
@@ -191,7 +196,7 @@ pub(super) fn set_bands(
         });
     }
     let kind = context.eq_inquiry;
-    if !matches!(kind, TYPE_PRESET | TYPE_ERRORCODE) {
+    if !is_known_type(kind) {
         return Err(MessageError::NotPorted {
             what: "not confirmed on this model yet, so Device Center does not set it",
         });

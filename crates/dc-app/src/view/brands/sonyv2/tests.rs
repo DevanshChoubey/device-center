@@ -734,6 +734,35 @@ fn a_model_that_is_only_read_shows_values_and_one_footnote() {
     );
 }
 
+// ours: what the headphones' own list does not name has no control, only the session's reason.
+#[test]
+fn an_equalizer_and_dsee_the_device_does_not_list_have_no_control() {
+    let mut s = xm6();
+    s.model = Some("WH-1000XM4C");
+    s.ten_band_equalizer = Some(none("the device lists no equalizer"));
+    s.dsee = none("the device lists no DSEE setting");
+    let rows = rows(&s);
+    for title in ["Equalizer", "DSEE"] {
+        let row = rows.iter().find_map(|r| match r {
+            Row::Value(v) if v.title == title => Some(v),
+            Row::Value(_)
+            | Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => None,
+        });
+        let row = row.unwrap_or_else(|| panic!("{title}: {rows:?}"));
+        assert_eq!(row.value, None, "{title}");
+        assert!(row.sub.as_deref().unwrap().contains("device lists no"));
+    }
+    assert!(
+        !rows
+            .iter()
+            .any(|r| matches!(r, Row::Slider(b) if b.title.ends_with("Hz")))
+    );
+}
+
 // Scene sonyv2-readonly-buds: the LinkBuds Clip has no noise control (observed, the model table).
 #[test]
 fn the_linkbuds_clip_shows_its_equalizer_and_dsee() {

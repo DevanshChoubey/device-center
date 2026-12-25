@@ -405,6 +405,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             dual_single_writes: true,
             // One owner has it.
             pause_read_only: true,
+            by_list: true,
             ..SonyCaps::NONE
         },
     },
@@ -501,6 +502,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         caps: SonyCaps {
             equalizer_six_bands: true,
             audio_upsampling: true,
+            by_list: true,
             ..SonyCaps::NONE
         },
     },

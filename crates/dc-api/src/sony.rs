@@ -135,6 +135,7 @@ pub fn refuses_ten_bands(model: &str) -> Option<&'static str> {
     // A device with any other type has no reading, so there is nothing to change.
     let context = v2::Context {
         eq_inquiry: 0x00,
+        equalizer: v2::Listing::Listed,
         ten_bands: true,
         ..v2::Context::default()
     };

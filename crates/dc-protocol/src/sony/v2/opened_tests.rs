@@ -209,7 +209,15 @@ fn presets_of_the_ten_band_equalizer() {
 #[test]
 fn wh_1000xm4c() {
     let caps = caps("WH-1000XM4C");
-    let context = context(&caps, &[0x6A, 0x57, 0x25], &[]);
+    // DSEE and the equalizer only when the list names them (E2, 57).
+    let unlisted = context(&caps, &[0x6A, 0x25], &[]);
+    for request in [Request::SetDsee(true), Request::SetTenBands([0; 10])] {
+        assert!(matches!(
+            payload(&request, &caps, &unlisted),
+            Err(MessageError::NotListed { .. })
+        ));
+    }
+    let context = context(&caps, &[0x6A, 0x57, 0x25, 0xE2], &[]);
     for (request, bytes) in [
         (
             noise(ListeningMode::NoiseCancelling, false, 10),
@@ -257,7 +265,7 @@ fn wh_1000xm4c() {
 #[test]
 fn wh_ch520() {
     let caps = caps("WH-CH520");
-    let context = context(&caps, &[0x20, 0x50], &[]);
+    let context = context(&caps, &[0x20, 0x50, 0xE2], &[]);
     for (request, bytes) in [
         (Request::Equalizer, vec![0x56, 0x00]),
         (

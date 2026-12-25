@@ -546,6 +546,8 @@ fn context_variants() -> Vec<Context> {
         connection_type: 0x02,
         touch: TouchListing::Listed,
         power_off: PowerOffListing::Wearing,
+        equalizer: v2::Listing::Listed,
+        dsee: v2::Listing::Listed,
         nc_cycle: true,
         ten_bands: false,
         voice: VoiceListing::Listed,
