@@ -3,8 +3,8 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, LiftOff, Light, LightEffect,
-    LightZone, NEVER_FREED, SleepTimer, WheelMode, field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, LiftOff, Light,
+    LightEffect, LightZone, NEVER_FREED, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -107,6 +107,12 @@ pub(crate) enum InputChange {
     WheelStage {
         /// The number of the stage, from 1.
         stage: u8,
+    },
+    /// How bright the light of an office keyboard is.
+    KeyLight {
+        /// `automatic`, or a level: 0 is dark.
+        #[arg(value_parser = key_light)]
+        light: KeyLight,
     },
     /// Whether the wheel scrolls the other way round.
     ScrollReversed {
@@ -300,6 +306,14 @@ fn release(text: &str) -> Result<u8, String> {
     speed.ok_or_else(|| "give a number, such as 10, or never".to_owned())
 }
 
+fn key_light(text: &str) -> Result<KeyLight, String> {
+    if text == "automatic" {
+        return Ok(KeyLight::Automatic);
+    }
+    let level = text.parse().map(KeyLight::Level);
+    level.map_err(|_| "give a level, such as 3, or automatic".to_owned())
+}
+
 fn colour(text: &str) -> Result<Colour, String> {
     let hex = text.strip_prefix('#').unwrap_or(text);
     let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
@@ -351,6 +365,7 @@ fn zone(
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -403,6 +418,7 @@ impl InputChange {
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
             Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
             Self::WheelStage { stage } => InputSetting::WheelStage(*stage),
+            Self::KeyLight { light } => InputSetting::KeyLight(*light),
             Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
             Self::ThumbWheelReversed { state } => {
                 InputSetting::ThumbWheelReversed(*state == Switch::On)

@@ -4,9 +4,9 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
-    PressDepth, SleepTimer, effect_word, function_word, key_action_word, lift_word, wheel_word,
-    zone_word,
+    KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits,
+    NEVER_FREED, Offer, PressDepth, SleepTimer, effect_word, function_word, key_action_word,
+    key_light_words, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -122,6 +122,7 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
+        InputField::KeyLight => "Light of the keys".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
@@ -157,6 +158,11 @@ fn number(field: InputField, v: u16) -> String {
         }
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
+        InputField::KeyLight => match KeyLight::of_number(v) {
+            Some(KeyLight::Level(level)) => level.to_string(),
+            Some(light) => key_light_words(light),
+            None => v.to_string(),
+        },
         InputField::WheelRelease if v == u16::from(NEVER_FREED) => "never".to_owned(),
         InputField::WheelRelease
         | InputField::WheelStage
@@ -212,6 +218,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
+        InputSetting::KeyLight(l) => key_light_words(*l),
     }
 }
 
@@ -297,6 +304,7 @@ fn takes(offer: &Offer) -> String {
                 | InputField::SmartReel
                 | InputField::WheelRelease
                 | InputField::WheelStage
+                | InputField::KeyLight
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed

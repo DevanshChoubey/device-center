@@ -65,7 +65,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
 | Wheel in steps or free | medium | yes; the speed at which it frees itself: no; `protocol/input/logitech/dialog.rs` | device | one source for the "never free" value |
 | Thumb wheel, scroll direction (not verified) | medium | no | device or app `?` | not built |
-| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: brightness of some G keyboards; `protocol/input/logitech/dialog.rs` | device; other keys: app | the sources disagree on the light of these keyboards (1982) |
+| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | the duration of the light is known and not built |
 | Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | no; `protocol/input/logitech/never.rs` | device | "change host" is on the never-sent list: the device leaves this computer |
 | Flow: one mouse for several computers, with the clipboard [LO1] | low | no | app, over the home network | network rule |
 | Copy of the settings in the cloud [LO1, LO2] | low | no | cloud | rule: no accounts; export to a file would do |
@@ -568,7 +568,6 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Keys kept in the keyboard (`1C00`) | Logitech Craft, K600 TV, K780, K850 | (a) Solaar; and (d) | one key changed with Solaar and read back after switching off | the same |
 | Second set of buttons (G-Shift) | Logitech G mice with profiles | (g) the place is known from three projects; not built | building | `input/logitech/sector.rs` |
 | Lights taken over by a program (`8071`) | newer Logitech G | (f), and (d) | the owner: whether a light may be changed that cannot be read back | `input/logitech/never.rs` |
-| Light of the keys (`1982`) | Logitech office keyboards | (b) on two fields | Options+ changing brightness and time once, recorded over the Bolt receiver | [input-id-audit.md](input-id-audit.md) |
 | When the wheel frees itself: "never" | Logitech (`2110`, `2111`) | (a) Solaar | Options+ setting it to off, recorded | the same |
 | Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout | a whole profile sector, before and after one change in G HUB | the same |
 | Switching the mouse's own profiles off | Logitech mice that have some | (e) a mouse then refused them; another lost its buttons | nothing | the same |

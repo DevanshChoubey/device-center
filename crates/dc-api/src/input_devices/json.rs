@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
-    effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
-    zone_word,
+    KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED,
+    Offer, effect_word, field_word, function_word, key_action_word, lift_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -181,6 +181,12 @@ fn value(setting: &InputSetting) -> Value {
         }
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
         InputSetting::Light(_, l) => light(*l),
+        InputSetting::KeyLight(light) => match light {
+            KeyLight::Automatic => json!("automatic"),
+            KeyLight::Level(level) => json!(level),
+            KeyLight::ByHand(level) => json!({ "by_hand": level }),
+            KeyLight::SwitchedOff => json!("switched-off"),
+        },
     }
 }
 
@@ -303,6 +309,11 @@ fn takes(offer: &Offer) -> Value {
             let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
             json!({ "one_of": all.collect::<Vec<_>>() })
         }
+        Limits::Choices(all) if offer.field == InputField::KeyLight => {
+            let all = all.iter().filter_map(|v| KeyLight::of_number(*v));
+            let all = all.map(|v| value(&InputSetting::KeyLight(v)));
+            json!({ "one_of": all.collect::<Vec<_>>() })
+        }
         Limits::Choices(all) => {
             json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
         }
@@ -349,6 +360,15 @@ mod tests {
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
             (InputSetting::WheelStage(3), json!(3)),
+            (
+                InputSetting::KeyLight(KeyLight::Automatic),
+                json!("automatic"),
+            ),
+            (InputSetting::KeyLight(KeyLight::Level(0)), json!(0)),
+            (
+                InputSetting::KeyLight(KeyLight::ByHand(5)),
+                json!({ "by_hand": 5 }),
+            ),
             (InputSetting::PointerSpeed(105), json!(105)),
             (InputSetting::ScrollReversed(true), json!(true)),
             (InputSetting::FnKeysFirst(false), json!(false)),

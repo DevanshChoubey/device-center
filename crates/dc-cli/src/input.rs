@@ -391,6 +391,7 @@ fn word(offer: &Offer) -> String {
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed

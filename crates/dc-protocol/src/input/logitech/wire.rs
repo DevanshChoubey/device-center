@@ -32,6 +32,7 @@ pub(super) const DEVICE_NAME: u16 = 0x0005;
 pub(super) const BATTERY_STATUS: u16 = 0x1000;
 pub(super) const UNIFIED_BATTERY: u16 = 0x1004;
 pub(super) const HOSTS_INFO: u16 = 0x1815;
+pub(super) const BACKLIGHT: u16 = 0x1982;
 pub(super) const SMART_SHIFT: u16 = 0x2110;
 pub(super) const SMART_SHIFT_ENHANCED: u16 = 0x2111;
 pub(super) const HIRES_WHEEL: u16 = 0x2121;
@@ -54,6 +55,7 @@ const LOOKED_UP: &[u16] = &[
     BATTERY_STATUS,
     UNIFIED_BATTERY,
     HOSTS_INFO,
+    BACKLIGHT,
     SMART_SHIFT,
     SMART_SHIFT_ENHANCED,
     HIRES_WHEEL,
@@ -103,6 +105,20 @@ pub(super) const WHEEL_REVERSED: u8 = 4;
 pub(super) const WHEEL_FINE: u8 = 2;
 /// The pointer speeds a device takes for certain, where 256 is the usual one.
 pub(super) const SPEEDS: std::ops::RangeInclusive<u16> = 0x2E..=0x1FF;
+/// The bits of the options of a keyboard's light: at the start, by touch, and off at a critical battery. They go back as
+/// they were read.
+pub(super) const BACKLIGHT_KEPT: u8 = 0b111;
+/// Who decides on it, in bits 3 and 4: the keyboard, its own keys, or a program.
+pub(super) const BACKLIGHT_MODE: u8 = 0b11 << 3;
+pub(super) const BACKLIGHT_AUTOMATIC: u8 = 1 << 3;
+pub(super) const BACKLIGHT_BY_HAND: u8 = 2 << 3;
+pub(super) const BACKLIGHT_LEVEL: u8 = 3 << 3;
+/// The levels it has at most, with 0.
+pub(super) const BACKLIGHT_LEVELS: u8 = 8;
+/// How long it stays on, in steps of 5 seconds.
+pub(super) const BACKLIGHT_TIMES: std::ops::RangeInclusive<u16> = 1..=0x5A0;
+/// "Leave the effect as it is."
+pub(super) const BACKLIGHT_SAME: u8 = 0xFF;
 /// The computers a device can be paired with, and the number for the one it is with now.
 const HOSTS: std::ops::RangeInclusive<u8> = 0..=3;
 pub(super) const THIS_HOST: u8 = 0xFF;
@@ -175,6 +191,9 @@ const FN3_GET: u16 = 0xF095;
 const FN3_SET: u16 = 0xF096;
 const SPEED_GET: u16 = 0xF0A0;
 const SPEED_SET: u16 = 0xF0A1;
+const BACKLIGHT_GET: u16 = 0xF0B0;
+const BACKLIGHT_SET: u16 = 0xF0B1;
+const BACKLIGHT_CAN: u16 = 0xF0B2;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -624,6 +643,25 @@ pub static SENT: &[Sent] = &[
         openlogi!("pointer_motion_scaling.rs#L72-L86"),
     ),
     ask(
+        BACKLIGHT_GET,
+        "light of the keys",
+        "https://github.com/AprilNEA/OpenLogi/blob/de4fc41326a13a1a03ae641763286ae140bd7602/fixtures/devices/mx-keys-s-001/cases/backlight-state.json#L21-L22",
+        solaar!("hidpp20.py#L1141-L1154"),
+    ),
+    ask(
+        BACKLIGHT_CAN,
+        "levels of the light of the keys",
+        "https://github.com/AprilNEA/OpenLogi/blob/de4fc41326a13a1a03ae641763286ae140bd7602/fixtures/devices/mx-keys-s-001/cases/backlight-state.json#L27-L28",
+        solaar!("settings_templates.py#L378-L382"),
+    ),
+    set(
+        BACKLIGHT_SET,
+        "set the light of the keys",
+        BACKLIGHT_GET,
+        "https://github.com/ByYay/peripheral-studio/blob/a7a746b302fdf28e51acd1358c31e7e249463aa4/hardware/write-experiment.json#L15",
+        solaar!("hidpp20.py#L1156-L1161"),
+    ),
+    ask(
         LIGHT_INFO,
         "lights",
         dump!("G733%20Gaming%20Headset%200AFE.text#L22-L28"),
@@ -823,6 +861,8 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (FN_KEYS_HOSTS, 1) if (HOSTS.contains(&a) || a == THIS_HOST) && b <= 1 && c == 0 => {
             Some(FN3_SET)
         }
+        (BACKLIGHT, 0) if none => Some(BACKLIGHT_GET),
+        (BACKLIGHT, 2) if none => Some(BACKLIGHT_CAN),
         (POINTER_SPEED, 0) if none => Some(SPEED_GET),
         (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
             Some(SPEED_SET)
@@ -853,6 +893,7 @@ fn long_command(feature: u16, number: u8, params: &[u8]) -> Option<u16> {
             (own && whole && rest.iter().all(|b| *b == 0)).then_some(MEMORY_START)
         }
         (ONBOARD_PROFILES, 7) => Some(MEMORY_WRITE),
+        (BACKLIGHT, 1) => backlight_command(params),
         (EXTENDED_DPI, 6) => {
             let (&[sensor, xh, xl, yh, yl, lift], rest) = params.split_first_chunk()?;
             let x = (1..DPI_STEP).contains(&u16::from_be_bytes([xh, xl]));
@@ -862,6 +903,25 @@ fn long_command(feature: u16, number: u8, params: &[u8]) -> Option<u16> {
         }
         _ => None,
     }
+}
+
+/// The light of the keys: always on, automatic without a level or a level, the effect as it is, and times that the maker
+/// allows.
+fn backlight_command(params: &[u8]) -> Option<u16> {
+    let (&[on, options, effect, level], rest) = params.split_first_chunk()?;
+    let (times, rest) = rest.split_at_checked(6)?;
+    let known = options & !(BACKLIGHT_KEPT | BACKLIGHT_MODE) == 0;
+    let mode = match options & BACKLIGHT_MODE {
+        BACKLIGHT_AUTOMATIC => level == 0,
+        BACKLIGHT_LEVEL => level < BACKLIGHT_LEVELS,
+        _ => false,
+    };
+    let (times, _) = times.as_chunks::<2>();
+    let lasts = times
+        .iter()
+        .all(|t| BACKLIGHT_TIMES.contains(&u16::from_le_bytes(*t)));
+    let whole = on == 1 && effect == BACKLIGHT_SAME && rest.iter().all(|b| *b == 0);
+    (whole && known && mode && lasts).then_some(BACKLIGHT_SET)
 }
 
 /// A zone's effect. The last byte asked of the device is where to keep it: 0, not stored.

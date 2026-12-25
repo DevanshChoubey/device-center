@@ -1,8 +1,8 @@
 //! The settings part of the page of a mouse or keyboard, as plain data.
 
 use dc_api::input_devices::{
-    Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
-    LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
+    KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -374,7 +374,10 @@ fn is_dpi(field: InputField) -> bool {
 }
 
 fn is_light(field: InputField) -> bool {
-    matches!(field, InputField::Light(_) | InputField::Brightness(_))
+    matches!(
+        field,
+        InputField::Light(_) | InputField::Brightness(_) | InputField::KeyLight
+    )
 }
 
 /// One option or place of a control: its value and its label.
@@ -584,6 +587,9 @@ impl Rows<'_> {
             InputField::ScrollReversed => {
                 "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
             }
+            InputField::KeyLight => {
+                "Automatic follows the light around the keyboard. A level stays until you choose something else."
+            }
             InputField::ThumbWheelReversed => "The same for the wheel at the thumb",
             InputField::PointerSpeed => {
                 "How far the pointer goes when your hand moves. 100% is the usual speed."
@@ -690,6 +696,7 @@ impl Rows<'_> {
             | InputField::LayoutOptions
             | InputField::PointerSpeed
             | InputField::WheelStage
+            | InputField::KeyLight
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -722,6 +729,7 @@ impl Rows<'_> {
         let choosable = match field {
             InputField::Wheel
             | InputField::WheelStage
+            | InputField::KeyLight
             | InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
@@ -1048,12 +1056,12 @@ impl Rows<'_> {
         }
         // The order of the parts, whatever the order of the offers.
         zones.sort_unstable();
-        if zones.is_empty() {
-            return Vec::new();
+        let mut rows = self.rows(InputField::KeyLight);
+        if !zones.is_empty() {
+            let zones = zones.into_iter().map(|zone| self.zone(zone));
+            rows.push(InputRow::Lights(zones.collect()));
         }
-        vec![InputRow::Lights(
-            zones.into_iter().map(|zone| self.zone(zone)).collect(),
-        )]
+        rows
     }
 
     fn zone(&self, zone: LightZone) -> ZoneLights {
@@ -1309,6 +1317,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::WheelStage => small().map(InputSetting::WheelStage),
+        InputField::KeyLight => KeyLight::of_number(value).map(InputSetting::KeyLight),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
@@ -1333,6 +1342,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
         InputSetting::LiftOff(height) => Some(height.number()),
+        InputSetting::KeyLight(light) => light.number(),
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
         | InputSetting::SleepAfter(v)
@@ -1366,6 +1376,12 @@ fn label(setting: &InputSetting) -> String {
     match setting {
         InputSetting::PollingRate(rate) => rate.to_string(),
         InputSetting::WheelStage(stage) => stage.to_string(),
+        InputSetting::KeyLight(light) => match light {
+            KeyLight::Automatic => "Automatic".to_owned(),
+            KeyLight::Level(0) => "Off".to_owned(),
+            KeyLight::Level(level) => level.to_string(),
+            KeyLight::ByHand(_) | KeyLight::SwitchedOff => rows::words(setting),
+        },
         InputSetting::Profile(p) => u16::from(*p).saturating_add(1).to_string(),
         InputSetting::SleepAfter(s) => rows::time_words(*s),
         InputSetting::Sleep(_, s) => rows::time_label(*s),

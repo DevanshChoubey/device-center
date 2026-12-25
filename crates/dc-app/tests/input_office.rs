@@ -6,7 +6,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, Limits, NEVER_FREED, Offer, WheelMode,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, KeyLight, Limits, NEVER_FREED, Offer,
+    WheelMode,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -83,6 +84,69 @@ fn keys() -> InputSnapshot {
     s.by_bluetooth = true;
     let fn_keys = can(InputField::FnKeysFirst, Limits::Fixed);
     having(s, &[(fn_keys, InputSetting::FnKeysFirst(false))])
+}
+
+/// An MX Keys S at its receiver, with a sensor for the light around it.
+fn lit(light: KeyLight) -> InputSnapshot {
+    let s = charged(device(9, "Logitech MX Keys S", Kind::Keyboard, false), 75);
+    let levels = (0..8).map(KeyLight::Level);
+    let all = [KeyLight::Automatic].into_iter().chain(levels);
+    let choices = Limits::Choices(all.filter_map(KeyLight::number).collect());
+    let mut offer = can(InputField::KeyLight, choices);
+    offer.read_only = (light == KeyLight::SwitchedOff).then(|| {
+        "another program switched the whole light off, so it can only be read here. Switch it on there first".to_owned()
+    });
+    let mut s = having(s, &[(offer, InputSetting::KeyLight(light))]);
+    if let Some(settings) = &mut s.settings {
+        settings.not_tried.clear();
+    }
+    s
+}
+
+// derived-doc: the texts are the mock's (design/mock/unblock.js, scene unb-light, approved 2026-12-24 by the coordinator,
+// under the owner's delegation).
+#[test]
+fn the_light_of_the_keys_has_levels_and_the_way_back() {
+    let (mut rig, fake) = page(lit(KeyLight::Level(5)));
+    let texts = [
+        "Lighting",
+        "Light of the keys",
+        "Automatic follows the light around the keyboard. A level stays until you choose something else.",
+        "Automatic",
+        "Off",
+        "7",
+    ];
+    shows("light", &rig, &texts);
+    rig.click("Light of the keys: Automatic");
+    assert_eq!(fake.sets(), [InputSetting::KeyLight(KeyLight::Automatic)]);
+
+    let (mut rig, fake) = page(lit(KeyLight::Automatic));
+    rig.click("Light of the keys: Off");
+    assert_eq!(fake.sets(), [InputSetting::KeyLight(KeyLight::Level(0))]);
+
+    let failed = failed(
+        lit(KeyLight::Automatic),
+        InputSetting::KeyLight(KeyLight::Level(5)),
+    );
+    let (rig, _) = page(failed);
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t.contains("Still automatic")),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn a_light_that_cannot_be_chosen_here_is_said_in_words() {
+    let (rig, _) = page(lit(KeyLight::ByHand(5)));
+    let shown = painted(&rig);
+    let hand = "level 5, set with the keyboard's own keys";
+    assert!(shown.iter().any(|t| t.contains(hand)), "{shown:?}");
+    assert_eq!(rig.count("Light of the keys: Automatic"), 1);
+
+    let (rig, _) = page(lit(KeyLight::SwitchedOff));
+    shows("off", &rig, &["Switched off"]);
+    assert_eq!(rig.count("Light of the keys: Automatic"), 0);
 }
 
 #[test]
@@ -192,6 +256,12 @@ fn the_pages_match_their_snapshots() {
         ),
         ("input_office_ergo", ergo(), 780.0),
         ("input_office_keys", keys(), 780.0),
+        ("input_office_light", lit(KeyLight::Automatic), 780.0),
+        (
+            "input_office_light_by_hand",
+            lit(KeyLight::ByHand(5)),
+            780.0,
+        ),
     ];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, s, height) in &scenes {

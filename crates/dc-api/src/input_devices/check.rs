@@ -13,7 +13,9 @@ use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
-use super::{effect_word, field_word, lift_word, timer_word, wheel_word, zone_word};
+use super::{
+    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
 use crate::check::{FOOT, Report, System, head};
@@ -107,6 +109,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(n) => n.to_string(),
         InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Light(_, light) => light_words(*light),
+        InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
     };
@@ -144,6 +147,7 @@ fn name(field: InputField) -> String {
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed

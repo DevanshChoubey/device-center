@@ -1039,7 +1039,16 @@ Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every r
 - **Pointer speed:** 256 is the usual one. S takes 46 to 511; 20% to 195% is offered.
 - **F1 to F12:** 1 is what is printed beside them first, 0 is F1 to F12 (S, OL `write/fn_lock.rs` L1-L22). 40A3 keeps it for each computer. An MX Keys S ignores a change for "this one" (0xFF), so the
   real number comes from 1815 (S, OL), and an answer must name the same one. Without 1815 it is 0xFF, as in both.
-- **The light of these keyboards** (1982, 1983) and their other keys (1B04) are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
+- **Light of the keys** (1982, version 3; added 2026-12-24): f0 gives on, options (bits 3 and 4: 1 automatic, 2 set with its own keys, 3 chosen by a program), what it can, effects, level and three times
+  (steps of 5 s, low byte first); f2 how many levels and the one it shines with; f1 writes on, options, effect (FF: as it is), level, the three times, and is kept in the keyboard. Three origins:
+  Logitech's own paper (`x1982_backlight_v3.pdf` in `research/drive-download.zip` of mevdschee/logirgb 210216ec), S `hidpp20.py` L1141-L1161, and OL `backlight.rs` L364-L402 (its own reading of Options+ 2.8).
+  A real MX Keys S answered `01 1D 3D 03 00 00 03 00 06 00 3C 00` and `08 00 05` (AprilNEA/OpenLogi de4fc413, `fixtures/devices/mx-keys-s-001/cases/backlight-state.json` L22, L28). Changed and read back on a
+  real MX Keys Mini at a Bolt receiver, levels 7, 0, 7 and back to automatic (ByYay/peripheral-studio a7a746b3, MIT, `hardware/write-experiment.json` L15; layout from S), and seen on a real MX Keys S at a Bolt receiver
+  (JuhLabs/juhradial-mx 06817758, GPL-3.0, `daemon/src/hidpp/device.rs` L3185-L3213; layout from S). For every other keyboard, and by Bluetooth, "nobody has tried it" is said.
+  OL found a fourth time and a third bit of the mode in Options+; the paper calls both reserved. So a keyboard with any of them set is not offered, nor one on which a program cannot choose a level
+  (versions 1 and 2: MX Keys, MX Mechanical). Everything else goes back as it was read. Automatic is always a way back; "set with its own keys" cannot be written, but ends by itself at the next start. A light
+  that is switched off altogether is only read.
+- **Their other keys** (1B04) and 1983 are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -1114,7 +1123,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | Settled on 2026-12-24 (Logitech's own paper: there is no fourth fade time). Not built: setting a level switches the automatic mode off, so it needs a switch back |
+| 0x1982 keyboard backlight | Built on 2026-12-24: automatic and levels, version 3. Not built: the three times, and versions 1 and 2, which have on and off alone |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 how finely the wheel counts | The kernel sets it |

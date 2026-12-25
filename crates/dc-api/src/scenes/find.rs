@@ -717,7 +717,8 @@ fn settings(s: &InputSettings) -> Vec<Found> {
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, LiftOff, Light, LightEffect, WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, LiftOff, Light, LightEffect,
+        WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -737,6 +738,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::StraightLines => I::StraightLines(false),
         F::WheelRelease => I::WheelRelease(0),
         F::WheelStage => I::WheelStage(1),
+        F::KeyLight => I::KeyLight(KeyLight::Automatic),
         F::ScrollReversed => I::ScrollReversed(false),
         F::ThumbWheelReversed => I::ThumbWheelReversed(false),
         F::PointerSpeed => I::PointerSpeed(0),

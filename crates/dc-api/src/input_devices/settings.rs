@@ -181,6 +181,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Debounce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -205,6 +206,7 @@ fn name_of(field: InputField) -> Text {
         InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "speed that frees the wheel",
         InputField::WheelStage => "wheel stage",
+        InputField::KeyLight => "light of the keys",
         InputField::ScrollReversed => "scroll direction",
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",
@@ -280,6 +282,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::SmartReel(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)

@@ -11,7 +11,7 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
-    SleepTimer, WheelMode, function_word, key_action_word, lift_word,
+    SleepTimer, WheelMode, function_word, key_action_word, key_light_words, lift_word,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -509,6 +509,7 @@ fn input(setting: &InputSetting) -> Words {
             of("A fast turn frees the wheel", value)
         }
         InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
+        InputSetting::KeyLight(light) => of("Light of the keys", plain(&key_light_words(*light))),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),
         InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
         InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),

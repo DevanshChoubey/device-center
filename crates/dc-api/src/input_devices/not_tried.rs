@@ -127,6 +127,7 @@ fn name(field: InputField) -> String {
         InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "when the wheel turns freely",
         InputField::WheelStage => "wheel stage",
+        InputField::KeyLight => "light of the keys",
         InputField::ScrollReversed => "scroll direction",
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",

@@ -313,6 +313,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
@@ -347,6 +348,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
             | InputField::WheelStage
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
@@ -386,6 +388,7 @@ impl Has {
                 | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::WheelRelease
+                | InputField::KeyLight
                 | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
@@ -443,6 +446,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed

@@ -50,7 +50,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 
 | Setting | Found | Result |
 |---|---|---|
-| Keyboard backlight, 1982 | Logitech's own paper (in mevdschee/logirgb 210216e), Solaar e7304c4 `hidpp20.py` L1141-1161, OpenLogi de4fc413, writes on two real keyboards. The "fourth fade time" does not exist | Ready. Setting a level switches the automatic mode off, so it needs a switch to get back to it |
+| Keyboard backlight, 1982 | Logitech's own paper (in mevdschee/logirgb 210216e), Solaar e7304c4 `hidpp20.py` L1141-1161, OpenLogi de4fc413, writes on two real keyboards. The "fourth fade time" does not exist | **Open** for version 3: automatic and levels in one row, so the way back is always there. Tried by others on an MX Keys Mini and an MX Keys S at a receiver |
 | 1990 | It is the feature of the Litra lamps | Closed: no keyboard on record has it |
 | Wheel never free (`FF`), wheel force, 2110 and 2111 | The papers of both, Solaar `settings_templates.py` L698-779, logiops d3a6685 | Ready: two new kinds of setting |
 | Lights in the stored profiles of G915 TKL, G815 | csmarvz/g-lite 584433c, thisfrontenddev/dotfiles e5b85a0, two owners | Ready: writes the profile memory |

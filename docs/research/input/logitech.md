@@ -269,7 +269,7 @@ on MX mice. Independent of S. Facts only.
 - 8070 parameters (S and R agree): static colour 0-2; breathing colour 0-2, period 3-4, intensity 6; cycle period
   5-6, intensity 7. Intensity 0 means 100 (R).
 - One source only, not used: 1990, and 0xFF as "never free the wheel". 2202, 8061 and 8040 have a second one since
-  2026-12-24 (below); for 1982 the two disagree.
+  2026-12-24 (below); 1982 has Logitech's own paper since then, and is used.
 - 8071: no read-back (S).
 - The wheel, rate and resolution are set again by S after a reconnect: they are not kept.
 

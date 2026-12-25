@@ -123,7 +123,7 @@ impl Group {
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed => Self::Wheel,
             InputField::Profile | InputField::OnboardProfiles => Self::Profiles,
-            InputField::Light(_) | InputField::Brightness(_) => Self::Lights,
+            InputField::Light(_) | InputField::Brightness(_) | InputField::KeyLight => Self::Lights,
             InputField::ArrowSwap
             | InputField::Layers
             | InputField::LayoutOptions

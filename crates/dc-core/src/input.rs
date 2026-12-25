@@ -64,6 +64,43 @@ impl LiftOff {
     }
 }
 
+/// How bright the light of an office keyboard is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum KeyLight {
+    /// The keyboard follows the light around it.
+    Automatic,
+    /// This level, until another is chosen; 0 is dark.
+    Level(u8),
+    /// This level, set with the keyboard's own keys. It ends by itself, so it cannot be chosen here.
+    ByHand(u8),
+    /// A program switched the whole light off, with its keys. It cannot be chosen here.
+    SwitchedOff,
+}
+
+impl KeyLight {
+    /// The number of [`Self::Automatic`] in [`Limits::Choices`]: apart from every level.
+    const AUTOMATIC: u16 = 0x100;
+
+    /// Its number in [`Limits::Choices`]; `None` for one that cannot be chosen.
+    #[must_use]
+    pub fn number(self) -> Option<u16> {
+        match self {
+            Self::Automatic => Some(Self::AUTOMATIC),
+            Self::Level(level) => Some(u16::from(level)),
+            Self::ByHand(_) | Self::SwitchedOff => None,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        if number == Self::AUTOMATIC {
+            return Some(Self::Automatic);
+        }
+        u8::try_from(number).ok().map(Self::Level)
+    }
+}
+
 /// A part of the device with its own light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LightZone {
@@ -175,6 +212,8 @@ pub enum InputField {
     WheelRelease,
     /// Which of its numbered stages the wheel is at: how it feels when it turns.
     WheelStage,
+    /// How bright the light of an office keyboard is, and who decides.
+    KeyLight,
     /// Whether the wheel scrolls the other way round.
     ScrollReversed,
     /// The same of the wheel for the thumb.
@@ -233,6 +272,8 @@ pub enum InputSetting {
     WheelRelease(u8),
     /// [`InputField::WheelStage`], from 1.
     WheelStage(u8),
+    /// [`InputField::KeyLight`].
+    KeyLight(KeyLight),
     /// [`InputField::ScrollReversed`].
     ScrollReversed(bool),
     /// [`InputField::ThumbWheelReversed`].
@@ -343,6 +384,7 @@ impl InputSetting {
             Self::StraightLines(_) => InputField::StraightLines,
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
+            Self::KeyLight(_) => InputField::KeyLight,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
             Self::PointerSpeed(_) => InputField::PointerSpeed,
@@ -417,6 +459,7 @@ impl Offer {
             InputSetting::LiftOff(height) => {
                 self.limits == Limits::Fixed || self.number(height.number())
             }
+            InputSetting::KeyLight(light) => light.number().is_some_and(|n| self.number(n)),
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light {

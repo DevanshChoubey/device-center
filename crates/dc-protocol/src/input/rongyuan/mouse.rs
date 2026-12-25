@@ -202,6 +202,7 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::SmartReel(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -605,6 +606,7 @@ impl Talk {
             | InputField::SmartReel
             | InputField::WheelRelease
             | InputField::WheelStage
+            | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed

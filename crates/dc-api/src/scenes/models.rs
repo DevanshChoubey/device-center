@@ -22,7 +22,9 @@ use dc_protocol::xiaomi::models::XIAOMI_MODELS;
 use super::item::{Item, Reach};
 use crate::bose::{BoseSetting, bose_highest_mode};
 use crate::headsets::HeadsetSetting;
-use crate::input_devices::{Dpi, InputSetting, KeyChange, Light, LightEffect, MouseFunction};
+use crate::input_devices::{
+    Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MouseFunction,
+};
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
 use crate::sennheiser::SennheiserSetting;
@@ -185,6 +187,12 @@ fn input(setting: &InputSetting) -> bool {
         // 0 is not a speed (`dc_protocol`'s Logitech module).
         InputSetting::WheelRelease(speed) => *speed != 0,
         InputSetting::WheelStage(stage) => (1..=6).contains(stage),
+        // Only what can be chosen: 7 is the highest level of the makers.
+        InputSetting::KeyLight(light) => match light {
+            KeyLight::Automatic => true,
+            KeyLight::Level(level) => *level <= 7,
+            KeyLight::ByHand(_) | KeyLight::SwitchedOff => false,
+        },
         InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,

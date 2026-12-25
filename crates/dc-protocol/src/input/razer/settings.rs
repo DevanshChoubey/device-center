@@ -156,6 +156,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::WheelRelease
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -186,6 +187,7 @@ pub(super) fn set(
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::WheelStage(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
@@ -255,6 +257,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -558,6 +561,7 @@ pub(super) fn value(
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::WheelRelease
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
