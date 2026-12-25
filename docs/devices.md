@@ -88,13 +88,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco W31 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only; recognised only under its own Bluetooth name |
 | Earbuds | OPPO | Enco W51 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none; recognised only under its own Bluetooth name |
 | Earbuds | OPPO | Enco W11 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
-| Earbuds | OPPO | Enco Air | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
+| Earbuds | OPPO | Enco Air | 🟡 | 🟡 | 🟡 | | | not tested on hardware; gestures are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them; nobody is known to have tried its gestures |
 | Earbuds | OPPO | Enco Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | OPPO | Enco W31 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | OPPO | Enco R | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Air2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco X2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | OPPO | Enco Air2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; gestures are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them; nobody is known to have tried its gestures |
+| Earbuds | OPPO | Enco X2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; game mode is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Free2i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air2i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -102,13 +102,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco R2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco X3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air2（新声版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco X3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and the EQ preset are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco X3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, the EQ preset and dual connection are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco R3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air 3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Free4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Air4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | OPPO | Enco Free4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, the EQ preset, in-ear detection, game mode and gestures are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco Air4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air4i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco R3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Buds3 Pro+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -118,9 +118,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco R5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco X3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Free4 Dynaudio | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
-| Earbuds | OPPO | Enco Air5s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Clip2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | OPPO | Enco Free4 Dynaudio | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, in-ear detection, game mode, dual connection and the hearing profile are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco Air5s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, the EQ preset, in-ear detection, dual connection and the hearing profile are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco Clip2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the EQ preset and dual connection are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air5s（星光版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air4s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Buds3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -129,7 +129,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | Realme | Buds Wireless 3 (`200005`) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
 | Neckband | Realme | Buds Wireless 5 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | Realme | Buds Air 3 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds Air 3 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds Air 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds Air 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds Air 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
@@ -138,11 +138,11 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Air8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds T01 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | Realme | Buds T100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx`; nobody is known to have tried its gestures |
 | Earbuds | Realme | Buds T110 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds T200 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx`; no find my earbuds: they make no sound |
 | Earbuds | Realme | Buds T200x | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | Realme | Buds T200 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds T200 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds T300 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds T310 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Realme | Buds T500 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
@@ -153,7 +153,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Neckband | Realme | Buds Wireless 6 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Neckband | Realme | Buds Wireless 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Neckband | Realme | Buds Wireless 6 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | Realme | Buds Air 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
+| Earbuds | Realme | Buds Air 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; in-ear detection, game mode, dual connection and the hearing profile are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | Realme | Buds Q2s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | Realme | Buds N1 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | Realme | Buds N1 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -163,7 +163,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Air 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | Realme | Buds Air | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | Realme | Buds Q2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
-| Earbuds | Realme | Buds Air Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds Air Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; game mode is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | Realme | Buds Air 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Neckband | Realme | Buds Wireless 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Neckband | Realme | Buds Wireless 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |

@@ -19,7 +19,7 @@ use super::Feature::{
 use super::added::NOISE_FLAT;
 use super::{
     AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel,
-    SessionRules,
+    SessionRules, named,
 };
 
 /// Nord Buds 2. The maker's data has noise cancelling `01` and Off `02` (chiragverma11/melodyctl, `whitelist.json`, `062414`); an owner's
@@ -69,31 +69,12 @@ const PRESETS_BALANCED_0_BASS_1: [(OppoEqPreset, u8); 2] =
 const PRESETS_CLIP: [(OppoEqPreset, u8); 2] =
     [(OppoEqPreset::Balanced, 0x00), (OppoEqPreset::Vocal, 0x02)];
 
-/// Balanced 0, Vocal 2, Bass 3 (Buds Pro 4; PN-OPPO-51).
-const PRESETS_PRO_4: [(OppoEqPreset, u8); 3] = [
-    (OppoEqPreset::Balanced, 0x00),
-    (OppoEqPreset::Vocal, 0x02),
-    (OppoEqPreset::Bass, 0x03),
-];
-
-/// Balanced 0, Vocal 2, Bass 1 (Buds Pro 2R, Nord Buds 3r; PN-OPPO-52, PN-OPPO-58).
+/// Balanced 0, Vocal 2, Bass 1 (Nord Buds 3r; PN-OPPO-58).
 const PRESETS_VOCAL_2_BASS_1: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Balanced, 0x00),
     (OppoEqPreset::Vocal, 0x02),
     (OppoEqPreset::Bass, 0x01),
 ];
-
-/// Balanced 0, Vocal 3, Bass 1 (Bullets Z2 ANC, Bullets Z3, Nord Buds 2; PN-OPPO-54, PN-OPPO-55,
-/// PN-OPPO-56).
-const PRESETS_VOCAL_3_BASS_1: [(OppoEqPreset, u8); 3] = [
-    (OppoEqPreset::Balanced, 0x00),
-    (OppoEqPreset::Vocal, 0x03),
-    (OppoEqPreset::Bass, 0x01),
-];
-
-/// Balanced 0, Bass 2 (Nord Buds 2r; PN-OPPO-57).
-const PRESETS_BALANCED_0_BASS_2: [(OppoEqPreset, u8); 2] =
-    [(OppoEqPreset::Balanced, 0x00), (OppoEqPreset::Bass, 0x02)];
 
 /// The models, in the order of the source's confirmed list (PN-OPPO-72 to PN-OPPO-81). Switches in
 /// each entry's `statusQuery` order, only the ids we handle; game mode `06` is left out where the
@@ -140,7 +121,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_PRO_4,
+        eq_presets: &named::BOLD_1_DYNAUDIO_7,
         features: &[
             InEarDetection,
             DualConnection,
@@ -159,7 +140,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_2_BASS_1,
+        eq_presets: &named::BOLD_3,
         features: &[
             InEarDetection,
             DualConnection,
@@ -191,7 +172,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &NOISE_FLAT,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_3_BASS_1,
+        eq_presets: &named::BOLD_2,
         features: &[DynamicBass],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -204,7 +185,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_3_BASS_1,
+        eq_presets: &named::BOLD_2,
         features: &[SpatialAudio, DynamicBass],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -217,7 +198,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &NOISE_ONLY_TRANSPARENCY,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_3_BASS_1,
+        eq_presets: &named::BOLD_2,
         features: &[GameMode, DynamicBass],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -230,7 +211,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_BALANCED_0_BASS_2,
+        eq_presets: &named::BOLD_1,
         features: &[GameMode],
         bass_level: false,
         session: SessionRules::Lockstep,

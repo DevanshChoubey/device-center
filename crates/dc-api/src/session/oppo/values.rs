@@ -512,7 +512,19 @@ fn preset_said(o: &mut OppoReadings, model: &OppoModel, id: u8, freshness: Fresh
         | OppoEqPreset::UltimateSound
         | OppoEqPreset::HdClarity
         | OppoEqPreset::ThunderingBass
-        | OppoEqPreset::Dynaudio) => seen(&mut o.eq_preset, preset, freshness),
+        | OppoEqPreset::Dynaudio
+        | OppoEqPreset::BassBoost
+        | OppoEqPreset::NaturalInspiration
+        | OppoEqPreset::Classic
+        | OppoEqPreset::DynamicBass
+        | OppoEqPreset::Clear
+        | OppoEqPreset::Vibrant
+        | OppoEqPreset::CrispHighs
+        | OppoEqPreset::DynaudioOriginal
+        | OppoEqPreset::DynaudioHighRes
+        | OppoEqPreset::Default
+        | OppoEqPreset::DynaudioSimpleClear
+        | OppoEqPreset::DynaudioWarmSoft) => seen(&mut o.eq_preset, preset, freshness),
     }
 }
 

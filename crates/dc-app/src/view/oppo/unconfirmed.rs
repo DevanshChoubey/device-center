@@ -6,10 +6,16 @@
 //!
 //! The tier is the model row's (`OppoModel::is_unconfirmed`, through `dc_api::oppo::model`).
 
-use dc_api::oppo::{OppoEqPreset, OppoModel};
+use dc_api::oppo::{
+    Feature, Gesture, OppoEqPreset, OppoModel, OppoSetting, Side, changes_gesture,
+    gestures_not_tried, may_change,
+};
 use dc_core::Reading;
 
-use super::{Control, Ctx, EQ_ROW, eq_label};
+use super::{
+    Control, Ctx, Drawn, EARLIER_NOTE, EQ_ROW, Groups, SWITCHES, eq_control, eq_label, noise_group,
+    read_only_noise, read_only_preset, switch_control, values_only,
+};
 
 /// `r`, unless the model is unconfirmed and dc-api does not read the setting (`Unsupported`: not
 /// on the model, not ported yet, or no data for the model): only the rows the model reports are
@@ -31,13 +37,66 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
     )
 }
 
-/// The footnote of a model whose noise control somebody read back on a real pair, with (`eq`) or without its equalizer presets, and
-/// nothing else.
-pub(super) fn partly_note(model: &OppoModel, brand: &str, eq: bool) -> String {
-    let what = if eq {
-        "noise control and the EQ preset are"
+/// The page of such a model: each setting this app changes there as on a confirmed model, every other one as
+/// its value, and the footnote.
+pub(super) fn groups(ctx: &Ctx<'_>, drawn: &Drawn<'_>) -> Groups {
+    let (model, brand) = (ctx.model, ctx.brand);
+    let mut groups = values_only(ctx, drawn, String::new());
+    let mut changed: Vec<&'static str> = Vec::new();
+    if let Some(noise) = drawn.noise.filter(|_| read_only_noise(model).is_none()) {
+        groups.noise = Some(noise_group(ctx, noise));
+        changed.push("noise control");
+    }
+    let eq = drawn.eq.filter(|_| !model.eq_presets.is_empty());
+    if let Some(eq) = eq.filter(|_| read_only_preset(model).is_none())
+        && let Some(row) = groups.sound.first_mut()
+    {
+        *row = eq_control(ctx, eq);
+        changed.push("the EQ preset");
+    }
+    for (feature, _, title, sub) in SWITCHES {
+        let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
+            continue;
+        };
+        if !changes(model, feature) {
+            continue;
+        }
+        let mut rows = groups.sound.iter_mut().chain(&mut groups.controls);
+        if let Some(row) = rows.find(|row| row.title() == title) {
+            *row = switch_control(ctx, (feature, title, sub), r);
+        }
+        changed.push(feature.name());
+    }
+    if changes(model, Feature::HearingProfile) {
+        changed.push("the hearing profile");
+    }
+    let gestures = Gesture::ALL
+        .into_iter()
+        .any(|g| changes_gesture(model, Side::Left, g));
+    if gestures && gestures_not_tried(model).is_none() {
+        changed.push("gestures");
+    }
+    groups.note = if changed.is_empty() {
+        note(model, brand)
+    } else if drawn.any(|r| r.stale()) {
+        EARLIER_NOTE.to_owned()
     } else {
-        "noise control is"
+        partly_note(model, brand, &changed)
+    };
+    groups
+}
+
+/// Whether this app changes `feature` on `model`, at least on a link whose capabilities allow it.
+fn changes(model: &OppoModel, feature: Feature) -> bool {
+    model.has(feature) && may_change(model, OppoSetting::Switch(feature, true))
+}
+
+/// The footnote of a model with only the settings `changed` open.
+fn partly_note(model: &OppoModel, brand: &str, changed: &[&str]) -> String {
+    let what = match changed {
+        [] => return note(model, brand),
+        [one] => format!("{one} is"),
+        [first @ .., last] => format!("{} and {last} are", first.join(", ")),
     };
     format!(
         "Only {what} confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
@@ -73,7 +132,19 @@ pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
             | OppoEqPreset::UltimateSound
             | OppoEqPreset::HdClarity
             | OppoEqPreset::ThunderingBass
-            | OppoEqPreset::Dynaudio,
+            | OppoEqPreset::Dynaudio
+            | OppoEqPreset::BassBoost
+            | OppoEqPreset::NaturalInspiration
+            | OppoEqPreset::Classic
+            | OppoEqPreset::DynamicBass
+            | OppoEqPreset::Clear
+            | OppoEqPreset::Vibrant
+            | OppoEqPreset::CrispHighs
+            | OppoEqPreset::DynaudioOriginal
+            | OppoEqPreset::DynaudioHighRes
+            | OppoEqPreset::Default
+            | OppoEqPreset::DynaudioSimpleClear
+            | OppoEqPreset::DynaudioWarmSoft,
             None,
         ) => format!("{} sent a value Device Center could not read.", ctx.name),
     };

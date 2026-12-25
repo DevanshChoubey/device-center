@@ -348,7 +348,14 @@ pub static FIND_WRITES: &[u32] = &[
 /// `data/oneplus/reports/OnePlusNordBuds3Pro_064414_0.30.0.txt`, and chirag3082/nordbuds 4eba62d.
 /// realme Buds Air 5, `00 BF 0F 5A 00` and the switch: linux-pilot/openBuds 57e27b3,
 /// `docs/protocol.md` section 10a.
-pub static GAME_SHORT_BITMAP: &[u32] = &[0x06_4414, 0x06_2012];
+///
+/// realme Buds Air Pro, `00 FF FF` and the switch, its push and its read: spizganed/QuickBuds 129430c,
+/// `docs/OPPO-PROTOCOL.md` L1135 and L1225. OPPO Enco Buds2, `00 9B 2C 50 80`, in the same file L1123, and its
+/// owner's test of game mode, `app/src/main/assets/models.json` L112. realme Buds T200 Lite,
+/// `00 BF 5C C0 20 45 00` (bit 41 is clear, bit 49 past the end): onlymash/WaveTune f3294d2,
+/// `docs/api/OPPO_BLUETOOTH_API.md` L201-L208; the switch and its answers: wergio/GameModeTray 8aa44d5,
+/// `profiles/realme-buds-t200-lite.json`.
+pub static GAME_SHORT_BITMAP: &[u32] = &[0x06_4414, 0x06_2012, 0x20_0006, 0x06_4810, 0x06_5052];
 
 const fn init(
     command: u16,
@@ -550,10 +557,16 @@ pub static NEVER_SENT: &[NeverSent] = &[
 /// (chiragverma11/melodyctl issue 1, read 2026-12-24), as the maker's data has them (derived-private: PN-OPPO-4).
 ///
 /// observed: OPPO Enco X3 (`067410`), each written and read back ([`PRESETS_READ_BACK`]).
+///
+/// The Buds Pro 3, Buds Pro 4, Enco X4 and Enco Clip2: two public sources each ([`super::TWO_SOURCES`]).
 pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[
     (0x06_4414, &[3, 4, 5]),
     (0x06_5014, &[3, 4, 5]),
     (0x06_7410, &[0, 1, 2, 3, 7]),
+    (0x06_4014, &[0, 1, 2, 3, 7]),
+    (0x06_7814, &[0, 1, 2, 3, 7]),
+    (0x06_EC10, &[0, 1, 2, 3, 7]),
+    (0x06_E010, &[0, 2, 3, 4]),
 ];
 
 /// The unconfirmed rows whose equalizer presets an owner set on a real pair and read back (`docs/oppo-id-audit.md`, "Equalizer
@@ -590,7 +603,7 @@ pub static OFF: &[Off] = &[
     // `PROTOCOL.md` L36-47) and the Buds Pro 3 `064014` (nic0manz/oneplus_buds3_pro_dotnet ecb5ab8, `README.md` L24, `BudsConnection.cs`
     // L92-113). The maker's data has the same `1D`.
     Off {
-        models: &[0x06_2014, 0x06_3C14, 0x06_5014],
+        models: &[0x06_2014, 0x06_3C14],
         what: Target::Switch(Feature::DynamicBass),
         // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
@@ -693,37 +706,25 @@ pub static OFF: &[Off] = &[
         // Nothing shows in-ear detection working on the Enco Air5 Pro.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-67, PN-OPPO-68, PN-OPPO-95: of
-    // these earbuds' presets only Clear Vocals has a name of ours, so a change could not be undone
-    // here. Local design.
-    Off {
-        models: &[0x06_3810, 0x06_7010, 0x06_4810, 0x06_A850, 0x06_2010],
-        what: Target::Equalizer,
-        reason: "Device Center knows only one of these earbuds' presets, so it only shows the preset",
-    },
     // derived-private: PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137: the owner lines of the
     // Buds Air 3S, Air 5 Pro, Clip and T200 Lite do not name low latency. (Game mode of the other
     // realme rows is in `BY_LINK`.)
     Off {
-        models: &[0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052],
+        models: &[0x06_1012, 0x06_5C12],
         what: Target::Switch(Feature::GameMode),
         // Which switch turns game mode on these earbuds is not known for sure yet.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-124 to PN-OPPO-141: no realme owner line names voice boost (`09`).
     Off {
-        models: &[
-            0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_3C12, 0x06_6452,
-        ],
+        models: &[0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_6452],
         what: Target::Switch(Feature::VocalEnhancement),
         // Only the maker's model data lists voice boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-143 (`1D` is realme's dynamic sound); no owner line names it.
     Off {
-        models: &[
-            0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_3C12, 0x06_7052, 0x06_6452,
-        ],
+        models: &[0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_7052],
         what: Target::Switch(Feature::DynamicBass),
         // Only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
@@ -731,28 +732,20 @@ pub static OFF: &[Off] = &[
     // derived-private: PN-OPPO-126, PN-OPPO-127, PN-OPPO-130: these lines do not name wind noise
     // reduction.
     Off {
-        models: &[0x06_2012, 0x06_1C12, 0x06_6C12],
+        models: &[0x06_6C12],
         what: Target::Switch(Feature::WindNoise),
         // Nothing shows wind noise reduction working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-127: the Buds Air 5 Pro's owner line names noise control, and says
-    // only that the switches are read back.
     Off {
-        models: &[0x06_1C12],
-        what: Target::Switch(Feature::InEarDetection),
-        // Nothing shows in-ear detection working on the Buds Air 5 Pro.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    Off {
-        models: &[0x06_1C12, 0x06_6C12],
+        models: &[0x06_6C12],
         what: Target::Equalizer,
         // Nothing shows the equalizer working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
     Off {
-        models: &[0x06_1C12, 0x06_7052],
+        models: &[0x06_7052],
         what: Target::Switch(Feature::SpatialAudio),
         // Nothing shows 3D audio working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
@@ -769,14 +762,6 @@ pub static OFF: &[Off] = &[
         models: &[0x06_7052],
         what: Target::NoiseControl,
         // Nothing shows noise control working on the Buds T500.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-137: the Buds T200 Lite's owner line names no feature by name ("every
-    // feature except find my earbuds"), so it does not name the equalizer.
-    Off {
-        models: &[0x06_5052],
-        what: Target::Equalizer,
-        // Nothing shows the equalizer working on the Buds T200 Lite.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-114, PN-OPPO-132: the sources disagree about the Buds T01's preset
@@ -811,6 +796,24 @@ pub static BY_LINK: &[ByLink] = &[
             0x05_0812,
         ],
         feature: Feature::GameMode,
+        reason: super::CAPS_NOT_READ,
+    },
+    // Game mode `06` where two public sources open it ([`super::TWO_SOURCES`]): realme Buds T200 Lite, Air 5
+    // Pro, Air 3, Air 3 Neo and Air Pro; OPPO Enco Free4, Free4 Dynaudio and X2.
+    ByLink {
+        models: &[
+            0x06_5052, 0x06_1C12, 0x06_0812, 0x06_1812, 0x20_0006, 0x06_8C10, 0x06_C010, 0x06_3C10,
+        ],
+        feature: Feature::GameMode,
+        reason: super::CAPS_NOT_READ,
+    },
+    // Dual connection likewise: `OnePlus` Buds 4; OPPO Enco Free4 Dynaudio, Air5s, X3 and Clip2; realme Buds
+    // Air 3, Wireless 5 ANC and T200 Lite.
+    ByLink {
+        models: &[
+            0x06_5414, 0x06_C010, 0x06_C810, 0x06_7410, 0x06_E010, 0x06_0812, 0x05_1412, 0x06_5052,
+        ],
+        feature: Feature::DualConnection,
         reason: super::CAPS_NOT_READ,
     },
     // Dual connection `11` on the rows of `DUAL_WRITES`: changed on a link whose bitmap lists switch

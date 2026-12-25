@@ -373,7 +373,7 @@ fn an_unconfirmed_oppo_model_shows_its_values_only() {
 // `oppo-unconf-noise`: an OPPO Enco Free4 Dynaudio, whose noise control an owner set and read back (docs/oppo-id-audit.md, "Noise control
 // of three unconfirmed models"). The strip has the modes that were, and the other settings stay values.
 #[test]
-fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
+fn a_model_whose_noise_control_was_read_back_has_the_strip() {
     #[cfg(feature = "snapshots")]
     let mut results = egui_kittest::SnapshotResults::new();
     for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
@@ -397,10 +397,17 @@ fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control is confirmed on the Enco Free4 Dynaudio, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        // In-ear detection, game mode, dual connection and the hearing profile: section "Opened with two public sources". Two
+        // of them wait for what the earbuds list on the link, and this link lists nothing.
+        assert!(rig.has("Only noise control, in-ear detection, game mode, dual connection and the hearing profile are confirmed on the Enco Free4 Dynaudio, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
         assert!(!rig.has(&unconfirmed_note("Enco Free4 Dynaudio", "OPPO")));
-        for title in ["Game mode", "In-ear detection", "Spatial audio"] {
-            assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+        for (title, switches) in [
+            ("Game mode", 0),
+            ("In-ear detection", 1),
+            ("Spatial audio", 0),
+        ] {
+            let drawn = rig.count_with_role(Role::CheckBox, title);
+            assert_eq!(drawn, switches, "{title}");
         }
         #[cfg(feature = "snapshots")]
         results.extend(rig.take_snapshot_results());
@@ -435,7 +442,7 @@ fn a_model_whose_presets_were_read_back_has_their_chips() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control and the EQ preset are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        assert!(rig.has("Only noise control, the EQ preset and dual connection are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
         #[cfg(feature = "snapshots")]
         results.extend(rig.take_snapshot_results());
     }

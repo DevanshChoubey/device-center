@@ -996,8 +996,7 @@ fn devices_md_says_which_models_have_their_settings_in_the_app() {
         let model = devices_md_model(brand, cell);
         let in_app = note.contains("settings in the app (G105)")
             || note.contains("the app and `dcx` read its")
-            || note.contains("noise control is changed in the app (G125)")
-            || note.contains("noise control and the EQ preset are changed in the app (G125)");
+            || note.contains(" changed in the app (G125) and `dcx`");
         assert!(in_app, "{cell}: {note}");
         assert!(!note.ends_with("not in the app"), "{cell}: {note}");
         assert!(has_page(&row_of(model)), "{cell}");
@@ -1006,7 +1005,7 @@ fn devices_md_says_which_models_have_their_settings_in_the_app() {
 
 /// A connected `model` called Trail Buds with a value for each setting its row has: its first noise
 /// mode, its first preset, every switch off.
-fn row_of(model: &'static OppoModel) -> DeviceSnapshot {
+pub(super) fn row_of(model: &'static OppoModel) -> DeviceSnapshot {
     let mut s = trail();
     s.brand = Some(model.brand);
     s.model = Some(model.name);
@@ -1319,10 +1318,10 @@ fn dual_connection_is_a_switch_once_the_link_accepts_it() {
             "These earbuds do not list switch changes, so Device Center only shows it. You can change it in the OnePlus app."
         )
     );
-    // The Buds 4's owner line does not name it (derived-private: PN-OPPO-257).
-    let buds4 = of(Brand::OnePlus, "Buds 4");
+    // No source names it on the Buds Pro 2 but the maker's data.
+    let pro2 = of(Brand::OnePlus, "Buds Pro 2");
     assert_eq!(
-        read_only(groups(&page_of(&buds4)), "Dual connection").1,
+        read_only(groups(&page_of(&pro2)), "Dual connection").1,
         "Not confirmed on this model yet, so Device Center only shows it. You can change it in the OnePlus app."
     );
 }
@@ -1345,12 +1344,13 @@ fn a_link_lost_by_dual_connection_leaves_no_value() {
 // earbuds.
 #[test]
 fn an_equalizer_whose_presets_are_not_known_says_so() {
-    let p = page_of(&by_id(0x06_C410));
+    // The realme Buds Air 3 Neo; the Enco Air5 Pro of the scene has its presets since 2026-12-25.
+    let p = page_of(&by_id(0x06_1812));
     assert_eq!(
         control(groups(&p), EQ_ROW),
         &Control::Dash {
             title: EQ_ROW,
-            line: "Device Center does not know this model's presets yet, so it does not read them. You can change them in the OPPO app.".to_owned(),
+            line: "Device Center does not know this model's presets yet, so it does not read them. You can change them in the Realme app.".to_owned(),
         }
     );
 }
@@ -1360,9 +1360,14 @@ fn an_equalizer_whose_presets_are_not_known_says_so() {
 fn a_model_with_no_setting_row_says_only_what_is_true() {
     let (rows, _, note) = lines(&page_of(&by_id(0x06_2410)));
     assert_eq!((rows, note), (vec![], None), "its gestures are under More");
-    let (rows, _, note) = lines(&page_of(&by_id(0x06_1812)));
-    let battery = "Device Center reads only the battery and the firmware version of these earbuds.";
-    assert_eq!((rows, note), (vec![], Some(battery)));
+    // The words for a confirmed model with nothing but its battery: the last one, the realme Buds Air 3 Neo, has game
+    // mode since 2026-12-25.
+    assert_eq!(
+        BATTERY_ONLY_NOTE,
+        "Device Center reads only the battery and the firmware version of these earbuds."
+    );
+    let mut confirmed = table_models().into_iter().filter(|m| !m.is_unconfirmed());
+    assert!(confirmed.all(dc_api::oppo::has_settings));
 }
 
 /// Trail Buds that have not said which model they are, with a Nord Buds 4's name.

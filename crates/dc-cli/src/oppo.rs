@@ -27,8 +27,10 @@ pub(crate) enum OppoChange {
     /// Select an equaliser preset.
     EqPreset {
         /// The preset: balanced, deep-bass, vocal, clear-bass, bass, bold, ultimate-sound, hd-clarity,
-        /// thundering-bass or dynaudio, as the model has them; or, for a preset that has no
-        /// agreed name, its number, as `dcx status` shows it.
+        /// thundering-bass, dynaudio, bass-boost, natural-inspiration, classic, dynamic-bass, clear,
+        /// vibrant, crisp-highs, dynaudio-original, dynaudio-high-res, default,
+        /// dynaudio-simple-clear or dynaudio-warm-soft, as the model has them; or, for a preset that
+        /// has no agreed name, its number, as `dcx status` shows it.
         #[arg(value_parser = preset_arg)]
         preset: OppoEqPreset,
     },
@@ -263,6 +265,30 @@ pub(crate) enum PresetArg {
     ThunderingBass,
     /// Dynaudio featured.
     Dynaudio,
+    /// Bass boost.
+    BassBoost,
+    /// Natural Inspiration.
+    NaturalInspiration,
+    /// Classic.
+    Classic,
+    /// Dynamic bass.
+    DynamicBass,
+    /// Clear.
+    Clear,
+    /// Vibrant.
+    Vibrant,
+    /// Crisp highs.
+    CrispHighs,
+    /// Dynaudio original sound.
+    DynaudioOriginal,
+    /// Dynaudio high-resolution.
+    DynaudioHighRes,
+    /// Default.
+    Default,
+    /// Dynaudio Simple & Clear.
+    DynaudioSimpleClear,
+    /// Dynaudio Warm & Soft.
+    DynaudioWarmSoft,
 }
 
 impl PresetArg {
@@ -278,6 +304,18 @@ impl PresetArg {
             Self::HdClarity => OppoEqPreset::HdClarity,
             Self::ThunderingBass => OppoEqPreset::ThunderingBass,
             Self::Dynaudio => OppoEqPreset::Dynaudio,
+            Self::BassBoost => OppoEqPreset::BassBoost,
+            Self::NaturalInspiration => OppoEqPreset::NaturalInspiration,
+            Self::Classic => OppoEqPreset::Classic,
+            Self::DynamicBass => OppoEqPreset::DynamicBass,
+            Self::Clear => OppoEqPreset::Clear,
+            Self::Vibrant => OppoEqPreset::Vibrant,
+            Self::CrispHighs => OppoEqPreset::CrispHighs,
+            Self::DynaudioOriginal => OppoEqPreset::DynaudioOriginal,
+            Self::DynaudioHighRes => OppoEqPreset::DynaudioHighRes,
+            Self::Default => OppoEqPreset::Default,
+            Self::DynaudioSimpleClear => OppoEqPreset::DynaudioSimpleClear,
+            Self::DynaudioWarmSoft => OppoEqPreset::DynaudioWarmSoft,
         }
     }
 }
@@ -289,9 +327,11 @@ fn preset_arg(word: &str) -> Result<OppoEqPreset, String> {
         return Ok(named.preset());
     }
     word.parse().map(OppoEqPreset::Unknown).map_err(|_| {
-        "expected balanced, deep-bass, vocal, clear-bass, bass, bold, ultimate-sound, hd-clarity, thundering-bass, dynaudio or a \
-         preset number"
-            .to_owned()
+        let names: Vec<String> = PresetArg::value_variants()
+            .iter()
+            .filter_map(|v| Some(v.to_possible_value()?.get_name().to_owned()))
+            .collect();
+        format!("expected {} or a preset number", names.join(", "))
     })
 }
 
@@ -382,6 +422,42 @@ impl ActionArg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The names of docs/json.md, typed out: each is a preset, the help and the error name each, and no other word is one.
+    #[test]
+    fn a_preset_is_taken_by_the_name_the_json_has() {
+        use clap::CommandFactory as _;
+        let names = [
+            ("balanced", OppoEqPreset::Balanced),
+            ("dynaudio", OppoEqPreset::Dynaudio),
+            ("bass-boost", OppoEqPreset::BassBoost),
+            ("natural-inspiration", OppoEqPreset::NaturalInspiration),
+            ("classic", OppoEqPreset::Classic),
+            ("dynamic-bass", OppoEqPreset::DynamicBass),
+            ("clear", OppoEqPreset::Clear),
+            ("vibrant", OppoEqPreset::Vibrant),
+            ("crisp-highs", OppoEqPreset::CrispHighs),
+            ("dynaudio-original", OppoEqPreset::DynaudioOriginal),
+            ("dynaudio-high-res", OppoEqPreset::DynaudioHighRes),
+            ("default", OppoEqPreset::Default),
+            ("dynaudio-simple-clear", OppoEqPreset::DynaudioSimpleClear),
+            ("dynaudio-warm-soft", OppoEqPreset::DynaudioWarmSoft),
+        ];
+        let error = preset_arg("loud").unwrap_err();
+        let cli = crate::args::Cli::command();
+        let help = cli
+            .find_subcommand("set")
+            .and_then(|s| s.find_subcommand("oppo"))
+            .and_then(|s| s.find_subcommand("eq-preset"))
+            .and_then(|c| c.get_arguments().find(|a| a.get_id() == "preset"))
+            .and_then(|a| a.get_help())
+            .map_or_else(String::new, ToString::to_string);
+        for (name, preset) in names {
+            assert_eq!(preset_arg(name), Ok(preset));
+            assert!(error.contains(name) && help.contains(name), "{name}");
+        }
+        assert_eq!(preset_arg("4"), Ok(OppoEqPreset::Unknown(4)));
+    }
 
     // Each subcommand's help is its own: find is not described as a gesture, and gesture keeps its
     // text (the wording is this file's doc comments).

@@ -244,13 +244,27 @@ what we may send is data, checked in production.
    Mice and keyboards on USB: `input/guard.rs`; only its `Frame` can be sent.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
-   device (rule G). For a brand BudsLink does not have, an id needs two independent sources, at least one
-   of them a capture or a read-back from real hardware (owner, 2026-12-21). The second source (GalaxyBudsClient, Gadgetbridge,
+   device (rule G). A change is offered on a model when **two separate sources agree** on the command, on its
+   values and that this model takes it: for mice and keyboards, and for earbuds and headphones since 2026-12-25
+   (owner; until then one of the two had to be a capture or a read-back from real hardware, 2026-12-21).
+   - Sources that copy each other, or two readings of the same maker's app, are one source. The private protocol
+     notes are one source at most. With one source, or sources that disagree, the setting is read only.
+   - A command proven on a sister model is no source for this model. A source that lists this model with the
+     setting is one. The brand's audit names both sources and what kind each is.
+   - The device must first answer the read in the expected form. A change is read back, or acknowledged by a
+     message the device is known to send (H5). The value before it is kept and can be put back.
+   - Where nobody is known to have tried a change on the model, the app and `dcx` say so.
+   - Known harm stays closed: a command on a never-sent list needs a new yes from the owner. Never firmware,
+     reset, pairing, calibration, renaming, a raised volume limit, a hearing warning turned off, a health test or a
+     sound in the ear, nor a change that restarts the device or drops its link, unless the app already handles it.
+     One source can have a wrong number: `docs/incidents/2026-12-01-galaxy-rf-test-mode.md`.
+
+   The second source (GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
    a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
    `docs/sony-id-audit.md` list every id and its sources.
 3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
-   is verified on hardware or dual-sourced. Where a second source disagrees or names something
+   is verified on hardware or has two separate sources (H2). Where a second source disagrees or names something
    else, we do not guess a corrected value: the command stays disabled until a capture settles it.
 4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
    allowlist is a reviewed safety decision in its own change, with the second source named.

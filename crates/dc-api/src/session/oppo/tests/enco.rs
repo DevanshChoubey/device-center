@@ -124,28 +124,27 @@ async fn free2_in_ear_detection_off_is_confirmed_by_the_read_back() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn free2_equalizer_and_game_mode_are_not_written() {
+async fn free2_equalizer_is_changed_and_game_mode_is_not() {
     // The Enco Free2's owner line does not name low latency (derived-private: PN-OPPO-91), so its game mode is
     // not left to the link.
-    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
-    for (setting, why) in [
-        (
-            OppoSetting::EqPreset(OppoEqPreset::Vocal),
-            "Device Center knows only one of these earbuds' presets, so it only shows the preset",
-        ),
-        (
-            OppoSetting::Switch(Feature::GameMode, false),
-            "not confirmed on this model yet, so Device Center only shows it",
-        ),
-    ] {
-        let (h, outcome, _) = write(&Script::free2(), setting).await;
-        assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
-            "{outcome:?}"
-        );
-        h.at(3000).await;
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-    }
+    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved text).
+    let why = "not confirmed on this model yet, so Device Center only shows it";
+    let game = OppoSetting::Switch(Feature::GameMode, false);
+    let (h, outcome, _) = write(&Script::free2(), game).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
+        "{outcome:?}"
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    // "Classic" is 0: Omega-Destroyer/PairFree 629c134, `data/oneplus/devices.json` L1622-L1643.
+    let script = Script::free2()
+        .push_step(set_at(0x0406, &[0], &[0], 1000))
+        .push_step(step(0x010F, &[], &[0, 0]));
+    let (h, outcome, _) = write(&script, OppoSetting::EqPreset(OppoEqPreset::Classic)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 impl Script {
@@ -202,15 +201,17 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-/// The six OPPO rows that have an equalizer but no preset of ours (derived-private: PN-OPPO-61 to
-/// PN-OPPO-63, PN-OPPO-69, PN-OPPO-70, PN-OPPO-71, PN-OPPO-95).
-const EQ_NOT_PORTED: [&str; 6] = [
-    "Enco Air3 Pro",
-    "Enco Air5",
-    "Enco Air5 Pro",
-    "Enco Free3",
-    "Enco X4",
-    "Enco X",
+/// Rows that have an equalizer but no preset of ours (derived-private: PN-OPPO-187, PN-OPPO-210, PN-OPPO-211,
+/// PN-OPPO-214, PN-OPPO-216, PN-OPPO-95; the realme two: Omega-Destroyer/PairFree 629c134,
+/// `data/oneplus/realme.json` L10861-L10878 and L11154-L11171).
+const EQ_NOT_PORTED: [&str; 7] = [
+    "Enco X2",
+    "Enco X3s",
+    "Enco Free4 Dynaudio",
+    "Enco Air5s（星光版）",
+    "Enco Buds3s",
+    "Buds Air 3",
+    "Buds Air 3 Neo",
 ];
 
 /// The reason the equalizer of those rows reads and is refused with.
@@ -218,7 +219,7 @@ const NOT_PORTED: &str = "this model's equalizer presets are not supported yet";
 
 impl Script {
     /// An Enco X (`061410`, reply `00 10 14 06`): the light/deep noise tree reporting Off (`01`),
-    /// in-ear detection and high-quality audio on; no equalizer read (derived-private: PN-OPPO-71).
+    /// in-ear detection and high-quality audio on; preset id 1 (derived-private: PN-OPPO-71).
     fn enco_x() -> Self {
         Self::head("OPPO Enco X", [0x10, 0x14, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -228,6 +229,7 @@ impl Script {
                 &feature_request(&[0x04, 0x18]),
                 &feature_reply(&[(0x04, 1), (0x18, 1)]),
             ))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
             .with_gestures()
     }
 }
@@ -250,28 +252,82 @@ fn an_unported_equalizer_is_not_said_to_be_missing() {
     }
 }
 
+// The names and numbers: Omega-Destroyer/PairFree 629c134, `data/oneplus/devices.json` L900-L917 (0 Default, 1
+// Dynaudio Simple & Clear, 2 Dynaudio Warm & Soft). A change counts once the read says it.
 #[tokio::test(start_paused = true)]
-async fn enco_x_equalizer_reads_not_ported_and_is_refused() {
+async fn enco_x_equalizer_is_read_by_name_and_changed() {
     let mut h = start(&Script::enco_x().text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Enco X"));
-    assert!(matches!(
-        &oppo(&s).eq_preset,
-        Reading::Unsupported { reason } if reason == NOT_PORTED
-    ));
     assert_eq!(
-        oppo(&s).noise_control,
-        confirmed(NoiseMode::Off, snapshot_at(110))
+        oppo(&s).eq_preset.value().map(|v| *v.shown()),
+        Some(OppoEqPreset::DynaudioSimpleClear)
     );
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    let (h, outcome, _) = write(
-        &Script::enco_x(),
-        OppoSetting::EqPreset(OppoEqPreset::Balanced),
-    )
-    .await;
-    assert_eq!(outcome, Err(ApiError::NotSupported { reason: NOT_PORTED }));
+    let warm = OppoSetting::EqPreset(OppoEqPreset::DynaudioWarmSoft);
+    let script = Script::enco_x()
+        .push_step(set_at(0x0406, &[2], &[0], 1000))
+        .push_step(step(0x010F, &[], &[0, 2]));
+    let (h, outcome, s) = write(&script, warm).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::DynaudioWarmSoft, snapshot_at(1030))
+    );
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    // A preset of another model is refused before any byte.
+    let other = OppoSetting::EqPreset(OppoEqPreset::Balanced);
+    let (h, outcome, _) = write(&Script::enco_x(), other).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Real OPPO Enco Buds2 answer `0103` with `060C12`, the realme Buds Q2s' id (spizganed/QuickBuds 129430c,
+// docs/OPPO-PROTOCOL.md L1113 and L1123; JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, opov1_client.py L41).
+// The exact Bluetooth name tells them apart; with any other name the id decides.
+#[tokio::test(start_paused = true)]
+async fn an_enco_buds2_that_answers_with_the_q2s_id_is_an_enco_buds2() {
+    let buds2 = |name| {
+        Script::head(name, [0x12, 0x0C, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06]),
+                &feature_reply(&[(0x06, 0)]),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            // The gesture read of the Enco Buds2's row; the Q2s' has none.
+            .push_step(step(0x0108, &[], &gesture_reply(&SYNTHETIC_TABLE)))
+    };
+    let named = |name: &'static str| {
+        let script = buds2("OPPO Enco Buds2");
+        let mut seed = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([7; 16]),
+            Some(name.to_owned()),
+            Some(crate::oppo::FAMILY_LABEL),
+            Some(dc_core::DeviceClass::Earbuds),
+        );
+        crate::oppo::oppo_unreadable(&mut seed, &ReadError::NotConnected);
+        async move { start_after(seed, &script.text(), None).await }
+    };
+    let mut h = named("OPPO Enco Buds2").await;
+    let s = h.init_done().await;
+    assert_eq!(
+        (s.model, brand_of(&s)),
+        (Some("Enco Buds2"), Some(Brand::Oppo))
+    );
+    assert_eq!(
+        oppo(&s).eq_preset.value().map(|v| *v.shown()),
+        Some(OppoEqPreset::BassBoost)
+    );
+    let h = named("My buds").await;
+    h.at(1000).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        (s.model, brand_of(&s)),
+        (Some("Buds Q2s"), Some(Brand::Realme))
+    );
 }

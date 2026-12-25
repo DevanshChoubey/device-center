@@ -216,6 +216,63 @@ fn ids(m: &OppoModel) -> Vec<u8> {
     m.features.iter().map(|f| f.id()).collect()
 }
 
+/// The presets of the row of `e`, and whether it has an equalizer that is not ported: the entry's, but for the rows
+/// whose names are from public sources.
+fn presets_of(m: &OppoModel, e: &Entry) -> (Vec<(OppoEqPreset, u8)>, bool) {
+    match m.product_id {
+        // observed, second hand: these two were read back on real pairs, and their names are the maker's
+        // (`guard::PRESETS_READ_BACK`), where the notes have no name of ours.
+        0x06_0C14 => (
+            vec![
+                (OppoEqPreset::Balanced, 0),
+                (OppoEqPreset::Bass, 1),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::Bold, 3),
+            ],
+            false,
+        ),
+        0x06_7410 => (
+            vec![
+                (OppoEqPreset::UltimateSound, 0),
+                (OppoEqPreset::HdClarity, 1),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::ThunderingBass, 3),
+                (OppoEqPreset::Dynaudio, 7),
+            ],
+            false,
+        ),
+        // Two public sources each (`guard::TWO_SOURCES`); the names are the maker's, typed out from
+        // Omega-Destroyer/PairFree 629c134 `data/oneplus/devices.json` L10142-L10168, L13166-L13196 and
+        // L13647-L13668.
+        0x06_8C10 => (
+            vec![
+                (OppoEqPreset::UltimateSound, 0),
+                (OppoEqPreset::Vocal, 1),
+                (OppoEqPreset::ThunderingBass, 2),
+            ],
+            false,
+        ),
+        0x06_C810 => (
+            vec![
+                (OppoEqPreset::UltimateSound, 0),
+                (OppoEqPreset::ThunderingBass, 1),
+                (OppoEqPreset::Vocal, 2),
+            ],
+            false,
+        ),
+        0x06_E010 => (
+            vec![
+                (OppoEqPreset::UltimateSound, 0),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::Vibrant, 3),
+                (OppoEqPreset::Dynaudio, 4),
+            ],
+            false,
+        ),
+        _ => e.presets(),
+    }
+}
+
 /// The row of one entry matches the entry, field by field.
 fn check_row(m: &OppoModel, e: &Entry) {
     let (brand, name) = e.brand_and_name();
@@ -243,30 +300,7 @@ fn check_row(m: &OppoModel, e: &Entry) {
         };
         assert_eq!((n.set.to_vec(), n.event.to_vec()), (set, event), "{name}");
     }
-    let (presets, not_ported) = match m.product_id {
-        // observed, second hand: these two were read back on real pairs, and their names are the maker's
-        // (`guard::PRESETS_READ_BACK`), where the notes have no name of ours.
-        0x06_0C14 => (
-            vec![
-                (OppoEqPreset::Balanced, 0),
-                (OppoEqPreset::Bass, 1),
-                (OppoEqPreset::Vocal, 2),
-                (OppoEqPreset::Bold, 3),
-            ],
-            false,
-        ),
-        0x06_7410 => (
-            vec![
-                (OppoEqPreset::UltimateSound, 0),
-                (OppoEqPreset::HdClarity, 1),
-                (OppoEqPreset::Vocal, 2),
-                (OppoEqPreset::ThunderingBass, 3),
-                (OppoEqPreset::Dynaudio, 7),
-            ],
-            false,
-        ),
-        _ => e.presets(),
-    };
+    let (presets, not_ported) = presets_of(m, e);
     let mut got = m.eq_presets.to_vec();
     got.sort_by_key(|(_, slot)| *slot);
     assert_eq!(got, presets.clone(), "{name}");
@@ -321,7 +355,10 @@ pub(super) fn check_table(table: &[OppoModel], source: &[Entry]) {
             .next()
             .unwrap_or_else(|| panic!("no row for {}", e.name));
         assert_eq!(row, m, "{}", e.name);
-        check_row(m, e);
+        // The Buds Air 3's row is from public data: `the_buds_air_3_row_is_from_public_data`.
+        if e.id != 0x06_0812 {
+            check_row(m, e);
+        }
         // The name finds this row and no other.
         let (brand, name) = e.brand_and_name();
         assert_eq!(model_by_label(brand, name), Some(m), "{name}");
@@ -401,10 +438,10 @@ fn the_neckbands_without_a_battery_shape_take_their_parts_from_the_reply() {
     assert_eq!(from_reply.len(), neckbands.len());
 }
 
-// The rows with no data: twenty whose entries carry none (eight of them neckbands), seven whose
+// The rows with no data: nineteen whose entries carry none (eight of them neckbands), seven whose
 // data maps to nothing of ours (the Enco M31's `statusQuery` is `05` alone, PN-OPPO-173).
 #[test]
-fn twenty_seven_rows_have_no_data() {
+fn twenty_six_rows_have_no_data() {
     let mut names: Vec<_> = unconfirmed_models()
         .filter(|m| m.has_no_data())
         .map(|m| m.name)
@@ -417,7 +454,6 @@ fn twenty_seven_rows_have_no_data() {
             "Buds Air",
             "Buds Air 2",
             "Buds Air 2 Neo",
-            "Buds Air 3",
             "Buds Air Neo",
             "Buds Q2",
             "Buds Q2s",
@@ -447,4 +483,28 @@ fn twenty_seven_rows_have_no_data() {
             .filter(|m| !m.is_unconfirmed())
             .all(|m| !m.has_no_data())
     );
+}
+
+// derived-upstream: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L10825-L10889, the
+// maker's data for the Buds Air 3, whose entry in the notes is empty (PN-OPPO-222): noise strong 3, light
+// 2, off 0, transparency 1; presets this app does not name; switches 4, 8, 11, 17 and 26, and game mode.
+// Auto answer (8) is not reported by such earbuds (PN-OPPO-145), so it is "not supported yet".
+#[test]
+fn the_buds_air_3_row_is_from_public_data() {
+    let m = model_by_product_id(0x06_0812).unwrap();
+    assert!(m.is_unconfirmed() && m.eq_not_ported() && !m.has_no_data());
+    let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };
+    assert_eq!(m.noise.len(), 4);
+    for (mode, bit) in [
+        (NoiseMode::Off, 0x01),
+        (NoiseMode::Transparency, 0x02),
+        (level(AncLevel::Low), 0x04),
+        (level(AncLevel::High), 0x08),
+    ] {
+        assert_eq!(m.noise_of(mode).unwrap().set, [bit]);
+        assert_eq!(m.mode_of_event(&[bit]), Some(mode));
+    }
+    let ids: Vec<u8> = m.features.iter().map(|f| f.id()).collect();
+    assert_eq!(ids, [4, 17, 6, 26]);
+    assert!(m.has(Feature::HearingProfile) && m.switch_not_ported(Feature::AutoAnswer));
 }

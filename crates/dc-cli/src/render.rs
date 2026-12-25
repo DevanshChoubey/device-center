@@ -408,6 +408,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         }
         let mut lines = crate::render_oppo::by_name(s);
         lines.extend(crate::render_oppo::lines(oppo));
+        lines.extend(crate::render_oppo::not_tried(s));
         return lines;
     }
     if let Some(cambridge) = &s.cambridge {

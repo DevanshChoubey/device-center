@@ -233,22 +233,22 @@ async fn a_hearing_profile_the_earbuds_do_not_report_is_not_confirmed() {
 }
 
 // Refused before any byte: no bitmap on the link, a bitmap without switch changes (bit 7 clear), a
-// row whose owner line does not name it (the Buds 4, PN-OPPO-257), an unconfirmed row (the Buds
+// row whose owner line does not name it (the Buds Pro 2, PN-OPPO-10), an unconfirmed row (the Buds
 // Ace 3, PN-OPPO-168).
 #[tokio::test(start_paused = true)]
 async fn the_hearing_profile_is_refused_where_it_is_not_named_or_listed() {
     let on = OppoSetting::Switch(Feature::HearingProfile, true);
     let mut no_bit7 = AIR7_PRO_BITMAP;
     no_bit7[1] &= !0x80;
-    let mut buds4 = Script::buds4();
-    buds4.reply(0x0100, &AIR7_PRO_BITMAP);
+    let mut pro2 = Script::buds_pro_2();
+    pro2.reply(0x0100, &AIR7_PRO_BITMAP);
     let mut ace3 = Script::buds_ace3();
     ace3.reply(0x0100, &AIR7_PRO_BITMAP);
     let cases: [(Script, &str); 5] = [
         (Script::nord3(), CAPS_NOT_READ),
         (nord3_with(&[0x01]), CAPS_NOT_READ),
         (nord3_with(&no_bit7), NO_SWITCH_SET),
-        (buds4, HEARING_NOT_NAMED),
+        (pro2, HEARING_NOT_NAMED),
         (ace3, NOT_CONFIRMED),
     ];
     for (script, reason) in cases {

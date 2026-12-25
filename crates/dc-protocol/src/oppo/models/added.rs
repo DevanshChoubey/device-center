@@ -14,7 +14,7 @@ use super::Feature::{
     DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
 };
 use super::{
-    NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel, SessionRules,
+    NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel, SessionRules, named,
 };
 
 /// Nord Buds 3: a flat tree, noise reduction slot 0, Off slot 1, Transparency slot 2, no levels and
@@ -38,18 +38,11 @@ pub(super) const NOISE_FLAT: [NoiseBytes; 3] = [
     },
 ];
 
-/// Balanced 0, Bass 1, Vocal 2 (Buds Pro 2 and Buds 3; PN-OPPO-5, PN-OPPO-1).
+/// Balanced 0, Bass 1, Vocal 2 (Buds 3; PN-OPPO-1).
 const PRESETS_0_BASS_1: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Balanced, 0x00),
     (OppoEqPreset::Vocal, 0x02),
     (OppoEqPreset::Bass, 0x01),
-];
-
-/// Buds Pro 3: Balanced 0, Vocal 2, Bass 3; Bold (1) and slot 7 have no preset of ours (PN-OPPO-2).
-const PRESETS_BUDS_PRO_3: [(OppoEqPreset, u8); 3] = [
-    (OppoEqPreset::Balanced, 0x00),
-    (OppoEqPreset::Vocal, 0x02),
-    (OppoEqPreset::Bass, 0x03),
 ];
 
 /// Nord Buds 3: Balanced 3, Vocal 4, Bass 5 (PN-OPPO-4).
@@ -106,7 +99,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_0_BASS_1,
+        eq_presets: &named::BOLD_3,
         features: &[
             InEarDetection,
             DualConnection,
@@ -144,7 +137,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_BUDS_PRO_3,
+        eq_presets: &named::BOLD_1_DYNAUDIO_7,
         features: &[InEarDetection, DualConnection, HighRes, DynamicBass],
         bass_level: false,
         session: SessionRules::Lockstep,

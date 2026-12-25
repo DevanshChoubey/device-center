@@ -12,7 +12,7 @@ The earbuds' own requests are answered, with one source each (section "Answers")
 
 The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). High-res audio (`18`) and, on the rows no owner line names for it, dual connection (`11`), every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
-realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
+realme rows, and most settings of the unconfirmed rows (sections below) are read but not changed. Since 2026-12-25 a setting is also changed where two separate public sources agree on it for the model (section "Opened with two public sources"); where another section says that such a setting is read only, that section is older. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -782,7 +782,7 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
 [unblock.md](research/unblock.md)): dynamic bass (`1D`) of the Nord Buds 3 Pro and Buds Pro 3, the equalizer of the Buds Pro 2 and Nord Buds 3, gestures
 and find of the OnePlus Buds 4 (`065414`). Not tried by us.
 
-This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection", "Find my earbuds" and "Opened with two public sources" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -825,7 +825,7 @@ are listed in the owner's private notes, outside the repo). Read 2026-12-17. Row
 rule is added. One guard change: an `OFF` row can now name noise control alone (`Target::NoiseControl`), for the
 Buds Pro 2R.
 
-This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection", "Find my earbuds" and "Opened with two public sources" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -876,7 +876,7 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/enco.rs` (`ENCO_MODELS`), tests beside them; one session test
 (`session/oppo/tests/enco.rs`, Enco Free2). No command, switch or payload rule is added.
 
-This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection", "Find my earbuds" and "Opened with two public sources" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -930,7 +930,7 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
 `crates/dc-protocol/src/oppo/models/realme.rs` (`REALME_MODELS`), tests beside them; one session test
 (`session/oppo/tests/realme.rs`, Buds T300). No command, switch or payload rule is added.
 
-This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection", "Find my earbuds" and "Opened with two public sources" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1290,14 +1290,14 @@ own data for the same product id, in PairFree `629c134` `data/oneplus/devices.js
 | OPPO Enco X3 | `067410` | [JonathanChan-geek/EncoX3-Mac `1aec5e6`](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/2026-09-23-anc-verified.md#L7-L15) (GPL-3.0) and [the first round](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/anc-first-cycle.md#L9-L15) | Off `01` (reported as `08`), Transparency `00 01`, Smart `80`, Light `40`, Medium `20`, Deep `10` | the other transparency, `00 02` |
 | OPPO Enco Free4 Dynaudio | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | Off `01`, Transparency `04`, the four levels, Adaptive `00 08` | nothing |
 
-- **The Enco Free4 (`068C10`) is read only.** Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b` `docs/DEVICE_SUPPORT.md` L13 (MIT) shows that the status values are from a real pair, not that a change was read
+- **The Enco Free4 (`068C10`) was read only until later that day.** Since then a record with its product id was found (Xocks/Enco-Free4-Control-for-macOS `0a665dc`), and section "Opened with two public sources" has it. What was known before: Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b` `docs/DEVICE_SUPPORT.md` L13 (MIT) shows that the status values are from a real pair, not that a change was read
   back. wang29a/EncoFree4Menu `380b920` `README.md` L34 (GPL-3.0) set Off and Deep on a real "Enco Free4" on 2026-09-24 and saw both reported and Deep read back, but does not give the product id:
   the Dynaudio edition (`06C010`) has the same name and answers. uninner/EncoFree4-Control `59267e5` `docs/PROTOCOL.md` (MIT) says that the answer to the question still has to be confirmed. What would settle it: a pair that answers `0103` with
   `00 10 8C 06`, each mode set with `0404`, and `010C` read after it, with the firmware.
 - **The Enco X3 differs from the notes.** The bit of the mode itself, `04`, gave `00 02` on the real pair, another transparency. So this app sends the bit of the report child, `00 01`,
   and only that answer is a confirmation. The row says so (`NOISE_X3`).
 - **How separate the sources are.** The authors knew the maker's numbers when they tried them, so the numbers may have one origin. What the earbuds reported is their own.
-- **Known harm on the Enco Free4 Dynaudio:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent: every switch of these models stays off.
+- **Known harm on the Enco Free4 Dynaudio:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent.
 - **What is missing for the rest:** each switch set, read with `010D`, and set back, with the product id and the firmware. An acknowledgement alone proves nothing.
 
 ## Equalizer of two unconfirmed models
@@ -1311,6 +1311,160 @@ Read 2026-12-25. The same two kinds of source as for noise control. The names an
 | OPPO Enco X3 | `067410` | JonathanChan-geek/EncoX3-Mac `1aec5e6` `docs/evidence/2026-09-23-audio-verified.md` L9-L16 (GPL-3.0): each set and read back, the first put back | 0 Ultimate sound, 1 HD clarity, 2 Pure vocals (`Vocal`), 3 Thundering bass, 7 Dynaudio featured; L8398-L8419. The owner did not compare names: these are the maker's alone |
 
 - **4 on the Enco X3** is the owner's own curve. It has no name here and cannot be selected here, so while it is in use nothing is offered and nothing is sent.
+
+## Opened with two public sources
+
+Read 2026-12-25, under the owner's rule of that day (`docs/engineering-rules.md` H2). A setting is changed on a model where two separate public
+sources agree on the command, its values and the model. Rows: `TWO_SOURCES` in `guard/two_sources.rs`; its tests type every byte out from
+the sources and compare it with what the encoder writes. **Nothing here was tried by us on a real device.**
+
+What counts as one source:
+
+- **The maker's data.** PairFree's `devices.json` (from HeyMelody) and `realme.json` (from realme Link), QuickBuds' `models.json` and every other
+  copy of the two apps' model lists are one source, whoever copied them. It is the first source of every row.
+- **An owner's test or record** is the second: QuickBuds marks what an owner's test of the app passed on that model (`confirmed` in `models.json`,
+  and in words in `docs/MODELS.md`), and the others say what was written to a real pair and what it answered.
+- **A program that lists the model** is the second for three rows of gestures (Gadgetbridge). Nobody says that it was tried there, so the
+  app's Touch Controls page and `dcx status` say "As far as we know, nobody has tried to change a gesture of this model yet."
+- The private notes are a source of none of these rows.
+
+Game mode, dual connection, the hearing profile and gestures also wait for what the earbuds list on the link, as on every other model
+(sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile" and "Dual connection"). Each change is read back.
+
+| Model | Id | What | Maker's data | Second source |
+| :--- | :--- | :--- | :--- | :--- |
+| OPPO Enco Air2 Pro | `063810` | equalizer: 0 Nature Balance, 1 Bass boost, 2 Clear vocals | PairFree `devices.json` L3435 to L3452 | owner's test: QuickBuds `…/assets/models.json` L101 |
+| OPPO Enco Air3i | `067010` | equalizer: 0 Nature Balance, 1 Bass boost, 2 Clear vocals | PairFree `devices.json` L7949 to L7966 | owner's test: QuickBuds `…/assets/models.json` L139 |
+| OPPO Enco Buds2 | `064810` | equalizer: 0 Nature Balance, 1 Bass boost, 2 Clear vocals | PairFree `devices.json` L4847 to L4864 | owner's test: QuickBuds `…/assets/models.json` L112 |
+| OPPO Enco Buds3 Pro | `06A850` | equalizer: 0 Nature Balance, 1 Clear vocals, 2 Bass boost | PairFree `devices.json` L11362 to L11388 | owner's test: QuickBuds `…/assets/models.json` L160 |
+| OPPO Enco Air3 Pro | `065C10` | equalizer: 0 Nature Balance, 1 Bass boost, 2 Natural Inspiration | PairFree `devices.json` L6508 to L6525 | owner's test: QuickBuds `…/assets/models.json` L126 |
+| OPPO Enco Free3 | `066010` | equalizer: 0 Nature Balance, 1 Bass boost, 2 Natural Inspiration | PairFree `devices.json` L6709 to L6726 | owner's test: QuickBuds `…/assets/models.json` L129 |
+| OPPO Enco Air5 | `06D810` | equalizer: 0 Ultimate sound, 1 Pure vocals, 2 Thundering bass | PairFree `devices.json` L13431 to L13461 | owner's test: QuickBuds `…/assets/models.json` L169 |
+| OPPO Enco X | `061410` | equalizer: 0 Default, 1 Dynaudio Simple & Clear, 2 Dynaudio Warm & Soft | PairFree `devices.json` L900 to L917 | owner's test: QuickBuds `…/assets/models.json` L75 |
+| OPPO Enco Free2 | `062010` | equalizer: 0 Classic, 1 Dynamic bass, 2 Clear vocals, 3 Clear | PairFree `devices.json` L1622 to L1643 | owner's test: QuickBuds `…/assets/models.json` L84 |
+| OPPO Enco X4 | `06EC10` | equalizer: 0 Dynaudio original sound, 1 Crisp highs, 2 Pure vocals, 3 Thundering bass, 7 Dynaudio high-resolution | PairFree `devices.json` L14330 to L14368 | owner's test: QuickBuds `…/assets/models.json` L173 |
+| OPPO Enco Air5 Pro | `06C410` | equalizer: 0 Ultimate sound, 1 Thundering bass, 2 Pure vocals | PairFree `devices.json` L12905 to L12935 | owner's record: OPPO-Earbuds-Mac-Controller `docs/PROTOCOL.md` L36 |
+| OPPO Enco Free4 | `068C10` | equalizer: 0 Ultimate sound, 1 Pure vocals, 2 Thundering bass | PairFree `devices.json` L10142 to L10168 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L16 |
+| OPPO Enco Air5s | `06C810` | equalizer: 0 Ultimate sound, 1 Thundering bass, 2 Pure vocals | PairFree `devices.json` L13166 to L13196 | owner's record: HeadBridge `docs/OppoRFCOMM.md` L197 to L221 |
+| OPPO Enco Clip2 | `06E010` | equalizer: 0 Ultimate sound, 2 Pure vocals, 3 Vibrant, 4 Dynaudio featured | PairFree `devices.json` L13647 to L13668 | owner's record: OppoPods-Next `…/virtual/x3-clip2-controls.tsv` L421 to L441 |
+| realme Buds T200 Lite | `065052` | equalizer: 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L4944 to L4974 | owner's test: QuickBuds `…/assets/models.json` L120 |
+| realme Buds Air 5 Pro | `061C12` | equalizer: 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L1812 to L1842 | owner's record: Realme-Web-Control `src/components/EQPresetCard.tsx` L10 to L13 |
+| OnePlus Buds Pro 2 | `062014` | equalizer: 3 Bold | PairFree `devices.json` L1803 to L1833 | owner's record: oneplus-buds-omarchy `docs/devices/oneplus-buds-pro-2.md` L28 to L35 |
+| OnePlus Buds Pro 2R | `063414` | equalizer: 3 Bold | PairFree `devices.json` L3238 to L3268 | owner's test: QuickBuds `…/assets/models.json` L100 |
+| OnePlus BulletsWireless Z2 ANC | `050C14` | equalizer: 2 Bold | PairFree `devices.json` L146 to L176 | owner's test: QuickBuds `…/assets/models.json` L56 |
+| OnePlus Bullets Wireless Z3 | `051014` | equalizer: 2 Bold | PairFree `devices.json` L246 to L267 | owner's test: QuickBuds `…/assets/models.json` L57 |
+| OnePlus Nord Buds 2 | `062414` | equalizer: 2 Bold | PairFree `devices.json` L2100 to L2130 | owner's test: QuickBuds `…/assets/models.json` L89 |
+| OnePlus Nord Buds 2r | `062C14` | equalizer: 1 Bold | PairFree `devices.json` L2576 to L2602 | owner's test: QuickBuds `…/assets/models.json` L94 |
+| OnePlus Buds Pro 3 | `064014` | equalizer: 1 Bold, 7 Dynaudio featured | PairFree `devices.json` L4239 to L4273 | owner's test: QuickBuds `…/assets/models.json` L108 |
+| OnePlus Buds Pro 4 | `067814` | equalizer: 1 Bold, 7 Dynaudio featured | PairFree `devices.json` L9092 to L9130 | owner's test: QuickBuds `…/assets/models.json` L146 |
+| OPPO Enco Buds2 Pro | `068010` | equalizer: 1 Bold | PairFree `devices.json` L9592 to L9609 | owner's test: QuickBuds `…/assets/models.json` L149 |
+| OPPO Enco Free4 | `068C10` | noise control: off `01`, transparency `04`, auto `80`, low `40`, medium `20`, high `10`, adaptive `00 08` | PairFree `devices.json` L10093 to L10141 | owner's record: Enco-Free4-Control-for-macOS `docs/Protocol_Notes.md` L8 |
+| OPPO Enco Air5s | `06C810` | noise control: off `01`, transparency `04`, auto `80`, low `40`, high `10` | PairFree `devices.json` L13126 to L13165 | owner's record: HeadBridge `docs/OppoRFCOMM.md` L106 to L122 |
+| OPPO Enco Air4 | `069010` | noise control: noise cancelling `01`, off `02`, transparency `04` | PairFree `devices.json` L10369 to L10385 | owner's record: realme_buds_watch_controller `docs/RELEASE_NOTES_v1.2.2.md` L29 |
+| realme Buds Air 5 | `062012` | `1A` wind noise reduction | PairFree `realme.json` L1561 to L1567 | owner's record: budtune `docs/protocol.md` L80 |
+| realme Buds Air 5 | `062012` | `09` vocal enhancement | PairFree `realme.json` L1561 to L1567 | owner's record: budtune `docs/protocol.md` L79 |
+| realme Buds Air 5 Pro | `061C12` | `06` game mode | PairFree `realme.json` L1856 to L1859 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L13 |
+| realme Buds Air 5 Pro | `061C12` | `0B` hearing profile | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L14 |
+| realme Buds Air 5 Pro | `061C12` | `1B` 3D audio | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L15 |
+| realme Buds Air 5 Pro | `061C12` | `04` in-ear detection | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L16 |
+| realme Buds Air 5 Pro | `061C12` | `09` vocal enhancement | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/DynamicBassCard.tsx` L46 |
+| realme Buds Air 5 Pro | `061C12` | `1A` wind noise reduction | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/DynamicBassCard.tsx` L47 |
+| realme Buds T310 | `063C12` | `09` vocal enhancement | PairFree `realme.json` L7344 to L7350 | owner's record: sammy-buds-ai `test-runs/2026-12-15_campaign-1/REPORT.md` L72 |
+| realme Buds T310 | `063C12` | `1D` dynamic bass | QuickBuds `models.json` L104 | owner's record: sammy-buds-ai `test-runs/2026-12-15_campaign-1/REPORT.md` L75 |
+| realme Buds T500 Pro | `066452` | `1D` dynamic bass | QuickBuds `models.json` L133 | owner's record: realme-t500-control `app.js` L49 |
+| OnePlus Nord Buds 3 | `065014` | `1D` dynamic bass | PairFree `devices.json` L5833 to L5837 | owner's record: Mybuds `PROTOCOL.md` L14 |
+| OPPO Enco Free4 | `068C10` | `04` in-ear detection | PairFree `devices.json` L10347 to L10353 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L20 |
+| OPPO Enco Free4 | `068C10` | `06` game mode | PairFree `devices.json` L10335 to L10346 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L24 |
+| OPPO Enco Free4 Dynaudio | `06C010` | `04` in-ear detection | PairFree `devices.json` L12837 to L12843 | owner's record: oppo-enco-controller `docs/VERIFIED.md` L76 |
+| OPPO Enco Free4 Dynaudio | `06C010` | `06` game mode | PairFree `devices.json` L12825 to L12836 | owner's record: oppo-enco-controller `docs/VERIFIED.md` L78 |
+| OPPO Enco Free4 Dynaudio | `06C010` | `0B` hearing profile | PairFree `devices.json` L12837 to L12843 | owner's record: oppo-enco-controller `docs/VERIFIED.md` L79 |
+| OPPO Enco Free4 Dynaudio | `06C010` | `11` dual connection | PairFree `devices.json` L12837 to L12843 | owner's record: oppo-enco-controller `docs/VERIFIED.md` L80 |
+| OPPO Enco Air5s | `06C810` | `04` in-ear detection | PairFree `devices.json` L13362 to L13369 | owner's record: HeadBridge `docs/OppoRFCOMM.md` L200 |
+| OPPO Enco Air5s | `06C810` | `0B` hearing profile | PairFree `devices.json` L13362 to L13369 | owner's record: HeadBridge `docs/OppoRFCOMM.md` L200 |
+| OPPO Enco Air5s | `06C810` | `11` dual connection | PairFree `devices.json` L13362 to L13369 | owner's record: HeadBridge `docs/OppoRFCOMM.md` L200 |
+| OPPO Enco X2 | `063C10` | `06` game mode | PairFree `devices.json` L3772 to L3781 | owner's record: FlymeEars `README.md` L106 |
+| realme Buds Air 3 | `060812` | `04` in-ear detection | PairFree `realme.json` L10879 to L10885 | owner's test: QuickBuds `…/assets/models.json` L67 |
+| realme Buds Air 3 | `060812` | `0B` hearing profile | PairFree `realme.json` L10879 to L10885 | owner's test: QuickBuds `…/assets/models.json` L67 |
+| realme Buds Air 3 | `060812` | `11` dual connection | PairFree `realme.json` L10879 to L10885 | owner's test: QuickBuds `…/assets/models.json` L67 |
+| realme Buds Air 3 | `060812` | `06` game mode | PairFree `realme.json` L10887 to L10889 | owner's test: QuickBuds `…/assets/models.json` L67 |
+| realme Buds Air 3 Neo | `061812` | `06` game mode | PairFree `realme.json` L11172 to L11174 | owner's test: QuickBuds `…/assets/models.json` L79 |
+| OnePlus Buds 4 | `065414` | `0B` hearing profile | PairFree `devices.json` L6106 to L6113 | owner's test: QuickBuds `…/assets/models.json` L121 |
+| OnePlus Buds 4 | `065414` | `11` dual connection | PairFree `devices.json` L6106 to L6113 | owner's test: QuickBuds `…/assets/models.json` L121 |
+| realme Buds Wireless 5 ANC | `051412` | `11` dual connection | PairFree `realme.json` L7889 to L7896 | owner's test: QuickBuds `…/assets/models.json` L58 |
+| realme Buds T200 Lite | `065052` | `11` dual connection | PairFree `realme.json` L4975 to L4977 | owner's test: QuickBuds `…/assets/models.json` L120 |
+| realme Buds T200 Lite | `065052` | `06` game mode | PairFree `realme.json` L4978 to L4980 | owner's test: QuickBuds `…/assets/models.json` L120 |
+| OPPO Enco X3 | `067410` | `11` dual connection | PairFree `devices.json` L8610 to L8617 | owner's record: OppoPods-Next `…/virtual/x3-clip2-controls.tsv` L101 to L106 |
+| OPPO Enco Clip2 | `06E010` | `11` dual connection | PairFree `devices.json` L13811 to L13817 | owner's record: OppoPods-Next `…/virtual/x3-clip2-controls.tsv` L446 to L452 |
+| realme Buds Air Pro | `200006` | `06` game mode | PairFree `realme.json` L10683 to L10684 | owner's record: QuickBuds `docs/OPPO-PROTOCOL.md` L1225 |
+| OPPO Enco Air | `061810` | gestures: double tap, triple tap, hold; functions `00`, `01`, `05`, `06`, `11`, `0B`, `0C`, each where the maker lists it for that gesture | PairFree `devices.json` L1165 to L1244 | program that lists the model: gadgetbridge-webhook `…/devices/oppo/OppoEncoAirCoordinator.java` L52 to L77 |
+| OPPO Enco Air2 | `063410` | gestures: double tap, triple tap, hold; functions `00`, `01`, `05`, `06`, `11`, `0B`, `0C`, each where the maker lists it for that gesture | PairFree `devices.json` L3113 to L3181 | program that lists the model: gadgetbridge-webhook `…/devices/oppo/OppoEncoAir2Coordinator.java` L23 to L32 |
+| realme Buds T100 | `060020` | gestures: double tap, triple tap; functions `00`, `01`, `05`, `06`, `0B`, `0C`, each where the maker lists it for that gesture | PairFree `realme.json` L11959 to L12199 | program that lists the model: gadgetbridge-webhook `…/devices/realme/RealmeBudsT100Coordinator.java` L49 to L72 |
+| realme Buds T200 Lite | `065052` | gestures: double tap, triple tap; functions `00`, `01`, `05`, `06`, `0B`, `0C`, each where the maker lists it for that gesture | PairFree `realme.json` L4982 to L5222 | owner's test: QuickBuds `…/assets/models.json` L120 |
+| realme Buds Air 5 Pro | `061C12` | gestures: double tap, triple tap; functions `00`, `01`, `05`, `06`, each where the maker lists it for that gesture | PairFree `realme.json` L1863 to L2038 | owner's record: Realme-Web-Control `src/components/TouchControlsCard.tsx` L11 to L17 |
+| OPPO Enco Free4 | `068C10` | gestures: single tap, double tap, triple tap; functions `00`, `01`, `05`, `06`, each where the maker lists it for that gesture | PairFree `devices.json` L10169 to L10334 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L18 |
+
+Projects, commits and licences (facts only, no code was copied):
+
+- 1215chen/realme_buds_watch_controller `188523b`: MIT
+- biu-ykxl/oppo-enco-controller `4cfd976`: GPL-3.0
+- cnnceart/FlymeEars `c10d596`: GPL-3.0-only
+- codeRisshi25/realme-t500-control `01be41e`: GPL-3.0
+- DuGanTaDa/Realme-Web-Control `83f8914`: MIT
+- Galaxy1108/gadgetbridge-webhook `05de261`: AGPL-3.0-or-later (a copy of Gadgetbridge)
+- GazzasaurusRex/oneplus-buds-omarchy `b85229d`: MIT
+- herenickname/HeadBridge `8b38a1d`: MIT
+- Omega-Destroyer/PairFree `629c134`: GPL-3.0
+- pnagasaisamith/sammy-buds-ai `8d16c0d`: MIT
+- rorcoder999/budtune `3c1c12f`: no licence file
+- spizganed/QuickBuds `129430c`: GPL-3.0
+- Vignesh150606/Mybuds `b3ee419`: no licence file
+- Xocks/Enco-Free4-Control-for-macOS `0a665dc`: GPL-3.0
+- yoejian233-byte/OppoPods-Next `e778730`: GPL-3.0
+- Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b`: MIT
+
+Notes on single rows:
+
+- **Names.** "Nature Balance" is Balanced here, "Clear vocals" and "Pure vocals" are Vocal, and realme's "Bass Boost" is Deep bass, as on the rows
+  that had them. Every other preset has the maker's name.
+- **OPPO Enco Air4.** The second project took its table from QuickBuds; what counts is that its user tried the three modes again on a real pair. The bytes
+  are in its `DeviceProfile.kt` L47 to L51.
+- **realme Buds Air 5.** The record is the maker's app talking to a real pair, which answered each change with `00`.
+- **realme Buds Air 5 Pro.** The project was made on a real pair and marks the equalizer, dynamic bass, feature switches and touch controls as working
+  (`README.md` L1509 to L1516). It gives `0B`, `0C` and `11` other meanings than the maker's data does, so those gesture functions stay out. Its author also read the maker's app, so the numbers may have one origin; that they work on the real pair
+  is the author's own record.
+- **realme Buds T500 Pro.** The byte is in `app.js`; the project's `README.md` L15 and L44 to L47 name the switch, the model and the firmware it was tried with (`1.1.0.47`).
+- **OPPO Enco Free4 Dynaudio.** Only "on" was written for the four switches, and each was answered with `00`.
+- **OPPO Enco Clip2 and X3.** The frames were recorded from real pairs. The bitmap of the Clip2 there lists 3D audio by type (bit 47), so `1B` stays closed.
+- **realme Buds Air Pro and T200 Lite.** Their bitmaps end early (`FF FF`; `BF 5C C0 20 45 00`, onlymash/WaveTune `f3294d2` `docs/api/OPPO_BLUETOOTH_API.md` L201 to
+  L208, GPL-3.0), so they are on `GAME_SHORT_BITMAP`. The T200 Lite's game mode is also in wergio/GameModeTray `8aa44d5` `profiles/realme-buds-t200-lite.json`, with its answers.
+- **OPPO Enco Buds2.** Real pairs answer the question for their product id with `060C12`, the realme Buds Q2s' id (QuickBuds `docs/OPPO-PROTOCOL.md` L1113 and
+  L1123; JASSIJAWA/oppo-enco-buds2-windows-dashboard `345bf5c` `opov1_client.py` L41). With that id and the exact Bluetooth name "OPPO Enco Buds2" they are
+  read as the Enco Buds2; a renamed pair is still read as the Q2s. Its bitmap is four bytes long (`9B 2C 50 80`), so it is on `GAME_SHORT_BITMAP`.
+- **realme Buds Air 3 and Air 3 Neo** had no settings here. Their rows now have what the maker's data lists; noise control and wind noise reduction of the
+  Air 3 are read, with one source.
+
+### What stays closed, and why
+
+| Model | Setting | Why |
+| :--- | :--- | :--- |
+| OPPO Enco X2 `063C10` | dual connection | two sources agree, but turning it on restarted a real pair (FlymeEars `README.md` L147) |
+| OPPO Enco X2 | noise control | its tree has two transparencies, as the Enco X3's, where `04` turned on the other one; no source says what a real X2 reports after a change |
+| OPPO Enco X2 | equalizer | the owner's record does not say which number is which name |
+| OPPO Enco Free4 `068C10` | dual connection | only the value it already had was written (Enco-Free4-Control `Feature_Status.md` L21) |
+| OPPO Enco Free4, Free4 Dynaudio | 3D audio | it dropped the link of a real Free4 Dynaudio (oppo-enco-controller `docs/VERIFIED.md` L83) |
+| OPPO Enco Air5s, Clip2 | 3D audio, game mode of the Air5s | they switch it with `0422` and `0423`, which are not sent |
+| OPPO Enco X3, Air5s | gestures | the records write the whole table at once, this app writes one gesture |
+| OPPO Enco Buds3 Pro+ `06A010` | noise control | the sources disagree about off and noise cancelling |
+| OnePlus Nord Buds 2 `062414` | noise control | the sources disagree about the same two |
+| realme Buds Air Pro `200006` | noise control | the maker's data writes it with kind `02`, an owner's record with kind `01` |
+| realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
+| realme Buds Air 5 | auto answer, dynamic bass | the earbuds do not report the first; the maker's data does not list switch `1D` for the model |
+| realme Buds Air6 Pro | vocal enhancement | a real pair lists it (buds-lite), but no record of a change |
+| OPPO Enco Buds2 Pro, Air2 Pro, Free2; OnePlus Buds Pro 2, Pro 2R | game mode | no owner's test names it, or the owner says that it does not work |
+| realme Buds T01 | equalizer | the sources disagree about the names |
+| every model | high-res audio | it drops the link or is refused |
+| every model not on the list before | find my earbuds | a sound in the ear; no model was added |
+| the other unconfirmed models, DIZO included | every setting | one source, the maker's data, or none |
 
 ## Never sent
 

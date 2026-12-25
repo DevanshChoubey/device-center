@@ -156,11 +156,10 @@ fn the_hearing_profile_is_changed_and_never_shown_as_applied() {
     assert_eq!(row.retry, oppo(on));
 }
 
-// A model that has the switch and is not on the list: the OnePlus Buds 4 (`guard::HEARING_WRITES`:
-// "its line names no feature").
+// A model that has the switch and is not on the list: the OnePlus Buds Pro 2 (`guard::HEARING_WRITES`).
 #[test]
 fn a_model_not_named_only_shows_the_hearing_profile() {
-    let mut s = of(Brand::OnePlus, "Buds 4");
+    let mut s = of(Brand::OnePlus, "Buds Pro 2");
     readings(&mut s).hearing_profile = live(true);
     let all = groups_of(&s);
     let [ExtraRow::Control(Control::ReadOnly { value, line, .. })] =

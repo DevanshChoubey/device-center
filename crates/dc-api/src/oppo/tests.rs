@@ -384,8 +384,11 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
     // An owner changed a Buds 4's (pacceka-buddha/BudsControl 7a93986, docs/TESTING.md L39).
     let buds4 = model_by_product_id(0x06_5414).unwrap();
     assert!(changes_gesture(buds4, Side::Left, Gesture::DoubleTap));
+    // Two public sources open the T200 Lite's (`guard::TWO_SOURCES`); no source of the Buds Pro 2 does.
     let t200_lite = model_by_product_id(0x06_5052).unwrap();
-    assert!(!changes_gesture(t200_lite, Side::Left, Gesture::DoubleTap));
+    assert!(changes_gesture(t200_lite, Side::Left, Gesture::DoubleTap));
+    let pro2 = model_by_product_id(0x06_2014).unwrap();
+    assert!(!changes_gesture(pro2, Side::Left, Gesture::DoubleTap));
     let ace3 = model_by_product_id(0x06_6414).unwrap();
     assert!(!changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
     // Gestures do not make a model writable on the app's page.
@@ -480,9 +483,28 @@ fn a_change_that_is_not_made_has_its_reason() {
 #[test]
 fn which_models_have_something_to_show_and_to_change() {
     assert!(changes_nothing(budslink_wireless3()));
-    let t200_lite = model_by_product_id(0x06_5052).unwrap();
-    assert!(reads_only(t200_lite) && !changes_nothing(t200_lite));
-    assert!(has_settings(t200_lite));
-    assert!(!has_settings(model_by_product_id(0x06_1812).unwrap()));
+    // The realme Buds T01: its equalizer is read only and its game mode waits for the link.
+    let t01 = model_by_product_id(0x06_4412).unwrap();
+    assert!(reads_only(t01) && !changes_nothing(t01));
+    assert!(has_settings(t01));
+    assert!(has_settings(model_by_product_id(0x06_1812).unwrap()));
+    assert!(!has_settings(model_by_product_id(0xC7_0A70).unwrap()));
     assert!(has_settings(model_by_product_id(0x06_2410).unwrap()));
+}
+
+// Two public sources open the gestures of the realme Buds T100 and the OPPO Enco Air and Air2, and neither says that
+// somebody tried one there; an owner did on every other model whose gestures are changed (`guard::TWO_SOURCES`).
+#[test]
+fn only_gestures_nobody_is_known_to_have_tried_are_said_to_be() {
+    let mut said = Vec::new();
+    for m in dc_protocol::oppo::models::all_models() {
+        if let Some(text) = gestures_not_tried(m) {
+            assert_eq!(
+                text,
+                "As far as we know, nobody has tried to change a gesture of this model yet. A change counts only when the earbuds confirm it."
+            );
+            said.push(m.name);
+        }
+    }
+    assert_eq!(said, ["Buds T100", "Enco Air", "Enco Air2"]);
 }

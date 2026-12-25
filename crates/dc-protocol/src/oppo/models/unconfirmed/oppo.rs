@@ -13,6 +13,7 @@ use super::super::Feature::{
 use super::super::NOISE_NORD4;
 use super::super::OppoEqPreset::{Bass, Dynaudio, HdClarity, ThunderingBass, UltimateSound, Vocal};
 use super::super::added::NOISE_FLAT;
+use super::super::named;
 use super::{NOISE_NORD4_ADAPTIVE, NOISE_NORD4_NO_MID, NOISE_X3, OppoModel, row};
 
 /// The models, in the order of the source's list (PN-OPPO-172 to PN-OPPO-216). The Enco Air Lite,
@@ -229,14 +230,14 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         &[(Vocal, 0x02)],
         &[GameMode],
     ),
-    // PN-OPPO-200. equalizer not ported.
+    // PN-OPPO-200. The equalizer: `guard::TWO_SOURCES`.
     row(
         0x06_8C10,
         Oppo,
         "Enco Free4",
         true,
         &NOISE_NORD4_ADAPTIVE,
-        &[],
+        &named::ULTIMATE_VOCALS_BASS,
         &[
             InEarDetection,
             DualConnection,
@@ -373,14 +374,14 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
             SpatialAudio,
         ],
     ),
-    // PN-OPPO-212. equalizer not ported.
+    // PN-OPPO-212. The equalizer: `guard::TWO_SOURCES`.
     row(
         0x06_C810,
         Oppo,
         "Enco Air5s",
         true,
         &NOISE_NORD4_NO_MID,
-        &[],
+        &named::ULTIMATE_BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,
@@ -389,14 +390,14 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
             DynamicBass,
         ],
     ),
-    // PN-OPPO-213. equalizer not ported.
+    // PN-OPPO-213. The equalizer: `guard::TWO_SOURCES`.
     row(
         0x06_E010,
         Oppo,
         "Enco Clip2",
         true,
         &[],
-        &[],
+        &named::CLIP2,
         &[
             InEarDetection,
             DualConnection,

@@ -278,10 +278,10 @@ async fn refusals_send_nothing() {
             reason: NO_GESTURE_SET
         })
     );
-    // The realme Buds T200 Lite: its owner names no feature (PN-OPPO-137).
-    let mut t200_lite = Script::t200_lite();
-    t200_lite.reply(0x0100, &AIR7_PRO_BITMAP);
-    let (outcome, _) = write(&t200_lite, LEFT_DOUBLE_PLAY).await;
+    // The Buds Pro 2: its owner line names no gestures (PN-OPPO-10).
+    let mut pro2 = Script::buds_pro_2();
+    pro2.reply(0x0100, &AIR7_PRO_BITMAP);
+    let (outcome, _) = write(&pro2, LEFT_DOUBLE_PLAY).await;
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {

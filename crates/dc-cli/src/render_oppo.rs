@@ -29,6 +29,16 @@ pub(crate) fn by_name(s: &DeviceSnapshot) -> Vec<(String, String)> {
         .collect()
 }
 
+/// That nobody is known to have tried a change the app and `dcx` offer on this model. None for every
+/// other device.
+pub(crate) fn not_tried(s: &DeviceSnapshot) -> Vec<(String, String)> {
+    dc_api::oppo::model(s)
+        .and_then(dc_api::oppo::gestures_not_tried)
+        .map(|text| ("Gestures".to_owned(), text))
+        .into_iter()
+        .collect()
+}
+
 /// The OPPO lines of a status block, as (label, text).
 pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
     let setting = |label: &str, text: String| (label.to_owned(), text);
@@ -234,6 +244,18 @@ fn eq_preset(p: OppoEqPreset) -> String {
         OppoEqPreset::HdClarity => "HD clarity".to_owned(),
         OppoEqPreset::ThunderingBass => "thundering bass".to_owned(),
         OppoEqPreset::Dynaudio => "Dynaudio featured".to_owned(),
+        OppoEqPreset::BassBoost => "bass boost".to_owned(),
+        OppoEqPreset::NaturalInspiration => "Natural Inspiration".to_owned(),
+        OppoEqPreset::Classic => "classic".to_owned(),
+        OppoEqPreset::DynamicBass => "dynamic bass".to_owned(),
+        OppoEqPreset::Clear => "clear".to_owned(),
+        OppoEqPreset::Vibrant => "vibrant".to_owned(),
+        OppoEqPreset::CrispHighs => "crisp highs".to_owned(),
+        OppoEqPreset::DynaudioOriginal => "Dynaudio original sound".to_owned(),
+        OppoEqPreset::DynaudioHighRes => "Dynaudio high-resolution".to_owned(),
+        OppoEqPreset::Default => "default".to_owned(),
+        OppoEqPreset::DynaudioSimpleClear => "Dynaudio Simple & Clear".to_owned(),
+        OppoEqPreset::DynaudioWarmSoft => "Dynaudio Warm & Soft".to_owned(),
         OppoEqPreset::Unknown(id) => format!("preset {id} (no name known)"),
     }
 }
@@ -752,5 +774,32 @@ mod tests {
             // Local wording: a model's list can hold a preset without a name (Nord Buds 3 Pro, T01).
             "preset 9 (no name known)"
         );
+    }
+
+    // Two public sources open the gestures of the OPPO Enco Air, and neither says that somebody tried one there; an
+    // owner did on the OnePlus Buds 4.
+    #[test]
+    fn status_says_what_nobody_is_known_to_have_tried() {
+        let of = |brand, model| {
+            let mut s = DeviceSnapshot::not_connected(
+                dc_core::DeviceId::from_bytes([1; 16]),
+                Some("Studio Cans".to_owned()),
+                Some(model),
+                None,
+            );
+            s.brand = Some(brand);
+            s.oppo = Some(all_not_connected());
+            s
+        };
+        let said = not_tried(&of(dc_core::Brand::Oppo, "Enco Air"));
+        assert_eq!(
+            said,
+            [(
+                "Gestures".to_owned(),
+                "As far as we know, nobody has tried to change a gesture of this model yet. A change counts only when the earbuds confirm it."
+                    .to_owned()
+            )]
+        );
+        assert_eq!(not_tried(&of(dc_core::Brand::OnePlus, "Buds 4")), []);
     }
 }

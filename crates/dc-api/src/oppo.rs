@@ -16,7 +16,7 @@
 use dc_core::{LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::guard::{
-    CAPS_NOT_READ, every_change_off, set_eq_preset, write_off, write_off_on_link,
+    CAPS_NOT_READ, every_change_off, set_eq_preset, untried, write_off, write_off_on_link,
 };
 use dc_protocol::oppo::messages::Request;
 
@@ -31,6 +31,7 @@ pub use dc_protocol::oppo::models::{
 
 use crate::DeviceSnapshot;
 use crate::find_sound::FindSound;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::time_out;
 
 /// The readings only OPPO-family earbuds have. Battery, parts and firmware are in the generic
@@ -538,6 +539,31 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
     // The guard also refuses a function byte it does not send (voice assistant).
     let sent = !matches!(setting, OppoSetting::Gesture(..)) || request.encode(0).is_ok();
     sent && write_off(model, &request).is_none()
+}
+
+/// Whether this app changes `setting` on `model` on some link: at once ([`changes`]), or once the
+/// earbuds' capabilities read on the link allow it.
+#[must_use]
+pub fn may_change(model: &OppoModel, setting: OppoSetting) -> bool {
+    changes(model, setting) || change_refusal(model, setting) == Some(CAPS_NOT_READ)
+}
+
+/// That, as far as we know, nobody has tried to change a gesture of `model`, though two separate
+/// sources agree how and this app offers it. `None` for every other model.
+#[must_use]
+pub fn gestures_not_tried(model: &OppoModel) -> Option<String> {
+    let new = Gesture::ALL.into_iter().any(|gesture| {
+        offered(model, gesture).into_iter().any(|action| {
+            gesture_request(model, Side::Left, gesture, action, 0b10)
+                .is_some_and(|request| untried(model, &request))
+        })
+    });
+    new.then(|| {
+        format!(
+            "{NOT_TRIED_START} to change a gesture of this model yet. A change counts only when the earbuds \
+             confirm it."
+        )
+    })
 }
 
 /// Why this app only reads `setting` on `model`, as a sentence without its capital and full stop.
