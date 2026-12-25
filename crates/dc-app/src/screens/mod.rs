@@ -79,6 +79,7 @@
     reason = "layout maths in points; rule A8 allows it in dc-app"
 )]
 
+pub mod actions;
 pub mod add;
 pub mod add_dialogs;
 mod bar;
@@ -205,6 +206,8 @@ pub enum Intent {
     Check(check::CheckIntent),
     /// Something on a page of the scenes, or their line on Home.
     Scene(scenes::SceneIntent),
+    /// Something a page about actions asks for.
+    Action(crate::actions::ActionIntent),
     /// "Report that it works": a step of it.
     Report(report::ReportIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).

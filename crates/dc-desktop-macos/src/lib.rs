@@ -14,6 +14,7 @@ pub mod front;
 pub mod hotkey;
 pub mod output;
 mod pick;
+pub mod typing;
 
 #[cfg(target_os = "macos")]
 mod sys;

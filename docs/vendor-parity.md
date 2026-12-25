@@ -43,7 +43,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Polling rate | medium | yes, the same mice; `protocol/input/logitech/stored.rs` | device | hardly tried |
 | Simple button changes: key, mouse button, media key [GH1] | high | partly: mice with profiles in memory; not left and right; `protocol/input/logitech/buttons.rs` | device | DPI, profile and tilt cannot be chosen as an action (`dc-core/src/input_keys.rs`) |
 | Another profile for each game or program, by itself [GH1, GH3] | high | no; `api/desktop/press.rs` has the only actions there are | app | not built |
-| Macros, text blocks, opening programs [GH1] | medium | no; `protocol/input/logitech/never.rs`, `dc-core/src/input_keys.rs` | app; a simple macro also device `?` | not built; stored macros have no second source here |
+| Macros, text blocks, opening programs [GH1] | medium | yes, while the app runs, on every device whose keys can be changed; `desktop/typing.rs`, `api/actions/`, `docs/actions.md` | app; a simple macro also device `?` | not tried with a real mouse; no endless repeat, no mouse clicks in a sequence; stored macros have no second source here |
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | no; `protocol/input/logitech/buttons.rs` | device or app `?` | not built |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
@@ -80,7 +80,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
 | Hypershift, a second set of buttons [RZ1] | medium | no; `protocol/input/razer/buttons.rs` | device or app `?` | not built; the mouse has the layer, we keep it as it is |
-| Macros, recorded [RZ3] | medium | no; `protocol/input/razer/lists.rs` (never sent) | app, some in the device `?` | not built |
+| Macros, recorded [RZ3] | medium | yes, keys only and while the app runs; `docs/actions.md` | app, some in the device `?` | no mouse clicks or moves; stored macros: `protocol/input/razer/lists.rs` (never sent) |
 | Lights: off, one colour, breathing, all colours | high | yes; `protocol/input/razer/lighting.rs` | device | wave and reactive are shown and not offered: one source |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
@@ -335,7 +335,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 |---|---|---|---|---|
 | 1 | Buttons, wheel and gestures of Logitech office mice and keyboards (MX and similar), also over Bluetooth and Unifying | Options+ | L | reading them over Bluetooth; a safe way on Unifying under Linux; taking a button over while we run (1B04) and playing the action ourselves |
 | 2 | Another profile for each program, by itself | G HUB, Options+, Synapse, GG, iCUE | L (M without Wayland) | our own profiles; knowing the program in front; choosing a stored profile and not writing the memory each time |
-| 3 | Macros, text, opening a program, DPI and profile buttons | the same, Akko, VIA | L (S for DPI and profile buttons where the device has them) | more actions in `dc-core/src/input_keys.rs`; a player of our own; a copy before stored macros are overwritten |
+| 3 | Macros that the device stores (macros, text and opening a program are there while the app runs, `docs/actions.md`), DPI and profile buttons | the same, Akko, VIA | L (S for DPI and profile buttons where the device has them) | a copy before stored macros are overwritten |
 | 4 | Corsair: change anything at all | iCUE | L | the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
 | 5 | Lights: more effects, a colour for each key, all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | M for one colour everywhere; L for the rest | a colour command for whole devices first; for live effects a rule for lights that cannot be read back |
 | 6 | Headphone equalizer that works everywhere: eight Galaxy models, Soundcore, JBL, Jabra, Sennheiser, OPPO own bands | most headphone apps | M per brand; L for our own on Windows and macOS | recordings; or our sound correction, which today is Linux only |
@@ -353,7 +353,7 @@ the DPI and profile actions on mice that have them, where two sources agree.
 |---|---|---|---|
 | **A. Our own profiles** | a named set of settings for one or more devices, put on by hand, by shortcut or by B. "Office": noise cancelling on, white light, DPI 1000 | the settings of `api/snapshot.rs` and `dc-core/src/input.rs`, which already confirm each change | 2; also Jabra's Moments and most of Sennheiser's Sound Zones |
 | **B. The program in front** | puts on a profile when a program comes to the front | A | 2 |
-| **C. Actions and macros** | a button types text, opens a program, plays a macro, does a gesture | the shortcuts of `desktop/shortcuts.rs`; taking buttons over per brand | 1, 3 |
+| **C. Actions and macros** (built but for gestures and taking buttons over, `docs/actions.md`) | a button types text, opens a program, plays a macro, does a gesture | the shortcuts of `desktop/shortcuts.rs`; taking buttons over per brand | 1, 3 |
 | **D. Lights together** | one colour, or off, on every device; later live effects | `InputSetting::Light` in `dc-core/src/input.rs` | 5 |
 | **E. Export and import** | one file with profiles, keys and equalizer; also for a new computer | `api/input_devices/backups.rs`, `desktop/soundfix/store.rs` | the cloud copies of Options+ and Synapse, without a cloud |
 | **F. Equalizer in the computer** | the same equalizer for every headphone, whatever its maker | `desktop/soundfix.rs` | 6, a part of 10 |

@@ -49,6 +49,8 @@ fn status(phase: Phase) -> Status {
 
 fn settings(status_now: Status) -> (Rig, Remote) {
     let mut rig = Rig::state("settings.dark");
+    // The last groups are under the edge of the usual window.
+    rig.resize(1140.0, 1300.0, 1.0);
     let remote = rig.use_updates();
     remote.set(status_now);
     rig.step();
@@ -64,7 +66,8 @@ fn home(status_now: Status) -> (Rig, Remote) {
 
 #[test]
 fn a_build_that_cannot_check_shows_no_update_rows() {
-    let rig = Rig::state("settings.dark");
+    let mut rig = Rig::state("settings.dark");
+    rig.resize(1140.0, 1300.0, 1.0);
     assert_eq!(rig.count(SWITCH), 0);
     assert!(!shown(&rig, "Updates"));
     assert!(shown(&rig, "None · works fully offline"));
