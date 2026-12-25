@@ -36,48 +36,54 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | MonsGeek M1 V5 TMR | Its lights only |
 | Logitech G502 X LIGHTSPEED, by its receiver | Its DPI and polling rate are shown. No change was tried |
 
-**Everything else below is built and not tried yet with this app.** We build it from what other open projects and owners found out. Our rule: a setting is only changed with a command that two sources agree on, or that was recorded from a real device ([the rule](docs/engineering-rules.md#h-wire-safety)). Where the sources are weaker, the pages in [docs](docs) say so. If you have one of these devices, [your report](#tell-us-if-it-works) is what we need most.
+**Everything else below is not tried yet with this app.** What the app may send to a device follows [strict rules](docs/engineering-rules.md#h-wire-safety). If you have one of these devices, [your report](#tell-us-if-it-works) is what we need most.
+
+**Looking for your model?** Search for its name in [the list of headphones and earbuds](docs/devices.md), [of mice and keyboards](docs/input-id-audit.md) or [of gaming headsets](docs/headset-id-audit.md). Or start the app: the page of your device says at once what is known about it. In a terminal, `dcx status <device>` does the same for headphones, and `dcx input` for mice and keyboards.
 
 ### Headphones and earbuds
 
-The number is how many models the app knows. Some of them it only knows by name, and then it shows and changes nothing.
+"By name only" means: the app says which model it is, and shows and changes nothing else.
 
-| Brand, models | Shows | Can change |
+| Brand | Models recognised | Settings can be changed on |
 | :--- | :--- | :--- |
-| Sony: 25 | Battery, noise control, equalizer, more | Most of these, on all but two models |
-| Samsung Galaxy Buds: 13 | Battery, noise control, sound, touch | Noise cancelling or ambient sound on all, the equalizer on 8 |
-| Apple AirPods, Beats: 31 | Linux only: battery, charging, on most earbuds also if they are worn | The noise control mode, where there is one |
-| Bose: 21 | 17 models: battery and firmware, on 13 also settings | Settings on 11 |
-| Nothing, CMF: 19 | Battery, noise control, equalizer, more | The same, but not every setting on every model |
-| OnePlus, OPPO, realme: 135 | Battery, on most also settings | Settings on 52, noise control on a few more |
-| Soundcore: 41 | 16 models: battery and settings | Settings on 8 |
-| Xiaomi, Redmi: 38 | 36 models: battery; 24 models: settings | Settings on 8 |
-| Google Pixel Buds Pro, Pro 2, 2a | Battery, settings | Noise control, equalizer; more on the Pro and Pro 2 |
-| Sennheiser: 9 | Battery | Settings on 6 |
-| Huawei, Honor: 45 | 24 models: battery | Settings on 16 |
-| vivo, iQOO: 43 | 5 models: battery and settings | Settings on 5 |
-| Jabra: 33 | 4 models: settings and battery (on 2 of them only the case's) | Noise control and equalizer on 2 |
-| JBL: 4 | Linux only: battery, settings | Noise control on 3 |
-| Edifier: 42 | 14 models: battery | Noise control on 11, on some also the equalizer |
-| Cambridge Audio Melomania A100 | Battery | Noise control, mono sound |
-| Others with Google Fast Pair | What the device reports | Noise control, if the device takes it |
+| Sony | 25 | 23: noise control, equalizer and more |
+| Samsung Galaxy Buds | 13 | 13: noise cancelling or ambient sound; the equalizer on 8 |
+| Apple AirPods, Beats (Linux only) | 31 | 15: the noise control mode |
+| Bose | 21, of these 4 by name only | 11 |
+| Nothing, CMF | 21 | 19: noise control, equalizer and more, by model |
+| OnePlus | 32 | 18, and noise control on 1 more |
+| OPPO | 58 | 13, and noise control on 3 more |
+| realme | 45 | 21 |
+| Soundcore | 41, of these 25 by name only | 8 |
+| Xiaomi, Redmi | 38 | 8 |
+| Google Pixel Buds | Pro, Pro 2, 2a | all 3: noise control, equalizer |
+| Sennheiser | 9 | 6 |
+| Huawei | 32, of these 11 by name only | 14 |
+| Honor | 13, of these 10 by name only | 2: noise control |
+| vivo, iQOO | 43, of these 38 by name only | 5 |
+| Jabra | 33, of these 29 by name only | 2: noise control, equalizer |
+| JBL (Linux only) | 4 | 3: noise control |
+| Edifier | 42, of these 28 by name only | 11: noise control |
+| Cambridge Audio | 8, of these 7 by name only | 1: the Melomania A100 |
+| Others with Google Fast Pair | No list | Noise control, if the device takes it |
+
+The app reads the battery of nearly all models that are not "by name only".
 
 ### Mice, keyboards and gaming headsets
 
 These work by their USB receiver or cable. Many Logitech office devices also work over Bluetooth on Linux and Windows.
 
-| Brand | Shows | Can change |
+| Brand | Models recognised | Settings can be changed on |
 | :--- | :--- | :--- |
-| Razer: 77 mice, 41 keyboards and keypads | Battery, settings | DPI, polling rate, lights, buttons and keys, by model |
-| Logitech G and MX | Battery, settings | DPI, polling rate and buttons on mice with profiles in their memory; wheel, pointer speed and key light on office devices. No settings at a Unifying receiver on Linux |
-| SteelSeries: 18 mice and keyboards | Battery, if it has one | DPI, polling rate, buttons or lights on 9 |
-| MonsGeek, Akko, Attack Shark and related keyboards | Settings. No battery by cable | Lights, keys and key travel, by cable |
-| Attack Shark, AJAZZ and related mice | Battery, settings | DPI, polling rate, sleep time. Not the buttons |
-| Keyboards with VIA or Vial | Settings | Keys on every layer, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
-| Corsair | Battery and settings of 7 wireless models | Only the DPI steps of the Ironclaw RGB and Nightsword RGB |
-| Headsets with a USB dongle: SteelSeries, Logitech, HyperX, Corsair Void Elite | Battery | Microphone sidetone and power-off time on many. Not on macOS |
+| Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
+| Razer keyboards, keypads | 41 | 41: lights, polling rate or keys |
+| Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
+| SteelSeries mice, keyboards | 18 | 9: DPI, polling rate, buttons, keys or brightness |
+| MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel. Mice by receiver: DPI, polling rate, sleep time |
+| Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
+| Corsair mice, keyboards | 9 | 2: the DPI steps of the Ironclaw RGB and Nightsword RGB |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair (not on macOS) | 19 | 13: sidetone or power-off time |
 
-Every model: [headphones and earbuds](docs/devices.md), [mice and keyboards](docs/input-id-audit.md), [gaming headsets](docs/headset-id-audit.md).
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 
 ## What it can do
