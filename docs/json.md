@@ -307,6 +307,12 @@ Each of the `settings` has:
 
 ### Keys
 
+- `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
+  `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put back
+  was read before this command, in milliseconds since 1970. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will
+  report, `off`, or `null`), `can_be_put_back`, `changed_elsewhere` (only for `put-back`), `outcome` (`null` before it is sent, then `confirmed`,
+  `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`, `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was
+  sent something did not confirm it.
 - `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
 - `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.

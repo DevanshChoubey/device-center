@@ -459,7 +459,7 @@ input[type=range]:disabled { opacity: .4; }
 .chk-note.err { color: var(--red-text); }
 .scn-dim { color: var(--text-2a); } .scn-err { color: var(--red-text) !important; }
 .one-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--sw); border: 1px solid var(--text-3); flex-shrink: 0; } .one-dot.none { background: linear-gradient(135deg, transparent 46%, var(--text-3a) 46% 54%, transparent 54%); }
-.one-mark { font-size: 12px; font-weight: 600; color: var(--text-2a); white-space: nowrap; } .one-mark.ok { color: var(--green-text, var(--text)); } .one-mark.bad { color: var(--red-text); }
+.one-mark { font-size: 12px; font-weight: 600; color: var(--text-2a); white-space: nowrap; } .one-mark.ok { color: var(--green-text, var(--text)); } .one-mark.bad { color: var(--red-text); } .one-mark.warn { color: var(--orange-text); }
 .scn-name { font: inherit; width: 260px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--sep); background: var(--fill); color: var(--text); }
 .chk-text { padding: 14px 16px; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .empty { text-align: center; padding: 54px 28px 50px; }
@@ -1064,8 +1064,8 @@ function pageHome() {
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
-    ${updHome()}${SCN.home()}${ONE.home()}
-    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
+    ${updHome()}${SCN.home()}
+    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>${ONE.home()}` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
 

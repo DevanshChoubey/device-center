@@ -27,7 +27,7 @@ pub(super) struct Putting {
 }
 
 /// How a change that was asked of a hub stands.
-fn stands<S: PartialEq>(
+pub(super) fn stands<S: PartialEq>(
     ask: &crate::view::input::Ask<'_, S>,
     sent: &S,
 ) -> Option<Result<WriteOutcome, ApiError>> {
@@ -308,6 +308,18 @@ impl AppCore {
             SceneIntent::Programs(intent) => self.apply_program(intent),
         }
         None
+    }
+
+    /// Opens the page of a new scene with these settings chosen, each as its device says it then.
+    pub(super) fn new_scene_of(&mut self, chosen: &[(DeviceId, Item)]) -> Route {
+        let mut new = draft(Group::Scenes, None);
+        let titles = chosen
+            .iter()
+            .map(|(id, item)| (*id, dc_api::scenes::title(item)));
+        new.chosen.extend(titles);
+        self.scenes.draft = Some(new);
+        self.read_for_draft(Group::Scenes);
+        Route::Scenes(ScenesPage::New)
     }
 
     fn save_draft(&mut self) -> Option<Route> {

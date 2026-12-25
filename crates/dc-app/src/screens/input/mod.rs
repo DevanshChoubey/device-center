@@ -7,7 +7,7 @@
 mod depth;
 mod dpi;
 mod keys;
-mod light;
+pub(super) mod light;
 mod older;
 
 use dc_api::input_devices::{Colour, InputSetting};

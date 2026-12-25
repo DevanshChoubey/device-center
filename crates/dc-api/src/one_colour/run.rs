@@ -151,6 +151,12 @@ impl Line {
         ))
     }
 
+    /// Whether it has what was asked for.
+    #[must_use]
+    pub fn is_well(&self) -> bool {
+        matches!(&self.state, State::Ended(end) if end.is_well())
+    }
+
     /// Whether trying again can do something: it failed, and it was not left out for a reason of its own.
     fn can_again(&self) -> bool {
         match &self.state {
@@ -321,6 +327,24 @@ impl Run {
     pub fn done(&self) -> bool {
         let over = |l: &Line| matches!(l.state, State::Ended(_));
         self.waits == Waits::Nothing && !self.owed && self.lines.iter().all(over)
+    }
+
+    /// What was asked for and has no answer yet.
+    #[must_use]
+    pub fn asked(&self) -> Option<Do> {
+        let id = self.turn();
+        match &self.waits {
+            Waits::Read => id.map(Do::Read),
+            Waits::Set(change) => id.map(|id| Do::Set(id, change.sends.clone())),
+            Waits::Keep | Waits::Forget => Some(Do::Keep(self.kept.clone())),
+            Waits::Nothing | Waits::Look => None,
+        }
+    }
+
+    /// The device whose turn it is.
+    #[must_use]
+    pub fn turn(&self) -> Option<DeviceId> {
+        self.turn.and_then(|at| self.lines.get(at)).map(|l| l.id)
     }
 
     /// How many devices have what was asked for, and of how many.

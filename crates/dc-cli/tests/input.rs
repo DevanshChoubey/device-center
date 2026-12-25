@@ -467,14 +467,15 @@ fn lit(values: &[Value]) -> String {
 
 /// Its lights as they are: the first question and the one right before the change are the same.
 fn lights(effects: [LightEffect; 2]) -> String {
-    let of = |n: usize| {
+    let of = |(zone, effect): (&LightZone, LightEffect)| {
         lamp(
-            LIGHTS[n],
-            effects[n],
-            (effects[n] == LightEffect::Static).then_some(BLUE),
+            *zone,
+            effect,
+            (effect == LightEffect::Static).then_some(BLUE),
         )
     };
-    lit(&[of(0), of(1)])
+    let both: Vec<Value> = LIGHTS.iter().zip(effects).map(of).collect();
+    lit(&both)
 }
 
 #[test]

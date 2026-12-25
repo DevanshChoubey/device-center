@@ -69,6 +69,8 @@ pub enum Route {
     Check(Option<DeviceId>),
     /// A page of the scenes.
     Scenes(crate::scenes::ScenesPage),
+    /// One colour on all mice and keyboards.
+    OneColour,
     /// The Add a device page: scan and pair.
     AddDevice,
 }

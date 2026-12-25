@@ -19,6 +19,7 @@ pub mod headsets;
 pub mod input_devices;
 pub mod link_requests;
 pub mod logging;
+pub mod one_colour;
 pub mod paint;
 pub mod prefs;
 pub mod render_health;
@@ -651,6 +652,7 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     let Some(dir) = dir else { return core };
     let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());
     let mut core = core.with_sound_presets(presets);
+    core.one_colour = one_colour::OneColour::start(dir.clone(), waker.repaint());
     core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
     core
 }

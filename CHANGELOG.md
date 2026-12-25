@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- One colour on all devices: pick a colour, or Off, and it goes to every connected mouse and keyboard whose lights Device Center can set. First the page
+  says what each device will do: get this colour, get the nearest one it can show, only go dark, or be left out, with the reason. Afterwards it says for each
+  device whether it confirmed the colour, and "Try again" is only for those that did not. The page is on Home when two or more such devices are connected.
+  Not checked on a real device.
+- "Put back" returns the lights to what they were before the first colour, also after a restart. If something else changed a light in between, the page says so
+  first. A light whose present effect Device Center cannot set again, such as a wave, is left alone unless you turn it on in the list.
+- What was set can be kept as a scene.
+- `dcx input lights-all <colour|off|put-back>` does the same. It only says what would happen until you add `--yes`.
+- "Check my device" now lists the light of a RongYuan keyboard (MonsGeek, Akko and others) byte by byte. On about 200 of these boards it is not known which
+  value means one colour. If yours is one of them, the report says how you can help to find out, without Device Center changing anything.
+
 ## 0.1.27
 
 ### Fixed

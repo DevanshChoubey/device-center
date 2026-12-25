@@ -83,6 +83,7 @@ impl AppCore {
                 | Route::Batteries
                 | Route::Settings
                 | Route::AddDevice
+                | Route::OneColour
                 | Route::Scenes(_) => false,
             };
             let seen = page || self.desktop.keeps_running() || self.desktop.holds_music();
