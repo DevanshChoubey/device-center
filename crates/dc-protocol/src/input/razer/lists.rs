@@ -381,6 +381,18 @@ pub static SENT: &[Sent] = &[
             code(openrazer!("razerchromacommon.c#L481-L521")),
         ],
     },
+    // The same command, for the two effects that only keys have.
+    Sent {
+        command: settings::SET_LIGHT,
+        name: "wave, and light when pressed, on a keyboard",
+        purpose: Purpose::Change {
+            read_back: settings::LIGHT,
+        },
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L1013")),
+            code(openrazer!("razerchromacommon.c#L531-L652")),
+        ],
+    },
     Sent {
         command: buttons::GET,
         name: "what a button does",

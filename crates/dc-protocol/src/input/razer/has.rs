@@ -6,7 +6,7 @@ use dc_core::input::InputField::{
     self, Brightness, Dpi, DpiStages, Light, PollingRate, SleepAfter, SmartReel, Wheel,
     WheelAcceleration, WheelStage,
 };
-use dc_core::input::LightEffect::{self, Off, Spectrum, Static};
+use dc_core::input::LightEffect::{self, Breathing, Off, Reactive, Spectrum, Static, Wave};
 use dc_core::input::LightZone::{self, Keys, Logo, Strip, Wheel as WheelLight};
 
 use super::offers::{Banks, Has, Live, Polling, Profiles};
@@ -68,6 +68,11 @@ const KEYS: &[LightZone] = &[Keys];
 /// For lights that do not breathe, or where nobody says that they do.
 const NO_BREATHING: &[LightEffect] = &[Off, Static, Spectrum];
 const ONE_COLOUR: &[LightEffect] = &[Off, Static];
+/// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2526-L2590, L2903-L2960) and `rztray` (6518c4db,
+/// `catalog/gen/keyboards.rs`) both list the last two.
+const ALL_EFFECTS: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave, Reactive];
+/// Where a wave was seen on a real one, and nobody told of the last.
+const WITH_WAVE: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave];
 const STATIC_ONLY: &[LightEffect] = &[Static];
 
 #[rustfmt::skip]
@@ -282,56 +287,60 @@ static OTHER_MICE: &[Has] = &[
 #[rustfmt::skip]
 static KEYBOARDS: &[Has] = &[
     // Cynosa Chroma, Cynosa Lite.
-    Has::new(&[0x022A, 0x023F], 0x3F, 0).lights(KEYS),
+    Has::new(&[0x022A], 0x3F, 0).lights(KEYS).effects(WITH_WAVE),
+    Has::new(&[0x023F], 0x3F, 0).lights(KEYS),
     // Huntsman Mini.
-    Has::new(&[0x0257], 0x1F, 0).lights(KEYS),
+    Has::new(&[0x0257], 0x1F, 0).lights(KEYS).effects(ALL_EFFECTS),
     // Tartarus Pro.
-    Has::new(&[0x0244], 0x1F, 0).lights(KEYS),
+    Has::new(&[0x0244], 0x1F, 0).lights(KEYS).effects(ALL_EFFECTS),
     // Ornata V3, V3 X and V3 Tenkeyless.
     Has::new(&[0x028F, 0x02A1, 0x02A2, 0x02A3], 0x1F, 0).lights(KEYS),
     // DeathStalker V2 Pro: receiver, cable.
-    Has::new(&[0x0290], 0x9F, 0).untried(NEW_KEYS),
-    Has::new(&[0x0292], 0x3F, 0).untried(NEW_KEYS),
+    Has::new(&[0x0290], 0x9F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    Has::new(&[0x0292], 0x3F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     // DeathStalker V2 Pro Tenkeyless: receiver, cable.
-    Has::new(&[0x0296], 0xFF, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]),
-    Has::new(&[0x0298], 0x1F, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]),
+    Has::new(&[0x0296], 0xFF, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]).effects(ALL_EFFECTS),
+    Has::new(&[0x0298], 0x1F, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]).effects(ALL_EFFECTS),
     // BlackWidow V3 Pro: cable, receiver.
-    Has::new(&[0x025A], 0x3F, 0).untried(NEW_KEYS),
-    Has::new(&[0x025C], 0x9F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
+    Has::new(&[0x025A], 0x3F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    Has::new(&[0x025C], 0x9F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]).effects(ALL_EFFECTS),
     // BlackWidow V3 Mini HyperSpeed: cable, receiver.
-    Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS),
-    Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS),
+    Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     // BlackWidow V4 Low-profile HyperSpeed: receiver, cable.
     // Its sleep time: secbird's pull request 28 (its owner), and rztray 6518c4d `keyboards.rs` L1732.
     Has::new(&[0x02C9], 0xFF, 0).change(SLEEP).sleep_switch().lights(KEYS),
     Has::new(&[0x02CC], 0x1F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Mini HyperSpeed: receiver, cable.
-    Has::new(&[0x02BA], 0x9F, 0).untried(NEW_KEYS),
-    Has::new(&[0x02B9], 0x1F, 0).untried(NEW_KEYS),
+    Has::new(&[0x02BA], 0x9F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    Has::new(&[0x02B9], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     // Joro.
-    Has::new(&[0x02CD], 0x1F, 0).untried(NEW_KEYS),
+    Has::new(&[0x02CD], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     // BlackWidow V4 Low-profile Tenkeyless HyperSpeed: receiver, cable.
-    Has::new(&[0x02D2], 0xFF, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
-    Has::new(&[0x02D4], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
+    Has::new(&[0x02D2], 0xFF, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
+    Has::new(&[0x02D4], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // BlackWidow V4 Tenkeyless HyperSpeed: receiver, cable.
-    Has::new(&[0x02D5], 0x9F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
-    Has::new(&[0x02D7], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
+    Has::new(&[0x02D5], 0x9F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
+    Has::new(&[0x02D7], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // BlackWidow V4 Pro 75%, cable.
     Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
     // Huntsman V2.
     Has::new(&[0x026C], 0x1F, 0).polling(Polling::High)
-        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]),
+        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]).effects(WITH_WAVE),
     // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
-    Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE),
+    Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2, Huntsman V2 Analog,
     // Huntsman V3 Pro and its Tenkeyless, Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
-    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS),
+    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
+        .effects(ALL_EFFECTS),
     // And those that two sources describe: BlackWidow Elite, Ornata V2, Huntsman Mini Analog, BlackWidow V4 X, Ornata V3 X.
-    Has::new(&[0x0228, 0x025D, 0x0282, 0x0293, 0x0294], 0x1F, 0).untried(NEW_KEYS),
+    Has::new(&[0x0228, 0x025D, 0x0282, 0x0293], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    Has::new(&[0x0294], 0x1F, 0).untried(NEW_KEYS),
     // Ornata Chroma, Huntsman, Huntsman Tournament Edition, BlackWidow V3, DeathStalker V2, BlackWidow V3 Tenkeyless.
-    Has::new(&[0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24], 0x3F, 0).untried(NEW_KEYS),
+    Has::new(&[0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24], 0x3F, 0).untried(NEW_KEYS)
+        .effects(ALL_EFFECTS),
     // Tartarus V2. The sources dim it by two different numbers.
-    Has::new(&[0x022B], 0x1F, 0).untried(&[Light(Keys)]).read(&[Brightness(Keys)]),
+    Has::new(&[0x022B], 0x1F, 0).untried(&[Light(Keys)]).read(&[Brightness(Keys)]).effects(ALL_EFFECTS),
 ];
 
 /// Everything that is known.

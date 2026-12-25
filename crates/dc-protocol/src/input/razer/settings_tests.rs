@@ -592,6 +592,73 @@ fn an_effect_that_cannot_be_told_in_full_is_an_error() {
     assert_eq!(of([0, 1, 4, 1, 40, 0]), Ok(light(LightEffect::Wave, None)));
 }
 
+// derived-upstream: openrazer d2ef6275, driver/razerchromacommon.c L531-L544 and L639-L652, with the storage 1 and the light 5 that
+// razerkbd_driver.c L2565 and L2930 give; rztray 6518c4db, docs/protocol.md, "Lighting, class 0f", has the same bytes.
+#[test]
+fn a_wave_and_light_when_pressed_are_for_keys_alone() {
+    let wave = light(LightEffect::Wave, None);
+    let pressed = light(LightEffect::Reactive, Some(RED));
+    let sent = one(&InputSetting::Light(LightZone::Keys, wave));
+    assert_eq!(
+        (sent.length, &sent.arguments[..]),
+        (6, &[1, 5, 4, 1, 0x28][..])
+    );
+    let sent = one(&InputSetting::Light(LightZone::Keys, pressed));
+    assert_eq!(
+        (sent.length, &sent.arguments[..]),
+        (9, &[1, 5, 5, 0, 2, 1, 255, 0, 0][..])
+    );
+    for zone in [LightZone::Logo, LightZone::Wheel, LightZone::Strip] {
+        assert_eq!(set_on(&InputSetting::Light(zone, wave), 1), None);
+        assert_eq!(set_on(&InputSetting::Light(zone, pressed), 1), None);
+    }
+    refused(0x0F02, 6, &[1, 4, 4, 1, 0x28]);
+    refused(0x0F02, 6, &[1, 5, 4, 0, 0x28]);
+    refused(0x0F02, 6, &[1, 5, 4, 1, 0x10]);
+    refused(0x0F02, 9, &[1, 4, 5, 0, 2, 1, 255, 0, 0]);
+    refused(0x0F02, 9, &[1, 5, 5, 0, 4, 1, 255, 0, 0]);
+}
+
+/// The keyboards for which both sources list the two effects, by the lines named in `has.rs`.
+#[test]
+fn a_wave_is_offered_where_both_sources_have_it() {
+    let effects = |product: u16| {
+        let offers = known(product).offers;
+        let mut lights = offers
+            .into_iter()
+            .filter(|o| o.field == InputField::Light(LightZone::Keys));
+        let Some(Limits::Light { effects, .. }) = lights.next().map(|o| o.limits) else {
+            return Vec::new();
+        };
+        effects
+    };
+    for product in [
+        0x0257, 0x0244, 0x0290, 0x0292, 0x0296, 0x0298, 0x025A, 0x025C, 0x0258, 0x0271, 0x02BA,
+        0x02B9, 0x02CD, 0x02D2, 0x02D4, 0x02D5, 0x02D7, 0x026B, 0x0287, 0x028D, 0x02A5, 0x0226,
+        0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3, 0x0228, 0x025D, 0x0282, 0x0293,
+        0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24, 0x022B,
+    ] {
+        let has = effects(product);
+        assert!(
+            has.contains(&LightEffect::Wave) && has.contains(&LightEffect::Reactive),
+            "{product:04X}"
+        );
+    }
+    // A wave was seen on these two; and one source has the effects for the others, or only one colour was tried.
+    for product in [0x022A, 0x026C] {
+        assert!(effects(product).contains(&LightEffect::Wave));
+        assert!(!effects(product).contains(&LightEffect::Reactive));
+    }
+    for product in [
+        0x023F, 0x028F, 0x02A1, 0x02A2, 0x02A3, 0x02C9, 0x02CC, 0x02B3, 0x0294, 0x00A7, 0x00AA,
+    ] {
+        assert!(
+            !effects(product).contains(&LightEffect::Wave),
+            "{product:04X}"
+        );
+    }
+}
+
 // derived-doc: freddirty/basilisk-profiler 3257c3ef, docs/basilisk-v3-pro-protocol.md, table of commands: the maker's
 // app writes 84 for 33 percent.
 #[test]

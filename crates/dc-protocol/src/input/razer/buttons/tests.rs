@@ -356,8 +356,9 @@ fn the_second_layer_is_written_only_where_it_is_changed() {
     for main in [1, 2] {
         assert!(!passes(0x00C0, at(main, 0)) && !passes(0x00C0, at(main, 1)));
     }
-    // A button that only a mouse has whose second layer is not changed: the number pad of a Naga.
-    assert!(passes(0x00B4, at(0x40, 0)) && !passes(0x00B4, at(0x40, 1)));
+    // The number pad of a Naga, since 2026-12-25; and a button that no mouse has.
+    assert!(passes(0x00B4, at(0x40, 0)) && passes(0x00B4, at(0x40, 1)));
+    assert!(!passes(0x00B4, at(0x4C, 0)) && !passes(0x00B4, at(0x4C, 1)));
     // What cannot be put back: a macro.
     let mut macros = at(4, 1);
     macros[3..6].copy_from_slice(&[3, 3, 1]);
@@ -468,7 +469,7 @@ fn what_the_second_layer_has_and_cannot_be_put_back_stays() {
 
 #[test]
 fn a_mouse_without_a_second_layer_here_has_no_place_or_button_for_it() {
-    let model = find(0x1532, 0x00B4).unwrap();
+    let model = find(0x1532, 0x008A).unwrap();
     let mut mouse = Mouse::of(model);
     let reading = mouse.read();
     assert!(reading.offers.iter().all(|o| o.position.0 < 0x100));
@@ -493,6 +494,24 @@ fn a_second_layer_nobody_changed_on_the_model_says_so() {
     assert_eq!(says(0x00A6), (false, true));
     // Then the whole mouse says it.
     assert_eq!(says(0x00C3), (true, false));
+    // Seen on a Viper V3 Pro SE, a Viper V4 Pro and a Naga V2 HyperSpeed; on a Basilisk V3 only the first layer.
+    for seen in [0x00DE, 0x00DF, 0x00E5, 0x00E6, 0x00B4] {
+        assert_eq!(says(seen), (false, false), "{seen:04X}");
+    }
+    assert_eq!(says(0x0099), (false, true));
+}
+
+// derived-upstream: rztray 6518c4db, crates/rzproto/src/catalog/gen/mice.rs, `hypershift: true` for every one of these; a real
+// Viper Mini gives the first layer for either (OpenMouse mouse-protocol da38edb5, docs/razer-testing.md L391).
+#[test]
+fn every_mouse_whose_buttons_are_changed_has_its_second_layer_but_the_viper_mini() {
+    for mouse in tables::MICE.iter().filter(|m| m.layout.is_some()) {
+        let has = mouse.second != Second::Kept;
+        assert_eq!(has, mouse.products != [0x008A], "{:04X?}", mouse.products);
+    }
+    for mouse in tables::MICE.iter().filter(|m| m.layout.is_none()) {
+        assert_eq!(mouse.second, Second::Kept, "{:04X?}", mouse.products);
+    }
 }
 
 #[test]
