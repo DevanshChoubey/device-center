@@ -265,6 +265,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   bass level is off until dynamic bass is on, then a level let go is confirmed and audible; each
   Realme preset and switch confirms. On the Buds Wireless 3 the page shows values only, and
   they match the Realme app. Record the model, the firmware and `dcx status <id>`.
+- **W-22 Scenes by program** (`pending`: the whole row; that `EVENT_SYSTEM_FOREGROUND` reaches the app with its window
+  closed to the tray). (1) Settings, Scenes: make a scene and open it; Add, then bring Notepad to the front: "Notepad.exe"
+  is in the list. (2) On the same page turn "Put it on by program" on, use another window for a few seconds, then Notepad: the
+  scene is put on about three seconds later, and settings marked "By hand only" are not changed. (3) Change one of the
+  settings by hand, use another window and go back to Notepad: your change stays. (4) Close the window to the tray and
+  repeat (2) with a second scene and program. (5) Turn the switch off: nothing changes any more.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
@@ -388,6 +394,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   (`held_with_audio`). Record the lines with their times: how long the headset's audio is gone
   during a switch, if it ever is, and, if (1) did not work, whether `known` was `false` or
   `held_with_audio` never went to 0.
+- **M-23 Scenes by program** (`pending`: the whole row; that `NSWorkspace` tells the app which program is in front
+  and that macOS asks for no permission). As W-22, with TextEdit. The program is listed as "TextEdit".
 
 ### Linux (BlueZ)
 

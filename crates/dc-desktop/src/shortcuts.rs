@@ -1,5 +1,5 @@
 //! Global shortcuts (feature 8; design/mock/index.html `fSettings`, scenes `keys`…`keys-forget`,
-//! gap G122): keys that work while another app has the focus, for three actions only.
+//! gap G122): keys that work while another app has the focus, for the actions of [`Action`] only.
 //!
 //! - Linux: the desktop's `GlobalShortcuts` portal (`portal`). The desktop asks the user for the
 //!   keys in its own window and may change them, so what it returns is what is shown
@@ -35,7 +35,7 @@ pub use own::{NativeHotKeys, OwnKeys, PressFn};
 #[cfg(target_os = "linux")]
 pub use portal::Portal;
 
-/// What a shortcut does. Only these three: nothing sensitive can be bound.
+/// What a shortcut does. Only these: nothing sensitive can be bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
     /// Next listening mode of the headphones this computer plays to.
@@ -44,11 +44,41 @@ pub enum Action {
     Mute,
     /// Disconnect them, or connect the ones used last.
     Connect,
+    /// Put on the scene that has the first scene shortcut.
+    Scene1,
+    /// The second.
+    Scene2,
+    /// The third.
+    Scene3,
 }
 
 impl Action {
     /// Every action, in the order Settings lists them.
-    pub const ALL: [Action; 3] = [Action::NextMode, Action::Mute, Action::Connect];
+    pub const ALL: [Action; 6] = [
+        Action::NextMode,
+        Action::Mute,
+        Action::Connect,
+        Action::Scene1,
+        Action::Scene2,
+        Action::Scene3,
+    ];
+
+    /// The number of the scene shortcut it is, from 1.
+    #[must_use]
+    pub fn scene(self) -> Option<u8> {
+        match self {
+            Action::NextMode | Action::Mute | Action::Connect => None,
+            Action::Scene1 => Some(1),
+            Action::Scene2 => Some(2),
+            Action::Scene3 => Some(3),
+        }
+    }
+
+    /// The scene shortcut with this number.
+    #[must_use]
+    pub fn of_scene(number: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.scene() == Some(number))
+    }
 
     /// Its stable name: the portal's shortcut id and the settings file's key.
     #[must_use]
@@ -57,6 +87,9 @@ impl Action {
             Action::NextMode => "next-mode",
             Action::Mute => "mute",
             Action::Connect => "connect",
+            Action::Scene1 => "scene-1",
+            Action::Scene2 => "scene-2",
+            Action::Scene3 => "scene-3",
         }
     }
 
@@ -73,16 +106,22 @@ impl Action {
             Action::NextMode => "Next listening mode",
             Action::Mute => "Mute or unmute the microphone",
             Action::Connect => "Connect or disconnect headphones",
+            Action::Scene1 => "Put on the first scene with a shortcut",
+            Action::Scene2 => "Put on the second scene with a shortcut",
+            Action::Scene3 => "Put on the third scene with a shortcut",
         }
     }
 
-    /// The number a hot key of this action is registered under (1, 2, 3).
+    /// The number a hot key of this action is registered under, from 1.
     #[must_use]
     pub fn number(self) -> u32 {
         match self {
             Action::NextMode => 1,
             Action::Mute => 2,
             Action::Connect => 3,
+            Action::Scene1 => 4,
+            Action::Scene2 => 5,
+            Action::Scene3 => 6,
         }
     }
 
@@ -92,13 +131,16 @@ impl Action {
         Self::ALL.into_iter().find(|a| a.number() == number)
     }
 
-    /// The keys the app suggests (the mock's): Ctrl Alt N, M and H.
+    /// The keys the app suggests (the mock's): Ctrl Alt N, M and H, and 1 to 3 for the scenes.
     #[must_use]
     pub fn suggested(self) -> Keys {
-        let letter = match self {
-            Action::NextMode => b'N',
-            Action::Mute => b'M',
-            Action::Connect => b'H',
+        let key = match self {
+            Action::NextMode => Key::Letter(b'N'),
+            Action::Mute => Key::Letter(b'M'),
+            Action::Connect => Key::Letter(b'H'),
+            Action::Scene1 => Key::Digit(b'1'),
+            Action::Scene2 => Key::Digit(b'2'),
+            Action::Scene3 => Key::Digit(b'3'),
         };
         Keys {
             mods: Mods {
@@ -107,7 +149,7 @@ impl Action {
                 shift: false,
                 logo: false,
             },
-            key: Key::Letter(letter),
+            key,
         }
     }
 }

@@ -150,7 +150,7 @@ pub struct HeadsetSnapshot {
 }
 
 /// A setting of a headset that can be changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HeadsetSetting {
     /// How loud you hear your own voice; 0 is off.
     Sidetone(u8),

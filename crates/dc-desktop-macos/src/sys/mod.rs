@@ -8,6 +8,7 @@
 
 mod audio;
 mod ffi;
+pub(crate) mod front;
 pub(crate) mod hotkey;
 pub(crate) mod output;
 

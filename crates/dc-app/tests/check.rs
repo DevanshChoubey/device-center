@@ -271,6 +271,8 @@ fn pictures() {
         rig.snapshot(&format!("check_running_{theme}"));
         results.extend(rig.take_snapshot_results());
         let mut rig = Rig::state(&format!("settings.{theme}"));
+        // The row is under the edge of this window.
+        rig.scroll(2000.0);
         rig.click(ROW);
         rig.snapshot(&format!("check_choose_{theme}"));
         results.extend(rig.take_snapshot_results());

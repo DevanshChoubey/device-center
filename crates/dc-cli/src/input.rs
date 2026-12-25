@@ -116,7 +116,7 @@ fn line_name(device: &InputSnapshot) -> String {
     name.unwrap_or("the device").to_owned()
 }
 
-fn start(cli: &Cli) -> Result<InputDevices, Failure> {
+pub(crate) fn start(cli: &Cli) -> Result<InputDevices, Failure> {
     let key = dc_api::load_or_create_id_key(&app::data_dir()?)
         .map_err(|e| Failure::new(1, e.to_string()))?;
     let repaint: dc_api::Repaint = Arc::new(|| {});

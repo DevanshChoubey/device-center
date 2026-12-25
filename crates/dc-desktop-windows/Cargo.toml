@@ -35,6 +35,8 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Variant",
   # Global shortcuts (`src/hotkey.rs`, `src/sys/hotkey.rs`).
   "Win32_UI_Input_KeyboardAndMouse",
+  # The program in front (`src/front.rs`, `src/sys/front.rs`).
+  "Win32_UI_Accessibility",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Shell_PropertiesSystem",
 ] }

@@ -465,7 +465,7 @@ fn write_new(dir: &Path, name: &str, text: &str) -> std::io::Result<String> {
 }
 
 /// This person's Downloads folder. On Linux the desktop can have another one, named in a file of its own.
-fn system_downloads() -> Option<PathBuf> {
+pub(crate) fn system_downloads() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name);
     let config = var("XDG_CONFIG_HOME")
         .map(PathBuf::from)
