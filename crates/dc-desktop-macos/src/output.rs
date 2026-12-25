@@ -30,7 +30,7 @@ impl OutputDevice {
     pub fn bluetooth_uid(&self) -> Option<&str> {
         match self.transport {
             Transport::Bluetooth => self.uid.as_deref(),
-            Transport::BuiltIn | Transport::Other => None,
+            Transport::BuiltIn | Transport::Virtual | Transport::Other => None,
         }
     }
 }

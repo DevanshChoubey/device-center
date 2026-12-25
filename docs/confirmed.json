@@ -1,0 +1,44 @@
+{
+  "models": [
+    {
+      "model": "Sony WH-1000XM4",
+      "count": 1,
+      "systems": ["Linux"],
+      "issues": [],
+      "without_issue": 1
+    },
+    {
+      "model": "Samsung Galaxy Buds Pro",
+      "count": 1,
+      "systems": ["Linux"],
+      "issues": [],
+      "without_issue": 1
+    },
+    {
+      "model": "Razer Basilisk V3 Pro",
+      "id": "1532:00AB",
+      "connection": "receiver",
+      "count": 1,
+      "systems": ["Linux"],
+      "issues": [],
+      "without_issue": 1
+    },
+    {
+      "model": "MonsGeek M1 V5 TMR",
+      "count": 1,
+      "systems": ["Linux"],
+      "only": "its lights",
+      "issues": [],
+      "without_issue": 1
+    },
+    {
+      "model": "Logitech G502 X LIGHTSPEED",
+      "connection": "receiver",
+      "count": 1,
+      "systems": ["Linux"],
+      "only": "showing its DPI and polling rate",
+      "issues": [],
+      "without_issue": 1
+    }
+  ]
+}

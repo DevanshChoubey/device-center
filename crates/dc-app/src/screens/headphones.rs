@@ -5,6 +5,7 @@
 //! [`Intent::Write`] built from the value the device last confirmed, and only while the reading
 //! can be written (`view::device::can_write`) and no request is outstanding.
 
+use dc_api::works::confirmed::of_device;
 use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Color32, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
@@ -82,6 +83,7 @@ pub fn show(
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
         let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
+        let open = open.or(super::music::call_banner(ui, core, device, svgs, pal));
         // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
@@ -100,7 +102,8 @@ pub fn show(
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
-            let go = super::soundfix::more_group(ui, core, device, svgs, pal);
+            let music = super::music::switch_group(ui, core, device, svgs, pal);
+            let go = super::soundfix::more_group(ui, core, device, svgs, pal).or(music);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
             return open.or(go).or(forget);
@@ -261,6 +264,7 @@ fn more(
     } else {
         more_rows(device)
     };
+    let music = super::music::switch_group(ui, core, device, svgs, pal);
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -292,7 +296,8 @@ fn more(
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
                 // Never in these lists: `screens::soundfix::more_row` draws that row below.
-                SubPage::SoundCorrection => continue,
+                // The Sound page has the presets' row.
+                SubPage::SoundCorrection | SubPage::SoundPresets => continue,
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -312,6 +317,7 @@ fn more(
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
                 | SubPage::SoundCorrection
+                | SubPage::SoundPresets
                 | SubPage::SonyTouch
                 | SubPage::OppoTouch => more_row.sub.as_deref(),
             };
@@ -334,7 +340,7 @@ fn more(
             }
         }
     });
-    go
+    go.or(music)
 }
 
 /// "Forget This Device…", alone in a group of its own under "More" (:646-647). The group's title
@@ -364,9 +370,11 @@ fn forget(
     let mut clicked = false;
     let mut disconnect = None;
     let mut find = None;
+    let mut told = None;
     let mut check = None;
     group(ui, pal, |ui| {
         find = super::oppo::find::row(ui, core, device, svgs, pal);
+        told = super::report::row(ui, device.id, of_device(device), svgs, pal);
         check = check_row(ui, CheckIntent::Open(device.id), svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
@@ -379,7 +387,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    find.or(check)
+    find.or(told)
+        .or(check)
         .or(disconnect)
         .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }

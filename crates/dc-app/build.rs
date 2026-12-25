@@ -9,6 +9,11 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     println!("cargo:rerun-if-changed=build.rs");
+    // The main thread draws everything. Windows gives it 1 MiB of stack, Linux and macOS 8.
+    let target = |name: &str| std::env::var(name).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_OS") == "windows" && target("CARGO_CFG_TARGET_ENV") == "msvc" {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
         || !std::env::var("HOST").is_ok_and(|host| host.contains("windows"))
     {

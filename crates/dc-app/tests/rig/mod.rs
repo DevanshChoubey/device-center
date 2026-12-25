@@ -807,7 +807,9 @@ impl Rig {
     ) -> dc_api::desktop::fake::Remote {
         let (desktop, remote) = dc_api::desktop::fake::desktop();
         let now = std::time::Instant::now();
-        let mut hub = dc_app::desktop::DesktopHub::new(desktop, now);
+        let icons = dc_app::desktop::icon::pictures();
+        let marked = dc_app::desktop::icon::marked_pictures();
+        let mut hub = dc_app::desktop::DesktopHub::new(desktop, now).with_icons(icons, marked);
         if !patient {
             hub = hub.without_patience(now);
         }
@@ -983,6 +985,23 @@ impl Rig {
             .viewport_output
             .get(&egui::ViewportId::ROOT)
             .map_or_else(Vec::new, |v| v.commands.clone())
+    }
+
+    /// Draws a frame with windows of their own beside the app's (the harness has none by itself), and
+    /// says whether the window for the batteries was asked for.
+    pub fn keeps_tray_batteries(&mut self) -> bool {
+        let id = dc_app::tray_window::id();
+        self.harness.ctx.set_embed_viewports(false);
+        self.harness.step();
+        let kept = self.harness.output().viewport_output.contains_key(&id);
+        // The window system lists it from then on.
+        let listed = &mut self.harness.input_mut().viewports;
+        if kept {
+            listed.entry(id).or_default();
+        } else {
+            listed.remove(&id);
+        }
+        kept
     }
 
     /// The window's close button: one frame with a close request; returns that frame's window
@@ -1733,6 +1752,10 @@ impl Rig {
         // The Connection page's "Waiting for the sound system to switch to …" turns while a
         // codec switch waits.
         if core.codec_write_pending() {
+            return true;
+        }
+        // The Sound presets page's line turns while a change runs, also between its requests.
+        if core.sound_preset_running() {
             return true;
         }
         // The Sound correction page's "Waiting for PipeWire…" turns while a change waits.

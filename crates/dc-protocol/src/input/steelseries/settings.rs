@@ -552,10 +552,18 @@ impl Has {
             | InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::WheelRelease(_)
+            | InputSetting::ScrollReversed(_)
+            | InputSetting::ThumbWheelReversed(_)
+            | InputSetting::PointerSpeed(_)
+            | InputSetting::FnKeysFirst(_)
             | InputSetting::Profile(_)
             | InputSetting::ArrowSwap(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
+            | InputSetting::DpiShift(_)
+            | InputSetting::DpiStart(_)
+            | InputSetting::LiftOff(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::LayoutOptions(_) => return None,
         };

@@ -48,6 +48,8 @@ pub struct ChargeView {
     pub charging: bool,
     /// Its colour.
     pub tone: Tone,
+    /// From when the value is, "14:05", when it is not current.
+    pub since: Option<String>,
     /// Why it is not known, in the middle of a line: "not reported".
     pub why: Option<&'static str>,
     /// The tooltip and accessible name: "Battery low; the device gives no percentage".
@@ -56,7 +58,7 @@ pub struct ChargeView {
 
 /// Where a device stands: the group it is listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(super) enum Place {
     /// Connected.
     Up,
     /// Whoever listed it stopped answering: nobody knows whether it is still there.
@@ -69,7 +71,7 @@ enum Place {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatteryRow {
     /// Its entry in the list it is from.
-    id: DeviceId,
+    pub(super) id: DeviceId,
     /// The device's page, which the row opens: the app's own devices, a headset with a USB dongle, a mouse or keyboard on USB.
     pub page: Option<DeviceId>,
     /// Its name, or its kind when it gives none.
@@ -80,7 +82,9 @@ pub struct BatteryRow {
     pub sub: String,
     /// Its batteries.
     pub charges: Vec<ChargeView>,
-    place: Place,
+    /// "Mouse".
+    pub(super) kind: &'static str,
+    pub(super) place: Place,
 }
 
 impl BatteryRow {
@@ -140,7 +144,7 @@ pub const NO_DEVICES: &str = "No wireless devices";
 pub const ADD: &str = "Add headphones or earbuds";
 
 const OTHERS: &str = "Other devices";
-const UNKNOWN: &str = "—";
+pub(super) const UNKNOWN: &str = "—";
 
 /// The page for the app's own `devices` and the `others`. `listed` is false while the app's own
 /// devices are not known yet, or never will be (the device manager starts, or failed).
@@ -277,7 +281,7 @@ fn service_note(status: SystemStatus, usb: bool) -> Option<ServiceNote> {
 
 // ---- The app's own devices ----
 
-fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
+pub(super) fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
     let parts = batteries(device);
     let several = parts.len() > 1;
     let since = drawn_since(device, Scope::Summary).map(|at| day_time(at, now));
@@ -289,7 +293,18 @@ fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
         .map(|(part, view)| {
             let read = device.battery.iter().find(|r| r.part == *part);
             let why = read.map_or(Some(NOT_READ_YET), |r| reason(&r.reading));
-            own_charge(*part, view, why, several, since.as_deref())
+            // Its own time: another battery may have been read later.
+            let own = read.and_then(|r| match freshness(&r.reading)? {
+                Freshness::Stale { since } => Some(day_time(since, now)),
+                Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
+            });
+            own_charge(
+                *part,
+                view,
+                why,
+                several,
+                own.as_deref().or(since.as_deref()),
+            )
         })
         .collect();
     let (kind, icon) = class_of(device.class);
@@ -306,6 +321,7 @@ fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
         icon,
         sub: bits.join(" · "),
         charges,
+        kind,
         place: match device_standing(device) {
             Standing::Up | Standing::NotResponding => Place::Up,
             Standing::Lost
@@ -420,7 +436,7 @@ pub(crate) fn other_name(p: &Peripheral) -> String {
         .unwrap_or_else(|| kind_of(p.kind).0.to_owned())
 }
 
-fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
+pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     let several = p.batteries.len() > 1;
     let charges: Vec<ChargeView> = p
         .batteries
@@ -453,6 +469,7 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         icon,
         sub: bits.join(" · "),
         charges,
+        kind,
         place,
     }
 }
@@ -634,6 +651,7 @@ fn known_charge(
         percent,
         charging,
         tone,
+        since: since.map(str::to_owned),
         why: None,
         name,
     }
@@ -646,6 +664,7 @@ fn unknown_charge(part: Option<&'static str>, why: &'static str) -> ChargeView {
         percent: None,
         charging: false,
         tone: Tone::Unknown,
+        since: None,
         why: Some(why),
         name: format!("{} {why}", battery_of(part)),
     }
@@ -676,37 +695,6 @@ fn word_text(word: Word) -> &'static str {
 }
 
 // ---- The tray ----
-
-/// The lines of the tray's text menu, which is what Linux trays show (design/mock/batteries.js
-/// `menu`; approved by the coordinator 2026-12-22): "Desk Mouse: 62%", "Sofa Controller: 35%,
-/// charging", the low ones first, five at most. A value that is not current is a dash, as in the
-/// lines of the app's own devices. A device that is not connected has no line.
-///
-/// No time is in them, so a level read again and found the same leaves the menu as it is.
-pub fn menu_lines(others: &[Peripheral], now: &Now) -> Vec<(DeviceId, String)> {
-    let mut rows: Vec<(DeviceId, BatteryRow)> = others
-        .iter()
-        .map(|p| (p.id, other_row(p, now)))
-        .filter(|(_, r)| r.place != Place::Gone)
-        .collect();
-    rows.sort_by_key(|(_, r)| !r.is_low());
-    rows.truncate(TRAY_MOST);
-    let line = |r: BatteryRow| {
-        let charges: Vec<String> = r.charges.iter().map(menu_charge).collect();
-        format!("{}: {}", r.name, charges.join(" · "))
-    };
-    rows.into_iter().map(|(id, r)| (id, line(r))).collect()
-}
-
-fn menu_charge(charge: &ChargeView) -> String {
-    let value = match charge.tone {
-        Tone::Old | Tone::Unknown => UNKNOWN,
-        Tone::Plain | Tone::Mid | Tone::Low => &charge.text,
-    };
-    let part = charge.part.map_or_else(String::new, |p| format!("{p} "));
-    let charging = if charge.charging { ", charging" } else { "" };
-    format!("{part}{value}{charging}")
-}
 
 /// The most devices the tray lists; the rest are counted.
 const TRAY_MOST: usize = 5;

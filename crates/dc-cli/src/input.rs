@@ -57,7 +57,8 @@ pub(crate) enum InputCommand {
         key: String,
         /// `off`; `original`, what it did before the first change; `mouse-left`, `mouse-right`, `mouse-middle`,
         /// `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`; `volume-up`, `volume-down`, `mute`,
-        /// `play-pause`, `next-track`, `previous-track`, `stop`; or a key as on a US keyboard, with what is held
+        /// `play-pause`, `next-track`, `previous-track`, `stop`; what a mouse does to itself, of those
+        /// `dcx input keys <device>` lists: `dpi-up`, `dpi-next`, `layer-2`, or `dpi-400` for that DPI while held; or a key as on a US keyboard, with what is held
         /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`.
         #[arg(value_parser = input_keys::action_of)]
         action: KeyChange,
@@ -363,12 +364,20 @@ fn word(offer: &Offer) -> String {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Debounce
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::Profile => word.to_owned(),
     }
 }

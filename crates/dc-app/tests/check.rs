@@ -238,6 +238,7 @@ fn mock_report(well: bool) -> dc_api::check::Report {
         first_line: first_line.to_owned(),
         well,
         text,
+        subject: None,
     }
 }
 

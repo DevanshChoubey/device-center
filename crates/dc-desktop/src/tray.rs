@@ -2,8 +2,10 @@
 //!
 //! The app builds a [`TrayModel`] from confirmed device state and hands it to a [`TrayBackend`];
 //! clicks come back as [`TrayEvent`]s carrying the [`ActionId`]s the app chose. A left click on the
-//! icon is [`TrayEvent::Activate`] (the app opens or raises its window, ruling B 2026-12-05); the
-//! right-click menu holds the quick actions.
+//! icon is [`TrayEvent::Activate`] (the app opens or raises its window, ruling B 2026-12-05), or
+//! [`TrayEvent::ActivateAt`] where the system says where the icon is (the app shows its batteries
+//! beside it); the right-click menu holds the quick actions. What a person gets on each system is
+//! in `docs/tray.md`.
 //!
 //! Linux: `StatusNotifierItem` with a D-Bus menu, through `ksni` (`SniTray`), on the desktop
 //! thread. Stock GNOME has no tray host: starting then fails with [`DesktopError::NoService`].
@@ -21,8 +23,8 @@ mod main_thread;
 #[cfg(any(windows, target_os = "macos"))]
 pub use icon_tray::IconTray;
 pub use main_thread::{
-    MainTray, MenuLine, NativeTray, START_WAIT, TrayProxy, event_for, main_thread_tray, menu_lines,
-    rgba_of,
+    MainTray, MenuLine, NativeTray, START_WAIT, TrayProxy, event_for, icon_place, main_thread_tray,
+    menu_lines, rgba_of, tooltip,
 };
 
 use crate::DesktopError;
@@ -73,13 +75,30 @@ pub struct TrayIcon {
 /// Everything the tray shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrayModel {
-    /// The icon's name and tooltip.
+    /// The icon's name, and its hover text when `hover` is empty.
     pub title: String,
+    /// The hover text, a line each. It holds names the devices gave themselves.
+    pub hover: Vec<String>,
     /// The menu, top to bottom.
     pub items: Vec<TrayItem>,
     /// The icon in one or more sizes. The theme icon `device-center` is named too, for desktops
-    /// that prefer it when the packages installed it.
+    /// that prefer it when the packages installed it, unless the icon is `marked`.
     pub icons: Vec<TrayIcon>,
+    /// `icons` carry a mark the theme icon does not have.
+    pub marked: bool,
+}
+
+/// Where the icon is on the screen, in physical pixels from the main screen's top left corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IconPlace {
+    /// Its left edge.
+    pub x: i32,
+    /// Its top edge.
+    pub y: i32,
+    /// Its width.
+    pub width: i32,
+    /// Its height.
+    pub height: i32,
 }
 
 /// What happened at the tray.
@@ -87,6 +106,8 @@ pub struct TrayModel {
 pub enum TrayEvent {
     /// The icon was clicked.
     Activate,
+    /// The icon was clicked, and the system says where it is (Windows, macOS).
+    ActivateAt(IconPlace),
     /// A menu line was clicked.
     Action(ActionId),
     /// A choice was clicked: the group's action and the option's index.
@@ -190,7 +211,12 @@ mod linux {
         }
 
         fn icon_name(&self) -> String {
-            "device-center".to_owned()
+            // A desktop prefers the name to the pictures, and the theme's icon has no mark.
+            if self.model.marked {
+                String::new()
+            } else {
+                "device-center".to_owned()
+            }
         }
 
         fn icon_pixmap(&self) -> Vec<Icon> {
@@ -208,6 +234,7 @@ mod linux {
         fn tool_tip(&self) -> ToolTip {
             ToolTip {
                 title: self.model.title.clone(),
+                description: markup(&self.model.hover),
                 ..ToolTip::default()
             }
         }
@@ -235,6 +262,15 @@ mod linux {
     /// be shown.
     fn shown(label: &str) -> String {
         label.replace('_', "__")
+    }
+
+    /// The tooltip's description, which desktops read as markup: a device's name stays text. One
+    /// line, as not every desktop keeps a line break.
+    fn markup(lines: &[String]) -> String {
+        let text = lines.join(" \u{b7} ");
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
     }
 
     fn menu_item(item: &TrayItem) -> MenuItem<Sni> {
@@ -325,6 +361,32 @@ mod linux {
             assert!(SniTray::new(true).nameless);
             assert!(!SniTray::new(false).nameless);
             assert!(!SniTray::default().nameless);
+        }
+
+        // derived-doc: the "ToolTip" property of org.kde.StatusNotifierItem, whose description may
+        // hold "a subset of the HTML markup language", as ksni 0.3.8 quotes it (src/tray.rs:114-115).
+        #[test]
+        fn a_device_name_is_no_markup_in_the_hover_text() {
+            let lines = ["<b>Pad</b> & Co: 9%".to_owned(), "Mouse: 62%".to_owned()];
+            assert_eq!(
+                markup(&lines),
+                "&lt;b&gt;Pad&lt;/b&gt; &amp; Co: 9% \u{b7} Mouse: 62%"
+            );
+        }
+
+        #[test]
+        fn a_marked_icon_is_not_replaced_by_the_themes() {
+            use ksni::Tray as _;
+            let name = |marked| {
+                let model = TrayModel {
+                    marked,
+                    ..TrayModel::default()
+                };
+                let sink: EventSink = std::sync::Arc::new(|_| {});
+                Sni { model, sink }.icon_name()
+            };
+            assert_eq!(name(false), "device-center");
+            assert_eq!(name(true), "");
         }
 
         // derived-doc: the "label" property of com.canonical.dbusmenu, as ksni 0.3.8 quotes it

@@ -1,0 +1,208 @@
+//! What the pages of the popular mice have beyond the others: what a button does to the mouse itself, its second layer, the
+//! shift DPI, the DPI at the start, the lift-off distance and two lights.
+//!
+//! derived-doc: the texts are the mock's (design/mock/popular-mice.js), the names and reasons the service's. The values
+//! are made up. The service is a fake one that keeps what it was asked. Not tested on hardware.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test support: a scene that cannot be built must stop the test"
+)]
+
+mod rig;
+
+use dc_api::input_devices::{
+    InputSetting, InputSnapshot, KeyChange, KeyPosition, KeyRequest, LiftOff, MouseFunction,
+};
+use dc_app::route::{InputSub, Route};
+use rig::inputs::*;
+use rig::{Rig, ThemeMode};
+
+const NOTE: &str = "Layer 2 is what the buttons do while a button with \u{201c}Layer 2 while held\u{201d} is held.";
+
+fn buttons_in(s: &InputSnapshot, theme: ThemeMode) -> (Rig, Fake) {
+    let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
+    let mut rig = home(&fake, theme);
+    rig.resize(1140.0, 1300.0, 1.0);
+    rig.go(Route::Input(s.peripheral.id, InputSub::Keys));
+    rig.advance_ms(100);
+    (rig, fake)
+}
+
+fn buttons_of(s: &InputSnapshot) -> (Rig, Fake) {
+    buttons_in(s, ThemeMode::Dark)
+}
+
+#[test]
+fn a_button_can_do_what_the_mouse_says_it_can() {
+    let (mut rig, fake) = buttons_of(&g502_hero());
+    shows(
+        "functions",
+        &rig,
+        &[
+            "Does now: Layer 2 while held",
+            "The original is Shift DPI while held.",
+            "DPI and more",
+            "DPI up",
+            "DPI down",
+            "Next DPI stage",
+            "Shift DPI while held",
+            "Next profile",
+            "Scroll left",
+            "Scroll right",
+        ],
+    );
+    rig.click("DPI shift button: Next DPI stage");
+    let next = KeyChange::Function(MouseFunction::DpiNext);
+    assert_eq!(fake.key_sets(), [KeyRequest::One(KeyPosition(5), next)]);
+    // Only of what the mouse has.
+    let mut fewer = g502_hero();
+    fewer.keys.as_mut().unwrap().functions.truncate(2);
+    let (rig, _) = buttons_of(&fewer);
+    hides("fewer", &rig, &["Next DPI stage", "Scroll left"]);
+    fewer.keys.as_mut().unwrap().functions.clear();
+    let (rig, _) = buttons_of(&fewer);
+    hides("none", &rig, &["DPI and more", "DPI up", NOTE]);
+}
+
+#[test]
+fn the_second_layer_has_its_own_buttons_and_says_how_to_reach_it() {
+    let (mut rig, fake) = buttons_of(&g502_hero());
+    shows(
+        "first",
+        &rig,
+        &[
+            "Layer 1",
+            NOTE,
+            "3 changed",
+            "Layer 2 while held \u{b7} changed",
+        ],
+    );
+    hides("first", &rig, &["Volume down \u{b7} changed"]);
+    rig.click("Layer 2");
+    rig.advance_ms(100);
+    shows(
+        "second",
+        &rig,
+        &[
+            "Back button",
+            "Volume down \u{b7} changed",
+            "Does now: Volume down",
+            "The original: nothing.",
+            "3 changed",
+        ],
+    );
+    rig.click("Back button: Mute");
+    let mute = KeyChange::Media(dc_api::input_devices::MediaKey::Mute);
+    let place = KeyPosition(0x104);
+    assert_eq!(fake.key_sets(), [KeyRequest::One(place, mute)]);
+}
+
+#[test]
+fn a_second_layer_that_no_button_reaches_says_so() {
+    let (rig, _) = buttons_of(&superlight_2());
+    shows(
+        "unreached",
+        &rig,
+        &[&format!("{NOTE} No button does that yet.")],
+    );
+    let told = painted(&rig).into_iter().any(|t| {
+        t.ends_with(
+            "As far as we know, nobody has tried to change layer 2 of this model yet. A change counts only when the \
+             mouse confirms it.",
+        )
+    });
+    assert!(told);
+}
+
+#[test]
+fn everything_that_goes_back_is_named() {
+    let (mut rig, _) = buttons_of(&g502_hero());
+    shows(
+        "row",
+        &rig,
+        &["Changed: 3 buttons, the shift DPI and the lights"],
+    );
+    rig.click("Put every original back\u{2026}");
+    shows(
+        "question",
+        &rig,
+        &[
+            "All buttons, the DPI stages, the shift DPI, the lights and the polling rate, in the profile in use",
+            "3 buttons and the shift DPI and the lights put back",
+        ],
+    );
+}
+
+#[test]
+fn the_steps_and_the_lights_of_a_stored_profile_have_their_rows() {
+    let (mut rig, fake) = page(g502_hero());
+    shows(
+        "hero",
+        &rig,
+        &[
+            "Shift DPI",
+            "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held",
+            "DPI at the start",
+            "Logo",
+            "DPI lights",
+        ],
+    );
+    hides("hero", &rig, &["Lift-off distance", "Speed", "Brightness"]);
+    rig.click("Shift DPI: 1200");
+    assert_eq!(fake.sets(), [InputSetting::DpiShift(1)]);
+    let (mut rig, fake) = page(g502_hero());
+    rig.click("DPI at the start: 3200");
+    assert_eq!(fake.sets(), [InputSetting::DpiStart(4)]);
+}
+
+#[test]
+fn a_shift_dpi_that_was_not_confirmed_says_which_stage_it_still_is() {
+    let s = failed(g502_hero(), InputSetting::DpiShift(1));
+    let (rig, _) = page(s);
+    let text = "Logitech G502 HERO did not confirm the change. Still stage 1.";
+    let said = painted(&rig).into_iter().any(|t| t.starts_with(text));
+    assert!(said, "{:#?}", painted(&rig));
+}
+
+#[test]
+fn the_lift_off_distance_is_one_of_three() {
+    let (mut rig, fake) = page(superlight_2());
+    shows(
+        "lift",
+        &rig,
+        &[
+            "Lift-off distance",
+            "How far above the pad the mouse still follows, for all its DPI stages",
+            "Medium",
+        ],
+    );
+    rig.click("Lift-off distance: Low");
+    assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::Low)]);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, height) in [
+            ("popular_hero", g502_hero(), 1400.0),
+            ("popular_superlight_2", superlight_2(), 1200.0),
+        ] {
+            let mut rig = page_in(&Fake::with(vec![s]), mode);
+            rig.resize(1140.0, height, 1.0);
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+        let (mut rig, _) = buttons_in(&g502_hero(), mode);
+        rig.resize(1140.0, 1100.0, 1.0);
+        rig.snapshot(&format!("popular_buttons_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        rig.click("Layer 2");
+        rig.advance_ms(300);
+        rig.snapshot(&format!("popular_layer_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}

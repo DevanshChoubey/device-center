@@ -234,7 +234,7 @@ fn encode(change: KeyChange) -> Option<Block> {
                 .get_mut(..keys.len())?
                 .copy_from_slice(&keys);
         }
-        KeyChange::Original => return None,
+        KeyChange::Function(_) | KeyChange::Original => return None,
     }
     Some(block)
 }
@@ -444,9 +444,11 @@ impl Buttons {
         let original = backup.block(position).ok_or(NotChanged::BadBackup)?;
         let block = match change {
             KeyChange::Original => original,
-            KeyChange::Off | KeyChange::Mouse(_) | KeyChange::Key(_) | KeyChange::Media(_) => {
-                encode(change).ok_or(NotChanged::NotPossible)?
-            }
+            KeyChange::Off
+            | KeyChange::Mouse(_)
+            | KeyChange::Key(_)
+            | KeyChange::Media(_)
+            | KeyChange::Function(_) => encode(change).ok_or(NotChanged::NotPossible)?,
         };
         let new = RawKey {
             layer: LAYER,
@@ -498,10 +500,13 @@ impl Buttons {
             limits: None,
             kept: false,
             not_tried: !self.mouse.seen.contains(&self.model.product),
+            functions: Vec::new(),
+            layer_not_tried: false,
             depths_not_tried: false,
             raw,
             raw_depths: Vec::new(),
             stored: Vec::new(),
+            name: String::new(),
         }
     }
 

@@ -1,5 +1,5 @@
-//! Mice and keyboards on USB, by their cable or their own receiver: which ones are known, and what they are
-//! asked. What changes a device is in [`settings`] and [`keys`].
+//! Mice and keyboards on USB, by their cable or their own receiver, and some on Bluetooth: which ones are known,
+//! and what they are asked. What changes a device is in [`settings`] and [`keys`].
 //!
 //! Every family is asked the same way: a report goes out, the device takes a moment, and its answer is read
 //! ([`Channel`]). A [`Conversation`] says what to send next and reads the answers; it
@@ -54,13 +54,15 @@ pub enum Family {
     Via,
 }
 
-/// How it is plugged in.
+/// How it is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Plug {
     /// Its own cable.
     Cable,
     /// Its wireless receiver.
     Receiver,
+    /// Bluetooth Low Energy, without a receiver. Its ids are then the ones it has there, not those of its cable.
+    Bluetooth,
 }
 
 /// How reports go to a device and back.
@@ -124,9 +126,9 @@ impl Channel {
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
-    /// USB vendor id.
+    /// USB vendor id, which a device on Bluetooth has too.
     pub vendor: u16,
-    /// USB product id.
+    /// USB product id, or the one it has on Bluetooth.
     pub product: u16,
     /// The maker.
     pub maker: &'static str,
@@ -135,11 +137,11 @@ pub struct Model {
     pub name: &'static str,
     /// What kind of device it is.
     pub kind: Kind,
-    /// Its cable or its receiver.
+    /// Its cable, its receiver or Bluetooth.
     pub plug: Plug,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is.
+    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none.
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
@@ -234,7 +236,7 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
 pub fn no_battery(model: &Model) -> Option<&'static str> {
     match (model.family, model.plug) {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
-        (Family::RongYuan, Plug::Receiver)
+        (Family::RongYuan, Plug::Receiver | Plug::Bluetooth)
         | (
             Family::Razer
             | Family::Logitech
@@ -254,7 +256,8 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Razer => razer::has_battery(model),
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
-        Family::RongYuan | Family::Logitech | Family::Corsair => true,
+        Family::Logitech => logitech::has_battery(model),
+        Family::RongYuan | Family::Corsair => true,
     }
 }
 

@@ -3,6 +3,48 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Every device page says how many owners confirmed the model, or that nobody has yet.
+- "Report that it works": say which settings work on your device, read the text, and open a filled-in form on GitHub in your browser. Device Center
+  sends nothing itself. Also after "Check my device", and as `dcx report`. Not there yet for headsets with a USB dongle.
+- When an app uses the microphone of your headset and the sound drops to call quality, its page, its Home card and the tray now say so, with one
+  button to keep music quality (Linux and macOS). "Keep music quality" is now also on the headset's page. If the computer has no other microphone,
+  Device Center asks first, and tells you when the other microphone goes away. On Windows it says what happens and where to change it.
+- The tray lists the battery of every connected device on top: headphones, earbuds (left, right, case), mouse, keyboard and others, in an order that
+  stays the same. The hover text of the icon names the lowest ones (not on GNOME, which shows none).
+- New setting: mark the tray icon when a battery is low (off by default).
+- Windows and macOS: a new setting shows the batteries in a small window when you click the tray icon. It is off, as nobody has tried it on those
+  systems yet.
+- Sony WH-1000XM4: sound presets stored in the headphones themselves (Voices, Less boom, Night), in Manual, with "Put the original back". Not checked
+  on a real device.
+- Mice: a button can change the DPI, scroll sideways or, on Logitech, switch the profile. On popular Logitech and Razer mice there is also a second
+  layer of buttons while one is held (G-Shift, Hypershift).
+- Logitech G502 Hero and G502 X work on their cable: DPI, polling rate, buttons, profiles; lights on the G502 Hero. On Linux this needs the new udev
+  rule file, which the packages bring.
+- Logitech G Pro X Superlight 2 (stored profiles of format 7): DPI stages, polling rate, buttons and lift-off distance can be changed.
+- Logitech: choose the DPI while a button is held and the DPI at the start; lights of the G502 Hero, G502 Lightspeed and G502 X Plus.
+- Logitech office mice and keyboards (MX Master, MX Anywhere, MX Keys, Lift, Ergo, Signature and others) are read over Bluetooth on Linux and Windows,
+  without a receiver: battery and settings. Not on macOS.
+- Logitech devices that have it: how fast a turn frees the wheel, scroll direction, thumb wheel direction, pointer speed, and whether F1 to F12 need
+  Fn.
+- None of these changes for mice and keyboards was checked on a real device. The app says so for models on which nobody was seen to do it.
+- `dcx input set` takes `dpi-shift`, `dpi-start` and `lift-off`. `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
+
+### Changed
+
+- A Logitech device that moves from its receiver to Bluetooth is listed once.
+- `dcx input keys --json` names what a button does to the mouse, such as "dpi-next", where it said {"other":"dpi"}.
+
+### Fixed
+
+- `dcx` has the same room for its work on every system: Windows gives a program little, and some commands came close to it.
+- Keep music quality, turned on during a call, could leave the headset in call quality for good (Linux).
+- Keep music quality was forgotten after a restart, and could pick a microphone that hears nothing (macOS).
+- An old battery level could be shown with the time of a newer one on the Batteries page.
+
 ## 0.1.25
 
 ### Changed

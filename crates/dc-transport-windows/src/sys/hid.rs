@@ -42,8 +42,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, GUID, HRESULT, PCWSTR};
 
 use crate::hid::{
-    GET_FEATURE, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, feature_data, from_win32,
-    padded, strings, usb_device, wait_ms,
+    GET_FEATURE, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device, feature_data,
+    from_win32, padded, strings, wait_ms,
 };
 
 /// The interface class of HID collections.
@@ -107,7 +107,7 @@ fn wide(text: &str) -> Vec<u16> {
 pub fn hid_collections(wanted: &dyn Fn(HidIds) -> bool) -> Result<Vec<HidCollection>, HidFailure> {
     let mut found: Vec<HidCollection> = paths()?
         .into_iter()
-        .filter(|path| HidIds::of_path(path).is_some_and(wanted))
+        .filter(|path| HidIds::of_any_path(path).is_some_and(wanted))
         .filter_map(|path| collection(path).ok())
         .collect();
     found.sort_by(|a, b| a.path.cmp(&b.path));
@@ -147,10 +147,10 @@ fn paths() -> Result<Vec<String>, HidFailure> {
 }
 
 fn collection(path: String) -> Result<HidCollection, HidFailure> {
-    let named = HidIds::of_path(&path).ok_or(HidFailure::Changed)?;
+    let named = HidIds::of_any_path(&path).ok_or(HidFailure::Changed)?;
     let handle = open(&path, 0)?;
     let caps = inspect(&handle, named)?;
-    let usb = usb_device(&parents(&path)?, named).ok_or(HidFailure::Changed)?;
+    let usb = device(&parents(&path)?, named).ok_or(HidFailure::Changed)?;
     Ok(HidCollection {
         path,
         ids: named,

@@ -9,14 +9,15 @@ use std::time::{Duration, Instant};
 
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use dc_protocol::input::guard::Purpose;
-use dc_protocol::input::{Exchange, Plug};
+use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
-use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
-use super::{effect_word, field_word, timer_word, wheel_word, zone_word};
+use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
+use super::{effect_word, field_word, lift_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
 use crate::check::{FOOT, Report, System, head};
+use crate::works::{Connection, Group, Subject, model_of_input};
 use crate::{ApiError, WriteOutcome};
 
 /// The last change that was asked of a device.
@@ -87,12 +88,22 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::PollingRate(hertz) => format!("{hertz} Hz"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => format!("{s} s"),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
+        InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
+        InputSetting::WheelRelease(speed) => speed.to_string(),
+        InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
+        | InputSetting::ScrollReversed(v)
+        | InputSetting::ThumbWheelReversed(v)
+        | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
-        InputSetting::Profile(n) | InputSetting::Layers(n) => n.to_string(),
+        InputSetting::Profile(n)
+        | InputSetting::Layers(n)
+        | InputSetting::DpiShift(n)
+        | InputSetting::DpiStart(n) => n.to_string(),
+        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
@@ -120,12 +131,20 @@ fn name(field: InputField) -> String {
         }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Debounce
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
@@ -138,6 +157,7 @@ fn name(field: InputField) -> String {
 struct Reached {
     /// The model of our table, how it is plugged in, and its USB ids and interface.
     model: String,
+    subject: Subject,
     snapshot: InputSnapshot,
 }
 
@@ -176,17 +196,34 @@ impl Worker {
         let began = Instant::now();
         self.rescan();
         let read = self.read_settings(id);
+        let personal = Personal::new([]);
+        let system = System::read();
         let reached = self.known.iter().find_map(|k| {
             let (_, snapshot) = k.find(id)?;
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
             let plug = match model.plug {
-                Plug::Cable => "by its cable",
-                Plug::Receiver => "by its receiver",
+                Plug::Cable => "by its cable, USB",
+                Plug::Receiver => "by its receiver, USB",
+                Plug::Bluetooth => "by Bluetooth,",
             };
+            let connection = match model.plug {
+                Plug::Cable => Connection::UsbCable,
+                Plug::Receiver => Connection::UsbReceiver,
+                Plug::Bluetooth => Connection::Bluetooth,
+            };
+            // Of a receiver many models share only the device knows the model: the maker's name for it, which
+            // nobody can change (`docs/input-id-audit.md`).
+            let subject = Subject::new(
+                model_of_input(snapshot).map(|n| personal.clean(n)),
+                &system,
+                connection,
+                groups(k.interface.ids, model, snapshot),
+            );
             Some(Reached {
+                subject: subject.with_ids(k.interface.ids),
                 model: format!(
-                    "{} {}, {plug}, USB {vendor:04x}:{product:04x}, interface {}",
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
                     model.maker, model.name, model.interface
                 ),
                 snapshot: snapshot.clone(),
@@ -196,7 +233,6 @@ impl Worker {
             text: "\nSTEPS\n".to_owned(),
             failed: None,
         };
-        let personal = Personal::new([]);
         if let Some(reached) = &reached {
             steps(&mut page, reached, &read, &personal);
         } else {
@@ -210,7 +246,7 @@ impl Worker {
         let first_line = page.failed.unwrap_or_else(|| {
             "All is well: the device answered and its settings could be read.".to_owned()
         });
-        let mut text = head(&first_line, &System::read());
+        let mut text = head(&first_line, &system);
         let _ = writeln!(text, "The check took {}", seconds(began.elapsed()));
         text.push_str(&page.text);
         text.push_str(FOOT);
@@ -218,8 +254,25 @@ impl Worker {
             first_line,
             well,
             text,
+            subject: reached.map(|r| r.subject),
         }
     }
+}
+
+/// What a person can speak for: what the device offers, and its keys where this app can read them.
+fn groups(ids: (u16, u16), model: &'static Model, snapshot: &InputSnapshot) -> Vec<Group> {
+    let mut out = vec![Group::Connecting];
+    if !snapshot.peripheral.batteries.is_empty() {
+        out.push(Group::Battery);
+    }
+    let offers = snapshot.settings.iter().flat_map(|s| &s.offers);
+    out.extend(offers.map(|o| Group::of_field(o.field)));
+    if dc_protocol::input::keys::read(model, snapshot.slot, ids).is_some() {
+        out.push(Group::Keys);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 const OPENED: (u8, &str) = (2, "May be opened");
@@ -236,7 +289,11 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
             Err(format!("{}: unplugged", reached.model)),
         );
         page.not_reached(&[OPENED, ANSWERS, SETTINGS]);
-        page.fail("The device, or its receiver, is not plugged in.");
+        page.fail(if snapshot.by_bluetooth {
+            "The device is not connected by Bluetooth."
+        } else {
+            "The device, or its receiver, is not plugged in."
+        });
         return;
     }
     page.step(plugged.0, plugged.1, Ok(reached.model.clone()));

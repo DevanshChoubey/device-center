@@ -336,3 +336,115 @@ fn a_list_of_devices_gets_the_batteries_the_system_reads() {
         }]
     );
 }
+
+/// [`device_in`] for a device on Bluetooth: long reports, and no receiver. It has a battery at 60%.
+fn on_bluetooth(name: &str, kind: u8) -> String {
+    let long = |line: &str| match line.strip_prefix("out 10 ") {
+        Some(rest) => format!("out 11 {rest} 00*13"),
+        None => line.to_owned(),
+    };
+    let named: Vec<String> = device_in(0xFF, name, kind).lines().map(long).collect();
+    // The index of its battery, then level, next level and status.
+    format!(
+        "{}\nout 11 ff 00 0c 10 00 00 00*13\nin 11 ff 00 0c 08 00*15\n\
+         out 11 ff 08 0c 00*16\nin 11 ff 08 0c 3c 32 00 00*13\n",
+        named.join("\n")
+    )
+}
+
+/// The entry the system has for the battery of the device at this address. It writes the address in capitals.
+fn entry_at(address: &str, name: &str, percent: u8) -> Peripheral {
+    let identity = dc_desktop::power::Identity::new(&address.to_uppercase(), "");
+    Peripheral {
+        id: peripheral_id(&[7; 32], Source::System, identity.key()),
+        ..system(0, name, Kind::Mouse, Some(percent))
+    }
+}
+
+const MASTER: &str = "MX Master 3S";
+const MASTER_FULL: &str = "Logitech MX Master 3S";
+
+#[test]
+fn a_mouse_on_bluetooth_is_one_entry_beside_the_systems() {
+    let mouse = on_bluetooth(MASTER, MOUSE);
+    // The system has another name and a level of its own for it, by its address.
+    let recording = format!("device 046d b034\nbehind 0 02:00:00:00:00:0a hid-battery\n{mouse}");
+    let bus = RecordedInput::parse(&recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let ours = only(&service);
+    assert!(ours.by_bluetooth && !ours.by_cable);
+    let others = vec![entry_at("02:00:00:00:00:0a", "MX Master", 55)];
+    let list = beside(&service.snapshots(), others);
+    assert_eq!(shown(&list), [(Some(MASTER_FULL), Kind::Mouse, Some(60))]);
+    // Another mouse of the system stays.
+    let other = vec![entry_at("02:00:00:00:00:0b", MASTER_FULL, 55)];
+    assert_eq!(beside(&service.snapshots(), other).len(), 2);
+}
+
+/// A mouse of this name in `state`, by Bluetooth or by its receiver.
+fn known(id: u8, by_bluetooth: bool, state: InputState) -> InputSnapshot {
+    let bus = RecordedInput::parse(&format!(
+        "device 046d b034\n{}",
+        on_bluetooth(MASTER, MOUSE)
+    ));
+    let service = devices(&bus.unwrap(), true);
+    settle(&service);
+    let mut one = only(&service);
+    one.peripheral.id = DeviceId::from_bytes([id; 16]);
+    (one.by_bluetooth, one.state) = (by_bluetooth, state);
+    one
+}
+
+#[test]
+fn a_mouse_that_left_its_receiver_for_bluetooth_is_listed_once() {
+    let by_receiver = known(1, false, InputState::Off);
+    let by_bluetooth = known(2, true, InputState::On);
+    let listed = |all: &[InputSnapshot]| -> Vec<DeviceId> {
+        once_each(all).iter().map(|s| s.peripheral.id).collect()
+    };
+    let (receiver, bluetooth) = (by_receiver.peripheral.id, by_bluetooth.peripheral.id);
+    assert_eq!(
+        listed(&[by_receiver.clone(), by_bluetooth.clone()]),
+        [bluetooth]
+    );
+    // Back at its receiver, the entry by Bluetooth goes.
+    let back = known(1, false, InputState::On);
+    let gone = known(2, true, InputState::Unplugged);
+    assert_eq!(listed(&[back.clone(), gone]), [receiver]);
+    // Two that are both on are two mice, and a second one at the receiver that is off stays.
+    assert_eq!(listed(&[back, by_bluetooth.clone()]).len(), 2);
+    let second = known(3, false, InputState::Off);
+    assert_eq!(listed(&[by_receiver, second, by_bluetooth]).len(), 2);
+}
+
+#[test]
+fn the_receiver_is_asked_at_once_when_a_mouse_connects_by_bluetooth() {
+    let there = format!("{}{}", device_in(1, MASTER, MOUSE), empty_from(2));
+    // Now the receiver says that the mouse is away.
+    let away = "out 10 01 00 1c 00 00 51\nin 10 01 8f 00 1c 09 00\n";
+    let recording = format!(
+        "device 046d c548\nsystem\n{there}{away}{}device 046d b034\n{}",
+        empty_from(2),
+        on_bluetooth(MASTER, MOUSE)
+    );
+    let bus = RecordedInput::parse(&recording).unwrap();
+    bus.unplug(1);
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(service.snapshots().len(), 1);
+    bus.plug(1);
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(50));
+        if bus.finished() {
+            break;
+        }
+    }
+    settle(&service);
+    let shown = once_each(&service.snapshots());
+    let [one] = &shown[..] else {
+        panic!("{shown:?}");
+    };
+    assert!(one.by_bluetooth && one.state == InputState::On);
+}

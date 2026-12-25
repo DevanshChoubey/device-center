@@ -1,0 +1,201 @@
+# Popular mice: can G HUB and Synapse go?
+
+What a person with one of these mice can do here, what they cannot, and why. Read and changed 2026-12-24, after 0.1.25. The rules are in
+[input-id-audit.md](input-id-audit.md), "When something can be changed"; the commands, their bytes and older sources there and in `research/input/`.
+
+**Nothing in this file was tried on a mouse by us**, but for what `docs/devices.md` says of the Basilisk V3 Pro.
+
+- **yes**: read, and can be changed. **yes\***: the same, and nobody was seen to change it on that model; the app says so.
+- **read**: shown, cannot be changed. **no**: not shown. **–**: the mouse has none.
+- **In bold**: missing or only read in 0.1.25, and can be changed since. The number is the reason or the source below the table.
+
+## Logitech
+
+All settings are those of the profile in the mouse's memory that is in use. A mouse whose memory was never written is different: see [1](#logitech-notes).
+
+| Mouse, connection | Battery | DPI, stages | DPI shift step, first step | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, profile, scroll sideways | Second layer (G-Shift) | Lights | Sleep | Lift-off distance | Profile in use |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| G502 X Lightspeed, receiver | yes | yes | **yes** | yes | yes | **yes** | **yes** | – | no [5] | no [6] | yes |
+| G502 X Lightspeed, cable (C098) | no [2] | no [2] | no | no | no | no | no | – | no | no | no |
+| G502 X Plus, receiver | yes | yes | **yes** | yes\* | **yes** | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
+| G502 X Plus, cable (C095) | no [2] | no [2] | no | no | no | no | no | no | no | – | no |
+| G502 X, cable only (C099) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | – | – | – | **yes** |
+| G502 Hero, cable only (C08B) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | **yes** [4] | – | – | **yes** |
+| G502 Lightspeed, receiver and cable (C08D) | Linux [7] | yes | **yes** | yes | yes | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
+| G Pro Wireless, receiver and cable (C088) | Linux [7] | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | no [4] | no [5] | – | yes |
+| G Pro X Superlight, receiver and cable (C094) | yes | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | – | no [5] | – | yes |
+| G Pro X Superlight 2, receiver, profile format 7 | yes | **yes** [8] | **yes\*** | **yes** | **yes\*** | **yes\*** | **yes\*** | – | no [5] | **yes\*** [8] | **yes\*** |
+| G Pro X Superlight 2, receiver, profile format 6 | yes | read [9] | no | read | no | no | no | – | no | no | no |
+| G Pro X Superlight 2, cable (C09B) | no [2] | no [2] | no | no | no | no | no | – | no | no | no |
+| G305, receiver | yes | yes | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | – | no [5] | – | – |
+
+### Logitech notes
+
+1. **A mouse that never had a profile of its own** (never set up by G HUB for "On-board memory") uses its factory's, which cannot be written. Everything but the
+   switch "Onboard profiles" is then read only. This is the largest gap that is left, because many people have such a mouse. How to give it profiles is known: copy the factory's
+   into sectors 1 to 5 with a checksum and write the list last. [OA](#sources) did it on a real G502 X Lightspeed
+   ([hardware-tests.md L436-L464](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L436-L464)); R and S have it as code. **It cannot be undone**: an
+   empty sector has no right checksum, so the mouse refuses to store it again (OA, the same; [MO STATUS.md L120-L130](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L120-L130)).
+   Our rule asks for a way back. So it is closed until the owner decides.
+2. **Cables of C095, C098 and C09B:** K lists the ids; no source says which USB interface answers. By the receiver they work.
+3. **C08B and C099:** interface 1, collection FF00:0001. C08B: S [descriptors.py L419](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/descriptors.py#L419),
+   MO (real) [STATUS.md L184-L187](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L184-L187). C099: OA (real)
+   [hardware-tests.md L151-L156](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L151-L156). The audit left interface 1 out because "what is typed can arrive there too". That is so for
+   keyboards. On a mouse it carries only the keys that its own buttons send.
+4. **Lights are stored in the profile** as blocks of 11 bytes from byte 208. Which block is which light was open. It is settled for two mice: the first is the logo, the second the lights
+   that show the DPI. MO saw it on a G502 Hero ([STATUS.md L341-L346](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L341-L346)), P on another
+   ([logitech-onboard-profiles.md L363-L370](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L363-L370)) and on a G502 Lightspeed; KI has the same for its
+   G502 Lightspeed ([profiles.py L15](https://github.com/Kipry/Logitech-G502-driver/blob/cfd9df7970e3b5bdf39dce1d2c95a6f86f9a6e30/profiles.py#L15)). Only R's code says otherwise. The G502 X Plus has one light, in the second block, and byte 252 must be 0 or its own animation
+   covers it: OE (real) [README.md L116-L150](https://github.com/compact161/g502-onboard-editor/blob/a040e788ae17780a479f7c5fc54ce791ee672541/README.md?plain=1#L116-L150), R's device file. For the G Pro Wireless no source says which block is which.
+5. **Sleep time:** S and R have two times at bytes 28 to 31 (44 to 47 in format 7). S says milliseconds
+   ([capabilities.md L262-L263](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/docs/capabilities.md?plain=1#L262-L263)); P reads the usual 60 and 300 as seconds; FE says "likely seconds",
+   not measured. They disagree on the unit and nobody measured it: not shown.
+6. **Format 10** (a G502 X Lightspeed with the newest firmware) has the feature for it (2202). Nobody says whether it can set the distance.
+7. **G502 Lightspeed, G Pro Wireless:** older firmware gives volts, no percentage. On Linux the kernel makes an estimate of it. We do not show a guess, so on Windows and macOS there is
+   no level.
+8. **Format 7.** Layout from two projects that do not share code: R's [pull request 1676](https://github.com/libratbag/libratbag/pull/1676) (30ffb475, `src/hidpp20.c` L2365-L2400) and S's
+   [pull request 3345](https://github.com/pwr-Solaar/Solaar/pull/3345) (e924b993, `hidpp20.py` L1561-L1620). FE wrote DPI and polling rate to a real Superlight 2, read the
+   sector back and saw the mouse use it ([ONBOARD_PROFILES.md L155-L177](https://github.com/Ad1FPS/Featherweight/blob/7c006c14e585a4c002f9f7aad1e40be4a11d0704/docs/ONBOARD_PROFILES.md?plain=1#L155-L177)); it says the same of
+   the lift-off distance, without a log. FE calls bytes 1 to 3 by other names; its own
+   mouse fits the names of the other two (its "default" points at an empty stage).
+9. **Format 6** (older firmware of the Superlight 2): only R says that it is format 7 without one byte. Read only. The maker's update makes it format 7.
+
+### First profiles for a Logitech mouse that never had any: not built
+
+The coordinator passed on, 2026-12-24, that the owner allows this under conditions. One of them: if it cannot be shown that a cut write **of the list itself** leaves a working mouse, it stays closed. It cannot
+be shown, so nothing of it is built, and the guard is as it was.
+
+| Step | Sources | When it is broken off right after |
+|---|---|---|
+| 1. Check: a known format, the list (sector 0) all `FF` or all `00`, or refused by a G305 | OA [L444-L447](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L444-L447), S [L1651](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1651), P [L95-L99](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L95-L99) | nothing was written |
+| 2. Read the factory's list (0100) and profiles (0101 and on). **They have no checksum** (`FF FF`), so a "correct checksum" cannot be asked of them; reading twice and comparing could stand in | GH [hardware-notes.md L9-L10](https://github.com/Ahmedxsaad/g502-hub/blob/d839f9deb3f7a893cfd2a06dcdbfb4d19812b9d7/docs/hardware-notes.md?plain=1#L9-L10), P [L89-L91](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L89-L91) | nothing was written |
+| 3. Write a factory copy with a checksum into each of the sectors 1 to 5, and read each back. With fewer factory profiles than places, the rest are copies of the first | OA [L453-L455](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L453-L455) (real), GH [L14-L17](https://github.com/Ahmedxsaad/g502-hub/blob/d839f9deb3f7a893cfd2a06dcdbfb4d19812b9d7/docs/hardware-notes.md?plain=1#L14-L17), P [L116-L119](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L116-L119) | the mouse uses its factory profiles: it needs a list that points to the copies (P [L102-L103](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L102-L103)). The sectors cannot be made empty again (MO [L120-L130](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L120-L130)) |
+| 4. Write the list last: `00 n on FF` for each, on or off as in the factory's list, `FF` to the end, a checksum | OA [L453-L455](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L453-L455) (real), GH, P. R and S write `00` in the fourth byte, and `FF FF 00 00` at the end | **not known**, below |
+| 5. Read the list back; choose the copy of the profile that was in use | OA (real), GH, P | the mouse has its own profiles |
+
+**Why step 4 is not safe enough to offer:**
+
+- **No source cut it off.** OA, the only one that did all of this on a real mouse, lists "Unplugging the mouse during a write" as not tested ([L599-L602](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L599-L602)). P "has never met a mouse without a profile
+  list" ([L61](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L61)). GH describes it from OA and from a user's backup.
+- **A damaged list can be kept.** OA wrote a list with a wrong checksum to a wired G502 X: the mouse answered with an error and stored it all the same ([L292-L301](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L292-L301)). A G502 Hero refused such a write and kept
+  what it had, but for another sector (MO [L120-L130](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L120-L130)). So mice differ.
+- **Which profiles a mouse uses with a damaged list, nobody says.** That it takes the factory's is seen for an *empty* list only. "Wrong checksum, so the factory's" is what R's program does when it reads, not something seen on a mouse.
+- **The sources do not agree step by step.** S writes the list *first* (`write`, [L1730-L1741](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1730-L1741)), and R copies only the profiles that are on.
+
+What speaks for it: OA repaired its damaged list by writing it again ([L303-L314](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L303-L314)), its entries being whole. So a mouse that still answers can probably be helped.
+
+**What would settle it:** on a mouse with profiles of its own, with a copy: a list with a wrong checksum *and* half of its entries `FF`; then which profile it reports, whether the buttons click, the same after unplugging, and
+whether writing the list again brings all back. On two of these mice, one by cable and one by receiver.
+
+Until then: G HUB or Onboard Memory Manager sets such a mouse up once; after that everything here works.
+
+## Razer
+
+| Mouse, connection | Battery | DPI, stages | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, scroll sideways | Second layer (Hypershift) | Lights | Sleep | Lift-off distance | Profile in use |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DeathAdder V2 (0084) | – | yes | yes | yes\* | **yes\*** | **yes\*** | yes [10] | – | no [11] | no [12] |
+| DeathAdder V2 Pro, cable (007C) | yes | yes, stages\* | yes | yes | **yes** | **yes\*** | yes | yes\* | no [11] | no [12] |
+| DeathAdder V2 Pro, receiver (007D) | yes | yes | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | no [12] |
+| DeathAdder V3 (00B2) | – | yes, stages\* | yes, to 8000 | yes | **yes** | **yes\*** | – | – | no [11] | no [12] |
+| DeathAdder V3 Pro (00B6, 00B7) | yes | yes, stages\* | yes | **yes** | **yes** | **yes** | – | yes | no [11] | – |
+| DeathAdder V3 Pro, newer cable (00C2) | yes | yes\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| DeathAdder V3 Pro, newer receiver (00C3) | yes | yes, stages\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| DeathAdder V3 HyperSpeed (00C4, 00C5) | yes | yes, stages\* | yes | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| Viper Ultimate (007A, 007B) | yes | yes, stages\* | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | no [12] |
+| Viper V2 Pro (00A5, 00A6) | yes | yes, DPI\* | yes | yes | **yes** | **yes\*** | – | yes | no [11] | – |
+| Viper V3 Pro (00C0, 00C1) | yes | yes | yes, to 8000 by receiver | yes | **yes** | **yes** | – | yes | no [11] | – |
+| Basilisk V3 Pro (00AA, 00AB) | yes | yes | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | yes |
+
+**1532:00C2 to 00C5 are not empty.** The table of the audit has "nobody" under "Seen on it by" for 00C2, which means that nobody was seen to change it. Battery, DPI, stages, sleep and
+buttons are there for all four in 0.1.25.
+
+10. The light of the logo and the wheel, by their own numbers. Number 05 makes a DeathAdder V2 drop off the bus: never sent.
+11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. All of it is on `NEVER_SENT`
+    ("a wrong value spoils the tracking"), which stays as it is.
+12. **Profiles:** RT gives these mice four places. Nobody was seen to choose one on them, and only RT says it for these models.
+13. **Polling rate of 00C2 and 00C3: the sources still disagree.** 00C2: O has `00:05`, RT `00:0E`. 00C3: O and RT have `00:40`; M changed and read back `00:05`; on the older receiver (00B7) OM measured that
+    `00:40` is stored and changes nothing. MV uses `00:05` for both ids without having seen one. Most signs are for `00:05`; none was measured on a 00C3.
+
+### Sources for the two columns that are new
+
+| What | Real mice | Also |
+|---|---|---|
+| Logitech, functions `90 01` to `90 0B` | OA wrote each of them, in both layers, to a G502 X, a G502 Hero and a G502 X Lightspeed, and read them back ([L355-L421](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L355-L421), [L22-L39](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L22-L39)) | S [hidpp20.py L1419-L1437](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1419-L1437), R [hidpp20.h L595-L613](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.h#L595-L613) |
+| Logitech, second layer at byte 96 | MO: each button typed its own letter while G-Shift was held, on a G502 Hero ([STATUS.md L355-L359](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L355-L359)); OA | S [hidpp20.py L1567](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1567) |
+| Logitech, first step (byte 1) and shift step (byte 2) | OA ([L113-L130](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L113-L130)); OE | S, R |
+| Razer, second layer (third byte of `02/0C` is 1) | RT on a Viper V4 Pro ([protocol.md L353](https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L353)); OM on a Naga V2 HyperSpeed ([razer-testing.md L391-L415](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L391-L415)); FN on a Viper V3 Pro SE and others ([FEATURES.md L119-L121](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L119-L121)); FN also on its author's Viper V3 Pro ([L281](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L281)); MV on a DeathAdder V3 Pro ([PROTOCOL.md L85-L101](https://github.com/ParkerFoundry/MotusVane/blob/88be81cc2b48ed1c0cd683fe04a009f0d47eae4f/docs/PROTOCOL.md?plain=1#L85-L101)) | the maker's list in RT has the layer for each mouse of the table |
+| Razer, DPI functions `06 01 01`, `02`, `06` and `06 05 05 X X Y Y` | FD's capture of the maker's app; RT; OM; MV (the first three) | [remapping.md](research/input/remapping.md) |
+| Razer, the button that holds the layer, `0C 01 01` | OM, tried by hand ([L407](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L407)); BH read it on a V3 Pro; MV, who writes it in both layers | FN |
+
+### What to know of the new parts
+
+- **The first copy is older than some of what is new.** A copy that 0.1.25 made of a mouse has the whole profile of a Logitech mouse and both layers of a Razer one, so all of it goes back. No copy is made again.
+- **Copies count per connection**, as before: by cable and by receiver are two.
+- **A macro in a second layer** stays as it is: another part of the memory has it. G HUB can leave a second layer full of them (MO saw a G502 Hero with one).
+- **Another DPI while held** is a stage on a Logitech mouse (one for the whole profile) and a DPI per button on a Razer one.
+- **Lights** have no brightness, period or power-saving light here. On a G502 X Plus the makers' own animation ends with the first change and comes back with "Put every original back".
+- **The lift-off distance** is one for all DPI stages. When they differ, or another program set another number, it is not shown.
+
+## What the makers' programs do beyond this
+
+G HUB's list is from GH's inventory, which cites Logitech's own manual and support pages for each line
+([ghub-features.md](https://github.com/Ahmedxsaad/g502-hub/blob/d839f9deb3f7a893cfd2a06dcdbfb4d19812b9d7/docs/ghub-features.md), its section in brackets). Those pages themselves were not opened. Synapse's is from FN's map of its pages
+([FEATURES.md L230-L330](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L230-L330)), made with a Viper V3 Pro. "Us" is after this branch.
+
+| What | G HUB | Synapse | Us | Lives in | What stops us |
+|---|---|---|---|---|---|
+| DPI steps, polling rate, buttons, sleep, simple lights | yes (1, 2, 5) | yes | have it, by the tables above | the mouse | the notes above |
+| DPI shift while a button is held | yes (1) | yes ("sensitivity clutch") | have it | the mouse | |
+| Second layer of buttons | G-Shift, also across devices (3) | Hypershift | have it, in one mouse | the mouse; across devices the app | an app that runs and sees the held button |
+| Several profiles in the mouse | up to 5 (6.2) | up to 5, by model | partly: choose one that is there | the mouse | switching one on or off writes the list of profiles, making or deleting one is on `NEVER_SENT` (Razer) |
+| Copy, share and import of settings | yes; local backup since 2026.2 (6.1, 8.1) | cloud | partly: a copy is made before the first change and can be put back; no file to give away | the app | not built. A copy fits the same model only |
+| Different DPI for left-right and forward-back | HERO 2 mice only (1) | yes | Razer: shown and set. Logitech format 7: shown only when they are equal | the mouse | Logitech: a page for two values per step |
+| Lift-off distance, surface tuning | HERO 2 mice (8.4) | yes ("Smart tracking") | Logitech format 7: have it. Razer: missing | the mouse | note 11; surface tuning (2240): no source for these mice |
+| Sensor rotation, dynamic sensitivity (acceleration) | – | yes | missing | the mouse | class 0B: `NEVER_SENT` holds its neighbours. Not everyday |
+| Low power mode below a battery level | – | yes | missing | the mouse | `07/01` is on `NEVER_SENT`: the sources disagree on its values |
+| Performance or endurance mode (8090) | some mice | – | missing | the mouse | FE read it; no two sources for these mice |
+| Bunny hop filter of the wheel | Superlight 2, PRO 2 (8.4) | – | missing | the mouse | byte 37 of format 7: only R says what the values mean |
+| Macros without repeat | yes, also in the mouse (4) | yes, also in the mouse on some | missing | the mouse or the app | Logitech: another part of the memory, written like a profile; several real sources (OE, P). A next step. Razer: `06/03`, `06/0A` are on `NEVER_SENT` |
+| Macros that repeat, toggle, or have steps for press, hold and release; text; start a program | yes (4) | yes | missing | the app | below, "A program that runs" |
+| Double click, turbo button | by a macro | yes | missing | the mouse (Razer `0B`, `0E`) | two sources (FN, RT). Left out: some games treat it as cheating |
+| Profiles that switch by the program in front | yes (6.1) | yes | missing | the app | below |
+| Actions of other programs (OBS, Discord) | yes (2.1) | by modules | missing | the app | another program's interface for each |
+| Lua scripts | yes (7) | – | missing | the app | out of scope |
+| Lights by screen, sound or game; the same on every device; Windows Dynamic Lighting | yes (5) | Chroma | missing | the app | takes the lights over (8071 is on `NEVER_SENT`). One light for all devices that stays in them: later, in the app |
+| Battery warning | yes | yes | have it (Batteries page) | the app | |
+| Lights of the receiver or dongle | – | yes | missing | the receiver | nothing is sent to a receiver itself |
+| Pairing a mouse with a receiver | yes | yes | missing | the receiver | `NEVER_SENT` |
+| Firmware update | yes (8.3) | a program of its own | stays with the maker | the mouse | `NEVER_SENT` |
+
+### A program that runs: what the parts in the app would need
+
+Not built here; it concerns every brand.
+
+| | Linux, X11 | Linux, Wayland | Windows | macOS |
+|---|---|---|---|---|
+| **Which program is in front** | `_NET_ACTIVE_WINDOW` | No common way. KDE: a KWin script; GNOME: a shell extension that the person installs; sway, Hyprland: the wlroots protocol or their own socket ([OL README](https://github.com/AprilNEA/OpenLogi/blob/de4fc41326a13a1a03ae641763286ae140bd7602/README.md?plain=1#L167), [its GNOME extension](https://github.com/AprilNEA/OpenLogi/blob/de4fc41326a13a1a03ae641763286ae140bd7602/crates/openlogi-hook/gnome-shell-extension/README.md), P's README L215) | `SetWinEventHook` with `EVENT_SYSTEM_FOREGROUND`, no polling (MV) | to be found out |
+| **Sending keys for a macro** | `uinput`, with a rule for access | the same | `SendInput` (FN). Since 2022 G HUB's own macros fail in a program that runs with higher rights (GH 4.6) | to be found out; a permission is likely |
+| **Seeing a mouse button that has no key** | HID++ 8110 (Logitech), or a key nobody has, F13 to F24, in the mouse (FN) | the same | the same; a keyboard hook takes the key away | the same |
+| **Flatpak, Snap** | no `uinput` | no `uinput`, no window of others | – | – |
+
+- **Switching by program without macros** needs only the first line. For a mouse with several profiles it is one command that is not a write to flash (Logitech `8100` f3, Razer `05/04`). Writing buttons at each switch
+  is not an option: the memory wears out, and we allow 100 changes a day.
+- **A person must see it**: which profile is on and why, and what happens when the app is not running.
+
+## Sources
+
+Read 2026-12-24. Facts only, no code. S, R, K, P, OL, G, C, O, M, OM, RT, FN, FR, BH, FD as in [input-id-audit.md](input-id-audit.md) and [remapping.md](research/input/remapping.md). New:
+
+| Key | Project, commit | Licence | On a real mouse |
+|---|---|---|---|
+| OA | elberacasa/omalogi d722f076 | MIT or Apache-2.0 | G502 X, G502 Hero, G502 X Lightspeed: up to 1980 checks each, with every sector equal at the end |
+| MO | Blue-Sky-Bandit/mousey 19c6dbe4 | MIT | G502 Hero |
+| GH | Ahmedxsaad/g502-hub d839f9de | GPL-3.0 | G502 Hero; reports of others |
+| OE | compact161/g502-onboard-editor a040e788 | MIT | G502 X Plus |
+| HI | Husseinadq/hidra 1c19cab8 | MIT | G502 X Plus: buttons, DPI functions among them ([README L35](https://github.com/Husseinadq/hidra/blob/1c19cab8e15fbfc7f432ec7484ba3a2d6cbb1d22/README.md?plain=1#L35)) |
+| KI | Kipry/Logitech-G502-driver cfd9df79 | none: facts only | G502 Lightspeed |
+| FE | Ad1FPS/Featherweight 7c006c14 | MIT | G Pro X Superlight 2 |
+| MV | ParkerFoundry/MotusVane 88be81cc | MIT | DeathAdder V3 Pro (00B7) |
+
+OA, MO, GH and OE name R or S as where they had the layout from. What they saw on a mouse is their own; as the second source for a byte we count them only for that.
+GitHub's issues of these projects could not be opened from here; what they say is quoted from the projects' own files.
