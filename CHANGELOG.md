@@ -9,6 +9,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Magnetic RongYuan keyboards (MonsGeek, Akko and others): when a key has no distances for rapid trigger yet, Device Center says so and can set
   them, from 0.1 to 2 mm. Before, rapid trigger was only refused. Not checked on a real device.
+- Linux: global shortcuts work again after a restart of the app. On GNOME, "Change…" now opens the page where you change the keys, and a shortcut
+  that is held down counts once. If you chose keys with an earlier version, please choose them once more.
 
 ### Added
 

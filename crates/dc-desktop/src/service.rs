@@ -696,7 +696,7 @@ fn shortcut_sink(outbox: SyncSender<Event>, wake: Wake) -> ShortcutSink {
                 }
                 Err(TrySendError::Disconnected(_)) => false,
             },
-            ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } => {
+            ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } | ShortcutEvent::Changed(_) => {
                 outbox.send(Event::Shortcuts(event)).is_ok()
             }
         };
