@@ -55,11 +55,11 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | OPPO | 58 | 13, and noise control on 3 more |
 | realme | 45 | 21 |
 | Soundcore | 41, of these 25 by name only | 8 |
-| Xiaomi, Redmi | 38 | 8 |
+| Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | Pro, Pro 2, 2a | all 3: noise control, equalizer |
 | Sennheiser | 9 | 6 |
-| Huawei | 32, of these 11 by name only | 14 |
-| Honor | 13, of these 10 by name only | 2: noise control |
+| Huawei | 32, of these 1 by name only | 26 |
+| Honor | 13, of these 8 by name only | 2: noise control |
 | vivo, iQOO | 43, of these 38 by name only | 5 |
 | Jabra | 33, of these 29 by name only | 2: noise control, equalizer |
 | JBL (Linux only) | 4 | 3: noise control |
