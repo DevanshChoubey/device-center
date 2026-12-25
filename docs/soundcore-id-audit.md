@@ -495,6 +495,7 @@ name on that model and say a real one took: the device answered, and the state s
 | R60i NC (D1202C) | noise control (every part), touch controls, automatic power off, touch tone; the low battery prompt on 03.89 | r60i-control | yes, 03.89 |
 | Liberty 3 Pro (A3952) | noise control (every part), touch controls, touch tone, wearing detection, wearing tone | Gadgetbridge lists the model with each | **not known** |
 | Sport X20 (A3968) | touch controls, touch tone, surround sound, automatic power off | Gadgetbridge lists the model with each | **not known** |
+| V20i (A3876) | touch controls, gaming mode, automatic power off | Gadgetbridge lists the model with each | **not known** |
 
 The app and `dcx` say on the last three that nobody has tried the changes on the model yet (`NOT_TRIED`).
 
