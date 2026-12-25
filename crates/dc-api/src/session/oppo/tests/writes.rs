@@ -183,8 +183,8 @@ async fn an_enco_x3_takes_the_presets_that_were_read_back() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// observed, second hand: the bytes a real pair took and then reported. The Enco Free4: Zeno-cc/OPPO-Earbuds-Mac-Controller
-// Sources/BudsCore/DeviceProfile.swift:111-180 and docs/DEVICE_SUPPORT.md:13, ba6917b (`04` gives `00 01`, `01` gives `08`). The Enco X3:
+// observed, second hand: the bytes a real pair took and then reported. The Enco Free4 Dynaudio:
+// biu-ykxl/oppo-enco-controller docs/VERIFIED.md:18-34, 4cfd976 (`04` gives `00 01`, `01` gives `08`). The Enco X3:
 // JonathanChan-geek/EncoX3-Mac docs/evidence/2026-09-23-anc-verified.md:9-14, 1aec5e6 (`00 01` gives `00 01`).
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_model_takes_the_noise_modes_that_were_read_back() {
@@ -192,9 +192,14 @@ async fn an_unconfirmed_model_takes_the_noise_modes_that_were_read_back() {
         level: Some(AncLevel::High),
     };
     for (script, mode, set, reported) in [
-        (Script::enco_free4(), NoiseMode::Off, &[1][..], &[8][..]),
-        (Script::enco_free4(), transparency(), &[4], &[0, 1]),
-        (Script::enco_free4(), deep, &[0x10], &[0x10, 0]),
+        (
+            Script::enco_free4_dynaudio(),
+            NoiseMode::Off,
+            &[1][..],
+            &[8][..],
+        ),
+        (Script::enco_free4_dynaudio(), transparency(), &[4], &[0, 1]),
+        (Script::enco_free4_dynaudio(), deep, &[0x10], &[0x10, 0]),
         (enco_x3(), transparency(), &[0, 1], &[0, 1]),
         (enco_x3(), deep, &[0x10], &[0x10]),
     ] {

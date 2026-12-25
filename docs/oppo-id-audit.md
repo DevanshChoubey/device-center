@@ -1279,7 +1279,7 @@ Not taken from that session, and why:
 - The source's next try skips a silent service. Only one service is ever opened on a device, `079A` or
   the shared one (section "The shared service"), so there is nothing to skip.
 
-## Noise control of four unconfirmed models
+## Noise control of three unconfirmed models
 
 Read 2026-12-25. Owners of real pairs published what they set and what the earbuds reported afterwards. That is the source from real hardware; the other one is the maker's
 own data for the same product id, in PairFree `629c134` `data/oneplus/devices.json` (GPL-3.0). Rows: `READ_BACK` in `guard/lists.rs`. Every other setting of these models stays read only.
@@ -1288,9 +1288,12 @@ own data for the same product id, in PairFree `629c134` `data/oneplus/devices.js
 | :--- | :--- | :--- | :--- | :--- |
 | OnePlus Buds Pro | `060C14` | [GazzasaurusRex/oneplus-buds-omarchy `b85229d`](https://github.com/GazzasaurusRex/oneplus-buds-omarchy/blob/b85229dc650b4ad78a4605d3e61c98b285dad4b7/docs/devices/oneplus-buds-pro.md#L17-L18) (MIT), firmware 541.541.510: each mode set, read in a new session, and heard | Off `01`, Transparency `02`, Deep `08` | Light `04` and Smart `10`: nobody tried them |
 | OPPO Enco X3 | `067410` | [JonathanChan-geek/EncoX3-Mac `1aec5e6`](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/2026-09-23-anc-verified.md#L7-L15) (GPL-3.0) and [the first round](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/anc-first-cycle.md#L9-L15) | Off `01` (reported as `08`), Transparency `00 01`, Smart `80`, Light `40`, Medium `20`, Deep `10` | the other transparency, `00 02` |
-| OPPO Enco Free4 | `068C10` | [Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b`](https://github.com/Zeno-cc/OPPO-Earbuds-Mac-Controller/blob/ba6917bfc1b4ce36fc8aecd87757577c006a03b9/docs/DEVICE_SUPPORT.md#L13) (MIT), with the bytes in `Sources/BudsCore/DeviceProfile.swift:111-180` | Off `01`, Transparency `04`, the four levels | Adaptive: seen, never set |
-| OPPO Enco Free4（丹拿版） | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | the same and Adaptive `00 08` | nothing |
+| OPPO Enco Free4（丹拿版） | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | Off `01`, Transparency `04`, the four levels, Adaptive `00 08` | nothing |
 
+- **The Enco Free4 (`068C10`) is read only.** Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b` `docs/DEVICE_SUPPORT.md` L13 (MIT) shows that the status values are from a real pair, not that a change was read
+  back. wang29a/EncoFree4Menu `380b920` `README.md` L34 (GPL-3.0) set Off and Deep on a real "Enco Free4" on 2026-09-24 and saw both reported and Deep read back, but does not give the product id:
+  the Dynaudio edition (`06C010`) has the same name and answers. uninner/EncoFree4-Control `59267e5` `docs/PROTOCOL.md` (MIT) says that the answer to the question still has to be confirmed. What would settle it: a pair that answers `0103` with
+  `00 10 8C 06`, each mode set with `0404`, and `010C` read after it, with the firmware.
 - **The Enco X3 differs from the notes.** The bit of the mode itself, `04`, gave `00 02` on the real pair, another transparency. So this app sends the bit of the report child, `00 01`,
   and only that answer is a confirmation. The row says so (`NOISE_X3`).
 - **How separate the sources are.** The authors knew the maker's numbers when they tried them, so the numbers may have one origin. What the earbuds reported is their own.

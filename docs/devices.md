@@ -107,7 +107,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco Air4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco R3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air 3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Free4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco Free4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air4i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco R3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -253,7 +253,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Soundcore | Space One | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
-| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
+| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
@@ -686,14 +686,14 @@ published recordings of real devices, one or more for each model that is read):
 - **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. The two sources are OpenSCQ30 and what PairFree
   got from the vendor's own code. A real Q30 took the change from another project's program; no recording shows a real Liberty 4 taking it. The change is refused where the
   earbuds or headphones report, next to the mode, a value the sources do not both send back.
-- **Space One Pro and Space 2:** only the noise control mode is changed. The owner of a Space One Pro set each mode and read it back
-  (firmware 04.39). For the Space 2 the bytes are from real headphones, and the maker's app says that the write is the Space One Pro's. The
+- **Space One Pro:** only the noise control mode is changed. The owner of a Space One Pro set each mode and read it back
+  (firmware 04.39). The
   change is refused where the headphones report, next to the mode, a value that no source sends back.
 - **Liberty 4 Pro:** battery, firmware and most settings are shown, and only the noise control mode is changed. On these earbuds the mode and its strength
   are one scale of 1 to 11, so a new mode goes to its end of it (1 transparency, 6 normal, 11 noise cancelling: the places an owner set and read back on firmware
   04.29). Another strength is set in the Soundcore app or by touch. In airplane mode the earbuds report a place that nobody explains: then no mode is shown and
   none is set.
-- **Display only (7):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro and Life Tune. `dcx status` shows what they report, and no setting of theirs can be
+- **Display only (8):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune and Space 2. `dcx status` shows what they report, and no setting of theirs can be
   changed, in `dcx` or in the app.
 - **Recognised only (25):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
   a newer protocol; of the other 24 no recording is published.
