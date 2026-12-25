@@ -1,7 +1,7 @@
 //! The page of how deep each magnetic key must go (design/mock/inputs.js `deepPage`): one key at a time, as the
 //! service takes it, and whether it has rapid trigger. A keyboard whose depths are only read has no control.
 
-use dc_api::input_devices::{DepthChange, KeyPosition, KeyRequest, PressDepth};
+use dc_api::input_devices::{DepthChange, KeyPosition, KeyRequest, PressDepth, RapidDistances};
 use egui::{
     Align, Color32, Layout, Rect, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, WidgetType,
     pos2, vec2,
@@ -11,6 +11,7 @@ use super::keys::{Cell, back_icon};
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::check::CheckIntent;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::write_line;
 use crate::theme::color::{Mix, mix};
@@ -19,8 +20,9 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, depth_mark,
+    BOTH, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, RapidWay, depth_mark,
 };
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
 use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
@@ -38,6 +40,8 @@ const FITS: u16 = 400;
 /// `.in-foot`: its height, and the depth from which it warns.
 const FOOT: f32 = 50.0;
 const SHALLOW: PressDepth = PressDepth(30);
+/// What a key with distances nobody knows gets first ([`BOTH`]).
+const SET_BOTH: &str = "Set both to 0.2 mm";
 /// `.in-big`.
 const BIG: TextSpec = TextSpec {
     size: 17.0,
@@ -86,6 +90,7 @@ impl Page<'_> {
             self.legend(ui, view.count.as_ref(), view.hint);
         });
         let mut write = None;
+        let mut check = false;
         if let Some(chosen) = &view.chosen {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
@@ -93,7 +98,16 @@ impl Page<'_> {
                 let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
                 write = again.or(write.take());
                 if chosen.slider.is_some() {
-                    write = rapid(ui, chosen, svgs, pal).or(write.take());
+                    if chosen
+                        .rapid
+                        .as_ref()
+                        .is_some_and(|r| r.way == Some(RapidWay::Check))
+                    {
+                        check = unknown_distances(ui, chosen, svgs, pal);
+                    } else {
+                        write = rapid(ui, chosen, svgs, pal).or(write.take());
+                    }
+                    write = distances(ui, chosen, svgs, pal).or(write.take());
                 }
             });
         }
@@ -101,6 +115,7 @@ impl Page<'_> {
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
+            .or(check.then_some(Intent::Check(CheckIntent::Open(self.device))))
             .or(back)
             .or(asked)
     }
@@ -306,6 +321,14 @@ impl Page<'_> {
 fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> Option<KeyRequest> {
     let row = chosen.rapid.as_ref()?;
     let title = "Rapid trigger";
+    if let Some(RapidWay::SetBoth { enabled }) = row.way {
+        let mut clicked = false;
+        row_with(ui, svgs, &plain(title, Some(&row.sub), None), pal, |ui| {
+            clicked = btn(ui, SET_BOTH, BtnKind::Plain, true, enabled, pal).clicked();
+        });
+        let to = DepthChange::Distances(RapidDistances::both(BOTH));
+        return clicked.then_some(KeyRequest::Depth(chosen.position, to));
+    }
     let Some(can) = row.switch else {
         let value = if row.on { "On" } else { "Off" };
         let spec = plain(title, Some(&row.sub), Some(value));
@@ -323,4 +346,40 @@ fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> O
     });
     let to = DepthChange::Rapid(!row.on);
     clicked.then_some(KeyRequest::Depth(chosen.position, to))
+}
+
+/// The row of a key with distances nobody knows; whether "Check my device" was clicked.
+fn unknown_distances(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> bool {
+    let mut clicked = false;
+    let sub = chosen.rapid.as_ref().map(|r| r.sub.as_str());
+    row_with(ui, svgs, &plain("Rapid trigger", sub, None), pal, |ui| {
+        clicked = btn(ui, "Check my device", BtnKind::Plain, true, true, pal).clicked();
+    });
+    clicked
+}
+
+/// How far the key moves for rapid trigger, down and up, each with a slider that asks once, where it is let go.
+fn distances(
+    ui: &mut Ui,
+    chosen: &ChosenDepth,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<KeyRequest> {
+    let mut asked = None;
+    for row in chosen.rapid.iter().flat_map(|r| &r.distances) {
+        let spec = plain(row.title, Some(&row.sub), Some(&row.words));
+        row_with(ui, svgs, &spec, pal, |_| {});
+        let slider = row.slider;
+        let places = (slider.at, slider.min, slider.max);
+        let words = format!("{}, {}, {}", chosen.name, row.title, row.words);
+        let moved = slider_under_row(ui, |ui| {
+            range_in_words(ui, places, &words, slider.enabled, pal)
+        });
+        if let RangeOutcome::Released(to) = moved
+            && to != slider.at
+        {
+            asked = Some(KeyRequest::Depth(chosen.position, row.to(to)));
+        }
+    }
+    asked
 }

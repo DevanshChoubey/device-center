@@ -1599,8 +1599,8 @@ device already has. Nothing else on that page moves.
   before the first change here. "Put the original back" puts both back. While it is on, two rows show how far the key moves for it, "Presses again after" and "Lets go after", each with a slider
   from 0.1 to 2 mm and the original.
 - **No distance yet** (`in-depth-rapid-zero`, `in-depth-rapid-zero-wait`, `in-depth-rapid-set`): a key that never had rapid trigger can say 0 for both. Then there is no switch: the row names both as they were read, and
-  has "Set both to 0.2 mm". Once the keyboard confirms them, the switch is there. "Put the original back" turns it off and puts the zeros back. With another number nobody knows (`in-depth-rapid-odd`) there is nothing to press; the
-  row says that "Check my device" lists them. (Proposed 2026-12-25; waits for the coordinator's approval.)
+  has "Set both to 0.2 mm". Once the keyboard confirms them, the switch is there. "Put the original back" turns it off, reads that it is off, puts the zeros back, and then the depth. With another number nobody knows (`in-depth-rapid-odd`) the row
+  says the numbers and that nothing was changed, and has "Check my device". (approved 2026-12-25 by the coordinator, under the owner's delegation)
 - **A keyboard of which only the keys are known** (`in-keys-only`, the SteelSeries Apex Pro TKL of 2023): its page has the group "Keys" with the row that leads to them, and the
   footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet". The page of the keys (`in-keys-untried-media`) says that
   nobody has tried to turn a key off or to make it a media key.

@@ -1,20 +1,21 @@
 //! How far the magnetic keys of a `RongYuan` keyboard are pressed.
 //!
 //! `E5` with a table, 1 and a page gives 64 bytes of that table. Read here: table 0, the depth at which a key counts
-//! as pressed (two bytes a key, low byte first), and table 7, how it reacts (one byte a key). Before rapid trigger is
-//! turned on, tables 2 and 3 are read, too: how far the key has to move for it, down and up. Table FE is how far
-//! each key is pressed right now: that is what a person types, and it is never asked for.
+//! as pressed (two bytes a key, low byte first), table 7, how it reacts (one byte a key), and tables 2 and 3: how far the
+//! key has to move for rapid trigger, down and up. Table FE is how far each key is pressed right now: that is what a
+//! person types, and it is never asked for.
 //!
-//! `65` sets one value, one key at a time. Only table 0 is ever set, and in table 7 the bit for rapid trigger, for a
-//! key that does one thing: the byte is then 00 or 80. The distances for it stay what the keyboard has. A key that is let go
-//! all the way always works again, because they are far shorter than its whole way (`is_step`).
+//! `65` sets one value, one key at a time. Only table 0 is ever set, tables 2 and 3, and in table 7 the bit for rapid
+//! trigger, for a key that does one thing: the byte is then 00 or 80. A key that is let go all the way always works
+//! again: it has rapid trigger only with two distances that are far shorter than its whole way (`is_known`). A distance
+//! of 0 is what the makers' programs leave on a key without rapid trigger; it is only ever put back, and to such a key.
 //!
 //! The release depth (table 1) is neither read nor set: the sources differ on its meaning. Setting the other alone is
 //! what was done and felt on real keyboards.
 //! Sources, facts only: `docs/research/input/remapping.md`.
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthLimits, KeyDepth, PressDepth};
+use dc_core::input_keys::{DepthLimits, KeyDepth, PressDepth, RapidMove, RapidMoves};
 
 use super::REPORT;
 use super::wire::packet_with;
@@ -35,10 +36,10 @@ pub(super) const MODE: (u8, u8) = (7, 2);
 /// The tables of how far a key moves down and up for rapid trigger.
 pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 
-/// The longest of these distances, in hundredths of a millimetre: 0.01 to 2.00 mm in the maker's software, by `OpenFun60`
-/// fb385b9 `mcp/Tools.cs` L209, hallboard e44694eb `hallboard/magnet.py` L72-L73 and `PlayerintheBUG` 1f28144e
-/// `ui/PROTOCOLLO.md` L109.
-const LONGEST_STEP: u16 = 200;
+/// The most counts of these distances that are ever set: 2.00 mm in halves of a hundredth. 0.01 to 2.00 mm in the maker's
+/// software, by `OpenFun60` fb385b9 `mcp/Tools.cs` L209, hallboard e44694eb `hallboard/magnet.py` L72-L73 and
+/// `PlayerintheBUG` 1f28144e `ui/PROTOCOLLO.md` L109. The dialog keeps to the unit of the keyboard.
+const LONGEST_STEP: u16 = 400;
 
 /// The firmware versions whose unit is known. From 3.00 a depth counts hundredths of a millimetre, from 5.00 halves
 /// of a hundredth; before, tenths. A wrong unit would be wrong by twice or ten times.
@@ -82,12 +83,35 @@ pub(super) fn set_rapid(position: u8, store: bool, on: bool) -> Vec<u8> {
     report
 }
 
-/// Whether the key at `position` moves a distance for rapid trigger that the sources know, in `steps`, one of [`STEPS`].
-pub(super) fn is_step(position: u8, firmware: u16, steps: &[u8]) -> bool {
-    let (pairs, _) = steps.as_chunks::<2>();
-    let most = LONGEST_STEP.saturating_mul(per_hundredth(firmware));
-    let step = pairs.get(usize::from(position));
-    step.is_some_and(|s| (1..=most).contains(&u16::from_le_bytes(*s)))
+/// The report that sets one of the two distances of one key, that of the first or the second of [`STEPS`]; `None` for one
+/// that is never set.
+pub(super) fn set_step(table: usize, position: u8, store: bool, count: u16) -> Option<Vec<u8>> {
+    let (table, _) = STEPS.get(table)?;
+    if count > LONGEST_STEP {
+        return None;
+    }
+    let mut report = packet_with(SET, [*table, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.extend(count.to_le_bytes());
+    report.resize(REPORT, 0);
+    Some(report)
+}
+
+/// The distances of a raw depth; `None` when they were not read.
+pub(in crate::input) fn moves(depth: &RawDepth) -> Option<RapidMoves> {
+    let of = |count| RapidMove {
+        count,
+        per_mm: depth.per_mm,
+    };
+    depth.steps.map(|[press, release]| RapidMoves {
+        press: of(press),
+        release: of(release),
+    })
+}
+
+/// How many counts are a millimetre.
+pub(super) fn per_mm(firmware: u16) -> u16 {
+    per_hundredth(firmware).saturating_mul(100)
 }
 
 /// How many counts are a hundredth of a millimetre.
@@ -128,31 +152,27 @@ pub(super) fn raw_depth(
     firmware: u16,
     depths: &[u8],
     modes: &[u8],
+    steps: &[Vec<u8>; 2],
 ) -> Result<RawDepth, ReadError> {
-    let (pairs, _) = depths.as_chunks::<2>();
-    let pair = pairs.get(usize::from(position));
+    let count = |table: &[u8]| {
+        let (pairs, _) = table.as_chunks::<2>();
+        let pair = pairs.get(usize::from(position));
+        pair.map(|p| u16::from_le_bytes(*p))
+    };
+    let [press, release] = steps;
     Ok(RawDepth {
         position,
-        count: u16::from_le_bytes(*pair.ok_or(ReadError::NotReported)?),
-        per_mm: per_hundredth(firmware).saturating_mul(100),
+        count: count(depths).ok_or(ReadError::NotReported)?,
+        per_mm: per_mm(firmware),
         mode: modes.get(usize::from(position)).copied(),
+        steps: count(press).zip(count(release)).map(|(p, r)| [p, r]),
     })
 }
 
-/// How the key at `position` reacts, from the two whole tables. `None` when its depth is no whole number of
-/// hundredths: it is not rounded.
-pub(super) fn depth(
-    position: u8,
-    firmware: u16,
-    depths: &[u8],
-    modes: &[u8],
-) -> Result<Option<KeyDepth>, ReadError> {
-    let at = usize::from(position);
-    let (pairs, _) = depths.as_chunks::<2>();
-    let (Some(pair), Some(mode)) = (pairs.get(at), modes.get(at)) else {
-        return Err(ReadError::NotReported);
-    };
-    let raw = u16::from_le_bytes(*pair);
+/// How a key reacts. `None` when its depth is no whole number of hundredths: it is not rounded.
+pub(super) fn depth(key: &RawDepth, firmware: u16) -> Result<Option<KeyDepth>, ReadError> {
+    let mode = key.mode.ok_or(ReadError::NotReported)?;
+    let raw = key.count;
     let per_hundredth = per_hundredth(firmware);
     let press = PressDepth(raw.checked_div(per_hundredth).unwrap_or(0));
     if raw == 0 || press > FURTHEST {
@@ -163,8 +183,9 @@ pub(super) fn depth(
     }
     let whole = raw.checked_rem(per_hundredth) == Some(0);
     Ok(whole.then_some(KeyDepth {
-        position: position.into(),
+        position: key.position.into(),
         press,
-        rapid: is_rapid(*mode),
+        rapid: is_rapid(mode),
+        moves: moves(key),
     }))
 }

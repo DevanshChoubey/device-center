@@ -39,13 +39,15 @@ pub use dc_core::input::{
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
     KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves,
 };
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
 pub use key_words::{function_word, key_action_word, key_change};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
 pub use words::{
-    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+    distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
+    unknown_distances, wheel_word, zone_word,
 };
 
 mod access;
