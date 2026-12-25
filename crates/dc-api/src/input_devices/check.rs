@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use dc_protocol::input::guard::Purpose;
+use dc_protocol::input::settings::LightBytes;
 use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
@@ -237,12 +238,19 @@ impl Worker {
                 snapshot: snapshot.clone(),
             })
         });
+        let light = self.known.iter().find_map(|k| {
+            let (slot, _) = k.find(id)?;
+            k.read.get(&slot)?.light.clone()
+        });
         let mut page = Page {
             text: "\nSTEPS\n".to_owned(),
             failed: None,
         };
         if let Some(reached) = &reached {
             steps(&mut page, reached, &read, &personal);
+            if let Some(light) = &light {
+                light_bytes(&mut page, light);
+            }
         } else {
             let why = "not a device this app can control yet, or not plugged in now";
             page.step(1, "Plugged in and known", Err(why.to_owned()));
@@ -362,6 +370,30 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
         }
     }
 }
+
+/// Below step 4: what a keyboard with one of the chips of `MonsGeek` and Akko said of its light. Which byte is one
+/// colour differs from board to board, and one report with a light of one colour shows it.
+fn light_bytes(page: &mut Page, light: &LightBytes) {
+    let hex = |bytes: &[u8]| {
+        let all: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        all.join(" ")
+    };
+    let (known, rest) = light.bytes.split_at(light.bytes.len().min(7));
+    let _ = writeln!(
+        page.text,
+        "   light bytes, model {}: {} (effect, speed, brightness, colours, red, green, blue), then {}",
+        light.model,
+        hex(known),
+        hex(rest)
+    );
+    if !light.settled {
+        let _ = writeln!(page.text, "   {ONE_COLOUR}");
+    }
+}
+
+/// How a person can show which byte is one colour, without this app sending anything new.
+const ONE_COLOUR: &str = "Which colours byte means one colour is not known for this model. Set the light to one still \
+     colour with the keyboard's own keys, then press Check again.";
 
 /// Step 4: each setting, with its value or why there is none.
 fn settings(

@@ -693,3 +693,30 @@ fn a_device_with_a_light_is_known_before_it_is_asked_for_its_settings() {
     assert!(lit(member(hero)));
     assert!(!lit(member(other)));
 }
+
+/// The report has what a person needs to show which byte is one colour, and asks for nothing new.
+#[test]
+fn a_report_has_the_light_byte_by_byte() {
+    for (id, light, asks) in [
+        (M1, [1, 2, 4, 8, 0, 0, 0xFF], true),
+        (RT75, [1, 2, 4, 7, 0, 0, 0xFF], false),
+    ] {
+        let keyboard = member(Board::new(id, light));
+        let rig = rig(vec![keyboard.clone()]);
+        let device = rig.devices()[0].0;
+        rig.service.read_settings(device).wait().unwrap();
+        let known: BTreeSet<u8> = keyboard.got.lock().unwrap().iter().map(|r| r[0]).collect();
+        let text = rig.service.check(device).wait().unwrap().text;
+        let colours = light[3];
+        let bytes = format!(
+            "light bytes, model {id}: 01 02 04 {colours:02x} 00 00 ff (effect, speed, brightness, colours, red, green, blue), \
+             then 00 00 00 00 00 00 00 00 00"
+        );
+        assert!(text.contains(&bytes), "{text}");
+        let words = "Set the light to one still colour with the keyboard's own keys, then press Check again.";
+        assert_eq!(text.contains(words), asks, "{text}");
+        assert_eq!(changing(&keyboard, "board").len(), 0);
+        // The question for the light is the one that reading the settings asks already.
+        assert!(known.contains(&0x87));
+    }
+}

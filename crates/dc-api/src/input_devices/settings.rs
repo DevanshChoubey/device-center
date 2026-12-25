@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
+use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
@@ -78,6 +78,8 @@ impl Dialogs {
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
     settings: Settings,
+    /// For a report ([`Dialog::light_bytes`]).
+    pub(super) light: Option<LightBytes>,
     at: Instant,
 }
 
@@ -96,6 +98,7 @@ pub(super) enum Fault {
 /// How a conversation went.
 struct Heard {
     settings: Settings,
+    light: Option<LightBytes>,
     /// How the device puts the value it was asked for and took ([`Dialog::taken_as`]).
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
@@ -552,6 +555,7 @@ impl Desk<'_> {
         }
         Heard {
             settings: dialog.settings(),
+            light: dialog.light_bytes(),
             taken_as: dialog.taken_as(),
             sent,
             changes,
@@ -600,6 +604,7 @@ impl Desk<'_> {
                     ));
                 }
                 let read = Read {
+                    light: heard.light,
                     settings: heard.settings,
                     at: Instant::now(),
                 };
