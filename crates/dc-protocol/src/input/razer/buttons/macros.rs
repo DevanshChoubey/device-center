@@ -317,21 +317,18 @@ impl Macros {
                 if only_shown && lacks.contains(place) {
                     continue;
                 }
-                match self.button(profile, *place)? {
-                    Some(does) => {
-                        clicks |= matches!(decode(does), KeyAction::Mouse(_));
-                        self.note(&mut uses, profile, *place, does);
-                        // It has this button, so the refusal in another profile is of that profile.
-                        whole &= !lacks.contains(place);
-                        told.push(*place);
-                    }
-                    None => {
-                        // Such a mouse can lack buttons of its table; one that is only known from others is asked in case it
-                        // is there.
-                        let may_lack = self.mouse.may_lack() || !self.mouse.has(place.1);
-                        whole &= may_lack && !told.contains(place);
-                        lacks.push(*place);
-                    }
+                if let Some(does) = self.button(profile, *place)? {
+                    clicks |= matches!(decode(does), KeyAction::Mouse(_));
+                    self.note(&mut uses, profile, *place, does);
+                    // It has this button, so the refusal in another profile is of that profile.
+                    whole &= !lacks.contains(place);
+                    told.push(*place);
+                } else {
+                    // Such a mouse can lack buttons of its table; one that is only known from others is asked in case it is
+                    // there.
+                    let may_lack = self.mouse.may_lack() || !self.mouse.has(place.1);
+                    whole &= may_lack && !told.contains(place);
+                    lacks.push(*place);
                 }
             }
             whole &= clicks;

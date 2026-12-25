@@ -624,14 +624,18 @@ pub fn can_give(
 }
 
 /// Whether the copy of the buttons has a macro of `ours` for the original of `position`: then what the button did before is
-/// not known. No new copy is made
-/// like that.
+/// not known. No new copy is made like that.
 #[must_use]
 pub fn original_is_ours(backup: &KeyBackup, position: KeyPosition, ours: &[MacroCopy]) -> bool {
     let layout = backup.layout();
-    let place = |k: &&RawKey| match layout {
-        Layout::Logitech { .. } => logitech::position(k) == position,
-        _ => razer::place(layout, k) == position,
+    let place = |k: &&RawKey| {
+        let of_logitech = matches!(layout, Layout::Logitech { .. });
+        let place = if of_logitech {
+            logitech::position(k)
+        } else {
+            razer::place(layout, k)
+        };
+        place == position
     };
     backup
         .keys()

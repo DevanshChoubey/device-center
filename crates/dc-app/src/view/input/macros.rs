@@ -640,6 +640,27 @@ fn fits(m: Option<&InputMacros>, draft: &Draft) -> Result<(), Option<Line>> {
     }
 }
 
+/// What the button does now, and what of it can be put back.
+fn of_button(s: &InputSnapshot, position: KeyPosition) -> Option<String> {
+    let keys = s.keys.as_ref()?;
+    let does = keys.map.value()?.action(position);
+    let own = s.macro_on(position);
+    let own = own.map(|m| format!("the macro {}", m.name));
+    let does = own.or_else(|| does.map(names::in_a_sentence))?;
+    if keys.no_original.contains(&position) {
+        return Some(format!("Does now: {does}."));
+    }
+    let first = keys.changed.iter().find(|b| b.position == position);
+    let back = first.map_or_else(
+        || "You can put that back at any time.".to_owned(),
+        |first| {
+            let original = names::in_a_sentence(first.action);
+            format!("You can put its original back at any time: {original}.")
+        },
+    );
+    Some(format!("Does now: {does}. {back}"))
+}
+
 /// The page of the macro that is being made.
 #[must_use]
 pub fn new_page(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> NewView {
@@ -663,28 +684,9 @@ pub fn new_page(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> NewV
                    macro back unchanged.";
         notes.push(line("Ctrl, Shift, Alt and Win are not tried", sub, None));
     }
-    let of_button = |position| {
-        let does = s.keys.as_ref()?.map.value()?.action(position);
-        let own = s
-            .macro_on(position)
-            .map(|m| format!("the macro {}", m.name));
-        let does = own.or_else(|| does.map(names::in_a_sentence))?;
-        let mut changed = s.keys.as_ref()?.changed.iter();
-        let first = changed.find(|b| b.position == position);
-        let no_original = s.keys.as_ref()?.no_original.contains(&position);
-        let back = match first {
-            _ if no_original => return Some(format!("Does now: {does}.")),
-            Some(first) => format!(
-                "You can put its original back at any time: {}.",
-                names::in_a_sentence(first.action)
-            ),
-            None => "You can put that back at any time.".to_owned(),
-        };
-        Some(format!("Does now: {does}. {back}"))
-    };
     let chosen = draft.position.map(|position| Line {
         value: Some(button(s, position)),
-        ..line("Button", &of_button(position).unwrap_or_default(), None)
+        ..line("Button", &of_button(s, position).unwrap_or_default(), None)
     });
     let offers = s.keys.iter().flat_map(|k| &k.offers);
     let free = offers.filter(|o| o.read_only.is_none());

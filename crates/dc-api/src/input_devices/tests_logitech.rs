@@ -399,7 +399,7 @@ fn only_a_real_no_says_that_the_mouse_has_no_memory() {
     // A profile that is not whole, by its checksum: that can be over in a moment.
     let damage = || mouse.with(|m| m.profile[60] ^= 1);
     damage();
-    let why = read().err().map(|e| e.to_string()).unwrap_or_default();
+    let why = read().err().map_or_default(|e| e.to_string());
     assert!(why.contains("damaged"), "{why}");
     let said = rig.snapshot().macros;
     assert!(matches!(said, Some(Reading::Error(_))), "{said:?}");

@@ -103,14 +103,14 @@ pub(crate) fn macros(
             let button = key_of(&read_keys(devices, &device)?, button)?;
             read(devices, &device)?;
             let end = devices.store_macro(id, button, name, new).wait();
-            tell(devices, device, end.map_err(|e| failed(&e))?, true, json)
+            tell(devices, device, &end.map_err(|e| failed(&e))?, true, json)
         }
         Some(MacrosCommand::Give { button, r#macro }) => {
             let button = key_of(&read_keys(devices, &device)?, button)?;
             let has = read(devices, &device)?;
             let given = named(&has, r#macro)?.id;
             let end = devices.give_macro(id, button, given).wait();
-            tell(devices, device, end.map_err(|e| failed(&e))?, true, json)
+            tell(devices, device, &end.map_err(|e| failed(&e))?, true, json)
         }
         Some(MacrosCommand::Show { r#macro }) => {
             let has = read(devices, &device)?;
@@ -135,13 +135,13 @@ pub(crate) fn macros(
                 return Ok(0);
             }
             let end = devices.delete_macro(id, which).wait();
-            tell(devices, device, end.map_err(|e| failed(&e))?, false, json)
+            tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }
         Some(MacrosCommand::Forget { r#macro }) => {
             let has = read(devices, &device)?;
             let which = named(&has, r#macro)?.id;
             let end = devices.forget_macro(id, which).wait();
-            tell(devices, device, end.map_err(|e| failed(&e))?, false, json)
+            tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }
     }
 }
@@ -247,12 +247,12 @@ fn named<'a>(has: &'a InputMacros, query: &str) -> Result<&'a StoredMacro, Failu
 fn tell(
     devices: &InputDevices,
     device: InputSnapshot,
-    end: MacroEnd,
+    end: &MacroEnd,
     stored: bool,
     json: bool,
 ) -> Result<u8, Failure> {
     let device = now(devices, device);
-    let (text, code) = match &end {
+    let (text, code) = match end {
         MacroEnd::Done if stored => (format!("Confirmed. {NOTES}"), 0),
         MacroEnd::Done => ("Confirmed".to_owned(), 0),
         MacroEnd::NotKept => (
@@ -282,7 +282,7 @@ fn tell(
         ),
     };
     if json {
-        say(&input_devices::json_macro_outcome(&device, &end))?;
+        say(&input_devices::json_macro_outcome(&device, end))?;
     } else {
         say(&text)?;
         if let Some(text) = device.macros_not_tried().filter(|_| stored) {

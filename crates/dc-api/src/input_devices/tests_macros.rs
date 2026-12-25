@@ -193,7 +193,7 @@ impl State {
     }
 
     fn respond(&mut self, frame: &[u8]) -> Result<Vec<u8>, HidError> {
-        self.asked += 1;
+        self.asked = self.asked.saturating_add(1);
         let id = u16::from_be_bytes([frame[6], frame[7]]);
         if id & 0x80 == 0 {
             if self.mood == Mood::GoneAfter(self.writes.len()) {
@@ -250,7 +250,7 @@ fn start(mouse: &Mouse) -> (InputDevices, DeviceId) {
     let service = InputDevices::with(
         Box::new(mouse.clone()),
         [7; 32],
-        // An hour later each time it is asked: the memory rests between two changes.
+        // A minute later each time it is asked: the memory rests between two changes.
         ticking(),
         Arc::new(|| {}),
         true,
@@ -265,7 +265,7 @@ fn start(mouse: &Mouse) -> (InputDevices, DeviceId) {
 
 fn ticking() -> Clock {
     static NOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-    let tick = || Timestamp::from_millis(NOW.fetch_add(3_600_000, Ordering::Relaxed));
+    let tick = || Timestamp::from_millis(NOW.fetch_add(60_000, Ordering::Relaxed));
     Clock::from_source(Arc::new(tick))
 }
 
@@ -639,7 +639,7 @@ fn a_bad_original_of_an_older_version_has_a_way_out() {
     assert_eq!(snapshot(&service).keys.unwrap().no_original, [THUMB]);
     let set = |change| service.set_key(id, THUMB, change).wait();
     let refused = |end: Result<WriteOutcome, ApiError>| {
-        let text = end.err().map(|e| e.to_string()).unwrap_or_default();
+        let text = end.err().map_or_default(|e| e.to_string());
         assert!(text.contains("what it did before is not known"), "{text}");
     };
     // The macro is no original, whether the button plays it or not.
@@ -743,7 +743,7 @@ fn the_app_and_dcx_take_turns() {
     let other = std::fs::File::create(dir.path().join("input-devices.lock")).unwrap();
     other.lock().unwrap();
     let refused = |end: Option<ApiError>| {
-        let text = end.map(|e| e.to_string()).unwrap_or_default();
+        let text = end.map_or_default(|e| e.to_string());
         assert!(text.contains("another Device Center"), "{text}");
     };
     refused(store(&service, id).err());

@@ -77,6 +77,10 @@ enum Rival {
 }
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent moods of a made-up mouse"
+)]
 struct Mouse {
     product: u16,
     macros: BTreeMap<u16, Vec<u8>>,
@@ -1248,15 +1252,15 @@ fn a_macro_that_another_program_makes_meanwhile_is_never_written_to() {
         let end = mouse.store(&copy);
         assert_eq!(mouse.wrote(), wrote, "{rival:?}");
         assert_eq!(mouse.macros[&2], theirs, "{rival:?}");
-        let progress = match end {
-            MacroOutcome::Refused(NotStored::PlaceTaken) => Progress::Begun(0),
-            MacroOutcome::NotKept(progress) => progress,
-            other => panic!("{rival:?}: {other:?}"),
-        };
-        assert_eq!(progress, Progress::Begun(0), "nothing of it is ours");
+        let nothing_is_ours = matches!(
+            end,
+            MacroOutcome::Refused(NotStored::PlaceTaken)
+                | MacroOutcome::NotKept(Progress::Begun(0))
+        );
+        assert!(nothing_is_ours, "{rival:?}: {end:?}");
         // So it is not deleted either.
         let mut left = copy.clone();
-        left.came_to(progress);
+        left.came_to(Progress::Begun(0));
         mouse.writes.clear();
         assert!(matches!(mouse.remove(&left), MacroOutcome::Refused(_)));
         assert_eq!(mouse.wrote(), NOTHING);

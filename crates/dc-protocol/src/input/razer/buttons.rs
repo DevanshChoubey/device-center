@@ -784,9 +784,10 @@ impl Buttons {
         if !same {
             return self.end(KeyOutcome::Refused(NotChanged::MacroGone));
         }
-        let next = match self.step {
-            Step::Part(from) => macros::parts(copy).find(|p| *p > from),
-            _ => Some(0),
+        let next = if let Step::Part(from) = self.step {
+            macros::parts(copy).find(|p| *p > from)
+        } else {
+            Some(0)
         };
         self.go_to(next.map_or(Step::Write(0), Step::Part));
     }

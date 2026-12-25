@@ -644,8 +644,9 @@ fn what_is_uncertain_now_is_no_lack_of_memory() {
 
 fn gone(there: MacroThere) -> InputSnapshot {
     let mut all = two();
-    all[1].there = there;
-    all[1].can_delete = false;
+    if let Some(last) = all.last_mut() {
+        (last.there, last.can_delete) = (there, false);
+    }
     with(InputMacros::made_up((98, 100), 1, all))
 }
 

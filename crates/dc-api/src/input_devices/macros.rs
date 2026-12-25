@@ -656,9 +656,11 @@ impl Desk<'_> {
                 Err(not_stored(why))
             }
             MacroOutcome::Refused(why) => {
-                let reason = match not_stored(why) {
-                    ApiError::Refused { reason } => reason,
-                    _ => NO_MACROS,
+                let refusal = not_stored(why);
+                let reason = if let ApiError::Refused { reason } = refusal {
+                    reason
+                } else {
+                    NO_MACROS
                 };
                 known.has_macros(
                     slot,
@@ -897,6 +899,7 @@ impl Desk<'_> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         // Emptying a place is a write like any other: it rests, and it counts for the day.
         let mut backup = self.backup(known, at.0, at.1, &backups, true)?;
+        self.let_rest(&backup.backup);
         let (model, now) = (known.interface.model, self.clock.now());
         let copy = &kept.copy;
         let dialog = macros::remove(model, at.0, &mut backup.backup, copy, same, now);
