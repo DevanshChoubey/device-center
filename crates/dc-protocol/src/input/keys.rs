@@ -457,7 +457,7 @@ impl KeyBackup {
     }
 
     /// Forgets writes that are more than a day old, and notes one now.
-    fn note(&mut self, now: Timestamp) {
+    pub(super) fn note(&mut self, now: Timestamp) {
         self.written.retain(|t| since(*t, now) < DAY_MS);
         if self.written.len() >= MOST {
             self.written.remove(0);
@@ -607,11 +607,14 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
     .ok()
 }
 
+/// Why a button is not changed that plays a macro, unless this app knows the macro.
+pub const PLAYS_MACRO: &str = "it plays a macro, which could not be put back from here";
+
 /// Why no key can be changed after [`NotChanged::OtherKeys`].
 const OTHER_KEYS: &str = "the keyboard can be using another profile than the one that was changed";
 
 /// Whether `backup` can be of `model`. A keyboard says which model it is only in the dialog, which checks it there.
-fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
+pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),

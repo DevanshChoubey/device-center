@@ -12,12 +12,13 @@ use super::line::{Line, Walk};
 use super::sector::{self, Binding, HELD, NORMAL, Shape};
 use super::stored::{BLANK, DAMAGED, Decides, Held, NOT_A_MOUSE, Part, Stored, was_seen};
 use crate::input::keys::{
-    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
+    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO as MACRO, RawKey,
+    RestorePlan,
 };
+use crate::input::macros::{ButtonTo, MacroCopy, Place};
 use crate::input::{Exchange, Model};
 
 const MAIN: &str = "the main buttons stay as they are";
-const MACRO: &str = "it plays a macro, which could not be put back from here";
 const COMPUTER: &str = "the mouse's onboard profiles are switched off, so its buttons do what the computer makes of them";
 
 /// The buttons that are never changed: left and right.
@@ -141,6 +142,14 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
     }
 }
 
+/// What a button has that plays this macro, from its start.
+fn binding_of(copy: &MacroCopy) -> Option<Binding> {
+    match copy.place() {
+        Place::Sector(number) => Some([0, number, 0, 0]),
+        Place::Number(_) => None,
+    }
+}
+
 #[derive(Debug)]
 enum Job {
     Read,
@@ -166,6 +175,8 @@ pub(in crate::input) struct Buttons {
     line: Line,
     job: Job,
     copy: Option<Copy>,
+    /// What a button has that plays a macro of ours: it can be given back, so such a button is changed.
+    ours: Vec<Binding>,
 }
 
 /// What a button of this mouse can do to the mouse itself.
@@ -244,6 +255,35 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
     }
 }
 
+/// The profile to work on, or how it ends without one.
+pub(super) fn held(line: &Line) -> Walk<Result<Box<Held>, KeyOutcome>> {
+    let not_read = |error| Ok(Err(KeyOutcome::NotRead(error)));
+    // After the first write, how it ended is what was heard until then.
+    let gone = || line.gone().filter(|_| !line.changed());
+    let modern = line.modern()?;
+    if let Some(gone) = gone() {
+        return not_read(gone.clone());
+    }
+    if !modern {
+        return not_read(ReadError::ModelNotRecognised);
+    }
+    let decides = line.decides()?;
+    if let Some(gone) = gone() {
+        return not_read(gone.clone());
+    }
+    let refused = |why| Ok(Err(KeyOutcome::Refused(NotChanged::ReadOnly(why))));
+    match decides {
+        Decides::Profile(held) => Ok(Ok(held)),
+        // It has no buttons that are stored, or is no mouse.
+        Decides::Computer { profiles: false } | Decides::Other(NOT_A_MOUSE) => {
+            not_read(ReadError::ModelNotRecognised)
+        }
+        Decides::Computer { profiles: true } => refused(COMPUTER),
+        Decides::Factory => refused(BLANK),
+        Decides::Other(why) => refused(why),
+    }
+}
+
 impl Buttons {
     fn new(model: &'static Model, slot: u8, job: Job, copy: Option<&KeyBackup>) -> Option<Self> {
         Some(Self {
@@ -254,6 +294,7 @@ impl Buttons {
                 number: c.profile(),
                 stored: c.stored().to_vec(),
             }),
+            ours: Vec::new(),
         })
     }
 
@@ -268,6 +309,45 @@ impl Buttons {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
+        let new = |original| match change {
+            KeyChange::Original => Some(original),
+            KeyChange::Off
+            | KeyChange::Mouse(_)
+            | KeyChange::Key(_)
+            | KeyChange::Media(_)
+            | KeyChange::Function(_) => sector::encode(change),
+        };
+        Self::changing(model, slot, backup, position, new)
+    }
+
+    /// Gives a button a macro of ours, or takes one from it. Any macro that is not in `ours` stays where it is.
+    pub(in crate::input) fn with_macros(
+        model: &'static Model,
+        slot: u8,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        to: ButtonTo<'_>,
+        ours: &[&MacroCopy],
+    ) -> Result<Self, NotChanged> {
+        let mut dialog = match to {
+            ButtonTo::Key(change) => Self::change(model, slot, backup, position, change)?,
+            ButtonTo::Macro(new) => {
+                let new = binding_of(new.copy()).ok_or(NotChanged::OtherDevice)?;
+                Self::changing(model, slot, backup, position, |_| Some(new))?
+            }
+        };
+        dialog.ours = ours.iter().filter_map(|c| binding_of(c)).collect();
+        Ok(dialog)
+    }
+
+    /// Changes one button to what `new` makes of its original.
+    fn changing(
+        model: &'static Model,
+        slot: u8,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        new: impl FnOnce(Binding) -> Option<Binding>,
+    ) -> Result<Self, NotChanged> {
         let shape = Shape::of_copy(backup.layout()).ok_or(NotChanged::BadBackup)?;
         let mut keys = backup.keys().iter();
         let there = keys.any(|k| sector::position(k) == position);
@@ -281,18 +361,10 @@ impl Buttons {
         if sector::is_macro(original) {
             return Err(NotChanged::ReadOnly(MACRO));
         }
-        let new = match change {
-            KeyChange::Original => original,
-            KeyChange::Off
-            | KeyChange::Mouse(_)
-            | KeyChange::Key(_)
-            | KeyChange::Media(_)
-            | KeyChange::Function(_) => sector::encode(change).ok_or(NotChanged::NotPossible)?,
-        };
         let job = Job::Change {
             layer,
             position,
-            new,
+            new: new(original).ok_or(NotChanged::NotPossible)?,
         };
         Self::new(model, slot, job, Some(backup)).ok_or(NotChanged::Model)
     }
@@ -305,38 +377,9 @@ impl Buttons {
         Self::new(model, slot, Job::Restore, Some(backup))
     }
 
-    /// The profile to work on, or how it ends without one.
-    fn held(&self) -> Walk<Result<Box<Held>, KeyOutcome>> {
-        let not_read = |error| Ok(Err(KeyOutcome::NotRead(error)));
-        // After the first write, how it ended is what was heard until then.
-        let gone = || self.line.gone().filter(|_| !self.line.changed());
-        let modern = self.line.modern()?;
-        if let Some(gone) = gone() {
-            return not_read(gone.clone());
-        }
-        if !modern {
-            return not_read(ReadError::ModelNotRecognised);
-        }
-        let decides = self.line.decides()?;
-        if let Some(gone) = gone() {
-            return not_read(gone.clone());
-        }
-        let refused = |why| Ok(Err(KeyOutcome::Refused(NotChanged::ReadOnly(why))));
-        match decides {
-            Decides::Profile(held) => Ok(Ok(held)),
-            // It has no buttons that are stored, or is no mouse.
-            Decides::Computer { profiles: false } | Decides::Other(NOT_A_MOUSE) => {
-                not_read(ReadError::ModelNotRecognised)
-            }
-            Decides::Computer { profiles: true } => refused(COMPUTER),
-            Decides::Factory => refused(BLANK),
-            Decides::Other(why) => refused(why),
-        }
-    }
-
     /// Goes through everything, as far as the answers reach.
     fn walk(&self) -> Walk<KeyOutcome> {
-        let held = match self.held()? {
+        let held = match held(&self.line)? {
             Ok(held) => held,
             Err(end) => return Ok(end),
         };
@@ -366,7 +409,8 @@ impl Buttons {
                     return refused(NotChanged::ReadOnly(DAMAGED));
                 }
                 let now = shape.binding(&held.sector, layer, position);
-                if now != Some(new) && now.is_none_or(sector::is_macro) {
+                let of_another = |b| sector::is_macro(b) && !self.ours.contains(&b);
+                if now != Some(new) && now.is_none_or(of_another) {
                     return refused(NotChanged::ReadOnly(MACRO));
                 }
                 let mut sector = held.sector.clone();

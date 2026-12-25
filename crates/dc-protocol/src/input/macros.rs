@@ -1,0 +1,546 @@
+//! Macros that a mouse stores and plays by itself: finding room for one, storing it, reading it back, giving it to a
+//! button, and removing one that this app made.
+//!
+//! The owner allowed this for Logitech and Razer mice on 2026-12-25, and no more than what is written here:
+//!
+//! - A macro of another program is never written over and never removed. What could not be read counts as used.
+//! - The order is always: the macro, reading all of it back, and only then the button. A button gets a macro only by
+//!   [`InMouse`], which nothing but such a reading makes.
+//! - The caller keeps the [`MacroCopy`] on disk before [`store`] is called: it is how a macro of ours is known later.
+//! - A place is written again, or a macro removed, only while it holds byte for byte what the copy says, and no button of
+//!   any profile plays it in any layer. All of that is read again just before.
+//! - A write is never sent twice.
+//!
+//! Nothing here does I/O, and nothing says what is in a macro: `Debug` does not. Sources: `docs/research/stored-macros.md`.
+
+use std::fmt;
+
+use dc_core::input_keys::{KeyChange, KeyPosition};
+use dc_core::macros::{Macro, MacroPress};
+use dc_core::{ReadError, Timestamp};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::keys::{KeyBackup, KeyDialog, Layout, NotChanged};
+use super::logitech::macros as logitech;
+use super::razer::macros as razer;
+use super::{Exchange, Family, Model};
+
+/// Where a mouse keeps a macro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Place {
+    /// Logitech: a sector of the memory, which holds one macro of ours.
+    Sector(u8),
+    /// Razer: the number of the macro.
+    Number(u16),
+}
+
+/// How much of a macro of ours the mouse has, as far as we saw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Progress {
+    /// Storing it was begun. This many bytes from its start were taken by the mouse and read back.
+    Begun(u16),
+    /// All of it was read back.
+    Whole,
+}
+
+/// The copy this app keeps of a macro that it stores.
+///
+/// It can be stored in a file: what is read back in is checked.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Stored", into = "Stored")]
+pub struct MacroCopy {
+    layout: Layout,
+    place: Place,
+    /// Byte for byte what is in the mouse: for Logitech the whole sector, for Razer the steps.
+    bytes: Vec<u8>,
+    made_of: Macro,
+    progress: Progress,
+}
+
+/// [`MacroCopy`] in a file.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    layout: Layout,
+    place: Place,
+    bytes: Vec<u8>,
+    #[serde(rename = "macro")]
+    made_of: Macro,
+    progress: Progress,
+}
+
+impl fmt::Debug for MacroCopy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MacroCopy")
+            .field("layout", &self.layout)
+            .field("place", &self.place)
+            .field("progress", &self.progress)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What is in the file is not a copy of a macro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("this is not the copy of a macro")]
+pub struct BadCopy;
+
+impl TryFrom<Stored> for MacroCopy {
+    type Error = BadCopy;
+
+    fn try_from(stored: Stored) -> Result<Self, Self::Error> {
+        let Stored {
+            layout,
+            place,
+            bytes,
+            made_of,
+            progress,
+        } = stored;
+        let whole = match place {
+            Place::Sector(sector) => logitech::is_whole(layout, sector, &bytes),
+            Place::Number(number) => razer::is_whole(layout, number, &bytes),
+        };
+        let begun = match progress {
+            Progress::Begun(taken) => usize::from(taken) <= bytes.len(),
+            Progress::Whole => true,
+        };
+        if !whole || !begun {
+            return Err(BadCopy);
+        }
+        Ok(Self {
+            layout,
+            place,
+            bytes,
+            made_of,
+            progress,
+        })
+    }
+}
+
+impl From<MacroCopy> for Stored {
+    fn from(copy: MacroCopy) -> Self {
+        Self {
+            layout: copy.layout,
+            place: copy.place,
+            bytes: copy.bytes,
+            made_of: copy.made_of,
+            progress: copy.progress,
+        }
+    }
+}
+
+impl MacroCopy {
+    /// The copy of a macro that is to be stored at `place`, before anything is sent.
+    pub(super) fn begun(layout: Layout, place: Place, bytes: Vec<u8>, made_of: Macro) -> Self {
+        Self {
+            layout,
+            place,
+            bytes,
+            made_of,
+            progress: Progress::Begun(0),
+        }
+    }
+
+    /// The model it is of.
+    #[must_use]
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
+    /// What it presses.
+    #[must_use]
+    pub fn made_of(&self) -> &Macro {
+        &self.made_of
+    }
+
+    /// How much of it the mouse has.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        self.progress
+    }
+
+    /// Notes how far storing it came.
+    pub fn came_to(&mut self, progress: Progress) {
+        self.progress = progress;
+    }
+
+    /// What the mouse has of it, or should have.
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// A macro of ours that was read back from the mouse whole. Only a dialog of this module makes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InMouse(MacroCopy);
+
+impl InMouse {
+    /// `copy`, whose every byte was just read back.
+    pub(super) fn seen(mut copy: MacroCopy) -> Self {
+        copy.progress = Progress::Whole;
+        Self(copy)
+    }
+
+    /// The copy of it.
+    #[must_use]
+    pub fn copy(&self) -> &MacroCopy {
+        &self.0
+    }
+}
+
+/// A button that plays a macro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Use {
+    /// The profile, from 1.
+    pub profile: u8,
+    /// The button.
+    pub position: KeyPosition,
+}
+
+/// What is at the place of a macro of ours now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum There {
+    /// The macro, byte for byte.
+    Whole,
+    /// Not all of it: storing it was cut off.
+    Part,
+    /// Something else. Another program wrote there.
+    Other,
+    /// Nothing.
+    Nothing,
+}
+
+/// A macro of ours, as the mouse has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ours {
+    /// Which of the copies that were given to [`read`] it is, counted from 0.
+    pub of: usize,
+    /// Where it should be.
+    pub place: Place,
+    /// What is there.
+    pub there: There,
+    /// The buttons that play what is there, in every profile.
+    pub on: Vec<Use>,
+}
+
+/// What a macro of this mouse can press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Takes {
+    /// Middle clicks.
+    pub middle: bool,
+    /// Steps of the wheel.
+    pub wheel: bool,
+    /// Media keys.
+    pub media: bool,
+}
+
+/// What a mouse says of its macros.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacroReading {
+    /// The model, as copies of its macros name it.
+    pub layout: Layout,
+    /// How many macros there can be.
+    pub most: u16,
+    /// How many more can be stored. A place that could not be read is not one of them.
+    pub free: u16,
+    /// Whether a place could not be read, so that nobody can tell whether it is free.
+    pub unread: bool,
+    /// How many there are that this app did not make.
+    pub others: u16,
+    /// The copies that were given to [`read`] and are of such a mouse, each with what is there.
+    pub ours: Vec<Ours>,
+    /// What a macro of it can press.
+    pub takes: Takes,
+    /// Nobody was seen to store a macro on this model: separate sources say how, on others of its family.
+    pub not_tried: bool,
+    /// The same for macros with modifiers or clicks, where only plain keys were seen.
+    pub combos_not_tried: bool,
+    /// Where the next macro goes; `None` when there is no room.
+    pub(super) next: Option<Place>,
+    /// The most bytes it can have there.
+    pub(super) room: usize,
+}
+
+/// Why nothing was sent that changes the mouse, or not all of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum NotStored {
+    /// This model has no macros that are known here.
+    #[error("this mouse has no memory for macros that is known here")]
+    Model,
+    /// The mouse says or shows this about itself.
+    #[error("{0}")]
+    Mouse(&'static str),
+    /// No place is free.
+    #[error("this mouse has no room for another macro")]
+    NoRoom,
+    /// The macro is longer than one place.
+    #[error("the macro is too long for this mouse")]
+    TooLong,
+    /// The macro presses something that no two sources say how to store.
+    #[error("{0}")]
+    NotPossible(&'static str),
+    /// The place is not free any more.
+    #[error("another program used the place of the macro meanwhile; try again")]
+    PlaceTaken,
+    /// What is there is not byte for byte what this app stored.
+    #[error("what is there now is not what Device Center stored, so it is left alone")]
+    NotOurs,
+    /// This button plays it.
+    #[error("a button still plays this macro")]
+    InUse(Use),
+    /// The copy is of another model.
+    #[error("the copy of the macro is of another device")]
+    OtherDevice,
+    /// The memory was written to a moment ago, or too often today.
+    #[error("the memory of the device was written to too often; try again later")]
+    TooOften,
+}
+
+/// How a dialog about macros ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MacroOutcome {
+    /// The mouse was read.
+    Read(MacroReading),
+    /// It could not be read, or the dialog was not finished. Nothing was changed.
+    NotRead(ReadError),
+    /// Nothing was changed, for this reason.
+    Refused(NotStored),
+    /// The macro is there, read back byte for byte. No button was changed.
+    Stored(InMouse),
+    /// The mouse was read again and does not have it, or not all of it. No button was changed.
+    NotKept(Progress),
+    /// It was written to, and could not be read afterwards, or the dialog was not finished. No button was changed.
+    NotConfirmed(ReadError, Progress),
+    /// The macro is gone from the mouse.
+    Removed,
+    /// The mouse was read again and still has it.
+    StillThere,
+}
+
+/// Talks with one mouse about its macros.
+pub trait MacroDialog: Send {
+    /// What to do next; `None` when it is over. It ends by itself after a bounded number of exchanges.
+    fn next(&mut self) -> Option<Exchange>;
+
+    /// The answer of the last exchange; empty when none came.
+    fn answer(&mut self, report: &[u8]);
+
+    /// How it ended, or how it stands when it is broken off here.
+    fn outcome(&self) -> MacroOutcome;
+
+    /// Whether everything was written, and is being read back.
+    fn reads_back(&self) -> bool;
+}
+
+/// The copies that are of a mouse with this layout, each with its number.
+pub(super) fn of_layout(
+    ours: &[MacroCopy],
+    layout: Layout,
+) -> impl Iterator<Item = (usize, &MacroCopy)> {
+    let all = ours.iter().enumerate();
+    all.filter(move |(_, c)| c.layout == layout)
+}
+
+/// Asks the mouse in `slot` of `model` for its macros. `ours` are the copies that are kept. `None` for a model that has
+/// none we know.
+#[must_use]
+pub fn read(model: &'static Model, slot: u8, ours: &[MacroCopy]) -> Option<Box<dyn MacroDialog>> {
+    match model.family {
+        Family::Logitech => Some(Box::new(logitech::Macros::read(model, slot, ours)?)),
+        Family::Razer if slot == 0 => Some(Box::new(razer::Macros::read(model, ours)?)),
+        Family::Razer
+        | Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => None,
+    }
+}
+
+/// Finds `new` a place in the mouse that was read. Nothing is sent. The copy is to be kept on disk before [`store`].
+///
+/// # Errors
+/// [`NotStored`] when there is no room, or the mouse cannot press what is in it.
+pub fn place(reading: &MacroReading, new: &Macro) -> Result<MacroCopy, NotStored> {
+    let bytes = encoded(reading, new)?;
+    let place = reading.next.ok_or(NotStored::NoRoom)?;
+    let bytes = match place {
+        Place::Sector(_) => logitech::sealed(reading.layout, &bytes).ok_or(NotStored::TooLong)?,
+        Place::Number(_) => bytes,
+    };
+    Ok(MacroCopy::begun(reading.layout, place, bytes, new.clone()))
+}
+
+/// Whether the mouse that was read can have `new`, whether or not there is room now.
+///
+/// # Errors
+/// [`NotStored`] when it is too long, or the mouse cannot press what is in it.
+pub fn fits(reading: &MacroReading, new: &Macro) -> Result<(), NotStored> {
+    encoded(reading, new).map(|_| ())
+}
+
+fn encoded(reading: &MacroReading, new: &Macro) -> Result<Vec<u8>, NotStored> {
+    let bytes = if matches!(reading.layout, Layout::Logitech { .. }) {
+        logitech::encode(new)
+    } else {
+        razer::encode(new)?
+    };
+    if bytes.len() > reading.room {
+        return Err(NotStored::TooLong);
+    }
+    Ok(bytes)
+}
+
+/// Stores the macro of `copy` at its place and reads all of it back. When it is there already, nothing is written. No
+/// button is changed.
+///
+/// It counts against the limit of `backup`: keep that again before the dialog runs.
+///
+/// # Errors
+/// [`NotStored`]: then nothing is sent. The dialog can still refuse, once it has read the mouse.
+pub fn store(
+    model: &'static Model,
+    slot: u8,
+    backup: &mut KeyBackup,
+    copy: &MacroCopy,
+    now: Timestamp,
+) -> Result<Box<dyn MacroDialog>, NotStored> {
+    if backup.layout() != copy.layout {
+        return Err(NotStored::OtherDevice);
+    }
+    let dialog: Box<dyn MacroDialog> = match (model.family, copy.place) {
+        (Family::Logitech, Place::Sector(_)) => {
+            Box::new(logitech::Macros::store(model, slot, copy).ok_or(NotStored::Model)?)
+        }
+        (Family::Razer, Place::Number(_)) if slot == 0 => {
+            Box::new(razer::Macros::store(model, copy).ok_or(NotStored::OtherDevice)?)
+        }
+        _ => return Err(NotStored::OtherDevice),
+    };
+    backup.count(now).map_err(|_| NotStored::TooOften)?;
+    Ok(dialog)
+}
+
+/// Reads the macro of `copy` back: [`MacroOutcome::Stored`] when all of it is there, byte for byte, and otherwise refused with
+/// [`NotStored::NotOurs`]. Nothing is written.
+///
+/// # Errors
+/// [`NotStored`] when the copy is not of such a mouse.
+pub fn confirm(
+    model: &'static Model,
+    slot: u8,
+    copy: &MacroCopy,
+) -> Result<Box<dyn MacroDialog>, NotStored> {
+    Ok(match (model.family, copy.place) {
+        (Family::Logitech, Place::Sector(_)) => {
+            Box::new(logitech::Macros::confirm(model, slot, copy).ok_or(NotStored::Model)?)
+        }
+        (Family::Razer, Place::Number(_)) if slot == 0 => {
+            Box::new(razer::Macros::confirm(model, copy).ok_or(NotStored::OtherDevice)?)
+        }
+        _ => return Err(NotStored::OtherDevice),
+    })
+}
+
+/// Removes the macro of `copy` from the mouse. Everything is read again first: it must be byte for byte the copy, and no
+/// button of any profile may play it.
+///
+/// `same_connection`: the mouse was not unplugged since this copy was begun. Only then can one that was cut off be removed:
+/// nothing else tells the mouse apart from another of its model.
+///
+/// # Errors
+/// [`NotStored`]: then nothing is sent. The dialog can still refuse, once it has read the mouse.
+pub fn remove(
+    model: &'static Model,
+    slot: u8,
+    copy: &MacroCopy,
+    same_connection: bool,
+) -> Result<Box<dyn MacroDialog>, NotStored> {
+    if copy.progress != Progress::Whole && !same_connection {
+        return Err(NotStored::NotOurs);
+    }
+    Ok(match (model.family, copy.place) {
+        (Family::Logitech, Place::Sector(_)) => {
+            Box::new(logitech::Macros::remove(model, slot, copy).ok_or(NotStored::Model)?)
+        }
+        (Family::Razer, Place::Number(_)) if slot == 0 => {
+            Box::new(razer::Macros::remove(model, copy).ok_or(NotStored::OtherDevice)?)
+        }
+        _ => return Err(NotStored::OtherDevice),
+    })
+}
+
+/// What a button is to do.
+#[derive(Debug, Clone, Copy)]
+pub enum ButtonTo<'a> {
+    /// It plays this macro.
+    Macro(&'a InMouse),
+    /// Something else, for a button that plays one of ours.
+    Key(KeyChange),
+}
+
+/// Changes a button to a macro of ours, or from one to something else, in the profile of `backup`, which must be the one in
+/// use. `ours` are the macros that were read back: a button that plays any other macro is not changed.
+///
+/// As [`super::keys::change`], with the same copy of the buttons and the same checks: the main buttons stay, a left click
+/// is left, and what the button does is read back.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the mouse.
+pub fn set_button(
+    model: &'static Model,
+    slot: u8,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    to: ButtonTo<'_>,
+    ours: &[InMouse],
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    super::keys::check(model, backup)?;
+    let of_this = |m: &&InMouse| m.0.layout == backup.layout();
+    let to_this = match to {
+        ButtonTo::Macro(new) => of_this(&new),
+        ButtonTo::Key(_) => true,
+    };
+    if !to_this {
+        return Err(NotChanged::OtherDevice);
+    }
+    let ours: Vec<&MacroCopy> = ours.iter().filter(of_this).map(InMouse::copy).collect();
+    let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::Logitech => Box::new(super::logitech::buttons::Buttons::with_macros(
+            model, slot, backup, position, to, &ours,
+        )?),
+        Family::Razer if slot == 0 => Box::new(super::razer::buttons::Buttons::with_macros(
+            model, backup, position, to, &ours,
+        )?),
+        Family::Razer
+        | Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => return Err(NotChanged::Model),
+    };
+    match to {
+        // It was read back a moment ago, and that was counted.
+        ButtonTo::Macro(_) => backup.note(now),
+        ButtonTo::Key(_) => backup.count(now)?,
+    }
+    Ok(dialog)
+}
+
+/// Whether a mouse with these abilities can press this.
+#[must_use]
+pub fn can_press(takes: Takes, press: MacroPress) -> bool {
+    use dc_core::input_keys::MouseButton as B;
+    match press {
+        MacroPress::Key(_) | MacroPress::Mouse(B::Left | B::Right | B::Back | B::Forward) => true,
+        MacroPress::Mouse(B::Middle) => takes.middle,
+        MacroPress::Mouse(B::WheelUp | B::WheelDown) => takes.wheel,
+        MacroPress::Media(_) => takes.media,
+    }
+}

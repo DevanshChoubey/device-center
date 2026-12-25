@@ -30,16 +30,18 @@ use dc_core::input_keys::{
 use super::settings::{Command, PROFILE, PROFILES, profiles};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
-use crate::input::guard::Frame;
+use crate::input::guard::{Frame, Refused};
 use crate::input::keys::printed;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
+use crate::input::macros::{ButtonTo, MacroCopy};
 use crate::input::{Exchange, Family, Model, Plug, find};
 
 pub(in crate::input) use blocks::decode;
 use blocks::{FUNCTIONS, HOLD, can_write, can_write_key, decode_key, encode};
 use keyboards::KEYBOARDS;
+use macros::MacroUse;
 use tables::{Button, Kind, MICE, Mouse, Profile, Second, Slots};
 
 /// What one button does: what, how many bytes follow, and those bytes.
@@ -524,6 +526,8 @@ pub struct Buttons {
     /// Places where the mouse does something else now than it stored.
     not_live: Vec<KeyPosition>,
     found: Found,
+    /// The macros of ours that were just read back: a button may be changed to one of them, and from one.
+    macros: Vec<MacroCopy>,
     outcome: Option<KeyOutcome>,
 }
 
@@ -552,6 +556,7 @@ impl Buttons {
             wrote: false,
             not_live: Vec::new(),
             found: Found::default(),
+            macros: Vec::new(),
             outcome: None,
         })
     }
@@ -583,6 +588,47 @@ impl Buttons {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
+        Self::change_to(model, backup, position, |mouse, original| match change {
+            KeyChange::Original => Ok(original),
+            KeyChange::Off
+            | KeyChange::Mouse(_)
+            | KeyChange::Key(_)
+            | KeyChange::Media(_)
+            | KeyChange::Function(_) => mouse.encode(change).ok_or(NotChanged::NotPossible),
+        })
+    }
+
+    /// The same for a macro of `ours`, or for a button that plays one of them. Any other macro is one that could not be put
+    /// back, as before.
+    pub(in crate::input) fn with_macros(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        to: ButtonTo<'_>,
+        ours: &[&MacroCopy],
+    ) -> Result<Self, NotChanged> {
+        let mut talk = match to {
+            ButtonTo::Key(change) => Self::change(model, backup, position, change)?,
+            ButtonTo::Macro(new) => Self::change_to(model, backup, position, |mouse, _| {
+                let of_a_mouse = mouse.kind == Kind::Mouse;
+                let block = macros::block(new.copy()).filter(|_| of_a_mouse);
+                block.ok_or(NotChanged::NotPossible)
+            })?,
+        };
+        talk.macros = ours.iter().map(|c| (*c).clone()).collect();
+        if let ButtonTo::Macro(new) = to {
+            talk.macros.push(new.copy().clone());
+        }
+        Ok(talk)
+    }
+
+    /// Changes a button to what `to` makes of the original.
+    fn change_to(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        to: impl FnOnce(&Mouse, Block) -> Result<Block, NotChanged>,
+    ) -> Result<Self, NotChanged> {
         let mouse = mouse(model).ok_or(NotChanged::Model)?;
         let (layer, position) = position.of_layer();
         let button = mouse.buttons.iter().find(|b| b.0 == position);
@@ -597,14 +643,7 @@ impl Buttons {
         if !mouse.can_write(original) {
             return Err(NotChanged::NoWayBack);
         }
-        let block = match change {
-            KeyChange::Original => original,
-            KeyChange::Off
-            | KeyChange::Mouse(_)
-            | KeyChange::Key(_)
-            | KeyChange::Media(_)
-            | KeyChange::Function(_) => mouse.encode(change).ok_or(NotChanged::NotPossible)?,
-        };
+        let block = to(mouse, original)?;
         let both = layer == NORMAL && mouse.changes(HELD);
         let beside = both
             .then(|| backup.block_in(HELD, *position))
@@ -863,7 +902,7 @@ impl Buttons {
                 self.writes = differing(&self.asked, &self.raw);
                 let back = |new: &RawKey| {
                     let now = self.raw.iter().find(|k| same_place(k, new));
-                    now.is_some_and(|k| self.mouse.can_write(k.block))
+                    now.is_some_and(|k| self.mouse.can_write(k.block) || self.is_ours(k.block))
                 };
                 if !self.writes.iter().all(back) {
                     return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
@@ -926,6 +965,32 @@ impl Buttons {
         } else {
             self.compare(self.profile.unwrap_or(LIVE));
         }
+    }
+
+    /// Whether these are the bytes of a button that plays a macro of ours.
+    fn is_ours(&self, block: Block) -> bool {
+        self.macros.iter().any(|m| macros::block(m) == Some(block))
+    }
+
+    /// The report of this step. A macro is put on a button only with the proof that it is ours.
+    fn frame(&self, bytes: Vec<u8>) -> Result<Frame, Refused> {
+        let key = match self.step {
+            Step::Write(i) => self.writes.get(i),
+            Step::Profile
+            | Step::Profiles
+            | Step::Before(_)
+            | Step::SameProfile
+            | Step::After(_)
+            | Step::Live(_)
+            | Step::Done => None,
+        };
+        let Some(key) = key.filter(|k| self.is_ours(k.block)) else {
+            return Frame::new(Family::Razer, bytes);
+        };
+        let profile = self.profile.unwrap_or(LIVE);
+        let of = (self.mouse, self.model);
+        let by = MacroUse::button(of, profile, *key, &self.macros).ok_or(Refused)?;
+        Frame::razer_macro(bytes, &by)
     }
 
     fn reading(&self, profile: u8) -> KeyReading {
@@ -1009,7 +1074,7 @@ impl KeyDialog for Buttons {
             Kind::Mouse | Kind::Keyboard(_) => command(id, args),
         };
         let bytes = report(self.mouse.transaction(self.model), &command);
-        let Ok(frame) = Frame::new(Family::Razer, bytes) else {
+        let Ok(frame) = self.frame(bytes) else {
             self.end(self.broken_off(ReadError::FeatureNotOnModel));
             return None;
         };
@@ -1049,6 +1114,7 @@ mod blocks;
 #[cfg(test)]
 mod keyboard_tests;
 mod keyboards;
+pub(in crate::input) mod macros;
 mod tables;
 #[cfg(test)]
 mod tests;

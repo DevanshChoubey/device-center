@@ -53,7 +53,7 @@ const WIDE: Map = Map {
 pub(super) const WIDE_FORMAT: u8 = 7;
 
 /// How many buttons there are at most, and how many bytes one has.
-const PLACES: u8 = 16;
+pub(super) const PLACES: u8 = 16;
 const BYTES: usize = 4;
 /// The layer that is always there, and the one while G-Shift is held.
 pub(super) const NORMAL: u8 = 0;
@@ -71,6 +71,8 @@ pub(super) struct Shape {
     pub(super) format: u8,
     pub(super) buttons: u8,
     pub(super) profiles: u8,
+    /// How many sectors there are, the list and the profiles among them. 0 in the shape of a copy.
+    pub(super) sectors: u8,
     pub(super) size: u16,
     /// It says that a button can hold the second layer, and that one can hold another resolution. A copy does not say.
     pub(super) layers: bool,
@@ -104,6 +106,7 @@ impl Shape {
             format,
             buttons,
             profiles,
+            sectors,
             size,
             layers: can & 0x03 == 2,
             shifts: can & 0x0C == 8,
@@ -126,6 +129,7 @@ impl Shape {
             format,
             buttons,
             profiles: PROFILES,
+            sectors: 0,
             size,
             layers: false,
             shifts: false,
