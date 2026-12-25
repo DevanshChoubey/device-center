@@ -1459,9 +1459,11 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
 /// Corsair: the first two bytes. HID++: the feature id and, in the last two hex digits, the function.
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
-        (Family::NovaPercent | Family::NovaSteps | Family::NovaFive, [0, command, rest @ ..])
+        (
+            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::ArctisNine,
+            [0, command, rest @ ..],
+        )
         | (Family::ArctisOne | Family::ArctisSeven | Family::NovaPro, [0x06, command, rest @ ..])
-        | (Family::ArctisNine, [0, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
         | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])

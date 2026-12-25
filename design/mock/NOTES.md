@@ -1439,6 +1439,12 @@ at the top left. The line under the name says "Bluetooth" in place of "USB recei
 - **By Bluetooth** there is no receiver to plug in: "The mouse is not connected. … It is asleep, off, out of reach or with another computer."
 Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in-office-taken`, `in-office-gone`, `in-office-ergo`, `in-office-keys`.
 
+**Three more rows of Logitech (proposed 2026-12-25, waiting for the coordinator).** Rows of the kit in groups that are there already, each only for a device that says it has the setting:
+- **Wheel:** "Wheel force", a slider from 1% to 100%, below "A fast turn frees the wheel".
+- **Lighting:** "Light of the keys", a switch, on a keyboard whose light has no level that can be chosen. One with levels keeps its row of levels.
+- **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
+Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row

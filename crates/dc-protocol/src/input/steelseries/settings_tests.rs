@@ -401,7 +401,7 @@ fn the_sleep_time_of_an_aerox_9_is_changed_by_receiver_alone() {
     let settings = asked(0x1858, &before);
     let sleep = InputSetting::SleepAfter;
     assert_eq!(said(&settings, InputField::SleepAfter), Ok(sleep(300)));
-    assert!(settings.not_tried.is_empty());
+    assert_eq!(settings.not_tried, [] as [InputField; 0]);
     for (seconds, bytes) in [
         (0, [0, 0, 0, 0]),
         (60, [0x60, 0xEA, 0, 0]),

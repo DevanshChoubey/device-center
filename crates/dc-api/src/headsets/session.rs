@@ -456,30 +456,33 @@ impl Talk<'_> {
                 cloud_three_wireless::battery,
                 cloud_three_wireless::charging,
             ),
-            Family::CloudAlpha => {
-                let (battery, balance) = self.connected_level(
-                    cloud_alpha::connected,
-                    |r| cloud_alpha::battery(r).map(Some),
-                    cloud_alpha::charging,
-                )?;
-                // `HeadsetControl` 580e62d gives no level while it charges.
-                let battery = battery.map(|b| {
-                    b.map(|report| match report {
-                        BatteryReport::Level {
-                            charging: Some(true),
-                            ..
-                        } => BatteryReport::Level {
-                            charge: ReportedCharge::NotKnownWhileCharging,
-                            charging: Some(true),
-                        },
-                        BatteryReport::Level { .. }
-                        | BatteryReport::HeadsetOff
-                        | BatteryReport::NotReported => report,
-                    })
-                });
-                Ok((battery, balance))
-            }
+            Family::CloudAlpha => self.alpha_status(),
         }
+    }
+
+    /// The battery of a Cloud Alpha Wireless.
+    fn alpha_status(&mut self) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        let (battery, balance) = self.connected_level(
+            cloud_alpha::connected,
+            |r| cloud_alpha::battery(r).map(Some),
+            cloud_alpha::charging,
+        )?;
+        // `HeadsetControl` 580e62d gives no level while it charges.
+        let battery = battery.map(|b| {
+            b.map(|report| match report {
+                BatteryReport::Level {
+                    charging: Some(true),
+                    ..
+                } => BatteryReport::Level {
+                    charge: ReportedCharge::NotKnownWhileCharging,
+                    charging: Some(true),
+                },
+                BatteryReport::Level { .. }
+                | BatteryReport::HeadsetOff
+                | BatteryReport::NotReported => report,
+            })
+        });
+        Ok((battery, balance))
     }
 
     /// [`Fault::Missing`] unless an Arctis 9 has the firmware whose commands are known: with another one the same bytes could do
@@ -799,6 +802,28 @@ impl Talk<'_> {
         })
     }
 
+    /// Sends a change to a feature of HID++.
+    fn change_hidpp(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<(), Fault> {
+        self.features(features)?;
+        let (feature, function) = match setting {
+            HeadsetSetting::Sidetone(_) => (features.sidetone, 1),
+            HeadsetSetting::PowerOff(_) => (
+                features
+                    .adc
+                    .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
+                2,
+            ),
+        };
+        let feature = feature.ok_or(Fault::Missing)?;
+        self.call(request, Some(feature), function, first)?;
+        Ok(())
+    }
+
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         let request = match setting {
@@ -806,20 +831,7 @@ impl Talk<'_> {
             HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
         };
         match self.model.family {
-            Family::HidPp => {
-                self.features(features)?;
-                let (feature, function) = match setting {
-                    HeadsetSetting::Sidetone(_) => (features.sidetone, 1),
-                    HeadsetSetting::PowerOff(_) => (
-                        features
-                            .adc
-                            .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
-                        2,
-                    ),
-                };
-                let feature = feature.ok_or(Fault::Missing)?;
-                self.call(request, Some(feature), function, first)?;
-            }
+            Family::HidPp => self.change_hidpp(features, setting, request)?,
             Family::Centurion => {
                 self.is_on(features)?;
                 let feature = match setting {

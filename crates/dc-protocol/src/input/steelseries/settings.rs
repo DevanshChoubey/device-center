@@ -286,9 +286,8 @@ fn seconds(bytes: &[u8]) -> Option<u16> {
 fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
     let new = |has: &Has| match model.product {
         // The mice of the same rows were changed: `docs/input-id-audit.md`.
-        0x1872 | 0x1874 | 0x1876 => true,
+        0x1872 | 0x1874 | 0x1876 | 0x184D => true,
         0x1892 => matches!(has, Has::Gen2Rate(_)),
-        0x184D => true,
         CORE_PRODUCT => matches!(has, Has::CoreStages | Has::CoreBrightness),
         _ => false,
     };
@@ -953,9 +952,12 @@ impl Talk {
         if let Some(wanted) = self.change.take() {
             let known = value.is_ok();
             let bytes = has.change(&wanted, body).filter(|_| known);
-            let frame = bytes.and_then(|b| match has {
-                Has::CoreBrightness => Frame::steelseries_level(self.model.product, b).ok(),
-                _ => Frame::new(Family::SteelSeries, b).ok(),
+            let frame = bytes.and_then(|b| {
+                if has == Has::CoreBrightness {
+                    Frame::steelseries_level(self.model.product, b).ok()
+                } else {
+                    Frame::new(Family::SteelSeries, b).ok()
+                }
             });
             // Without knowing what is set, nothing is sent.
             if frame.is_none() {
