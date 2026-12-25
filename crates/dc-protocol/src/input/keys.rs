@@ -68,6 +68,8 @@ pub enum Layout {
     Aerox3WirelessGen2,
     /// `SteelSeries` Rival Pro.
     RivalPro,
+    /// `SteelSeries` Rival 3 Gen 2.
+    Rival3Gen2,
     /// `SteelSeries` Apex Pro TKL (2023).
     ApexProTkl2023,
     /// A `RongYuan` keyboard, by the model id it gives itself.
@@ -116,6 +118,7 @@ fn family(layout: Layout) -> Family {
         Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::Rival3Gen2
         | Layout::ApexProTkl2023 => Family::SteelSeries,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,

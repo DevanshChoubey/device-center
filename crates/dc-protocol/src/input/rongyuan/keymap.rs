@@ -172,6 +172,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::Rival3Gen2
         | Layout::ApexProTkl2023
         | Layout::Via { .. }
         | Layout::Logitech { .. } => None,

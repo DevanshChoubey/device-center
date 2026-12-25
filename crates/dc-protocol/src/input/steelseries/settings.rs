@@ -6,11 +6,15 @@
 //! | Device | Asks | What follows |
 //! | --- | --- | --- |
 //! | Rival 3 Gen 2 | `AB` | the report rate: 1 to 4 are 1000, 500, 250 and 125 Hz |
+//! | the same | `B4` | count, active, then five times the sensor value left-right and the one forward-back |
+//! | the same | `A3` | the brightness in percent |
+//! | Prime Mini | `AB` | the same report rate |
 //! | Aerox 3 Wireless Gen 2 | `ED`, `AD` by cable | count, active, then five times left-right, forward-back (16 bits each), lift |
 //! | the same | `EB`, `AB` by cable | the report rate by radio, the one by cable: 0 to 5 are 4000 to 125 Hz |
 //! | Aerox 9 Wireless | `ED`, `AD` by cable | count, active, then five sensor values |
 //! | the same | `EB`, `AB` by cable | the report rate: 0 to 3 are 1000 to 125 Hz |
 //! | the same | `E3`, `A3` by cable | brightness (0 to 15), brightness when idle, smart, 0, milliseconds until idle (32 bits) |
+//! | the same, by receiver only | `E9` | milliseconds until it sleeps (32 bits); 0 is never |
 //! | Rival Pro | `B4` | count, active, then five times left-right, forward-back, lift, landing |
 //! | the same | `AD` | count, active, then five times the rate of the sensor and of the radio: 0 to 6 are 8000 to 125 Hz |
 //! | the same | `A9` | milliseconds until it sleeps (32 bits) |
@@ -34,12 +38,13 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LightZone, Limits
 
 use super::{
     AIR_LIGHT, ASKS, BRIGHTNESS, CLICK, LEVELS, PLAIN_RATE, PLAIN_STAGES, POWER, RADIO_RATE,
-    RADIO_STAGES, RATE, READS, SENDS, SETTLE, SLEEP, STAGES, STAGES_PRO, body, packet, question,
+    RADIO_SLEEP, RADIO_STAGES, RATE, READS, SENDS, SETTLE, SLEEP, STAGES, STAGES_PRO, body, packet,
+    question,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Channel, Exchange, Family, Frame, Model};
 
-/// The rates of the codes 1 to 4 of a Rival 3 Gen 2, and 0 to 3 of a Rival 3 Wireless, in Hz.
+/// The rates of the codes 1 to 4 of a Rival 3 Gen 2 and a Prime Mini, and 0 to 3 of a Rival 3 Wireless, in Hz.
 const RATES: [u16; 4] = [1000, 500, 250, 125];
 /// The rates of the codes 0 to 5 of an Aerox 3 Wireless Gen 2.
 const RADIO_RATES: [u16; 6] = [4000, 2000, 1000, 500, 250, 125];
@@ -49,6 +54,10 @@ const HIGHEST_BY_CABLE: u8 = 2;
 const PRO_RATES: [u16; 7] = [8000, 4000, 2000, 1000, 500, 250, 125];
 /// The most stages a mouse has.
 const MOST: u8 = 5;
+/// The Rival 3 Gen 2.
+const CORE_PRODUCT: u16 = 0x1870;
+/// The length of a stage of it.
+const CORE_STAGE: usize = 2;
 /// The length of a stage of an Aerox 3 Wireless Gen 2.
 const STAGE: usize = 5;
 /// That of a Rival Pro.
@@ -59,10 +68,14 @@ const GEN2_DPI: (u16, u16, u16) = (50, 26_000, 50);
 const PRO_DPI: (u16, u16, u16) = (1, 65_000, 1);
 /// Those of the mice with sensor values.
 const SENSOR_DPI: (u16, u16, u16) = (100, 18_000, 100);
+/// Those of a Rival 3 Gen 2.
+const CORE_DPI: (u16, u16, u16) = (200, 8500, 100);
 /// The highest lift and landing of a stage of a Rival Pro.
 const PRO_LIFT: u8 = 10;
 /// The seconds until it sleeps that a mouse takes: 1 to 20 minutes.
 const SLEEPS: (u16, u16, u16) = (60, 1200, 60);
+/// The same for an Aerox 9 Wireless, where 0 is never.
+const AIR_SLEEPS: (u16, u16, u16) = (0, 1200, 60);
 /// The most milliseconds of its click response.
 const MOST_CLICK: u8 = 20;
 /// The highest brightness of an Aerox 9 Wireless.
@@ -87,6 +100,17 @@ const SENSOR: [u8; 180] = [
     0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xAA, 0xAB, 0xAC,
     0xAD, 0xAE, 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD, 0xBF, 0xC0,
     0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCF, 0xD0, 0xD1, 0xD2, 0xD3, 0xD5, 0xD6,
+];
+
+/// The sensor values of a Rival 3 Gen 2 for 200, 300, and so on up to 8500 DPI. Official: GG 121.0.0, `rival-3-v2.lisp`, as
+/// `OpenMouse` mouse-protocol da38edb5 has it (`src/steelseries/rival-3-v2.ts` L62-L77). `rivalcfg` 189ff05f has the same.
+#[rustfmt::skip]
+const CORE: [u8; 84] = [
+    0x04, 0x06, 0x08, 0x0B, 0x0D, 0x0F, 0x12, 0x14, 0x16, 0x19, 0x1B, 0x1D, 0x20, 0x22, 0x24, 0x27, 0x29, 0x2B,
+    0x2E, 0x30, 0x32, 0x34, 0x37, 0x39, 0x3B, 0x3E, 0x40, 0x42, 0x45, 0x47, 0x49, 0x4C, 0x4E, 0x50, 0x53, 0x55,
+    0x57, 0x5A, 0x5C, 0x5E, 0x61, 0x63, 0x65, 0x68, 0x6A, 0x6C, 0x6F, 0x71, 0x73, 0x76, 0x78, 0x7A, 0x7D, 0x7F,
+    0x81, 0x84, 0x86, 0x88, 0x8B, 0x8D, 0x8F, 0x92, 0x94, 0x96, 0x99, 0x9B, 0x9D, 0xA0, 0xA2, 0xA4, 0xA7, 0xA9,
+    0xAB, 0xAD, 0xB0, 0xB2, 0xB4, 0xB7, 0xB9, 0xBC, 0xBE, 0xC0, 0xC3, 0xC5,
 ];
 
 fn code(rates: &[u16], hertz: u16) -> Option<u8> {
@@ -148,12 +172,15 @@ pub(super) fn is_change(bytes: &[u8]) -> bool {
         RADIO_RATE => one(3) || radio_rate(data),
         STAGES => gen2_stages(data) || air_stages(data) || pro_rates(data),
         RADIO_STAGES => gen2_stages(data) || air_stages(data),
-        STAGES_PRO => pro_stages(data),
+        STAGES_PRO => pro_stages(data) || core_stages(data),
         PLAIN_STAGES => matches!(alone(data, 12).and_then(plain_stages), Some(Ok(_))),
         PLAIN_RATE => one(3),
         SLEEP => alone(data, 4)
             .and_then(seconds)
             .is_some_and(|s| within(s, SLEEPS)),
+        RADIO_SLEEP => alone(data, 4)
+            .and_then(seconds)
+            .is_some_and(|s| within(s, AIR_SLEEPS)),
         CLICK => matches!(alone(data, 4), Some([0..=MOST_CLICK, 0, 0, 0])),
         BRIGHTNESS => one(LEVELS) || light(data),
         AIR_LIGHT => light(data),
@@ -188,6 +215,25 @@ fn air_stages(data: &[u8]) -> bool {
             .take(used)
             .all(|s| s.iter().all(|v| SENSOR.contains(v)))
     })
+}
+
+/// The stages of a Rival 3 Gen 2.
+fn core_stages(data: &[u8]) -> bool {
+    slots(data, CORE_STAGE).is_some_and(|(used, mut all)| {
+        all.by_ref()
+            .take(used)
+            .all(|s| s.iter().all(|v| CORE.contains(v)))
+    })
+}
+
+/// Whether `bytes`, a report with its number, is a brightness of `product`, which takes more levels than the others.
+pub(super) fn is_level_of(product: u16, bytes: &[u8]) -> bool {
+    let level = match bytes {
+        [0, command, data @ ..] if *command == BRIGHTNESS & !ASKS => alone(data, 1),
+        _ => None,
+    };
+    let fits = matches!(level, Some([0..=100]));
+    product == CORE_PRODUCT && fits && bytes.len() == packet(&[]).len()
 }
 
 fn pro_stages(data: &[u8]) -> bool {
@@ -242,6 +288,8 @@ fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
         // The mice of the same rows were changed: `docs/input-id-audit.md`.
         0x1872 | 0x1874 | 0x1876 => true,
         0x1892 => matches!(has, Has::Gen2Rate(_)),
+        0x184D => true,
+        CORE_PRODUCT => matches!(has, Has::CoreStages | Has::CoreBrightness),
         _ => false,
     };
     all.iter().filter(|h| new(h)).map(|h| h.field()).collect()
@@ -257,8 +305,11 @@ enum By {
 /// One setting of one model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Has {
-    /// Rival 3 Gen 2.
+    /// Rival 3 Gen 2, and Prime Mini.
     Rate,
+    /// Rival 3 Gen 2.
+    CoreStages,
+    CoreBrightness,
     /// Aerox 3 Wireless Gen 2.
     Gen2Stages(By),
     Gen2Rate(By),
@@ -266,6 +317,8 @@ enum Has {
     AirStages(By),
     AirRate(By),
     AirBrightness(By),
+    /// The same by its receiver alone, and not of the `WoW` Edition.
+    AirSleep,
     /// Rival Pro.
     ProStages,
     ProRate,
@@ -281,10 +334,17 @@ enum Has {
 
 fn has(model: &Model) -> &'static [Has] {
     match model.product {
-        0x1870 => &[Has::Rate],
+        CORE_PRODUCT => &[Has::Rate, Has::CoreStages, Has::CoreBrightness],
+        0x184D => &[Has::Rate],
         0x1890 => &[Has::Gen2Stages(By::Receiver), Has::Gen2Rate(By::Receiver)],
         0x1892 => &[Has::Gen2Stages(By::Cable), Has::Gen2Rate(By::Cable)],
-        0x1858 | 0x1874 => &[
+        0x1858 => &[
+            Has::AirStages(By::Receiver),
+            Has::AirRate(By::Receiver),
+            Has::AirBrightness(By::Receiver),
+            Has::AirSleep,
+        ],
+        0x1874 => &[
             Has::AirStages(By::Receiver),
             Has::AirRate(By::Receiver),
             Has::AirBrightness(By::Receiver),
@@ -330,13 +390,14 @@ impl Has {
             Self::Rate | Self::Gen2Rate(By::Cable) | Self::AirRate(By::Cable) => RATE,
             Self::Gen2Rate(By::Receiver) | Self::AirRate(By::Receiver) => RADIO_RATE,
             Self::AirBrightness(By::Receiver) => AIR_LIGHT,
-            Self::ProStages => STAGES_PRO,
+            Self::ProStages | Self::CoreStages => STAGES_PRO,
             Self::ProSleep => SLEEP,
+            Self::AirSleep => RADIO_SLEEP,
             Self::ProClick => CLICK,
             Self::PlainStages => PLAIN_STAGES,
             Self::PlainRate => PLAIN_RATE,
             Self::PlainSleep => POWER,
-            Self::Brightness | Self::AirBrightness(By::Cable) => BRIGHTNESS,
+            Self::Brightness | Self::CoreBrightness | Self::AirBrightness(By::Cable) => BRIGHTNESS,
         }
     }
 
@@ -356,10 +417,13 @@ impl Has {
             Self::AirRate(By::Receiver) => AFTER_RADIO,
             Self::AirRate(By::Cable)
             | Self::Rate
+            | Self::CoreStages
+            | Self::CoreBrightness
             | Self::Gen2Stages(_)
             | Self::Gen2Rate(_)
             | Self::AirStages(_)
             | Self::AirBrightness(_)
+            | Self::AirSleep
             | Self::ProStages
             | Self::ProRate
             | Self::ProSleep
@@ -389,8 +453,14 @@ impl Has {
             Self::Gen2Stages(_) => stages(GEN2_DPI),
             Self::AirStages(_) | Self::PlainStages => stages(SENSOR_DPI),
             Self::ProStages => stages(PRO_DPI),
+            Self::CoreStages => stages(CORE_DPI),
+            Self::CoreBrightness => levels(100),
             Self::PlainSleep | Self::ProSleep => {
                 let (min, max, step) = SLEEPS;
+                Limits::Range { min, max, step }
+            }
+            Self::AirSleep => {
+                let (min, max, step) = AIR_SLEEPS;
                 Limits::Range { min, max, step }
             }
             Self::ProClick => Limits::Range {
@@ -415,13 +485,17 @@ impl Has {
             Self::Rate | Self::Gen2Rate(_) | Self::AirRate(_) | Self::ProRate | Self::PlainRate => {
                 InputField::PollingRate
             }
-            Self::Gen2Stages(_) | Self::AirStages(_) | Self::ProStages | Self::PlainStages => {
-                InputField::DpiStages
-            }
-            Self::PlainSleep | Self::ProSleep => InputField::SleepAfter,
+            Self::Gen2Stages(_)
+            | Self::AirStages(_)
+            | Self::ProStages
+            | Self::PlainStages
+            | Self::CoreStages => InputField::DpiStages,
+            Self::PlainSleep | Self::ProSleep | Self::AirSleep => InputField::SleepAfter,
             Self::ProClick => InputField::Debounce,
             Self::Brightness => InputField::Brightness(LightZone::Keys),
-            Self::AirBrightness(_) => InputField::Brightness(LightZone::Whole),
+            Self::AirBrightness(_) | Self::CoreBrightness => {
+                InputField::Brightness(LightZone::Whole)
+            }
         }
     }
 
@@ -440,11 +514,14 @@ impl Has {
         match self {
             Self::ProStages | Self::ProRate | Self::ProSleep | Self::ProClick => data.get(1..),
             Self::Rate
+            | Self::CoreStages
+            | Self::CoreBrightness
             | Self::Gen2Stages(_)
             | Self::Gen2Rate(_)
             | Self::AirStages(_)
             | Self::AirRate(_)
             | Self::AirBrightness(_)
+            | Self::AirSleep
             | Self::PlainStages
             | Self::PlainRate
             | Self::PlainSleep
@@ -476,6 +553,21 @@ impl Has {
                 };
                 stages(*count, *active, slots.chunks(1), sensor)
             }
+            Self::CoreStages => {
+                let [count, active, slots @ ..] = data else {
+                    return None;
+                };
+                stages(*count, *active, slots.chunks(CORE_STAGE), core)
+            }
+            Self::AirSleep => {
+                let [low, high, _, _, ..] = data else {
+                    return None;
+                };
+                seconds(data)
+                    .map(InputSetting::SleepAfter)
+                    .ok_or_else(|| invalid("sleep time", u16::from_le_bytes([*low, *high])))
+            }
+            Self::CoreBrightness => brightness(*data.first()?, 100, LightZone::Whole),
             Self::ProStages | Self::ProRate | Self::ProSleep | Self::ProClick => match data {
                 [0, data @ ..] => self.pro(data)?,
                 _ => Err(ReadError::NotReported),
@@ -530,7 +622,7 @@ impl Has {
         let data = match wanted {
             InputSetting::PollingRate(rate) => self.change_rate(*rate, before)?,
             InputSetting::DpiStages(wanted) => self.change_stages(wanted, before)?,
-            InputSetting::SleepAfter(wanted) if self == Self::ProSleep => {
+            InputSetting::SleepAfter(wanted) if matches!(self, Self::ProSleep | Self::AirSleep) => {
                 u32::from(*wanted).checked_mul(1000)?.to_le_bytes().to_vec()
             }
             InputSetting::SleepAfter(wanted) => {
@@ -542,6 +634,7 @@ impl Has {
             InputSetting::Brightness(_, wanted) if self == Self::Brightness => {
                 vec![level(*wanted, LEVELS)?]
             }
+            InputSetting::Brightness(_, wanted) if self == Self::CoreBrightness => vec![*wanted],
             InputSetting::Brightness(_, wanted) => {
                 let mut data = before.get(..8)?.to_vec();
                 *data.first_mut()? = level(*wanted, AIR_LEVELS)?;
@@ -598,8 +691,11 @@ impl Has {
                 Some(data)
             }
             Self::Gen2Stages(_)
+            | Self::CoreStages
+            | Self::CoreBrightness
             | Self::AirStages(_)
             | Self::AirBrightness(_)
+            | Self::AirSleep
             | Self::ProStages
             | Self::ProSleep
             | Self::ProClick
@@ -614,11 +710,13 @@ impl Has {
             Self::Gen2Stages(_) => STAGE,
             Self::ProStages => PRO_STAGE,
             Self::AirStages(_) => 1,
-            Self::PlainStages => 2,
+            Self::PlainStages | Self::CoreStages => 2,
             Self::Rate
+            | Self::CoreBrightness
             | Self::Gen2Rate(_)
             | Self::AirRate(_)
             | Self::AirBrightness(_)
+            | Self::AirSleep
             | Self::ProRate
             | Self::ProSleep
             | Self::ProClick
@@ -639,6 +737,8 @@ impl Has {
             if length > 2 {
                 let ([a, b], [c, d]) = (dpi.x.to_le_bytes(), dpi.y.to_le_bytes());
                 slot.get_mut(..4)?.copy_from_slice(&[a, b, c, d]);
+            } else if self == Self::CoreStages {
+                slot.copy_from_slice(&[core_value(dpi.x)?, core_value(dpi.y)?]);
             } else {
                 *slot.first_mut()? = sensor_value(*dpi)?;
             }
@@ -677,6 +777,32 @@ fn sensor(slot: &[u8]) -> Result<Dpi, ReadError> {
     let dpi = at.and_then(|at| u16::try_from(at.checked_add(1)?.checked_mul(100)?).ok());
     let dpi = dpi.ok_or_else(|| invalid("resolution", u16::from(value)))?;
     Ok(Dpi { x: dpi, y: dpi })
+}
+
+/// The sensor value of a Rival 3 Gen 2 for a resolution.
+fn core_value(dpi: u16) -> Option<u8> {
+    let (lowest, _, step) = CORE_DPI;
+    let at = dpi.checked_sub(lowest)?.checked_div(step)?;
+    let value = CORE.get(usize::from(at)).copied();
+    value.filter(|_| within(dpi, CORE_DPI))
+}
+
+/// The resolutions of a stage of a Rival 3 Gen 2.
+fn core(slot: &[u8]) -> Result<Dpi, ReadError> {
+    let [x, y] = slot else {
+        return Err(ReadError::NotReported);
+    };
+    let one = |value: u8| {
+        let (lowest, _, step) = CORE_DPI;
+        let at = CORE.iter().position(|v| *v == value);
+        let at = at.and_then(|at| u16::try_from(at).ok());
+        let dpi = at.and_then(|at| at.checked_mul(step)?.checked_add(lowest));
+        dpi.ok_or_else(|| invalid("resolution", u16::from(value)))
+    };
+    Ok(Dpi {
+        x: one(*x)?,
+        y: one(*y)?,
+    })
 }
 
 /// Reads the two resolutions of a stage, neither above `highest`.
@@ -827,7 +953,10 @@ impl Talk {
         if let Some(wanted) = self.change.take() {
             let known = value.is_ok();
             let bytes = has.change(&wanted, body).filter(|_| known);
-            let frame = bytes.and_then(|b| Frame::new(Family::SteelSeries, b).ok());
+            let frame = bytes.and_then(|b| match has {
+                Has::CoreBrightness => Frame::steelseries_level(self.model.product, b).ok(),
+                _ => Frame::new(Family::SteelSeries, b).ok(),
+            });
             // Without knowing what is set, nothing is sent.
             if frame.is_none() {
                 self.end(value);

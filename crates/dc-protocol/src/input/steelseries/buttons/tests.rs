@@ -148,7 +148,9 @@ fn key(modifiers: u8, usage: u8) -> KeyChange {
     KeyChange::Key(KeyStroke::new(modifiers, usage).unwrap())
 }
 
-const ALL: [u16; 7] = [0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1880];
+const ALL: [u16; 8] = [
+    0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1880, 0x1870,
+];
 
 #[test]
 fn every_one_is_read_and_only_these() {

@@ -45,6 +45,8 @@ const STAGES_PRO: u8 = 0xB4;
 /// Its sleep time and its click response.
 const SLEEP: u8 = 0xA9;
 const CLICK: u8 = 0x9C;
+/// The sleep time of an Aerox 9 Wireless by its receiver.
+const RADIO_SLEEP: u8 = 0xE9;
 /// The report rate and the DPI stages of an Aerox 3 Wireless Gen 2 and an Aerox 9 Wireless by their receivers.
 const RADIO_RATE: u8 = 0xEB;
 const RADIO_STAGES: u8 = 0xED;
@@ -155,6 +157,30 @@ macro_rules! ssmouse {
             concat!(
                 "c515a307ac26e309672bd1be02a3a7ad397653f8/src/protocol.rs#L",
                 $line
+            )
+        )
+    };
+}
+/// The firmware of the Rival 3 Gen 2, function by function: official ([`crate::sources`]).
+macro_rules! firmware {
+    ($line:literal) => {
+        at!(
+            "MrMati/rival_re",
+            concat!(
+                "4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/input/decomp.c#L",
+                $line
+            )
+        )
+    };
+}
+/// GG's own definitions of the wired mice: official.
+macro_rules! gg {
+    ($at:literal) => {
+        at!(
+            "OpenMouse-Project/mouse-protocol",
+            concat!(
+                "da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/",
+                $at
             )
         )
     };
@@ -362,6 +388,47 @@ pub static SENT: &[Sent] = &[
         proof(ssgg!(".claude/rules/experimental-protocol.md?plain=1#L51"), true),
         proof("https://github.com/Kaan88/mdapex/blob/2d194462407ed979b3a98217c71b27b465b076fd/REVIEW.md?plain=1#L90-L92", false),
     ]),
+    asks(RADIO_SLEEP, "sleep time, Aerox 9 Wireless by receiver", [
+        proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/aerox/src/device.rs#L324-L327"), true),
+        proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/aerox/src/protocol.rs#L96"), true),
+    ]),
+    changes(RADIO_SLEEP, "set the sleep time, Aerox 9 Wireless by receiver", [
+        proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/aerox/src/device.rs#L389-L395"), true),
+        proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/aerox9_wireless_wired.py#L89-L100"), false),
+    ]),
+    // Rival 3 Gen 2. The commands are those of the Rival Pro and others, with its own layout.
+    asks(STAGES_PRO, "DPI stages, Rival 3 Gen 2", [
+        proof(firmware!("3543-L3565"), false),
+        proof(gg!("rival-3-v2.ts#L18-L41"), false),
+    ]),
+    changes(STAGES_PRO, "set the DPI stages, Rival 3 Gen 2", [
+        proof(gg!("rival-3-v2.ts#L128-L155"), false),
+        proof(firmware!("3568-L3606"), false),
+    ]),
+    asks(BRIGHTNESS, "brightness, Rival 3 Gen 2", [
+        proof(firmware!("3655-L3660"), false),
+        proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/DEVICES.md?plain=1#L203"), false),
+    ]),
+    changes(BRIGHTNESS, "set the brightness, Rival 3 Gen 2", [
+        proof(firmware!("3663-L3669"), false),
+        proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/rival3_gen2.py#L88-L99"), false),
+    ]),
+    asks(buttons::GET, "buttons, Rival 3 Gen 2", [
+        proof(firmware!("3391-L3398"), false),
+        proof(gg!("rival-3-v2.ts#L43-L46"), false),
+    ]),
+    changes(buttons::GET, "set the buttons, Rival 3 Gen 2", [
+        proof(gg!("rival-3-v2.ts#L198-L212"), false),
+        proof(firmware!("3401-L3407"), false),
+    ]),
+    asks(RATE, "report rate, Prime Mini", [
+        proof(gg!("prime-mini.ts#L27-L28"), false),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L322", false),
+    ]),
+    changes(RATE, "set the report rate, Prime Mini", [
+        proof(gg!("prime-mini.ts#L74-L79"), false),
+        proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/prime_mini.py#L30-L44"), false),
+    ]),
     asks(buttons::GET, "buttons, Rival Pro", [PRO, proof(webgg_pro!("99"), false)]),
     changes(buttons::GET, "set the buttons, Rival Pro", [PRO, proof(webgg_pro!("115"), false)]),
 ];
@@ -446,6 +513,11 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     };
     let listed = SENT.iter().any(|s| s.command == u16::from(command));
     (listed && built).then_some(u16::from(command))
+}
+
+/// The command of `bytes`, when it is a brightness that only `product` takes.
+pub(super) fn level_of(product: u16, bytes: &[u8]) -> Option<u16> {
+    settings::is_level_of(product, bytes).then_some(u16::from(BRIGHTNESS & !ASKS))
 }
 
 /// Whether `model` has a battery.
