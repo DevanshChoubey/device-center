@@ -1,7 +1,7 @@
 //! What a VIA keyboard is never sent.
 //!
-//! The light below the keys, the LED matrix and the light before version 11 were on it until 2026-12-24. The coordinator opened them, on the owner's
-//! general request, where two sources agree: `docs/research/unblock.md`.
+//! The light below the keys, the LED matrix and the light before version 11 were on it until 2026-12-24. They were opened by the
+//! coordinator on 2026-12-24 on the owner's general request, where two sources agree: `docs/research/unblock.md`.
 
 use crate::input::guard::NeverSent;
 

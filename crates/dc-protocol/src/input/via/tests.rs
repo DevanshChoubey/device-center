@@ -224,7 +224,7 @@ fn what_erases_or_unlocks_is_never_a_frame() {
         assert!(!allowed(&[5, 0, 0, 0, code[0], code[1]]));
     }
     // What a maker made of its own, and the sound. The light below, the LED matrix and the light before version 11 left
-    // this list on 2026-12-24, when the coordinator opened them where two sources agree.
+    // this list on 2026-12-24, when the coordinator opened them on the owner's general request, where two sources agree.
     for start in [[7, 0], [7, 4], [9, 4]] {
         assert!((0..=u8::MAX).all(|v| !allowed(&[start[0], start[1], v, 1])));
         assert!(!allowed(&start));

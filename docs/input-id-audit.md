@@ -1424,7 +1424,7 @@ happened. The light is set, read, and only then kept, once.
 same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
 every other keyboard the page says that nobody has tried it.
 
-**Approved by the owner on 2026-12-24,** where two sources agree: the light below (`07 02`, `08 02`, `09 02`, version 11 and later; Remap, rumcake, and a
+**Opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree:** the light below (`07 02`, `08 02`, `09 02`, version 11 and later; Remap, rumcake, and a
 real one in mymakercorner/nazg), the LED matrix (`07 05`, `08 05`, `09 05`, version 12 and later; rumcake and QMK, **no real keyboard on record**),
 and the light up to version 10 (`07 80` to `83`, then `09`; vial-gui, vitaly, and real ones in Sora-bluesky/kbd-signal and
 diude1/Matrix-Vial-Light). Set, read back, and only then kept, once. The last two are marked "not tried": nobody wrote that `09` there survived
