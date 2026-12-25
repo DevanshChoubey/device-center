@@ -58,13 +58,13 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Works over Bluetooth and on the Unifying receiver (not verified, but widely known) | high | no: Bluetooth is not read at all; Unifying devices have no settings on Linux; `protocol/input/logitech/mod.rs`, [input-id-audit.md](input-id-audit.md) | device | not built (Bluetooth); on Linux what is typed can pass the same interface as the Unifying settings |
+| Works over Bluetooth and on the Unifying receiver (not verified, but widely known) | high | yes over Bluetooth Low Energy, on Linux and Windows; Unifying devices have no settings on Linux; `protocol/input/logitech/mod.rs`, [input-id-audit.md](input-id-audit.md) | device | on Linux what is typed can pass the same interface as the Unifying settings |
 | What the buttons do, per program [LO1] | high | no: these mice have no profiles in memory; `protocol/input/logitech/buttons.rs` | app | needs a program that runs all the time (feature 1B04) |
 | Gestures: hold a button and move (not verified) | medium | no | app | the same |
 | Smart Actions and the Actions Ring [LO1] | medium | no | app | not built |
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
-| Wheel in steps or free | medium | yes; the speed at which it frees itself: no; `protocol/input/logitech/dialog.rs` | device | one source for the "never free" value |
-| Thumb wheel, scroll direction (not verified) | medium | no | device or app `?` | not built |
+| Wheel in steps or free, how fast a turn frees it, how strongly it holds | medium | yes; `protocol/input/logitech/office.rs` | device | not tried by us |
+| Thumb wheel, scroll direction (not verified) | medium | yes; `protocol/input/logitech/office.rs` | device | the kernel sets the usual scroll direction again when the mouse connects |
 | Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | the duration of the light is known and not built |
 | Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | no; `protocol/input/logitech/never.rs` | device | "change host" is on the never-sent list: the device leaves this computer |
 | Flow: one mouse for several computers, with the clipboard [LO1] | low | no | app, over the home network | network rule |
@@ -79,9 +79,9 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Profiles in the mouse [RZ1] | medium | partly: choosing one on the Basilisk V3, V3 Pro and V3 Pro 35K; `protocol/input/razer/settings.rs` | device | one source or none for the other models |
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
-| Hypershift, a second set of buttons [RZ1] | medium | no; `protocol/input/razer/buttons.rs` | device or app `?` | not built; the mouse has the layer, we keep it as it is |
+| Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on five kinds of Viper and the Naga Trinity; `protocol/input/razer/buttons/tables.rs` | device | one Viper answered with the wrong layer |
 | Macros, recorded [RZ3] | medium | no; `protocol/input/razer/lists.rs` (never sent) | app, some in the device `?` | not built |
-| Lights: off, one colour, breathing, all colours | high | yes; `protocol/input/razer/lighting.rs` | device | wave and reactive are shown and not offered: one source |
+| Lights: off, one colour, breathing, all colours, wave, light when pressed | high | yes; the last two on 42 keyboard ids; `protocol/input/razer/lighting.rs`, `has.rs` | device | on mice the sources have two commands for the last two |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent) | device | not built; no second source looked for |
@@ -96,8 +96,8 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5 and Prime Wireless cannot be asked what is set, so no change can be confirmed |
-| Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
+| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Rival 3 Gen 2, Prime Mini (polling rate), Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5 and Prime Wireless cannot be asked what is set, so no change can be confirmed |
+| Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Rival 3 Gen 2, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
 | Macros [SS1, SS3] | medium | no | app `?` | not built |
 | Another set of settings for each program [SS3] | medium | no | app | not built |
 | Lights, on all devices together (PrismSync) [SS2] | medium | no: brightness only, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
@@ -105,7 +105,7 @@ search. So on Linux and Macs we compete with little.
 | Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | no; `protocol/input/steelseries/mod.rs` | device | the changes have no question that reads them back |
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
-| Headset: sidetone, power-off time | medium | partly: Nova 7 Gen 2; the other models read; `protocol/headsets/models.rs` | device | the other models give no answer after a change |
+| Headset: sidetone, power-off time | medium | partly: Nova 7 (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Arctis 9; `protocol/headsets/models.rs` | device | the other models give no answer after a change |
 | Moments: record games [SS1] | medium | no | app | left out on purpose |
 | Copy in the cloud (CloudSync; from an old page) [SS5] | low | no | cloud | rule |
 
@@ -559,24 +559,23 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 
 ### Mice, keyboards, gaming headsets
 
-Here two agreeing sources are enough, also without hardware, so (c) does not occur.
+Here one official source is enough (the maker's app, files, papers or firmware, or a published reading that names the place in them), and else two that agree, also without hardware, so (c) does not occur.
+What a real device showed to do harm or not to work stays closed whatever the source.
 
 | Feature | Brand, models | Why | What opens it | Closed in |
 |---|---|---|---|---|
 | Any setting | Logitech on a Unifying receiver, Linux | (g) what is typed can pass the interface we would open | a way through the kernel's driver | `input/logitech/mod.rs` |
 | Buttons, gestures | Logitech office mice (`1B04`) | (d); it needs a program that runs all the time | the owner, then piece C above | `input/logitech/never.rs` |
 | Keys kept in the keyboard (`1C00`) | Logitech Craft, K600 TV, K780, K850 | (a) Solaar; and (d) | one key changed with Solaar and read back after switching off | the same |
-| Second set of buttons (G-Shift) | Logitech G mice with profiles | (g) the place is known from three projects; not built | building | `input/logitech/sector.rs` |
 | Lights taken over by a program (`8071`) | newer Logitech G | (f), and (d) | the owner: whether a light may be changed that cannot be read back | `input/logitech/never.rs` |
-| When the wheel frees itself: "never" | Logitech (`2110`, `2111`) | (a) Solaar | Options+ setting it to off, recorded | the same |
-| Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout | a whole profile sector, before and after one change in G HUB | the same |
+| Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout; Logitech's published papers leave `8100` out | a whole profile sector, before and after one change in G HUB | the same |
 | Switching the mouse's own profiles off | Logitech mice that have some | (e) a mouse then refused them; another lost its buttons | nothing | the same |
 | Changing the computer (Easy-Switch) | Logitech | (d) the device leaves this computer | the owner | `input/logitech/never.rs` |
 | Low battery threshold | Razer | (b) share of 255 or percent | in Synapse choose 15 % and 30 %, recorded: `07 01` | `input/razer/lists.rs` |
 | Lift-off, calibration | Razer | (e) a wrong value spoils the tracking | nothing for now | the same |
-| Second set of buttons (Hypershift) | Razer | (a) for writing it | one button of the second layer changed on a Basilisk V3 Pro and read back: **the owner has this mouse** | `input/razer/buttons.rs` |
+| Second set of buttons (Hypershift) | Razer Viper, Viper Mini, Viper Mini SE, Viper 8KHz, Viper V3 HyperSpeed | (b) a real Viper Mini answered with the layer written last | both layers of one button read on one of them, before and after a change of the second | `input/razer/buttons/tables.rs` |
 | Macros, new and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
-| Wave, reactive | Razer | (a) for reactive; the V3 Pro does not list wave | Synapse choosing each once on a model that has it (`0F 02`) | `input/razer/lighting.rs` |
+| Wave, light when pressed | Razer mice, and nine keyboard ids | (b) mice: `03 0D` or `0F 02`; keyboards: another direction or command, or one source | Synapse choosing each once on a mouse that has it | `input/razer/has.rs`, `lighting.rs` |
 | Live effects, a colour for each key | Razer | (b) and (f) | Synapse's custom effect, recorded, on one keyboard | the same |
 | Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
 | Buttons; DPI steps | Razer DeathAdder V4 Pro, Naga Trinity | (e) accepted and not used | nothing | `input/razer/buttons.rs` |
@@ -587,14 +586,14 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Side light | MonsGeek, Akko | (a) | the maker's driver changing it once: `08` | the same |
 | Sleep of the older boards | the same | (d) and (e): two sources set it with `12`, which erases pictures on newer boards | the owner, for boards whose set is certain | the same |
 | Polling rate | MonsGeek, Akko keyboards | (e) stored and not used on the FUN60 Ultra; older boards: (b) | the rate measured before and after, on another model | the same |
-| Keys | 51 boards | (g) no list says where the keys are | the board's own map read once, and a picture of the keyboard | `docs/research/input/remapping.md` |
+| Keys | 27 boards | (g) no list says where the keys are, or only that of a sister | the board's own map read once, and a picture of the keyboard | `docs/research/input/remapping.md` |
 | Keys | Akko 3098B and six more old boards | (e) the firmware drops the command | nothing | the same |
 | Pictures on the screen | MonsGeek, Akko | (e) can leave the screen without firmware | nothing | `input/rongyuan/never.rs` |
 | Any change | Corsair wireless ("Bragi") | (e) refused in hardware mode; software mode takes the buttons away | with no Corsair program running, send `09 01 02 00 2C 01` and note the status: 0 opens brightness and polling rate. Else the owner decides on software mode | `input/corsair/never.rs` |
 | Lights | Corsair, older cabled mice | (g) every source takes the lights over first | nothing | the same |
 | Battery | Corsair M75, Scimitar SE, Sabre v3 Pro, VANGUARD 96 | (a) OpenLinkHub; each has users who confirm it | whether a user's record counts as the second source: the owner | [input-id-audit.md](input-id-audit.md) |
 | Any change | SteelSeries Aerox 3 and 5 Wireless, Prime Wireless, Prime Mini Wireless | (f) two sources agree on nine changes, nothing reads them | the owner: a "Send" button that shows no state (`docs/research/input/steelseries.md`) | `input/steelseries/models.rs` |
-| DPI, brightness, buttons | SteelSeries Rival 3 Gen 2 | (a) for reading | send `B4` and `A3`, change both in GG, close it, send them again | the same |
+| Everything | SteelSeries Rival 5 | the page of its interface is not known | its report descriptors | the same |
 | DPI | SteelSeries Rival 3 Wireless Gen 2 | (e) a wrong write made the mouse unusable | nothing | the same |
 | Press depth, Rapid Trigger, keys | SteelSeries Apex Pro Mini Wireless, TKL Wireless Gen 3 | (f) | GG changing one key's depth, recorded with every answer | the same |
 | Keys, colours | SteelSeries Apex 3 TKL | (a); (f) | a second program that writes one key, and a reading after it | the same |
@@ -602,7 +601,7 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Knobs | VIA, not Vial | (a) one program, on a DOIO KB03-01 | read with `14`, set with `15`, read again, turn it, on another keyboard | the same |
 | Layout options | VIA | (a) | the VIA app changing one, recorded: `03 02` | the same |
 | Any change | Razer Huntsman V3 Pro and other analog keyboards | (a), another command (`02 12`) | Synapse changing one key's depth, recorded | not in our list |
-| Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7+; Arctis 1, 7, 9, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
+| Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7P with their first firmware; Arctis 7+, 7P+, 7X+; Arctis 1, 7, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
 | Sidetone | Corsair Void; Logitech G533 | (b), the Void also (f) | the maker's app moving the slider once, recorded | `headsets/guard.rs` |
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
 | Anything | HyperX Cloud Alpha, Cloud Flight, Cloud III; Corsair Virtuoso, HS80, HS70 | (a), or the interface is not named | the dongle's report descriptor, and one battery answer | [headset-id-audit.md](headset-id-audit.md) |

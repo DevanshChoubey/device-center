@@ -16,7 +16,8 @@
 //! as they were read a moment before, without the bytes that mean nothing. An answer does not name its page: a page is asked only when no answer about the
 //! one before can come any more.
 //!
-//! The command that saves is never sent, so the mouse forgets a change when it is switched off.
+//! The command that saves is never sent, so a mouse can forget a change when it is switched off. A Rival 3 Gen 2 stores
+//! its buttons together with its DPI, so there a change can stay (`docs/input-id-audit.md`).
 //!
 //! Sources, facts only: `docs/input-id-audit.md`, `docs/research/input/steelseries.md`.
 

@@ -301,7 +301,8 @@ pub static MODELS: &[Model] = &[
         Offer::No(NO_READ_BACK),
     ),
     // Official: SteelSeries' `base_arctis_nova_3_wireless_tx.device` in Linux-Arctis-Manager 1ccd4e4,
-    // `base_arctis_nova_3_wireless.yaml` L100-L330: answers and changes as on the Nova 5. The interface and the ids also in
+    // `base_arctis_nova_3_wireless.yaml` L78-L330: answers and changes as on the Nova 5; that `A3` changes the timer is
+    // in `HeadsetControl`, `steelseries_arctis_nova_3p_wireless.hpp` L246. The interface and the ids also in
     // `HeadsetControl` 580e62d, `steelseries_arctis_nova_3p_wireless.hpp`.
     untried(Model {
         sidetone_max: 10,
@@ -324,13 +325,17 @@ pub static MODELS: &[Model] = &[
             Offer::No(NO_READ_BACK),
         )
     },
-    // The same, `nova_7p.yaml` L8-L76; `HeadsetControl`, `steelseries_arctis_nova_7p.hpp` L22.
-    steelseries(
-        &[0x220A],
-        "Arctis Nova 7P",
-        Family::NovaSteps,
-        Offer::No(NO_READ_BACK),
-    ),
+    // The same, `nova_7p.yaml` L8-L76; `HeadsetControl`, `steelseries_arctis_nova_7p.hpp` L22. Its dial is for sidetone: a real one
+    // always says 64 for the balance (the same file, L11-L12).
+    Model {
+        balance: false,
+        ..steelseries(
+            &[0x220A],
+            "Arctis Nova 7P",
+            Family::NovaSteps,
+            Offer::No(NO_READ_BACK),
+        )
+    },
     // The ids and the interface: `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L27, L52, and
     // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L16-L36. Its other ids have one source each.
     older_steelseries(&[0x12B3, 0x12B6], "Arctis 1 Wireless", Family::ArctisOne, 3),
@@ -344,13 +349,13 @@ pub static MODELS: &[Model] = &[
         report: 0,
         ..older_steelseries(&[0x1290], "Arctis Pro Wireless", Family::ArctisPro, 0)
     },
-    // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real one, each setting changed,
-    // read back and put back. Interface 0 also in `HeadsetControl` and the Linux driver.
-    Model {
+    // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
+    // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
+    untried(Model {
         interface: 0,
         balance: false,
         ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
-    },
+    }),
     // Official: SteelSeries' `base_arctis_nova_pro_wireless.device` in Linux-Arctis-Manager 1ccd4e4, with
     // `nova_pro_wireless.yaml` L1-L20 (the ids and the interface). Also `HeadsetControl` 580e62d. The usage:
     // late-autumn-gif/mousedock, `HeadsetExpansion.SteelSeries.cs` L67-L69; ushineko/sanshoku, `driver.go` L48, L161 (a real 12E5).

@@ -65,6 +65,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
         profile_lights: std::collections::BTreeMap::new(),
         not_tried: Vec::new(),
+        new_effects: Vec::new(),
     }
 }
 

@@ -4,7 +4,7 @@
 //! [`super::guard`] lets through. [`read`] asks for all of them. [`change`] sends one change and then asks for that
 //! setting again: only what the device then says is its value (rule H5).
 
-use dc_core::input::{InputField, InputSetting, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, Offer};
 use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, NotChanged};
@@ -20,6 +20,8 @@ pub struct Settings {
     /// The offers that can be changed because two separate sources say how, and that nobody was seen to change on this
     /// model. Only [`read`] fills it.
     pub not_tried: Vec<InputField>,
+    /// The effects of its lights nobody was seen to choose on this model, though others were. Only [`read`] fills it.
+    pub new_effects: Vec<LightEffect>,
     /// The stored profile that keeps the resolution and the rate of a Logitech mouse, when they can be changed in it:
     /// that needs a copy of it ([`change_stored`]).
     pub stored: Option<u8>,

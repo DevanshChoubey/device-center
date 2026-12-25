@@ -103,6 +103,8 @@ pub(super) struct Has {
     rates: Option<&'static [u16]>,
     /// The effects its lights have.
     effects: &'static [LightEffect],
+    /// Of the wave and the light when pressed, those somebody was seen to choose on a real one.
+    seen: &'static [LightEffect],
     /// The lowest brightness, in percent.
     dimmest: u16,
     /// Whether its one light is changed by the number 0, although it is read by its own.
@@ -146,6 +148,7 @@ impl Has {
             polling: Polling::Classic,
             rates: None,
             effects: EFFECTS,
+            seen: &[],
             dimmest: 0,
             by_zero: false,
             sleep_switch: false,
@@ -194,6 +197,18 @@ impl Has {
     pub(super) const fn lights(mut self, zones: &'static [LightZone]) -> Self {
         self.lights = zones;
         self
+    }
+
+    pub(super) const fn seen(mut self, effects: &'static [LightEffect]) -> Self {
+        self.seen = effects;
+        self
+    }
+
+    /// The effects its lights have that nobody was seen to choose, though others were.
+    pub(super) fn new_effects(&self) -> Vec<LightEffect> {
+        let late = [LightEffect::Wave, LightEffect::Reactive];
+        let has = |e: &LightEffect| self.effects.contains(e) && !self.seen.contains(e);
+        late.into_iter().filter(has).collect()
     }
 
     pub(super) const fn effects(mut self, effects: &'static [LightEffect]) -> Self {
@@ -327,9 +342,12 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -362,10 +380,13 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::WheelStage
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -402,10 +423,13 @@ impl Has {
                 | InputField::LiftOff
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::KeyLight
                 | InputField::WheelStage
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst
@@ -460,9 +484,12 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst

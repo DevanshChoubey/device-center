@@ -710,13 +710,11 @@ fn a_rival_3_gen_2_is_read_and_changed() {
         settings
             .offers
             .iter()
-            .all(|o| o.read_only.is_none() && !o.kept)
+            .all(|o| o.read_only.is_none() && o.kept == (o.field == InputField::DpiStages))
     );
-    // The report rate was changed on a real one, the other two on none.
-    assert_eq!(
-        settings.not_tried,
-        [InputField::DpiStages, whole(0).field()]
-    );
+    // The report rate and the DPI were changed on a real one, which kept the DPI (steelseriesgg-rs,
+    // `.claude/rules/experimental-protocol.md` L85-L88); the brightness on none.
+    assert_eq!(settings.not_tried, [whole(0).field()]);
     // The unused stages go back as they are.
     let new = [4, 3, 8, 8, 0x12, 0x12, 0x24, 0x24, 0x49, 0x49, 0x49, 0x49];
     let after = [input(&[0x34, 0]), input(&[&[0xB4][..], &new].concat())];
@@ -822,7 +820,7 @@ fn the_wireless_rival_3_gen_2_takes_nothing_of_the_one_with_a_cable() {
     }
     let offers = read(known(0x1872), 0).unwrap().settings().offers;
     assert!(offers.iter().all(|o| o.field != InputField::DpiStages));
-    assert!(Frame::steelseries_level(0x1872, packet(&[0x23, 50])).is_err());
+    assert!(Frame::steelseries_own(0x1872, packet(&[0x23, 50])).is_err());
     assert!(super::buttons::layout(known(0x1872)).is_none());
 }
 
@@ -849,13 +847,37 @@ fn the_brightness_of_a_rival_3_gen_2_passes_for_that_mouse_alone() {
     // Others stop at 16.
     assert!(Frame::new(Family::SteelSeries, level(17)).is_err());
     for v in 0..=u8::MAX {
-        assert_eq!(Frame::steelseries_level(0x1870, level(v)).is_ok(), v <= 100);
-        assert!(Frame::steelseries_level(0x1622, level(v)).is_err());
+        assert_eq!(Frame::steelseries_own(0x1870, level(v)).is_ok(), v <= 100);
+        assert!(Frame::steelseries_own(0x1622, level(v)).is_err());
     }
     let mut more = level(50);
     more[3] = 1;
-    assert!(Frame::steelseries_level(0x1870, more).is_err());
-    assert!(Frame::steelseries_level(0x1870, packet(&[0x11, 0])).is_err());
+    assert!(Frame::steelseries_own(0x1870, more).is_err());
+    assert!(Frame::steelseries_own(0x1870, packet(&[0x11, 0])).is_err());
+}
+
+// The command 34 and its question are the same for a Rival Pro, whose stages have another layout. A wrong write of the DPI made a
+// sister mouse unusable (rivalcfg 189ff05f, README.rst, 4.16.1).
+#[test]
+fn what_is_for_a_rival_3_gen_2_reaches_no_other_mouse_and_the_other_way_round() {
+    let own = [
+        packet(&[0x34, 2, 0, 0x12, 0x12, 0x24, 0x24]),
+        packet(&[0x23, 50]),
+    ];
+    let pro = packet(&[&[0x34, 1, 0][..], &[0x20, 3, 0x20, 3, 1, 1, 1, 1]].concat());
+    assert!(Frame::new(Family::SteelSeries, pro.clone()).is_ok());
+    assert!(Frame::steelseries_own(0x1870, pro).is_err());
+    let all = super::MODELS.iter().map(|m| m.product);
+    for product in all.chain([0x1872, 0x1880]) {
+        for bytes in &own {
+            let passes = Frame::steelseries_own(product, bytes.clone()).is_ok();
+            assert_eq!(passes, product == 0x1870, "{product:04X}");
+        }
+    }
+    // Nor without saying for which mouse.
+    for bytes in own {
+        assert!(Frame::new(Family::SteelSeries, bytes).is_err());
+    }
 }
 
 proptest! {
@@ -884,10 +906,7 @@ fn what_nobody_was_seen_to_change_says_so() {
         let expected = match model.product {
             0x1872 | 0x1874 | 0x1876 => settings.offers.iter().map(|o| o.field).collect(),
             0x1892 | 0x184D => vec![InputField::PollingRate],
-            0x1870 => vec![
-                InputField::DpiStages,
-                InputField::Brightness(LightZone::Whole),
-            ],
+            0x1870 => vec![InputField::Brightness(LightZone::Whole)],
             _ => Vec::new(),
         };
         assert_eq!(settings.not_tried, expected, "{:04X}", model.product);

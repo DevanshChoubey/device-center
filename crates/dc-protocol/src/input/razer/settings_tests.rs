@@ -593,7 +593,8 @@ fn an_effect_that_cannot_be_told_in_full_is_an_error() {
 }
 
 // derived-upstream: openrazer d2ef6275, driver/razerchromacommon.c L531-L544 and L639-L652, with the storage 1 and the light 5 that
-// razerkbd_driver.c L2565 and L2930 give; rztray 6518c4db, docs/protocol.md, "Lighting, class 0f", has the same bytes.
+// razerkbd_driver.c L2565 and L2930 give; rztray 6518c4db, docs/protocol.md L437-L438, has the same bytes but for the light, which
+// is 0 there.
 #[test]
 fn a_wave_and_light_when_pressed_are_for_keys_alone() {
     let wave = light(LightEffect::Wave, None);
@@ -636,7 +637,7 @@ fn a_wave_is_offered_where_both_sources_have_it() {
         0x0257, 0x0244, 0x0290, 0x0292, 0x0296, 0x0298, 0x025A, 0x025C, 0x0258, 0x0271, 0x02BA,
         0x02B9, 0x02CD, 0x02D2, 0x02D4, 0x02D5, 0x02D7, 0x026B, 0x0287, 0x028D, 0x02A5, 0x0226,
         0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3, 0x0228, 0x025D, 0x0282, 0x0293,
-        0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24, 0x022B,
+        0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24, 0x022B, 0x022A, 0x026C,
     ] {
         let has = effects(product);
         assert!(
@@ -644,11 +645,7 @@ fn a_wave_is_offered_where_both_sources_have_it() {
             "{product:04X}"
         );
     }
-    // A wave was seen on these two; and one source has the effects for the others, or only one colour was tried.
-    for product in [0x022A, 0x026C] {
-        assert!(effects(product).contains(&LightEffect::Wave));
-        assert!(!effects(product).contains(&LightEffect::Reactive));
-    }
+    // The others: the sources have another direction or command, or one has no such effect.
     for product in [
         0x023F, 0x028F, 0x02A1, 0x02A2, 0x02A3, 0x02C9, 0x02CC, 0x02B3, 0x0294, 0x00A7, 0x00AA,
     ] {

@@ -494,20 +494,24 @@ fn a_second_layer_nobody_changed_on_the_model_says_so() {
     assert_eq!(says(0x00A6), (false, true));
     // Then the whole mouse says it.
     assert_eq!(says(0x00C3), (true, false));
-    // Seen on a Viper V3 Pro SE, a Viper V4 Pro and a Naga V2 HyperSpeed; on a Basilisk V3 only the first layer.
-    for seen in [0x00DE, 0x00DF, 0x00E5, 0x00E6, 0x00B4] {
+    // Seen on a Viper V3 Pro SE, a Viper V4 Pro, a Naga V2 HyperSpeed and a Basilisk V3 (freenapse 2957716,
+    // FEATURES.md L99-L103).
+    for seen in [0x00DE, 0x00DF, 0x00E5, 0x00E6, 0x00B4, 0x0099] {
         assert_eq!(says(seen), (false, false), "{seen:04X}");
     }
-    assert_eq!(says(0x0099), (false, true));
 }
 
-// derived-upstream: rztray 6518c4db, crates/rzproto/src/catalog/gen/mice.rs, `hypershift: true` for every one of these; a real
-// Viper Mini gives the first layer for either (OpenMouse mouse-protocol da38edb5, docs/razer-testing.md L391).
+// derived-upstream: rztray 6518c4db, crates/rzproto/src/catalog/gen/mice.rs and catalog/verified.rs L108 (Viper V4 Pro),
+// `hypershift: true` for every one of these. A real Viper Mini gives the layer that was written last for either (OpenMouse
+// mouse-protocol da38edb5, viper-mini-hid.test.ts L410-L413), and a Viper V3 Pro too (codec.ts L120-L127): so no Viper but those
+// that others saw to answer, or that had it before.
 #[test]
-fn every_mouse_whose_buttons_are_changed_has_its_second_layer_but_the_viper_mini() {
+fn every_mouse_whose_buttons_are_changed_has_its_second_layer_but_these_vipers() {
+    const WITHOUT: [u16; 6] = [0x008A, 0x0078, 0x0091, 0x00B8, 0x009E, 0x009F];
     for mouse in tables::MICE.iter().filter(|m| m.layout.is_some()) {
         let has = mouse.second != Second::Kept;
-        assert_eq!(has, mouse.products != [0x008A], "{:04X?}", mouse.products);
+        let without = mouse.products.iter().all(|p| WITHOUT.contains(p));
+        assert_eq!(has, !without, "{:04X?}", mouse.products);
     }
     for mouse in tables::MICE.iter().filter(|m| m.layout.is_none()) {
         assert_eq!(mouse.second, Second::Kept, "{:04X?}", mouse.products);

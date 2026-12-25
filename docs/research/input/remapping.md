@@ -385,12 +385,16 @@ and felt the change, with the release point at its factory value.
 
 A key takes one modifier at most here, and no mouse button.
 
+**Opened on 2026-12-25:** the keys of 24 more boards (`rongyuan/keymap/listed.rs`), from sharkfin 5402ec28. Ten from the map in the board's own firmware, which is official: 391, 606, 768, 946, 957, 1151, 1259, 1549, 1768, 3098. Fourteen from the
+map of an owner's board, an ordinary source: 762, 840, 1087, 1265, 1721, 1855, 2045, 2303, 2379, 3288, 3391, 3488, 3489, 3813; the second is what the board itself says: a key is offered only where its first answer is the key of the list. 391 and 606 are
+known to the maker's list by cables we do not open (05AC:024F, 3151:4003), so they are reached only through a receiver of ours, if at all.
+
 ### Keyboards: what is missing for the rest
 
 | Board | Missing |
 |---|---|
-| Newer: 2303, 2505, 3098, 3288, 3391, 3488, 3489, 3599, 3643, 3813, 3827, 3842, 3869, 3900, 3956, 3964, 4031, 4060, 4176, 4177, 4208, 4372 | where the keys are: no list has the model, or only one by a similar name |
-| Older: 391, 524, 606, 762, 768, 840, 946, 957, 1025, 1074, 1087, 1151, 1192, 1259, 1265, 1478, 1549, 1694, 1721, 1748, 1768, 1778, 1855, 1951, 2045, 2254, 2379, 2399, 2570 | the same |
+| Newer: 2505, 3599, 3643, 3827, 3842, 3869, 3900, 3956, 3964, 4031, 4060, 4176, 4177, 4208, 4372 | where the keys are: no list has the model, or only one by a similar name |
+| Older: 524, 1025, 1074, 1192, 1478, 1694, 1748, 1778, 1951, 2254, 2399, 2570 | the same; 524 takes another command, 1478 has magnetic keys of the old set |
 | 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | **known not to work:** their firmware drops `13`; a whole layer would have to be written |
 | 1466, 1604, 1637, 1674, 3160, 3161: older boards with magnetic keys | how their magnetic keys react has one source |
 | Press depth with a firmware below 3.00 or from 6.00 | the unit |

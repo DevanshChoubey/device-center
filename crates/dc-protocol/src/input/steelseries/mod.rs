@@ -3,7 +3,8 @@
 //! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
 //! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`], and what its buttons do in
-//! [`buttons`]. Nothing is ever saved to a mouse's memory from here.
+//! [`buttons`]. The command that saves is never sent; a Rival 3 Gen 2 stores its DPI
+//! without it.
 //!
 //! A receiver whose device sleeps sends `40 FF` instead of an answer, and may do so just before the answer, so
 //! both are waited for.
@@ -396,29 +397,29 @@ pub static SENT: &[Sent] = &[
         proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/aerox/src/device.rs#L389-L395"), true),
         proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/aerox9_wireless_wired.py#L89-L100"), false),
     ]),
-    // Rival 3 Gen 2. The commands are those of the Rival Pro and others, with its own layout.
+    // Rival 3 Gen 2: its firmware, the handler of a command and the table with its number. The commands are those of the Rival Pro and others, with its own layout.
     asks(STAGES_PRO, "DPI stages, Rival 3 Gen 2", [
         proof(firmware!("3543-L3565"), false),
-        proof(gg!("rival-3-v2.ts#L18-L41"), false),
+        proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/AGENTS.md?plain=1#L33", false),
     ]),
     changes(STAGES_PRO, "set the DPI stages, Rival 3 Gen 2", [
-        proof(gg!("rival-3-v2.ts#L128-L155"), false),
+        proof(gg!("rival-3-v2.ts#L139-L159"), false),
         proof(firmware!("3568-L3606"), false),
     ]),
     asks(BRIGHTNESS, "brightness, Rival 3 Gen 2", [
         proof(firmware!("3655-L3660"), false),
-        proof(at!("milescoviello/steelmc", "7f97b20bdce95308930b836028ea13f3077b7f46/DEVICES.md?plain=1#L203"), false),
+        proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/AGENTS.md?plain=1#L21", false),
     ]),
     changes(BRIGHTNESS, "set the brightness, Rival 3 Gen 2", [
         proof(firmware!("3663-L3669"), false),
-        proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/rival3_gen2.py#L88-L99"), false),
+        proof(rivalcfg!("189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/rival3_gen2.py#L86-L96"), false),
     ]),
     asks(buttons::GET, "buttons, Rival 3 Gen 2", [
         proof(firmware!("3391-L3398"), false),
-        proof(gg!("rival-3-v2.ts#L43-L46"), false),
+        proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/AGENTS.md?plain=1#L25", false),
     ]),
     changes(buttons::GET, "set the buttons, Rival 3 Gen 2", [
-        proof(gg!("rival-3-v2.ts#L198-L212"), false),
+        proof(gg!("rival-3-v2.ts#L198-L291"), false),
         proof(firmware!("3401-L3407"), false),
     ]),
     asks(RATE, "report rate, Prime Mini", [
@@ -515,9 +516,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     (listed && built).then_some(u16::from(command))
 }
 
-/// The command of `bytes`, when it is a brightness that only `product` takes.
-pub(super) fn level_of(product: u16, bytes: &[u8]) -> Option<u16> {
-    settings::is_level_of(product, bytes).then_some(u16::from(BRIGHTNESS & !ASKS))
+/// The command of `bytes`, when it is a change that only `product` takes.
+pub(super) fn own_of(product: u16, bytes: &[u8]) -> Option<u16> {
+    settings::own_of(product, bytes).map(u16::from)
 }
 
 /// Whether `model` has a battery.

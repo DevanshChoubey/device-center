@@ -202,6 +202,102 @@ fn each_control_asks_for_its_own_setting() {
     shows("never", &rig, &["Never"]);
 }
 
+/// Everything of a device with these settings, which nobody has tried.
+fn office(name: &str, kind: Kind, all: &[(Offer, InputSetting)]) -> InputSnapshot {
+    having(charged(device(10, name, kind, false), 60), all)
+}
+
+fn holding(force: u8) -> InputSnapshot {
+    let limits = Limits::Range {
+        min: 1,
+        max: 100,
+        step: 1,
+    };
+    let steps = InputSetting::Wheel(WheelMode::Steps);
+    let all = [
+        (can(InputField::Wheel, Limits::Fixed), steps),
+        (
+            can(InputField::WheelForce, limits),
+            InputSetting::WheelForce(force),
+        ),
+    ];
+    office("Logitech MX Anywhere 3", Kind::Mouse, &all)
+}
+
+fn switched(on: bool) -> InputSnapshot {
+    let offer = can(InputField::KeysLit, Limits::Fixed);
+    let all = [(offer, InputSetting::KeysLit(on))];
+    office("Logitech MX Keys", Kind::Keyboard, &all)
+}
+
+fn quick(on: bool) -> InputSnapshot {
+    let rates = Limits::Choices(vec![125, 250, 500, 1000]);
+    let all = [
+        (
+            can(InputField::PollingRate, rates),
+            InputSetting::PollingRate(1000),
+        ),
+        (
+            can(InputField::PerformanceMode, Limits::Fixed),
+            InputSetting::PerformanceMode(on),
+        ),
+    ];
+    office("Logitech G305", Kind::Mouse, &all)
+}
+
+// derived-doc: the texts are the mock's (design/mock/logitech-office.js, scenes in-office-force, -lit and -perf, approved
+// 2026-12-25 by the coordinator, under the owner's delegation).
+#[test]
+fn the_force_of_the_wheel_the_whole_light_and_performance_mode_have_a_row() {
+    let (mut rig, fake) = page(holding(50));
+    let force = [
+        "Wheel force",
+        "How strongly the wheel holds between its steps",
+        "50%",
+    ];
+    shows("force", &rig, &force);
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    assert_eq!(fake.sets(), [InputSetting::WheelForce(100)]);
+
+    let (mut rig, fake) = page(switched(true));
+    let lit = [
+        "Lighting",
+        "Light of the keys",
+        "Off: the keys stay dark, and the light keys of the keyboard do nothing.",
+    ];
+    shows("lit", &rig, &lit);
+    rig.click("Light of the keys");
+    assert_eq!(fake.sets(), [InputSetting::KeysLit(false)]);
+
+    let (mut rig, fake) = page(quick(false));
+    let mode = [
+        "Connection and power",
+        "Performance mode",
+        "Reacts as fast as it can and uses more battery. Off saves the battery.",
+    ];
+    shows("quick", &rig, &mode);
+    rig.click("Performance mode");
+    assert_eq!(fake.sets(), [InputSetting::PerformanceMode(true)]);
+}
+
+#[test]
+fn a_change_of_one_of_the_three_that_was_not_confirmed_says_what_it_still_is() {
+    for (s, wanted, still) in [
+        (holding(50), InputSetting::WheelForce(75), "Still 50%."),
+        (switched(true), InputSetting::KeysLit(false), "Still On."),
+        (
+            quick(true),
+            InputSetting::PerformanceMode(false),
+            "Still On.",
+        ),
+    ] {
+        let (rig, _) = page(failed(s, wanted));
+        let shown = painted(&rig);
+        assert!(shown.iter().any(|t| t.contains(still)), "{shown:?}");
+    }
+}
+
 #[test]
 fn a_wheel_another_program_has_is_only_shown() {
     let (rig, _) = page(master(16, true));

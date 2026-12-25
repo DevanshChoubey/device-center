@@ -122,6 +122,10 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
+        InputField::WheelForce => "Wheel force".to_owned(),
+        InputField::KeysLit => "Light of the keys".to_owned(),
+        // What it costs is said wherever it is shown.
+        InputField::PerformanceMode => "Performance mode (uses more battery)".to_owned(),
         InputField::KeyLight => "Light of the keys".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
@@ -157,7 +161,9 @@ fn number(field: InputField, v: u16) -> String {
             LiftOff::of_number(v).map_or_else(|| v.to_string(), |h| lift_word(h).to_owned())
         }
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
-        InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
+        InputField::Brightness(_) | InputField::PointerSpeed | InputField::WheelForce => {
+            format!("{v}%")
+        }
         InputField::KeyLight => match KeyLight::of_number(v) {
             Some(KeyLight::Level(level)) => level.to_string(),
             Some(light) => key_light_words(light),
@@ -177,6 +183,8 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::FnKeysFirst
         | InputField::Light(_) => v.to_string(),
@@ -198,6 +206,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
+        | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
         | InputSetting::DpiShift(v)
@@ -213,6 +222,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
@@ -302,11 +313,14 @@ fn takes(offer: &Offer) -> String {
                 | InputField::Wheel
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::FnKeysFirst
                 | InputField::Profile

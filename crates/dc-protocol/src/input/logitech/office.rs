@@ -15,8 +15,9 @@ use super::stored::AFTER;
 use super::wire::{
     BACKLIGHT, BACKLIGHT_AUTOMATIC, BACKLIGHT_BY_HAND, BACKLIGHT_KEPT, BACKLIGHT_LEVEL,
     BACKLIGHT_LEVELS, BACKLIGHT_MODE, BACKLIGHT_SAME, BACKLIGHT_TIMES, DIRECT, FN_KEYS, FN_KEYS_2,
-    FN_KEYS_HOSTS, HIRES_WHEEL, HOSTS_INFO, POINTER_SPEED, RELEASES, SMART_SHIFT,
-    SMART_SHIFT_ENHANCED, SPEEDS, THIS_HOST, THUMB_WHEEL, WHEEL_FINE, WHEEL_REVERSED,
+    FN_KEYS_HOSTS, FORCES, HIRES_WHEEL, HOSTS_INFO, MODE_STATUS, PERFORMANCE, POINTER_SPEED,
+    RELEASES, SMART_SHIFT, SMART_SHIFT_ENHANCED, SPEEDS, THIS_HOST, THUMB_WHEEL, WHEEL_FINE,
+    WHEEL_REVERSED,
 };
 use crate::input::Kind;
 use crate::input::settings::Settings;
@@ -142,6 +143,9 @@ impl Talk {
         if self.wants(InputField::WheelRelease) {
             self.release(out)?;
         }
+        if self.wants(InputField::WheelForce) {
+            self.force(out)?;
+        }
         if self.wants(InputField::ScrollReversed) {
             self.scroll(out)?;
         }
@@ -156,6 +160,12 @@ impl Talk {
         }
         if self.wants(InputField::KeyLight) {
             self.key_light(out)?;
+        }
+        if self.wants(InputField::KeysLit) {
+            self.keys_lit(out)?;
+        }
+        if self.wants(InputField::PerformanceMode) {
+            self.performance(out)?;
         }
         Ok(())
     }
@@ -193,6 +203,45 @@ impl Talk {
             value = now.and_then(|p| read(&p).ok_or(ReadError::NotReported));
         }
         push(out, offer, value.map(InputSetting::WheelRelease));
+        Ok(())
+    }
+
+    /// How strongly the wheel holds between its steps.
+    fn force(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(SMART_SHIFT_ENHANCED)? {
+            return Ok(());
+        }
+        let can = self.line.call(SMART_SHIFT_ENHANCED, 0, vec![0; 3])?;
+        if !can.is_ok_and(|p| first(&p) & 1 != 0) {
+            return Ok(());
+        }
+        // How it turns, how fast a turn frees it, and the force.
+        let read = |p: &[u8]| {
+            let known = (1..=2).contains(&first(p)) && FORCES.contains(&byte(p, 2));
+            known.then(|| (first(p), byte(p, 2)))
+        };
+        let now = self.line.call(SMART_SHIFT_ENHANCED, 1, vec![0; 3])?;
+        let Ok(Some((mode, before))) = now.map(|p| read(&p)) else {
+            return Ok(());
+        };
+        let limits = Limits::Range {
+            min: u16::from(*FORCES.start()),
+            max: u16::from(*FORCES.end()),
+            step: 1,
+        };
+        let offer = offer(InputField::WheelForce, limits);
+        let mut value = Ok(before);
+        if let Some(InputSetting::WheelForce(force)) = self.wanted_of(&offer) {
+            // An MX Master 4 follows only when its mode is written with it (Solaar e7304c4c `settings_templates.py`
+            // L762-L764); it is the one it has.
+            let params = vec![mode, 0, *force];
+            let _ = self.line.call(SMART_SHIFT_ENHANCED, 2, params)?;
+            let now = self
+                .line
+                .call_in(AFTER, SMART_SHIFT_ENHANCED, 1, vec![0; 3])?;
+            value = now.and_then(|p| read(&p).map(|(_, f)| f).ok_or(ReadError::NotReported));
+        }
+        push(out, offer, value.map(InputSetting::WheelForce));
         Ok(())
     }
 
@@ -349,6 +398,64 @@ impl Talk {
             });
         }
         push(out, offer, value.map(InputSetting::KeyLight));
+        Ok(())
+    }
+
+    /// The light of a keyboard on which no program can choose a level: on or off.
+    fn keys_lit(&self, out: &mut Settings) -> Walk<()> {
+        // Version 1 has no effect to leave as it is, and Solaar sends the same bytes to it. Version 3 has levels.
+        if !matches!(self.line.version(BACKLIGHT)?, Some(1 | 2)) {
+            return Ok(());
+        }
+        // Whether it is on, what is chosen, and what can be.
+        let read = |p: &[u8]| {
+            let known = (byte(p, 1) | byte(p, 2)) & !BACKLIGHT_KEPT == 0;
+            (known && first(p) <= 1).then(|| (first(p) == 1, byte(p, 1)))
+        };
+        let now = self.line.call(BACKLIGHT, 0, vec![0; 3])?;
+        let Ok(Some((before, kept))) = now.map(|p| read(&p)) else {
+            return Ok(());
+        };
+        let offer = offer(InputField::KeysLit, Limits::Fixed);
+        let mut value = Ok(before);
+        if let Some(InputSetting::KeysLit(on)) = self.wanted_of(&offer) {
+            let params = vec![u8::from(*on), kept, BACKLIGHT_SAME];
+            let _ = self.line.call(BACKLIGHT, 1, params)?;
+            let now = self.line.call_in(AFTER, BACKLIGHT, 0, vec![0; 3])?;
+            value = now.and_then(|p| read(&p).map(|(on, _)| on).ok_or(ReadError::NotReported));
+        }
+        push(out, offer, value.map(InputSetting::KeysLit));
+        Ok(())
+    }
+
+    /// Performance mode. Only in the version whose paper has this bit alone: newer mice have others beside it
+    /// (OpenMouse da38edb5, `mode-status.ts` L7-L20).
+    fn performance(&self, out: &mut Settings) -> Walk<()> {
+        if self.line.version(MODE_STATUS)? != Some(1) {
+            return Ok(());
+        }
+        // Bit 1: a program can change it.
+        let can = self.line.call(MODE_STATUS, 2, vec![0; 3])?;
+        if !can.is_ok_and(|p| word(&p, 0) & 2 != 0) {
+            return Ok(());
+        }
+        let read = |p: &[u8]| {
+            let alone = first(p) & !PERFORMANCE == 0 && byte(p, 1) == 0;
+            alone.then(|| first(p) == PERFORMANCE)
+        };
+        let now = self.line.call(MODE_STATUS, 0, vec![0; 3])?;
+        let Ok(Some(before)) = now.map(|p| read(&p)) else {
+            return Ok(());
+        };
+        let offer = offer(InputField::PerformanceMode, Limits::Fixed);
+        let mut value = Ok(before);
+        if let Some(InputSetting::PerformanceMode(on)) = self.wanted_of(&offer) {
+            let params = vec![u8::from(*on), 0, PERFORMANCE, 0];
+            let _ = self.line.call(MODE_STATUS, 1, params)?;
+            let now = self.line.call_in(AFTER, MODE_STATUS, 0, vec![0; 3])?;
+            value = now.and_then(|p| read(&p).ok_or(ReadError::NotReported));
+        }
+        push(out, offer, value.map(InputSetting::PerformanceMode));
         Ok(())
     }
 

@@ -8,9 +8,9 @@
 //! derived-upstream: milescoviello/steelmc 7f97b20b, `arctis/src/protocol.rs`, read from the transmitter's firmware 1.1 and tried
 //! on a real one.
 
-/// The sidetone the maker's app calls off, low, medium and high: -64, -18, -8 and -3 dB as signed bytes (L42).
+/// The sidetone the maker's app calls off, low, medium and high: -64, -18, -8 and -3 dB as signed bytes (L41).
 pub const SIDETONES: [u8; 4] = [0xC0, 0xEE, 0xF8, 0xFD];
-/// The longest time until it switches off, in minutes (L51).
+/// The longest time until it switches off, in minutes (L50).
 const LONGEST: u16 = 90;
 
 /// Whether all after the first `n` bytes is 0.
@@ -18,7 +18,7 @@ fn alone(bytes: &[u8], n: usize) -> bool {
     bytes.len() > n && bytes.iter().skip(n).all(|b| *b == 0)
 }
 
-/// Whether its firmware is the one whose commands are known (`10`, L122). `None` for another report.
+/// Whether its firmware is the one whose commands are known (`10`, L124). `None` for another report.
 #[must_use]
 pub fn is_known(bytes: &[u8]) -> Option<bool> {
     // The status starts with one of these two.
@@ -39,7 +39,7 @@ pub fn connected(bytes: &[u8]) -> Option<Option<bool>> {
     }
 }
 
-/// The sidetone, 0 to 3 (`16`, L126). `None` for another report, and for a level the maker's app does not have.
+/// The sidetone, 0 to 3 (`16`, L128). `None` for another report, and for a level the maker's app does not have.
 #[must_use]
 pub fn sidetone(bytes: &[u8]) -> Option<u8> {
     let level = bytes.first().filter(|_| alone(bytes, 1))?;
@@ -47,7 +47,7 @@ pub fn sidetone(bytes: &[u8]) -> Option<u8> {
     u8::try_from(at).ok()
 }
 
-/// The minutes until it switches off, 0 for never (`14`, L124: seconds, high byte first). `None` for another report.
+/// The minutes until it switches off, 0 for never (`14`, L126: seconds, high byte first). `None` for another report.
 #[must_use]
 pub fn power_off(bytes: &[u8]) -> Option<u8> {
     let [high, low, ..] = bytes else {

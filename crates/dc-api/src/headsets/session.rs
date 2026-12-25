@@ -880,7 +880,12 @@ impl Talk<'_> {
                 self.pause(1)?;
                 self.is_connected_nine()?;
             }
-            Family::NovaPercent | Family::NovaSteps | Family::NovaPro => {
+            Family::NovaPro => {
+                if let Some(other) = self.change_nova_pro(features, setting, request)? {
+                    return Ok(other);
+                }
+            }
+            Family::NovaPercent | Family::NovaSteps => {
                 // The dongle takes and repeats a setting for a headset that is off, which confirms
                 // nothing.
                 self.is_on(features)?;
@@ -899,9 +904,36 @@ impl Talk<'_> {
                 self.pause(1)?;
             }
         }
+        self.said(features, setting)
+    }
+
+    /// What the headset says of the setting that was changed.
+    fn said(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         match setting {
             HeadsetSetting::Sidetone(_) => self.sidetone(features),
             HeadsetSetting::PowerOff(_) => self.power_off(features),
         }
+    }
+
+    /// Sends a change to a Nova Pro Wireless, and tells it to keep it, once, only after it said that it has it. Else it
+    /// is what it says it has.
+    fn change_nova_pro(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<Option<u8>, Fault> {
+        let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
+        self.is_on(features)?;
+        self.send(request, None)?;
+        self.pause(1)?;
+        self.is_on(features)?;
+        let says = self.said(features, setting)?;
+        if says != asked {
+            return Ok(Some(says));
+        }
+        self.send(Request::Save, None)?;
+        self.pause(SAVE_SLICES)?;
+        Ok(None)
     }
 }

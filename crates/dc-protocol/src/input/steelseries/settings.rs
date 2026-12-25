@@ -172,7 +172,8 @@ pub(super) fn is_change(bytes: &[u8]) -> bool {
         RADIO_RATE => one(3) || radio_rate(data),
         STAGES => gen2_stages(data) || air_stages(data) || pro_rates(data),
         RADIO_STAGES => gen2_stages(data) || air_stages(data),
-        STAGES_PRO => pro_stages(data) || core_stages(data),
+        // Those of a Rival 3 Gen 2 have another layout, and pass for that mouse alone: `own_of`.
+        STAGES_PRO => pro_stages(data),
         PLAIN_STAGES => matches!(alone(data, 12).and_then(plain_stages), Some(Ok(_))),
         PLAIN_RATE => one(3),
         SLEEP => alone(data, 4)
@@ -226,14 +227,19 @@ fn core_stages(data: &[u8]) -> bool {
     })
 }
 
-/// Whether `bytes`, a report with its number, is a brightness of `product`, which takes more levels than the others.
-pub(super) fn is_level_of(product: u16, bytes: &[u8]) -> bool {
-    let level = match bytes {
-        [0, command, data @ ..] if *command == BRIGHTNESS & !ASKS => alone(data, 1),
-        _ => None,
+/// The command of `bytes`, a report with its number, when it is a change that only `product` takes: the brightness of a Rival 3
+/// Gen 2, which has more levels than others, or its stages.
+pub(super) fn own_of(product: u16, bytes: &[u8]) -> Option<u8> {
+    let [0, command, data @ ..] = bytes else {
+        return None;
     };
-    let fits = matches!(level, Some([0..=100]));
-    product == CORE_PRODUCT && fits && bytes.len() == packet(&[]).len()
+    let fits = match command | ASKS {
+        BRIGHTNESS => matches!(alone(data, 1), Some([0..=100])),
+        STAGES_PRO => core_stages(data),
+        _ => false,
+    };
+    let changes = command & ASKS == 0 && bytes.len() == packet(&[]).len();
+    (product == CORE_PRODUCT && changes && fits).then_some(*command)
 }
 
 fn pro_stages(data: &[u8]) -> bool {
@@ -288,7 +294,7 @@ fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
         // The mice of the same rows were changed: `docs/input-id-audit.md`.
         0x1872 | 0x1874 | 0x1876 | 0x184D => true,
         0x1892 => matches!(has, Has::Gen2Rate(_)),
-        CORE_PRODUCT => matches!(has, Has::CoreStages | Has::CoreBrightness),
+        CORE_PRODUCT => matches!(has, Has::CoreBrightness),
         _ => false,
     };
     all.iter().filter(|h| new(h)).map(|h| h.field()).collect()
@@ -474,8 +480,9 @@ impl Has {
             field: self.field(),
             limits,
             read_only: None,
-            // The command that saves is never sent.
-            kept: false,
+            // The command that saves is never sent. A real Rival 3 Gen 2 kept its DPI without it, not its report rate
+            // (steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85, L93).
+            kept: self == Self::CoreStages,
         }
     }
 
@@ -644,10 +651,13 @@ impl Has {
             | InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::WheelForce(_)
             | InputSetting::WheelRelease(_)
             | InputSetting::WheelStage(_)
             | InputSetting::KeyLight(_)
             | InputSetting::ScrollReversed(_)
+            | InputSetting::KeysLit(_)
+            | InputSetting::PerformanceMode(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::PointerSpeed(_)
             | InputSetting::FnKeysFirst(_)
@@ -953,8 +963,8 @@ impl Talk {
             let known = value.is_ok();
             let bytes = has.change(&wanted, body).filter(|_| known);
             let frame = bytes.and_then(|b| {
-                if has == Has::CoreBrightness {
-                    Frame::steelseries_level(self.model.product, b).ok()
+                if matches!(has, Has::CoreBrightness | Has::CoreStages) {
+                    Frame::steelseries_own(self.model.product, b).ok()
                 } else {
                     Frame::new(Family::SteelSeries, b).ok()
                 }
@@ -1048,6 +1058,7 @@ impl Dialog for Talk {
 
     fn settings(&self) -> Settings {
         Settings {
+            new_effects: Vec::new(),
             offers: self.all.iter().map(|h| h.offer()).collect(),
             values: self.values.clone(),
             not_tried: not_tried(self.model, &self.all),

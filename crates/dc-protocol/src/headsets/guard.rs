@@ -265,7 +265,8 @@ macro_rules! lam_pro {
         )
     };
 }
-/// `milescoviello/steelmc`, 7f97b20, MIT: a real Arctis 9, every setting changed, read back and put back.
+/// `milescoviello/steelmc`, 7f97b20, MIT: the transmitter of a real Arctis 9, every setting changed, read back and put back
+/// while the headset was off.
 macro_rules! nine {
     ($at:literal) => {
         concat!(
@@ -442,7 +443,7 @@ pub static SENT: &[Sent] = &[
         "firmware versions",
         [
             real(nine!("src/protocol.rs#L20")),
-            real(nine!("README.md?plain=1#L43-L51")),
+            real(nine!("README.md?plain=1#L42-L43")),
         ],
     ),
     read(
@@ -460,7 +461,7 @@ pub static SENT: &[Sent] = &[
         "sidetone",
         [
             real(nine!("src/protocol.rs#L24")),
-            real(nine!("README.md?plain=1#L50-L51")),
+            real(nine!("README.md?plain=1#L42-L43")),
         ],
     ),
     change(
@@ -469,7 +470,7 @@ pub static SENT: &[Sent] = &[
         "sidetone",
         (0, 3),
         [
-            real(nine!("src/protocol.rs#L35-L42")),
+            real(nine!("src/protocol.rs#L35-L41")),
             told(hc_later!("steelseries_arctis_9.hpp#L79-L105")),
         ],
     ),
@@ -479,7 +480,7 @@ pub static SENT: &[Sent] = &[
         "power-off timer",
         [
             real(nine!("src/protocol.rs#L22")),
-            real(nine!("README.md?plain=1#L50-L51")),
+            real(nine!("README.md?plain=1#L42-L43")),
         ],
     ),
     change(
@@ -488,7 +489,7 @@ pub static SENT: &[Sent] = &[
         "power-off timer",
         (0, POWER_OFF_MAX),
         [
-            real(nine!("src/protocol.rs#L33-L51")),
+            real(nine!("src/protocol.rs#L33-L50")),
             told(hc_later!("steelseries_arctis_9.hpp#L107-L121")),
         ],
     ),

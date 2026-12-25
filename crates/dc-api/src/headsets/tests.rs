@@ -895,16 +895,25 @@ fn a_nova_pro_wireless_is_read_and_changed() {
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
     assert!(s.settings_not_tried().is_some());
     let on = wireless(5, 8);
-    let change = format!("{pro}{on}out 06 39 03\nout 06 09\n{on}{}", audio(3));
+    let change = format!("{pro}{on}out 06 39 03\n{on}{0}out 06 09\n{0}", audio(3));
     assert_eq!(
         rig.set(&change, HeadsetSetting::Sidetone(3)),
         Ok(WriteOutcome::Confirmed)
     );
     // 60 minutes are number 6.
-    let hour = format!("{pro}{on}out 06 c1 06\nout 06 09\n{0}{0}", wireless(6, 8));
+    let hour = format!(
+        "{pro}{on}out 06 c1 06\n{0}{0}out 06 09\n{0}",
+        wireless(6, 8)
+    );
     assert_eq!(
         rig.set(&hour, HeadsetSetting::PowerOff(60)),
         Ok(WriteOutcome::Confirmed)
+    );
+    // It is told to keep only what it said it has, and once: here it has something else, and no 09 goes out.
+    let kept = format!("{pro}{on}out 06 39 03\n{on}{}", audio(1));
+    assert_eq!(
+        rig.set(&kept, HeadsetSetting::Sidetone(3)),
+        Ok(WriteOutcome::NotConfirmed)
     );
     let off = format!("{pro}{}", wireless(5, 1));
     assert_eq!(

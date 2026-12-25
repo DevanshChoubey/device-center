@@ -396,6 +396,9 @@ pub(super) fn title(field: InputField) -> String {
         InputField::SmartReel => "Smart reel",
         InputField::StraightLines => "Straight lines",
         InputField::WheelRelease => "A fast turn frees the wheel",
+        InputField::WheelForce => "Wheel force",
+        InputField::KeysLit => "Light of the keys",
+        InputField::PerformanceMode => "Performance mode",
         InputField::WheelStage => "Wheel stage",
         InputField::KeyLight => "Light of the keys",
         InputField::ScrollReversed => "Scroll the other way",
@@ -479,12 +482,15 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::KeyLight(KeyLight::SwitchedOff) => "Switched off".to_owned(),
         InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
+        InputSetting::WheelForce(percent) => format!("{percent}%"),
         InputSetting::Wheel(WheelMode::Steps) => "In steps".to_owned(),
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)

@@ -109,12 +109,13 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
-    /// Checks a brightness of a `SteelSeries` mouse that takes 0 to 100. [`Self::new`] refuses more than 16, for every other device.
+    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout.
+    /// [`Self::new`] refuses both, for every device.
     ///
     /// # Errors
     /// [`Refused`] for another device, or when it is no such change.
-    pub fn steelseries_level(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
-        let command = steelseries::level_of(product, &bytes);
+    pub fn steelseries_own(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = steelseries::own_of(product, &bytes);
         let listed = command.and_then(|c| on_list(Family::SteelSeries, c));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }

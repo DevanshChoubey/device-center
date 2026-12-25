@@ -232,10 +232,13 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst => false,
@@ -280,10 +283,13 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst => None,
@@ -399,10 +405,13 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::LayoutOptions(_)
         | InputSetting::StraightLines(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_) => return Err(()),
@@ -710,6 +719,7 @@ impl Dialog for Talk {
             Vec::new()
         };
         Settings {
+            new_effects: Vec::new(),
             offers,
             values,
             not_tried,

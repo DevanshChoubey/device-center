@@ -168,6 +168,7 @@ impl Shown {
                 values: BTreeMap::new(),
                 profile_lights: BTreeMap::new(),
                 not_tried: Vec::new(),
+                new_effects: Vec::new(),
             }),
         };
         Some(Self {

@@ -500,16 +500,18 @@ pub(super) static MICE: &[Mouse] = &[
     // Viper V2 Pro, Viper V3 Pro SE, Viper Mini SE. Pro Click V2 Vertical.
     Mouse::new(&[0x00A5, 0x00A6], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
     Mouse::new(&[0x00DE, 0x00DF], TRIED, SIX).with_one_profile().with_second(Second::Tried),
-    Mouse::new(&[0x009E, 0x009F], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
+    Mouse::new(&[0x009E, 0x009F], TRIED, SIX).with_one_profile(),
     Mouse::new(&[0x00C7, 0x00C8], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
-    // Viper V3 HyperSpeed, Viper V4 Pro, Viper Mini. A real Viper Mini tells the first layer when it is asked for the second.
-    Mouse::new(&[0x00B8], TRIED, SIX).with_second(Second::NotTried),
+    // Viper V3 HyperSpeed, Viper V4 Pro, Viper Mini. A real Viper Mini tells the layer that was written last, whichever it is
+    // asked for, and one project saw the same on a Viper V3 Pro (OpenMouse da38edb5, `src/razer/codec.ts` L120-L127). So no Viper
+    // has a second layer here that nobody was seen to read; the two of before 2026-12-25 are asked about in the audit.
+    Mouse::new(&[0x00B8], TRIED, SIX),
     Mouse::new(&[0x00E5, 0x00E6], TRIED, SIX).with_second(Second::Tried),
     Mouse::new(&[0x008A], TRIED, SIX),
     // Viper, Viper Ultimate, Viper 8KHz.
-    Mouse::new(&[0x0078], NOT_TRIED, BOTH_SIDES).with_second(Second::NotTried),
+    Mouse::new(&[0x0078], NOT_TRIED, BOTH_SIDES),
     Mouse::new(&[0x007A, 0x007B], TRIED, BOTH_SIDES).with_profiles().with_second(Second::NotTried),
-    Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles().with_second(Second::NotTried),
+    Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles(),
     // DeathAdder V2, V2 Pro, V2 X HyperSpeed.
     Mouse::new(&[0x0084], NOT_TRIED, TWO_DPI).with_profiles().with_second(Second::NotTried),
     Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles().with_id(0x1F).with_second(Second::NotTried),
@@ -535,7 +537,7 @@ pub(super) static MICE: &[Mouse] = &[
     Mouse::new(&[0x0085], TRIED, BASILISK).with_profiles().with_second(Second::NotTried),
     Mouse::new(&[0x0086, 0x0088], NOT_TRIED, BASILISK).with_profiles().with_second(Second::NotTried),
     // Basilisk V3, V3 35K, V3 Pro 35K Phantom Green Edition.
-    Mouse::new(&[0x0099], TRIED, BASILISK_V3).with_profiles().with_second(Second::NotTried),
+    Mouse::new(&[0x0099], TRIED, BASILISK_V3).with_profiles().with_second(Second::Tried),
     Mouse::new(&[0x00CB], TRIED, BASILISK_35K).with_profiles().with_second(Second::NotTried),
     Mouse::new(&[0x00D6, 0x00D7], NOT_TRIED, BASILISK_35K).with_profiles().with_second(Second::NotTried),
     // Basilisk V3 X HyperSpeed.

@@ -68,11 +68,9 @@ const KEYS: &[LightZone] = &[Keys];
 /// For lights that do not breathe, or where nobody says that they do.
 const NO_BREATHING: &[LightEffect] = &[Off, Static, Spectrum];
 const ONE_COLOUR: &[LightEffect] = &[Off, Static];
-/// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2526-L2590, L2903-L2960) and `rztray` (6518c4db,
-/// `catalog/gen/keyboards.rs`) both list the last two.
+/// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2510-L2590, L2886-L2950) and `rztray` (6518c4db,
+/// `catalog/gen/keyboards.rs`, and `catalog/verified.rs` L153-L154 for a BlackWidow V3 Pro) both list the last two.
 const ALL_EFFECTS: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave, Reactive];
-/// Where a wave was seen on a real one, and nobody told of the last.
-const WITH_WAVE: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave];
 const STATIC_ONLY: &[LightEffect] = &[Static];
 
 #[rustfmt::skip]
@@ -287,10 +285,10 @@ static OTHER_MICE: &[Has] = &[
 #[rustfmt::skip]
 static KEYBOARDS: &[Has] = &[
     // Cynosa Chroma, Cynosa Lite.
-    Has::new(&[0x022A], 0x3F, 0).lights(KEYS).effects(WITH_WAVE),
+    Has::new(&[0x022A], 0x3F, 0).lights(KEYS).effects(ALL_EFFECTS).seen(&[Wave]),
     Has::new(&[0x023F], 0x3F, 0).lights(KEYS),
-    // Huntsman Mini.
-    Has::new(&[0x0257], 0x1F, 0).lights(KEYS).effects(ALL_EFFECTS),
+    // Huntsman Mini. Both effects were chosen on a real one: OpenSnek 9fc182b, see `lists.rs`.
+    Has::new(&[0x0257], 0x1F, 0).lights(KEYS).effects(ALL_EFFECTS).seen(&[Wave, Reactive]),
     // Tartarus Pro.
     Has::new(&[0x0244], 0x1F, 0).lights(KEYS).effects(ALL_EFFECTS),
     // Ornata V3, V3 X and V3 Tenkeyless.
@@ -326,7 +324,7 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
     // Huntsman V2.
     Has::new(&[0x026C], 0x1F, 0).polling(Polling::High)
-        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]).effects(WITH_WAVE),
+        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]).effects(ALL_EFFECTS).seen(&[Wave]),
     // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
     Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2, Huntsman V2 Analog,

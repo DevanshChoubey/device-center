@@ -267,7 +267,8 @@ Each of the `settings` has:
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
-| `not_tried` | `true` when two separate sources say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `not_tried` | `true` when the maker's own source or two separate ones say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `effects_not_tried` | Of a `light` that somebody changed on this model: the effects we know of nobody who chose. Left out when there is none |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
 
@@ -289,6 +290,9 @@ Each of the `settings` has:
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `wheel-force` | How strongly the wheel holds between its steps, in percent of the most it can | `min`, `max` and `step` |
+| `keys-lit` | `true` or `false`: whether the light of an office keyboard is on at all, on one whose level cannot be chosen | `one_of` |
+| `performance-mode` | `true`: the mouse reacts as fast as it can and uses more battery. `false`: it saves the battery | `one_of` |
 | `key-light` | `"automatic"`, or a level: 0 is dark. Only read: `{"by_hand": 5}`, set with the keyboard's own keys, and `"switched-off"`, by another program | `one_of` |
 | `wheel-stage` | The number of the wheel's stage, from 1. What each feels like is set in the maker's app | `one_of` |
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |

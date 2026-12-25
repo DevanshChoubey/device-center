@@ -704,7 +704,7 @@ pub(super) static LISTED: &[Board] = &[
             (85, "Delete"), (86, "Home"), (87, "Page Up"), (88, "Page Down"),
         ],
     ]),
-    // Keydous NJ87, firmware v118.
+    // Keydous NJ87, firmware v118. 84, 90 and 93 are its knob (`Local84_Keydous_NJ87.json` L81-L90).
     older(&[1151], Some(65), &[
         F_ROW_FAR, FLAT_ENTER, NEAR,
         &[
@@ -715,8 +715,8 @@ pub(super) static LISTED: &[Board] = &[
             (56, "O"), (57, "L"), (58, ","), (59, "Right Alt"), (61, "0"), (62, "P"), (63, ";"), (64, "."),
             (67, "-"), (68, "["), (69, "'"), (70, "/"), (71, "Menu"), (73, "="), (74, "]"), (75, "Enter"),
             (76, "Right Shift"), (77, "Right Ctrl"), (79, "Backspace"), (81, "Page Down"), (83, "Left"),
-            (84, "Print Screen"), (85, "Insert"), (86, "Delete"), (87, "Page Up"), (88, "Up"), (89, "Down"),
-            (90, "Scroll Lock"), (91, "Home"), (92, "End"), (93, "Pause"), (95, "Right"),
+            (85, "Insert"), (86, "Delete"), (87, "Page Up"), (88, "Up"), (89, "Down"), (91, "Home"), (92, "End"),
+            (95, "Right"),
         ],
     ]),
     // Keydous NJ98-CP, firmware v130_oledv112_mledv109.

@@ -123,10 +123,13 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst
@@ -163,7 +166,8 @@ impl Item {
         match self {
             Self::Input(setting) => match setting.field() {
                 InputField::OnboardProfiles => 0,
-                InputField::Profile => 1,
+                // Performance mode can change how often a mouse reports.
+                InputField::Profile | InputField::PerformanceMode => 1,
                 // On an Aerox 9 the rate can change the resolution (`docs/input-id-audit.md`).
                 InputField::PollingRate => 2,
                 InputField::DpiStages => 3,
@@ -172,10 +176,12 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::ScrollReversed
+                | InputField::KeysLit
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst => 4,

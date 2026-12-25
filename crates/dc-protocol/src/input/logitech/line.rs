@@ -127,6 +127,16 @@ impl Line {
         Ok(matches!(self.index(feature)?, Ok(Some(_))))
     }
 
+    /// The version of `feature`; `None` when the device does not have it.
+    pub(super) fn version(&self, feature: u16) -> Walk<Option<u8>> {
+        if !self.has(feature)? {
+            return Ok(None);
+        }
+        // Its index, its kind, its version.
+        let reply = self.ask(Self::lookup(feature))?;
+        Ok(reply.ok().and_then(|p| p.get(2).copied()))
+    }
+
     pub(super) fn call(&self, feature: u16, function: u8, params: Vec<u8>) -> Walk<Reply> {
         self.call_in(0, feature, function, params)
     }

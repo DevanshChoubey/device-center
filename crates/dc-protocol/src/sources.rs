@@ -43,6 +43,10 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml",
         names: "SteelSeries' own base_arctis_nova_pro_wireless.device (docs/v3-backlog.md L303 there)",
     },
+    Official {
+        starts: "https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/drive-download.zip#",
+        names: "Logitech's own papers on the features of HID++ 2.0, one file each",
+    },
 ];
 
 /// What the maker's own thing is that `url` leads to; `None` for an ordinary source.

@@ -47,6 +47,7 @@ pub(super) const BRIGHTNESS: u16 = 0x8040;
 pub(super) const REPORT_RATE: u16 = 0x8060;
 pub(super) const EXTENDED_RATE: u16 = 0x8061;
 pub(super) const COLOR_LED_EFFECTS: u16 = 0x8070;
+pub(super) const MODE_STATUS: u16 = 0x8090;
 pub(super) const ONBOARD_PROFILES: u16 = 0x8100;
 
 /// The features that may be looked up.
@@ -70,6 +71,7 @@ const LOOKED_UP: &[u16] = &[
     REPORT_RATE,
     EXTENDED_RATE,
     COLOR_LED_EFFECTS,
+    MODE_STATUS,
     ONBOARD_PROFILES,
 ];
 
@@ -99,6 +101,10 @@ pub(super) const SECTORS: [u16; 2] = [255, 256];
 /// The quarter turns a second with which a turn frees the wheel, as far as the sources agree; 255 is never. Solaar says
 /// 1 of a wheel that turns freely, too, and 255 when 50 is asked for.
 pub(super) const RELEASES: std::ops::RangeInclusive<u8> = 2..=49;
+/// How strongly the wheel holds, in percent of the most it can.
+pub(super) const FORCES: std::ops::RangeInclusive<u8> = 1..=100;
+/// The bit of [`MODE_STATUS`] with which a device reacts as fast as it can. Without it, it saves its battery.
+pub(super) const PERFORMANCE: u8 = 1;
 /// The bits of the wheel's mode that a change of its direction may carry: the direction, and how fine it counts, which
 /// stays as it was. Never bit 0, with which its turns go to a program instead of the system.
 pub(super) const WHEEL_REVERSED: u8 = 4;
@@ -194,6 +200,12 @@ const SPEED_SET: u16 = 0xF0A1;
 const BACKLIGHT_GET: u16 = 0xF0B0;
 const BACKLIGHT_SET: u16 = 0xF0B1;
 const BACKLIGHT_CAN: u16 = 0xF0B2;
+const BACKLIGHT_SWITCH: u16 = 0xF0B3;
+const FORCE_CAN: u16 = 0xF06B;
+const FORCE_SET: u16 = 0xF06C;
+const PERFORMANCE_GET: u16 = 0xF0C0;
+const PERFORMANCE_SET: u16 = 0xF0C1;
+const PERFORMANCE_CAN: u16 = 0xF0C2;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -260,6 +272,15 @@ macro_rules! openlogi {
         )
     };
 }
+/// Logitech's own papers on its features, one file each.
+macro_rules! paper {
+    ($name:literal) => {
+        concat!(
+            "https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/drive-download.zip#",
+            $name
+        )
+    };
+}
 /// A write to the profile of a real G502 X LIGHTSPEED through its receiver, with its log.
 const STORED: &str = "https://github.com/hex-dump/perihub/issues/385";
 
@@ -300,6 +321,19 @@ const fn set(
     code: &'static str,
 ) -> Sent {
     sent(command, name, Purpose::Change { read_back }, real, code)
+}
+
+/// A command from Logitech's own paper, which is enough, with code beside it. Nobody was seen to send it.
+const fn official(
+    command: u16,
+    name: &'static str,
+    purpose: Purpose,
+    paper: &'static str,
+    code: &'static str,
+) -> Sent {
+    let mut sent = sent(command, name, purpose, paper, code);
+    sent.proofs[0].real = false;
+    sent
 }
 
 /// Everything we send.
@@ -661,6 +695,54 @@ pub static SENT: &[Sent] = &[
         "https://github.com/ByYay/peripheral-studio/blob/a7a746b302fdf28e51acd1358c31e7e249463aa4/hardware/write-experiment.json#L15",
         solaar!("hidpp20.py#L1156-L1161"),
     ),
+    official(
+        BACKLIGHT_SWITCH,
+        "switch the light of the keys on or off",
+        Purpose::Change {
+            read_back: BACKLIGHT_GET,
+        },
+        paper!("x1982_backlight_v2.pdf"),
+        solaar!("settings_templates.py#L311-L355"),
+    ),
+    official(
+        FORCE_CAN,
+        "whether the force of the wheel can be chosen",
+        Purpose::Ask,
+        paper!("x2111_smartshift_tunable_torque_v0.pdf"),
+        solaar!("settings_templates.py#L768-L772"),
+    ),
+    official(
+        FORCE_SET,
+        "set the force of the wheel",
+        Purpose::Change {
+            read_back: WHEEL2_GET,
+        },
+        paper!("x2111_smartshift_tunable_torque_v0.pdf"),
+        solaar!("settings_templates.py#L750-L779"),
+    ),
+    official(
+        PERFORMANCE_GET,
+        "whether it is in performance mode",
+        Purpose::Ask,
+        paper!("x8090_modestatus_v1.pdf"),
+        openlogi!("mode_status.rs#L63-L70"),
+    ),
+    official(
+        PERFORMANCE_CAN,
+        "what changes its performance mode",
+        Purpose::Ask,
+        paper!("x8090_modestatus_v1.pdf"),
+        openlogi!("mode_status.rs#L100-L106"),
+    ),
+    official(
+        PERFORMANCE_SET,
+        "switch performance mode on or off",
+        Purpose::Change {
+            read_back: PERFORMANCE_GET,
+        },
+        paper!("x8090_modestatus_v1.pdf"),
+        openlogi!("mode_status.rs#L72-L98"),
+    ),
     ask(
         LIGHT_INFO,
         "lights",
@@ -845,6 +927,11 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
     match (feature, number) {
         (SMART_SHIFT, 1) if release => Some(RELEASE_SET),
         (SMART_SHIFT_ENHANCED, 2) if release => Some(RELEASE2_SET),
+        (SMART_SHIFT_ENHANCED, 0) if none => Some(FORCE_CAN),
+        // With how it turns now, which an MX Master 4 wants. The speed stays as it is: 0.
+        (SMART_SHIFT_ENHANCED, 2) if (1..=2).contains(&a) && b == 0 && FORCES.contains(&c) => {
+            Some(FORCE_SET)
+        }
         (HIRES_WHEEL, 0) if none => Some(SCROLL_CAN),
         (HIRES_WHEEL, 1) if none => Some(SCROLL_GET),
         (HIRES_WHEEL, 2) if one && a & !(WHEEL_REVERSED | WHEEL_FINE) == 0 => Some(SCROLL_SET),
@@ -862,7 +949,12 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
             Some(FN3_SET)
         }
         (BACKLIGHT, 0) if none => Some(BACKLIGHT_GET),
+        (BACKLIGHT, 1) if a <= 1 && b & !BACKLIGHT_KEPT == 0 && c == BACKLIGHT_SAME => {
+            Some(BACKLIGHT_SWITCH)
+        }
         (BACKLIGHT, 2) if none => Some(BACKLIGHT_CAN),
+        (MODE_STATUS, 0) if none => Some(PERFORMANCE_GET),
+        (MODE_STATUS, 2) if none => Some(PERFORMANCE_CAN),
         (POINTER_SPEED, 0) if none => Some(SPEED_GET),
         (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
             Some(SPEED_SET)
@@ -894,6 +986,12 @@ fn long_command(feature: u16, number: u8, params: &[u8]) -> Option<u16> {
         }
         (ONBOARD_PROFILES, 7) => Some(MEMORY_WRITE),
         (BACKLIGHT, 1) => backlight_command(params),
+        (MODE_STATUS, 1) => {
+            // The modes, then which of their bits change: that one alone.
+            let (&[on, second, bit, other], rest) = params.split_first_chunk()?;
+            let alone = on & !PERFORMANCE == 0 && (second, bit, other) == (0, PERFORMANCE, 0);
+            (alone && rest.iter().all(|b| *b == 0)).then_some(PERFORMANCE_SET)
+        }
         (EXTENDED_DPI, 6) => {
             let (&[sensor, xh, xl, yh, yl, lift], rest) = params.split_first_chunk()?;
             let x = (1..DPI_STEP).contains(&u16::from_be_bytes([xh, xl]));

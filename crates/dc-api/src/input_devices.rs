@@ -156,6 +156,8 @@ pub struct InputSettings {
     /// The offers nobody was seen to change on this model: two separate sources say how
     /// ([`InputSnapshot::settings_not_tried`]).
     pub not_tried: Vec<InputField>,
+    /// The effects of its lights nobody was seen to choose on this model, though others were.
+    pub new_effects: Vec<LightEffect>,
 }
 
 enum Order {
