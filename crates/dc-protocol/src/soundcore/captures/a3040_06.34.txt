@@ -1,0 +1,11 @@
+# provenance: observed, second hand (the owner of the device keeps it in the tests of their program)
+# model: Soundcore Space Q45 (A3040)
+# firmware: 06.34
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/gmallios/SoundcoreManager/blob/131ac405a1a372c689e6952e3b1b11f89ba4e54d/test_data/src/a3040.rs#L1-L12
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+#   bytes 72 to 76 are 0 here, because they are personal or may be; bytes 78 to 101 are 0 here, because they are
+#   personal or may be; bytes 103 to 132 are 0 here, because they are personal or may be.
+< 0101 03 ff 30 36 2e 33 34 33 30 34 30 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 00 00 78 78 78 78 78 78 78 78 00 00 04 04 07 07 00 50 01 00 00 05 ff 00 00 ff 00 31 00 01 ff 00 01 01 00 5a 02 01 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

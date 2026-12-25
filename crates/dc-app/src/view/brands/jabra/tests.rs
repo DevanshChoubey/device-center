@@ -294,7 +294,7 @@ fn an_elite_10_has_no_level() {
 // `jabra-read`
 #[test]
 fn a_model_that_is_only_read_shows_values() {
-    let s = device("Jabra Elite Active 75t", fewer());
+    let s = device("Jabra Elite 7 Active", fewer());
     let (_, note) = groups(&s);
     assert_eq!(note, READ_ONLY_NOTE);
     let rows = rows(&s);
@@ -306,6 +306,37 @@ fn a_model_that_is_only_read_shows_values() {
             ("EQ preset", Some("Neutral"))
         ]
     );
+}
+
+// Two separate sources have the noise mode of these and no other change (docs/jabra-id-audit.md). Our rule A2: the page says where nobody was seen
+// to try it.
+#[test]
+fn a_model_with_the_noise_mode_alone_shows_the_rest() {
+    for (model, modes, untried) in [
+        ("Jabra Elite Active 75t", 3, true),
+        ("Jabra Elite 85t", 3, false),
+        ("Jabra Evolve2 55", 2, false),
+    ] {
+        let mut readings = fewer();
+        if modes == 2 {
+            readings.equalizer = no("not asked");
+        }
+        let s = device(model, readings);
+        let (_, note) = groups(&s);
+        assert_eq!(
+            note.contains("nobody has tried"),
+            untried,
+            "{model}: {note}"
+        );
+        assert!(note.starts_with("Every setting shows"), "{note}");
+        let rows = rows(&s);
+        let Some(Row::ModeStrip(strip)) = rows.first() else {
+            panic!("{model}: {rows:?}");
+        };
+        assert_eq!(strip.targets.len(), modes, "{model}");
+        assert!(!rows.iter().any(|r| matches!(r, Row::Choice(_))));
+        assert_eq!(rows.len(), modes - 1, "{model}: {rows:?}");
+    }
 }
 
 fn nothing(reason: &str) -> JabraReadings {

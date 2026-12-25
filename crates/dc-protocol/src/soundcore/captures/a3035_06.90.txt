@@ -1,0 +1,11 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore Space One (A3035)
+# firmware: 06.90
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/206
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+#   bytes 35 to 36 are ff here, because they are personal or may be; bytes 38 to 51 are 0 here, because they are
+#   personal or may be; bytes 53 to 62 are 0 here, because they are personal or may be.
+< 0101 04 ff 30 36 2e 39 30 33 30 33 35 46 49 43 54 49 4f 4e 30 30 30 30 31 0e 00 78 96 96 8c a0 aa 96 a0 78 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 04 0f 03 00 50 00 00 01 05 00 01 00 00 00 31 01 00 01 00 01 00 00 5a 00 01 01 00 00 00

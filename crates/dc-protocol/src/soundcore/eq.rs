@@ -17,7 +17,7 @@ mod shown;
 
 pub use hearing::HearingBytes;
 pub(super) use hearing::{TEST_IN_BLOCK, untested_write};
-pub use shown::{EqFormat, EqLayout, Equalizer, HearIdAt};
+pub use shown::{EqFormat, EqLayout, EqSet, Equalizer, HearIdAt};
 
 use std::fmt;
 

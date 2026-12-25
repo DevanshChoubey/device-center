@@ -37,7 +37,13 @@ fn every_sent_id_has_a_second_source_that_agrees() {
         assert!(!name.is_empty(), "{label}");
         assert!(url.starts_with("https://") && url.contains("/blob/"));
         assert!(url.contains("#L") && !url.contains("BudsLink"), "{label}");
-        assert_eq!(date, "2026-12-05", "{label}");
+        // 02 81 is the one that was added later, with a list of its own for its second source
+        let read = if s.id == 0x0281 {
+            "2026-12-25"
+        } else {
+            "2026-12-05"
+        };
+        assert_eq!(date, read, "{label}");
     }
 }
 
@@ -326,10 +332,13 @@ fn every_noise_control_field_entry_is_complete() {
                         "{}",
                         model.name
                     );
-                    let (pin, read) = pinned(model);
-                    assert!(url.contains(pin), "{}", model.name);
+                    let mut pins = pinned(model).iter();
+                    assert!(
+                        pins.any(|(pin, read)| url.contains(pin) && date == *read),
+                        "{} {url}",
+                        model.name
+                    );
                     assert!(url.contains("#L") && !url.contains("OpenSCQ30"));
-                    assert_eq!(date, read, "{}", model.name);
                     assert!(!m.carried.is_empty(), "{}", model.name);
                 }
                 Source::GalaxyBudsClient { .. }
@@ -341,23 +350,105 @@ fn every_noise_control_field_entry_is_complete() {
     }
 }
 
-/// The commit and the day the second source of a model without a recording of a write was read at.
-fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
-    if [SoundcoreModelId::SpaceOnePro, SoundcoreModelId::Liberty4Pro].contains(&model.id) {
-        (
-            "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
-            "2026-12-25",
-        )
-    } else {
-        (
-            "/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
-            "2026-12-21",
-        )
-    }
+/// The commits, each with the day it was read, that the second sources of a model without a recording of a write are at. Which kind of source each is,
+/// and that it does not copy the first, is in `docs/soundcore-id-audit.md`.
+fn pinned(model: &SoundcoreModel) -> &'static [(&'static str, &'static str)] {
+    let entry = PINNED.iter().find(|(id, _)| *id == model.id);
+    entry.map_or(&[], |(_, pins)| *pins)
 }
 
-/// The models that take the mode alone, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
-/// `a3028_04.33.txt`, `a3062_03.37.txt`, `a3954_04.29.txt`).
+/// The commit in the address, and the day.
+type Pins = &'static [(&'static str, &'static str)];
+
+/// The entries of [`pinned`].
+const PINNED: &[(SoundcoreModelId, Pins)] = &[
+    (
+        SoundcoreModelId::SpaceOnePro,
+        &[(
+            "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::Liberty4Pro,
+        &[(
+            "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::Liberty5,
+        &[(
+            "/ncr/omarchy-headphones/blob/beb14a25716bac4aa62151943801deb31547f534/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::Space2,
+        &[(
+            "/ncr/omarchy-headphones/blob/beb14a25716bac4aa62151943801deb31547f534/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::SpaceQ45,
+        &[(
+            "/gmallios/SoundcoreManager/blob/131ac405a1a372c689e6952e3b1b11f89ba4e54d/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::SpaceOne,
+        &[(
+            "/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::Liberty3Pro,
+        &[(
+            "/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::R60iNc,
+        &[(
+            "/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeP3,
+        &[(
+            "/binoverfl0w/SoundCoreLifeP3/blob/1709b0ba5f1b6990bde59e6ff405953e831c51e1/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeQ30,
+        &[
+            (
+                "/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+                "2026-12-21",
+            ),
+            (
+                "/DamienStaebler/SoundcoreDesktop/blob/afbcb0c1585dd132e20c5410030c30ef5b3047b1/",
+                "2026-12-25",
+            ),
+        ],
+    ),
+    (
+        SoundcoreModelId::Liberty4,
+        &[(
+            "/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+            "2026-12-21",
+        )],
+    ),
+];
+
+/// Models whose noise control has two sources and no recording of the vendor's app, with the block of a recorded state
+/// (`captures/a3953_03.23.txt`, `a3028_04.33.txt`, `a3062_03.37.txt`, `a3954_04.29.txt`).
 fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [
@@ -374,31 +465,38 @@ fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
 const MODE_ALONE: &str =
     "the noise control mode is the only setting of this model that this app changes yet";
 
-// Rules H2 and H3: these four have no recording of a write and its answer, so the mode is all they take, and every other command says so.
+/// The models of which two sources agree on the noise control mode and on nothing else that is written, with the block of a recorded state
+/// (`captures/a3953_03.23.txt`, `a3040_06.34.txt`, `d1402_02.59.txt`).
+fn mode_alone() -> [(&'static SoundcoreModel, Vec<u8>); 3] {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    [
+        (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
+        (row(SoundcoreModelId::SpaceQ45), vec![0, 0x50, 1, 0, 0, 5]),
+        (row(SoundcoreModelId::Space2), vec![0, 0x5f, 0xff, 0, 0, 1]),
+    ]
+}
+
+// Rules H2 and H3: two sources agree on the mode of these three and on no other change, so the mode is all they take, and every other command says so.
 #[test]
-fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
+fn a_model_with_two_sources_for_the_mode_takes_the_mode_alone() {
     let reason = MODE_ALONE;
-    for (model, block) in without_a_recording() {
+    for (model, block) in mode_alone() {
         assert_eq!(mode_only(model), Some(reason), "{}", model.name);
         assert_eq!(read_only(model), None, "{}", model.name);
-        let (_, format) = model.layout.sound_modes.unwrap();
-        let reported = SoundModes::decode(&block, format).unwrap();
-        for ambient in [
-            AmbientMode::NoiseCancelling,
-            AmbientMode::Transparency,
-            AmbientMode::Normal,
-        ] {
-            let set = Request::SetSoundModes(SoundModes {
-                ambient,
-                ..reported
-            });
-            assert!(set.frame(model).is_ok(), "{} {ambient:?}", model.name);
-        }
         for s in every_sent_id().filter(|s| s.id & 0x80 != 0 && s.id != 0x0681) {
             let id = s.id;
             let refused = Err(Refusal::NotForModel { id, reason });
             assert_eq!(check_model(model, id), refused, "{} {id:#06x}", model.name);
         }
+        let (_, format) = model.layout.sound_modes.unwrap();
+        for field in MODE_FIELD_NAMES {
+            let closed = format.has(field) && field != ModeField::Ambient;
+            assert_eq!(mode_field_off(model, field).is_some(), closed, "{field:?}");
+        }
+        assert_mode_is_taken(model, &block);
+    }
+    for (model, block) in without_a_recording() {
+        assert_mode_is_taken(model, &block);
     }
     for id in [
         SoundcoreModelId::Liberty4Nc,
@@ -407,81 +505,179 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
         SoundcoreModelId::Q20i,
         SoundcoreModelId::LifeTune,
         SoundcoreModelId::Liberty5Pro,
+        SoundcoreModelId::Liberty5,
+        SoundcoreModelId::Liberty4Pro,
+        SoundcoreModelId::LifeQ30,
+        SoundcoreModelId::SpaceOnePro,
+        SoundcoreModelId::SpaceOne,
+        SoundcoreModelId::P31i,
     ] {
         let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
         assert_eq!(mode_only(model), None, "{}", model.name);
     }
 }
 
-// Rules H2 and H3: the same command carries more than the mode; those bytes go back as they were.
+fn assert_mode_is_taken(model: &SoundcoreModel, block: &[u8]) {
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let reported = SoundModes::decode(block, format).unwrap();
+    for ambient in [
+        AmbientMode::NoiseCancelling,
+        AmbientMode::Transparency,
+        AmbientMode::Normal,
+    ] {
+        let set = Request::SetSoundModes(SoundModes {
+            ambient,
+            ..reported
+        });
+        assert!(set.frame(model).is_ok(), "{} {ambient:?}", model.name);
+    }
+}
+
+/// A model, a recorded block of its noise control, the parts with two sources and those without, but for the mode.
+type Parts = (
+    SoundcoreModelId,
+    &'static [u8],
+    &'static [ModeField],
+    &'static [ModeField],
+);
+
+use ModeField as F;
+
+const PARTS: [Parts; 11] = [
+    (
+        SoundcoreModelId::Liberty4,
+        &[2, 0x30, 0, 0, 1, 1],
+        &[],
+        &[F::WindNoise],
+    ),
+    (
+        SoundcoreModelId::LifeQ30,
+        &[0, 0, 0, 0],
+        &[F::NcMode],
+        &[F::ManualLevel, F::Transparency],
+    ),
+    (
+        SoundcoreModelId::SpaceOnePro,
+        &[1, 0x50, 1, 1, 0, 5],
+        &[],
+        &[F::NcMode, F::ManualLevel, F::WindNoise],
+    ),
+    (
+        SoundcoreModelId::Liberty4Pro,
+        &[0, 11, 0, 1, 0xff],
+        &[F::WindNoise],
+        &[],
+    ),
+    (
+        SoundcoreModelId::Space2,
+        &[0, 0x5f, 0xff, 0, 0, 1],
+        &[],
+        &[F::ManualLevel],
+    ),
+    (
+        SoundcoreModelId::SpaceQ45,
+        &[0, 0x50, 1, 0, 0, 5],
+        &[],
+        &[F::NcMode, F::ManualLevel, F::WindNoise],
+    ),
+    (
+        SoundcoreModelId::SpaceOne,
+        &[0, 0x50, 0, 0, 1, 5],
+        &[F::NcMode, F::ManualLevel],
+        &[F::WindNoise],
+    ),
+    (
+        SoundcoreModelId::Liberty5,
+        &[0, 0x50, 0, 0, 0, 0, 0],
+        &[],
+        &[
+            F::NcMode,
+            F::ManualLevel,
+            F::Transparency,
+            F::Transport,
+            F::WindNoise,
+        ],
+    ),
+    (
+        SoundcoreModelId::Liberty3Pro,
+        &[2, 0x30, 0, 0, 1, 1],
+        &[F::NcMode, F::ManualLevel, F::Transparency, F::WindNoise],
+        &[],
+    ),
+    (
+        SoundcoreModelId::R60iNc,
+        &[0, 0x50, 0, 0, 0, 0, 0, 0],
+        &[
+            F::NcMode,
+            F::ManualLevel,
+            F::Transparency,
+            F::Transport,
+            F::WindNoise,
+        ],
+        &[],
+    ),
+    (
+        SoundcoreModelId::LifeP3,
+        &[2, 1, 0, 0],
+        &[F::NcMode, F::Transparency],
+        &[],
+    ),
+];
+
+/// `reported` with another value of this part.
+fn with_another(reported: SoundModes, field: ModeField) -> SoundModes {
+    let format = reported.format;
+    let mut next = reported;
+    match field {
+        F::NcMode => {
+            let kinds = format.nc_mode.map_or(&[][..], |(_, names)| names);
+            let other = kinds.iter().rev().map(|(_, kind)| *kind);
+            // the last one that is not reported, but not the kind of the Life Q30 with a level of its own
+            next.nc_mode = other.into_iter().find(|kind| {
+                Some(*kind) != reported.nc_mode && (kinds.len() < 4 || *kind != NcMode::Manual)
+            });
+        }
+        F::ManualLevel => next.manual_level = Some(2),
+        F::Transparency => next.transparency = Some(TransparencyMode::Vocal),
+        F::Transport => {
+            let last = format.transport.and_then(|(_, names)| names.last());
+            next.transport = last.map(|(_, place)| *place);
+        }
+        F::WindNoise => next.wind_noise = reported.wind_noise.map(|on| !on),
+        F::Ambient | F::AdaptiveLevel | F::EnvironmentDetection => panic!("{field:?}"),
+    }
+    next
+}
+
+// Rules H2 and H3: the same command carries more than the mode; a part that one source alone has, or on which two disagree, goes back as it was.
 #[test]
-fn the_other_sound_modes_of_those_models_stay_closed() {
-    let refused = Err(MessageError::Refused(Refusal::Disabled {
-        reason: MODE_ALONE,
-    }));
-    let [
-        (liberty, block),
-        (q30, still),
-        (one_pro, its),
-        (four_pro, scale),
-    ] = without_a_recording();
-    let wind = SoundModes {
-        wind_noise: Some(false),
-        ..SoundModes::decode(&block, &ModesFormat::LIBERTY_4).unwrap()
-    };
-    assert_eq!(Request::SetSoundModes(wind).frame(liberty), refused);
-    let still = SoundModes::decode(&still, &ModesFormat::LIFE_Q30).unwrap();
-    for next in [
-        SoundModes {
-            nc_mode: Some(NcMode::Indoor),
-            ..still
-        },
-        SoundModes {
-            manual_level: Some(3),
-            ..still
-        },
-        SoundModes {
-            transparency: Some(TransparencyMode::Vocal),
-            ..still
-        },
-    ] {
-        assert_eq!(Request::SetSoundModes(next).frame(q30), refused);
+fn the_parts_without_two_sources_stay_closed() {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    for (id, block, open, closed) in PARTS {
+        let model = row(id);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let reported = SoundModes::decode(block, format).unwrap();
+        for field in open {
+            let next = with_another(reported, *field);
+            assert_eq!(next.changed(), [*field], "{}", model.name);
+            let sent = Request::SetSoundModes(next).frame(model);
+            assert!(sent.is_ok(), "{} {field:?}", model.name);
+        }
+        for field in closed {
+            let next = with_another(reported, *field);
+            assert_eq!(next.changed(), [*field], "{}", model.name);
+            let reason = mode_only(model).unwrap_or(ONE_SOURCE);
+            assert_eq!(
+                Request::SetSoundModes(next).frame(model),
+                Err(MessageError::Refused(Refusal::Disabled { reason })),
+                "{} {field:?}",
+                model.name
+            );
+        }
     }
-    // the levels, the type and wind noise of the Space models have one source that shows them written
-    let its = SoundModes::decode(&its, &ModesFormat::SPACE_ONE_PRO).unwrap();
-    for next in [
-        SoundModes {
-            manual_level: Some(3),
-            ..its
-        },
-        SoundModes {
-            nc_mode: Some(NcMode::Manual),
-            ..its
-        },
-        SoundModes {
-            wind_noise: Some(true),
-            ..its
-        },
-    ] {
-        assert_eq!(Request::SetSoundModes(next).frame(one_pro), refused);
-    }
-    // Nobody showed a real Space 2 taking a change: it takes none.
-    let space_2 = SOUNDCORE_MODELS
-        .iter()
-        .find(|m| m.id == SoundcoreModelId::Space2)
-        .unwrap();
-    let modes = SoundModes::decode(&[0, 0x5f, 0xff, 0, 0, 1], &ModesFormat::SPACE_2).unwrap();
-    let normal = SoundModes {
-        ambient: AmbientMode::Normal,
-        ..modes
-    };
-    assert!(Request::SetSoundModes(normal).frame(space_2).is_err());
-    assert!(read_only(space_2).is_some() && mode_only(space_2).is_none());
-    let wind = SoundModes {
-        wind_noise: Some(false),
-        ..SoundModes::decode(&scale, &ModesFormat::LIBERTY_4_PRO).unwrap()
-    };
-    assert_eq!(Request::SetSoundModes(wind).frame(four_pro), refused);
+    // the Sport X20 has two sources that differ on the length of the block, so it takes none of it
+    let x20 = row(SoundcoreModelId::SportX20);
+    assert!(check_model(x20, 0x0681).is_err() && read_only(x20).is_none());
 }
 
 // derived-upstream: the values OpenSCQ30 sends in the bytes a write carries back (a3953/structures.rs:36-46, the level 1 to 6 and the
@@ -681,7 +877,7 @@ fn a_model_that_is_sent_nothing_says_why() {
     let pro = SOUNDCORE_MODELS.get(1).unwrap();
     assert_eq!(nothing_sent(pro), model_off(pro));
     let new = SoundcoreModel {
-        id: SoundcoreModelId::A20i,
+        id: SoundcoreModelId::LifeNote3,
         ..*SOUNDCORE_MODELS.first().unwrap()
     };
     assert_eq!(

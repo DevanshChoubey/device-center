@@ -14,6 +14,7 @@ use super::super::models::{
 };
 use super::earbuds::captured_models;
 use super::headphones::captured_headphones;
+use super::issues::models_of_owners;
 use super::{CAPTURE as LIBERTY, frames_of};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 use crate::soundcore::frame::Frame;
@@ -213,29 +214,50 @@ fn a_state_of_another_length_is_not_read() {
     }
 }
 
-/// The commands each model may be sent, written out here: the state, and what a recording of the vendor's app has.
-fn listed(model: &SoundcoreModel) -> &'static [u16] {
-    if model.id == SoundcoreModelId::SpaceA40 {
-        &[0x0101, 0x0681, 0x0481, 0x0183, 0x0187, 0x0387]
-    } else if model.id == SoundcoreModelId::P30i {
+/// The commands each model may be sent, written out here: the state, and what a recording of the vendor's app or two separate sources have.
+const LISTED: &[(SoundcoreModelId, &[u16])] = &[
+    (
+        SoundcoreModelId::SpaceA40,
+        &[0x0101, 0x0681, 0x0481, 0x0183, 0x0187, 0x0387],
+    ),
+    (
+        SoundcoreModelId::P30i,
         &[
             0x0101, 0x0681, 0x0481, 0x0682, 0x0183, 0x0286, 0x0186, 0x0283, 0x0187, 0x1082,
-        ]
-    } else if model.id == SoundcoreModelId::Q20i {
-        &[0x0101, 0x0681, 0x0283]
-    } else if [
-        SoundcoreModelId::Liberty4,
+        ],
+    ),
+    (SoundcoreModelId::Q20i, &[0x0101, 0x0681, 0x0283]),
+    (SoundcoreModelId::Liberty4, &[0x0101, 0x0681]),
+    (SoundcoreModelId::Space2, &[0x0101, 0x0681]),
+    (SoundcoreModelId::SpaceQ45, &[0x0101, 0x0681]),
+    (SoundcoreModelId::SpaceOne, &[0x0101, 0x0681]),
+    (SoundcoreModelId::Liberty5, &[0x0101, 0x0681, 0x1085]),
+    (
         SoundcoreModelId::Liberty4Pro,
-        SoundcoreModelId::LifeQ30,
-        SoundcoreModelId::SpaceOnePro,
-    ]
-    .contains(&model.id)
-    {
-        // two sources (docs/soundcore-id-audit.md, "Four models without a recording of the vendor's app")
-        &[0x0101, 0x0681]
-    } else {
-        &[0x0101]
-    }
+        &[0x0101, 0x0681, 0x1082, 0x0186, 0x0181],
+    ),
+    (
+        SoundcoreModelId::Liberty3Pro,
+        &[0x0101, 0x0681, 0x0481, 0x0183, 0x0181, 0x018C],
+    ),
+    (
+        SoundcoreModelId::SportX20,
+        &[0x0101, 0x0481, 0x0186, 0x0286, 0x0183],
+    ),
+    (SoundcoreModelId::V20i, &[0x0101, 0x0186, 0x0187, 0x0481]),
+    (
+        SoundcoreModelId::R60iNc,
+        &[0x0101, 0x0681, 0x0481, 0x0186, 0x0183, 0x1082],
+    ),
+    (SoundcoreModelId::LifeP3, &[0x0101, 0x0681, 0x0283]),
+    (SoundcoreModelId::LifeQ30, &[0x0101, 0x0681, 0x0281]),
+    (SoundcoreModelId::SpaceOnePro, &[0x0101, 0x0681, 0x0186]),
+];
+
+/// The entry of [`LISTED`], else the state alone.
+fn listed(model: &SoundcoreModel) -> &'static [u16] {
+    let entry = LISTED.iter().find(|(id, _)| *id == model.id);
+    entry.map_or(&[0x0101], |(_, list)| *list)
 }
 
 // Rules H1 and H3: the one command with a capture of the model answering it is sent, and no other.
@@ -247,8 +269,9 @@ fn only_what_two_sources_have_is_sent() {
         .map(|(model, _)| model)
         .chain(captured_models())
         .chain(captured_headphones())
+        .chain(models_of_owners())
         .collect();
-    assert_eq!(models.len(), 15);
+    assert_eq!(models.len(), 27);
     for model in models {
         let listed = listed(model);
         for s in SENT_IDS.iter().chain(OTHER_SENT_IDS) {

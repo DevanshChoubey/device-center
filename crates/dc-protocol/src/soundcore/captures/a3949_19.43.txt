@@ -1,0 +1,9 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore R50i (A3949)
+# firmware: 19.43
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/204
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 00 01 03 03 00 00 31 39 2e 34 33 31 39 2e 34 33 33 39 34 39 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 0e 01 f6 01 f6 01 62 01 63 01 33 01 33 ff ff ff 31 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff

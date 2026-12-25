@@ -501,19 +501,20 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
 | HearThrough level | Jabra Elite 10 | (a) for this model | the usual recording | `jabra/models.rs` |
-| Any change | Jabra Elite Active 75t, Elite 7 Active | (a) readings only | the usual recording | the same |
-| Anything | Jabra, 29 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
+| Any change; for the others all but the noise mode | Jabra Elite 7 Active; Elite Active 75t, Elite 85t, Evolve2 55 | (a) one source names the model | the usual recording | the same |
+| Anything | Jabra, 27 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
 | Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
 | Equalizer | Sennheiser Momentum 5, HDB 630 | (f) it reads back as zeros | a reading that follows a change, from any program | `sennheiser/models.rs` |
 | The same | Sennheiser Momentum True Wireless 4 | (g) its reading command changes older firmware | a real one that answers `1003` with its curve | the same |
 | Equalizer, bass boost, power-off time | Sennheiser Accentum (Plus: the equalizer) | (a), not read back | the usual recording | the same |
 | Any change | Sennheiser Momentum True Wireless 3, Accentum True Wireless, Momentum Sport | (a) | noise control first | the same |
-| The strength, wind noise, power off and the rest | Soundcore Liberty 4 Pro | (b) SoundcoreNext set and read back most of them; the maker's app is described for a part | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
-| Any change but the noise control mode of the Space One Pro | Soundcore Space One Pro, Space 2 | (a) OpenSCQ30 | the usual recording: the level, the type and wind noise (`06 81`); for the Space 2 also the mode, on a real one | `soundcore/guard/lists.rs` |
-| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
-| Anything | Soundcore, 25 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
+| The strength, sound leak compensation, the modes a touch goes through, touch controls, equalizer | Soundcore Liberty 4 Pro | (b) the sources differ, or this app does not build the body yet | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
+| The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |
+| Any change | Soundcore P40i, P31i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |
+| Noise control | Soundcore Sport X20 | (b) five bytes or six | the usual recording (`06 81`), all modes | the same |
+| Anything | Soundcore, 12 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
 | Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
-| Kind of place, 22 presets (Life Q30); wind (Liberty 4) | Soundcore | (c) for the presets and the wind; one byte of the Q30 is stored unchecked | one change of each on a real one, read back | `soundcore/guard.rs` |
+| Wind noise | Soundcore Liberty 4 | (c) two readings of the maker's app | one change on a real one, read back | `soundcore/guard.rs` |
 | Equalizer with a hearing test stored | Soundcore Space A40 | (b) on one byte (gender) | the app changing the equalizer on earbuds **with** a HearID result | the same |
 | Surround sound | Soundcore Space A40 | (f) where it is reported is not known | two statuses, with it on and off | the same |
 | Kind and level of noise cancelling, power-off time | Soundcore Space A40 | (a) OpenSCQ30 | the usual recording | the same |

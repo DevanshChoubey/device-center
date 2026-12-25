@@ -135,6 +135,68 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/d1402_01.59.txt"),
         at: &[(36, 1), (38, 14), (53, 10), (98, 5)],
     },
+    // no source says what the unread bytes of these are, so none is kept; the Sleep A30 has its alarms there
+    Personal {
+        model: SoundcoreModelId::LifeP2Mini,
+        capture: include_str!("../../captures/a3944_02.27.txt"),
+        at: &[(44, 10), (68, 3), (73, 15)],
+    },
+    Personal {
+        model: SoundcoreModelId::A20i,
+        capture: include_str!("../../captures/a3948_24.56.txt"),
+        at: &[(44, 11), (67, 5), (73, 15)],
+    },
+    Personal {
+        model: SoundcoreModelId::P20i,
+        capture: include_str!("../../captures/a3949_08.30.txt"),
+        at: &[(44, 11), (67, 4), (73, 15)],
+    },
+    Personal {
+        model: SoundcoreModelId::V20i,
+        capture: include_str!("../../captures/a3876_03.15.txt"),
+        at: &[(30, 28), (67, 7), (82, 12)],
+    },
+    Personal {
+        model: SoundcoreModelId::C50i,
+        capture: include_str!("../../captures/d1101_01.28.txt"),
+        at: &[(42, 1), (58, 11)],
+    },
+    Personal {
+        model: SoundcoreModelId::SleepA30,
+        capture: include_str!("../../captures/d1301_01.88.txt"),
+        at: &[(30, 16), (50, 100)],
+    },
+    Personal {
+        model: SoundcoreModelId::Q11i,
+        capture: include_str!("../../captures/a3005_01.21.txt"),
+        at: &[(35, 6), (48, 7)],
+    },
+    // the age, and HearID with its time (OpenSCQ30 d1202, a3035, a3040 and a3933, the state parser in each)
+    Personal {
+        model: SoundcoreModelId::P31i,
+        capture: include_str!("../../captures/d1202_01.83.txt"),
+        at: &[(60, 1), (62, 24), (87, 20)],
+    },
+    Personal {
+        model: SoundcoreModelId::R60iNc,
+        capture: include_str!("../../captures/d1202c_04.89.txt"),
+        at: &[(60, 1), (62, 24), (87, 20)],
+    },
+    Personal {
+        model: SoundcoreModelId::SpaceOne,
+        capture: include_str!("../../captures/a3035_06.90.txt"),
+        at: &[(35, 2), (38, 14), (53, 10)],
+    },
+    Personal {
+        model: SoundcoreModelId::SpaceQ45,
+        capture: include_str!("../../captures/a3040_06.34.txt"),
+        at: &[(72, 5), (78, 24), (103, 30)],
+    },
+    Personal {
+        model: SoundcoreModelId::LifeP3,
+        capture: include_str!("../../captures/a3939_12.14.txt"),
+        at: &[(54, 1), (56, 24), (81, 20)],
+    },
 ];
 
 fn model_of(id: SoundcoreModelId) -> &'static SoundcoreModel {

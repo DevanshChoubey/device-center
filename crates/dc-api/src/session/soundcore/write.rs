@@ -69,6 +69,10 @@ const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a to
 pub(super) const EQUALIZER_ONE_EARBUD: &str =
     "take both earbuds out of the case to change the equalizer of this model";
 
+/// A change of the equalizer while `HearID` is on: no source shows what the device plays then.
+pub(super) const HEAR_ID_ON: &str =
+    "HearID is on, and this app does not change the equalizer while it is";
+
 /// Why the equalizer of the Space A40 is not changed when its `HearID` bytes are not the recorded ones.
 pub(super) const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
                             change their equalizer: that could damage a hearing profile";
@@ -410,6 +414,10 @@ fn equalizer(
             }
             Request::SetEqualizerWithHearing { change, hearing }
         } else {
+            let on = |r: &WriteState<EqState>| matches!(r.shown(), EqState::HearId { .. });
+            if r.equalizer.value().is_some_and(on) {
+                return Err(ApiError::NotSupported { reason: HEAR_ID_ON });
+            }
             Request::SetEqualizerDrc(change)
         };
         return Ok((request, Want::Equalizer(want)));

@@ -6,7 +6,7 @@ use dc_api::jabra::{EqPreset, HearThroughLevel, JabraSetting, NoiseMode, Switch}
 
 use crate::args::OnOff;
 
-/// A Jabra setting to change (Elite 8 Active and Elite 10).
+/// A Jabra setting to change (Elite 8 Active and Elite 10; the noise mode on three more).
 #[derive(Debug, Subcommand)]
 pub(crate) enum JabraChange {
     /// The noise control mode.

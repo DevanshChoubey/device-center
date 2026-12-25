@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Failure, Identity, Session};
-use crate::jabra::{JabraFeature, JabraReadings, JabraSetting, change_refused};
+use crate::jabra::{JabraFeature, JabraReadings, JabraSetting, MODE_NOT_SEEN, change_refused};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -143,6 +143,13 @@ impl Session {
         let feature = setting.feature();
         if let Some(reason) = change_refused(self.model, feature) {
             return Err(ApiError::NotSupported { reason });
+        }
+        if let JabraSetting::NoiseMode(mode) = setting
+            && !self.model.modes().contains(&mode)
+        {
+            return Err(ApiError::NotSupported {
+                reason: MODE_NOT_SEEN,
+            });
         }
         let now = self.clock.now();
         let mut begun = false;

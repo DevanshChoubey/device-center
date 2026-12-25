@@ -99,8 +99,8 @@ impl SoundcoreModel {
         let digit =
             |nibble: u8| char::from_digit(u32::from(nibble), 16).map(|c| c.to_ascii_uppercase());
         let code = self
-            .code
-            .iter()
+            .serial_code()
+            .into_iter()
             .flat_map(|b| [digit(b >> 4), digit(b & 0x0F)]);
         self.layout.serial.is_some_and(|(at, _)| {
             body.get(at..at.saturating_add(4))

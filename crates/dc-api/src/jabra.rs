@@ -1,7 +1,7 @@
 //! The Jabra part of a device snapshot: the readings only these devices have, the settings a front
 //! end can ask for, and how the snapshot is filled when no session reads them.
 //!
-//! The model comes from the Bluetooth name. Four models have a session, which checks the product id
+//! The model comes from the Bluetooth name. Six models have a session, which checks the product id
 //! before anything else; every other one is known by name only and nothing is sent to it
 //! (`docs/jabra-id-audit.md`).
 //!
@@ -15,6 +15,7 @@ use dc_protocol::jabra::models::{Access, NameOnly};
 pub use dc_protocol::jabra::models::{Body, JABRA_MODELS, JabraModel, model_by_name};
 
 use crate::DeviceSnapshot;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
 
@@ -97,8 +98,13 @@ const NO_FRAMES: &str = "device-center knows this Jabra model by name only: no s
 const OTHER_PROTOCOL: &str = "device-center knows this Jabra model by name only: it speaks another \
                               protocol, which no source shows on a real one, so nothing is sent \
                               to it";
-const CHANGE_NOT_SEEN: &str = "device-center only reads this model: no source shows a change \
-                               taking effect on a real one";
+const CHANGE_NOT_SEEN: &str = "device-center only reads this model: no two sources agree on a \
+                               change for it";
+const EQ_NOT_SEEN: &str =
+    "device-center only reads this setting: no two sources agree on a change of it for this model";
+const EQ_NOT_READ: &str = "no two sources show the equalizer of this model";
+/// Why a noise mode of a model is not set.
+pub(crate) const MODE_NOT_SEEN: &str = "no two sources have this noise mode for this model";
 const LEVEL_NOT_SEEN: &str =
     "no source shows the HearThrough level of this model changed on a real one";
 const SWITCH_NOT_SEEN: &str = "no source shows this setting of this model changed on a real one";
@@ -115,7 +121,7 @@ pub const fn nothing_sent(model: &JabraModel) -> Option<&'static str> {
     match model.access {
         Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
         Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
-        Access::Reads | Access::Settings { .. } => None,
+        Access::Reads | Access::Mode { .. } | Access::Settings { .. } => None,
     }
 }
 
@@ -127,6 +133,12 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
         Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
         Access::Reads => Some(CHANGE_NOT_SEEN),
+        Access::Mode { .. } => match feature {
+            JabraFeature::NoiseMode => None,
+            JabraFeature::HearThroughLevel => Some(LEVEL_NOT_SEEN),
+            JabraFeature::Equalizer => Some(EQ_NOT_SEEN),
+            JabraFeature::Switch(_) => Some(SWITCH_NOT_SEEN),
+        },
         Access::Settings {
             hear_through_level,
             switches,
@@ -144,6 +156,14 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
     }
 }
 
+/// That nobody has tried the change this app offers on `model`, where that is so.
+#[must_use]
+pub fn not_tried(model: &JabraModel) -> Option<String> {
+    model.not_tried().then(|| {
+        format!("{NOT_TRIED_START} a change on this model yet. A change counts only when the earbuds confirm it.")
+    })
+}
+
 /// The Jabra model the snapshot names, if it names one.
 #[must_use]
 pub fn model_of(s: &DeviceSnapshot) -> Option<&'static JabraModel> {
@@ -155,7 +175,7 @@ pub(crate) const fn settings_support(model: &JabraModel) -> SettingsSupport {
     match model.access {
         Access::None(_) => SettingsSupport::NotSupported,
         Access::Reads => SettingsSupport::ReadingsOnly,
-        Access::Settings { .. } => SettingsSupport::CliOnly,
+        Access::Mode { .. } | Access::Settings { .. } => SettingsSupport::CliOnly,
     }
 }
 
@@ -221,7 +241,11 @@ impl JabraReadings {
             } else {
                 unsupported(LEVEL_NOT_SEEN)
             },
-            equalizer: Reading::Error(why.clone()),
+            equalizer: if model.reads_equalizer() {
+                Reading::Error(why.clone())
+            } else {
+                unsupported(EQ_NOT_READ)
+            },
         }
     }
 
@@ -347,7 +371,14 @@ mod tests {
             open("Jabra Elite 10"),
             [true, false, true, false, false, false]
         );
-        assert_eq!(open("Jabra Elite Active 75t"), [false; 6]);
+        for name in [
+            "Jabra Elite Active 75t",
+            "Jabra Elite 85t",
+            "Jabra Evolve2 55",
+        ] {
+            assert_eq!(open(name), [true, false, false, false, false, false]);
+        }
+        assert_eq!(open("Jabra Elite 7 Active"), [false; 6]);
         assert_eq!(open("Jabra Elite 5"), [false; 6]);
         assert_eq!(open("Jabra Evolve2 85"), [false; 6]);
     }

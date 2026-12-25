@@ -19,15 +19,15 @@
 use thiserror::Error;
 
 use super::eq::{EqChange, EqPreset};
-use super::messages::{GestureAction, ModeField, Request, SoundcoreAutoPowerOff};
+use super::messages::{GestureAction, ModeField, NcMode, Request, SoundcoreAutoPowerOff};
 use super::models::{Flag, Press, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
 pub use lists::{
-    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, OFF_ACTIONS, OFF_FLAGS, OFF_MODELS,
-    OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
+    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, NOT_TRIED, OFF_ACTIONS, OFF_FLAGS, OFF_MODELS,
+    OFF_NC_MODES, OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -159,6 +159,19 @@ pub struct OffPowerOff {
     pub model: SoundcoreModelId,
     /// The value.
     pub value: SoundcoreAutoPowerOff,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A kind of noise cancelling that is shown and not set on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffNcMode {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The kind.
+    pub mode: NcMode,
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -332,6 +345,12 @@ pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
     )
 }
 
+/// Whether no source says that a real one of this model took a change ([`NOT_TRIED`]).
+#[must_use]
+pub fn not_tried(model: &SoundcoreModel) -> bool {
+    NOT_TRIED.contains(&model.id)
+}
+
 /// Why nothing is sent to `model`, if it is turned off.
 #[must_use]
 pub fn model_off(model: &SoundcoreModel) -> Option<&'static str> {
@@ -426,7 +445,16 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
         Request::SetSoundModes(block) => block
             .changed()
             .into_iter()
-            .find_map(|field| mode_field_off(model, field))
+            .find_map(|field| {
+                mode_field_off(model, field).or_else(|| {
+                    // a kind the device is in already goes back with a change of the mode
+                    let new = block.nc_mode.filter(|_| field == ModeField::NcMode);
+                    OFF_NC_MODES
+                        .iter()
+                        .find(|o| o.model == model.id && Some(o.mode) == new)
+                        .map(|o| o.reason)
+                })
+            })
             .or_else(|| carried_off(model, &block.raw)),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::SetAutoPowerOff(value) => OFF_POWER_OFF

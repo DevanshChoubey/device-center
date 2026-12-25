@@ -9,7 +9,9 @@
 //! Bluetooth name decides, and the session then checks the product id before anything else. A
 //! device the owner renamed is not recognised.
 
+use super::messages::NoiseMode;
 use crate::model::{DeviceFacts, SPP_UUID};
+use crate::wire::Source;
 
 /// The shape of a device, which decides its battery parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,16 @@ pub enum Access {
     None(NameOnly),
     /// Questions only: answers of a real one are known, changes are not.
     Reads,
+    /// Questions and the noise mode: two separate sources have that change for the model, and no other ([`MODE_SOURCES`]). It is not asked for
+    /// events, as they do not agree on which ones it takes.
+    Mode {
+        /// The modes both sources have.
+        modes: &'static [NoiseMode],
+        /// Whether both sources have the question for the equalizer curve too.
+        equalizer_read: bool,
+        /// Whether no source shows a real one taking the change.
+        not_tried: bool,
+    },
     /// Questions, the event subscription, the noise mode and the equalizer.
     Settings {
         /// Whether the `HearThrough` level can be read and changed too.
@@ -70,15 +82,44 @@ impl JabraModel {
     pub const fn readable(&self) -> bool {
         match self.access {
             Access::None(_) => false,
+            Access::Reads | Access::Mode { .. } | Access::Settings { .. } => true,
+        }
+    }
+
+    /// The noise modes that can be set.
+    #[must_use]
+    pub const fn modes(&self) -> &'static [NoiseMode] {
+        match self.access {
+            Access::None(_) | Access::Reads => &[],
+            Access::Mode { modes, .. } => modes,
+            Access::Settings { .. } => ALL_MODES,
+        }
+    }
+
+    /// Whether the equalizer curve is asked for.
+    #[must_use]
+    pub const fn reads_equalizer(&self) -> bool {
+        match self.access {
+            Access::None(_) => false,
+            Access::Mode { equalizer_read, .. } => equalizer_read,
             Access::Reads | Access::Settings { .. } => true,
         }
     }
 
-    /// Whether the noise mode and the equalizer can be changed.
+    /// Whether no source shows a real one taking the change that is offered.
+    #[must_use]
+    pub const fn not_tried(&self) -> bool {
+        match self.access {
+            Access::Mode { not_tried, .. } => not_tried,
+            Access::None(_) | Access::Reads | Access::Settings { .. } => false,
+        }
+    }
+
+    /// Whether the event subscription is sent, and with it the noise mode and the equalizer can be changed.
     #[must_use]
     pub const fn has_settings(&self) -> bool {
         match self.access {
-            Access::None(_) | Access::Reads => false,
+            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
             Access::Settings { .. } => true,
         }
     }
@@ -87,7 +128,7 @@ impl JabraModel {
     #[must_use]
     pub const fn has_hear_through_level(&self) -> bool {
         match self.access {
-            Access::None(_) | Access::Reads => false,
+            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
             Access::Settings {
                 hear_through_level, ..
             } => hear_through_level,
@@ -98,7 +139,7 @@ impl JabraModel {
     #[must_use]
     pub const fn has_switches(&self) -> bool {
         match self.access {
-            Access::None(_) | Access::Reads => false,
+            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
             Access::Settings { switches, .. } => switches,
         }
     }
@@ -107,11 +148,13 @@ impl JabraModel {
     #[must_use]
     pub const fn takes_curve_alone(&self) -> bool {
         match self.access {
-            Access::None(_) | Access::Reads => false,
+            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
             Access::Settings { curve_alone, .. } => curve_alone,
         }
     }
 }
+
+const ALL_MODES: &[NoiseMode] = &[NoiseMode::Off, NoiseMode::HearThrough, NoiseMode::Anc];
 
 const fn known(name: &'static str, product: u16, access: Access) -> JabraModel {
     JabraModel {
@@ -161,13 +204,43 @@ pub static JABRA_MODELS: &[JabraModel] = &[
             switches: false,
         },
     ),
-    known("Jabra Elite Active 75t", 9420, Access::Reads),
+    // The question for the curve was seen answered by a real one (docs/jabra-id-audit.md).
+    known(
+        "Jabra Elite Active 75t",
+        9420,
+        Access::Mode {
+            modes: ALL_MODES,
+            equalizer_read: true,
+            not_tried: true,
+        },
+    ),
+    known(
+        "Jabra Elite 85t",
+        9421,
+        Access::Mode {
+            modes: ALL_MODES,
+            equalizer_read: true,
+            not_tried: false,
+        },
+    ),
+    // Gadgetbridge switches between two modes, so the third is not offered.
+    JabraModel {
+        body: Body::Headband,
+        ..known(
+            "Jabra Evolve2 55",
+            9461,
+            Access::Mode {
+                modes: &[NoiseMode::Off, NoiseMode::Anc],
+                equalizer_read: false,
+                not_tried: false,
+            },
+        )
+    },
     known("Jabra Elite 7 Active", 9447, Access::Reads),
     named("Jabra Elite 10 Gen 2", Body::Earbuds),
     named("Jabra Elite 8 Active Gen 2", Body::Earbuds),
     named("Jabra Elite 7 Pro", Body::Earbuds),
     named("Jabra Elite 7 Sport", Body::Earbuds),
-    named("Jabra Elite 85t", Body::Earbuds),
     named("Jabra Elite 75t", Body::Earbuds),
     named("Jabra Elite 65t", Body::Earbuds),
     named("Jabra Elite Active 65t", Body::Earbuds),
@@ -187,11 +260,73 @@ pub static JABRA_MODELS: &[JabraModel] = &[
     named("Jabra Evolve2 Buds", Body::Earbuds),
     named("Jabra Evolve 65t", Body::Earbuds),
     named("Jabra Evolve 65e", Body::Neckband),
-    named("Jabra Evolve2 55", Body::Headband),
     named("Jabra Evolve2 65", Body::Headband),
     named("Jabra Evolve2 65 Flex", Body::Headband),
     named("Jabra Evolve2 75", Body::Headband),
     named("Jabra Evolve2 85", Body::Headband),
+];
+
+/// The two sources of the noise mode of a model with [`Access::Mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSources {
+    /// The product id.
+    pub product: u16,
+    /// The first saw a real one; the second lists the product with this setting. Neither copies the other (`docs/jabra-id-audit.md`).
+    pub sources: [Source; 2],
+}
+
+const fn mode_source(name: &'static str, url: &'static str, at: &'static str) -> Source {
+    Source::DerivedDoc {
+        name,
+        opcode: 0x13,
+        sub: 0xBE,
+        url,
+        at,
+        date: "2026-12-25",
+    }
+}
+
+const BLUECASTER: Source = mode_source(
+    "AMBIENCE_PRODUCTS, 13 BE 01",
+    "https://github.com/SeiyaFunaokaJP/BlueCaster/blob/9907ae8ee1ffd4c64a00c500e5a65a06c71907c0/crates/profiles/vendor-control/src/jabra.rs#L199-L209",
+    "the vendor's app",
+);
+
+/// Why the noise mode of each model with [`Access::Mode`] is offered.
+pub static MODE_SOURCES: &[ModeSources] = &[
+    ModeSources {
+        product: 9420,
+        sources: [
+            mode_source(
+                "setMode, 13 BE 01 over the serial port",
+                "https://github.com/pLum0/JabraLibre/blob/0abedd6146280c8ca0376a1b955dc0616bee9066/README.md#L68-L99",
+                "a recording of the vendor's app with a real Elite Active 75t, firmware 2.0.0",
+            ),
+            BLUECASTER,
+        ],
+    },
+    ModeSources {
+        product: 9421,
+        sources: [
+            mode_source(
+                "13be mode",
+                "https://github.com/dmitthedazed/hush/blob/6c6eaddee22245984e2c053929dffdbf5f5da3ea/docs/JABRA.md#L32",
+                "a real Elite 85t, firmware 2.0.0",
+            ),
+            BLUECASTER,
+        ],
+    },
+    ModeSources {
+        product: 9461,
+        sources: [
+            mode_source(
+                "FEAT_ANC, 13 BE 01",
+                "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/jabra/JabraEvolve255Support.kt#L1033-L1041",
+                "recordings of the vendor's app with a real Evolve2 55",
+            ),
+            BLUECASTER,
+        ],
+    },
 ];
 
 /// The Jabra device with exactly this Bluetooth name.
@@ -231,9 +366,9 @@ mod tests {
     }
 
     // provenance: the evidence for each is in docs/jabra-id-audit.md, "Models". A model may join
-    // only with frames of a real one.
+    // only with two separate sources for it.
     #[test]
-    fn only_four_models_are_asked_and_two_changed() {
+    fn only_six_models_are_asked_and_five_changed() {
         let readable: Vec<_> = JABRA_MODELS
             .iter()
             .filter(|m| m.readable())
@@ -243,18 +378,44 @@ mod tests {
                     m.product,
                     m.has_settings(),
                     m.has_hear_through_level(),
+                    m.modes().len(),
                 )
             })
             .collect();
         assert_eq!(
             readable,
             [
-                ("Jabra Elite 8 Active", Some(0x2E47), true, true),
-                ("Jabra Elite 10", Some(0x2E46), true, false),
-                ("Jabra Elite Active 75t", Some(0x24CC), false, false),
-                ("Jabra Elite 7 Active", Some(0x24E7), false, false),
+                ("Jabra Elite 8 Active", Some(0x2E47), true, true, 3),
+                ("Jabra Elite 10", Some(0x2E46), true, false, 3),
+                ("Jabra Elite Active 75t", Some(0x24CC), false, false, 3),
+                ("Jabra Elite 85t", Some(0x24CD), false, false, 3),
+                ("Jabra Evolve2 55", Some(0x24F5), false, false, 2),
+                ("Jabra Elite 7 Active", Some(0x24E7), false, false, 0),
             ]
         );
+    }
+
+    // Rule H2, per model: the mode of a model that only takes the mode has two pinned sources that are not one project, and give 13 BE.
+    #[test]
+    fn a_model_that_takes_the_mode_alone_has_two_sources() {
+        for m in JABRA_MODELS {
+            let listed = MODE_SOURCES.iter().find(|s| Some(s.product) == m.product);
+            let alone = matches!(m.access, Access::Mode { .. });
+            assert_eq!(listed.is_some(), alone, "{}", m.name);
+            let Some(ModeSources { sources, .. }) = listed else {
+                continue;
+            };
+            let urls = sources.map(|source| {
+                assert!(source.agrees(0x13, Some(0xBE)), "{}", m.name);
+                let Source::DerivedDoc { url, date, .. } = source else {
+                    panic!("{}: no pinned source", m.name);
+                };
+                assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
+                assert_eq!(date, "2026-12-25");
+                url.split('/').nth(3).unwrap()
+            });
+            assert_ne!(urls[0], urls[1], "{}", m.name);
+        }
     }
 
     #[test]

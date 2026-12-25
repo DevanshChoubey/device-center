@@ -295,35 +295,78 @@ async fn the_on_off_settings_of_an_elite_8_active_are_read_and_the_pause_changed
     e.check();
 }
 
-/// The 75t was never seen to take a subscription, so it never says which earbud holds the link.
-#[tokio::test(start_paused = true)]
-async fn a_75t_is_only_asked_questions() {
+const ELITE_85T: &str = "Jabra Elite 85t";
+const EVOLVE2_55: &str = "Jabra Evolve2 55";
+
+/// The questions to a model that takes the noise mode alone, and its answers: no subscription, as the sources do not agree on one.
+fn mode_alone(product: &str, levels: &str, curve: bool) -> Script {
     let script = Script::default()
         .ask(0, PRODUCT)
-        .answer(10, "02 11 cc 24")
+        .answer(10, product)
         .ask(10, BATTERY)
-        .answer(20, "12 02 94 29 0e bf 01 15 00 64")
+        .answer(20, levels)
         .ask(20, FIRMWARE)
         .answer(30, "02 03 05 32 2e 30 2e 30")
         .ask(30, MODE)
-        .answer(40, MODE_ANC)
-        .ask(40, CURVE)
-        .answer(50, NEUTRAL);
-    let e = connect(ELITE_75T, script).await;
-    assert_eq!(e.state.borrow().settings, SettingsSupport::ReadingsOnly);
-    assert_eq!(e.levels(), [None, None, Some(100)]);
-    for side in &e.state.borrow().battery[..2] {
-        assert!(matches!(side.reading, Reading::Unsupported { .. }));
+        .answer(40, MODE_OFF);
+    if curve {
+        script.ask(40, CURVE).answer(50, NEUTRAL)
+    } else {
+        script
     }
-    assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Anc)));
-    let r = e.readings();
-    assert!(matches!(r.hear_through_level, Reading::Unsupported { .. }));
-    for setting in [SET_ANC, SET_BASS] {
-        assert!(matches!(
-            e.set(setting).await,
-            Err(ApiError::NotSupported { .. })
-        ));
+}
+
+// provenance: derived-doc, read 2026-12-25. The mode bytes: JabraLibre README.md L93-L99 (0abedd6, a recording with a real Elite Active 75t) and hush
+// docs/JABRA.md L32 (6c6eadd, a real Elite 85t), with BlueCaster jabra.rs L199-L209 (9907ae8) for both. The answers are synthetic: the 75t's battery
+// record is the one of JabraLibre's README L119-L120, the other earbud's level is not shown, and no sides are known.
+#[tokio::test(start_paused = true)]
+async fn a_75t_and_an_85t_take_the_noise_mode_alone() {
+    for (name, product) in [(ELITE_75T, "02 11 cc 24"), (ELITE_85T, "02 11 cd 24")] {
+        let script = mode_alone(product, "12 02 94 29 0e bf 01 15 00 64", true)
+            .change(100, TO_ANC)
+            .taken(110)
+            .ask(110, MODE)
+            .answer(120, MODE_ANC);
+        let e = connect(name, script).await;
+        assert_eq!(e.state.borrow().settings, SettingsSupport::CliOnly);
+        assert_eq!(e.levels(), [None, None, Some(100)]);
+        for side in &e.state.borrow().battery[..2] {
+            assert!(matches!(side.reading, Reading::Unsupported { .. }));
+        }
+        assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Off)));
+        let r = e.readings();
+        assert!(matches!(r.hear_through_level, Reading::Unsupported { .. }));
+        assert!(r.equalizer.value().is_some());
+        assert_eq!(e.set(SET_ANC).await, CONFIRMED, "{name}");
+        assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Anc)));
+        let refused = e.set(SET_BASS).await;
+        assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
+        e.check();
     }
+}
+
+// provenance: derived-doc, read 2026-12-25: Gadgetbridge JabraEvolve255Support.kt L147 (the battery: flags, level and two bytes) and L1033-L1041 (04 is on
+// and 01 is off), a96c488, from recordings of the vendor's app with a real one. The answers are synthetic.
+#[tokio::test(start_paused = true)]
+async fn an_evolve2_55_switches_noise_cancelling_on_and_off() {
+    let script = mode_alone("02 11 f5 24", "12 02 04 4b 0e bf", false)
+        .change(100, TO_ANC)
+        .taken(110)
+        .ask(110, MODE)
+        .answer(120, MODE_ANC);
+    let e = connect(EVOLVE2_55, script).await;
+    assert_eq!(e.levels(), [Some(75)]);
+    assert!(matches!(
+        e.readings().equalizer,
+        Reading::Unsupported { .. }
+    ));
+    assert_eq!(e.set(SET_ANC).await, CONFIRMED);
+    // the third mode is in one source alone
+    let hear = Setting::Jabra(JabraSetting::NoiseMode(NoiseMode::HearThrough));
+    assert!(matches!(
+        e.set(hear).await,
+        Err(ApiError::NotSupported { .. })
+    ));
     e.check();
 }
 

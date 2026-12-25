@@ -1,0 +1,9 @@
+# provenance: observed, second hand (the owner of the device keeps it in the tests of their program)
+# model: Soundcore Life P3 (A3939)
+# firmware: 12.14
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/MHMTTPRLK/tuneport/blob/4a80140ac27dee79064c90f6599a982b0807e6a5/Tests/main.swift#L41-L51
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 01 01 04 04 00 00 31 32 2e 31 34 31 32 2e 31 34 33 39 33 39 46 49 43 54 49 4f 4e 30 30 30 30 31 fe fe 79 8f a1 b1 a2 b1 a1 7f 78 78 79 8f a1 b1 a2 b1 a1 7f 78 78 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 01 63 01 54 01 66 01 54 00 01 00 00 05 02 01 00 00 ff ff 00 ff 00 ff ff 31 11 11 11 11

@@ -1,0 +1,291 @@
+//! Writes that two separate sources have for the model without a recording of the vendor's app: sent once, and counted only when the state that is asked
+//! for after it shows them. The bytes are those of dc-protocol's `captures/sources.rs`, which names both sources of each; the states before are
+//! recorded ones, and the states after are those with the changed bytes, made by hand.
+
+use dc_protocol::soundcore::eq::{EqPreset, EqState};
+use dc_protocol::soundcore::messages::{
+    AmbientMode, GestureAction, NcMode, SoundcoreAutoPowerOff, TransparencyMode,
+};
+use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
+
+use super::recorded::{body_of, to_device, written};
+use super::rows::{row, unsupported};
+use super::*;
+use crate::soundcore::SoundcoreSetting as S;
+
+macro_rules! capture {
+    ($file:literal) => {
+        include_str!(concat!(
+            "../../../../../dc-protocol/src/soundcore/captures/",
+            $file
+        ))
+    };
+}
+
+const LIBERTY_5: &str = capture!("a3957_03.90.txt");
+const LIBERTY_4_PRO: &str = capture!("a3954_04.29.txt");
+const LIBERTY_3_PRO: &str = capture!("a3952_04.96.txt");
+const SPORT_X20: &str = capture!("a3968_01.65.txt");
+const LIFE_P3: &str = capture!("a3939_12.14.txt");
+const LIFE_Q30: &str = capture!("a3028_04.33.txt");
+const R60I: &str = capture!("d1202c_04.89.txt");
+const V20I: &str = capture!("a3876_03.15.txt");
+const SPACE_2: &str = capture!("d1402_02.59.txt");
+const SPACE_ONE: &str = capture!("a3035_06.90.txt");
+const SPACE_ONE_PRO: &str = capture!("a3062_03.37.txt");
+const SPACE_Q45: &str = capture!("a3040_06.34.txt");
+
+/// One write, and the state with `after` at the offset as the answer.
+async fn takes(code: [u8; 2], capture: &str, setting: S, sent: (&str, &str), after: (usize, &str)) {
+    let frame = to_device(sent.0, sent.1);
+    written(row(code), capture, setting, &frame, after).await;
+}
+
+/// A model, its recorded state, a change, where the block is, and the block with the change.
+const MODES: [([u8; 2], &str, S, usize, &str); 12] = [
+    (
+        [0x39, 0x57],
+        LIBERTY_5,
+        S::Ambient(AmbientMode::Transparency),
+        119,
+        "01 50 00 00 00 00 00",
+    ),
+    (
+        [0x14, 0x02],
+        SPACE_2,
+        S::Ambient(AmbientMode::Normal),
+        71,
+        "02 5f ff 00 00 01",
+    ),
+    (
+        [0x30, 0x40],
+        SPACE_Q45,
+        S::Ambient(AmbientMode::Normal),
+        49,
+        "02 50 01 00 00 05",
+    ),
+    (
+        [0x30, 0x35],
+        SPACE_ONE,
+        S::Ambient(AmbientMode::Transparency),
+        69,
+        "01 50 01 00 01 05",
+    ),
+    (
+        [0x30, 0x35],
+        SPACE_ONE,
+        S::ManualLevel(3),
+        69,
+        "00 30 00 00 01 05",
+    ),
+    (
+        [0x30, 0x35],
+        SPACE_ONE,
+        S::NcMode(NcMode::Adaptive),
+        69,
+        "00 50 00 01 01 05",
+    ),
+    (
+        [0x39, 0x52],
+        LIBERTY_3_PRO,
+        S::Ambient(AmbientMode::NoiseCancelling),
+        121,
+        "00 30 00 00 01 01",
+    ),
+    (
+        [0x20, 0x2c],
+        R60I,
+        S::NcMode(NcMode::MultiScene),
+        119,
+        "00 41 01 02 01 00 00 00",
+    ),
+    (
+        [0x20, 0x2c],
+        R60I,
+        S::WindNoise(false),
+        119,
+        "00 41 01 00 00 00 00 00",
+    ),
+    (
+        [0x39, 0x39],
+        LIFE_P3,
+        S::Ambient(AmbientMode::NoiseCancelling),
+        116,
+        "00 01 00 00",
+    ),
+    (
+        [0x39, 0x39],
+        LIFE_P3,
+        S::Transparency(TransparencyMode::Vocal),
+        116,
+        "02 01 01 00",
+    ),
+    (
+        [0x30, 0x28],
+        LIFE_Q30,
+        S::NcMode(NcMode::Indoor),
+        35,
+        "00 02 00 00",
+    ),
+];
+
+#[tokio::test(start_paused = true)]
+async fn the_noise_control_of_the_opened_models() {
+    for (code, capture, setting, at, body) in MODES {
+        takes(code, capture, setting, ("06 81", body), (at, body)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_switches_and_the_power_off_of_the_opened_models() {
+    let off = S::AutoPowerOff(SoundcoreAutoPowerOff::Off);
+    let minutes = |m| S::AutoPowerOff(SoundcoreAutoPowerOff::Minutes(m));
+    for (code, capture, setting, command, body, at) in [
+        (
+            [0x39, 0x57],
+            LIBERTY_5,
+            S::Flag(Flag::GamingMode, true),
+            "10 85",
+            "01",
+            146,
+        ),
+        ([0x39, 0x54], LIBERTY_4_PRO, off, "01 86", "00 02", 143),
+        (
+            [0x39, 0x54],
+            LIBERTY_4_PRO,
+            S::Flag(Flag::LowBatteryPrompt, false),
+            "10 82",
+            "00",
+            140,
+        ),
+        (
+            [0x39, 0x54],
+            LIBERTY_4_PRO,
+            S::Flag(Flag::AutoPlayPause, false),
+            "01 81",
+            "00",
+            159,
+        ),
+        (
+            [0x39, 0x52],
+            LIBERTY_3_PRO,
+            S::Flag(Flag::WearingTone, true),
+            "01 8c",
+            "01",
+            136,
+        ),
+        (
+            [0x39, 0x68],
+            SPORT_X20,
+            S::Flag(Flag::SurroundSound, true),
+            "02 86",
+            "01",
+            124,
+        ),
+        ([0x39, 0x68], SPORT_X20, off, "01 86", "00 03", 128),
+        (
+            [0x38, 0x76],
+            V20I,
+            S::Flag(Flag::GamingMode, true),
+            "01 87",
+            "01",
+            79,
+        ),
+        ([0x20, 0x2c], R60I, minutes(30), "01 86", "01 02", 132),
+        (
+            [0x30, 0x62],
+            SPACE_ONE_PRO,
+            minutes(120),
+            "01 86",
+            "01 03",
+            80,
+        ),
+    ] {
+        takes(code, capture, setting, (command, body), (at, body)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_touch_control_of_the_opened_models() {
+    let setting = |press, action| S::Gesture {
+        button: Button {
+            press,
+            side: Side::Left,
+        },
+        action,
+    };
+    // the high half, for one earbud alone, stays as it was
+    for (code, capture, setting, body, at, after) in [
+        (
+            [0x39, 0x52],
+            LIBERTY_3_PRO,
+            setting(Press::Double, GestureAction::Previous),
+            "00 00 52",
+            109,
+            "52",
+        ),
+        (
+            [0x39, 0x68],
+            SPORT_X20,
+            setting(Press::Long, GestureAction::VoiceAssistant),
+            "00 01 45",
+            114,
+            "45",
+        ),
+        (
+            [0x20, 0x2c],
+            R60I,
+            setting(Press::Triple, GestureAction::NoAction),
+            "00 05 ff",
+            114,
+            "ff",
+        ),
+    ] {
+        let was = body_of(capture)[at];
+        let new = u8::from_str_radix(after, 16).unwrap();
+        let body = format!("{} {:02x}", &body[..5], (was & 0xf0) | (new & 0x0f));
+        let after = body[6..].to_owned();
+        takes(code, capture, setting, ("04 81", &body), (at, &after)).await;
+    }
+}
+
+// The bodies are recorded frames of the vendor's app with a Life P3 (Bass Booster) and those of an owner's Life Q30 (Acoustic).
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_preset_of_the_life_p3_and_the_life_q30() {
+    let twice = "a0 96 82 78 78 78 78 78 78 00";
+    let drc = "7b 7a 78 78 78 78 78 78 78 00";
+    let p3 = format!("02 00 {twice} {twice} {drc} {drc}");
+    let body = p3.as_str();
+    let after = &body[..65];
+    let preset = S::EqPreset(EqPreset::BassBooster);
+    takes([0x39, 0x39], LIFE_P3, preset, ("02 83", body), (32, after)).await;
+    let q30 = "01 00 a0 82 8c 8c a0 a0 a0 8c";
+    let preset = S::EqPreset(EqPreset::Acoustic);
+    takes([0x30, 0x28], LIFE_Q30, preset, ("02 81", q30), (2, q30)).await;
+}
+
+// our rule A2: while HearID is on another curve plays than the preset, and no source shows what a change does then. The state is the recorded
+// one of a Life Q30 with the switch of its hearing test on.
+#[tokio::test(start_paused = true)]
+async fn the_equalizer_is_not_changed_while_hear_id_is_on() {
+    let mut body = body_of(LIFE_Q30);
+    body[14] = 1;
+    let state = frame_hex(0x0101, body);
+    let text = format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n");
+    let mut h = start_model(row([0x30, 0x28]), &text, None).await;
+    let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert!(matches!(
+        r.equalizer.value().map(|w| *w.shown()),
+        Some(EqState::HearId { .. })
+    ));
+    let reason = "HearID is on, and this app does not change the equalizer while it is";
+    assert_eq!(r.reported_off.equalizer.as_deref(), Some(reason));
+    assert_eq!(unsupported(&r.equalizer), None);
+    let answer = h.set(Setting::Soundcore(S::EqPreset(EqPreset::Pop))).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::NotSupported { reason })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

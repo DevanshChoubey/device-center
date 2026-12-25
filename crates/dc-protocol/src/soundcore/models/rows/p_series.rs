@@ -3,8 +3,8 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, recognised,
-    shown,
+    Body, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank,
+    flag, shown,
 };
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
@@ -104,20 +104,67 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// P20i, P25i and R50i.
-pub(in super::super) const P20I: SoundcoreModel = recognised(
-    SoundcoreModelId::P20i,
-    "P20i / P25i / R50i",
-    "Soundcore P20i / P25i / R50i",
-    Series::A,
-    [0x39, 0x49],
-);
+/// P20i, P25i and R50i. The state has no case level.
+pub(in super::super) const P20I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::P20i,
+    name: "P20i / P25i / R50i",
+    upstream_name: "Soundcore P20i / P25i / R50i",
+    series: Series::A,
+    code: [0x39, 0x49],
+    body: Body::Earbuds,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: the layout has no case battery
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 88,
+        flags: &[
+            flag(Flag::GamingMode, 71, [0x01, 0x87]),
+            flag(Flag::TouchTone, 72, [0x01, 0x83]),
+        ],
+        buttons: Some((55, &ButtonFormat::A20I)),
+        equalizer: Some(shown(32, &EqFormat::ONE_CHANNEL)),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: SINGLE_DOUBLE_LONG,
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
 
-/// A20i.
-pub(in super::super) const A20I: SoundcoreModel = recognised(
-    SoundcoreModelId::A20i,
-    "A20i",
-    "Soundcore A20i",
-    Series::A,
-    [0x39, 0x48],
-);
+/// A20i. The state has no case level.
+pub(in super::super) const A20I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::A20i,
+    name: "A20i",
+    upstream_name: "Soundcore A20i",
+    series: Series::A,
+    code: [0x39, 0x48],
+    body: Body::Earbuds,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: the layout has no case battery
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 88,
+        flags: &[flag(Flag::TouchTone, 72, [0x01, 0x83])],
+        buttons: Some((55, &ButtonFormat::A20I)),
+        equalizer: Some(shown(32, &EqFormat::ONE_CHANNEL)),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: SINGLE_DOUBLE_LONG,
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};

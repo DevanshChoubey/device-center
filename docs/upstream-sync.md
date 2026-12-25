@@ -284,4 +284,5 @@ Reference commit when this repo was created: `c7d169b7d2a2e5b570cb2ae7fd01c72b4b
 The owner agreed on 2026-12-21 (rule G6) that public open-source projects may be used as sources for these four
 brand groups, **for facts only**: command numbers, layouts, values and captured frames. No code is ported from them, so
 they get no NOTICE entry as an upstream; each brand's id audit names every project read, with its commit and licence.
-A setting is changed only where two independent sources agree, at least one of them from real hardware (rule H2).
+A setting is changed only where two independent sources agree, at least one of them from real hardware (rule H2). Since 2026-12-25 the owner asks for two
+separate sources and no longer for one from real hardware; the Soundcore and Jabra audits name what was opened under that rule and which projects were read for it.

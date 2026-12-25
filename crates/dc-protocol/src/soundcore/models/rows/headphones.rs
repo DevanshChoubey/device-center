@@ -164,32 +164,114 @@ pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Q11i.
-pub(in super::super) const Q11I: SoundcoreModel = headphones(
-    SoundcoreModelId::Q11i,
-    "Q11i",
-    "Soundcore Q11i",
-    Series::A,
-    [0x30, 0x05],
-);
+/// Q11i. A level of 0 is one step of ten.
+pub(in super::super) const Q11I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Q11i,
+    name: "Q11i",
+    upstream_name: "Soundcore Q11i",
+    series: Series::A,
+    code: [0x30, 0x05],
+    body: Body::Headband,
+    battery_offset: 1,
+    battery_max: 10,
+    // not used: headphones have no case
+    case_battery_max: 10,
+    layout: StateLayout {
+        body_len: 55,
+        dual_enabled: Some(41),
+        auto_power_off: Some(46),
+        equalizer: Some(shown(23, &EqFormat::Q20I)),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 90, 120],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: true,
+    button_order: &[],
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
 
-/// Space One.
-pub(in super::super) const SPACE_ONE: SoundcoreModel = headphones(
-    SoundcoreModelId::SpaceOne,
-    "Space One",
-    "Soundcore Space One",
-    Series::A,
-    [0x30, 0x35],
-);
+/// Space One. Its state also has the double press of the button (byte 67), the noise control voice prompt (90) and the low battery prompt (91),
+/// which has another command than on the other models. The app reads none of these.
+pub(in super::super) const SPACE_ONE: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::SpaceOne,
+    name: "Space One",
+    upstream_name: "Soundcore Space One",
+    series: Series::A,
+    code: [0x30, 0x35],
+    body: Body::Headband,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: headphones have no case
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 95,
+        // an unknown byte that looks like an age, another one, and HearID with one channel of ten bands
+        personal: Personal::At(&[blank(35, 2, 0xff), blank(38, 14, 0), blank(53, 10, 0)]),
+        ambient_cycle: Some(68),
+        flags: &[flag(Flag::AutoPlayPause, 76, [0x01, 0x81])],
+        ldac: Some(81),
+        dual_enabled: Some(82),
+        auto_power_off: Some(85),
+        limit_volume: Some(87),
+        sound_modes: Some((69, &ModesFormat::SPACE_ONE)),
+        equalizer: Some(shown(23, &EqFormat::ONE_CHANNEL_HEAR_ID)),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 90, 120],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: true,
+    dual_connection: true,
+    button_order: &[],
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
 
-/// Space Q45.
-pub(in super::super) const SPACE_Q45: SoundcoreModel = headphones(
-    SoundcoreModelId::SpaceQ45,
-    "Space Q45",
-    "Soundcore Space Q45",
-    Series::A,
-    [0x30, 0x40],
-);
+/// Space Q45. Its state also has the double press of the button (byte 47), the voice prompt (70) and the low battery prompt (71), which has
+/// another command than on the other models. The app reads none of these.
+pub(in super::super) const SPACE_Q45: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::SpaceQ45,
+    name: "Space Q45",
+    upstream_name: "Soundcore Space Q45",
+    series: Series::A,
+    code: [0x30, 0x40],
+    body: Body::Headband,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: headphones have no case
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 142,
+        // five unknown bytes, of which one looks like an age; then HearID with two channels of ten bands, its time, the custom curves and
+        // their compressed copy
+        personal: Personal::At(&[blank(72, 5, 0), blank(78, 24, 0), blank(103, 30, 0)]),
+        ambient_cycle: Some(48),
+        ldac: Some(61),
+        dual_enabled: Some(62),
+        auto_power_off: Some(65),
+        limit_volume: Some(67),
+        sound_modes: Some((49, &ModesFormat::SPACE_ONE_PRO)),
+        equalizer: Some(shown(23, &EqFormat::SPACE_Q45)),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 90, 120],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: true,
+    dual_connection: true,
+    button_order: &[],
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
 
 /// Space One Pro. A level of 0 is one step of ten. Its state also has Dolby Audio (byte 77), side tone (85) and the
 /// noise control voice prompt (86), which the app has no reading for.

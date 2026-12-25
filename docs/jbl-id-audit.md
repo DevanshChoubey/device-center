@@ -140,6 +140,12 @@ usage statistics (PairFree section 8; jblcli blocks the first two as well, jbl-c
 and one user reported that it does not work on the TUNE BUDS), `34` voice assistant (restarts the device), `80` and `81` audio and
 video mode (drops the link). It builds nothing that is not on its allowlist.
 
+## Looked at again under the rule of two sources (2026-12-25)
+
+- **TUNE BUDS: still read only.** Every project that has a change for them read it in JBL's app, which is one source.
+- **Off for the equalizer** of the Live 770NC and the Tune Flex 2: as before, one source, or two that differ.
+- **Tune Buds 2 (`210C`), which this app does not have:** Gadgetbridge (mirror `a96c488`, AGPL-3.0) and gijogadds/JBL-Headphones (`797cb5a`) both name it. It could join with a mock and its own check; it was not in this work.
+
 ## Left out
 
 Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77`, the serial

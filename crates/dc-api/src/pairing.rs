@@ -1231,14 +1231,23 @@ mod recognise_tests {
         assert_eq!(
             with_settings,
             [
+                "Liberty 3 Pro",
                 "Liberty 4",
                 "Liberty 4 NC",
                 "Liberty 4 Pro",
+                "Liberty 5",
+                "Life P3",
                 "Life Q30 / Q30",
                 "P30i / R50i NC",
                 "Q20i",
+                "R60i NC",
+                "Space 2",
                 "Space A40",
-                "Space One Pro"
+                "Space One",
+                "Space One Pro",
+                "Space Q45",
+                "Sport X20",
+                "V20i"
             ]
         );
     }
