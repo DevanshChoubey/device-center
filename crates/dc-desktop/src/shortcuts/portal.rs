@@ -5,7 +5,8 @@
 //! 2026-12-06): `CreateSession`, then `ListShortcuts` for what the desktop kept, and
 //! `BindShortcuts` when the user asks to choose keys. The desktop shows its own window, picks the
 //! final keys and may change them; its words for them (`trigger_description`) are shown as they
-//! are. `Activated` reports a press. Each call answers through a `Request` object's `Response`
+//! are. `Activated` reports a press, again and again while the key is held, and `Deactivated` that it
+//! was let go. Each call answers through a `Request` object's `Response`
 //! signal: 0 is success, 1 the user closed the window, anything else a failure.
 //!
 //! A desktop with no portal, or a portal without this interface, answers
@@ -17,11 +18,11 @@
 //! Everything blocking runs on this backend's own threads: one for the calls (a `BindShortcuts`
 //! waits for the user), one for the `Activated` signals.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -42,6 +43,8 @@ const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const APP_ID: &str = "device-center";
 /// A call (not the user's choice in the desktop's window) that hangs gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// A key that is held is reported again after at most this long. After a longer rest it was let go, although nobody said so.
+const REPEATS_WITHIN: Duration = Duration::from_millis(2_500);
 /// How many requests may wait for the portal thread.
 const REQUESTS: usize = 8;
 
@@ -238,32 +241,21 @@ impl Session {
 
     /// Reports each press of one of this session's shortcuts, on a thread of its own.
     fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>) {
-        let Ok(shortcuts) = proxy(&self.bus, PATH, SHORTCUTS) else {
+        let signals = proxy(&self.bus, PATH, SHORTCUTS).map(|p| p.receive_all_signals());
+        let Ok(Ok(signals)) = signals else {
+            tracing::warn!("shortcut presses cannot be heard");
             return;
         };
         let handle = self.handle.clone();
         let spawned = std::thread::Builder::new()
             .name("dc-shortcut-presses".to_owned())
             .spawn(move || {
-                let Ok(signals) = shortcuts.receive_signal("Activated") else {
-                    return;
-                };
+                let mut held = Held::default();
                 for message in signals {
                     if stopping.load(Ordering::Relaxed) {
                         return;
                     }
-                    let body = message.body();
-                    let Ok((session, id, _, _)) = body.deserialize::<(
-                        OwnedObjectPath,
-                        String,
-                        u64,
-                        HashMap<String, OwnedValue>,
-                    )>() else {
-                        continue;
-                    };
-                    if session == handle
-                        && let Some(action) = Action::from_id(&id)
-                    {
+                    if let Some(action) = pressed(&message, &handle, &mut held) {
                         sink(ShortcutEvent::Pressed(action));
                     }
                 }
@@ -280,6 +272,42 @@ impl Session {
             tracing::debug!(%error, "the shortcut session was not closed");
         }
     }
+}
+
+/// The shortcuts that are held down.
+#[derive(Default)]
+struct Held(BTreeMap<Action, Instant>);
+
+impl Held {
+    /// Whether this report is a new press, and not one that the desktop repeats.
+    fn pressed(&mut self, action: Action, now: Instant) -> bool {
+        let before = self.0.insert(action, now);
+        before.is_none_or(|then| now.saturating_duration_since(then) > REPEATS_WITHIN)
+    }
+
+    fn released(&mut self, action: Action) {
+        self.0.remove(&action);
+    }
+}
+
+/// The shortcut that was pressed, when `message` says so of the session that counts.
+fn pressed(message: &zbus::Message, current: &OwnedObjectPath, held: &mut Held) -> Option<Action> {
+    type Press = (OwnedObjectPath, String, u64, HashMap<String, OwnedValue>);
+    let header = message.header();
+    let down = match header.member()?.as_str() {
+        "Activated" => true,
+        "Deactivated" => false,
+        _ => return None,
+    };
+    let body = message.body();
+    let (session, id, _, _) = body.deserialize::<Press>().ok()?;
+    let ours = *current == session;
+    let action = Action::from_id(&id).filter(|_| ours)?;
+    if down {
+        return held.pressed(action, Instant::now()).then_some(action);
+    }
+    held.released(action);
+    None
 }
 
 fn proxy<'a>(
@@ -450,5 +478,20 @@ mod tests {
         assert_eq!(preferred_trigger(Action::Mute.suggested()), "CTRL+ALT+m");
         let keys = Keys::from_text("logo+shift+f12").unwrap();
         assert_eq!(preferred_trigger(keys), "SHIFT+LOGO+F12");
+    }
+
+    // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: a key held for 1.5 s sent `Activated` 36 times, then `Deactivated` once.
+    #[test]
+    fn a_shortcut_that_is_held_counts_once() {
+        let mut held = Held::default();
+        let began = Instant::now();
+        let at = |ms| began.checked_add(Duration::from_millis(ms)).unwrap();
+        assert!(held.pressed(Action::Mute, at(0)));
+        assert!((1..36).all(|n| !held.pressed(Action::Mute, at(500 + n * 28))));
+        assert!(held.pressed(Action::Connect, at(1_400)));
+        held.released(Action::Mute);
+        assert!(held.pressed(Action::Mute, at(1_600)));
+        // Nobody said that it was let go.
+        assert!(held.pressed(Action::Mute, at(9_000)));
     }
 }
