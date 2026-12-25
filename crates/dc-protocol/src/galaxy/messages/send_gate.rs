@@ -29,6 +29,7 @@
 use super::MessageError;
 use super::values::NoiseControl;
 use crate::galaxy::models::{GalaxyModel, GalaxyModelId};
+use crate::wire::{Basis, Source};
 
 /// Why the custom ambient sound is only shown where [`Disputes::custom_ambient_longer`] is set.
 const CUSTOM_AMBIENT_ONLY_SHOWN: &str = "changing this could change another setting of these earbuds as well, so \
@@ -240,6 +241,65 @@ pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
     }
 }
 
+/// What the equalizer preset rests on for the three models where nobody is known to have tried it: the number 0x86, one
+/// byte, 0 off, 1 bass boost, 2 soft, 3 dynamic, 4 clear, 5 treble boost. Each line opened again on 2026-12-25.
+///
+/// No public reading of Samsung's app gives this command with its values for one of these three, so each has two
+/// projects. That the projects of the Buds Live and Buds+ worked without each other is **not proven**
+/// (`docs/galaxy-id-audit.md`, "0x86"). None of them is `BudsLink`, whose number for it, 0x56, is Samsung's RF test command.
+pub(super) const EQUALIZER_BASIS: [(GalaxyModelId, Basis); 3] = [
+    // Written for this model alone (`requests.py` L23-L24; the six values `device.py` L11-L17, the acknowledgement it
+    // waits for L122-L131), and Gadgetbridge's one byte (L436-L437) with the list of this model's page
+    // (`devicesettings_galaxy_buds_pro.xml` L120-L123, `arrays.xml` L3267-L3274).
+    (
+        GalaxyModelId::BudsPro,
+        Basis::Separate([
+            equalizer_at(
+                "set_equalizer_type",
+                "https://github.com/tommie/pygalaxybuds/blob/2ba710a4d1619b0fb60add9d72b2322e14f32a41/src/galaxybuds/galaxybudspro/requests.py#L23",
+            ),
+            equalizer_at("set_equalizer", GADGETBRIDGE_EQUALIZER),
+        ]),
+    ),
+    // The same byte (this model has the same framing, L544), the list on its own page
+    // (`devicesettings_galaxy_buds_live.xml` L14-L15); and the crate below, whose program is named after the Buds
+    // Live and lists it first (JojiiOfficial/LiveBudsCli 37f27b5, `README.md` L8, L26).
+    (
+        GalaxyModelId::BudsLive,
+        Basis::Separate([
+            equalizer_at("set_equalizer", GADGETBRIDGE_EQUALIZER),
+            equalizer_at("EQUALIZER", GALAXY_BUDS_RS_EQUALIZER),
+        ]),
+    ),
+    // The crate reads the preset of this model at byte 11 (`extended_status_updated.rs` L103) and writes 0 to 5
+    // (`simple.rs` L47-L49, `bud_property.rs` L158-L168); GalaxyBudsClient writes the same byte
+    // (`SetEqualizerEncoder.cs` L22, L33, where it names the model).
+    (
+        GalaxyModelId::BudsPlus,
+        Basis::Separate([
+            equalizer_at("EQUALIZER", GALAXY_BUDS_RS_EQUALIZER),
+            equalizer_at(
+                "EQUALIZER = 134",
+                "https://github.com/timschneeb/GalaxyBudsClient/blob/b5906c4f0346f74a0c8ba65056c89c5225ae1d62/GalaxyBudsClient/Message/SppMessageEnums.cs#L164",
+            ),
+        ]),
+    ),
+];
+
+const GADGETBRIDGE_EQUALIZER: &str = "https://github.com/Freeyourgadget/Gadgetbridge/blob/a0948ee1cbc2a870f91d313f8e37df5f524465f7/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/galaxy_buds/GalaxyBudsProtocol.java#L80";
+
+const GALAXY_BUDS_RS_EQUALIZER: &str = "https://github.com/JojiiOfficial/GalaxyBuds-rs/blob/e9e6492ee08dadf6e4f2afeda4b16d80ce3a5c71/src/message/ids.rs#L7";
+
+/// A project that sends the equalizer as 0x86.
+const fn equalizer_at(name: &'static str, url: &'static str) -> Source {
+    Source::Command {
+        name,
+        id: 0x86,
+        url,
+        date: "2026-12-25",
+    }
+}
+
 /// Whether the equalizer preset (0x86, one byte: 0 off, else the preset number plus one) may be sent
 /// to a model.
 ///
@@ -273,13 +333,6 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         // `42 [86 01]`, and 1 in the next 0x61; `docs/FUNCIONALIDADES.md` L23: all six. Buds3: Sliv3er/Silverbud fd579bb,
         // `docs/PROTOCOL.md` L117: a real one answers `[134, 02]`. Buds FE: agentsc07/buds-sidekick 0c9cc51,
         // `docs/research/buds-hardware-findings.md` L16, and Oak-Master/PerfectSound bed3636, `README.md` L20, two owners.
-        //
-        // Read 2026-12-25, not from real earbuds. Buds Pro: tommie/pygalaxybuds 2ba710a, written for this model alone from
-        // Samsung's app (`requests.py` L23-L24, `device.py` L11-L17, L122-L131), and Gadgetbridge a0948ee
-        // (`GalaxyBudsProtocol.java` L80, L436-L437, `devicesettings_galaxy_buds_pro.xml` L120-L123, `arrays.xml` L3258-L3274).
-        // Buds Live: the same Gadgetbridge lines, `devicesettings_galaxy_buds_live.xml` L14-L17, and LiveBudsCli 37f27b5, first written for that model (`README.md` L8, L26). Buds+: JojiiOfficial's
-        // GalaxyBuds-rs e9e6492 (`simple.rs` L47-L49, `ids.rs` L7, `bud_property.rs` L134-L166, and the preset it reads back for
-        // this model, `extended_status_updated.rs` L103), whose LiveBudsCli lists the Buds+ (`README.md` L8, L25).
         GalaxyModelId::Buds2
         | GalaxyModelId::Buds2Pro
         | GalaxyModelId::Buds3Pro
@@ -287,10 +340,15 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         | GalaxyModelId::Buds4Pro
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds3
-        | GalaxyModelId::BudsFe
-        | GalaxyModelId::BudsPro
-        | GalaxyModelId::BudsLive
-        | GalaxyModelId::BudsPlus => Ok(()),
+        | GalaxyModelId::BudsFe => Ok(()),
+        // Nobody is known to have tried these. Sent for as long as the model has an entry with its sources.
+        GalaxyModelId::BudsPro | GalaxyModelId::BudsLive | GalaxyModelId::BudsPlus => {
+            if EQUALIZER_BASIS.iter().any(|(model, _)| *model == id) {
+                Ok(())
+            } else {
+                Err(MessageError::Disabled { what: "equalizer" })
+            }
+        }
         // The first Buds take two bytes, and whether the two projects that have them are separate is not known; for the Buds3 FE
         // GalaxyBudsClient is the only source.
         GalaxyModelId::Buds | GalaxyModelId::Buds3Fe => {

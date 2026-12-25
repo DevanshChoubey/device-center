@@ -198,6 +198,41 @@ async fn an_equalizer_preset_is_confirmed_by_its_acknowledgement() {
     nothing_else_sent(&h, 10_000).await;
 }
 
+// The three models nobody is known to have tried it on: no preset goes out before the earbuds' own status has said which one
+// is on, nor while that reading is of a link that is gone.
+#[tokio::test(start_paused = true)]
+async fn an_untried_equalizer_waits_for_the_preset_in_the_status() {
+    use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+    let h = session("").await;
+    let read = g(&h.state.borrow().clone()).clone();
+    let setting = GalaxySetting::Eq(GalaxyEq::BassBoost);
+    let unknown = Err(ApiError::StateUnknown {
+        feature: "equalizer",
+    });
+    for id in [
+        GalaxyModelId::BudsPro,
+        GalaxyModelId::BudsLive,
+        GalaxyModelId::BudsPlus,
+    ] {
+        let model = GALAXY_MODELS.iter().find(|m| m.id == id).unwrap();
+        let mut now = read.clone();
+        assert!(request_for(&setting, &now, model).is_ok(), "{id:?}");
+        for why in [
+            ReadError::NotReadYet,
+            ReadError::NoReply,
+            ReadError::NotReported,
+        ] {
+            now.eq = Reading::Error(why);
+            assert_eq!(request_for(&setting, &now, model), unknown, "{id:?}");
+        }
+        now.eq = Reading::Value {
+            value: WriteState::Confirmed(GalaxyEq::Dynamic),
+            freshness: Freshness::Stale { since: ms(40) },
+        };
+        assert_eq!(request_for(&setting, &now, model), unknown, "{id:?}");
+    }
+}
+
 // The same frame with no answer, and with an answer that names another preset: never shown as applied, never sent again.
 #[tokio::test(start_paused = true)]
 async fn an_equalizer_preset_without_its_acknowledgement_is_not_confirmed() {

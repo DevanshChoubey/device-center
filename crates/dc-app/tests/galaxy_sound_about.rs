@@ -90,7 +90,11 @@ fn six_presets_in_mock_order() {
         assert!(!rig.disabled(p), "{p}");
     }
     assert!(!shows(&rig, EQ_OFF), "{:?}", rig.painted_texts());
-    assert!(rig.has("Galaxy Buds Pro has presets only. There are no band sliders."));
+    // Nobody is known to have tried the presets on this model, and the group itself says so.
+    assert!(rig.has(
+        "Galaxy Buds Pro has presets only. There are no band sliders. As far as we know, nobody has tried the equalizer on \
+         this model yet. A change counts only when the earbuds confirm it."
+    ));
     assert!(shows(&rig, "Equalizer"), "the group title");
 }
 

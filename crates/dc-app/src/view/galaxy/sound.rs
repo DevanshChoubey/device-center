@@ -30,10 +30,19 @@ pub const PRESETS: [GalaxyEq; 6] = [
     GalaxyEq::TrebleBoost,
 ];
 
-/// The footnote under the equalizer group (mock :1082), with the name of the device's model.
+/// The footnote under the equalizer group (mock :1082), with the name of the device's model, and that nobody is known to have
+/// tried the presets on it, where that is so.
 pub fn eq_note(s: &DeviceSnapshot) -> String {
     let model = s.model.unwrap_or("This model");
-    format!("{model} has presets only. There are no band sliders.")
+    let note = format!("{model} has presets only. There are no band sliders.");
+    if s.galaxy_equalizer_not_tried() {
+        format!(
+            "{note} As far as we know, nobody has tried the equalizer on this model yet. A change counts only when the earbuds \
+             confirm it."
+        )
+    } else {
+        note
+    }
 }
 
 /// The line that says why the presets take no click: the reason the API gives on a model whose

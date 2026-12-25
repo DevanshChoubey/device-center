@@ -10,7 +10,7 @@
 //!
 //! Front ends may not name `dc_protocol` (rule C1), so the types they need are here.
 
-use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
+use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold, not_tried};
 use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModel};
 
 use crate::GALAXY_EQ_OFF;
@@ -314,6 +314,16 @@ pub fn galaxy_can_set_feature(
     feature: GalaxyFeature,
 ) -> Result<(), GalaxyRefusal> {
     galaxy_can_set(s, &feature.probe())
+}
+
+impl DeviceSnapshot {
+    /// Whether this is a Galaxy model whose equalizer can be changed though nobody is known to have tried it on one
+    /// (`dc-protocol`, `send_gate::not_tried`). The device page names it with the other settings of that kind
+    /// ([`DeviceSnapshot::settings_not_tried`]).
+    #[must_use]
+    pub fn galaxy_equalizer_not_tried(&self) -> bool {
+        model_of(self).is_some_and(|model| not_tried(model.id).contains(&"equalizer"))
+    }
 }
 
 /// The noise control modes the device's model takes, in the order Off, Noise Cancelling, Ambient
