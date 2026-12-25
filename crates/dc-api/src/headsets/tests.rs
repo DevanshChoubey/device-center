@@ -827,6 +827,109 @@ fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
     );
 }
 
+// Made up, in the layouts of steelmc 7f97b20b, `arctis/src/protocol.rs` L105-L182.
+#[test]
+fn an_arctis_9_is_changed_only_with_the_firmware_that_is_known() {
+    let nine = "dongle 1038 12c2\n";
+    let on = "out 00 20\nin aa 01 0f 20 03 00 f8 01 ee 64 64 01\n";
+    let known = "out 00 10\nin 01 01 02 00\n";
+    let level = |db: &str| format!("out 00 16\nin {db} 00 00 00\n");
+    let timer = "out 00 14\nin 07 08 00 00\n";
+    let rig = Rig::new(&format!("{nine}{on}{known}{}{known}{timer}", level("ee")));
+    let s = rig.one();
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
+    // Its voltage is not made into a level.
+    assert!(!matches!(s.battery(), Some(Reading::Value { .. })));
+    let change = format!(
+        "{nine}{known}{on}out 00 06 00 f8\n{on}{known}{}",
+        level("f8")
+    );
+    assert_eq!(
+        rig.set(&change, HeadsetSetting::Sidetone(2)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+    let hour =
+        format!("{nine}{known}{on}out 00 04 00 0e 10\n{on}{known}out 00 14\nin 0e 10 00 00\n");
+    assert_eq!(
+        rig.set(&hour, HeadsetSetting::PowerOff(60)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // Another firmware, and a headset that is off: nothing is changed.
+    let other = format!("{nine}out 00 10\nin 01 02 02 00\n");
+    assert!(matches!(
+        rig.set(&other, HeadsetSetting::Sidetone(1)),
+        Err(ApiError::Refused { .. })
+    ));
+    let off = format!("{nine}{known}out 00 20\nin aa 02 00 00\n");
+    assert_eq!(
+        rig.set(&off, HeadsetSetting::Sidetone(1)),
+        Err(ApiError::NotConnected)
+    );
+}
+
+// Made up, in the layouts of Linux-Arctis-Manager 1ccd4e4, `base_arctis_nova_pro_wireless.yaml` L189-L255.
+#[test]
+fn a_nova_pro_wireless_is_read_and_changed() {
+    let pro = "dongle 1038 12e0\n";
+    let wireless = |timer: u8, state: u8| {
+        format!("out 06 b0\nin 06 b0 00 00 01 02 08 08 05 00 00 0a {timer:02x} 00 08 {state:02x}\n")
+    };
+    let audio = |level: u8| {
+        let bands = "14 ".repeat(10);
+        format!("out 06 20\nin 06 20 00 1e 02 00 04 {bands}0a {level:02x} 01 64 64\n")
+    };
+    let rig = Rig::new(&format!(
+        "{pro}{}{}{}",
+        wireless(5, 8),
+        audio(1),
+        wireless(5, 8)
+    ));
+    let s = rig.one();
+    assert_eq!(
+        s.battery(),
+        Some(&battery(Charge::Level(Level::Full), Some(false), 0))
+    );
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
+    assert!(s.settings_not_tried().is_some());
+    let on = wireless(5, 8);
+    let change = format!("{pro}{on}out 06 39 03\nout 06 09\n{on}{}", audio(3));
+    assert_eq!(
+        rig.set(&change, HeadsetSetting::Sidetone(3)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // 60 minutes are number 6.
+    let hour = format!("{pro}{on}out 06 c1 06\nout 06 09\n{0}{0}", wireless(6, 8));
+    assert_eq!(
+        rig.set(&hour, HeadsetSetting::PowerOff(60)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let off = format!("{pro}{}", wireless(5, 1));
+    assert_eq!(
+        rig.set(&off, HeadsetSetting::Sidetone(0)),
+        Err(ApiError::NotConnected)
+    );
+}
+
+// Made up, in the layout of the Nova 5, which the maker's file gives this one too.
+#[test]
+fn a_nova_3_wireless_answers_as_a_nova_5() {
+    let three = "dongle 1038 2269\n";
+    let on = "out 00 b0\nin b0 03 00 4c 03 64 64 00\n";
+    let timer = "out 00 a0\nin a0 1e 00 00 00\n";
+    let rig = Rig::new(&format!(
+        "{three}{on}out 00 20\n{}{timer}",
+        nova_five_audio(4)
+    ));
+    let s = rig.one();
+    assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
+    assert_eq!((s.sidetone_max, s.not_tried), (10, true));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(4), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
+}
+
 #[test]
 fn a_model_nobody_tried_says_so() {
     let rig = Rig::new(&format!("dongle 1038 22a1\n{NOVA_READ}"));

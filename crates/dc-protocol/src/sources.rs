@@ -35,6 +35,14 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/aerox/",
         names: "the firmware 1.2.4 of the Aerox 9 Wireless and of its receiver, the handler of each command",
     },
+    Official {
+        starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/arctis/",
+        names: "the firmware 1.1 of the transmitter of the Arctis 9, the handler of each command",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml",
+        names: "SteelSeries' own base_arctis_nova_pro_wireless.device (docs/v3-backlog.md L303 there)",
+    },
 ];
 
 /// What the maker's own thing is that `url` leads to; `None` for an ordinary source.

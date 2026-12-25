@@ -148,10 +148,30 @@ fn each_model_takes_exactly_these_frames() {
         each(&[0, 0xA3], [0, 1, 5, 10, 15, 30, 45, 60, 75, 90]),
     ]
     .concat();
+    // -64, -18, -8 and -3 dB; seconds with the high byte first. No save.
+    let nine = [
+        vec![vec![0, 0x10], vec![0, 0x20], vec![0, 0x16], vec![0, 0x14]],
+        each(&[0, 6, 0], [0xC0, 0xEE, 0xF8, 0xFD]),
+        [0_u16, 60, 300, 600, 900, 1800, 2700, 3600, 4500, 5400]
+            .map(|s| [&[0, 4, 0][..], &s.to_be_bytes()].concat())
+            .to_vec(),
+    ]
+    .concat();
+    let nova_pro = [
+        vec![vec![6, 0xB0], vec![6, 0x20], vec![6, 0x09]],
+        each(&[6, 0x39], 0..=3),
+        each(&[6, 0xC1], 0..=6),
+    ]
+    .concat();
     let expected = [
+        ((0x1038, 0x12C2), nine),
+        ((0x1038, 0x12E0), nova_pro),
         ((0x1038, 0x227E), nova_settings.clone()),
         ((0x1038, 0x22A1), nova_settings),
-        ((0x1038, 0x2232), nova_five),
+        ((0x1038, 0x2232), nova_five.clone()),
+        ((0x1038, 0x2269), nova_five),
+        ((0x1038, 0x2212), nova.clone()),
+        ((0x1038, 0x220A), nova.clone()),
         ((0x1038, 0x2202), nova.clone()),
         ((0x1038, 0x220E), nova),
         ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
@@ -198,9 +218,9 @@ fn pro_x_2_frames() -> Vec<Vec<u8>> {
     questions.into_iter().chain(levels).chain(minutes).collect()
 }
 
-// Rule H2: two independent sources for every id, at least one of them from a real headset.
+// The owner, 2026-12-25: one official source is enough. Without one: two independent ones, at least one from a real headset.
 #[test]
-fn every_command_has_two_projects_and_one_real_headset() {
+fn every_command_has_an_official_source_or_two_with_a_real_headset() {
     fn project(p: &Proof) -> &str {
         p.url
             .strip_prefix("https://github.com/")
@@ -208,8 +228,13 @@ fn every_command_has_two_projects_and_one_real_headset() {
             .unwrap()
     }
     for s in SENT {
-        assert!(s.proofs.iter().any(|p| p.real), "{}", s.name);
-        assert_ne!(project(&s.proofs[0]), project(&s.proofs[1]), "{}", s.name);
+        let official = s
+            .proofs
+            .iter()
+            .any(|p| crate::sources::official(p.url).is_some());
+        let real = s.proofs.iter().any(|p| p.real);
+        let two = project(&s.proofs[0]) != project(&s.proofs[1]);
+        assert!(official || (real && two), "{}", s.name);
         for p in &s.proofs {
             // A pinned commit, and a line unless it is a capture file.
             let (_, at) = p.url.split_once("/blob/").unwrap();
@@ -304,6 +329,36 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
     assert_eq!(
         never(Family::NovaSteps, &[0, 0x39, 1]),
         Refusal::NotListed(0x39)
+    );
+}
+
+#[test]
+fn an_arctis_9_and_a_nova_pro_are_sent_nothing_else() {
+    let never = |family, bytes: &[u8]| check(family, bytes, None).unwrap_err();
+    for command in [1, 2, 0x0C, 0x25, 0xFF] {
+        let refusal = never(Family::ArctisNine, &[0, command]);
+        assert!(matches!(refusal, Refusal::NeverSent(_)), "{command:X}");
+    }
+    // Its save; a level between the four, one without the 0, 91 minutes, half a minute.
+    assert_eq!(never(Family::ArctisNine, &[0, 9]), Refusal::NotListed(9));
+    for wrong in [
+        &[0, 6, 0, 0xF0][..],
+        &[0, 6, 0xEE],
+        &[0, 4, 0, 0x15, 0x54],
+        &[0, 4, 0, 0, 30],
+        &[0, 4, 10],
+    ] {
+        let command = u32::from(wrong[1]);
+        assert_eq!(never(Family::ArctisNine, wrong), Refusal::Value(command));
+    }
+    assert_eq!(
+        never(Family::NovaPro, &[6, 0x27, 1]),
+        Refusal::NeverSent("high gain")
+    );
+    assert_eq!(never(Family::NovaPro, &[6, 0xC1, 7]), Refusal::Value(0xC1));
+    assert_eq!(
+        never(Family::NovaPro, &[6, 0x33, 1]),
+        Refusal::NotListed(0x33)
     );
 }
 

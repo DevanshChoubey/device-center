@@ -6,6 +6,7 @@
 
 use thiserror::Error;
 
+use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
@@ -145,6 +146,8 @@ const ARCTIS_ONE: &[Family] = &[Family::ArctisOne];
 const ARCTIS_SEVEN: &[Family] = &[Family::ArctisSeven];
 const OLDER_ARCTIS: &[Family] = &[Family::ArctisOne, Family::ArctisSeven];
 const ARCTIS_PRO: &[Family] = &[Family::ArctisPro];
+const ARCTIS_NINE: &[Family] = &[Family::ArctisNine];
+const NOVA_PRO: &[Family] = &[Family::NovaPro];
 const HIDPP: &[Family] = &[Family::HidPp];
 const CENTURION: &[Family] = &[Family::Centurion];
 const VOID: &[Family] = &[Family::CorsairVoid];
@@ -249,6 +252,24 @@ macro_rules! lam_older {
     ($at:literal) => {
         concat!(
             "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/",
+            $at
+        )
+    };
+}
+/// The same commit: the maker's own file for the Nova Pro Wireless. Official ([`crate::sources`]).
+macro_rules! lam_pro {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml#",
+            $at
+        )
+    };
+}
+/// `milescoviello/steelmc`, 7f97b20, MIT: a real Arctis 9, every setting changed, read back and put back.
+macro_rules! nine {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/arctis/",
             $at
         )
     };
@@ -415,6 +436,116 @@ pub static SENT: &[Sent] = &[
             told(lam_older!("base_arctis_7.yaml#L69-L76")),
         ],
     ),
+    read(
+        ARCTIS_NINE,
+        0x10,
+        "firmware versions",
+        [
+            real(nine!("src/protocol.rs#L20")),
+            real(nine!("README.md?plain=1#L43-L51")),
+        ],
+    ),
+    read(
+        ARCTIS_NINE,
+        0x20,
+        "status",
+        [
+            real(nine!("src/protocol.rs#L27")),
+            told(hc_later!("steelseries_arctis_9.hpp#L63-L77")),
+        ],
+    ),
+    read(
+        ARCTIS_NINE,
+        0x16,
+        "sidetone",
+        [
+            real(nine!("src/protocol.rs#L24")),
+            real(nine!("README.md?plain=1#L50-L51")),
+        ],
+    ),
+    change(
+        ARCTIS_NINE,
+        0x06,
+        "sidetone",
+        (0, 3),
+        [
+            real(nine!("src/protocol.rs#L35-L42")),
+            told(hc_later!("steelseries_arctis_9.hpp#L79-L105")),
+        ],
+    ),
+    read(
+        ARCTIS_NINE,
+        0x14,
+        "power-off timer",
+        [
+            real(nine!("src/protocol.rs#L22")),
+            real(nine!("README.md?plain=1#L50-L51")),
+        ],
+    ),
+    change(
+        ARCTIS_NINE,
+        0x04,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(nine!("src/protocol.rs#L33-L51")),
+            told(hc_later!("steelseries_arctis_9.hpp#L107-L121")),
+        ],
+    ),
+    read(
+        NOVA_PRO,
+        0xB0,
+        "wireless settings",
+        [
+            told(lam_pro!("L235-L255")),
+            told(hc_later!(
+                "steelseries_arctis_nova_pro_wireless.hpp#L81-L121"
+            )),
+        ],
+    ),
+    read(
+        NOVA_PRO,
+        0x20,
+        "audio settings",
+        [told(lam_pro!("L189-L219")), told(lam_pro!("L336-L337"))],
+    ),
+    change(
+        NOVA_PRO,
+        0x39,
+        "sidetone",
+        (0, 3),
+        [
+            told(lam_pro!("L90-L93")),
+            told(hc_later!(
+                "steelseries_arctis_nova_pro_wireless.hpp#L123-L154"
+            )),
+        ],
+    ),
+    change(
+        NOVA_PRO,
+        0xC1,
+        "power-off timer",
+        (0, 6),
+        [
+            told(lam_pro!("L179-L182")),
+            told(hc_later!(
+                "steelseries_arctis_nova_pro_wireless.hpp#L168-L197"
+            )),
+        ],
+    ),
+    Sent {
+        families: NOVA_PRO,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            told(lam_pro!("L66-L68")),
+            told(hc_later!(
+                "steelseries_arctis_nova_pro_wireless.hpp#L74-L78"
+            )),
+        ],
+    },
     read(
         HIDPP,
         call(0x0000, 0),
@@ -877,6 +1008,48 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it changes how the headset and its dongle talk to each other",
     },
     NeverSent {
+        families: ARCTIS_NINE,
+        command: 0x01,
+        name: "reset",
+        why: "it resets the headset, and can wipe every setting",
+    },
+    NeverSent {
+        families: ARCTIS_NINE,
+        command: 0x02,
+        name: "firmware update",
+        why: "the transmitter stops being one",
+    },
+    NeverSent {
+        families: ARCTIS_NINE,
+        command: 0x0C,
+        name: "device data",
+        why: "it writes what the maker stored",
+    },
+    NeverSent {
+        families: ARCTIS_NINE,
+        command: 0x25,
+        name: "device data",
+        why: "it writes what the maker stored",
+    },
+    NeverSent {
+        families: ARCTIS_NINE,
+        command: 0xFF,
+        name: "factory functions",
+        why: "they are for the maker",
+    },
+    NeverSent {
+        families: NOVA_PRO,
+        command: 0xFD,
+        name: "factory reset",
+        why: "it wipes every setting",
+    },
+    NeverSent {
+        families: NOVA_PRO,
+        command: 0x27,
+        name: "high gain",
+        why: "it makes everything much louder at once",
+    },
+    NeverSent {
         families: OLDER_ARCTIS,
         command: 0x01,
         name: "reset",
@@ -1059,6 +1232,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::ArctisOne => arctis_one(request),
         Family::ArctisSeven => arctis_seven(request),
         Family::ArctisPro => arctis_pro(request),
+        Family::ArctisNine => arctis_nine(request),
+        Family::NovaPro => nova_pro(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
         Family::CorsairVoid => match request {
@@ -1133,6 +1308,38 @@ fn arctis_pro(request: Request) -> Option<Vec<u8>> {
         | Request::SetPowerOff(_)
         | Request::Save
         | Request::FindFeature(_) => None,
+    }
+}
+
+/// Its commands have a 0 before their value. Saving was tried by nobody, so it is not sent.
+fn arctis_nine(request: Request) -> Option<Vec<u8>> {
+    match request {
+        // Its versions: only the firmware whose commands are known is asked for more.
+        Request::Connection => Some(vec![0, 0x10]),
+        Request::Status => Some(vec![0, 0x20]),
+        Request::Sidetone => Some(vec![0, 0x16]),
+        Request::SetSidetone(level) => {
+            let level = SIDETONES.get(usize::from(level))?;
+            Some(vec![0, 0x06, 0, *level])
+        }
+        Request::PowerOff => Some(vec![0, 0x14]),
+        Request::SetPowerOff(minutes) => {
+            let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
+            Some(vec![0, 0x04, 0, high, low])
+        }
+        Request::Charging | Request::Save | Request::FindFeature(_) => None,
+    }
+}
+
+fn nova_pro(request: Request) -> Option<Vec<u8>> {
+    match request {
+        // The timer is in the same answer.
+        Request::Status | Request::PowerOff => Some(vec![6, 0xB0]),
+        Request::Sidetone => Some(vec![6, 0x20]),
+        Request::SetSidetone(level) => Some(vec![6, 0x39, level]),
+        Request::SetPowerOff(minutes) => Some(vec![6, 0xC1, super::nova_pro::number(minutes)?]),
+        Request::Save => Some(vec![6, 0x09]),
+        Request::Charging | Request::Connection | Request::FindFeature(_) => None,
     }
 }
 
@@ -1253,7 +1460,8 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (Family::NovaPercent | Family::NovaSteps | Family::NovaFive, [0, command, rest @ ..])
-        | (Family::ArctisOne | Family::ArctisSeven, [0x06, command, rest @ ..])
+        | (Family::ArctisOne | Family::ArctisSeven | Family::NovaPro, [0x06, command, rest @ ..])
+        | (Family::ArctisNine, [0, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
         | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])
@@ -1345,6 +1553,16 @@ fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), R
     }
     let fits = match (sent.values, rest) {
         (None, []) => true,
+        (Some(_), [0, level]) if (family, command) == (Family::ArctisNine, 0x06) => {
+            SIDETONES.contains(level)
+        }
+        (Some((low, high)), [0, first, second])
+            if (family, command) == (Family::ArctisNine, 0x04) =>
+        {
+            let seconds = u16::from_be_bytes([*first, *second]);
+            (low..=high).any(|m| u16::from(m).checked_mul(60) == Some(seconds))
+        }
+        (Some(_), _) if family == Family::ArctisNine => false,
         (Some((low, high)), [value]) if command != CLOUD_THREE_TIMER => {
             (low..=high).contains(value)
         }
