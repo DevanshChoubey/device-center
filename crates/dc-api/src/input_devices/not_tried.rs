@@ -48,6 +48,15 @@ impl InputSnapshot {
             .then(|| self.told("to change layer 2 of this model yet"))
     }
 
+    /// The same for turning a key off and for media keys, when only another key was seen to be put on one.
+    #[must_use]
+    pub fn media_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        let can = keys.offers.iter().any(|o| o.read_only.is_none());
+        (can && keys.media_not_tried)
+            .then(|| self.told("to turn a key off or make it a media key on this model yet"))
+    }
+
     /// The same for how far its keys are pressed.
     #[must_use]
     pub fn depths_not_tried(&self) -> Option<String> {
@@ -62,6 +71,17 @@ impl InputSnapshot {
         let keys = self.keys.as_ref()?;
         (keys.limits.is_some() && keys.rapid_not_tried)
             .then(|| self.told("to turn rapid trigger on or off on this model yet"))
+    }
+
+    /// One sentence for both, for a page that has both.
+    #[must_use]
+    pub fn depth_page_not_tried(&self) -> Option<String> {
+        match (self.depths_not_tried(), self.rapid_not_tried()) {
+            (Some(_), Some(_)) => Some(self.told(
+                "to change how deep a key of this model must go, or to turn rapid trigger on or off on it, yet",
+            )),
+            (one, other) => one.or(other),
+        }
     }
 
     fn told(&self, what: &str) -> String {

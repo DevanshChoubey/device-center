@@ -23,6 +23,8 @@ fn backup() -> KeyBackup {
         keys: [key(0), key(1)].concat(),
         depths: Vec::new(),
         bytes: Vec::new(),
+        left: Vec::new(),
+        tried: Vec::new(),
         written: Vec::new(),
     };
     stored.try_into().unwrap()

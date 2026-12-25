@@ -101,6 +101,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
         let not_tried = [
             device.keys_not_tried(),
             device.layer_not_tried(),
+            device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
         ];

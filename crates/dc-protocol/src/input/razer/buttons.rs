@@ -424,6 +424,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
                 .collect(),
         },
         not_tried: layout.is_some() && !mouse.tried,
+        media_not_tried: false,
         layer_not_tried: layout.is_some() && mouse.tried && mouse.second == Second::NotTried,
         functions: if layout.is_some() {
             mouse.functions()

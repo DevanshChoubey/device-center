@@ -1590,7 +1590,7 @@ device already has. Nothing else on that page moves.
 - **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
   what it is good for, and what it costs.
 - **Wheel stage** (Razer Naga V2 Pro): six chips, 1 to 6, in the group "Wheel". The names in the maker's app follow the order chosen there, and Device Center does
-  not read that order, so the line under the title says that the number's feel is set there. A stage that is switched off there is not taken, and the row says so
+  not read that order, so the line under the title says that the number's feel, and how many there are, is set there, and that a higher number may do nothing. A stage that is switched off there is not taken, and the row says so
   like every change that is not confirmed.
 - **Light of the keys:** one row of chips, "Automatic", "Off" and the levels 1 to 7, in the group "Lighting". Automatic is how the keyboard comes, and always there to go back to. A level
   that was set with the keyboard's own keys is said in words, "level 5, set with the keyboard's own keys", and no chip is chosen: it ends by itself. When another program switched the
@@ -1599,7 +1599,11 @@ device already has. Nothing else on that page moves.
   before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
   no source knows, it is not turned on.
 - **A keyboard of which only the keys are known** (`in-keys-only`, the SteelSeries Apex Pro TKL of 2023): its page has the group "Keys" with the row that leads to them, and the
-  footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet".
+  footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet". The page of the keys (`in-keys-untried-media`) says that
+  nobody has tried to turn a key off or to make it a media key.
+- **Another profile** (`in-keys-other-profile`): that keyboard has five profiles and does not say which it uses. When a key does neither what it did at first nor what it was changed to
+  here, nothing is changed or put back. The footnote says why and what helps, no key has choices, and the row on the keyboard's page says "The keyboard can be using another profile".
+- **Depth and rapid trigger** nobody has tried on a model: one sentence names both, "to change how deep a key of this model must go, or to turn rapid trigger on or off on it, yet".
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the

@@ -502,6 +502,7 @@ impl Buttons {
             kept: false,
             not_tried: !self.mouse.seen.contains(&self.model.product),
             functions: Vec::new(),
+            media_not_tried: false,
             layer_not_tried: false,
             depths_not_tried: false,
             rapid_not_tried: false,

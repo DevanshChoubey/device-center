@@ -37,7 +37,8 @@ pub(super) const SET: u8 = 0x36;
 /// Its product id.
 pub(super) const PRODUCT: u16 = 0x1628;
 const LAYER: u8 = 0;
-/// The profile of a backup: it is asked what its keys do now.
+/// The profile of a backup: it is asked what its keys do now. It has five, each with its own keys, and one is chosen on
+/// the keyboard; which one is not known, so nothing is written over keys that are not ours (`KeyBackup::is_other`).
 const LIVE: u8 = 0;
 /// A key with its number.
 const FIELD: usize = 6;
@@ -213,7 +214,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
 enum Job {
     Read,
     Change { new: RawKey },
-    Restore { backup: Vec<RawKey> },
+    Restore,
 }
 
 /// Where it stands.
@@ -231,6 +232,8 @@ enum Step {
 #[derive(Debug)]
 pub struct Keys {
     job: Job,
+    /// The copy, when something is to be changed.
+    backup: Option<KeyBackup>,
     step: Step,
     questions: u8,
     /// What the whole map should be in the end.
@@ -242,9 +245,10 @@ pub struct Keys {
 }
 
 impl Keys {
-    const fn new(job: Job) -> Self {
+    const fn new(job: Job, backup: Option<KeyBackup>) -> Self {
         Self {
             job,
+            backup,
             step: Step::Before,
             questions: 0,
             asked: Vec::new(),
@@ -255,11 +259,11 @@ impl Keys {
     }
 
     pub(in crate::input) const fn read() -> Self {
-        Self::new(Job::Read)
+        Self::new(Job::Read, None)
     }
 
     pub(in crate::input) fn change(
-        backup: &KeyBackup,
+        backup: &mut KeyBackup,
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
@@ -284,12 +288,12 @@ impl Keys {
             position,
             block,
         };
-        Ok(Self::new(Job::Change { new }))
+        backup.ask(new);
+        Ok(Self::new(Job::Change { new }, Some(backup.clone())))
     }
 
     pub(in crate::input) fn restore(backup: &KeyBackup) -> Self {
-        let backup = backup.keys().to_vec();
-        Self::new(Job::Restore { backup })
+        Self::new(Job::Restore, Some(backup.clone()))
     }
 
     fn reading(raw: Vec<RawKey>) -> KeyReading {
@@ -317,6 +321,7 @@ impl Keys {
             kept: false,
             not_tried: false,
             functions: Vec::new(),
+            media_not_tried: true,
             layer_not_tried: false,
             depths_not_tried: false,
             rapid_not_tried: false,
@@ -346,6 +351,9 @@ impl Keys {
 
     /// The map is read: what is to be written?
     fn decide(&mut self, raw: Vec<RawKey>) {
+        if self.backup.as_ref().is_some_and(|b| b.is_other(&raw)) {
+            return self.end(KeyOutcome::Refused(NotChanged::OtherKeys));
+        }
         self.writes = match self.job.clone() {
             Job::Read => return self.end(KeyOutcome::Read(Self::reading(raw))),
             Job::Change { new } => {
@@ -358,7 +366,9 @@ impl Keys {
                 }
                 writes
             }
-            Job::Restore { backup } => {
+            Job::Restore => {
+                let backup = self.backup.as_ref().map(|b| b.keys().to_vec());
+                let backup = backup.unwrap_or_default();
                 let writes = plan(&backup, &raw).writes;
                 self.asked = backup;
                 writes

@@ -397,6 +397,9 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         "Keys",
         &render::reading(&keys.map, |_| copy.to_owned()),
     )];
+    if let Some(why) = keys.other_keys {
+        lines.push(render::value_line("", &format!("Not changed: {why}.")));
+    }
     for older in &keys.older {
         let made = older.made.map_or_else(
             || "of a day not known".to_owned(),

@@ -67,6 +67,39 @@ fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
     assert!(!says(&keys_of(&board).0, NOBODY));
     let depths = "nobody has tried to change how deep a key of this model must go yet.";
     assert!(says(&depths_of(&board).0, depths));
+    // Where neither was tried, both are named.
+    board.keys.as_mut().unwrap().rapid_not_tried = true;
+    let both = "nobody has tried to change how deep a key of this model must go, or to turn rapid trigger on or off on \
+                it, yet. A change counts only when the keyboard confirms it.";
+    assert!(says(&depths_of(&board).0, both));
+    board.keys.as_mut().unwrap().depths_not_tried = false;
+    let rapid = "nobody has tried to turn rapid trigger on or off on this model yet.";
+    assert!(says(&depths_of(&board).0, rapid));
+    // Of a keyboard where only another key was put on one.
+    board.keys.as_mut().unwrap().media_not_tried = true;
+    let media = "nobody has tried to turn a key off or make it a media key on this model yet.";
+    assert!(says(&keys_of(&board).0, media));
+}
+
+#[test]
+fn keys_that_can_be_of_another_profile_are_not_changed() {
+    let mut board = fun60();
+    let keys = board.keys.as_mut().unwrap();
+    keys.other_keys = Some("synthetic");
+    keys.changed.clear();
+    for offer in &mut keys.offers {
+        offer.read_only = Some("the keyboard can be using another profile".to_owned());
+    }
+    let (rig, _) = keys_of(&board);
+    let says = |what: &str| painted(&rig).iter().any(|t| t.contains(what));
+    assert!(says(
+        "so nothing is changed here. Choose the profile you changed first"
+    ));
+    hides(
+        "fixed",
+        &rig,
+        &["Put every original back\u{2026}", "F keys"],
+    );
 }
 
 #[test]
