@@ -1,7 +1,10 @@
 //! What `dcx` prints for the readings of JBL devices.
 
 use dc_api::DeviceSnapshot;
-use dc_api::jbl::{Equalizer, JblReadings, JblSetting, NoiseMode, SpatialSound};
+use dc_api::jbl::{
+    Equalizer, JblReadings, JblSetting, NoiseMode, PowerOff, SpatialSound, VoiceAware,
+    balance_words,
+};
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
@@ -27,6 +30,10 @@ pub(crate) fn lines(j: &JblReadings) -> Vec<(String, String)> {
         line("Low-volume equalizer", &j.low_volume_equalizer, |v| {
             switch(*v)
         }),
+        line("Balance", &j.balance, |v| balance_words(*v)),
+        line("Voice prompts", &j.voice_prompts, |v| switch(*v)),
+        line("VoiceAware", &j.voice_aware, |v| voice(*v).to_owned()),
+        line("Automatic power off", &j.power_off, |v| power_off(*v)),
     ]
 }
 
@@ -55,6 +62,26 @@ pub(crate) fn confirmed_value(
         JblSetting::LowVolumeEqualizer(_) => {
             crate::confirmed(&j.low_volume_equalizer, |v| switch(*v))
         }
+        JblSetting::VoicePrompts(_) => crate::confirmed(&j.voice_prompts, |v| switch(*v)),
+        JblSetting::VoiceAware(_) => crate::confirmed(&j.voice_aware, |v| voice(*v).to_owned()),
+        JblSetting::Balance(_) => crate::confirmed(&j.balance, |v| balance_words(*v)),
+        JblSetting::PowerOff(_) => crate::confirmed(&j.power_off, |v| power_off(*v)),
+    }
+}
+
+const fn voice(v: VoiceAware) -> &'static str {
+    match v {
+        VoiceAware::Off => "Off",
+        VoiceAware::Low => "Low",
+        VoiceAware::Mid => "Medium",
+        VoiceAware::High => "High",
+    }
+}
+
+fn power_off(v: PowerOff) -> String {
+    match v {
+        PowerOff::Never => "Never".to_owned(),
+        PowerOff::After(minutes) => format!("{minutes} minutes"),
     }
 }
 

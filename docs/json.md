@@ -506,6 +506,10 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
 | `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
 | `low_volume_equalizer` | On or off (Live 770NC only) |
+| `voice_prompts` | On or off: spoken, or tones (Live 770NC only) |
+| `voice_aware` | `off`, `low`, `medium`, `high` (Live 770NC only) |
+| `balance` | -15 (left) to 15 (right), 0 is the middle (Live 770NC only) |
+| `auto_power_off` | `off`, or `after_minutes` (Live 770NC only) |
 
 What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.

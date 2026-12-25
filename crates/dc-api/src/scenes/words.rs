@@ -14,7 +14,7 @@ use crate::input_devices::{
     SleepTimer, WheelMode, function_word, key_action_word, lift_word,
 };
 use crate::jabra::JabraSetting;
-use crate::jbl::JblSetting;
+use crate::jbl::{JblSetting, PowerOff};
 use crate::json::Json;
 use crate::nothing::NothingSetting;
 use crate::oppo::{Feature, OppoSetting};
@@ -212,6 +212,13 @@ fn bluetooth(setting: &Setting) -> Words {
             JblSetting::Equalizer(p) => of(EQUALIZER, said(p)),
             JblSetting::SpatialSound(v) => of("Spatial sound", said(v)),
             JblSetting::LowVolumeEqualizer(on) => of("Low-volume equalizer", on_off(*on)),
+            JblSetting::VoicePrompts(on) => of("Voice prompts", on_off(*on)),
+            JblSetting::VoiceAware(v) => of("VoiceAware", said(v)),
+            JblSetting::Balance(v) => of("Balance", crate::jbl::balance_words(*v)),
+            JblSetting::PowerOff(PowerOff::Never) => of("Automatic power off", "Never".to_owned()),
+            JblSetting::PowerOff(PowerOff::After(m)) => {
+                of("Automatic power off", minutes_words((*m).into()))
+            }
         },
         Setting::Huawei(s) => match s {
             HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),

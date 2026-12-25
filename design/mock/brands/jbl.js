@@ -12,6 +12,7 @@
     { type: "modes", key: "noise", title: "Noise control", value: "nc", options: modes, words: v => WORDS[v] || v }, ...more] });
   const sound = more => ({ title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", value: "Bass", options: PRESETS }, ...more] });
   const level = { type: "slider", key: "level", title: "Noise cancelling level", value: 6, min: 1, max: 7, words: v => `${v} of 7` };
+  const balance = v => v == 0 ? "Middle" : v < 0 ? `${-v} to the left` : `${v} to the right`;
   /* The Fast Pair page (fastpair.js) with one more group. */
   const fastPair = d => ({ groups: [
     { title: "Noise control", rows: [{ type: "value", title: "Noise control", value: null, sub: `${d.name} did not answer.` }] },
@@ -36,7 +37,11 @@
         parts: [{ key: "main", label: "Headphones", pct: 90 }],
         page: page(() => ({ groups: [noise(MODES), sound([
           { type: "choice", key: "spatial", title: "Spatial sound", value: "Music", options: SPATIAL },
-          { type: "switch", key: "low", title: "Low-volume equalizer", sub: "Changes the sound at low volume", value: "off" }])] })) },
+          { type: "switch", key: "low", title: "Low-volume equalizer", sub: "Changes the sound at low volume", value: "off" },
+          { type: "slider", key: "balance", title: "Balance", value: 0, min: -15, max: 15, words: balance }]), { title: "More settings", rows: [
+          { type: "choice", key: "voice", title: "VoiceAware", sub: "How much of your own voice you hear in a call", value: "Off", options: ["Off", "Low", "Medium", "High"].map(p => [p, p]) },
+          { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" },
+          { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) }] }] })) },
       { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
         page: page(() => ({ groups: [noise(MODES, [level]), sound([])] })) },
       { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
@@ -52,6 +57,8 @@
       "jbl-eq-wait": ["Preset waiting", { dev: "jlive", f: { eq: "Bass>Club" } }],
       "jbl-eq-custom": ["A curve of the JBL app", { dev: "jlive", f: { eq: "Custom" } }],
       "jbl-spatial-failed": ["Spatial sound not confirmed", { dev: "jlive", f: { spatial: "Music!Game" } }],
+      "jbl-balance-wait": ["Balance waiting", { dev: "jlive", f: { balance: "0>-5" } }],
+      "jbl-poweroff-failed": ["Power off not confirmed", { dev: "jlive", f: { poweroff: "Never!1 hour" } }],
       "jbl-buds": ["Earbuds with a level", { dev: "jflex" }],
       "jbl-level-wait": ["Level waiting", { dev: "jflex", f: { level: "6>3" } }],
       "jbl-modes": ["Only the modes", { dev: "jwave" }],

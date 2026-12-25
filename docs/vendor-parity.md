@@ -422,7 +422,7 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 5 | Light below the keys; LED matrix | VIA, version 11 and up | `07 02` and `07 05`, two programs each, none on a real keyboard (`docs/research/input/via.md`) | the owner (d) |
 | 6 | Light up to version 10 | VIA, older Keychron and others | `07 80` to `83`, one real (Keychron K8 Pro) | the owner (d). That it is kept after unplugging has one source |
 | 7 | Knobs | **Vial** keyboards | **new second source, see below** | the owner (d) |
-| 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md), "Left out") | building |
+| 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md)) | nothing: built on 2026-12-25 |
 | 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one ([jabra-id-audit.md](jabra-id-audit.md), "Left out") | building, with the second source named for each command |
 | 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |

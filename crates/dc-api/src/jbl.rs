@@ -12,7 +12,9 @@
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jbl::models::{JBL_MODELS, JblModel};
 
-pub use dc_protocol::jbl::messages::{Equalizer, NoiseMode, SpatialSound};
+pub use dc_protocol::jbl::messages::{
+    Equalizer, NoiseMode, POWER_OFF_MINUTES, PowerOff, SpatialSound, VoiceAware,
+};
 
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, DeviceSnapshot, SettingsSupport};
@@ -40,6 +42,20 @@ pub const SPATIAL_SOUNDS: [SpatialSound; 4] = [
 pub const LEVELS: (u8, u8) = (
     *dc_protocol::jbl::messages::ANC_LEVELS.start(),
     *dc_protocol::jbl::messages::ANC_LEVELS.end(),
+);
+
+/// The values of `VoiceAware`, in the order to show them.
+pub const VOICE_AWARE: [VoiceAware; 4] = [
+    VoiceAware::Off,
+    VoiceAware::Low,
+    VoiceAware::Mid,
+    VoiceAware::High,
+];
+
+/// The furthest the balance goes to the left (below 0) and to the right.
+pub const BALANCE: (i8, i8) = (
+    *dc_protocol::jbl::messages::BALANCE_STEPS.start(),
+    *dc_protocol::jbl::messages::BALANCE_STEPS.end(),
 );
 
 /// Why a setting the sources do not prove on this model has no value.
@@ -76,6 +92,14 @@ pub struct JblReadings {
     pub spatial_sound: Reading<WriteState<SpatialSound>>,
     /// The equalizer for low volumes.
     pub low_volume_equalizer: Reading<WriteState<bool>>,
+    /// Whether prompts are spoken; off leaves tones.
+    pub voice_prompts: Reading<WriteState<bool>>,
+    /// How much of your own voice you hear in a call.
+    pub voice_aware: Reading<WriteState<VoiceAware>>,
+    /// The balance between left (below 0) and right, within [`BALANCE`].
+    pub balance: Reading<WriteState<i8>>,
+    /// When it turns itself off.
+    pub power_off: Reading<WriteState<PowerOff>>,
     /// Why the device's own control link is not used, if it was tried on this connection and is
     /// not. While [`DeviceSnapshot::gfps`] has readings the device is read over Fast Pair
     /// instead, and none of the readings here has a value.
@@ -95,6 +119,14 @@ pub enum JblSetting {
     SpatialSound(SpatialSound),
     /// Turn the equalizer for low volumes on or off.
     LowVolumeEqualizer(bool),
+    /// Turn spoken prompts on or off.
+    VoicePrompts(bool),
+    /// Change `VoiceAware`.
+    VoiceAware(VoiceAware),
+    /// Change the balance, within [`BALANCE`].
+    Balance(i8),
+    /// Never, or one of [`POWER_OFF_MINUTES`].
+    PowerOff(PowerOff),
 }
 
 /// Runs `$body` with the reading `$setting` is about and the value it holds.
@@ -121,6 +153,22 @@ macro_rules! for_setting {
                 let $reading = &mut $readings.low_volume_equalizer;
                 $body
             }
+            $crate::jbl::JblSetting::VoicePrompts($value) => {
+                let $reading = &mut $readings.voice_prompts;
+                $body
+            }
+            $crate::jbl::JblSetting::VoiceAware($value) => {
+                let $reading = &mut $readings.voice_aware;
+                $body
+            }
+            $crate::jbl::JblSetting::Balance($value) => {
+                let $reading = &mut $readings.balance;
+                $body
+            }
+            $crate::jbl::JblSetting::PowerOff($value) => {
+                let $reading = &mut $readings.power_off;
+                $body
+            }
         }
     };
 }
@@ -144,6 +192,10 @@ impl JblReadings {
             equalizer: read(model.equalizer, why),
             spatial_sound: read(model.spatial, why),
             low_volume_equalizer: read(model.low_volume_eq, why),
+            voice_prompts: read(model.voice_prompts, why),
+            voice_aware: read(model.voice_aware, why),
+            balance: read(model.balance, why),
+            power_off: read(model.power_off, why),
             link_refused: None,
         }
     }
@@ -161,6 +213,10 @@ impl JblReadings {
             equalizer: no(reason),
             spatial_sound: no(reason),
             low_volume_equalizer: no(reason),
+            voice_prompts: no(reason),
+            voice_aware: no(reason),
+            balance: no(reason),
+            power_off: no(reason),
             link_refused: Some(reason.to_owned()),
         }
     }
@@ -178,6 +234,10 @@ impl JblReadings {
             equalizer,
             spatial_sound,
             low_volume_equalizer,
+            voice_prompts,
+            voice_aware,
+            balance,
+            power_off,
             link_refused: _,
         } = self;
         one(noise_control, since, end_writes);
@@ -185,6 +245,20 @@ impl JblReadings {
         one(equalizer, since, end_writes);
         one(spatial_sound, since, end_writes);
         one(low_volume_equalizer, since, end_writes);
+        one(voice_prompts, since, end_writes);
+        one(voice_aware, since, end_writes);
+        one(balance, since, end_writes);
+        one(power_off, since, end_writes);
+    }
+}
+
+/// A balance in words: "Middle", "5 to the left".
+#[must_use]
+pub fn balance_words(steps: i8) -> String {
+    match steps {
+        0 => "Middle".to_owned(),
+        s if s < 0 => format!("{} to the left", s.unsigned_abs()),
+        s => format!("{s} to the right"),
     }
 }
 

@@ -6,8 +6,9 @@
 //! used has the Fast Pair page, and under it the reason.
 
 use dc_api::jbl::{
-    Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, SETTABLE_PRESETS, SPATIAL_SOUNDS,
-    SpatialSound, settable_modes,
+    BALANCE, Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, POWER_OFF_MINUTES, PowerOff,
+    SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, VOICE_AWARE, VoiceAware, balance_words,
+    settable_modes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
@@ -62,7 +63,70 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         })
         .sub(LOW_VOLUME);
     }
+    if has(&j.balance) {
+        let (low, high) = BALANCE;
+        k.slider(
+            "Balance",
+            &j.balance,
+            Range::new(low.into(), high.into()),
+            |v| i8::try_from(*v).map_or_else(|_| v.to_string(), balance_words),
+            |v| Setting::Jbl(JblSetting::Balance(i8::try_from(v).unwrap_or(0))),
+        );
+    }
+    more(&mut k, j);
     Some(k.finish())
+}
+
+/// The settings that are not about the sound of music.
+fn more(k: &mut Kit<'_>, j: &JblReadings) {
+    k.group("More settings");
+    if has(&j.voice_aware) {
+        k.choice(
+            "VoiceAware",
+            &j.voice_aware,
+            &VOICE_AWARE.map(|v| (voice(v), v)),
+            |v| voice(*v).to_owned(),
+            |v| Setting::Jbl(JblSetting::VoiceAware(v)),
+        )
+        .sub("How much of your own voice you hear in a call");
+    }
+    if has(&j.voice_prompts) {
+        k.switch("Voice prompts", &j.voice_prompts, |on| {
+            Setting::Jbl(JblSetting::VoicePrompts(on))
+        })
+        .sub("Off leaves tones");
+    }
+    if has(&j.power_off) {
+        let times: Vec<(String, PowerOff)> = std::iter::once(PowerOff::Never)
+            .chain(POWER_OFF_MINUTES.map(PowerOff::After))
+            .map(|v| (time(v), v))
+            .collect();
+        k.choice(
+            "Automatic power off",
+            &j.power_off,
+            &times,
+            |v| time(*v),
+            |v| Setting::Jbl(JblSetting::PowerOff(v)),
+        );
+    }
+}
+
+fn voice(v: VoiceAware) -> &'static str {
+    match v {
+        VoiceAware::Off => "Off",
+        VoiceAware::Low => "Low",
+        VoiceAware::Mid => "Medium",
+        VoiceAware::High => "High",
+    }
+}
+
+fn time(v: PowerOff) -> String {
+    match v {
+        PowerOff::Never => "Never".to_owned(),
+        PowerOff::After(60) => "1 hour".to_owned(),
+        PowerOff::After(120) => "2 hours".to_owned(),
+        PowerOff::After(minutes) => format!("{minutes} minutes"),
+    }
 }
 
 /// The noise control rows.

@@ -253,6 +253,16 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
         f.take("Low-volume equalizer", &j.low_volume_equalizer, |on| {
             to(JblSetting::LowVolumeEqualizer(*on))
         });
+        f.take("Balance", &j.balance, |v| to(JblSetting::Balance(*v)));
+        f.take("Voice prompts", &j.voice_prompts, |on| {
+            to(JblSetting::VoicePrompts(*on))
+        });
+        f.take("VoiceAware", &j.voice_aware, |v| {
+            to(JblSetting::VoiceAware(*v))
+        });
+        f.take("Automatic power off", &j.power_off, |v| {
+            to(JblSetting::PowerOff(*v))
+        });
     } else if let Some(h) = &s.huawei {
         let to = |x| Some(Setting::Huawei(x));
         f.take(NOISE, &h.noise_control, |m| {
@@ -535,7 +545,11 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     JblSetting::NoiseCancellingLevel(_)
                     | JblSetting::Equalizer(_)
                     | JblSetting::SpatialSound(_)
-                    | JblSetting::LowVolumeEqualizer(_) => true,
+                    | JblSetting::LowVolumeEqualizer(_)
+                    | JblSetting::VoicePrompts(_)
+                    | JblSetting::VoiceAware(_)
+                    | JblSetting::Balance(_)
+                    | JblSetting::PowerOff(_) => true,
                 }
         }
         Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {

@@ -31,7 +31,13 @@ fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
+    // one model alone has these four
+    let live = model == "JBL Live 770NC";
     s.jbl = Some(JblReadings {
+        voice_prompts: if live { read(true) } else { no("x") },
+        voice_aware: if live { read(VoiceAware::Off) } else { no("x") },
+        balance: if live { read(0) } else { no("x") },
+        power_off: if live { read(PowerOff::Never) } else { no("x") },
         noise_control: read(NoiseMode::NoiseCancelling),
         noise_cancelling_level: read(6),
         equalizer: read(Equalizer::Bass),
@@ -96,7 +102,16 @@ fn the_live_770nc_has_its_modes_and_sounds() {
             ("Noise control", vec!["strip"]),
             (
                 "Sound",
-                vec!["Equalizer", "Spatial sound", "Low-volume equalizer"]
+                vec![
+                    "Equalizer",
+                    "Spatial sound",
+                    "Low-volume equalizer",
+                    "Balance"
+                ]
+            ),
+            (
+                "More settings",
+                vec!["VoiceAware", "Voice prompts", "Automatic power off"]
             )
         ]
     );
@@ -121,7 +136,12 @@ fn the_live_770nc_has_its_modes_and_sounds() {
         strip.write(3),
         set(JblSetting::NoiseControl(NoiseMode::Off))
     );
-    let [Row::Choice(eq), Row::Choice(spatial), Row::Switch(low)] = groups[1].rows.as_slice()
+    let [
+        Row::Choice(eq),
+        Row::Choice(spatial),
+        Row::Switch(low),
+        Row::Slider(_),
+    ] = groups[1].rows.as_slice()
     else {
         panic!("{:?}", groups[1].rows);
     };
@@ -137,6 +157,51 @@ fn the_live_770nc_has_its_modes_and_sounds() {
         set(JblSetting::SpatialSound(SpatialSound::Off))
     );
     assert_eq!(low.write(), set(JblSetting::LowVolumeEqualizer(true)));
+}
+
+// The mock's rows and words (design/mock/brands/jbl.js, scene `jbl`); what each sends is dc-api's (docs/jbl-id-audit.md).
+#[test]
+fn the_live_770nc_has_its_balance_voice_and_power_off() {
+    let mut s = device("JBL Live 770NC", DeviceClass::Headphones);
+    s.jbl.as_mut().unwrap().balance = read(-5);
+    let (groups, _) = drawn(&s);
+    let Some(Row::Slider(balance)) = groups[1].rows.last() else {
+        panic!("{:?}", groups[1].rows);
+    };
+    assert_eq!(
+        (balance.value, balance.words.as_str()),
+        (-5, "5 to the left")
+    );
+    assert_eq!(
+        balance.targets.last().copied(),
+        set(JblSetting::Balance(15))
+    );
+    let [
+        Row::Choice(voice),
+        Row::Switch(prompts),
+        Row::Choice(power_off),
+    ] = groups[2].rows.as_slice()
+    else {
+        panic!("{:?}", groups[2].rows);
+    };
+    let labels = |c: &crate::view::kit::Choice| {
+        c.options
+            .iter()
+            .map(|o| o.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(voice), ["Off", "Low", "Medium", "High"]);
+    assert_eq!(voice.write(2), set(JblSetting::VoiceAware(VoiceAware::Mid)));
+    assert_eq!(prompts.write(), set(JblSetting::VoicePrompts(false)));
+    assert_eq!(
+        labels(power_off),
+        ["Never", "30 minutes", "1 hour", "2 hours"]
+    );
+    assert!(power_off.options[0].on);
+    assert_eq!(
+        power_off.write(3),
+        set(JblSetting::PowerOff(PowerOff::After(120)))
+    );
 }
 
 // A curve of the maker's app, or none, is said and selects no preset.
@@ -233,6 +298,10 @@ fn without_link(s: &mut DeviceSnapshot) {
         equalizer: no(NO_LINK),
         spatial_sound: no(NO_LINK),
         low_volume_equalizer: no(NO_LINK),
+        voice_prompts: no(NO_LINK),
+        voice_aware: no(NO_LINK),
+        balance: no(NO_LINK),
+        power_off: no(NO_LINK),
         link_refused: Some(NO_LINK.to_owned()),
     });
 }

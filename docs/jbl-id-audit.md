@@ -33,7 +33,7 @@ second source is OpenHeadphones.
 
 | Bluetooth name (exact) | Product id | Read | Changed | Not offered, and why |
 | :--- | :--- | :--- | :--- | :--- |
-| JBL Live 770NC | `20CE` | battery, firmware, noise control, equalizer, spatial sound, low-volume equalizer | the four modes, the six presets, spatial sound, low-volume equalizer (jblcli and jbl-ctl) | equalizer off: jbl-ctl alone. Noise cancelling level: no source on this model |
+| JBL Live 770NC | `20CE` | battery, firmware, noise control, equalizer, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off | the four modes, the six presets, spatial sound, low-volume equalizer (jblcli and jbl-ctl); balance, VoiceAware, voice prompts, automatic power off (jbl-ctl and PairFree) | equalizer off: jbl-ctl alone. Noise cancelling level: no source on this model |
 | JBL Tune Flex 2 | `210E` | batteries, firmware, noise control, its level, equalizer | the four modes, the level 1 to 7, the six presets (duskyme and OpenHeadphones) | equalizer off: the two send different payloads. Spatial sound and SafeSound: no change was ever read back |
 | JBL Wave Buds 2 | `2100` | batteries, firmware, noise control | the four modes (omarchy-headphones' capture, each reported back; jbl-control `README.md:33` on hardware). Off is `10 01 00 02 00 03 00` in both (capture L65, `bin/jbl/protocol.py:138`) and not the `13` of the others, which no source shows on this model | Equalizer: the answer in the log is cut off, and jbl-control sends a calibration of -1 where the others send 0; a user's report (`2100_2.9.0_0.24.2.txt`) shows a stored curve with -1. The level: the earbuds left the question unanswered in the log |
 | JBL TUNE BUDS | `20B9` | batteries, firmware, noise control (one user's report, `20B9_6.1.0.txt`) | nothing | every change: no source ever changed anything on this model |
@@ -104,12 +104,24 @@ sends one request at a time and at least 450 ms apart.
 | `A2` equalizer | read `01 FF`; set `03`, the preset's number and its whole curve | `04` and a curve. A preset is named only when its number and all ten gains match; another curve is "custom", number 0 is off. `C9` and `CA` are the device's own curves and are not read |
 | `9D` spatial sound | read `01`; set `00 on kind` | `02 on kind`: `01` music, `02` films, `03` games |
 | `9E` low-volume equalizer | read `01`; set `00 on` | `02 on` |
+| `93` voice prompts | read `04`; set `03 on` | `05 on`: 1 spoken, 0 tones. `02` is the language and is not read |
+| `98` VoiceAware | read `01`; set `00 level on` | `02 level on`, level 1 to 3. The level stays while it is off, so it goes along as last reported |
+| `A8` balance | read `01`; set `00 01 on 02 n` | `02 01 on 02 n`: 100 is the middle, less is left. This app sends 85 to 115, always on |
+| `21` status | `30`, the whole of it | `22`, `30`, nine values that are not read, then the automatic power off: on, minutes (low byte first; `FFFF` is absent) |
+| `33` automatic power off | set `on`, minutes (low byte first): 30, 60 or 120, or off with 120 | the status |
 | `00`, `EE` | never | The device acknowledges, or refuses, a command (jbl-ctl `jbl.py:113`; one source, so an acknowledgement confirms nothing) |
 
 The six preset curves are byte for byte those of JBL's app in jblcli's capture, and the numbers and gains are the same in jbl-ctl,
 duskyme and jbl-control. On the Tune Flex 2 the calibration is 0 for them: OpenHeadphones always sends 0, and duskyme's program, which
 calculates it, gets 0 for these six (its test `Calibration_is_zero_when_design_eq_headroom_covers_the_boost`). A curve of the user's
 own could need another, so none is offered.
+
+### Balance, VoiceAware, voice prompts and the automatic power off (Live 770NC, 2026-12-25)
+
+jbl-ctl `0927c9f` (MIT) `jbl.py:148-181` and `:221-278` reads each, changes it and reads it again; its README (lines 8 to 24) shows the values of its owner's headphones. PairFree `0ebba78`
+`docs/jbl/PROTOCOL.md:119-135`, `:197` and `:211-213` has the same bytes from the maker's app, and its `data/jbl/devices.json:817-843` (`629c134`) lists all four for this model, with 30, 60 and 120
+minutes. They differ in two small things, and this app does what the real headphones took: jbl-ctl goes to 15 steps on each side and PairFree to 16 (sent: 15; shown: 16 as well), and PairFree writes
+the middle as "off" where jbl-ctl writes 100 and on.
 
 ## What confirms a change
 
@@ -130,8 +142,7 @@ video mode (drops the link). It builds nothing that is not on its allowlist.
 
 ## Left out
 
-Possible later, each with two sources for the Live 770NC (jbl-ctl and PairFree): voice prompts `93`, VoiceAware `98`, balance `A8`, auto
-power-off `33`, the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77`, the serial
+Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77`, the serial
 number `94` and the "feature" command `06` are not read.
 
 ## Captures

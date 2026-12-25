@@ -3241,6 +3241,10 @@ fn jbl_status_and_changes() {
         ("Equalizer", "Bass  read "),
         ("Spatial sound", "Music  read "),
         ("Low-volume equalizer", "Off  read "),
+        ("Balance", "Middle  read "),
+        ("Voice prompts", "On  read "),
+        ("VoiceAware", "Off  read "),
+        ("Automatic power off", "Never  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
@@ -3253,15 +3257,27 @@ fn jbl_status_and_changes() {
     for (change, frames, code, says) in [
         (
             ["noise-control", "talkthru"],
-            "2400 out aa 91 07 10 01 00 02 00 03 01\n2450 in aa 91 07 12 01 00 02 00 03 01\n",
+            "4200 out aa 91 07 10 01 00 02 00 03 01\n4250 in aa 91 07 12 01 00 02 00 03 01\n",
             0,
             "Confirmed",
         ),
         (
             ["low-volume-equalizer", "on"],
-            "2400 out aa 9e 02 00 01\n2450 in aa ee 02 9e 01\n",
+            "4200 out aa 9e 02 00 01\n4250 in aa ee 02 9e 01\n",
             1,
             "the device refused the change",
+        ),
+        (
+            ["balance", "-3"],
+            "4200 out aa a8 05 00 01 01 02 61\n4250 in aa a8 05 02 01 01 02 61\n",
+            0,
+            "Confirmed",
+        ),
+        (
+            ["auto-power-off", "30"],
+            "4200 out aa 33 03 01 1e 00\n4250 in aa 22 0d 30 00 00 9e 00 00 00 00 00 00 01 1e 00\n",
+            0,
+            "Confirmed",
         ),
         (
             ["noise-cancelling-level", "3"],
@@ -3280,8 +3296,14 @@ fn jbl_status_and_changes() {
         assert!(text.contains(says), "{text}");
     }
     // clap refuses a level the device does not have
-    let out = env.run(&["set", "x", "jbl", "noise-cancelling-level", "8"]);
-    assert_eq!(out.status.code(), Some(2));
+    for wrong in [
+        ["noise-cancelling-level", "8"],
+        ["balance", "16"],
+        ["auto-power-off", "15"],
+    ] {
+        let out = env.run(&["set", "x", "jbl", wrong[0], wrong[1]]);
+        assert_eq!(out.status.code(), Some(2), "{wrong:?}");
+    }
 }
 
 // provenance: observed by others: `FreeBuds` 5 frames of librebuds c7b0833 test-vectors/round2 (its

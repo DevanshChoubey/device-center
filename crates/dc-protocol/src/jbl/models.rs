@@ -53,6 +53,14 @@ pub struct JblModel {
     pub spatial: bool,
     /// Whether the low-volume equalizer is read and set.
     pub low_volume_eq: bool,
+    /// Whether spoken prompts are read and switched.
+    pub voice_prompts: bool,
+    /// Whether `VoiceAware` is read and set.
+    pub voice_aware: bool,
+    /// Whether the balance is read and set.
+    pub balance: bool,
+    /// Whether the automatic power off is read and set.
+    pub power_off: bool,
 }
 
 const BUDS: &[Part] = &[Part::Left, Part::Right, Part::Case];
@@ -77,6 +85,10 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: true,
         spatial: true,
         low_volume_eq: true,
+        voice_prompts: true,
+        voice_aware: true,
+        balance: true,
+        power_off: true,
     },
     // Two owners' programs (jbl-tune-flex-ctrl, OpenHeadphones) with frames of their earbuds.
     JblModel {
@@ -90,6 +102,10 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: true,
         spatial: false,
         low_volume_eq: false,
+        voice_prompts: false,
+        voice_aware: false,
+        balance: false,
+        power_off: false,
     },
     // One owner's program with frames of the earbuds (AhmadRun/jbl-control), another owner's
     // capture (ncr/omarchy-headphones) and PairFree's reading of the maker's app. Both owners switch
@@ -105,6 +121,10 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: false,
         spatial: false,
         low_volume_eq: false,
+        voice_prompts: false,
+        voice_aware: false,
+        balance: false,
+        power_off: false,
     },
     // One device report (PairFree `data/jbl/reports`): read only.
     JblModel {
@@ -118,6 +138,10 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: false,
         spatial: false,
         low_volume_eq: false,
+        voice_prompts: false,
+        voice_aware: false,
+        balance: false,
+        power_off: false,
     },
 ];
 

@@ -524,6 +524,10 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
         equalizer,
         spatial_sound,
         low_volume_equalizer,
+        voice_prompts,
+        voice_aware,
+        balance,
+        power_off,
         link_refused: _,
     } = r;
     one(noise_control, reason);
@@ -531,6 +535,10 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
     one(equalizer, reason);
     one(spatial_sound, reason);
     one(low_volume_equalizer, reason);
+    one(voice_prompts, reason);
+    one(voice_aware, reason);
+    one(balance, reason);
+    one(power_off, reason);
 }
 
 fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {

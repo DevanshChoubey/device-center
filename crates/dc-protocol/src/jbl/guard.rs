@@ -11,8 +11,9 @@ use thiserror::Error;
 
 use super::frame::{assemble, frames};
 use super::messages::{
-    ANC_LEVELS, BATTERY, EQUALIZER, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, NoiseMode, Request,
-    SPATIAL, SpatialSound, preset_payload,
+    ANC_LEVELS, BALANCE, BALANCE_STEPS, BATTERY, EQUALIZER, INFO_REQUEST, LOW_VOLUME_EQ, NOISE,
+    NoiseMode, POWER_OFF, POWER_OFF_MINUTES, PowerOff, Request, SPATIAL, STATUS_REQUEST,
+    SpatialSound, VOICE_AWARE, VOICE_PROMPTS, preset_payload,
 };
 use super::models::JblModel;
 use crate::wire::Source;
@@ -272,6 +273,81 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0x9E00, "209", "dynamic-eq"),
         ],
     },
+    // The rest: jbl-ctl's owner changed each on a real Live 770NC and read it back; PairFree has them from the maker's app, and
+    // lists them for this model (`data/jbl/devices.json:817-843`, 629c134).
+    Sent {
+        id: 0x9304,
+        what: "ask whether prompts are spoken",
+        sources: &[
+            jbl_ctl!(0x9304, "169", "prompts"),
+            pairfree!(0x9304, "211", "VoicePromptCard, read"),
+        ],
+    },
+    Sent {
+        id: 0x9303,
+        what: "turn spoken prompts on or off",
+        sources: &[
+            jbl_ctl!(0x9303, "266", "prompts"),
+            pairfree!(0x9303, "211", "VoicePromptCard, write"),
+        ],
+    },
+    Sent {
+        id: 0x9801,
+        what: "ask for VoiceAware",
+        sources: &[
+            jbl_ctl!(0x9801, "149", "voice_aware"),
+            pairfree!(0x9801, "213", "VoiceAwareCard, read"),
+        ],
+    },
+    Sent {
+        id: 0x9800,
+        what: "set VoiceAware: the level, and on or off",
+        sources: &[
+            jbl_ctl!(0x9800, "222-226", "voice-aware"),
+            pairfree!(0x9800, "213", "VoiceAwareCard, write"),
+        ],
+    },
+    Sent {
+        id: 0xA801,
+        what: "ask for the balance",
+        sources: &[
+            jbl_ctl!(0xA801, "161", "balance"),
+            pairfree!(0xA801, "212", "LeftRightBalanceCard, read"),
+        ],
+    },
+    Sent {
+        id: 0xA800,
+        what: "set the balance",
+        sources: &[
+            jbl_ctl!(0xA800, "254", "balance"),
+            pairfree!(0xA800, "212", "LeftRightBalanceCard, write"),
+        ],
+    },
+    Sent {
+        id: 0x2130,
+        what: "ask for the whole status, for the automatic power off",
+        sources: &[
+            jbl_ctl!(0x2130, "180", "auto_off"),
+            pairfree!(0x2130, "121-129", "AA 21 01 30"),
+        ],
+    },
+    // The first byte is on or off, not a sub-command.
+    Sent {
+        id: 0x3301,
+        what: "turn the automatic power off on, with the minutes",
+        sources: &[
+            jbl_ctl!(0x3301, "276", "auto-off"),
+            pairfree!(0x3301, "197-198", "generateSetAutoOffCmdV2"),
+        ],
+    },
+    Sent {
+        id: 0x3300,
+        what: "turn the automatic power off off",
+        sources: &[
+            jbl_ctl!(0x3300, "274", "auto-off off"),
+            pairfree!(0x3300, "197-198", "generateSetAutoOffCmdV2"),
+        ],
+    },
 ];
 
 /// `PairFree` `docs/jbl/PROTOCOL.md` section 8, and the refusals of jblcli and jbl-tune-flex-ctrl.
@@ -364,6 +440,10 @@ pub fn allowed(model: &JblModel, request: Request) -> bool {
         Request::Equalizer | Request::SetEqualizer(_) => model.equalizer,
         Request::Spatial | Request::SetSpatial(_) => model.spatial,
         Request::LowVolumeEq | Request::SetLowVolumeEq(_) => model.low_volume_eq,
+        Request::VoicePrompts | Request::SetVoicePrompts(_) => model.voice_prompts,
+        Request::VoiceAware | Request::SetVoiceAware(..) => model.voice_aware,
+        Request::Balance | Request::SetBalance(_) => model.balance,
+        Request::Status | Request::SetPowerOff(_) => model.power_off,
         Request::SetNoiseMode(mode) => model.noise_modes.contains(&mode),
     }
 }
@@ -421,6 +501,31 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
             assemble(SPATIAL, &[0x00, on, kind])
         }
         Request::SetLowVolumeEq(on) => assemble(LOW_VOLUME_EQ, &[0x00, u8::from(on)]),
+        Request::VoicePrompts => assemble(VOICE_PROMPTS, &[0x04]),
+        Request::VoiceAware => assemble(VOICE_AWARE, &[0x01]),
+        Request::Balance => assemble(BALANCE, &[0x01]),
+        Request::Status => assemble(STATUS_REQUEST, &[0x30]),
+        Request::SetVoicePrompts(on) => assemble(VOICE_PROMPTS, &[0x03, u8::from(on)]),
+        Request::SetVoiceAware(on, level) => {
+            assemble(VOICE_AWARE, &[0x00, level.wire(), u8::from(on)])
+        }
+        Request::SetBalance(steps) => {
+            let value = u8::try_from(i16::from(steps).saturating_add(100))
+                .ok()
+                .filter(|_| BALANCE_STEPS.contains(&steps))
+                .ok_or(Refusal::InvalidValue)?;
+            assemble(BALANCE, &[0x00, 1, 1, 2, value])
+        }
+        Request::SetPowerOff(when) => {
+            let (on, minutes) = match when {
+                // the minutes jbl-ctl sends with off
+                PowerOff::Never => (0, 120),
+                PowerOff::After(m) if POWER_OFF_MINUTES.contains(&m) => (1, m),
+                PowerOff::After(_) => return Err(Refusal::InvalidValue),
+            };
+            let [low, high] = u16::to_le_bytes(minutes);
+            assemble(POWER_OFF, &[on, low, high])
+        }
     };
     let bytes = built.ok_or(Refusal::TooLong)?;
     if listed(&bytes) {
@@ -446,7 +551,7 @@ fn listed(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::frame::tests::hex;
-    use super::super::messages::Equalizer;
+    use super::super::messages::{Equalizer, VoiceLevel};
     use super::super::models::JBL_MODELS;
     use super::*;
 
@@ -466,7 +571,19 @@ mod tests {
             Request::LowVolumeEq,
             Request::SetLowVolumeEq(true),
             Request::SetLowVolumeEq(false),
+            Request::VoicePrompts,
+            Request::VoiceAware,
+            Request::Balance,
+            Request::Status,
+            Request::SetVoicePrompts(true),
+            Request::SetVoicePrompts(false),
+            Request::SetPowerOff(PowerOff::Never),
         ];
+        all.extend((i8::MIN..=i8::MAX).map(Request::SetBalance));
+        all.extend((0..=300).map(|m| Request::SetPowerOff(PowerOff::After(m))));
+        for level in [VoiceLevel::Low, VoiceLevel::Mid, VoiceLevel::High] {
+            all.extend([true, false].map(|on| Request::SetVoiceAware(on, level)));
+        }
         all.extend((0..=u8::MAX).map(Request::SetAncLevel));
         all.extend(
             [
@@ -594,6 +711,40 @@ mod tests {
                 "aa 9d 03 00 00 01",
             ),
             (live, Request::SetLowVolumeEq(true), "aa 9e 02 00 01"),
+            // jbl-ctl (0927c9f) jbl.py:149-276 and README.md:119-136, on a Live 770NC; the same layouts in PairFree (0ebba78)
+            // docs/jbl/PROTOCOL.md:119-135, :197 and :211-213
+            (live, Request::VoicePrompts, "aa 93 01 04"),
+            (live, Request::SetVoicePrompts(false), "aa 93 02 03 00"),
+            (live, Request::VoiceAware, "aa 98 01 01"),
+            (
+                live,
+                Request::SetVoiceAware(true, VoiceLevel::High),
+                "aa 98 03 00 03 01",
+            ),
+            (
+                live,
+                Request::SetVoiceAware(false, VoiceLevel::Mid),
+                "aa 98 03 00 02 00",
+            ),
+            (live, Request::Balance, "aa a8 01 01"),
+            (live, Request::SetBalance(-15), "aa a8 05 00 01 01 02 55"),
+            (live, Request::SetBalance(15), "aa a8 05 00 01 01 02 73"),
+            (live, Request::Status, "aa 21 01 30"),
+            (
+                live,
+                Request::SetPowerOff(PowerOff::After(30)),
+                "aa 33 03 01 1e 00",
+            ),
+            (
+                live,
+                Request::SetPowerOff(PowerOff::After(120)),
+                "aa 33 03 01 78 00",
+            ),
+            (
+                live,
+                Request::SetPowerOff(PowerOff::Never),
+                "aa 33 03 00 78 00",
+            ),
         ] {
             assert_eq!(encode(model, request), Ok(hex(bytes)), "{request:?}");
         }
@@ -677,6 +828,10 @@ mod tests {
             (wave, Request::SetAncLevel(3)),
             (tune, Request::SetNoiseMode(NoiseMode::NoiseCancelling)),
             (tune, Request::Equalizer),
+            (flex, Request::SetVoicePrompts(true)),
+            (flex, Request::VoiceAware),
+            (wave, Request::SetBalance(1)),
+            (tune, Request::SetPowerOff(PowerOff::Never)),
         ] {
             assert_eq!(encode(model, request), Err(Refusal::NotOnModel));
         }
@@ -687,6 +842,17 @@ mod tests {
             Request::SetEqualizer(Equalizer::Custom),
         ] {
             assert_eq!(encode(flex, request), Err(Refusal::InvalidValue));
+        }
+        for request in [
+            Request::SetBalance(-16),
+            Request::SetBalance(16),
+            Request::SetPowerOff(PowerOff::After(0)),
+            Request::SetPowerOff(PowerOff::After(15)),
+        ] {
+            assert_eq!(
+                encode(model("JBL Live 770NC"), request),
+                Err(Refusal::InvalidValue)
+            );
         }
     }
 }
