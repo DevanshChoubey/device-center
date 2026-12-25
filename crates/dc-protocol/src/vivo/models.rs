@@ -3,8 +3,10 @@
 // from runs on real earbuds. Only names and numbers are taken; the code is ours.
 
 //! The vivo and iQOO models. A model with [`Tested`] data was tried on real earbuds by a public
-//! project; its generation decides the frame version and the noise control payload. Every other
-//! model is known by name only, and nothing is sent to it.
+//! project; its generation decides the frame version and the noise control payload. What such a model
+//! takes beyond that run is on the maker's own list (`guard::WRITES` says which). Every other model is
+//! known by name only, and nothing is sent to it: the maker's list names it and its features, and
+//! nothing followable tells the frame version its requests need (`docs/vivo-id-audit.md`).
 
 use crate::model::{DeviceFacts, Uuid128};
 
@@ -84,10 +86,10 @@ impl Generation {
     }
 }
 
-/// What was seen working on a real device of a model.
+/// What a model that ran with a public project takes.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "one flag per setting seen working; this is a capability table"
+    reason = "one flag per setting; this is a capability table"
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tested {
@@ -167,10 +169,9 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             firmware: None,
             registers: false,
             levels: false,
-            // The two others were not tried on this model.
-            presets: &[EqPreset::Standard, EqPreset::Vocal, EqPreset::Bass],
+            presets: FIVE,
             game_mode: true,
-            wear: false,
+            wear: true,
         },
     ),
     tested(
@@ -199,7 +200,7 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             wear: true,
         },
     ),
-    // The battery, noise control and its levels were tried; the equalizer and game mode were not.
+    // The battery, noise control and its levels were tried; the rest is from the maker's app and list.
     tested(
         "vivo TWS 5",
         Tested {
@@ -208,9 +209,9 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             firmware: Some("2.11.1"),
             registers: false,
             levels: true,
-            presets: &[],
-            game_mode: false,
-            wear: false,
+            presets: FIVE,
+            game_mode: true,
+            wear: true,
         },
     ),
     tested(

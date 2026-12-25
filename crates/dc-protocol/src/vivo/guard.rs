@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use super::frame::{GREETING_VENDOR, VENDOR, assemble};
 use super::models::{Tested, VivoModel};
-use crate::wire::Source;
+use crate::wire::{Basis, Source};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,11 +34,11 @@ pub struct WriteEvidence {
     pub command: u16,
     /// The payloads, in our words.
     pub payload: &'static str,
-    /// The project that saw it work on a real device of this model. Two separate sources would do
-    /// (the rule for earbuds since 2026-12-25); every change so far has one from a real device.
-    pub on_hardware: Source,
-    /// An independent project with the same number and payload.
-    pub second: Source,
+    /// What it rests on: the maker's own app and list, or two separate projects.
+    pub basis: Basis,
+    /// What of it no project says it ran on a real pair of this model, in the words of the page, or
+    /// `None`. It comes from the maker's own app then.
+    pub untried: Option<&'static str>,
 }
 
 /// A command that must never be sent.
@@ -93,6 +93,39 @@ macro_rules! later {
         }
     };
 }
+
+/// The app whose model list (`tws_config.json`) and code the official entries name.
+const MAKERS_APP: &str = "the vivo TWS app for Android";
+
+/// The equalizer's values by the number the app's list gives a model: 4 and 12 are 0, 1, 2, 3 and 5.
+/// The app's own frames with these values: Zhaoyi-ya/OppoPodsManager 96eddba VivoConstants.cs L138-L141,
+/// the same family of projects.
+const AUDIO_EFFECT: Source = later!(
+    "AudioEffectIds: 4 or 12 => 0, 1, 2, 3, 5",
+    0x0118,
+    "TIANLI0/EncoDeck",
+    "8ee8018ef345a6be8336767aeee561ef5e34c926",
+    "src/EncoDeck.Protocol/Brands/Vivo/VivoModel.cs",
+    "64-L68"
+);
+/// Wear detection, from the app's code.
+const WEAR_MONITOR: Source = later!(
+    "set_wear_monitor -> 259",
+    0x0103,
+    "flexd1/HyperVivoPods",
+    "7333ff2a326f7a463f3981d398e17322d9ec7ed4",
+    "app/src/main/java/dev/hypervivopods/panel/pods/VivoProtocol.kt",
+    "304-L308"
+);
+/// Game mode, from the app's code.
+const LOW_LATENCY: Source = later!(
+    "set_low_latency_gaming -> 337",
+    0x0151,
+    "flexd1/HyperVivoPods",
+    "7333ff2a326f7a463f3981d398e17322d9ec7ed4",
+    "app/src/main/java/dev/hypervivopods/panel/pods/VivoProtocol.kt",
+    "88-L97"
+);
 
 /// Every command we send.
 pub static SENT: &[Sent] = &[
@@ -456,211 +489,242 @@ pub static WRITES: &[WriteEvidence] = &[
         model: "vivo TWS Air3 Pro",
         command: 0x0130,
         payload: "mode 0 to 2, then 04 00",
-        on_hardware: at!(
-            "设置降噪, 设置关闭, 设置通透",
-            0x0130,
-            "silverpoetry/HyperEars",
-            "4b5ab1ae338885933827b7eae2a53928bb3df02e",
-            "docs/vivo-tws-air3-pro-protocol.md",
-            "22-L24"
-        ),
-        second: at!(
-            "降噪 SET",
-            0x0130,
-            "hdzw1155/vivo-tws-watch-control",
-            "28445b740a9a7f5a8e41cdfb9e2345da30a63e4f",
-            "docs/AI_CONTEXT.md",
-            "62-L63"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "设置降噪, 设置关闭, 设置通透",
+                0x0130,
+                "silverpoetry/HyperEars",
+                "4b5ab1ae338885933827b7eae2a53928bb3df02e",
+                "docs/vivo-tws-air3-pro-protocol.md",
+                "22-L24"
+            ),
+            at!(
+                "降噪 SET",
+                0x0130,
+                "hdzw1155/vivo-tws-watch-control",
+                "28445b740a9a7f5a8e41cdfb9e2345da30a63e4f",
+                "docs/AI_CONTEXT.md",
+                "62-L63"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS Air3 Pro",
         command: 0x0118,
-        payload: "00, 01 or 02",
-        on_hardware: at!(
-            "DeepX 音效",
-            0x0118,
-            "hdzw1155/vivo-tws-watch-control",
-            "28445b740a9a7f5a8e41cdfb9e2345da30a63e4f",
-            "docs/AI_CONTEXT.md",
-            "54"
-        ),
-        second: at!(
-            "音效 / EQ",
-            0x0118,
-            "Zhaoyi-ya/TWS-Pods-PC",
-            "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
-            "vivo/PROTOCOL.md",
-            "250-L253"
-        ),
+        payload: "00, 01, 02, 03 or 05",
+        // Run on a real pair: hdzw1155/WearEars 10857e8 VivoGaiaClient.java L46.
+        basis: Basis::Official {
+            app: MAKERS_APP,
+            place: "tws_config: vivo TWS Air3 Pro, audio_effect 4 (CurryPods 0eaa22f DeviceModels.json L2292); the values: \
+                    the app switching each effect, in a Bluetooth log",
+            read_in: AUDIO_EFFECT,
+        },
+        untried: None,
+    },
+    WriteEvidence {
+        model: "vivo TWS Air3 Pro",
+        command: 0x0103,
+        payload: "00 or 01",
+        basis: Basis::Official {
+            app: MAKERS_APP,
+            place: "tws_config: vivo TWS Air3 Pro, earphone_monitor 1 (CurryPods 0eaa22f DeviceModels.json L2290); \
+                    EarbudSettingsFetcher: set_wear_monitor is 259",
+            read_in: WEAR_MONITOR,
+        },
+        untried: Some("in-ear detection"),
     },
     WriteEvidence {
         model: "vivo TWS Air3 Pro",
         command: 0x0151,
         payload: "00 or 01",
-        on_hardware: later!(
-            "游戏低延迟; README L106: 低延迟回执实测 on a TWS Air3 Pro",
-            0x0151,
-            "hdzw1155/WearEars",
-            "10857e83bed948f9f355eb8c93e97113e4ee02e0",
-            "drivers/vivo/src/com/hdz/wearcontrol/vivo/VivoGaiaClient.java",
-            "61"
-        ),
-        second: later!(
-            "set_low_latency_gaming in the maker's app; the app's own table gives it to this model",
-            0x0151,
-            "flexd1/HyperVivoPods",
-            "7333ff2a326f7a463f3981d398e17322d9ec7ed4",
-            "app/src/main/java/dev/hypervivopods/panel/pods/VivoProtocol.kt",
-            "97"
-        ),
+        basis: Basis::Separate([
+            later!(
+                "游戏低延迟; README L106: 低延迟回执实测 on a TWS Air3 Pro",
+                0x0151,
+                "hdzw1155/WearEars",
+                "10857e83bed948f9f355eb8c93e97113e4ee02e0",
+                "drivers/vivo/src/com/hdz/wearcontrol/vivo/VivoGaiaClient.java",
+                "61"
+            ),
+            later!(
+                "set_low_latency_gaming in the maker's app; the app's own table gives it to this model",
+                0x0151,
+                "flexd1/HyperVivoPods",
+                "7333ff2a326f7a463f3981d398e17322d9ec7ed4",
+                "app/src/main/java/dev/hypervivopods/panel/pods/VivoProtocol.kt",
+                "97"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 3e",
         command: 0x0130,
         payload: "mode 0 to 2, then 03",
-        on_hardware: at!(
-            "SET 0x0130",
-            0x0130,
-            "Zhaoyi-ya/TWS-Pods-PC",
-            "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
-            "vivo/PROTOCOL.md",
-            "158-L161"
-        ),
-        second: at!(
-            "setNoise",
-            0x0130,
-            "moculll/ScrewVivoTWS",
-            "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
-            "VivoController/VivoController.h",
-            "230"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "SET 0x0130",
+                0x0130,
+                "Zhaoyi-ya/TWS-Pods-PC",
+                "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
+                "vivo/PROTOCOL.md",
+                "158-L161"
+            ),
+            at!(
+                "setNoise",
+                0x0130,
+                "moculll/ScrewVivoTWS",
+                "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
+                "VivoController/VivoController.h",
+                "230"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 3e",
         command: 0x0118,
         payload: "00, 01, 02, 03 or 05",
-        on_hardware: at!(
-            "音效 / EQ",
-            0x0118,
-            "Zhaoyi-ya/TWS-Pods-PC",
-            "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
-            "vivo/PROTOCOL.md",
-            "250-L253"
-        ),
-        second: at!(
-            "deepXEffect",
-            0x0118,
-            "moculll/ScrewVivoTWS",
-            "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
-            "VivoController/VivoController.h",
-            "234"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "音效 / EQ",
+                0x0118,
+                "Zhaoyi-ya/TWS-Pods-PC",
+                "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
+                "vivo/PROTOCOL.md",
+                "250-L253"
+            ),
+            at!(
+                "deepXEffect",
+                0x0118,
+                "moculll/ScrewVivoTWS",
+                "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
+                "VivoController/VivoController.h",
+                "234"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 3e",
         command: 0x0103,
         payload: "00 or 01",
-        on_hardware: at!(
-            "佩戴检测开关",
-            0x0103,
-            "Zhaoyi-ya/TWS-Pods-PC",
-            "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
-            "vivo/PROTOCOL.md",
-            "118"
-        ),
-        second: at!(
-            "wearDetection",
-            0x0103,
-            "moculll/ScrewVivoTWS",
-            "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
-            "VivoController/VivoController.h",
-            "235"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "佩戴检测开关",
+                0x0103,
+                "Zhaoyi-ya/TWS-Pods-PC",
+                "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
+                "vivo/PROTOCOL.md",
+                "118"
+            ),
+            at!(
+                "wearDetection",
+                0x0103,
+                "moculll/ScrewVivoTWS",
+                "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
+                "VivoController/VivoController.h",
+                "235"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 4",
         command: 0x0130,
         payload: "mode 0 to 2, the level, the kind of transparency",
-        on_hardware: at!(
-            "Noise",
-            0x0130,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "69-L71"
-        ),
-        second: at!(
-            "SET 0x0130",
-            0x0130,
-            "Zhaoyi-ya/OppoPodsManager",
-            "96eddba02a666907e8583613cfc3461206808fba",
-            "Control/Brands/Vivo/VivoConstants.cs",
-            "49-L50"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "Noise",
+                0x0130,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "69-L71"
+            ),
+            at!(
+                "SET 0x0130",
+                0x0130,
+                "Zhaoyi-ya/OppoPodsManager",
+                "96eddba02a666907e8583613cfc3461206808fba",
+                "Control/Brands/Vivo/VivoConstants.cs",
+                "49-L50"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 4",
         command: 0x0118,
         payload: "00, 01, 02, 03 or 05",
-        on_hardware: at!(
-            "EQ",
-            0x0118,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "74"
-        ),
-        second: at!(
-            "音效 / EQ",
-            0x0118,
-            "Zhaoyi-ya/TWS-Pods-PC",
-            "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
-            "vivo/PROTOCOL.md",
-            "250-L253"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "EQ",
+                0x0118,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "74"
+            ),
+            at!(
+                "音效 / EQ",
+                0x0118,
+                "Zhaoyi-ya/TWS-Pods-PC",
+                "3350f424c1ab69c4bc6cff92dd7b603fb0025db2",
+                "vivo/PROTOCOL.md",
+                "250-L253"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 4",
         command: 0x0151,
         payload: "00 or 01",
-        on_hardware: at!(
-            "Game mode",
-            0x0151,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "75"
-        ),
-        second: at!(
-            "kCmdSetLowLatency",
-            0x0151,
-            "p4radigma/kalm",
-            "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
-            "src/protocol.hpp",
-            "77"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "Game mode",
+                0x0151,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "75"
+            ),
+            at!(
+                "kCmdSetLowLatency",
+                0x0151,
+                "p4radigma/kalm",
+                "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
+                "src/protocol.hpp",
+                "77"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 4",
         command: 0x0103,
         payload: "00 or 01",
-        on_hardware: at!(
-            "Wear detection",
-            0x0103,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "76"
-        ),
-        second: at!(
-            "wearDetection",
-            0x0103,
-            "moculll/ScrewVivoTWS",
-            "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
-            "VivoController/VivoController.h",
-            "235"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "Wear detection",
+                0x0103,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "76"
+            ),
+            at!(
+                "wearDetection",
+                0x0103,
+                "moculll/ScrewVivoTWS",
+                "81beeef0aaca22c7018ba03863c4f0ef759fde9f",
+                "VivoController/VivoController.h",
+                "235"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 5",
@@ -668,106 +732,157 @@ pub static WRITES: &[WriteEvidence] = &[
         payload: "mode 0 to 2, the level, the kind of transparency",
         // The mode with 03 01 also in FxRayHughes/vivopods-mac be25133 README.md L106 and Star-ZER0
         // 7c5c566 handmade/vivo-Protocol.txt L13-L17.
-        on_hardware: later!(
-            "Effect: every level and kind read back on a TWS 5, firmware 2.10.5 (pull request 31)",
-            0x0130,
-            "AIXINJUELUOAI/NativeComplements",
-            "bfd9958ee067d358df202966dc613ffaaddf776b",
-            "app/src/full/java/dev/local/sunwindowdemo/features/bluetooth/VivoEarbuds.java",
-            "24-L34"
-        ),
-        second: later!(
-            "noise_reduction 5 in the maker's own table, the class of the TWS 4 and the 5 Hi-Fi",
-            0x0130,
-            "Kyocius/CurryPods",
-            "0eaa22fe12033ba1b5083b9b97cbfc12ce7ed18b",
-            "Assets/Vivo/Data/DeviceModels.json",
-            "2520-L2531"
-        ),
+        basis: Basis::Separate([
+            later!(
+                "Effect: every level and kind read back on a TWS 5, firmware 2.10.5 (pull request 31)",
+                0x0130,
+                "AIXINJUELUOAI/NativeComplements",
+                "bfd9958ee067d358df202966dc613ffaaddf776b",
+                "app/src/full/java/dev/local/sunwindowdemo/features/bluetooth/VivoEarbuds.java",
+                "24-L34"
+            ),
+            later!(
+                "noise_reduction 5 in the maker's own table, the class of the TWS 4 and the 5 Hi-Fi",
+                0x0130,
+                "Kyocius/CurryPods",
+                "0eaa22fe12033ba1b5083b9b97cbfc12ce7ed18b",
+                "Assets/Vivo/Data/DeviceModels.json",
+                "2520-L2531"
+            ),
+        ]),
+        untried: None,
+    },
+    WriteEvidence {
+        model: "vivo TWS 5",
+        command: 0x0118,
+        payload: "00, 01, 02, 03 or 05",
+        basis: Basis::Official {
+            app: MAKERS_APP,
+            place: "tws_config: vivo TWS 5, audio_effect 12 (CurryPods 0eaa22f DeviceModels.json L2534); the values: the \
+                    app switching each effect, in a Bluetooth log",
+            read_in: AUDIO_EFFECT,
+        },
+        untried: Some("EQ preset"),
+    },
+    WriteEvidence {
+        model: "vivo TWS 5",
+        command: 0x0151,
+        payload: "00 or 01",
+        basis: Basis::Official {
+            app: MAKERS_APP,
+            place: "tws_config: vivo TWS 5, low_latency_gaming 1 (CurryPods 0eaa22f DeviceModels.json L2544); \
+                    EarbudSettingsFetcher: set_low_latency_gaming is 337",
+            read_in: LOW_LATENCY,
+        },
+        untried: Some("game mode"),
+    },
+    WriteEvidence {
+        model: "vivo TWS 5",
+        command: 0x0103,
+        payload: "00 or 01",
+        basis: Basis::Official {
+            app: MAKERS_APP,
+            place: "tws_config: vivo TWS 5, earphone_monitor 1 (CurryPods 0eaa22f DeviceModels.json L2532); \
+                    EarbudSettingsFetcher: set_wear_monitor is 259",
+            read_in: WEAR_MONITOR,
+        },
+        untried: Some("in-ear detection"),
     },
     WriteEvidence {
         model: "vivo TWS 5 Hi-Fi",
         command: 0x0130,
         payload: "mode 0 to 2, the level, the kind of transparency",
-        on_hardware: at!(
-            "buildSetNoiseMode",
-            0x0130,
-            "p4radigma/kalm",
-            "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
-            "tests/test_kalm.cpp",
-            "84-L93"
-        ),
-        second: at!(
-            "Noise",
-            0x0130,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "69-L71"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "buildSetNoiseMode",
+                0x0130,
+                "p4radigma/kalm",
+                "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
+                "tests/test_kalm.cpp",
+                "84-L93"
+            ),
+            at!(
+                "Noise",
+                0x0130,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "69-L71"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 5 Hi-Fi",
         command: 0x0118,
         payload: "00, 01, 02, 03, 05 or 0B",
-        on_hardware: at!(
-            "kCmdSetAudioEffect",
-            0x0118,
-            "p4radigma/kalm",
-            "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
-            "src/protocol.hpp",
-            "54"
-        ),
-        second: at!(
-            "音效",
-            0x0118,
-            "HXHGTS/vivo-buds-web",
-            "f0474bc1bf00ebe301516e002721fff052df26bf",
-            "README.md",
-            "131"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "kCmdSetAudioEffect",
+                0x0118,
+                "p4radigma/kalm",
+                "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
+                "src/protocol.hpp",
+                "54"
+            ),
+            at!(
+                "音效",
+                0x0118,
+                "HXHGTS/vivo-buds-web",
+                "f0474bc1bf00ebe301516e002721fff052df26bf",
+                "README.md",
+                "131"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 5 Hi-Fi",
         command: 0x0151,
         payload: "00 or 01",
-        on_hardware: at!(
-            "kCmdSetLowLatency",
-            0x0151,
-            "p4radigma/kalm",
-            "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
-            "src/protocol.hpp",
-            "77"
-        ),
-        second: at!(
-            "Game mode",
-            0x0151,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "75"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "kCmdSetLowLatency",
+                0x0151,
+                "p4radigma/kalm",
+                "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
+                "src/protocol.hpp",
+                "77"
+            ),
+            at!(
+                "Game mode",
+                0x0151,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "75"
+            ),
+        ]),
+        untried: None,
     },
     WriteEvidence {
         model: "vivo TWS 5 Hi-Fi",
         command: 0x0103,
         payload: "00 or 01",
-        on_hardware: at!(
-            "kCmdSetWearDetection",
-            0x0103,
-            "p4radigma/kalm",
-            "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
-            "src/protocol.hpp",
-            "43"
-        ),
-        second: at!(
-            "Wear detection",
-            0x0103,
-            "ex1side/vivo-tws",
-            "1394938514ae2ed951d70a19c25d6af69fa483df",
-            "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
-            "76"
-        ),
+        basis: Basis::Separate([
+            at!(
+                "kCmdSetWearDetection",
+                0x0103,
+                "p4radigma/kalm",
+                "394e3e9943ae408e65d4cf0a6cc06590391c5f9e",
+                "src/protocol.hpp",
+                "43"
+            ),
+            at!(
+                "Wear detection",
+                0x0103,
+                "ex1side/vivo-tws",
+                "1394938514ae2ed951d70a19c25d6af69fa483df",
+                "docs/superpowers/specs/2026-12-07-vivo-tws-design.md",
+                "76"
+            ),
+        ]),
+        untried: None,
     },
 ];
 
