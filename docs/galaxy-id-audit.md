@@ -187,7 +187,7 @@ values, any other byte is no reading.
 | Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro | yes | yes (`:412-413`) | yes | yes |
 | Buds3 FE | yes | yes (`:421-422`) | yes | yes |
 | Buds Core | no | yes (`:421-422`) | yes | yes, since 2026-12-24: a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489) |
-| Buds Pro | no | yes (`:421-422`) | yes | refused |
+| Buds Pro | no | yes (`:421-422`) | yes | yes, since 2026-12-25: Gadgetbridge has it for the model too |
 | Buds FE | no | yes (`:412-413`) | yes | refused |
 | Buds4, Buds4 Pro | yes | not named in what PairFree read of the plugin | yes | refused |
 
@@ -224,13 +224,13 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
   volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro, and since 2026-12-25 Buds2, Buds2 Pro, Buds FE, Buds Core and Buds3 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
-- noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds Pro (since
-  2026-12-22), Buds2, Buds2 Pro and Buds Core accept only a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
+- noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); until 2026-12-25 the Buds Pro (since
+  2026-12-22), Buds2, Buds2 Pro and Buds Core accepted only a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
   `[off, ambient, anc]` and PairFree `[anc, ambient, off]`;
 - mode byte (0x78): ambient on the Buds3 (an owner reports that Samsung's app offers only Off and
   Noise Cancelling there, and that BudsLink's Transparency "does nothing": BudsLink issue 15,
   2026-03-20), adaptive on the Buds3 and Buds3 FE;
-- low latency (0x85): Buds Pro, Buds FE, Buds4, Buds4 Pro (added 2026-12-21, see "0x85"; the Buds Core until 2026-12-24).
+- low latency (0x85): Buds Pro (until 2026-12-25), Buds FE, Buds4, Buds4 Pro (added 2026-12-21, see "0x85"; the Buds Core until 2026-12-24).
 
 The Buds Pro was unchanged then except for the option-code check and low latency. Its noise cycle, which has the
 same byte order doubt, is refused like the others' since 2026-12-22.
@@ -326,7 +326,7 @@ earbud is the low four bits and the left the high four; 0x79 takes two bytes, le
 |---|---|---|---|
 | Buds4 Pro | newer | newer | All three agree on both (BudsLink `galaxyBudsSocket.js:385-393`, `:815-848`; GalaxyBudsClient `ExtendedStatusUpdateDecoder.cs:468-479`, `TouchAndHoldNoiseControlsEncoder.cs:16-22`; PairFree `PROTOCOL.md:302-303`, `SamsungSession.kt:565-576`). Recorded state: 0x9a (`Buds4Pro_rev4.bin`) |
 | Buds4 | newer | newer | GalaxyBudsClient and PairFree (Samsung's plugin) agree on both; BudsLink reads the newer order but would write the legacy form (its config lacks the flag). No recording |
-| Buds3 Pro | newer | refused | Two recorded states hold 0x99 and 0xbb, with bits the old order lacks. Writing: GalaxyBudsClient's encoder leaves the ambient bit out (`:35-45`: ambient and off is 4, noise cancelling and ambient 8), BudsLink's keeps it, PairFree waits for a report |
+| Buds3 Pro | newer | newer, since 2026-12-25 | Two recorded states hold 0x99 and 0xbb, with bits the old order lacks. Writing: GalaxyBudsClient's encoder leaves the ambient bit out (`:35-45`: ambient and off is 4, noise cancelling and ambient 8), BudsLink's keeps it, PairFree waits for a report |
 | Buds3 FE | not read | refused | BudsLink and PairFree read the newer order, GalaxyBudsClient the old; no recording. Writing as the Buds3 Pro |
 | Buds3 | not read | refused | BudsLink and GalaxyBudsClient read the old order, PairFree the newer; no recording |
 
@@ -349,7 +349,9 @@ GalaxyBudsClient dropped it: "R540XXU0AZK2 [...] has no SET_SIDE_DOUBLE_TAP hand
 Buds4 must show 0x95 sent, byte 32 of the next 0x61 state following it, and the volume changing on a
 double tap: an acknowledgement alone proves nothing, as this firmware acknowledges 0x82 and ignores it.
 
-### Byte order of 0x79 on the Buds Pro, Buds2, Buds2 Pro and Buds Core: open (rewritten 2026-12-22)
+### Byte order of 0x79 on the Buds Pro, Buds2, Buds2 Pro and Buds Core (rewritten 2026-12-22)
+
+Decided on 2026-12-25 for `[anc, ambient, off]`, see "Opened on 2026-12-25". What follows is how it stood before.
 
 Each side is three bytes, left first. The sources disagree on the first and the last:
 
@@ -392,6 +394,31 @@ The value shown before the new connection proves nothing: it is the acknowledgem
 - **0x79 below revision 8 on the Buds Pro**: GalaxyBudsClient sends three bytes, one set for both earbuds
   (`NoiseControlModeDualSide`). We always send six.
 
+## Opened on 2026-12-25
+
+Two separate sources for the model, the command and the values are enough now, without real earbuds
+(`docs/engineering-rules.md`); the equalizers got extra care, because the wrong command was once sent to a Buds Pro. Nobody is
+known to have tried the rows marked *, and the app and `dcx` say so. GBC is GalaxyBudsClient `b5906c4`; GB is Gadgetbridge `a0948ee`.
+
+| Model | Setting | Bytes | Source A | Source B |
+| :--- | :--- | :--- | :--- | :--- |
+| Buds Pro * | equalizer | `86 01`, 0 to 5 | tommie/pygalaxybuds `2ba710a` (MIT) `requests.py` L23-24, `device.py` L11-17, L122-131: written for this model alone from Samsung's app | GBC `SetEqualizerEncoder.cs`; GB `GalaxyBudsProtocol.java` L80, L436-437 and its page for the model |
+| Buds+ * | equalizer | the same | JojiiOfficial/GalaxyBuds-rs `e9e6492` (GPL-3.0) `simple.rs` L47-49, `bud_property.rs` L134-166, with the preset of this model's status | GBC |
+| Buds Live * | equalizer | the same | GB `devicesettings_galaxy_buds_live.xml` L14-17; JojiiOfficial/LiveBudsCli `37f27b5` `README.md` L8, L26, first written for the Buds Live | GBC |
+| Buds Pro * | low latency | `85 01`, 1 or 0 | GB `GalaxyBudsProtocol.java` L96, L416-419 and its page for the model | Samsung's app of the model (`atticmgr`, PairFree, "Gaming mode") |
+| Buds Pro *, Buds2, Buds2 Pro, Buds Core | every set of the noise cycle | `79`, each side `[anc, ambient, off]` | GBC `TouchAndHoldNoiseControlsEncoder.cs` L18-46; GB L526-535 | real ones: furkanisikay/BudsSwitch `4e6f679` (Buds2 Pro), MacBuds `f0df28a` (Buds2), Mr-L3gne/buds-studio `a0ef0a2` `PROTOCOLO.md` L252-257 (Buds Core) |
+| Buds3 Pro * | noise cycle, with Adaptive | `79`, two bytes, newer order | shu-vro/openbuds `80cc97a` `PROTOCOL.md` L187, L244 (Samsung's app of the model) | GBC, as corrected since 9896f5e |
+
+- **How separate they are.** No project of the table credits another for these. That GB, GBC and JojiiOfficial each worked
+  alone cannot be proven for the **Buds Live and Buds+: the weakest rows**. The Buds (2019) stay closed: two bytes, with a meaning for Dolby that
+  nobody checked, and the same doubt.
+- **The order of the cycle.** BudsLink alone has it the other way round, in one function for all four models, and real Buds2 and Buds2 Pro show it wrong. The
+  owner's Buds Pro can still check it (section "Byte order of 0x79" below): a set of ambient and off must read `33` in byte 21 after a new
+  connection. The app compares what the earbuds report, so a wrong order would end as "not confirmed" at the next status.
+- **Off alone and noise cancelling alone** are not sent on these four.
+- **Seen and left:** on the Buds3 Pro option 3 of touch and hold is "interpreter" in Samsung's app and "volume" in ours, and Pinna
+  (`9c74af4`) sends the one-earbud switch of that model as `[0, 0, on]`, we as `[on]`. Neither is changed here: one source each.
+
 ## 0x86 `EQUALIZER` (added 2026-12-21)
 
 0x56 is still never sent. The equalizer write is 0x86 (134) with one byte: 0 off, 1 bass boost, 2 soft,
@@ -411,12 +438,13 @@ other source.
 | Buds2 Pro | yes | Owner's report: Gadgetbridge commit 84e452bd6b8dc8b313b51fcfe1f5111db4863a48 (same id, one byte, 0 to 5; the author lists the equalizer as working and lists untested items apart) |
 | Buds3 Pro | yes | Two owners' reports of the write acknowledged: akafrmn/omarchy-galaxy-buds-pro pull request 6 (firmware R630XXU0AZG2, bass boost and off) and jcarmog/galaxybook-settings `PLAN.md`, commit 277defa475e134eb60904e8b74f4d7c108158b3d |
 | Buds4 | yes | Samsung's own Buds4 plugin, as PairFree read it: `docs/samsung/PROTOCOL.md:321-323`, commit 0ebba78 (134, the same numbering, 6 is custom) |
-| Buds Pro | no | See "What would settle the refused models" |
+| Buds Pro | yes, since 2026-12-25 | See "Opened on 2026-12-25" |
 | Buds (2019) | no | Another payload, below; no report from real earbuds read |
 | Buds Core | yes, since 2026-12-24 | A real one answered `42 [86 01]`, and 1 in the next status (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L455) |
 | Buds3 | yes, since 2026-12-24 | A real one answers `[134, 02]` (Sliv3er/Silverbud fd579bb, `docs/PROTOCOL.md` L117) |
 | Buds FE | yes, since 2026-12-24 | Two owners: agentsc07/buds-sidekick 0c9cc51, `docs/research/buds-hardware-findings.md` L16; Oak-Master/PerfectSound bed3636, `README.md` L20 |
-| Buds+, Buds Live, Buds3 FE | no | None that is known to be independent of GalaxyBudsClient |
+| Buds+, Buds Live | yes, since 2026-12-25 | See "Opened on 2026-12-25" |
+| Buds3 FE | no | None besides GalaxyBudsClient |
 
 How independent these are:
 

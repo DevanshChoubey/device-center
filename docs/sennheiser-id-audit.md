@@ -5,9 +5,9 @@ in `crates/dc-protocol/src/sennheiser/guard.rs` (`SENT`, `NEVER_SENT`); that fil
 it.
 
 **Result.** 32 commands are sent, each with a fixed set of payloads. Nine models are recognised from the model id they
-report, and their batteries are read. Six have settings, changed in `dcx`: Momentum 4, Momentum 5, HDB 630, Accentum,
-Accentum Plus and Momentum True Wireless 4. What each has is under "Models". A setting is on for a model only when a
-source changed it on a real device of that model. The owner has tested none of this.
+report, and their batteries are read. Seven have settings, changed in the app and `dcx`: Momentum 4, Momentum 5, HDB 630, Accentum,
+Accentum Plus, Momentum True Wireless 4 and Momentum Sport. What each has is under "Models". A setting is on for a model only when
+two separate sources have it for that model (`docs/engineering-rules.md`); on all but two rows one of them changed it on a real one. The owner has tested none of this.
 
 ## Facts only
 
@@ -139,14 +139,14 @@ not read: BudsLink asks `1202`, the other sources `1201`.
 | Model id | Name | Batteries | Settings changed | Read only | Evidence |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `M4AEBT` | Momentum 4 Wireless | one | noise cancelling, adaptive, anti-wind, transparency and its level, pause in transparency, on-head detection, smart pause, auto answer, comfort call, bass boost, auto power off, equalizer | paired devices | Ariazonaa, innerpulsenet, DanSmith888, skurtz |
-| `M5AEBT` | Momentum 5 Wireless | one | as the Momentum 4 but the equalizer; anti-wind has no "auto" | paired devices | Ariazonaa `M5/`, Asfax03L L194-L313 |
-| `HDBT` | HDB 630 | one | as the Momentum 4 but the equalizer and the transparency switch | paired devices | hatemosphere `docs/02` L49-L173, jeffsmith82, BudsLink `HDB630.js` |
-| `ACAEBT` | Accentum Wireless | one | noise cancelling, transparency | none | onlyilkr L112-L113, krishnakorambil-11 |
-| `ACPAEBT` | Accentum Plus Wireless | one | noise cancelling, adaptive, transparency level, bass boost | none | Mefgner L200-L205 (captured), BudsLink `AccentumPlusWireless.js` |
-| `MTW4` | Momentum True Wireless 4 | left, right, case | noise cancelling, transparency and its level, anti-wind (off, max), bass boost, auto power off | on-head detection, smart pause, auto answer | gabors0 L58-L81, sandrolucy L144-L151 |
+| `M5AEBT` | Momentum 5 Wireless | one | as the Momentum 4; anti-wind has no "auto", and the equalizer has eight bands | paired devices | Ariazonaa `M5/`, Asfax03L L194-L313 |
+| `HDBT` | HDB 630 | one | as the Momentum 4 but the transparency switch | paired devices | hatemosphere `docs/02` L49-L173, jeffsmith82, BudsLink `HDB630.js` |
+| `ACAEBT` | Accentum Wireless | one | noise cancelling, transparency, pause in transparency | none | onlyilkr L112-L113, krishnakorambil-11 |
+| `ACPAEBT` | Accentum Plus Wireless | one | noise cancelling, adaptive, transparency level, bass boost, equalizer, auto power off | none | Mefgner L200-L205 (captured), BudsLink `AccentumPlusWireless.js` |
+| `MTW4` | Momentum True Wireless 4 | left, right, case | noise cancelling, transparency and its level, anti-wind (off, max), bass boost, auto power off, equalizer | on-head detection, smart pause, auto answer | gabors0 L58-L81, sandrolucy L144-L151 |
 | `MTW3` | Momentum True Wireless 3 | left, right, case | none | none | xndbogdan (vendor-derived) |
 | `ATW1` | Accentum True Wireless | left, right, case | none | none | xndbogdan (vendor-derived) |
-| `MSPORT1` | Momentum Sport | left, right, case | none | none | xndbogdan L81 (vendor-derived); v1ctor2310 `0c0c254` lists it with the same layout |
+| `MSPORT1` | Momentum Sport | left, right, case | noise cancelling, transparency, anti-wind (off, max) | transparency level | fagostini/Budkeeper `11046fc` (a real one), xndbogdan L81 |
 
 The ids of the Accentum Plus, Accentum True Wireless, Momentum True Wireless 3, Momentum Sport and HDB 630 have one
 origin (the vendor's app). This is accepted because a wrong id would only leave a model unrecognised or misnamed. The
@@ -154,19 +154,41 @@ Momentum 4, Momentum 5, Accentum and Momentum True Wireless 4 ids were seen on r
 
 Why something is off:
 
-- **Momentum 5 equalizer.** Eight bands (Asfax03L changed them), but every capture of its `1003` holds zeros, so nobody
-  has shown that it follows a change. Without a read-back a change could not be confirmed, and zeros could be wrong.
-- **HDB 630 equalizer.** hatemosphere reads zeros from `1003` and takes it for preset storage. Its transparency switch
-  (`1804`) is in no source for this model.
+- **HDB 630 transparency switch** (`1804`): in no source for this model.
+- **Momentum Sport.** Its level is set to 1, 50 or 100 by both sources, and we have a dial, so it is only shown. Its equalizer was
+  read back with `1002` only. For the touch lock the sources disagree.
 - **Momentum 5 anti-wind "auto".** It is acknowledged and reads back as "max" (Ariazonaa `m5-6.21.5-hardware.json`).
-- **Accentum equalizer, bass boost, auto power off; Accentum Plus equalizer.** The first uses the older equalizer
-  commands (onlyilkr L169); the rest were not seen read back.
-- **Momentum True Wireless 4 equalizer.** gabors0 changes it, but reads it with `1002`, which this app never sends. Its
+- **Accentum equalizer, bass boost, auto power off.** The first uses the older equalizer
+  commands (onlyilkr L169); the rest have one source.
+- **Momentum True Wireless 4.** Its
   smart pause, auto answer and on-head detection were read and never changed. Its list of paired devices has two
   readings of the count.
-- **Momentum True Wireless 3, Accentum True Wireless, Momentum Sport.** No public source changed anything on them.
+- **Momentum True Wireless 3, Accentum True Wireless.** The vendor's app names features; no second source has one.
 - **Sound mode (`0803`), sidetone, prompts, touch lock, finding an earbud (`2C02`).** Not offered. The equalizer and bass
   boost are heard only while the sound mode is the equalizer.
+
+### Opened on 2026-12-25
+
+"Real" is an owner who changed it on that model and saw it reported back; "app" is a reading of the maker's own app; "program" is
+another program's code for that model that nobody says was tried. Two readings of the same app count as one source. Every program that has its numbers from Smart Control (BudsLink, xndbogdan, Oein, PairFree and others)
+counts as one source, "app"; the file of each model is in Omega-Destroyer/PairFree `629c134`, `data/sennheiser/devices.json`. Nothing was tried by us.
+
+| Model | Setting | Request | Source A | Source B |
+| :--- | :--- | :--- | :--- | :--- |
+| Momentum 5 | equalizer, 8 bands | `1001 band gain` | Asfax03L/momentum-5-control `ee40f99` `docs/MOMENTUM5.md` L261 (real) | Ariazonaa/momentum-control `48e6dee` `M5/m5-6.21.5-hardware.json` L830-867 (real) |
+| HDB 630 | equalizer, 5 bands | the same | jeffsmith82/sennheiser-controls `6a16264` `core/src/gaia.rs` L312-350 (real, and a capture) | hatemosphere/hdb630-control-macos `af0a230` `docs/02` L79-82 (real) |
+| Momentum True Wireless 4 | equalizer, 5 bands | the same | gabors0/smartcontrol-linux `786b396` `docs/PROTOCOL.md` L64 (real) | app, L1087, from firmware 5.0.0 |
+| Accentum Plus | equalizer, 5 bands | the same | Cat-Ling/accentum-plus-linux `ef78125` `tests/test_protocol.py` L58-71 (real answers to the reading); Mefgner/SennheiserControl `5ca1ad1` `eq.py` L186 | app, L118. **Weaker:** nobody says that a change was read back |
+| Accentum Plus | auto power off | `0600 00`, seconds | Cat-Ling `transport.py` L618-621, the same tests | app, L110. **Weaker**, as above |
+| Accentum | pause in transparency | `1800 on` | onlyilkr/sennsei `d1f4165` `docs/PROTOCOL.md` L114, L156-159 (real) | app, L31 |
+| Momentum Sport | noise cancelling, transparency, anti-wind | `1A04`, `1804`, `1A00 01` | fagostini/Budkeeper `11046fc` `docs/SPEC.md` L138, L155, L268-269 (real: read back and listened to) | app, L798-800 |
+
+**Where only a report tells the curve.** On the Momentum 5 and HDB 630 `1003` answers zeros, and on the Momentum True Wireless 4 nobody has shown it.
+There the device sends the whole curve (`1082`) when its reports are asked for and after every change (jeffsmith82 L324-332, gabors0 L31-32, L64;
+Scharkenberg/Momentum5 `0f02671`, `frames.json` L1913, a real Momentum 5). So for these three the report with the whole wanted curve confirms the change. If it is
+lost, the change ends as not confirmed. A device that has not sent its curve is not changed. `1002` stays never sent.
+
+**Seen and not built:** sidetone and sound mode of the Momentum 5 (two real sources each); noise control of the Momentum 3, an older protocol (Gadgetbridge and the app agree).
 
 Not supported, and not recognised:
 
@@ -179,7 +201,7 @@ Not supported, and not recognised:
 A device with another model id is listed as "Sennheiser headphones or earbuds" and nothing more is sent: the battery
 layout of an unknown model is not known.
 
-**Two switches.** On the Momentum True Wireless 4 and the Accentum, noise cancelling and transparency are two switches,
+**Two switches.** On the Momentum True Wireless 4, the Momentum Sport (Budkeeper L155) and the Accentum, noise cancelling and transparency are two switches,
 and transparency wins: a real Accentum read back `1A05` = 1 and `1805` = 1 after `1804 [01]` (onlyilkr L139-L147),
 gabors0 L59 says the same of a real Momentum True Wireless 4, and sandrolucy (3.6) keeps the two apart and shows
 transparency first. So transparency is asked before noise cancelling, the mode shown is transparency when it is on,
@@ -192,7 +214,7 @@ under transparency is refused.
 | :--- | :--- | :--- |
 | Noise cancelling | Reading `1A05` back after the acknowledgement, within 5 s | The acknowledgement is empty, and a report (`1A85`) may be lost (sandrolucy L145), so neither counts |
 | Adaptive, anti-wind | Reading `1A01` back, the pair `03` or `01` | As above |
-| Every switch, level, time and the equalizer | Its own question, from "Sent" | As above. The equalizer needs the whole curve to match |
+| Every switch, level, time and the equalizer | Its own question, from "Sent" | As above. The equalizer needs the whole curve to match; on three models its report confirms, see "Opened on 2026-12-25" |
 
 A change can move other settings. These are read again once it is confirmed: transparency and noise cancelling after
 each other on the models with two switches (sandrolucy: a change of transparency is not reported as a change of noise

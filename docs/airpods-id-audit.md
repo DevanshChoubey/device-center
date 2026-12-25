@@ -240,3 +240,11 @@ request after 3 s is for them.
 - **Rulings (2026-12-05).** The specific features packet (`4D`) stays out, as its bytes differ between the sources
   (rule H2), so adaptive is read only. Off stays out on the five models above. Conversational awareness is
   `Unsupported` (Left out).
+- **Looked again on 2026-12-25; nothing opened.** Two sources are enough now, but a change must still be confirmed, and no recording shows
+  the earbuds echoing any setting but the noise control mode. Owners say the opposite: d4rken's capod `1c2bb94` `AapSetting.kt` L97 (Pro 3, "no echo"),
+  zeffd/airpods `02845aa` `README.md` L112 (AirPods 4 ANC, "reconnect and read"), Gumko `4fdc28d` `ble_watcher.rs` L277 (AirPods 5).
+  What could open them: the values of `28`, `2E`, `1B`, `17` and `18` come again at connecting. Nobody has published such a reading before and after a change.
+- **Adaptive.** `4D` with `FF` is from a Mac's traffic (librepods). With it a Pro 3 echoed `0D 04` (LinuxPods `9b46bf0`
+  `docs/protocol/aap/noise-control.md` L221), and a Pro 2 did too (PodBridge issue 159). `D7` works as well on a Pro 3 (capod). The bytes differ, so the packet
+  stays out until the owner decides.
+- **Beats** (Studio Buds, Studio Pro, Solo Pro, Studio 3): one owner of the Studio Buds says that Transparency does nothing; for the others only a list of features.
