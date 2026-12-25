@@ -431,7 +431,11 @@ fn bound_from(listed: &[(String, Option<String>)], may_forget: bool) -> Bound {
             .collect(),
         action_keys: listed
             .iter()
-            .filter_map(|(id, _)| ActionKey::from_text(id))
+            .filter_map(|(id, text)| {
+                let key = ActionKey::from_text(id)?;
+                let words = text.as_deref().unwrap_or_default();
+                names::still_means(key, words).then_some(key)
+            })
             .collect(),
         may_forget,
     }

@@ -31,6 +31,33 @@ pub(super) fn trigger(key: ActionKey, layout: Option<&Layout>) -> String {
     }
 }
 
+/// Whether `words`, with which the desktop describes a shortcut, still mean `key`. The person can give it any other on the
+/// desktop's page, and the button would send the old one. Words that cannot be read are never called a change.
+///
+/// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: "Press Launch7", "Press <Shift>Launch8", "Press F19", "Press <Control>g".
+pub(super) fn still_means(key: ActionKey, words: &str) -> bool {
+    let name = usual(key.number());
+    let names = [
+        name.trim_start_matches("XF86").to_owned(),
+        format!("F{}", key.number()),
+        name,
+    ];
+    let held = match key.held() {
+        Held::Nothing => "",
+        Held::Shift => "<Shift>",
+        Held::Ctrl => "<Control>",
+    };
+    let is_key = |word: &str| {
+        let name = word.strip_prefix(held);
+        name.is_some_and(|name| names.iter().any(|n| n == name))
+    };
+    // Some desktops write "Shift+Launch8".
+    let words = words
+        .replace("Shift+", "<Shift>")
+        .replace("Ctrl+", "<Control>");
+    words.split_whitespace().any(is_key) || !(words.starts_with("Press ") || words.contains('<'))
+}
+
 /// The layout of a Wayland desktop: it hands it to every program that asks for the keyboard. No key is heard by that.
 pub(super) fn layout() -> Option<Layout> {
     let connection = Connection::connect_to_env().ok()?;
@@ -136,6 +163,29 @@ mod tests {
     }
 
     // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: "XF86Launch5" is set for F14, and "F15" is not set at all.
+    // observed: the words of GNOME 51 (Ubuntu 26.10), 2026-12-25, for these keys, and after another was chosen on its page.
+    // The last two are not GNOME's: nothing is said about words nobody here can read.
+    #[test]
+    fn a_key_that_was_changed_on_the_desktops_page_is_not_ours_any_more() {
+        let means = |key: &str, words: &str| {
+            let key = ActionKey::from_text(key).unwrap();
+            still_means(key, words)
+        };
+        assert!(means("f16", "Press Launch7"));
+        assert!(means("shift+f17", "Press <Shift>Launch8"));
+        assert!(means("f19", "Press F19"));
+        for changed in [
+            "Press <Control>g",
+            "Press F18",
+            "Press <Shift>F19",
+            "Press g",
+        ] {
+            assert!(!means("f19", changed), "{changed}");
+        }
+        assert!(!means("shift+f17", "Press Launch8"));
+        assert!(means("f16", "Launch (7)") && means("f16", ""));
+    }
+
     #[test]
     fn a_key_is_asked_for_by_the_name_the_layout_gives_it() {
         assert_eq!(trigger(key("f14"), None), "XF86Launch5");
