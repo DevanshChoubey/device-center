@@ -6,12 +6,12 @@
 
 use dc_api::huawei::{
     CancellingLevel, EqPreset, Feature, HuaweiModel, HuaweiSetting, NoiseMode, model_of,
-    no_way_back, refuses, settable_modes,
+    no_way_back, presets, refuses, settable_modes, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Part, PartReading};
 
-use crate::view::kit::{Face, Field, Kit, Page, Segment, unrecognised};
+use crate::view::kit::{CONFIRMED_NOTE, Face, Field, Kit, Page, Segment, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -28,6 +28,9 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         return None;
     }
     let mut k = Kit::new(s, writes, now);
+    if let Some(not_tried) = settings_not_tried(model) {
+        k.footnote(format!("{CONFIRMED_NOTE} {not_tried}"));
+    }
 
     k.group("Noise control");
     if has(Feature::NoiseControl) {
@@ -56,10 +59,9 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 
     k.group("Sound");
     if has(Feature::Equalizer) {
-        let presets: Vec<(String, EqPreset)> = model
-            .presets
-            .iter()
-            .map(|(p, _)| (preset(*p), *p))
+        let presets: Vec<(String, EqPreset)> = presets(model, r)
+            .into_iter()
+            .map(|p| (preset(p), p))
             .collect();
         k.choice(
             "Equalizer",

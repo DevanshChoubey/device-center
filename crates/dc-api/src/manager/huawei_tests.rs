@@ -74,10 +74,10 @@ fn listed_earbuds_say_what_can_be_done_with_them() {
             1,
         ),
         (
-            "HUAWEI FreeBuds 4",
+            "HUAWEI FreeLace",
             Brand::Huawei,
             SettingsSupport::NotSupported,
-            3,
+            1,
         ),
     ] {
         let s = huawei(name).snapshot(id, None, None);

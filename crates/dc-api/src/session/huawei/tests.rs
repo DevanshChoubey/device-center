@@ -467,7 +467,7 @@ async fn honor_earbuds_are_told_the_level_they_reported() {
 
 #[test]
 fn a_model_known_by_name_only_says_so_everywhere() {
-    let model = model_by_name("HUAWEI FreeBuds 4").unwrap();
+    let model = model_by_name("HUAWEI FreeLace").unwrap();
     let id = DeviceId::from_bytes([7; 16]);
     let mut s = DeviceSnapshot::not_connected(id, None, Some(model.name), None);
     huawei_unreadable(&mut s, model, &ReadError::NotConnected);
@@ -570,8 +570,10 @@ async fn a_freearc_changes_its_preset_unless_a_curve_of_its_own_is_in_use() {
             (0, ASK_INFO),
             (0, ASK_BATTERY),
             (100, number.as_str()),
+            (100, ASK_LATENCY),
             (100, ASK_EQ),
             (110, BATTERY),
+            (115, LATENCY_OFF),
             (120, state),
         ]
     };
@@ -592,5 +594,55 @@ async fn a_freearc_changes_its_preset_unless_a_curve_of_its_own_is_in_use() {
     let e = connect("HUAWEI FreeArc", &lines).await;
     e.sleep_until_ms(1000).await;
     assert_eq!(e.set(sport).await, CONFIRMED);
+    e.check();
+}
+
+// provenance: derived-doc: what a FreeBuds Neo takes is `dc_protocol::huawei::evidence` (Huawei's own
+// app). The frames are the captured ones of the same requests; the replies are made here.
+#[tokio::test(start_paused = true)]
+async fn earbuds_take_only_the_presets_they_list() {
+    let number = info("BTFT0030-000175");
+    let start = |state| {
+        vec![
+            (0, ASK_INFO),
+            (0, ASK_BATTERY),
+            (100, number.as_str()),
+            (100, ASK_NOISE),
+            (100, ASK_WEAR),
+            (100, ASK_LATENCY),
+            (100, ASK_EQ),
+            (110, BATTERY),
+            (120, NOISE_OFF),
+            (130, WEAR_ON),
+            (140, LATENCY_OFF),
+            (150, state),
+        ]
+    };
+    let listed = made("in", 0x2B4A, &[(1, &[1]), (2, &[5]), (3, &[5, 2, 25])]);
+    let bass = made("in", 0x2B4A, &[(1, &[1]), (2, &[2]), (3, &[5, 2, 25])]);
+    let mut lines = start(&listed);
+    lines.extend([
+        (1000, "out 5a 00 06 00 2b 49 01 01 02 1f 79"),
+        (1050, bass.as_str()),
+    ]);
+    let e = connect("HUAWEI FreeBuds Neo", &lines).await;
+    let set = |preset| e.set(HuaweiSetting::Equalizer(preset));
+    assert_eq!(
+        set(EqPreset::Voice).await,
+        Err(ApiError::Refused {
+            reason: NOT_OFFERED
+        })
+    );
+    e.sleep_until_ms(1000).await;
+    assert_eq!(set(EqPreset::Bass).await, CONFIRMED);
+    e.check();
+
+    // No list: nothing is sent.
+    let unlisted = made("in", 0x2B4A, &[(1, &[1]), (2, &[5])]);
+    let e = connect("HUAWEI FreeBuds Neo", &start(&unlisted)).await;
+    assert!(matches!(
+        e.set(HuaweiSetting::Equalizer(EqPreset::Bass)).await,
+        Err(ApiError::Refused { .. })
+    ));
     e.check();
 }

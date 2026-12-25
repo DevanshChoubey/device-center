@@ -1,16 +1,16 @@
 // The facts are from the projects named beside each entry, read on 2026-12-25; `docs/huawei-id-audit.md`
 // says of each source what kind it is. The table is ours.
 
-//! What was opened because two separate sources agree on it, with both sources beside it.
+//! What rests on something else than frames recorded from the model, with its sources beside it.
 //!
-//! The other rows of the model table rest on frames recorded from that model. A row or a feature that
-//! does not is here: each source lists the feature for the model itself, never for a sister model, and
-//! neither takes it from the other.
+//! A row or a feature of the model table without such frames is here. It has something official, a
+//! reading of Huawei's own app that names the place in it, or two separate sources. Each source lists
+//! the feature for the model itself, never for a sister model.
 
 use super::models::Feature;
-use crate::wire::Source;
+use crate::wire::{Basis, Source};
 
-/// What two sources agree on.
+/// What an entry is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
     /// The model answers the questions for the batteries and the firmware version.
@@ -19,17 +19,20 @@ pub enum What {
     Has(Feature),
 }
 
-/// One thing a model answers or takes, and the two sources that say so.
+/// One thing a model answers or takes, and what says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Agreed {
     /// The model's name in the table.
     pub model: &'static str,
-    /// What they agree on.
+    /// What it answers or takes.
     pub what: What,
     /// The command that asks for it or changes it.
     pub command: u16,
-    /// Two sources that do not take it from each other.
-    pub sources: [Source; 2],
+    /// What says so.
+    pub basis: Basis,
+    /// Whether a project saw it work on a real pair of this model. Where none did, the app and `dcx`
+    /// say so.
+    pub tried: bool,
 }
 
 macro_rules! source {
@@ -82,16 +85,63 @@ macro_rules! huaweipods {
     };
 }
 
+/// HUAWEI Audio Connect, read by `PairFree`: the product's own file and key. `docs/huawei/PROTOCOL.md`
+/// L316-L326 there names the app's classes for the commands (`Mbb`, `MbbAppLayer`).
+macro_rules! audio_connect {
+    ($model:literal, $what:expr, $id:expr, $place:literal, $line:literal) => {
+        Agreed {
+            model: $model,
+            what: $what,
+            command: $id,
+            basis: Basis::Official {
+                app: "HUAWEI Audio Connect 2.0.7.390",
+                place: $place,
+                read_in: source!(
+                    "Omega-Destroyer/PairFree",
+                    "629c1344a354dc25a29b02ee1e3cf8718f97fafa",
+                    $line,
+                    $place,
+                    $id
+                ),
+            },
+            tried: false,
+        }
+    };
+}
+
+/// AI Life's plugin, read by `PairFree`: the product and what its screens use.
+macro_rules! ai_life {
+    ($model:literal, $place:literal, $line:literal) => {
+        Agreed {
+            model: $model,
+            what: Batteries,
+            command: 0x0108,
+            basis: Basis::Official {
+                app: "HUAWEI AI Life 11.0.2.305, Smart Audio plugin",
+                place: $place,
+                read_in: source!(
+                    "Omega-Destroyer/PairFree",
+                    "629c1344a354dc25a29b02ee1e3cf8718f97fafa",
+                    $line,
+                    $place,
+                    0x0108
+                ),
+            },
+            tried: false,
+        }
+    };
+}
+
 use Feature::{CancellingLevel, Equalizer, LowLatency, NoiseControl, WearDetection};
 use What::{Batteries, Has};
 
-/// Everything opened that way.
+/// Everything that rests on such sources.
 pub static AGREED: &[Agreed] = &[
     Agreed {
         model: "HUAWEI FreeBuds 5i",
         what: Has(Equalizer),
         command: 0x2B49,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "openfreebuds/driver/huawei/driver/per_model/buds_5i.py#L23",
                 "presets 1, 2, 3 and 9; ticked in docs/devices/HUAWEI_FreeBuds_5i.md L23",
@@ -102,13 +152,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeBuds 5 and 5i, from guided captures",
                 0x2B49
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeBuds Pro 3",
         what: Has(Equalizer),
         command: 0x2B4A,
-        sources: [
+        basis: Basis::Separate([
             source!(
                 "librebuds/librebuds",
                 "c7b0833e73e15c427719ed2b684060a98f67cb75",
@@ -117,17 +168,18 @@ pub static AGREED: &[Agreed] = &[
                 0x2B4A
             ),
             huawei_app!(
-                "data/huawei/devices.json#L416",
-                "FreeBuds Pro 3 (ZAAG): 2 bass, 3 treble, 5 default, 9 voices",
+                "tools/import_huawei_app.py#L52",
+                "the equalizer numbers of Audio Connect (EqMode): 2 bass, 3 treble, 5 default, 9 voices",
                 0x2B4A
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeBuds SE 2",
         what: Has(LowLatency),
         command: 0x2B6C,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeBuds_SE_2.md#L15",
                 "low latency, ticked",
@@ -138,13 +190,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeBuds SE 2 (ZAAF): latency",
                 0x2B6C
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeClip",
         what: Has(LowLatency),
         command: 0x2B6C,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeClip.md#L15",
                 "low latency, ticked",
@@ -155,13 +208,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeClip (ZAAI): latency",
                 0x2B6C
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeClip",
         what: Has(WearDetection),
         command: 0x2B10,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeClip.md#L17",
                 "auto pause, ticked",
@@ -172,13 +226,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeClip (ZAAI): wear",
                 0x2B10
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeLace Pro 2",
         what: Has(NoiseControl),
         command: 0x2B04,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeLace_Pro_2.md#L10",
                 "noise cancellation, ticked",
@@ -189,13 +244,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeLace Pro 2 (ZAAH): anc",
                 0x2B04
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeLace Pro 2",
         what: Has(CancellingLevel),
         command: 0x2B04,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeLace_Pro_2.md#L11",
                 "level and dynamic cancellation, ticked",
@@ -206,13 +262,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeLace Pro 2 (ZAAH): anc_levels, dynamic",
                 0x2B04
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeLace Pro 2",
         what: Has(LowLatency),
         command: 0x2B6C,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeLace_Pro_2.md#L9",
                 "low latency, ticked",
@@ -223,13 +280,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeLace Pro 2 (ZAAH): latency",
                 0x2B6C
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeArc",
         what: Batteries,
         command: 0x0108,
-        sources: [
+        basis: Basis::Separate([
             huaweipods!(
                 "app/src/test/java/moe/chenxy/huaweipods/pods/HuaweiRfcommResponseParserTest.kt#L548",
                 "captured battery reply of the FreeArc",
@@ -240,30 +298,32 @@ pub static AGREED: &[Agreed] = &[
                 "FreeArc (ZAAP), of the app's battery question",
                 0x0108
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeArc",
         what: Has(Equalizer),
         command: 0x2B49,
-        sources: [
+        basis: Basis::Separate([
             huaweipods!(
                 "app/src/test/java/moe/chenxy/huaweipods/pods/HuaweiEqualizerCodecFreeArcTest.kt#L25",
                 "captured preset changes of the FreeArc: 1, 10, 2, 3 and 9",
                 0x2B49
             ),
             huawei_app!(
-                "data/huawei/devices.json#L1432",
-                "FreeArc (ZAAP): 1 default, 2 bass, 3 treble, 9 voices, 10 lively",
+                "tools/import_huawei_app.py#L52",
+                "the equalizer numbers of Audio Connect (EqMode): 1 default, 2 bass, 3 treble, 9 voices, 10 lively",
                 0x2B49
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeBuds 3",
         what: Batteries,
         command: 0x0108,
-        sources: [
+        basis: Basis::Separate([
             openfreebuds!(
                 "docs/devices/HUAWEI_FreeBuds_3.md#L7",
                 "device information and battery, ticked",
@@ -274,13 +334,14 @@ pub static AGREED: &[Agreed] = &[
                 "FreeBuds 3 (004O): battery",
                 0x0108
             ),
-        ],
+        ]),
+        tried: true,
     },
     Agreed {
         model: "HUAWEI FreeBuds SE 3",
         what: Batteries,
         command: 0x0108,
-        sources: [
+        basis: Basis::Separate([
             source!(
                 "ncr/omarchy-headphones",
                 "beb14a25716bac4aa62151943801deb31547f534",
@@ -293,11 +354,251 @@ pub static AGREED: &[Agreed] = &[
                 "FreeBuds SE 3 (ZAAO), of the app's battery question",
                 0x0108
             ),
-        ],
+        ]),
+        tried: true,
     },
+    audio_connect!(
+        "HUAWEI FreeBuds 4",
+        Batteries,
+        0x0108,
+        "config/config_ZA09.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L840"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds 4",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_ZA09.json: noiseControl.isSupportSimpleNoiseControl",
+        "data/huawei/devices.json#L845"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds 4",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_ZA09.json: noiseControl.isSupportAncLevel",
+        "data/huawei/devices.json#L847"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds 4",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZA09.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L852"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Pro 2+",
+        Batteries,
+        0x0108,
+        "config/config_ZAA6.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L1873"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Pro 2+",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_ZAA6.json: the noisecontrol card, noiseControl.isSupportSimpleNoiseControl not set",
+        "data/huawei/devices.json#L1878"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Pro 2+",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_ZAA6.json: noiseControl.isSupportAncLevel, isSupportAiLevel or isSupportDynamicAiLevel",
+        "data/huawei/devices.json#L1879"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Pro 2+",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAA6.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L1892"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Pro 2+",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_ZAA6.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1884"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 5 MAX",
+        Batteries,
+        0x0108,
+        "config/config_2SFW.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L1631"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 5 MAX",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_2SFW.json: the noisecontrol card, noiseControl.isSupportSimpleNoiseControl not set",
+        "data/huawei/devices.json#L1636"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 5 MAX",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_2SFW.json: noiseControl.isSupportAncLevel, isSupportAiLevel or isSupportDynamicAiLevel",
+        "data/huawei/devices.json#L1637"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 5 MAX",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_2SFW.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1646"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Batteries,
+        0x0108,
+        "config/config_ZAB4.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L1677"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_ZAB4.json: the noisecontrol card, noiseControl.isSupportSimpleNoiseControl not set",
+        "data/huawei/devices.json#L1683"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_ZAB4.json: noiseControl.isSupportAncLevel, isSupportAiLevel or isSupportDynamicAiLevel",
+        "data/huawei/devices.json#L1684"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Has(Equalizer),
+        0x2B49,
+        "config/config_ZAB4.json: eqModes.eqGroupList.supportEq",
+        "data/huawei/devices.json#L1740"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAB4.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L1710"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Neo",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_ZAB4.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1697"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick",
+        Batteries,
+        0x0108,
+        "config/config_ZAA0.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L1779"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_ZAA0.json: noiseControl.isSupportSimpleNoiseControl",
+        "data/huawei/devices.json#L1784"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_ZAA0.json: noiseControl.isSupportAncLevel",
+        "data/huawei/devices.json#L1785"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAA0.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L1797"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick 2",
+        Batteries,
+        0x0108,
+        "config/config_ZAAJ.json: the product; the battery question is BatteryPercent",
+        "data/huawei/devices.json#L1819"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick 2",
+        Has(NoiseControl),
+        0x2B04,
+        "config/config_ZAAJ.json: noiseControl.isSupportSimpleNoiseControl",
+        "data/huawei/devices.json#L1824"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick 2",
+        Has(CancellingLevel),
+        0x2B04,
+        "config/config_ZAAJ.json: noiseControl.isSupportAncLevel, isSupportAiLevel or isSupportDynamicAiLevel",
+        "data/huawei/devices.json#L1825"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick 2",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAAJ.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L1843"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds Lipstick 2",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_ZAAJ.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1834"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAA1.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L615"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 2",
+        Has(WearDetection),
+        0x2B10,
+        "config/config_ZAAF.json: the wear_detection card or moreSetting.wearDetection",
+        "data/huawei/devices.json#L642"
+    ),
+    audio_connect!(
+        "HUAWEI FreeBuds SE 3",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_ZAAO.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1604"
+    ),
+    audio_connect!(
+        "HUAWEI FreeArc",
+        Has(LowLatency),
+        0x2B6C,
+        "config/config_ZAAP.json: soundQuality.isSupportGameLow",
+        "data/huawei/devices.json#L1448"
+    ),
+    ai_life!(
+        "HUAWEI FreeBuds 3i",
+        "product ZA02 (Walrus): battery",
+        "docs/huawei/MODELS.md#L8"
+    ),
+    ai_life!(
+        "HONOR FlyPods 3",
+        "product ZB02 (Walrus): battery",
+        "docs/huawei/MODELS.md#L9"
+    ),
+    ai_life!(
+        "HONOR Magic Earbuds",
+        "product ZB04 (Walrus): battery",
+        "docs/huawei/MODELS.md#L10"
+    ),
 ];
 
-/// The entry for `what` of the model of this name, if it was opened because two sources agree.
+/// The entry for `what` of the model of this name, if there is one.
 #[must_use]
 pub fn agreed(model: &str, what: What) -> Option<&'static Agreed> {
     AGREED.iter().find(|a| a.model == model && a.what == what)

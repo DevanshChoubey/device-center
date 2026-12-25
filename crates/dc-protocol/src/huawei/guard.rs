@@ -428,6 +428,7 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
         // (EarLink d5102c2 android/HonorInfo.java L26).
         Request::Info if model.ids.is_empty() => (INFO, vec![7, 0]),
         Request::Info => (INFO, (0..=INFO_TAGS).flat_map(|tag| [tag, 0]).collect()),
+        Request::Battery if model.old_battery_question => (BATTERY, vec![1, 0]),
         Request::Battery => (BATTERY, vec![1, 0, 2, 0, 3, 0]),
         Request::Noise => (NOISE, read(model, Feature::NoiseControl, 1)?),
         Request::WearDetection => (WEAR, read(model, Feature::WearDetection, 1)?),

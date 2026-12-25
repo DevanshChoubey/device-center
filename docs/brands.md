@@ -55,8 +55,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
 | Shokz | Research needed | None known | Not known | Later | None |
-| Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 18 change settings, 6 battery and firmware only, 8 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
-| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4 battery and firmware only, 10 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 26 change settings, 5 battery and firmware only, 1 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 8 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
@@ -256,9 +256,9 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 <details>
 <summary>Huawei and Honor (not in BudsLink, 45)</summary>
 
-- Settings: HUAWEI FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 2, SE 4 ANC, Pro 2, Pro 3, Pro 4, Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
-- Batteries and firmware: HUAWEI FreeBuds 3, Pro, SE, SE 3, Studio, FreeLace Pro; HONOR Earbuds 4
-- Named only: the 18 other models of `crates/dc-protocol/src/huawei/models.rs`
+- Settings: HUAWEI FreeBuds 4, 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE, SE 2, SE 3, SE 4 ANC, SE 5 MAX, Neo, Lipstick, Lipstick 2, Pro 2, Pro 2+, Pro 3, Pro 4, Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
+- Batteries and firmware: HUAWEI FreeBuds 3, 3i, Pro, Studio, FreeLace Pro; HONOR Earbuds 4, FlyPods 3, Magic Earbuds
+- Named only: the 9 other models of `crates/dc-protocol/src/huawei/models.rs`
 
 </details>
 

@@ -515,7 +515,11 @@ impl Session {
             Some(_) | None => None,
         };
         let mut heard = Heard::Nothing;
-        self.readings(|h| heard = report(&mut h.eq_preset, value, freshness, wanted));
+        let offered = self.offered.clone();
+        self.readings(|h| {
+            h.eq_offered = offered;
+            heard = report(&mut h.eq_preset, value, freshness, wanted);
+        });
         self.heard(heard);
     }
 

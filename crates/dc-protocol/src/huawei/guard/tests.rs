@@ -219,8 +219,7 @@ fn requests_match_captured_frames() {
     }
 }
 
-// The bytes of everything the second sources opened (`evidence::AGREED`): what we write is what each
-// of them writes.
+// The bytes of everything that rests on `evidence::AGREED`: what we write is what its sources write.
 // provenance: observed by others: FreeArc presets HuaweiPods bb3ffac
 // HuaweiEqualizerCodecFreeArcTest.kt:27-31; the Pro 3's 5 is the FreeBuds 7's captured frame, and its
 // 2, 3 and 9 are the FreeArc's. Changes of the others: the captured frames of the same request in
@@ -228,7 +227,7 @@ fn requests_match_captured_frames() {
 // config_auto_pause,config_equalizer}.py writes for these models too
 #[expect(clippy::too_many_lines, reason = "one row per frame")]
 #[test]
-fn what_two_sources_agree_on_is_written_as_they_write_it() {
+fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
     let (off, on) = (NoiseMode::Off, NoiseMode::NoiseCancelling);
     let mut opened = std::collections::HashSet::new();
     for (name, request, bytes) in [
@@ -372,6 +371,326 @@ fn what_two_sources_agree_on_is_written_as_they_write_it() {
             level(CancellingLevel::General),
             "5A0007002B0401020100E11C",
         ),
+        (
+            "HUAWEI FreeBuds 4",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            noise(NoiseMode::Awareness, None),
+            "5A0007002B04010202FFAABF",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            level(CancellingLevel::Dynamic),
+            "5A0007002B0401020103D17F",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            level(CancellingLevel::Ultra),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 2+",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            noise(NoiseMode::Awareness, None),
+            "5A0007002B04010202FFAABF",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            level(CancellingLevel::Dynamic),
+            "5A0007002B0401020103D17F",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            level(CancellingLevel::Ultra),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds SE 5 MAX",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            noise(NoiseMode::Awareness, None),
+            "5A0007002B04010202FFAABF",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            level(CancellingLevel::Dynamic),
+            "5A0007002B0401020103D17F",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            level(CancellingLevel::Ultra),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            eq(EqPreset::Default),
+            "5A0006002B490101056F9E",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            eq(EqPreset::Bass),
+            "5A0006002B490101021F79",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            eq(EqPreset::Treble),
+            "5A0006002B490101030F58",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            eq(EqPreset::Voice),
+            "5A0006002B49010109AE12",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds Neo",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            level(CancellingLevel::Dynamic),
+            "5A0007002B0401020103D17F",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds Lipstick 2",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeBuds SE",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds SE",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds SE 2",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeBuds SE 2",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeBuds SE 3",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds SE 3",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeArc",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeArc",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
     ] {
         let sent = encode(model(name), request).unwrap();
         assert_eq!(sent, unspaced(bytes), "{name} {request:?}");
@@ -381,10 +700,6 @@ fn what_two_sources_agree_on_is_written_as_they_write_it() {
         let change = if a.command == EQ { EQ_SET } else { a.command };
         let read = a.what == What::Batteries;
         assert!(read || opened.contains(&(a.model, change)), "{}", a.model);
-        for source in a.sources {
-            assert!(source.agrees_id(a.command), "{} {:04X}", a.model, a.command);
-        }
-        assert_ne!(repository(a.sources[0]), repository(a.sources[1]));
     }
 }
 
@@ -401,13 +716,6 @@ fn eq(preset: EqPreset) -> Request {
 
 fn level(level: CancellingLevel) -> Request {
     Request::SetLevel(level)
-}
-
-fn repository(source: Source) -> &'static str {
-    let Source::Command { url, .. } = source else {
-        panic!("{source:?}");
-    };
-    url.split("/blob/").next().unwrap()
 }
 
 // provenance: observed by others: HyperEars 4b5ab1a docs/honor-x5s-protocol.md:21-23 (Honor's own
@@ -469,7 +777,7 @@ fn a_model_is_refused_what_nobody_showed_it_taking() {
     }
     assert!(refused("HUAWEI FreeBuds Pro 4", Request::LowLatency));
     for request in every_request() {
-        assert!(refused("HUAWEI FreeBuds 4", request));
+        assert!(refused("HUAWEI FreeLace", request));
     }
 }
 
@@ -480,5 +788,20 @@ fn the_dangerous_commands_are_listed() {
         0x010D, 0x0901, 0x0A0D, 0x2B26, 0x2B2E, 0x2B33, 0x2B5D, 0x2B73, 0x2B90,
     ] {
         assert!(never_sent(command), "{command:04X}");
+    }
+}
+
+// provenance: derived-doc: PairFree 629c134 docs/huawei/PROTOCOL.md L114: Huawei's old app asks for the
+// batteries by tag 1 alone; the check is the frame's own CRC (`frame::tests::the_crc_is_xmodem`)
+#[test]
+fn the_models_of_the_old_app_are_asked_as_it_asks() {
+    for name in [
+        "HUAWEI FreeBuds 3i",
+        "HONOR FlyPods 3",
+        "HONOR Magic Earbuds",
+    ] {
+        let sent = encode(model(name), Request::Battery).unwrap();
+        assert_eq!(sent[..8], hex("5a 00 05 00 01 08 01 00"), "{name}");
+        assert_eq!(sent.len(), 10);
     }
 }

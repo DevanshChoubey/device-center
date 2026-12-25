@@ -291,14 +291,21 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Huawei | FreeBuds SE 4 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeClip 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection and low latency in the app (G144) and `dcx` |
-| Earbuds | Huawei | FreeBuds SE 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds SE 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection and low latency in the app (G144) and `dcx` (wearing detection: from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds SE | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds SE 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds 4, Lipstick | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, and wearing detection in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Lipstick 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Pro 2+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds SE 5 MAX | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
 | Earbuds | Huawei | FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, and low latency in the app (G144) and `dcx` |
-| Earbuds | Huawei | FreeArc | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset in the app (G144) and `dcx` |
-| Headphones/Earbuds | Huawei | FreeBuds 3, Pro, SE, SE 3, Studio, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Huawei | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Huawei | FreeArc | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset and low latency in the app (G144) and `dcx` (low latency: from the maker's own app, nobody that we know of has tried it) |
+| Headphones/Earbuds | Huawei | FreeBuds 3, 3i, Pro, Studio, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Huawei | FreeLace ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
-| Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx`; in-ear detection and wind noise shown only |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |

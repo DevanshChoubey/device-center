@@ -439,7 +439,10 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             let why = reading(&huawei.noise_control, |_| String::new());
             return vec![("Settings".to_owned(), why)];
         }
-        return crate::render_huawei::lines(huawei);
+        let mut lines = crate::render_huawei::lines(huawei);
+        let not_tried = dc_api::huawei::model_of(s).and_then(dc_api::huawei::settings_not_tried);
+        lines.extend(not_tried.map(|text| ("Changes".to_owned(), text)));
+        return lines;
     }
     if let Some(jabra) = &s.jabra {
         return crate::render_jabra::lines(jabra);

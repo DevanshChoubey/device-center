@@ -4,7 +4,7 @@ Every frame the Huawei and Honor module sends or reads, with its sources. Writte
 `crates/dc-protocol/src/huawei/guard.rs` (`SENT_HUAWEI`, `SENT_HONOR`, `NEVER_SENT`) and the models in `huawei/models.rs`; those
 files are the authority and their tests check them.
 
-**Result.** Of 45 models (32 Huawei, 13 Honor), 20 change settings, 7 show the batteries and the firmware version, and 18 are
+**Result.** Of 45 models (32 Huawei, 13 Honor), 28 change settings, 8 show the batteries and the firmware version, and 9 are
 known by name only and are sent nothing. Honor earbuds have their own list of commands and one setting, the noise control mode.
 The owner has none of these devices, and nothing here has been tried on a real device by us.
 
@@ -34,16 +34,19 @@ OpenFreebuds' issues could not be read from here, only its repository.
 
 ### Read on 2026-12-25
 
-Since that day a change may be offered where two separate sources agree on the command, its values and that this model takes it, and a
-model known by name only may be read where two agree on the question and the answer. The two sources of each are data, in
-`huawei/evidence.rs`, with the line. What kind each is:
+Since that day a change may be offered where Huawei's own app says that this model has it, and with which command and values; where
+nothing official exists, two separate sources are needed. The same holds for reading a model known by name only. Evidence from a real
+device beats both. What each entry rests on is data, with the app and the place in it or both sources and their lines, in
+`huawei/evidence.rs`; a test fails an entry with neither. "Official" below means PairFree's reading of Huawei's app, which names the
+app, its version and the file and key (`tools/import_huawei_app.py`) or the class (`docs/huawei/PROTOCOL.md` L316-L326). We did not
+open the app ourselves.
 
 | Source | Commit | Kind |
 | :--- | :--- | :--- |
 | OpenFreebuds, `docs/devices/*.md` | `eeac9cd` | A page per model that ticks what was tried on a real one and marks the rest untested. Only ticks count |
-| PairFree, `data/huawei/devices.json`, `docs/huawei/` | `629c134` | Huawei's own apps, read: Audio Connect 2.0.7 and AI Life. `tools/import_huawei_app.py` shows which features come from the app's files. Its equalizer lists count only where they hold more than the public projects had, since the script keeps the older list when the app has none |
-| HuaweiPods | `bb3ffac` | Captures of Huawei's app with a real FreeArc and FreeBuds 5i |
-| LibreBuds, `test-vectors/round2/equalizer.jsonl` L3 | `c7b0833` | A reply captured from a real FreeBuds Pro 3 |
+| PairFree, `data/huawei/devices.json`, `docs/huawei/` | `629c134` | Huawei's own apps, read: Audio Connect 2.0.7 and AI Life. `tools/import_huawei_app.py` shows which features come from the app's files. The script keeps the older list of presets when the app's file has none, so a list counts as the app's only where the import (`b5688f87`) made or changed it: the FreeBuds Neo here. The lists of the Pro 3, FreeArc, 5i, SE 2 and FreeBuds 4 were there before, from other projects. What each number means is the app's own (`EqMode`) |
+| HuaweiPods | `bb3ffac` | Captures of Huawei's app with a real FreeArc and FreeBuds 5i. No source for the presets of the FreeBuds 4, see "Left out": for the FreeBuds 4 it reads the configuration of product ZA09 in Huawei's app (`HuaweiEqualizerCodec.kt` L104, `FreeBuds4CompatibilityTest.kt`), and says that no pair was tried |
+| LibreBuds, `test-vectors/round2/equalizer.jsonl` L3 | `c7b0833` | A reply captured from a real FreeBuds Pro 3: the earbuds themselves list 2, 3, 5 and 9, so these numbers are from the device, not from an app or another project. The longer list of names in its profile is Huawei's app's and is not used |
 | ncr/omarchy-headphones, `docs/captures/huawei-freebuds-se-3.txt` | `beb14a2` | Questions and replies captured from a real FreeBuds SE 3 |
 
 ## Link
@@ -89,17 +92,25 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds 5i | HyperEars, HuaweiPods. Equalizer: OpenFreebuds (ticked), HuaweiPods (captures) | Three modes, equalizer (1, 2, 3, 9), wearing detection, low latency |
 | FreeLace Pro 2 | OpenFreebuds (ticked), Huawei's app | Three modes, four levels, low latency. One battery |
 | FreeClip | OpenFreebuds (ticked), Huawei's app | Wearing detection, low latency |
-| FreeBuds SE 2 | OpenFreebuds (ticked), Huawei's app | Low latency |
-| FreeArc | HuaweiPods (captures), Huawei's app | Equalizer (default 1, sport 10, bass 2, treble 3, voice 9). Huawei's app calls 10 "Lively" |
+| FreeBuds 4 | Official, ZA09. Not tried | Noise cancelling and off, two levels, wearing detection |
+| FreeBuds Pro 2+ | Official, ZAA6. Not tried | Three modes, four levels, wearing detection, low latency |
+| FreeBuds SE 5 MAX | Official, 2SFW. Not tried | Three modes, four levels, low latency |
+| FreeBuds Neo | Official, ZAB4. Not tried | Three modes, four levels, equalizer (default 5, bass 2, treble 3, voice 9; its 25 for shooter games has no name in this app), wearing detection, low latency |
+| FreeBuds Lipstick | Official, ZAA0. Not tried | Noise cancelling and off, two levels, wearing detection |
+| FreeBuds Lipstick 2 | Official, ZAAJ. Not tried | Noise cancelling and off, three levels, wearing detection, low latency |
+| FreeBuds SE | OpenFreebuds (batteries); official, ZAA1. Wearing detection not tried | Wearing detection |
+| FreeBuds SE 3 | omarchy-headphones (capture of the batteries); official, ZAAO. Low latency not tried | Low latency |
+| FreeBuds SE 2 | OpenFreebuds (ticked), Huawei's app. Wearing detection: official alone, ZAAF, not tried | Wearing detection, low latency |
+| FreeArc | HuaweiPods (captures), Huawei's app. Low latency: official alone, ZAAP, not tried | Equalizer (default 1, sport 10, bass 2, treble 3, voice 9), low latency. Huawei's app calls 10 "Lively" |
 | FreeBuds 4E | HuaweiPods; features: PairFree | Noise cancelling and off, two levels, three presets, wearing detection |
 | FreeBuds SE 4 ANC | OpenFreebuds, HuaweiPods | Three modes, three levels, equalizer, low latency |
 | FreeClip 2 | OpenFreebuds, HuaweiPods | Equalizer, wearing detection, low latency |
 | FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
 | HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
-| FreeBuds Pro, SE, Studio, FreeLace Pro, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
+| FreeBuds Pro, Studio, FreeLace Pro, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | None: batteries and firmware only |
-| FreeBuds SE 3 | omarchy-headphones (capture), Huawei's app | None: batteries and firmware only |
-| FreeBuds 3i, 4, Pro 2+, SE 5 MAX, Neo, Lipstick, Lipstick 2, FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9, FlyPods 3, Magic Earbuds | A name | Nothing is sent |
+| FreeBuds 3i, HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZA02, ZB02 and ZB04. Not tried. Asked for the batteries as that app does, by tag 1 alone | None: batteries and firmware only |
+| FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9 | A name | Nothing is sent |
 
 ## What confirms a change
 
@@ -120,13 +131,22 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
 
 ## Left out
 
+- **Presets of the FreeBuds 4**: two readings of Huawei's app disagree. HuaweiPods has 1, 2 and 3 for product ZA09, PairFree
+  (`devices.json`, `presets`) has fifteen. One capture of the earbuds' own list decides it.
 - **Levels of the FreeBuds Pro 3 and of Honor earbuds**: the sources give the numbers different meanings. For the Pro 3's presets
   OpenFreebuds has other numbers (5, 1, 2, 9) in a list it marks as maybe working; the reply captured from a real pair offers 2, 3, 5
   and 9, so its list is wrong and not a source.
 - **Noise control of the FreeLace Pro**: OpenFreebuds changes it with `FF` after the mode. Huawei's app has the mode and a level there
-  and no `FF`, so that byte has one source. **Of the FreeBuds 3**: its change has two sources, reading it back (`2B 05`) one.
-- **Equalizer of the FreeBuds SE 2, FreeClip and FreeLace Pro 2**: OpenFreebuds alone; the list with Huawei's app may be copied from it.
-- **Low latency of the FreeArc**: Huawei's app alone.
+  and no `FF`, so that byte has one source. **Of the FreeBuds 3**: Huawei's old app has a question for it (`2B 05`),
+  but HuaweiPods, which changes it on this model, has no way to read it back, so no change could be confirmed.
+- **Noise control and equalizer of the FreeBuds Pro and Studio**: the old app has them, but PairFree does not say in which of the two
+  layouts, and OpenFreebuds marks its own as untested. Wearing detection there is a setting of a Huawei phone, not of the earbuds.
+- **Equalizer of the FreeBuds SE 2, FreeClip and FreeLace Pro 2**: OpenFreebuds alone. The reading of Huawei's app gives no list for
+  them that can be followed: none for two, and for the SE 2 the one it had before.
+- **Presets the earbuds do not list**: only those a pair lists itself are offered. On the models of `huawei/evidence.rs` a pair that
+  lists none gets no choice, since nothing shows then what it takes.
+- **FreeLace**: in Huawei's catalogue only, without a file in either app. **HONOR Earbuds 3 Pro**: one recording (PairFree issue 443)
+  and nothing official.
 - **HONOR Earbuds 2 Lite**: OpenFreebuds has it from the owner of a 2 SE, a sister model. PairFree adds the battery to it by itself.
 - **A value the app cannot set** (a curve of the user's own, for example): on the models opened this way no other preset or level is set
   while it is in use, because it could not be put back.
