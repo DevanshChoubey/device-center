@@ -508,7 +508,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | The same | Sennheiser Momentum True Wireless 4 | (g) its reading command changes older firmware | a real one that answers `1003` with its curve | the same |
 | Equalizer, bass boost, power-off time | Sennheiser Accentum (Plus: the equalizer) | (a), not read back | the usual recording | the same |
 | Any change | Sennheiser Momentum True Wireless 3, Accentum True Wireless, Momentum Sport | (a) | noise control first | the same |
-| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, Space One Pro, Space 2, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
+| Any change but the noise control mode | Soundcore Space One Pro, Space 2 | (a) OpenSCQ30 | the usual recording: the level, the type and wind noise (`06 81`) | `soundcore/guard/lists.rs` |
+| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
 | Anything | Soundcore, 25 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
 | Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
 | Kind of place, 22 presets (Life Q30); wind (Liberty 4) | Soundcore | (c) for the presets and the wind; one byte of the Q30 is stored unchecked | one change of each on a real one, read back | `soundcore/guard.rs` |

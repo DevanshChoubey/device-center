@@ -435,6 +435,40 @@ async fn a_liberty_4_and_a_life_q30_take_the_noise_control_mode() {
     }
 }
 
+// observed, second hand: a real Space One Pro (SckraT/SoundcoreNext .scratch/windows-sound-modes/issues/01-sound-mode-core.md:32-66, c1bf3e6,
+// firmware 04.39) took each mode and showed it at byte 69 with the five bytes after it as they were. derived-upstream: the Space 2,
+// OpenSCQ30 d1402.rs:186-200, b9d2bab. The states are captures/a3062_03.37.txt and d1402_02.59.txt.
+#[tokio::test(start_paused = true)]
+async fn a_space_one_pro_and_a_space_2_take_the_noise_control_mode() {
+    use AmbientMode as M;
+    let one_pro = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3062_03.37.txt");
+    let space_2 = include_str!("../../../../../dc-protocol/src/soundcore/captures/d1402_02.59.txt");
+    for (code, capture, at, mode, body) in [
+        (
+            [0x30, 0x62],
+            one_pro,
+            69,
+            M::NoiseCancelling,
+            "00 50 01 01 00 05",
+        ),
+        ([0x30, 0x62], one_pro, 69, M::Normal, "02 50 01 01 00 05"),
+        (
+            [0x14, 0x02],
+            space_2,
+            71,
+            M::Transparency,
+            "01 5f ff 00 00 01",
+        ),
+        ([0x14, 0x02], space_2, 71, M::Normal, "02 5f ff 00 00 01"),
+    ] {
+        let set = to_device("06 81", body);
+        let setting = SoundcoreSetting::Ambient(mode);
+        let s = written(row(code), capture, setting, &set, (at, body)).await;
+        let r = s.soundcore.as_ref().unwrap();
+        assert_eq!(r.ambient, confirmed(mode, snapshot_at(1_300)));
+    }
+}
+
 // our rule A2: a Liberty 4 has no recording of an answer, so a state that does not show the new mode is no confirmation, and nothing is sent again.
 #[tokio::test(start_paused = true)]
 async fn a_mode_the_state_does_not_show_is_not_confirmed() {

@@ -252,8 +252,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Soundcore | Q11i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space One | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
-| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
+| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
@@ -684,8 +684,10 @@ published recordings of real devices, one or more for each model that is read):
 - **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. The two sources are OpenSCQ30 and what PairFree
   got from the vendor's own code. A real Q30 took the change from another project's program; no recording shows a real Liberty 4 taking it. The change is refused where the
   earbuds or headphones report, next to the mode, a value the sources do not both send back.
-- **Display only (9):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune, Space One Pro
-  and Space 2. `dcx status` shows what they report, and no setting of theirs can be
+- **Space One Pro and Space 2:** only the noise control mode is changed. The owner of a Space One Pro set each mode and read it back
+  (firmware 04.39). For the Space 2 the bytes are from real headphones, and the maker's app says that the write is the Space One Pro's. The
+  change is refused where the headphones report, next to the mode, a value that no source sends back.
+- **Display only (7):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro and Life Tune. `dcx status` shows what they report, and no setting of theirs can be
   changed, in `dcx` or in the app.
 - **Recognised only (26):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
   a newer protocol; of the other 25 no recording is published.

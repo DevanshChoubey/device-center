@@ -223,8 +223,15 @@ fn listed(model: &SoundcoreModel) -> &'static [u16] {
         ]
     } else if model.id == SoundcoreModelId::Q20i {
         &[0x0101, 0x0681, 0x0283]
-    } else if [SoundcoreModelId::Liberty4, SoundcoreModelId::LifeQ30].contains(&model.id) {
-        // two sources (docs/soundcore-id-audit.md, "Two models without a recording of the vendor's app")
+    } else if [
+        SoundcoreModelId::Liberty4,
+        SoundcoreModelId::LifeQ30,
+        SoundcoreModelId::SpaceOnePro,
+        SoundcoreModelId::Space2,
+    ]
+    .contains(&model.id)
+    {
+        // two sources (docs/soundcore-id-audit.md, "Four models without a recording of the vendor's app")
         &[0x0101, 0x0681]
     } else {
         &[0x0101]

@@ -157,7 +157,7 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Sound mode | Edifier W830NB | TIANLI0/EncoDeck 8ee8018 L423-430 | **Open** |
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
-| Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree | Ready: `06 81` with six bytes, five carried back |
+| Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree 629c134 | **Open**: `06 81` with six bytes, five carried back |
 | All settings | Soundcore Liberty 4 Pro | SoundcoreNext and PairFree | Ready, a larger piece of work |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |

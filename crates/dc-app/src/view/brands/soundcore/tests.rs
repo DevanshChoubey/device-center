@@ -36,6 +36,14 @@ const LIBERTY_4: (&str, &str) = (
     "Liberty 4",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3953_03.23.txt"),
 );
+const SPACE_ONE_PRO: (&str, &str) = (
+    "Space One Pro",
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3062_03.37.txt"),
+);
+const SPACE_2: (&str, &str) = (
+    "Space 2",
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/d1402_02.59.txt"),
+);
 const LIFE_Q30: (&str, &str) = (
     "Life Q30 / Q30",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt"),
@@ -187,6 +195,8 @@ fn every_control_is_one_the_session_takes() {
         (Q20I, true),
         (LIBERTY_4, true),
         (LIFE_Q30, true),
+        (SPACE_ONE_PRO, true),
+        (SPACE_2, true),
         (P40I, false),
     ] {
         let s = device(which);
@@ -453,6 +463,8 @@ fn a_model_that_takes_the_mode_only_says_so_once() {
     for (which, confirmed) in [
         (LIBERTY_4, CONFIRMED_NOTE),
         (LIFE_Q30, CONFIRMED_NOTE_HEADPHONES),
+        (SPACE_ONE_PRO, CONFIRMED_NOTE_HEADPHONES),
+        (SPACE_2, CONFIRMED_NOTE_HEADPHONES),
     ] {
         let (groups, footnote) = drawn(&device(which));
         assert!(

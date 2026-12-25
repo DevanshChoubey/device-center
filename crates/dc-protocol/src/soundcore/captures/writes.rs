@@ -203,6 +203,47 @@ fn the_liberty_4_writes_are_those_of_two_sources() {
     }
 }
 
+// observed, second hand: SckraT/SoundcoreNext `.scratch/windows-sound-modes/issues/01-sound-mode-core.md:32-66`, c1bf3e6, read 2026-12-25: a real
+// Space One Pro, firmware 04.39, Windows, 2026-11-21, took `[mode, 51, 01, 01, 00, 05]` for each mode and showed it at byte 69 of the next state.
+// It reported `02 11 01 00 00 01` before. The checksum of the whole frame is the sum of the bytes before it.
+#[test]
+fn the_space_one_pro_writes_are_those_a_real_one_took() {
+    let model = row(0x3062);
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x51, 1, 1, 0, 5]);
+    assert_eq!(mode_writes(model, &[2, 0x51, 1, 1, 0, 5]), expected);
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x11, 1, 0, 0, 1]);
+    assert_eq!(mode_writes(model, &[2, 0x11, 1, 0, 0, 1]), expected);
+    let normal = Frame {
+        command: 0x0681,
+        body: vec![2, 0x51, 1, 1, 0, 5],
+    };
+    assert_eq!(
+        encode(Direction::HostToDevice, &normal).unwrap(),
+        [
+            0x08, 0xee, 0, 0, 0, 0x06, 0x81, 0x10, 0, 0x02, 0x51, 1, 1, 0, 5, 0xe7
+        ]
+    );
+    let recorded = state(model, include_str!("a3062_03.37.txt"));
+    let block = recorded.sound_modes.unwrap().raw[..6].to_vec();
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x50, 1, 1, 0, 5]);
+    assert_eq!(mode_writes(model, &block), expected);
+}
+
+// derived-upstream: OpenSCQ30 d1402.rs:186-200, b9d2bab: the state of a real one with `00 5f ff 00 00 01`, and transparency as
+// `01 5f ff 00 00 01`.
+#[test]
+fn the_space_2_writes_carry_what_it_reported() {
+    let model = model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7d_1402).expect("recognised");
+    for capture in [
+        include_str!("d1402_02.59.txt"),
+        include_str!("d1402_01.59.txt"),
+    ] {
+        let block = state(model, capture).sound_modes.unwrap().raw[..6].to_vec();
+        let expected = [0, 1, 2].map(|mode| vec![mode, 0x5f, 0xff, 0, 0, 1]);
+        assert_eq!(mode_writes(model, &block), expected);
+    }
+}
+
 // observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so
 // our rule: any other value goes back as it was reported.
 #[test]

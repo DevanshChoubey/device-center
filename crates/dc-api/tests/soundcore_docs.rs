@@ -30,7 +30,8 @@ const BUDS_LINK: [SoundcoreModelId; 2] =
 const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 
 /// The models that were display only in 0.1.16 and take a setting since.
-const SETTINGS_SINCE_0_1_16: [&str; 2] = ["Liberty 4", "Life Q30 / Q30"];
+const SETTINGS_SINCE_0_1_16: [&str; 4] =
+    ["Liberty 4", "Life Q30 / Q30", "Space One Pro", "Space 2"];
 
 /// The models that were only recognised in 0.1.16 and are read since.
 const SHOWN_SINCE_0_1_16: [&str; 1] = ["Life Tune"];
