@@ -144,7 +144,7 @@ pub struct DesktopHub {
     soundfix: soundfix::SoundFixes,
     /// The global shortcuts.
     shortcuts: shortcuts::Shortcuts,
-    /// The saved keys were put back (Windows, macOS).
+    /// The saved keys were put back (Windows, macOS), or what was chosen before was asked for again (Linux).
     keys_restored: bool,
     /// The headset codecs.
     codecs: codec::Codecs,
@@ -560,6 +560,19 @@ impl DesktopHub {
             self.keys_restored = true;
             self.shortcuts.restore(&self.desktop, saved);
         }
+    }
+
+    /// Asks the desktop again for the shortcuts the person chose before (Linux), once it is ready; once per run.
+    pub fn restore_chosen(&mut self, chosen: shortcuts::Chosen) {
+        if !self.keys_restored && self.shortcuts.ready_desktop() {
+            self.keys_restored = true;
+            self.shortcuts.restore_chosen(&self.desktop, chosen);
+        }
+    }
+
+    /// The shortcuts the person chose in the desktop's window, to keep, once.
+    pub fn take_chosen(&mut self) -> Option<shortcuts::Chosen> {
+        self.shortcuts.take_chosen()
     }
 
     /// The scene shortcuts pressed since the last call, by number.

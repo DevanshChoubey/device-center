@@ -99,6 +99,40 @@ pub enum KeysView {
     },
 }
 
+/// The shortcuts whose keys the person chose in the desktop's window (Linux), in [`Action::ALL`]'s order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Chosen([bool; ACTIONS]);
+
+impl Chosen {
+    /// All that the desktop was asked for. One that the person left without a key is among them: they can give it one later, on
+    /// the desktop's own page.
+    #[must_use]
+    pub fn all() -> Self {
+        Self([true; ACTIONS])
+    }
+
+    /// Which.
+    #[must_use]
+    pub fn actions(self) -> Vec<Action> {
+        let all = Action::ALL.into_iter().zip(self.0);
+        all.filter(|(_, chosen)| *chosen).map(|(a, _)| a).collect()
+    }
+
+    /// Reads [`Self::to_text`]; a shortcut this version does not know is left out.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let has = |action: Action| text.split(',').any(|id| id.trim() == action.id());
+        Self(Action::ALL.map(has))
+    }
+
+    /// The text the settings file keeps.
+    #[must_use]
+    pub fn to_text(self) -> String {
+        let ids: Vec<&str> = self.actions().into_iter().map(Action::id).collect();
+        ids.join(",")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
     Choose,
@@ -106,6 +140,8 @@ enum Asked {
     Set(Action, Option<Keys>),
     /// Putting back a saved key at start: never saved again from its answer.
     Restore(Action, Keys),
+    /// Having again what the person chose in the desktop's window before.
+    Before,
 }
 
 /// The settings side.
@@ -122,6 +158,8 @@ pub struct Shortcuts {
     recording: Option<Action>,
     /// What the settings file should keep now, after a user's change took.
     to_save: Option<SavedKeys>,
+    /// What the person chose in the desktop's window, to be kept, once.
+    chose: Option<Chosen>,
     presses: Vec<Action>,
     /// The scene shortcuts pressed, by their numbers.
     scenes: Vec<u8>,
@@ -143,6 +181,9 @@ impl Shortcuts {
                 let (_, asked) = self.waiting.remove(index);
                 match result {
                     Ok(bound) => {
+                        if asked == Asked::Choose {
+                            self.chose = Some(Chosen::all());
+                        }
                         if let Asked::Set(action, _) = asked {
                             if let Some(slot) = self.not_restored.get_mut(index_of(action)) {
                                 *slot = None;
@@ -162,11 +203,14 @@ impl Shortcuts {
                                     *slot = Some((keys, error));
                                 }
                             }
+                            // Nobody asked for it on the page: its rows say "Not set".
+                            Asked::Before => {}
                             Asked::Choose | Asked::Set(..) => self.refused = Some((asked, error)),
                         }
                     }
                 }
             }
+            ShortcutEvent::Changed(bound) => self.bound = Some(bound),
             ShortcutEvent::Pressed(action) => {
                 // Windows and macOS take a registered combination before the window sees it: a
                 // shortcut pressed while a row records is that row's keys, not a press.
@@ -192,6 +236,32 @@ impl Shortcuts {
     pub fn ready_own(&self) -> bool {
         matches!(self.ready, Some(Ok(())))
             && self.bound.as_ref().is_some_and(|b| b.style == Style::Own)
+    }
+
+    /// Whether the desktop, which chooses the keys itself (Linux), said what is bound.
+    pub fn ready_desktop(&self) -> bool {
+        matches!(self.ready, Some(Ok(())))
+            && self
+                .bound
+                .as_ref()
+                .is_some_and(|b| b.style == Style::Desktop)
+    }
+
+    /// Asks the desktop again for the shortcuts the person chose before (Linux).
+    pub fn restore_chosen(&mut self, desktop: &Desktop, chosen: Chosen) {
+        let actions = chosen.actions();
+        if !actions.is_empty() {
+            let request = ShortcutRequest::Restore {
+                request: 0,
+                actions,
+            };
+            self.send(desktop, Asked::Before, request);
+        }
+    }
+
+    /// What the person chose in the desktop's window since the last call, to be kept.
+    pub fn take_chosen(&mut self) -> Option<Chosen> {
+        self.chose.take()
     }
 
     /// Puts back the keys the settings file kept (Windows, macOS), once the system is ready.
@@ -265,10 +335,14 @@ impl Shortcuts {
                 action,
                 keys,
             },
+            ShortcutRequest::Restore { actions, .. } => ShortcutRequest::Restore {
+                request: self.next,
+                actions,
+            },
         };
         if desktop.send(Command::Shortcuts(request)) {
             self.waiting.push((self.next, asked));
-            if !matches!(asked, Asked::Restore(..)) {
+            if !matches!(asked, Asked::Restore(..) | Asked::Before) {
                 self.refused = None;
             }
         } else {
@@ -325,7 +399,7 @@ impl Shortcuts {
         }
         let mine = |asked: &Asked| match asked {
             Asked::Set(a, _) | Asked::Restore(a, _) => *a == action,
-            Asked::Choose => false,
+            Asked::Choose | Asked::Before => false,
         };
         if self.waiting.iter().any(|(_, a)| mine(a)) {
             return OwnRow::Waiting;

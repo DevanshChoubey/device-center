@@ -119,9 +119,12 @@ impl<N: NativeHotKeys> ShortcutBackend for OwnKeys<N> {
     }
 
     fn ask(&mut self, request: ShortcutRequest) {
+        let number = request.request();
         let result = match request {
             // The desktop does not choose here: the app records the keys.
-            ShortcutRequest::Choose { .. } => Err(DesktopError::NotOnThisSystem.into()),
+            ShortcutRequest::Choose { .. } | ShortcutRequest::Restore { .. } => {
+                Err(DesktopError::NotOnThisSystem.into())
+            }
             ShortcutRequest::Set { action, keys, .. } => self.set(action, keys),
         };
         if let Err(error) = &result {
@@ -129,7 +132,7 @@ impl<N: NativeHotKeys> ShortcutBackend for OwnKeys<N> {
         }
         if let Some(sink) = &self.sink {
             sink(ShortcutEvent::Answer {
-                request: request.request(),
+                request: number,
                 result,
             });
         }

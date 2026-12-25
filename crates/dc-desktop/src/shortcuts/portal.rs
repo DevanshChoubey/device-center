@@ -7,7 +7,13 @@
 //! final keys and may change them; its words for them (`trigger_description`) are shown as they
 //! are. `Activated` reports a press, again and again while the key is held, and `Deactivated` that it
 //! was let go. Each call answers through a `Request` object's `Response`
-//! signal: 0 is success, 1 the user closed the window, anything else a failure.
+//! signal: 0 is success, 1 the user closed the window, anything else a failure. When a session is
+//! opened and bound is [`Keeper`]'s.
+//!
+//! What the person changes later on the desktop's own page comes as `ShortcutsChanged`. Version 2 of the interface opens that
+//! page (`ConfigureShortcuts`). GNOME does so only for an app whose id has a dot in it: its answer for ours is "Invalid
+//! `app_id`", which the portal keeps to itself (observed: gnome-control-center 51.0, 2026-12-25). So outside Flatpak, GNOME's
+//! Settings are asked for the app's page.
 //!
 //! A desktop with no portal, or a portal without this interface, answers
 //! [`ShortcutError::NotOffered`]. An app outside Flatpak is told apart between starts only if
@@ -19,19 +25,22 @@
 //! waits for the user), one for the `Activated` signals.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
+use super::keeper::{Keeper, Outcome, Sessions};
 use super::{
     Action, Bound, Keys, ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest,
     ShortcutSink, Style, Trigger,
 };
 use crate::DesktopError;
+use crate::sandbox::{FLATPAK_INFO, in_flatpak};
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -41,6 +50,9 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 /// The app's id: its desktop file's name (packaging/linux/device-center.desktop).
 const APP_ID: &str = "device-center";
+/// GNOME's Settings, as an application on the session bus.
+const GNOME_SETTINGS: &str = "org.gnome.Settings";
+const GNOME_SETTINGS_PATH: &str = "/org/gnome/Settings";
 /// A call (not the user's choice in the desktop's window) that hangs gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// A key that is held is reported again after at most this long. After a longer rest it was let go, although nobody said so.
@@ -101,7 +113,7 @@ impl ShortcutBackend for Portal {
 /// The portal thread: connects, reports what is bound, then answers requests until the app
 /// stops asking.
 fn run(sink: &ShortcutSink, requests: &Receiver<ShortcutRequest>, stopping: &Arc<AtomicBool>) {
-    let session = match Session::open() {
+    let mut session = match Session::open() {
         Ok(session) => session,
         Err(error) => {
             sink(ShortcutEvent::Ready(Err(error)));
@@ -117,27 +129,39 @@ fn run(sink: &ShortcutSink, requests: &Receiver<ShortcutRequest>, stopping: &Arc
     };
     sink(ShortcutEvent::Ready(session.list()));
     session.listen(Arc::clone(sink), Arc::clone(stopping));
+    let mut keeper = Keeper::new(session);
     for request in requests {
-        let result = match request {
-            ShortcutRequest::Choose { .. } => session.bind(),
+        let number = request.request();
+        let Outcome { result, left } = match request {
+            ShortcutRequest::Choose { .. } => keeper.choose(),
+            ShortcutRequest::Restore { actions, .. } => keeper.restore(&actions),
             // The desktop chooses the keys here; the app does not record any.
-            ShortcutRequest::Set { .. } => Err(DesktopError::NotOnThisSystem.into()),
+            ShortcutRequest::Set { .. } => Outcome {
+                result: Err(DesktopError::NotOnThisSystem.into()),
+                left: None,
+            },
         };
         if let Err(error) = &result {
             tracing::debug!(%error, "the desktop did not set the shortcuts");
         }
         sink(ShortcutEvent::Answer {
-            request: request.request(),
+            request: number,
             result,
         });
+        if let Some(bound) = left {
+            sink(ShortcutEvent::Changed(bound));
+        }
     }
-    session.close();
+    keeper.sessions.close();
 }
+
+/// The session that counts now, also for the thread that hears its signals.
+type Current = Arc<Mutex<OwnedObjectPath>>;
 
 /// One portal session.
 struct Session {
     bus: Connection,
-    handle: OwnedObjectPath,
+    handle: Current,
     may_forget: bool,
 }
 
@@ -160,21 +184,7 @@ impl Session {
         if shortcuts.get_property::<u32>("version").is_err() {
             return Err(ShortcutError::NotOffered);
         }
-        let options = HashMap::from([(
-            "session_handle_token",
-            Value::from(token().as_str().to_owned()),
-        )]);
-        let results = request(&bus, "CreateSession", |token| {
-            let mut options = options.clone();
-            options.insert("handle_token", Value::from(token.to_owned()));
-            shortcuts
-                .call_method("CreateSession", &(options,))
-                .map(drop)
-        })?;
-        let handle = results
-            .get("session_handle")
-            .and_then(session_handle)
-            .ok_or_else(|| DesktopError::Refused("no session from the portal".to_owned()))?;
+        let handle = Arc::new(Mutex::new(create(&bus)?));
         Ok(Self {
             bus,
             handle,
@@ -182,61 +192,18 @@ impl Session {
         })
     }
 
-    /// What the desktop has bound for this app now.
-    fn list(&self) -> Result<Bound, ShortcutError> {
-        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
-        let results = request(&self.bus, "ListShortcuts", |token| {
-            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
-            shortcuts
-                .call_method("ListShortcuts", &(&self.handle, options))
-                .map(drop)
-        })?;
-        Ok(self.bound(&results))
-    }
-
-    /// Asks the desktop to choose the keys, in its window; answered when the user is done.
-    fn bind(&self) -> Result<Bound, ShortcutError> {
-        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
-        let wanted: Vec<(&str, HashMap<&str, Value<'_>>)> = Action::ALL
-            .iter()
-            .map(|a| {
-                (
-                    a.id(),
-                    HashMap::from([
-                        ("description", Value::from(a.title())),
-                        (
-                            "preferred_trigger",
-                            Value::from(preferred_trigger(a.suggested())),
-                        ),
-                    ]),
-                )
-            })
-            .collect();
-        let results = request(&self.bus, "BindShortcuts", |token| {
-            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
-            shortcuts
-                .call_method("BindShortcuts", &(&self.handle, &wanted, "", options))
-                .map(drop)
-        })?;
-        Ok(self.bound(&results))
+    fn handle(&self) -> OwnedObjectPath {
+        let handle = self.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        handle.clone()
     }
 
     fn bound(&self, results: &HashMap<String, OwnedValue>) -> Bound {
         let listed = results
             .get("shortcuts")
             .and_then(|v| v.try_clone().ok())
-            .and_then(|v| Vec::<(String, HashMap<String, OwnedValue>)>::try_from(v).ok())
+            .and_then(|v| Listed::try_from(v).ok())
             .unwrap_or_default();
-        let described: Vec<(String, Option<String>)> = listed
-            .into_iter()
-            .map(|(id, props)| {
-                let text = props
-                    .get("trigger_description")
-                    .and_then(|v| String::try_from(v.try_clone().ok()?).ok());
-                (id, text)
-            })
-            .collect();
-        bound_from(&described, self.may_forget)
+        bound_from(&described(listed), self.may_forget)
     }
 
     /// Reports each press of one of this session's shortcuts, on a thread of its own.
@@ -246,7 +213,8 @@ impl Session {
             tracing::warn!("shortcut presses cannot be heard");
             return;
         };
-        let handle = self.handle.clone();
+        let current = Arc::clone(&self.handle);
+        let may_forget = self.may_forget;
         let spawned = std::thread::Builder::new()
             .name("dc-shortcut-presses".to_owned())
             .spawn(move || {
@@ -255,8 +223,11 @@ impl Session {
                     if stopping.load(Ordering::Relaxed) {
                         return;
                     }
-                    if let Some(action) = pressed(&message, &handle, &mut held) {
+                    if let Some(action) = pressed(&message, &current, &mut held) {
                         sink(ShortcutEvent::Pressed(action));
+                    }
+                    if let Some(listed) = changed(&message, &current) {
+                        sink(ShortcutEvent::Changed(bound_from(&listed, may_forget)));
                     }
                 }
             });
@@ -266,7 +237,7 @@ impl Session {
     }
 
     fn close(&self) {
-        if let Ok(session) = proxy(&self.bus, self.handle.as_str(), SESSION)
+        if let Ok(session) = proxy(&self.bus, self.handle().as_str(), SESSION)
             && let Err(error) = session.call_method("Close", &())
         {
             tracing::debug!(%error, "the shortcut session was not closed");
@@ -291,7 +262,7 @@ impl Held {
 }
 
 /// The shortcut that was pressed, when `message` says so of the session that counts.
-fn pressed(message: &zbus::Message, current: &OwnedObjectPath, held: &mut Held) -> Option<Action> {
+fn pressed(message: &zbus::Message, current: &Current, held: &mut Held) -> Option<Action> {
     type Press = (OwnedObjectPath, String, u64, HashMap<String, OwnedValue>);
     let header = message.header();
     let down = match header.member()?.as_str() {
@@ -301,13 +272,145 @@ fn pressed(message: &zbus::Message, current: &OwnedObjectPath, held: &mut Held) 
     };
     let body = message.body();
     let (session, id, _, _) = body.deserialize::<Press>().ok()?;
-    let ours = *current == session;
+    let ours = *current.lock().unwrap_or_else(PoisonError::into_inner) == session;
     let action = Action::from_id(&id).filter(|_| ours)?;
     if down {
         return held.pressed(action, Instant::now()).then_some(action);
     }
     held.released(action);
     None
+}
+
+/// What is bound now, when `message` says that it changed in the session that counts.
+fn changed(message: &zbus::Message, current: &Current) -> Option<Vec<(String, Option<String>)>> {
+    let header = message.header();
+    if header.member()?.as_str() != "ShortcutsChanged" {
+        return None;
+    }
+    let body = message.body();
+    let (session, listed) = body.deserialize::<(OwnedObjectPath, Listed)>().ok()?;
+    let ours = *current.lock().unwrap_or_else(PoisonError::into_inner) == session;
+    ours.then(|| described(listed))
+}
+
+/// Whether this is GNOME (or Ubuntu's), from the names in `XDG_CURRENT_DESKTOP`, with a colon between them.
+fn is_gnome(desktop: &str) -> bool {
+    desktop.split(':').any(|d| d.eq_ignore_ascii_case("GNOME"))
+}
+
+impl Sessions for Session {
+    fn renew(&mut self) -> Result<(), ShortcutError> {
+        self.close();
+        let new = create(&self.bus)?;
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = new;
+        Ok(())
+    }
+
+    fn list(&mut self) -> Result<Bound, ShortcutError> {
+        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
+        let handle = self.handle();
+        let results = request(&self.bus, "ListShortcuts", |token| {
+            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
+            shortcuts
+                .call_method("ListShortcuts", &(&handle, options))
+                .map(drop)
+        })?;
+        Ok(self.bound(&results))
+    }
+
+    fn bind(&mut self, actions: &[Action]) -> Result<Bound, ShortcutError> {
+        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
+        let handle = self.handle();
+        let wanted: Vec<(&str, HashMap<&str, Value<'_>>)> = actions
+            .iter()
+            .map(|a| {
+                (
+                    a.id(),
+                    HashMap::from([
+                        ("description", Value::from(a.title())),
+                        (
+                            "preferred_trigger",
+                            Value::from(preferred_trigger(a.suggested())),
+                        ),
+                    ]),
+                )
+            })
+            .collect();
+        let results = request(&self.bus, "BindShortcuts", |token| {
+            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
+            shortcuts
+                .call_method("BindShortcuts", &(&handle, &wanted, "", options))
+                .map(drop)
+        })?;
+        Ok(self.bound(&results))
+    }
+
+    fn open_page(&mut self) -> bool {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let sandboxed = in_flatpak(Path::new(FLATPAK_INFO));
+        let opened = if is_gnome(&desktop) && !sandboxed {
+            self.open_gnome_settings()
+        } else {
+            self.open_portal_page()
+        };
+        opened.unwrap_or_else(|error| {
+            tracing::debug!(%error, "the desktop did not open its page of shortcuts");
+            false
+        })
+    }
+}
+
+impl Session {
+    /// The portal's own way, from version 2 on.
+    fn open_portal_page(&self) -> Result<bool, ShortcutError> {
+        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
+        if shortcuts.get_property::<u32>("version").unwrap_or(1) < 2 {
+            return Ok(false);
+        }
+        let options = HashMap::<&str, Value<'_>>::new();
+        shortcuts
+            .call_method("ConfigureShortcuts", &(&self.handle(), "", options))
+            .map_err(|e| error_of(&e))?;
+        Ok(true)
+    }
+
+    /// The app's page in GNOME's Settings.
+    // observed: gnome-control-center 51.0 (Ubuntu 26.10), 2026-12-25: its action `launch-panel` with ("applications", [id]) opens
+    // the page that has "Global Shortcuts".
+    fn open_gnome_settings(&self) -> Result<bool, ShortcutError> {
+        let page = ("applications", vec![Value::from(APP_ID)]);
+        let options = HashMap::<&str, Value<'_>>::new();
+        self.bus
+            .call_method(
+                Some(GNOME_SETTINGS),
+                GNOME_SETTINGS_PATH,
+                Some("org.freedesktop.Application"),
+                "ActivateAction",
+                &("launch-panel", vec![Value::from(page)], options),
+            )
+            .map_err(|e| error_of(&e))?;
+        Ok(true)
+    }
+}
+
+/// Makes a session at the portal.
+fn create(bus: &Connection) -> Result<OwnedObjectPath, ShortcutError> {
+    let shortcuts = proxy(bus, PATH, SHORTCUTS)?;
+    let options = HashMap::from([(
+        "session_handle_token",
+        Value::from(token().as_str().to_owned()),
+    )]);
+    let results = request(bus, "CreateSession", |token| {
+        let mut options = options.clone();
+        options.insert("handle_token", Value::from(token.to_owned()));
+        shortcuts
+            .call_method("CreateSession", &(options,))
+            .map(drop)
+    })?;
+    results
+        .get("session_handle")
+        .and_then(session_handle)
+        .ok_or_else(|| DesktopError::Refused("no session from the portal".to_owned()).into())
 }
 
 fn proxy<'a>(
@@ -390,6 +493,19 @@ fn session_handle(value: &OwnedValue) -> Option<OwnedObjectPath> {
     OwnedObjectPath::try_from(String::try_from(value).ok()?).ok()
 }
 
+/// Shortcuts with their properties, as the portal lists them.
+type Listed = Vec<(String, HashMap<String, OwnedValue>)>;
+
+/// The desktop's words for the keys of each.
+fn described(listed: Listed) -> Vec<(String, Option<String>)> {
+    let words = |props: &HashMap<String, OwnedValue>| {
+        let words = props.get("trigger_description")?.try_clone().ok()?;
+        String::try_from(words).ok()
+    };
+    let listed = listed.into_iter();
+    listed.map(|(id, props)| (id, words(&props))).collect()
+}
+
 /// What the desktop listed, as shortcuts in force: its words for each action's keys. An id the
 /// app does not know is left out; one listed with no words gets empty words (it is bound; the
 /// desktop did not say to what).
@@ -445,6 +561,35 @@ mod tests {
             answer("x", 2),
             Err(ShortcutError::Desktop(DesktopError::Refused(_)))
         ));
+    }
+
+    // derived-doc: `ShortcutsChanged(o session_handle, a(sa{sv}) shortcuts)`, https://flatpak.github.io/xdg-desktop-portal/docs/
+    // doc-org.freedesktop.portal.GlobalShortcuts.html; observed on GNOME 51 (Ubuntu 26.10), 2026-12-25, with these words, after
+    // a key was taken away in its Settings.
+    #[test]
+    fn what_is_changed_on_the_desktops_page_is_heard() {
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        let current: Current = Arc::new(Mutex::new(path("/session/new")));
+        let says = |session: &str, member: &str| {
+            let words = Value::from("Press <Control><Alt>m");
+            let listed = vec![("mute", HashMap::from([("trigger_description", words)]))];
+            zbus::Message::signal(PATH, SHORTCUTS, member)
+                .unwrap()
+                .build(&(path(session), listed))
+                .unwrap()
+        };
+        let mute = ("mute".to_owned(), Some("Press <Control><Alt>m".to_owned()));
+        let now = says("/session/new", "ShortcutsChanged");
+        assert_eq!(changed(&now, &current), Some(vec![mute]));
+        let before = says("/session/old", "ShortcutsChanged");
+        assert_eq!(changed(&before, &current), None);
+        assert_eq!(changed(&says("/session/new", "Activated"), &current), None);
+    }
+
+    #[test]
+    fn ubuntu_is_gnome_and_plasma_is_not() {
+        assert!(is_gnome("ubuntu:GNOME") && is_gnome("GNOME"));
+        assert!(!is_gnome("KDE") && !is_gnome(""));
     }
 
     #[test]
