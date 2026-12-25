@@ -2,7 +2,7 @@
 //! nothing.
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, LightZone, Limits, Offer};
 
 use super::lighting::ANY_LED;
 use super::settings::{
@@ -288,6 +288,21 @@ impl Has {
             .collect();
         all.sort_unstable();
         all
+    }
+
+    /// The commands that set `setting` of `profile`, in order ([`wire::set`]).
+    pub(super) fn set(
+        &self,
+        setting: &InputSetting,
+        profile: u8,
+        first: u8,
+    ) -> Option<Vec<Command>> {
+        match setting {
+            InputSetting::SleepAfter(seconds) if self.sleep_switch => {
+                wire::set_long_sleep(*seconds).map(|command| vec![command])
+            }
+            _ => wire::set(self.polling, setting, profile, first),
+        }
     }
 
     /// Whether each profile of the device has its own value of `field`.

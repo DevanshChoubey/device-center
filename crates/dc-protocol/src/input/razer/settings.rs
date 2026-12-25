@@ -202,8 +202,7 @@ pub(super) fn set(
         | InputSetting::Light(..)
         | InputSetting::Brightness(..) => vec![set_one(setting, profile, first)?],
     };
-    let may_be_sent = |c: &Command| within(c) || is_long_sleep(c);
-    commands.iter().all(may_be_sent).then_some(commands)
+    commands.iter().all(within).then_some(commands)
 }
 
 fn set_polling(polling: Polling, rate: u16, profile: u8) -> Option<Vec<Command>> {
@@ -396,6 +395,12 @@ pub(super) fn command_by_long_sleep(bytes: &[u8]) -> Option<u16> {
     let command = Command::new(SET_SLEEP, 2, bytes.get(ARGUMENTS)?.get(..2)?.to_vec());
     let whole = bytes == report(*bytes.get(TRANSACTION)?, &command);
     (whole && is_long_sleep(&command)).then_some(SET_SLEEP)
+}
+
+/// The command that sets the sleep time of a keyboard that takes longer ones. `None` when it cannot be sent.
+pub(super) fn set_long_sleep(seconds: u16) -> Option<Command> {
+    let command = Command::new(SET_SLEEP, 2, seconds.to_be_bytes().to_vec());
+    is_long_sleep(&command).then_some(command)
 }
 
 /// Whether `command` sets a sleep time inside [`LONG_SLEEP_RANGE`]. [`super::super::guard::Frame::razer_sleep`] decides which

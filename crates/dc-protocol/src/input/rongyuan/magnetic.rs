@@ -7,7 +7,7 @@
 //!
 //! `65` sets one value, one key at a time. Only table 0 is ever set, and in table 7 the bit for rapid trigger, for a
 //! key that does one thing: the byte is then 00 or 80. The distances for it stay what the keyboard has. A key that is let go
-//! all the way always works again, because they are far shorter than its whole way ([`is_step`]).
+//! all the way always works again, because they are far shorter than its whole way (`is_step`).
 //!
 //! The release depth (table 1) is neither read nor set: the sources differ on its meaning. Setting the other alone is
 //! what was done and felt on real keyboards.

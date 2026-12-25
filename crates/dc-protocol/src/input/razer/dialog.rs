@@ -461,7 +461,7 @@ pub(in crate::input) fn change(
     let offered = has.fields().contains(&field)
         && (is_profile(field) && offers(known) || has.offer(field, Some(FIRST)).takes(setting));
     // Also what the limits cannot say, such as an effect without its colour.
-    if !offered || wire::set(has.polling, setting, FIRST, FIRST).is_none() {
+    if !offered || has.set(setting, FIRST, FIRST).is_none() {
         return None;
     }
     let mut dialog = Change {
@@ -588,12 +588,12 @@ impl Change {
             Step::Sleeps => Ok(wire::ask_whether_it_sleeps()),
             Step::Table => ask(self.target()),
             Step::Stored(profile) => ask(profile),
-            Step::Write(first, sent) => {
-                wire::set(self.has.polling, &self.setting, self.target(), first)
-                    .and_then(|all| all.into_iter().nth(sent))
-                    .map(|command| self.has.addressed(command))
-                    .ok_or(ReadError::FeatureNotOnModel)
-            }
+            Step::Write(first, sent) => self
+                .has
+                .set(&self.setting, self.target(), first)
+                .and_then(|all| all.into_iter().nth(sent))
+                .map(|command| self.has.addressed(command))
+                .ok_or(ReadError::FeatureNotOnModel),
             Step::Check => self.used.ask(self.has, self.field()),
         }
     }
