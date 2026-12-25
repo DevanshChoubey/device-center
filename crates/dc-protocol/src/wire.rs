@@ -180,9 +180,7 @@ impl Source {
         match self {
             Source::Command {
                 name, url, date, ..
-            } => {
-                !name.is_empty() && url.contains("/blob/") && !date.is_empty() && self.agrees_id(id)
-            }
+            } => !name.is_empty() && at_a_commit(url) && !date.is_empty() && self.agrees_id(id),
             Source::Observed { .. } => self.agrees_id(id),
             Source::GalaxyBudsClient { .. }
             | Source::Gadgetbridge { .. }
@@ -201,6 +199,19 @@ impl Source {
             Source::Gadgetbridge { .. } => "Gadgetbridge",
         }
     }
+}
+
+/// Whether a URL names a file at a commit id, not at a branch or a tag, which move.
+fn at_a_commit(url: &str) -> bool {
+    let Some((commit, file)) = url
+        .split_once("/blob/")
+        .and_then(|(_, rest)| rest.split_once('/'))
+    else {
+        return false;
+    };
+    (7..=40).contains(&commit.len())
+        && commit.bytes().all(|b| b.is_ascii_hexdigit())
+        && !file.is_empty()
 }
 
 #[cfg(test)]
@@ -233,6 +244,14 @@ mod tests {
             official("", "models.json", one),
             official("App 1.0", " ", one),
             Basis::Seen(at("https://github.com/a/one")),
+            // A branch or a tag moves; a commit id has 7 to 40 hex digits.
+            Basis::Seen(at("https://github.com/a/one/blob/main/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/v1.2.3/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/abc123/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/0123456")),
+            Basis::Seen(at(
+                "https://github.com/a/one/blob/0123456789012345678901234567890123456789a/b.md",
+            )),
             official("App 1.0", "models.json", at("https://github.com/a/one")),
             Basis::Separate([one, one]),
             Basis::Separate([one, at("https://github.com/a/one/blob/0123456/b.md#L9")]),
