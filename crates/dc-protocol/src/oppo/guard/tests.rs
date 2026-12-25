@@ -1217,11 +1217,9 @@ fn game_mode_goes_out_on_the_five_models_whose_bitmap_ends_early() {
     // docs/protocol.md section 10a.
     let air5 = [0x00, 0xBF, 0x0F, 0x5A, 0x00];
     // provenance: derived-upstream: the realme Buds Air Pro's payload (two bytes: up to bit 15), and that
-    // `0403 06` is written, pushed and read back there: spizganed/QuickBuds 129430c
-    // docs/OPPO-PROTOCOL.md L1135 and L1225.
+    // `0403 06` is written, pushed and read back there: seen on a real pair by an owner, in another public project.
     let air_pro = [0x00, 0xFF, 0xFF];
-    // provenance: derived-upstream: the OPPO Enco Buds2's (four bytes: up to bit 31), the same file L1123, and its
-    // owner's test of game mode, app/src/main/assets/models.json L112.
+    // provenance: derived-upstream: the OPPO Enco Buds2's (four bytes: up to bit 31), and game mode there: the same.
     let buds2 = [0x00, 0x9B, 0x2C, 0x50, 0x80];
     // provenance: derived-upstream: the realme Buds T200 Lite's (six bytes: up to bit 47, bit 41 clear),
     // onlymash/WaveTune f3294d2 docs/api/OPPO_BLUETOOTH_API.md L201-L208; `0403 06` and its answers there:

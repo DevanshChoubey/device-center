@@ -349,9 +349,8 @@ pub static FIND_WRITES: &[u32] = &[
 /// realme Buds Air 5, `00 BF 0F 5A 00` and the switch: linux-pilot/openBuds 57e27b3,
 /// `docs/protocol.md` section 10a.
 ///
-/// realme Buds Air Pro, `00 FF FF` and the switch, its push and its read: spizganed/QuickBuds 129430c,
-/// `docs/OPPO-PROTOCOL.md` L1135 and L1225. OPPO Enco Buds2, `00 9B 2C 50 80`, in the same file L1123, and its
-/// owner's test of game mode, `app/src/main/assets/models.json` L112. realme Buds T200 Lite,
+/// realme Buds Air Pro, `00 FF FF`, and OPPO Enco Buds2, `00 9B 2C 50 80`, each with the switch: seen on a
+/// real pair by an owner, in another public project. realme Buds T200 Lite,
 /// `00 BF 5C C0 20 45 00` (bit 41 is clear, bit 49 past the end): onlymash/WaveTune f3294d2,
 /// `docs/api/OPPO_BLUETOOTH_API.md` L201-L208; the switch and its answers: wergio/GameModeTray 8aa44d5,
 /// `profiles/realme-buds-t200-lite.json`.

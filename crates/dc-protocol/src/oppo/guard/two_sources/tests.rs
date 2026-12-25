@@ -394,9 +394,9 @@ fn the_list_has_what_was_checked_and_no_more() {
 }
 
 // The rule itself: two sources, both public and pinned, of two projects, one of them the maker's data
-// and the other not; two copies of the maker's data are one source.
+// and the other not; two copies of the maker's data are one source. Or the maker's data alone, which is enough.
 #[test]
-fn each_row_has_two_separate_public_sources() {
+fn each_row_has_two_separate_public_sources_or_the_makers_data() {
     let project = |url: &str| {
         let path = url.strip_prefix("https://github.com/").unwrap().to_owned();
         let (project, rest) = path.split_once("/blob/").unwrap();
@@ -406,10 +406,21 @@ fn each_row_has_two_separate_public_sources() {
         project.to_owned()
     };
     for row in TWO_SOURCES {
-        assert_ne!(project(row.first.url), project(row.second.url));
         assert_eq!(row.first.kind, Evidence::MakersData, "{}", row.first.url);
-        assert_ne!(row.second.kind, Evidence::MakersData, "{}", row.second.url);
-        for source in [row.first, row.second] {
+        let mut sources = vec![row.first];
+        match row.second {
+            Second::Public(second) => {
+                assert_ne!(project(row.first.url), project(second.url));
+                assert_ne!(second.kind, Evidence::MakersData, "{}", second.url);
+                sources.push(second);
+            }
+            // The maker's data alone: `PairFree`'s reading names the apps and the places (H2: official).
+            Second::TriedElsewhere => {
+                assert!(row.first.url.contains("/PairFree/blob/"));
+                assert!(!row.untried());
+            }
+        }
+        for source in sources {
             assert!(!source.url.contains("PN-") && !source.url.contains("private"));
         }
     }

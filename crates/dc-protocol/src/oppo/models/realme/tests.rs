@@ -170,7 +170,7 @@ fn air3_neo_row() {
     assert_eq!(m.noise, []);
     assert_eq!(m.eq_presets, []);
     // derived-upstream: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L11172-L11174
-    // (`gameMode`), and its owner's test (spizganed/QuickBuds 129430c, `models.json` L79): switch `06`.
+    // (`gameMode`): switch `06`; tried by an owner, in another public project.
     assert_eq!(ids(m), vec![0x06]);
 }
 

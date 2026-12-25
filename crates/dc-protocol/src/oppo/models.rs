@@ -765,9 +765,9 @@ pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
 /// A model whose real earbuds answer with another model's product id: that id, the exact Bluetooth name
 /// that tells them apart, and the id of their own row.
 ///
-/// derived-upstream: OPPO Enco Buds2 answer `060C12`, the realme Buds Q2s' id: spizganed/QuickBuds 129430c,
-/// `docs/OPPO-PROTOCOL.md` L1113 and L1123 (captured), and
-/// JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, `opov1_client.py` L41.
+/// derived-upstream: OPPO Enco Buds2 answer `060C12`, the realme Buds Q2s' id:
+/// JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, `opov1_client.py` L41, and seen on a real pair by an owner, in another
+/// public project.
 const ANSWERS_ANOTHER_ID: [(u32, &str, u32); 1] = [(0x06_0C12, "OPPO Enco Buds2", 0x06_4810)];
 
 /// The model of earbuds that answered with product id `id` and whose Bluetooth name is `name`: the model

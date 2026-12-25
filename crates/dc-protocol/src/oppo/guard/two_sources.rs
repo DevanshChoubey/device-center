@@ -4,7 +4,8 @@
 //!
 //! The two sources of a row are never of one kind of origin: one is the maker's own data for the
 //! model, as a public project has it, the other an owner's record or test on that model, or another
-//! program that lists the model with the setting. A key of the private notes is never one of them.
+//! program that lists the model with the setting. Where the row says [`Second::TriedElsewhere`] it rests on
+//! the maker's data alone, and an owner is known to have tried it. A key of the private notes is never a source.
 //! [`Evidence`] says which kind each is; `docs/oppo-id-audit.md`, "Opened with two public sources",
 //! has them in words, and what stays closed.
 
@@ -47,7 +48,17 @@ pub enum Opened {
     Gestures(&'static [Gesture], &'static [GestureAction]),
 }
 
-/// A setting of a model, and the two sources that agree on it.
+/// What stands beside the first source of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Second {
+    /// A public source of another project.
+    Public(PublicSource),
+    /// Tried on a real pair of the model by an owner, in another public project. The row rests on the
+    /// maker's data, which is official and enough; this only says that somebody has tried the change.
+    TriedElsewhere,
+}
+
+/// A setting of a model, and what it rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TwoSources {
     /// The product id of the row.
@@ -56,8 +67,8 @@ pub struct TwoSources {
     pub what: Opened,
     /// The first source.
     pub first: PublicSource,
-    /// The second one, of another project.
-    pub second: PublicSource,
+    /// What stands beside it.
+    pub second: Second,
 }
 
 impl TwoSources {
@@ -67,11 +78,14 @@ impl TwoSources {
         const fn seen(source: PublicSource) -> bool {
             matches!(source.kind, Evidence::OwnersRecord | Evidence::OwnersTest)
         }
-        !seen(self.first) && !seen(self.second)
+        match self.second {
+            Second::Public(second) => !seen(self.first) && !seen(second),
+            Second::TriedElsewhere => false,
+        }
     }
 }
 
-const fn two(model: u32, what: Opened, first: PublicSource, second: PublicSource) -> TwoSources {
+const fn two(model: u32, what: Opened, first: PublicSource, second: Second) -> TwoSources {
     TwoSources {
         model,
         what,
@@ -87,25 +101,18 @@ const fn maker(url: &'static str) -> PublicSource {
     }
 }
 
-const fn record(url: &'static str) -> PublicSource {
-    PublicSource {
+const fn record(url: &'static str) -> Second {
+    Second::Public(PublicSource {
         kind: Evidence::OwnersRecord,
         url,
-    }
+    })
 }
 
-const fn test(url: &'static str) -> PublicSource {
-    PublicSource {
-        kind: Evidence::OwnersTest,
-        url,
-    }
-}
-
-const fn program(url: &'static str) -> PublicSource {
-    PublicSource {
+const fn program(url: &'static str) -> Second {
+    Second::Public(PublicSource {
         kind: Evidence::ModelProgram,
         url,
-    }
+    })
 }
 
 const fn cancelling(level: AncLevel) -> NoiseMode {
@@ -119,9 +126,6 @@ const CANCELLING: NoiseMode = NoiseMode::NoiseCancelling { level: None };
 macro_rules! at {
     (PAIRFREE, $path:literal) => {
         concat!("https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/", $path)
-    };
-    (QUICKBUDS, $path:literal) => {
-        concat!("https://github.com/spizganed/QuickBuds/blob/129430c86ecbac4e51f6fa9734ce4df168fb47d4/", $path)
     };
     (MAC_CONTROLLER, $path:literal) => {
         concat!("https://github.com/Zeno-cc/OPPO-Earbuds-Mac-Controller/blob/ba6917bfc1b4ce36fc8aecd87757577c006a03b9/", $path)
@@ -174,70 +178,70 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         0x06_3810,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L3435-L3452")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L101")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Air3i
     two(
         0x06_7010,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L7949-L7966")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L139")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Buds2
     two(
         0x06_4810,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L4847-L4864")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L112")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Buds3 Pro
     two(
         0x06_A850,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L11362-L11388")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L160")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Air3 Pro
     two(
         0x06_5C10,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L6508-L6525")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L126")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Free3
     two(
         0x06_6010,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L6709-L6726")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L129")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Air5
     two(
         0x06_D810,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L13431-L13461")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L169")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco X
     two(
         0x06_1410,
         Opened::Equalizer(&[0, 1, 2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L900-L917")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L75")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Free2
     two(
         0x06_2010,
         Opened::Equalizer(&[0, 1, 2, 3]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L1622-L1643")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L84")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco X4
     two(
         0x06_EC10,
         Opened::Equalizer(&[0, 1, 2, 3, 7]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L14330-L14368")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L173")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Air5 Pro
     two(
@@ -275,7 +279,7 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         0x06_5052,
         Opened::Equalizer(&[0, 1, 2, 3]),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L4944-L4974")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L120")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 5 Pro
     two(
@@ -296,56 +300,56 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         0x06_3414,
         Opened::Equalizer(&[3]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L3238-L3268")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L100")),
+        Second::TriedElsewhere,
     ),
     // OnePlus BulletsWireless Z2 ANC
     two(
         0x05_0C14,
         Opened::Equalizer(&[2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L146-L176")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L56")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Bullets Wireless Z3
     two(
         0x05_1014,
         Opened::Equalizer(&[2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L246-L267")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L57")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Nord Buds 2
     two(
         0x06_2414,
         Opened::Equalizer(&[2]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L2100-L2130")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L89")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Nord Buds 2r
     two(
         0x06_2C14,
         Opened::Equalizer(&[1]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L2576-L2602")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L94")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Buds Pro 3
     two(
         0x06_4014,
         Opened::Equalizer(&[1, 7]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L4239-L4273")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L108")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Buds Pro 4
     two(
         0x06_7814,
         Opened::Equalizer(&[1, 7]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L9092-L9130")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L146")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Buds2 Pro
     two(
         0x06_8010,
         Opened::Equalizer(&[1]),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L9592-L9609")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L149")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Free4
     two(
@@ -461,14 +465,14 @@ pub static TWO_SOURCES: &[TwoSources] = &[
     two(
         0x06_3C12,
         Opened::Switch(Feature::DynamicBass),
-        maker(at!(QUICKBUDS, "app/src/main/assets/models.json#L104")),
+        maker(at!(PAIRFREE, "data/oneplus/realme.json#L7356")),
         record(at!(SAMMY, "test-runs/2026-12-15_campaign-1/REPORT.md#L75")),
     ),
     // realme Buds T500 Pro
     two(
         0x06_6452,
         Opened::Switch(Feature::DynamicBass),
-        maker(at!(QUICKBUDS, "app/src/main/assets/models.json#L133")),
+        maker(at!(PAIRFREE, "data/oneplus/realme.json#L5319")),
         record(at!(T500_CONTROL, "app.js#L49")),
     ),
     // OnePlus Nord Buds 3
@@ -553,70 +557,70 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         0x06_0812,
         Opened::Switch(Feature::InEarDetection),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L10879-L10885")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L67")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 3
     two(
         0x06_0812,
         Opened::Switch(Feature::HearingProfile),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L10879-L10885")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L67")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 3
     two(
         0x06_0812,
         Opened::Switch(Feature::DualConnection),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L10879-L10885")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L67")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 3
     two(
         0x06_0812,
         Opened::Switch(Feature::GameMode),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L10887-L10889")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L67")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 3 Neo
     two(
         0x06_1812,
         Opened::Switch(Feature::GameMode),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L11172-L11174")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L79")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Buds 4
     two(
         0x06_5414,
         Opened::Switch(Feature::HearingProfile),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L6106-L6113")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L121")),
+        Second::TriedElsewhere,
     ),
     // OnePlus Buds 4
     two(
         0x06_5414,
         Opened::Switch(Feature::DualConnection),
         maker(at!(PAIRFREE, "data/oneplus/devices.json#L6106-L6113")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L121")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Wireless 5 ANC
     two(
         0x05_1412,
         Opened::Switch(Feature::DualConnection),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L7889-L7896")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L58")),
+        Second::TriedElsewhere,
     ),
     // realme Buds T200 Lite
     two(
         0x06_5052,
         Opened::Switch(Feature::DualConnection),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L4975-L4977")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L120")),
+        Second::TriedElsewhere,
     ),
     // realme Buds T200 Lite
     two(
         0x06_5052,
         Opened::Switch(Feature::GameMode),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L4978-L4980")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L120")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco X3
     two(
@@ -643,7 +647,7 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         0x20_0006,
         Opened::Switch(Feature::GameMode),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L10683-L10684")),
-        record(at!(QUICKBUDS, "docs/OPPO-PROTOCOL.md#L1225")),
+        Second::TriedElsewhere,
     ),
     // OPPO Enco Air
     two(
@@ -722,7 +726,7 @@ pub static TWO_SOURCES: &[TwoSources] = &[
             ],
         ),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L4982-L5222")),
-        test(at!(QUICKBUDS, "app/src/main/assets/models.json#L120")),
+        Second::TriedElsewhere,
     ),
     // realme Buds Air 5 Pro
     two(

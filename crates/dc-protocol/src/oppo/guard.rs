@@ -37,7 +37,7 @@ pub use lists::{
 #[cfg(test)]
 pub(in crate::oppo) use official::tests::presets_of as makers_presets;
 pub use official::{OFFICIAL, Official};
-pub use two_sources::{Evidence, Opened, PublicSource, TWO_SOURCES, TwoSources};
+pub use two_sources::{Evidence, Opened, PublicSource, Second, TWO_SOURCES, TwoSources};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

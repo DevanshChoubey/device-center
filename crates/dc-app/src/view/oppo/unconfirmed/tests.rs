@@ -209,7 +209,7 @@ fn what_only_the_makers_list_opens_has_its_control_and_says_nobody_tried_it() {
     };
     let labels: Vec<&str> = eq.chips.iter().map(|c| c.label).collect();
     assert_eq!(labels, ["Balanced", "Vocal", "Bass"]);
-    assert!(!g.controls.is_empty());
+    assert_ne!(g.controls, []);
     for c in g.sound.iter().skip(1).chain(&g.controls) {
         assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
     }

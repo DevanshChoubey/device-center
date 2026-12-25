@@ -277,8 +277,7 @@ async fn enco_x_equalizer_is_read_by_name_and_changed() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Real OPPO Enco Buds2 answer `0103` with `060C12`, the realme Buds Q2s' id (spizganed/QuickBuds 129430c,
-// docs/OPPO-PROTOCOL.md L1113 and L1123; JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, opov1_client.py L41).
+// Real OPPO Enco Buds2 answer `0103` with `060C12`, the realme Buds Q2s' id (JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, opov1_client.py L41).
 // The exact Bluetooth name tells them apart; with any other name the id decides.
 #[tokio::test(start_paused = true)]
 async fn an_enco_buds2_that_answers_with_the_q2s_id_is_an_enco_buds2() {
