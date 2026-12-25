@@ -288,7 +288,8 @@ impl State {
 
 impl Walked for Mouse {
     const BUTTONS: [KeyPosition; 3] = [DPI_SHIFT, KeyPosition(3), KeyPosition(4)];
-    const WALKS: u64 = 3;
+    const WALKS: u64 = 1;
+    const GROUPS: u64 = 8;
     const GIVES: usize = 150;
     const LONG: std::ops::Range<usize> = 10..18;
     const PLACES: std::ops::Range<u16> = 6..12;

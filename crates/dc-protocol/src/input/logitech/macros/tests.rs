@@ -49,6 +49,8 @@ struct Mouse {
     exchanges: u32,
     /// The sectors that were written, in order.
     written: Vec<u8>,
+    /// The function and first parameters of each question about its memory.
+    asked: Vec<(u8, [u8; 2])>,
 }
 
 impl Default for Mouse {
@@ -66,6 +68,7 @@ impl Default for Mouse {
             pulled: None,
             exchanges: 0,
             written: Vec::new(),
+            asked: Vec::new(),
         }
     }
 }
@@ -148,6 +151,9 @@ impl Mouse {
         }
         let (device, index, byte, p) = (q[1], q[2], q[3], &q[4..]);
         let features = [DEVICE_NAME, ONBOARD_PROFILES];
+        if index == 2 {
+            self.asked.push((byte >> 4, [p[0], p[1]]));
+        }
         let params = match (index, byte >> 4) {
             (ROOT, 1) => Some(vec![4, 5, p[2]]),
             (ROOT, _) => {
@@ -1232,4 +1238,28 @@ fn a_button_loses_ours_only_while_that_is_there() {
     let end = set(&mut mouse, &mut backup, off, &[there]);
     assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroGone));
     assert_eq!(mouse.written, Vec::<u8>::new());
+}
+
+// Found by the random walk: one question lay between, and another program can write in that time.
+#[test]
+fn nothing_is_asked_between_the_macro_and_the_write_of_its_button() {
+    let mut mouse = Mouse::default();
+    let mut backup = backup(&mut mouse);
+    let there = stored(&mut mouse);
+    let before_a_write = |mouse: &Mouse| {
+        let first = mouse.asked.iter().position(|q| q.0 == 6).unwrap();
+        mouse.asked[first - 1]
+    };
+    assert_eq!(before_a_write(&mouse), (5, [0, 6]), "it is seen empty");
+    let to = [ButtonTo::Macro(&there), ButtonTo::Key(KeyChange::Off)];
+    for (to, ours) in to.into_iter().zip([&[][..], std::slice::from_ref(&there)]) {
+        mouse.asked.clear();
+        let end = set(&mut mouse, &mut backup, to, ours);
+        assert!(matches!(end, KeyOutcome::Confirmed(_)), "{end:?}");
+        assert_eq!(before_a_write(&mouse), (5, [0, 6]), "a part of its sector");
+    }
+    mouse.asked.clear();
+    let end = remove(&mut mouse, there.copy());
+    assert_eq!(end, MacroOutcome::Removed);
+    assert_eq!(before_a_write(&mouse), (5, [0, 6]), "it is seen whole");
 }

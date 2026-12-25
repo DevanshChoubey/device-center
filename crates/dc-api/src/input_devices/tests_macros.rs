@@ -373,6 +373,7 @@ fn at(layer: u8, button: u8) -> KeyPosition {
 impl Walked for Mouse {
     const BUTTONS: [KeyPosition; 3] = [THUMB, KeyPosition(4), KeyPosition(5)];
     const WALKS: u64 = 10;
+    const GROUPS: u64 = 4;
     const GIVES: usize = 150;
     const LONG: std::ops::Range<usize> = 16..25;
     const PLACES: std::ops::Range<u16> = 1..7;
@@ -1078,6 +1079,26 @@ fn a_whole_macro_is_deleted_also_when_an_old_handle_is_dead() {
     assert_eq!((one.there, one.can_delete), (MacroThere::Whole, true));
     mouse.with(|m| m.plugs = 1);
     assert_eq!(service.delete_macro(id, one.id).wait(), Ok(MacroEnd::Done));
+}
+
+// Found by the random walk.
+#[test]
+fn a_part_is_not_offered_once_the_cable_was_seen_pulled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    mouse.with(|m| m.mood = Mood::LosesTheRest);
+    let end = service.store_macro(id, THUMB, "Long", long()).wait();
+    assert_eq!(end, Ok(MacroEnd::NotKept));
+    let one = after(&service).stored.remove(0);
+    assert_eq!((one.there, one.can_delete), (MacroThere::Part, true));
+    // The cable is out and in again while the list is read, and the service sees it.
+    let pulled = Some((When::Report(5), Trouble::Pulled(false)));
+    mouse.with(|m| m.upset.arm(pulled));
+    let read = service.read_macros(id).wait();
+    assert_eq!(read, Err(ApiError::NotConnected));
+    let one = macros(&service, id).stored.remove(0);
+    assert_eq!((one.there, one.can_delete), (MacroThere::Part, false));
 }
 
 #[test]

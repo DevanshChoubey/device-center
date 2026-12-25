@@ -314,6 +314,8 @@ impl Known {
     }
 
     pub(super) fn leave(&mut self, state: &InputState, clock: &Clock) {
+        // When it answers again it can be another mouse.
+        self.lose_touch();
         for snapshot in self.snapshots.values_mut() {
             snapshot.leave(state, clock.now());
         }

@@ -492,6 +492,10 @@ impl Buttons {
         if self.only_looks {
             return Ok(KeyOutcome::Read(reading(&held, &held.sector)));
         }
+        if new != held.sector {
+            // What storing a profile asks first: after the macros are read back the next thing sent is the write.
+            self.line.step(0)?;
+        }
         if let Some(why) = self.is_missing(&held)? {
             if let Some(gone) = self.line.gone().filter(|_| !self.line.changed()) {
                 return Ok(KeyOutcome::NotRead(gone.clone()));

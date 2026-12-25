@@ -173,6 +173,8 @@ pub(super) trait Walked: InputBus + Clone + Sync + 'static {
     const BUTTONS: [KeyPosition; 3];
     /// How many walks each test takes, when nobody asks for more.
     const WALKS: u64;
+    /// How many of these tests there are.
+    const GROUPS: u64;
     /// The numbers another program would take.
     const PLACES: std::ops::Range<u16>;
     /// What a button has that does nothing.
@@ -990,14 +992,14 @@ fn from_env(name: &str, otherwise: u64) -> u64 {
     set.and_then(|n| n.parse().ok()).unwrap_or(otherwise)
 }
 
-/// Walks with the seeds of one group of four.
+/// Walks with the seeds of one group.
 fn walk<M: Walked>(group: u64) {
     let steps = from_env("DC_WALK_STEPS", 60);
     let seeds = from_env("DC_WALK_SEEDS", M::WALKS);
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for n in 0..seeds {
         let from = from_env("DC_WALK_FROM", 0);
-        let seed = group.saturating_add(from.saturating_add(n).saturating_mul(4));
+        let seed = group.saturating_add(from.saturating_add(n).saturating_mul(M::GROUPS));
         let mut walk = Walk::<M>::new(seed.saturating_add(1));
         for _ in 0..steps {
             walk.step();
@@ -1027,4 +1029,8 @@ walks! {
     logitech_1: tests_logitech::Mouse, 1;
     logitech_2: tests_logitech::Mouse, 2;
     logitech_3: tests_logitech::Mouse, 3;
+    logitech_4: tests_logitech::Mouse, 4;
+    logitech_5: tests_logitech::Mouse, 5;
+    logitech_6: tests_logitech::Mouse, 6;
+    logitech_7: tests_logitech::Mouse, 7;
 }

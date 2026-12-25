@@ -669,7 +669,6 @@ impl Worker {
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
                 known.plugged = false;
-                known.lose_touch();
                 known.leave(&InputState::Unplugged, &self.clock);
                 self.shared.publish(known);
                 changed.push(known.interface.model);
