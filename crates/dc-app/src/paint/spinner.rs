@@ -39,6 +39,8 @@ pub fn spinner(painter: &Painter, center: Pos2, tone: Color32) {
     // A test can freeze the clock (see `testing::freeze_spinner`); the app never does.
     #[cfg(feature = "test-seams")]
     let time = crate::testing::spinner_clock(ctx).unwrap_or(time);
+    #[cfg(feature = "test-seams")]
+    crate::testing::spinner_was_drawn(ctx);
     let angle = turn_angle(time);
     painter.add(Shape::line(
         arc_points(center, angle),

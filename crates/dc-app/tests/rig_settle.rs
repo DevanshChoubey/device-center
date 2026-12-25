@@ -51,3 +51,14 @@ fn settle_spinning_accepts_an_endless_repaint_while_a_write_is_pending() {
     );
     rig.repaint_forever_spinning();
 }
+
+#[test]
+#[should_panic(expected = "shows no spinner")]
+fn a_spinner_that_is_gone_is_no_excuse() {
+    // A spinner was on screen before; the page that goes on without one is still refused.
+    let mut rig = Rig::state("headphones.dark.pending");
+    rig.repaint_forever_spinning();
+    rig.at("14:28:20");
+    assert!(!rig.core().write_pending(rig.device().id));
+    rig.repaint_forever_spinning();
+}
