@@ -426,7 +426,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
             let depth = told.depth(*position).filter(|_| !told.old);
             let still = depth.map_or_else(
                 || "how deep it goes now is not known".to_owned(),
-                |d| format!("still {}", still_is(*change, d)),
+                |d| format!("still {}", still_is(*change, *d)),
             );
             format!("{}: {still}", told.named(*position))
         }
@@ -452,7 +452,7 @@ fn number(PressDepth(depth): PressDepth) -> String {
 }
 
 /// What of `now` a change of it would have changed.
-fn still_is(change: DepthChange, now: &KeyDepth) -> String {
+fn still_is(change: DepthChange, now: KeyDepth) -> String {
     match (change, now.rapid) {
         (DepthChange::Rapid(_), true) => "with rapid trigger".to_owned(),
         (DepthChange::Rapid(_), false) => "without rapid trigger".to_owned(),
@@ -864,7 +864,7 @@ impl<'a> Told<'a> {
                 .map_or_else(String::new, |now| format!(" Still {}.", in_a_sentence(now))),
             KeyRequest::Depth(position, change) => self
                 .depth(position)
-                .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, d))),
+                .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, *d))),
             KeyRequest::PutAllBack => self.not_back(differing),
         };
         let text = format!("{name} did not confirm {}.{still}", self.say(requested));
@@ -1239,11 +1239,11 @@ impl Told<'_> {
             slider: depth
                 .zip(limits)
                 .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
-            rapid: depth.map(|d| self.rapid(d, limits.is_some())),
+            rapid: depth.map(|d| self.rapid(*d, limits.is_some())),
         }
     }
 
-    fn rapid(&self, depth: &KeyDepth, can: bool) -> RapidRow {
+    fn rapid(&self, depth: KeyDepth, can: bool) -> RapidRow {
         const WHAT: &str = "Also reacts when the key changes direction further down";
         let mut changed = self.keys.changed_rapid.iter();
         let was = changed

@@ -60,7 +60,7 @@ impl Board {
             answer.extend(self.does(f[0]));
         }
         if self.hasty > 0 {
-            self.hasty -= 1;
+            self.hasty = self.hasty.saturating_sub(1);
             answer.truncate(100);
         }
         answer.resize(644, 0);
@@ -82,7 +82,12 @@ impl Board {
     fn reading(&mut self) -> KeyReading {
         match self.talk(read(model(), 0, (0, 0)).unwrap()) {
             KeyOutcome::Read(reading) => reading,
-            other => panic!("{other:?}"),
+            other @ (KeyOutcome::NotRead(_)
+            | KeyOutcome::Refused(_)
+            | KeyOutcome::Confirmed(_)
+            | KeyOutcome::Differs(..)
+            | KeyOutcome::OtherChanged(..)
+            | KeyOutcome::NotConfirmed(_)) => panic!("{other:?}"),
         }
     }
 }

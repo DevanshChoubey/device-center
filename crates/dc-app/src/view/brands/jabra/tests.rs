@@ -200,7 +200,12 @@ fn an_elite_8_active_has_every_setting() {
         switches,
         [("Pause when taken out", to(Switch::AutoPause, true))]
     );
-    // these two have a value and the reason, and no control
+}
+
+// `jabra`: these two have a value and the reason, and no control.
+#[test]
+fn an_elite_8_active_shows_two_settings_without_a_control() {
+    let (g, _) = groups(&device(ELITE_8, all()));
     let read: Vec<_> = g
         .iter()
         .flat_map(|g| &g.rows)
