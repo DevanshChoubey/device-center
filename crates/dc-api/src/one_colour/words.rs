@@ -20,8 +20,7 @@ pub(super) const ALWAYS_ON: &str = "Its light cannot be switched off from here";
 pub(super) const OTHER_PROFILE: &str =
     "Uses another stored profile now. Choose the one it had, then put it back";
 pub(super) const NOTHING_KEPT: &str = "Nothing is kept of it any more";
-pub(super) const BUSY: &str =
-    "Device Center or dcx is changing lights at this moment. Nothing was sent";
+pub(super) const BUSY: &str = "Device Center or dcx is changing lights at this moment. Nothing was sent. Try again when that is done";
 pub(super) const NOT_KEPT: &str =
     "What it shows now could not be kept on this computer, and without that nothing is sent";
 pub(super) const NOT_TAKEN: &str = "Does not offer what it had before any more";

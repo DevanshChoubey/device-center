@@ -1488,8 +1488,10 @@ opened nothing.
 - **Put back** that was only asked for ends when another colour is chosen or the page is left. A device that slept at the question and shows something else at its
   turn is left out, and Put back asks about it. A scene put on by hand ends a run; a light set by hand on a device's own page is left so.
 - **Forget what was kept…** asks first, with each device and what it had. Nothing is sent.
-- **One at a time:** while the app or `dcx` sends colours, the other says "Device Center or dcx is changing lights at this moment. Nothing was sent".
-- Drawn after the approval, with that review, and not approved yet: `one-forget`, `one-back-left`, and the button "Forget what was kept…" in `one-kept`.
+- **One at a time:** while the app or `dcx` sends colours, the other says "Device Center or dcx is changing lights at this moment. Nothing was sent. Try again when that is done".
+- `one-forget`, `one-back-left` and the button "Forget what was kept…" in `one-kept` were drawn with that review; approved 2026-12-25 by the coordinator, under
+  the owner's delegation.
+- **Known limit:** two mice of the same model without a serial number that swap ports cannot be told apart, so each would get what the other had.
 - **Pauses:** only a device that counts its changes rests between two of them, about a second. All others get the next change once they answered.
 - "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
 - A headset with a USB dongle has no row yet: there is no check for one.
