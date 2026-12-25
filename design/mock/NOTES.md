@@ -1727,7 +1727,7 @@ Pictures: `review/tray-batteries-*.png`.
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
 
-## Actions (approved 2026-12-25 with changes; the changes are drawn, the list of programs waits for a look)
+## Actions (approved 2026-12-25 by the coordinator, under the owner's delegation, with the list of programs)
 
 `actions.js`; states `#scene=ac-*`, groups "Actions: …"; pictures `review/actions-*.png`. An action opens something, types a text, presses keys or puts a scene
 on. A person gives it to a mouse button or a key. No approved scene changes: the kind "Actions" on the page of the buttons is drawn only in the scenes `ac-button*`.
@@ -1756,13 +1756,15 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **A text is not shown in the list** and only on a click on its page. The pages say that it is kept as plain text.
 - **Typing is whole or not at all** where the keyboard layout lacks a letter: nothing is typed then.
 - **Recording** hears keys only in this window, while the red dot and "Recording" are shown. It ends with its button or when the window is left.
-- **Open a program** offers the installed programs by name, with a search. One from the list is started the way its own entry says, without a shell. "Another program…" takes a
+- **Open a program** offers the installed programs by name, with a search. The list scrolls inside a fixed height, and two of one name have their entry beside it. The
+  action is called "Open Files" by itself until the person writes a name. One from the list is started the way its own entry says, without a shell. "Another program…" takes a
   name or path and what it is started with. Where the system gives no list, the fields are shown with the reason.
 - **After making one from a button's page** the person is back at that button, with the new action offered. The button gets it only on a click.
 - **Deleting** names the buttons that have the action, as last read, and offers to put their originals back first. If a device does not confirm that, the action stays.
 - **A key taken away later** in the settings of the desktop: the action's page says that its button does nothing now, and can ask for the key again.
 - **"Actions" beside "Macros":** macros are stored in the device (another page of this mock, by another session). Under "Actions" stands "Done by Device Center, while it runs".
 - **Import** starts with none chosen; the scene shows two chosen. It shows programs, what they are started with, texts and keys in full. What is imported is off, and no button gets one by itself. One with a name that is there gets another name; nothing is replaced.
+- **One that is off** does nothing at all: also "Try it" waits until it is turned on.
 - **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
 - **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
 - "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.

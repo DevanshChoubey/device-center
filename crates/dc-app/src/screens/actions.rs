@@ -430,7 +430,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
     }
     block(ui, pal, |ui| {
         let sub = match (action.on, places.is_empty(), lost) {
-            (false, ..) => "It is off: its button does nothing.",
+            (false, ..) => "It is off: its button does nothing. Turn it on to try it.",
             (true, true, _) => "No button has it yet.",
             (true, false, true) => "Its button does nothing now.",
             (true, false, false) if play::cannot(core, action) => {
@@ -471,7 +471,8 @@ fn foot(does: &Does) -> String {
 }
 
 fn verbs(ui: &mut Ui, core: &AppCore, action: &Action, pal: &Palette) -> Option<Intent> {
-    let can = core.actions.done().is_none() && !play::cannot(core, action);
+    let free = core.actions.done().is_none();
+    let can = action.on && free && !play::cannot(core, action);
     let asks = *core.actions.deleting() == Deleting::Asked;
     let mut all = vec![(TRY, BtnKind::Primary, can), (EDIT, BtnKind::Plain, true)];
     if !asks {

@@ -414,6 +414,25 @@ fn a_key_the_desktop_takes_back_is_said_on_the_page_and_can_be_asked_for_again()
 }
 
 #[test]
+fn an_action_that_is_off_cannot_be_tried() {
+    let mut library = library();
+    library
+        .keep(None, "Goodbye", Does::Text(private("Bye")))
+        .unwrap();
+    library.get_mut("Goodbye").unwrap().on = false;
+    let mut scene = Scene::with(library, mouse(), ThemeMode::Dark);
+    scene.open("Goodbye");
+    let sub = scene.sub("On");
+    assert_eq!(
+        sub,
+        "It is off: its button does nothing. Turn it on to try it."
+    );
+    assert!(scene.rig.disabled("Try it"));
+    scene.open("Sign-off");
+    assert!(!scene.rig.disabled("Try it"));
+}
+
+#[test]
 fn a_button_is_not_called_working_while_typing_is_not_allowed() {
     let mut scene = Scene::new();
     scene.open("Sign-off");

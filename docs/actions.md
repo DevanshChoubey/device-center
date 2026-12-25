@@ -1,0 +1,54 @@
+# Actions
+
+An action opens something, types a text, presses keys or puts a scene on. A person gives it to a mouse button or a key. The pages are under Settings, Actions; the
+kind "Actions" stands on the page of what each button does. Mock: `design/mock/actions.js`, `design/mock/NOTES.md`.
+
+## How a press becomes an action
+
+1. The action gets a key that usual keyboards do not have: F13 to F24, some with Shift or Ctrl (`dc-desktop/src/shortcuts/action_key.rs`). The key belongs to the action,
+   so two buttons can send the same one.
+2. The system is asked for that key first (`GlobalShortcuts` portal, `RegisterHotKey`, Carbon). Only when it is this app's is it written to the device, with the
+   change that every key gets and that the device confirms (`dc-app/src/core/actions.rs`).
+3. When the key comes, the app does the action. It hears no other key. When the app does not run, the button does nothing.
+
+Which button has which action is not kept: it is what the devices say they do. "Put the original back" is the usual one. The key of a deleted action is remembered, so
+that the page of a button that still sends it can say so.
+
+## What each system does
+
+| | Keys for apps | Typing |
+|---|---|---|
+| Linux, Wayland | `GlobalShortcuts` portal; the person agrees once in the desktop's window | `RemoteDesktop` portal and EI; the person agrees once |
+| Linux, X11 | the same portal where there is one | `XTest` |
+| Windows | `RegisterHotKey` | `SendInput`; not into a program that runs as administrator |
+| macOS | Carbon hot keys | `CGEvent`; needs Accessibility |
+
+A text is typed whole or not at all: when the keyboard layout in use lacks one letter, nothing is typed. While the person holds Shift, Ctrl, Alt or the logo key, it waits.
+Every key is let go when it ends, is stopped or fails.
+
+**Installed programs** (`dc-desktop/src/programs.rs`): desktop entries on Linux, as their `Exec` says, split without a shell; shortcuts of the Start menu on Windows (apps
+of the Store have none and are not listed); the folders Applications on macOS. In a Flatpak there is no list, and no other program can be started.
+
+## Seen on GNOME
+
+observed: GNOME Shell 51.0, xdg-desktop-portal 1.21.1, xdg-desktop-portal-gnome 51.0, gnome-control-center 51.0, xkeyboard-config 2.48 (packages of Ubuntu 26.10), without
+a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no real computer were used.
+
+- A session of `GlobalShortcuts` starts with nothing, also after a restart. It takes one bind; a second one ends with code 2. A bind of what was agreed to before asks
+  nobody. A window that is closed leaves the session with nothing. An app that is not installed gets the error "An app id is required".
+- A key must be named as the layout names it: F14 to F18 are `XF86Launch5` to `XF86Launch9`; `F15` as a name gives "Disabled". GNOME uses F13 and F20 to F23 itself.
+- A held key is reported again and again (36 times in 1.5 s), then `Deactivated` once.
+- `ConfigureShortcuts` does nothing for an app whose id has no dot: gnome-control-center answers "Invalid app_id", and the portal does not pass that on. The action
+  `launch-panel` of `org.gnome.Settings` with `("applications", ["device-center"])` opens the right page. What is changed there comes as `ShortcutsChanged`. A key that was
+  taken away stays away when it is bound again.
+- The window for typing is called "Remote Desktop" and does not name the app. While something is typed, the sharing sign is shown. Letters the layout lacks are dropped
+  without an error, so the app looks them up first.
+
+## Safety
+
+- No shell: a program and what it is started with are separate values. A batch file of Windows is refused, because a command line would read it.
+- One action at a time on this computer (a lock in the data folder), at most 30 s, 100 keys, 2,000 letters, 20 times. "Stop" is on the page and in the tray menu.
+- What comes from a file is off, is shown in full, and does nothing before the person turns it on: not from a button, not with "Try it", not with `dcx action run`.
+- Texts, programs with their arguments, and keys are in no log, no error and no `Debug` output (`dc_core::sequence`). They are plain text in `actions.json` in the data
+  folder, which only this user can read, and the pages say so.
+- Keys are recorded only from the events of the app's own window, while "Recording" is shown.

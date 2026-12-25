@@ -412,7 +412,9 @@ impl AppCore {
             }
             ActionIntent::ShowText(shown) => self.actions.text_shown = shown,
             ActionIntent::Try(name) => {
-                let does = self.actions.library().get(&name)?.does.clone();
+                // One that is off does nothing, also not here: it can come from a file nobody has read yet.
+                let action = self.actions.library().get(&name).filter(|a| a.on)?;
+                let does = action.does.clone();
                 self.start(&name, &does, false);
             }
             ActionIntent::TryHere(name) => {
