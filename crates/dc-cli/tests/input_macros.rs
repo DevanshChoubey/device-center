@@ -118,7 +118,7 @@ fn the_help_says_what_is_never_deleted_and_never_sent() {
         out.contains("Macros of other programs are never deleted"),
         "{out}"
     );
-    let (code, out, _) = dcx(&["forget", "--help"]);
+    let (code, out, _) = dcx(&["hide", "--help"]);
     assert_eq!(code, 0);
     assert!(out.contains("Nothing is sent to the mouse"), "{out}");
 }

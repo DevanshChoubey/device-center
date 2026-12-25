@@ -3,11 +3,11 @@
 use std::time::Instant;
 
 use dc_api::ApiError;
-use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, MacroThere, StoredMacro};
+use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, StoredMacro};
 use dc_core::DeviceId;
 
 use super::{Answer, InputHub, InputService};
-use crate::input_macros::{Draft, MacroAsk, MacroIntent, MacroState, Missed};
+use crate::input_macros::{Draft, MacroAsk, MacroIntent, MacroPage, MacroState, Missed};
 use crate::route::{InputSub, Route};
 use crate::view::input::Shown;
 
@@ -52,19 +52,6 @@ impl InputHub {
         let (id, which) = self.macros.deleting?;
         let device = self.get(id).filter(|s| s.state == InputState::On)?;
         let stored = self.stored(id, which).filter(|m| m.can_delete)?;
-        (!self.busy(id)).then_some((device, stored))
-    }
-
-    /// The mouse and the macro of the open dialog "Forget?". `None` when the entry is not one to forget any more.
-    #[must_use]
-    pub fn forget_macro_dialog(&self) -> Option<(&Shown, &StoredMacro)> {
-        let (id, which) = self.macros.forgetting?;
-        let device = self.get(id).filter(|s| s.state == InputState::On)?;
-        let not_there = |m: &&StoredMacro| match m.there {
-            MacroThere::Gone | MacroThere::Other => true,
-            MacroThere::Whole | MacroThere::Part => false,
-        };
-        let stored = self.stored(id, which).filter(not_there)?;
         (!self.busy(id)).then_some((device, stored))
     }
 
@@ -114,17 +101,10 @@ impl InputHub {
                 });
                 None
             }
-            MacroIntent::AskForget(which) => {
-                self.macros.forgetting = Some((id, which));
-                None
-            }
-            MacroIntent::Forget => {
-                let asked = self.forget_macro_dialog();
-                let asked = asked.map(|(s, m)| (s.peripheral.id, m.id, m.name.clone()));
-                self.macros.forgetting = None;
-                let (id, which, name) = asked?;
-                self.send_macro(id, MacroAsk::Forget(which, name), |service| {
-                    service.forget_macro(id, which)
+            MacroIntent::Hide(which) => {
+                let name = self.stored(id, which)?.name.clone();
+                self.send_macro(id, MacroAsk::Hide(which, name), |service| {
+                    service.hide_macro(id, which)
                 });
                 None
             }
@@ -198,7 +178,7 @@ impl InputHub {
             Route::Input(id, InputSub::Macro(which)) => {
                 let gone = match self.macros.state(id) {
                     MacroState::Ended(
-                        MacroAsk::Delete(of, _) | MacroAsk::Forget(of, _),
+                        MacroAsk::Delete(of, _) | MacroAsk::Hide(of, _),
                         Ok(MacroEnd::Done),
                     ) => *of == which,
                     MacroState::Waiting(_) => false,
@@ -221,9 +201,20 @@ impl InputHub {
         let making = matches!(route, Route::Input(_, InputSub::NewMacro));
         if !making || to.is_some() {
             self.macros.leave();
-        } else {
-            self.macros.stay();
         }
+        self.macros.page = match route {
+            Route::Input(id, InputSub::NewMacro) => MacroPage::New(id),
+            Route::Input(id, InputSub::Macros | InputSub::Macro(_)) => MacroPage::Stored(id),
+            Route::Input(_, InputSub::Keys | InputSub::Depth)
+            | Route::Home
+            | Route::Batteries
+            | Route::Device(_)
+            | Route::Sub(..)
+            | Route::Settings
+            | Route::Check(_)
+            | Route::Scenes(_)
+            | Route::AddDevice => MacroPage::None,
+        };
         let of = match route {
             Route::Input(id, _) => Some(id),
             Route::Home

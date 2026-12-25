@@ -18,7 +18,6 @@ impl AppCore {
             || self.finds.dialog().is_some()
             || self.input_devices.put_back_dialog().is_some()
             || self.input_devices.delete_dialog().is_some()
-            || self.input_devices.forget_macro_dialog().is_some()
             || self.keep_dialog().is_some()
     }
 

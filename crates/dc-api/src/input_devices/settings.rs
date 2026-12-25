@@ -490,7 +490,10 @@ impl Worker {
         }
         let slot = desk.awake(known, id)?;
         // A Logitech mouse stores its settings in one piece with its buttons.
-        let _turn = shared.turn_to_read()?;
+        let has_macros = known.find(id).is_some_and(|(_, s)| s.stores_macros);
+        let _turn = has_macros
+            .then(|| shared.turn_if_there_is_one())
+            .transpose()?;
         let fresh = |r: &Read| r.at.elapsed() < desk.dialogs.fresh;
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;

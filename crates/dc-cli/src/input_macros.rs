@@ -61,14 +61,11 @@ pub(crate) enum MacrosCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Take a macro from the list that is not in the mouse any more, with its keys, which are kept only here. Nothing is sent
-    /// to the mouse.
-    Forget {
+    /// Take a macro from the list that is not in the mouse any more. When it turns up in this mouse again, it is shown again.
+    /// Nothing is sent to the mouse.
+    Hide {
         /// The start of its id, or its exact name.
         r#macro: String,
-        /// Forget it. Without this, only what would be done is shown.
-        #[arg(long)]
-        yes: bool,
     },
 }
 
@@ -141,20 +138,10 @@ pub(crate) fn macros(
             let end = devices.delete_macro(id, which).wait();
             tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }
-        Some(MacrosCommand::Forget { r#macro, yes }) => {
+        Some(MacrosCommand::Hide { r#macro }) => {
             let has = read(devices, &device)?;
-            let one = named(&has, r#macro)?;
-            let which = one.id;
-            if !*yes {
-                let name = device.peripheral.name.as_deref().unwrap_or("this mouse");
-                say(&format!(
-                    "Device: {name}\nPart: the entry {}\nEffect: it is gone from this list, with its keys, which are kept only \
-                     here\nStays as it is: everything in the mouse\nNothing was changed. Add --yes to forget it.",
-                    described(one)
-                ))?;
-                return Ok(0);
-            }
-            let end = devices.forget_macro(id, which).wait();
+            let which = named(&has, r#macro)?.id;
+            let end = devices.hide_macro(id, which).wait();
             tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }
     }
@@ -190,7 +177,9 @@ fn show_all(devices: &InputDevices, device: InputSnapshot, json: bool) -> Result
         "  Macros from other programs: {}\n  Room for {} more of {}",
         has.others, has.free, has.most
     ))?;
-    if has.unread {
+    if let Some(why) = has.unsure.filter(|_| has.free == 0) {
+        say(&format!("  Nothing can be stored now: {why}. Try again."))?;
+    } else if has.unread {
         say(
             "  The mouse does not tell for certain which places are free, so none that is in doubt is used.",
         )?;
@@ -218,6 +207,7 @@ fn described(one: &StoredMacro) -> String {
         (MacroThere::Part, _) => "only a part of it is in the mouse".to_owned(),
         (MacroThere::Other, _) => "something else is in its place now".to_owned(),
         (MacroThere::Gone, _) => "it is not in this mouse any more".to_owned(),
+        (MacroThere::Unsure, _) => "it could not be read now; try again".to_owned(),
         (MacroThere::Whole, []) => "no button has it".to_owned(),
         (MacroThere::Whole, on) => {
             let on: Vec<String> = on.iter().copied().map(button).collect();
@@ -270,7 +260,7 @@ fn tell(
         MacroEnd::Done if stored => (format!("Confirmed. {NOTES}"), 0),
         MacroEnd::Done => ("Confirmed".to_owned(), 0),
         MacroEnd::NotKept => (
-            "Not confirmed: the mouse gave something else back than it was given. No button was changed. What is \
+            "Not confirmed: the mouse stayed busy, or gave something else back than it was given. No button was changed. What is \
              there may still take a place."
                 .to_owned(),
             NOT_CONFIRMED,

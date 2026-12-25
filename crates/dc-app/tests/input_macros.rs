@@ -58,6 +58,7 @@ fn stored(n: u8, name: &str, made_of: Macro, there: MacroThere, on: &[KeyPositio
         there,
         on: on.iter().map(of).collect(),
         can_delete: on.is_empty() && there == MacroThere::Whole,
+        can_hide: false,
         stays: None,
     }
 }
@@ -646,12 +647,13 @@ fn gone(there: MacroThere) -> InputSnapshot {
     let mut all = two();
     if let Some(last) = all.last_mut() {
         (last.there, last.can_delete) = (there, false);
+        last.can_hide = matches!(there, MacroThere::Gone | MacroThere::Other);
     }
     with(InputMacros::made_up((98, 100), 1, all))
 }
 
 #[test]
-fn an_entry_whose_macro_is_not_there_can_be_forgotten() {
+fn an_entry_whose_macro_is_not_there_can_be_hidden() {
     for (there, line) in [
         (MacroThere::Gone, "It is not in this mouse any more."),
         (MacroThere::Other, "Something else is in its place now."),
@@ -659,29 +661,54 @@ fn an_entry_whose_macro_is_not_there_can_be_forgotten() {
         let (mut rig, fake) = open(&gone(there), InputSub::Macros);
         assert!(says(&rig, line));
         rig.click("Rapid fire V");
-        assert!(says(&rig, line) && says(&rig, "Nothing is sent to the mouse."));
+        assert!(
+            says(&rig, line)
+                && says(
+                    &rig,
+                    "If the macro turns up in this mouse again, it is shown again."
+                )
+        );
         hides("gone", &rig, &["Delete\u{2026}"]);
         hides(
             "gone",
             &rig,
             &["Stored in the mouse. Some games forbid macros."],
         );
-        // It asks once: the keys are nowhere else.
-        rig.click("Forget this entry\u{2026}");
-        shows(
-            "forget",
-            &rig,
-            &["Forget Rapid fire V?", "Its keys are kept only here."],
-        );
-        rig.click("Cancel");
-        assert_eq!(asked(&fake), []);
-        rig.click("Forget this entry\u{2026}");
-        rig.click("Forget");
-        assert_eq!(asked(&fake), [AskedMacro::Forget(id(2))]);
+        rig.click("Hide this entry");
+        assert_eq!(asked(&fake), [AskedMacro::Hide(id(2))]);
         ends(&fake, &mut rig, Ok(MacroEnd::Done));
         assert!(matches!(rig.route(), Route::Input(_, InputSub::Macros)));
-        assert!(says(&rig, "Entry forgotten.") && !says(&rig, line));
+        assert!(says(&rig, "Entry hidden.") && !says(&rig, line));
     }
+}
+
+#[test]
+fn what_could_not_be_read_now_is_read_again_and_not_hidden() {
+    let (mut rig, fake) = open(&gone(MacroThere::Unsure), InputSub::Macro(id(2)));
+    assert!(says(&rig, "It could not be read now."));
+    hides("unsure", &rig, &["Hide this entry", "Delete\u{2026}"]);
+    let reads = fake.0.lock().unwrap().macro_reads;
+    rig.click("Try again");
+    rig.advance_ms(100);
+    assert_eq!(fake.0.lock().unwrap().macro_reads, reads + 1);
+}
+
+#[test]
+fn a_mouse_is_called_full_only_when_it_is() {
+    let mut macros = InputMacros::made_up((0, 100), 1, two());
+    macros.unsure = Some(UNCERTAIN);
+    let (mut rig, fake) = open(&with(macros), InputSub::Macros);
+    shows("not known", &rig, &["Not known now"]);
+    assert!(says(&rig, "Nothing can be stored now."));
+    assert!(says(
+        &rig,
+        "Not everything in the memory of the mouse could be read"
+    ));
+    assert!(!says(&rig, "takes no more macros"));
+    let reads = fake.0.lock().unwrap().macro_reads;
+    rig.click("Try again");
+    rig.advance_ms(100);
+    assert_eq!(fake.0.lock().unwrap().macro_reads, reads + 1);
 }
 
 #[test]
@@ -690,7 +717,7 @@ fn an_original_that_is_not_known_is_not_offered() {
     s.keys.as_mut().unwrap().no_original = vec![THUMB];
     let (mut rig, fake) = open(&s, InputSub::Keys);
     rig.click("Thumb button: Copy and paste, changed");
-    assert!(says(&rig, "What it did before is not known."));
+    assert!(says(&rig, "What it did before can't be put back."));
     assert!(rig.disabled("Put the original back"));
     // Everything else is possible.
     fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
@@ -761,6 +788,22 @@ fn a_macro_that_fails_after_its_page_was_left_is_told_behind_the_bell() {
             Some(Route::Input(_, InputSub::Macros))
         ));
     }
+    // The same of a delete.
+    let (mut rig, fake) = open(&list(), InputSub::Macro(id(2)));
+    rig.click("Delete\u{2026}");
+    rig.click("Delete");
+    rig.go(Route::Home);
+    rig.advance_ms(100);
+    ends(&fake, &mut rig, Err(refused(UNCERTAIN)));
+    let told = rig.core().notices();
+    let [one] = &told[..] else {
+        panic!("one notice: {told:?}");
+    };
+    assert!(
+        one.title.contains("Rapid fire V was not deleted"),
+        "{}",
+        one.title
+    );
     // Seen on its page, or without a failure, there is nothing to tell.
     for (leaves, end) in [(false, MacroEnd::CutOff), (true, MacroEnd::Done)] {
         let (mut rig, fake) = new_in(&free(), ThemeMode::Dark);
@@ -829,8 +872,16 @@ fn pictures() {
         }
         let (mut rig, _) = open_in(&gone(MacroThere::Gone), InputSub::Macro(id(2)), mode);
         take(&mut rig, "gone", 900.0, theme);
-        rig.click("Forget this entry\u{2026}");
-        take(&mut rig, "forget", 900.0, theme);
+        let (mut rig, _) = open_in(&gone(MacroThere::Unsure), InputSub::Macro(id(2)), mode);
+        take(&mut rig, "unsure", 900.0, theme);
+        let mut macros = InputMacros::made_up((0, 100), 1, two());
+        macros.unsure = Some(UNCERTAIN);
+        take(
+            &mut open_in(&with(macros), InputSub::Macros, mode).0,
+            "room_unknown",
+            900.0,
+            theme,
+        );
         let (mut rig, _) = open_uncertain(&stale(list()), InputSub::Macros, mode);
         take(&mut rig, "uncertain", 900.0, theme);
         let (mut rig, _) = open_in(&list(), InputSub::Macro(id(2)), mode);

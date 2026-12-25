@@ -579,10 +579,16 @@ The owner allowed this on 2026-12-25, for mice only. What each source says, with
   made, read back byte for byte just before, which no button of any profile plays. They are refused everywhere else.
 - **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held). Whether the button can have it is
   asked before the first write. The macro is read once more right before the button is written. No part that is sent is all zeros: a mouse that kept nothing would look the same.
-- **One at a time:** the app and `dcx` take turns by a lock file while macros are read or written and while a button changes.
+- **One at a time:** the app and `dcx` take turns by a lock file while macros are read or written and while a button of such a mouse changes. Where that file
+  cannot be opened, macros are not written; everything else works as without it.
+- **"Ours"** is only what this mouse gives back whole and equal to a kept copy, number and bytes. A number alone never says so, and neither does a copy: it can be of
+  another mouse of the model. A copy is removed only after the mouse confirmed that the macro was deleted.
+- **A button that is refused:** one that the kept copy of the buttons has stops storing and deleting. One that the copy does not have either is asked for again
+  at the end, first in profile 0.
 - **Cut off:** such a macro is deleted only when every byte that was confirmed reads as ours, and the mouse was not unplugged since: nothing else tells it
   from another mouse of its model.
-- **Not sent:** anything to a Lancehead (`0059`, `005A`): its buttons do not name a macro as the others do. A mouse that answers "busy" to `06:08` gets nothing more.
+- **Not sent:** anything to a Lancehead (`0059`, `005A`): its buttons do not name a macro as the others do. A mouse that answers "busy" to `06:08` is
+  asked for its answer again for a second, without another `06:08`; when it stays busy it gets nothing more.
 - **Counted:** storing, giving a button a macro, and deleting count as changes of the memory, as every other button change: 1 second apart, at most 100 a day.
 - **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
   tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.

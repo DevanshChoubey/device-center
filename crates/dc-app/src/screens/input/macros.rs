@@ -37,7 +37,7 @@ use crate::widgets::{focus, galley};
 const NEW: &str = "New macro";
 const AGAIN: &str = "Try again";
 const DELETE: &str = "Delete\u{2026}";
-const FORGET: &str = "Forget this entry\u{2026}";
+const HIDE: &str = "Hide this entry";
 const TO_MACROS: &str = "Go to Macros";
 /// `.mac-old`: from "Values from 14:05." to the card below it.
 const OLD_GAP: f32 = 12.0;
@@ -152,7 +152,8 @@ pub fn one(
     let act = |act| match act {
         OneAct::Again => Intent::Macro(id, MacroIntent::From(which)),
         OneAct::Delete => Intent::Macro(id, MacroIntent::AskDelete(which)),
-        OneAct::Forget => Intent::Macro(id, MacroIntent::AskForget(which)),
+        OneAct::Hide => Intent::Macro(id, MacroIntent::Hide(which)),
+        OneAct::Read => Intent::Macro(id, MacroIntent::ReadAgain),
     };
     let mut asked = None;
     if let Some(text) = &view.waits {
@@ -161,7 +162,8 @@ pub fn one(
         let button = match offered {
             OneAct::Again => ("Make a new one from it", BtnKind::Primary, view.enabled),
             OneAct::Delete => (DELETE, BtnKind::Plain, view.enabled),
-            OneAct::Forget => (FORGET, BtnKind::Plain, view.enabled),
+            OneAct::Hide => (HIDE, BtnKind::Plain, view.enabled),
+            OneAct::Read => (AGAIN, BtnKind::Plain, view.enabled),
         };
         asked = buttons(ui, &[button], pal).map(|_| act(offered));
     }
@@ -178,7 +180,8 @@ pub fn one(
                         None => return,
                         Some(OneAct::Again) => "Store again\u{2026}",
                         Some(OneAct::Delete) => DELETE,
-                        Some(OneAct::Forget) => FORGET,
+                        Some(OneAct::Hide) => HIDE,
+                        Some(OneAct::Read) => AGAIN,
                     };
                     if btn(ui, label, BtnKind::Plain, true, view.enabled, pal).clicked() {
                         asked = offered.map(act);

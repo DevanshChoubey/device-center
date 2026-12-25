@@ -193,6 +193,8 @@ macro_rules! run {
     }};
 }
 
+const NONE: [KeyPosition; 0] = [];
+
 fn at(ms: i64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
@@ -430,10 +432,15 @@ fn a_macro_is_confirmed_without_a_write() {
     };
     assert_eq!(confirm(&mut mouse), MacroOutcome::Stored(there.clone()));
     let not_ours = MacroOutcome::Refused(NotStored::NotOurs);
-    mouse.memory[6].as_mut().unwrap()[30] ^= 1;
+    let bytes = mouse.memory[6].as_mut().unwrap();
+    bytes[30] ^= 1;
+    // Its checksum does not agree: it may have been read wrong.
+    let mut damaged = mouse.clone();
+    assert_eq!(confirm(&mut damaged), MacroOutcome::Refused(UNREAD));
+    sector::seal(mouse.memory[6].as_mut().unwrap());
     assert_eq!(confirm(&mut mouse), not_ours);
     mouse.memory[6] = None;
-    assert_eq!(confirm(&mut mouse), not_ours);
+    assert_eq!(confirm(&mut mouse), MacroOutcome::Refused(UNREAD));
     assert_eq!(mouse.written, Vec::<u8>::new());
 }
 
@@ -541,7 +548,7 @@ fn a_mouse_that_does_not_give_its_empty_sectors_has_no_free_place() {
     let all = reading(&mut mouse, &[]);
     assert_eq!((all.most, all.free, all.unread), (4, 0, true));
     let none = macros::place(&all, &once(typed("a", 0)));
-    assert_eq!(none, Err(NotStored::NoRoom));
+    assert_eq!(none, Err(UNREAD));
 }
 
 #[test]
@@ -611,7 +618,9 @@ fn what_was_changed_in_place_of_ours_is_told_and_never_removed() {
     let there = stored(&mut mouse);
     let mut begun = there.copy().clone();
     begun.came_to(Progress::Begun(0));
-    mouse.memory[6].as_mut().unwrap()[1] = 1;
+    let bytes = mouse.memory[6].as_mut().unwrap();
+    bytes[1] = 1;
+    sector::seal(bytes);
     for (copy, says) in [(there.copy(), There::Other), (&begun, There::Other)] {
         let ours = [copy.clone()];
         assert_eq!(reading(&mut mouse, &ours).ours[0].there, says);
@@ -931,14 +940,21 @@ proptest! {
 fn a_button_gets_a_macro_only_while_that_is_there() {
     let mut mouse = Mouse::default();
     let there = stored(&mut mouse);
-    for theirs in [None, Some(vec![0xFF; 255]), Some(vec![0x43; 255])] {
+    let mut whole = vec![0x43; 255];
+    sector::seal(&mut whole);
+    for (theirs, why) in [
+        (None, NotChanged::MacroUnread),
+        (Some(vec![0x43; 255]), NotChanged::MacroUnread),
+        (Some(vec![0xFF; 255]), NotChanged::MacroGone),
+        (Some(whole), NotChanged::MacroGone),
+    ] {
         let mut other = mouse.clone();
         other.memory[6] = theirs;
         other.written.clear();
         let before = other.memory.clone();
         let mut backup = backup(&mut other);
         let end = set(&mut other, &mut backup, ButtonTo::Macro(&there), &[]);
-        assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroGone));
+        assert_eq!(end, KeyOutcome::Refused(why));
         assert_eq!((other.written.len(), &other.memory), (0, &before));
     }
 }
@@ -983,10 +999,11 @@ fn a_reading_with_a_button_that_plays_ours_is_known() {
     let mut backup = backup(&mut mouse);
     let there = stored(&mut mouse);
     let ours = [there.copy().clone()];
-    assert!(!macros::plays_ours(&buttons(&mut mouse), &ours));
+    assert_eq!(macros::plays_ours(&buttons(&mut mouse), &ours), NONE);
     set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
     let now = buttons(&mut mouse);
-    assert!(macros::plays_ours(&now, &ours) && !macros::plays_ours(&now, &[]));
+    assert_ne!(macros::plays_ours(&now, &ours), NONE);
+    assert_eq!(macros::plays_ours(&now, &[]), NONE);
 }
 
 #[test]
@@ -1013,20 +1030,15 @@ fn a_profile_that_is_not_whole_hides_no_button_that_plays_a_macro() {
         }
         bytes[broken] ^= 1;
         let copy = there.copy().clone();
-        assert!(matches!(
-            remove(&mut half, &copy),
-            MacroOutcome::Refused(NotStored::Mouse(_))
-        ));
+        let damaged = MacroOutcome::Refused(NotStored::Damaged(3));
+        assert_eq!(remove(&mut half, &copy), damaged);
         let planned = MacroCopy::begun(
             copy.layout(),
             Place::Sector(7),
             copy.bytes().to_vec(),
             copy.made_of().clone(),
         );
-        assert!(matches!(
-            store(&mut half, &planned),
-            MacroOutcome::Refused(NotStored::Mouse(_))
-        ));
+        assert_eq!(store(&mut half, &planned), damaged);
         assert_eq!(half.written, Vec::<u8>::new());
     }
     // One that was never written has no buttons.
@@ -1103,4 +1115,64 @@ fn a_copy_that_took_our_macro_for_the_original_has_a_way_out() {
     let more = to(&mut mouse, KeyChange::Mouse(MouseButton::Back), &[]);
     assert!(matches!(more, Ok(KeyOutcome::Confirmed(_))), "{more:?}");
     assert_eq!(remove(&mut mouse, there.copy()), MacroOutcome::Removed);
+}
+
+// ---- What the second review of 2026-12-25 found.
+
+#[test]
+fn a_sector_that_is_not_whole_or_not_read_is_not_called_of_another_program() {
+    let mut mouse = Mouse::default();
+    let ours = stored(&mut mouse).copy().clone();
+    let there = |mouse: &mut Mouse| reading(mouse, std::slice::from_ref(&ours)).ours[0].there;
+    // Read wrong once: it is asked again.
+    let mut once = mouse.clone();
+    once.misreads = Some((6, 1));
+    assert_eq!(there(&mut once), There::Whole);
+    let mut damaged = mouse.clone();
+    damaged.memory[6].as_mut().unwrap()[2] ^= 1;
+    assert_eq!(there(&mut damaged), There::Unsure);
+    let mut silent = mouse.clone();
+    silent.memory[6] = None;
+    assert_eq!(there(&mut silent), There::Unsure);
+    // Whole by its own checksum, it is of another program.
+    mouse.fill(6, &[0x43, 0, 9, 0x44, 0, 9, 0xFF]);
+    assert_eq!(there(&mut mouse), There::Other);
+}
+
+#[test]
+fn a_damaged_profile_that_is_not_in_use_keeps_no_macro_on_a_button() {
+    let mut mouse = Mouse::default();
+    let mut backup = backup(&mut mouse);
+    let there = stored(&mut mouse);
+    set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
+    mouse.memory[3].as_mut().unwrap()[60] ^= 1;
+    let end = read(&mut mouse, std::slice::from_ref(there.copy()));
+    assert_eq!(end, MacroOutcome::Refused(NotStored::Damaged(3)));
+    // The profile in use and that one sector are enough to say whose macro it is, and to take it off.
+    let confirmed = run!(
+        macros::confirm(model(), 1, there.copy()).unwrap(),
+        &mut mouse
+    );
+    assert_eq!(confirmed, MacroOutcome::Stored(there.clone()));
+    let off = ButtonTo::Key(KeyChange::Off);
+    let end = set(&mut mouse, &mut backup, off, &[there]);
+    assert!(matches!(end, KeyOutcome::Confirmed(_)), "{end:?}");
+}
+
+#[test]
+fn a_macro_that_cannot_be_read_now_is_not_called_gone() {
+    let mut mouse = Mouse::default();
+    let mut backup = backup(&mut mouse);
+    let there = stored(&mut mouse);
+    let sector = mouse.memory[6].take();
+    let end = set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
+    assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroUnread));
+    let confirmed = run!(
+        macros::confirm(model(), 1, there.copy()).unwrap(),
+        &mut mouse
+    );
+    assert_eq!(confirmed, MacroOutcome::Refused(UNREAD));
+    mouse.memory[6] = sector;
+    let end = set(&mut mouse, &mut backup, ButtonTo::Macro(&there), &[]);
+    assert!(matches!(end, KeyOutcome::Confirmed(_)), "{end:?}");
 }

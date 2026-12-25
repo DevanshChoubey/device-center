@@ -31,6 +31,8 @@ fn model(product: u16) -> &'static Model {
     find(0x1532, product).unwrap()
 }
 
+const NONE: [KeyPosition; 0] = [];
+
 fn at(ms: i64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
@@ -98,6 +100,8 @@ struct Mouse {
     silent_profiles: Vec<u8>,
     /// So many times it refuses to give the length of a macro that is there.
     refuses_size: u32,
+    /// So many times it refuses to give a part of a macro.
+    refuses_part: u32,
     /// Its refusals name this number.
     names: Option<u16>,
     rival: Rival,
@@ -111,6 +115,14 @@ struct Mouse {
     drops: bool,
     /// It answers a write with "busy".
     says_busy: bool,
+    /// So many times it says "busy" to a write before it says "done" to it.
+    busy_first: u32,
+    /// The button it refuses, and how many times.
+    refuses_first: Option<(u8, u32)>,
+    /// So many times its list leaves out the last macro.
+    lags: u32,
+    /// The places that the kept copy of its buttons has.
+    copied: Vec<(u8, u8)>,
     /// The same, only for the parts of a macro.
     busy_parts: bool,
     /// How often it refuses to give a length after a delete.
@@ -145,6 +157,7 @@ impl Mouse {
             refuses: Vec::new(),
             silent_profiles: Vec::new(),
             refuses_size: 0,
+            refuses_part: 0,
             names: None,
             rival: Rival::None,
             asked_buttons: false,
@@ -154,6 +167,10 @@ impl Mouse {
             busy: 0,
             drops: false,
             says_busy: false,
+            busy_first: 0,
+            refuses_first: None,
+            lags: 0,
+            copied: mouse.places(BOTH).collect(),
             busy_parts: false,
             refuses_after_delete: 0,
             away_after: None,
@@ -165,6 +182,21 @@ impl Mouse {
 
     fn model(&self) -> &'static Model {
         model(self.product)
+    }
+
+    /// Its list, which can lag.
+    fn listed(&mut self, from: u16, said: &mut [u8]) {
+        let last = self.macros.keys().last().copied();
+        let lags = self.lags > 0;
+        self.lags = self.lags.saturating_sub(1);
+        let hides = |n: &u16| self.hidden.contains(n) || (lags && last == Some(*n));
+        let zero = |n: &u16| if hides(n) { 0 } else { *n };
+        let all: Vec<u16> = self.macros.keys().map(zero).collect();
+        said[2..4].copy_from_slice(&self.count().to_be_bytes());
+        let from = all.iter().skip(from.into()).take(32);
+        for (n, at) in from.zip((4..).step_by(2)) {
+            said[at..][..2].copy_from_slice(&n.to_be_bytes());
+        }
     }
 
     /// The arguments of the answer; `None` when it refuses.
@@ -179,15 +211,7 @@ impl Mouse {
                 said[6..10].copy_from_slice(&free.to_be_bytes());
             }
             COUNT => said[..2].copy_from_slice(&self.count().to_be_bytes()),
-            LIST => {
-                let zero = |n: &u16| if self.hidden.contains(n) { 0 } else { *n };
-                let all: Vec<u16> = self.macros.keys().map(zero).collect();
-                said[2..4].copy_from_slice(&self.count().to_be_bytes());
-                let from = all.iter().skip(number.into()).take(32);
-                for (n, at) in from.zip((4..).step_by(2)) {
-                    said[at..][..2].copy_from_slice(&n.to_be_bytes());
-                }
-            }
+            LIST => self.listed(number, &mut said),
             SIZE if self.refuses_size > 0 => {
                 self.refuses_size = self.refuses_size.saturating_sub(1);
                 return None;
@@ -195,6 +219,10 @@ impl Mouse {
             SIZE => {
                 let size = u32::try_from(self.macros.get(&number)?.len()).unwrap();
                 said[2..6].copy_from_slice(&size.to_be_bytes());
+            }
+            READ if self.refuses_part > 0 => {
+                self.refuses_part = self.refuses_part.saturating_sub(1);
+                return None;
             }
             READ => {
                 let from = usize::from(u16::from_be_bytes([a[4], a[5]]));
@@ -208,6 +236,10 @@ impl Mouse {
                 said[1..6].copy_from_slice(&all);
             }
             GET if self.refuses.contains(&a[1]) => return None,
+            GET if self.refuses_first.is_some_and(|(b, n)| b == a[1] && n > 0) => {
+                self.refuses_first = self.refuses_first.map(|(b, n)| (b, n.saturating_sub(1)));
+                return None;
+            }
             GET if self.silent_profiles.contains(&a[0]) => return None,
             // It refuses to tell of a button it does not have.
             GET => said[3..10].copy_from_slice(self.buttons.get(&(a[0], a[2], a[1]))?),
@@ -334,14 +366,22 @@ impl Mouse {
     }
 
     fn talk(&mut self, mut talk: Box<dyn MacroDialog>) -> MacroOutcome {
-        let (mut last, mut exchanges) = (Vec::new(), 0);
+        let (mut last, mut exchanges, mut late) = (Vec::new(), 0, 0);
         while let Some(next) = talk.next() {
             exchanges = 1_u32.saturating_add(exchanges);
             assert!(exchanges < 20_000, "it never ends");
             if let Some(frame) = next.frame {
                 last = self.respond(frame.bytes());
+                let write = frame.bytes()[ID] & 0x80 == 0 && last.len() == REPORT;
+                late = if write { self.busy_first } else { 0 };
             }
-            if next.read {
+            if next.read && late > 0 {
+                late = late.saturating_sub(1);
+                let mut busy = last.clone();
+                busy[STATUS] = 1;
+                busy[CHECKSUM] = checksum(&busy);
+                talk.answer(&busy);
+            } else if next.read {
                 talk.answer(&last);
             }
         }
@@ -381,12 +421,12 @@ impl Mouse {
     }
 
     fn store(&mut self, copy: &MacroCopy) -> MacroOutcome {
-        let talk = Macros::store(self.model(), copy).unwrap();
+        let talk = Macros::store(self.model(), copy, self.copied.clone()).unwrap();
         self.talk(Box::new(talk))
     }
 
     fn remove(&mut self, copy: &MacroCopy) -> MacroOutcome {
-        let talk = Macros::remove(self.model(), copy).unwrap();
+        let talk = Macros::remove(self.model(), copy, self.copied.clone()).unwrap();
         self.talk(Box::new(talk))
     }
 
@@ -609,7 +649,8 @@ fn nothing_is_stored_while_the_list_leaves_out_a_macro() {
     mouse.hidden = vec![5];
     let reading = mouse.read(&[]);
     assert_eq!((reading.free, reading.unread, reading.others), (0, true, 2));
-    assert_eq!(api::place(&reading, &new_macro(3)), Err(NotStored::NoRoom));
+    let why = NotStored::Mouse(proof::LISTS);
+    assert_eq!(api::place(&reading, &new_macro(3)), Err(why));
     assert!(matches!(
         mouse.store(&copy),
         MacroOutcome::Refused(NotStored::Mouse(_))
@@ -1225,7 +1266,7 @@ proptest! {
     fn any_answer_is_survived(answers in proptest::collection::vec(
         proptest::collection::vec(any::<u8>(), 0..100), 0..60,
     )) {
-        let mut talk = Macros::store(model(V3), &copy_of(2)).unwrap();
+        let mut talk = Macros::store(model(V3), &copy_of(2), Vec::new()).unwrap();
         for answer in answers {
             if talk.next().is_none() { break; }
             talk.answer(&answer);
@@ -1477,11 +1518,12 @@ fn a_reading_with_a_button_that_plays_ours_is_known() {
         };
         reading
     };
-    assert!(!api::plays_ours(&read(&mut mouse), &ours));
+    assert_eq!(api::plays_ours(&read(&mut mouse), &ours), NONE);
     let given = mouse.give(4, ButtonTo::Macro(&there), &[]);
     assert!(matches!(given, KeyOutcome::Confirmed(_)));
     let now = read(&mut mouse);
-    assert!(api::plays_ours(&now, &ours) && !api::plays_ours(&now, &[]));
+    assert_eq!(api::plays_ours(&now, &ours).len(), 1);
+    assert_eq!(api::plays_ours(&now, &[]), NONE);
 }
 
 #[test]
@@ -1492,4 +1534,126 @@ fn the_same_bytes_from_another_program_are_not_called_ours() {
     let taken = MacroOutcome::Refused(NotStored::PlaceTaken);
     assert_eq!(mouse.store(&copy), taken);
     assert_eq!(mouse.wrote(), NOTHING);
+}
+
+// ---- What the second review of 2026-12-25 found.
+
+#[test]
+fn a_button_that_the_copy_has_is_never_taken_for_one_that_is_not_there() {
+    let plays = [3, 3, 0, 2, 2, 0, 0];
+    let mut mouse = Mouse::new(V3);
+    mouse.profiles = 1;
+    let copy = api::place(&mouse.read(&[]), &new_macro(3)).unwrap();
+    let there = mouse.clone().stored(&new_macro(3));
+    let refused = |outcome| matches!(outcome, MacroOutcome::Refused(NotStored::Mouse(_)));
+    // It refuses to tell of a button of its own table, every time. The copy of the buttons has that button.
+    mouse.refuses = vec![4];
+    assert!(refused(mouse.store(&copy)));
+    mouse.macros.insert(2, there.copy().bytes().to_vec());
+    for profile in [0, 1] {
+        mouse.buttons.insert((profile, 0, 4), plays);
+    }
+    assert!(refused(mouse.remove(there.copy())));
+    // The copy does not have it either, but the mouse tells of it when it is asked again later.
+    mouse.copied.retain(|(_, position)| *position != 4);
+    mouse.refuses.clear();
+    // Twice in each layer.
+    mouse.refuses_first = Some((4, 4));
+    assert!(matches!(
+        mouse.remove(there.copy()),
+        MacroOutcome::Refused(NotStored::Mouse(_) | NotStored::InUse(_))
+    ));
+    assert_eq!(mouse.wrote(), NOTHING);
+    // One that neither has is not on this mouse.
+    mouse.refuses_first = None;
+    mouse.buttons.retain(|(_, _, position), _| *position != 4);
+    assert_eq!(mouse.remove(there.copy()), MacroOutcome::Removed);
+}
+
+#[test]
+fn a_refused_length_alone_does_not_say_that_a_macro_is_gone() {
+    let mut mouse = Mouse::new(V3);
+    let there = mouse.stored(&new_macro(3));
+    let ours = std::slice::from_ref(there.copy());
+    mouse.refuses_size = 2;
+    assert_eq!(mouse.read(ours).ours[0].there, There::Unsure);
+    assert_eq!(mouse.read(ours).ours[0].there, There::Whole);
+    mouse.macros.remove(&2);
+    assert_eq!(mouse.read(ours).ours[0].there, There::Nothing);
+}
+
+#[test]
+fn a_mouse_that_is_busy_while_it_makes_the_macro_is_waited_for() {
+    let mut mouse = Mouse::new(V3);
+    let copy = api::place(&mouse.read(&[]), &new_macro(20)).unwrap();
+    mouse.busy_first = 9;
+    assert!(matches!(mouse.store(&copy), MacroOutcome::Stored(_)));
+    assert_eq!(mouse.wrote(), [CREATE, WRITE, WRITE, WRITE]);
+    // One that never says "done": the macro may be there, and nothing more is sent.
+    let mut mouse = Mouse::new(V3);
+    mouse.busy_first = u32::MAX;
+    let not_kept = MacroOutcome::NotKept(Progress::Begun(0));
+    assert_eq!(mouse.store(&copy), not_kept);
+    assert_eq!(mouse.wrote(), [CREATE]);
+}
+
+#[test]
+fn the_same_bytes_are_not_stored_by_us_when_the_mouse_did_not_make_ours() {
+    let mut mouse = Mouse::new(V3);
+    let copy = api::place(&mouse.read(&[]), &new_macro(20)).unwrap();
+    mouse.rival = Rival::AtCreate(copy.bytes().to_vec());
+    let not_kept = MacroOutcome::NotKept(Progress::Begun(0));
+    assert_eq!(mouse.store(&copy), not_kept);
+    assert_eq!(mouse.wrote(), [CREATE]);
+}
+
+#[test]
+fn a_list_that_lags_is_waited_for_and_no_room_is_said_only_when_there_is_none() {
+    let mut mouse = Mouse::new(V3);
+    mouse.lags = 3;
+    let reading = mouse.read(&[]);
+    assert_eq!((reading.free, reading.unread), (98, false));
+    let copy = api::place(&reading, &new_macro(3)).unwrap();
+    mouse.lags = 3;
+    assert!(matches!(mouse.store(&copy), MacroOutcome::Stored(_)));
+    let mut mouse = Mouse::new(V3_PRO);
+    mouse.refuses = vec![0x34];
+    let reading = mouse.read(&[]);
+    let why = api::place(&reading, &new_macro(3)).unwrap_err();
+    assert!(matches!(why, NotStored::Mouse(_)), "{why}");
+    mouse.refuses.clear();
+    mouse.memory = Some((2, 90 * 1024, 80 * 1024));
+    let full = api::place(&mouse.read(&[]), &new_macro(3));
+    assert_eq!(full, Err(NotStored::NoRoom));
+}
+
+#[test]
+fn a_part_that_is_refused_is_not_called_of_another_program() {
+    let mut mouse = Mouse::new(V3);
+    let mut backup = mouse.backup();
+    let there = mouse.stored(&new_macro(3));
+    mouse.refuses_part = 2;
+    let ours = std::slice::from_ref(there.copy());
+    assert_eq!(mouse.read(ours).ours[0].there, There::Unsure);
+    mouse.refuses_part = 2;
+    let confirm = api::confirm(mouse.model(), 0, there.copy()).unwrap();
+    let end = mouse.talk(confirm);
+    assert!(
+        matches!(end, MacroOutcome::Refused(NotStored::Mouse(_))),
+        "{end:?}"
+    );
+    // And before the button is written.
+    let to = ButtonTo::Macro(&there);
+    let talk = api::set_button(
+        model(V3),
+        0,
+        &mut backup,
+        KeyPosition(4),
+        to,
+        (&[], &[]),
+        at(0),
+    );
+    mouse.refuses_part = u32::MAX;
+    let end = mouse.talk_keys(talk.unwrap());
+    assert_eq!(end, KeyOutcome::Refused(NotChanged::MacroUnread));
 }

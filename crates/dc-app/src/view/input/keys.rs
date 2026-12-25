@@ -382,7 +382,7 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
 
 /// In place of the original of a button whose copy was made while it played a macro of this app.
 const NO_ORIGINAL: &str =
-    "What it did before is not known. Choose what it should do; the macro stays in the mouse.";
+    "What it did before can't be put back. Choose what it should do; the macro stays in the mouse.";
 /// Why no key is changed while the keyboard can be using a profile that has no copy.
 const OTHER_KEYS: &str = "Some keys do neither what they did at first nor what you changed them to. This keyboard has several \
                           profiles and doesn't say which one it uses, so nothing is changed here. Choose the profile you \
@@ -605,7 +605,7 @@ impl<'a> Told<'a> {
                     Some(KeyRequest::Macro(*position))
                 }
                 MacroState::Waiting(
-                    MacroAsk::Store | MacroAsk::Delete(..) | MacroAsk::Forget(..),
+                    MacroAsk::Store | MacroAsk::Delete(..) | MacroAsk::Hide(..),
                 )
                 | MacroState::Nothing
                 | MacroState::Ended(..) => None,
@@ -723,7 +723,7 @@ impl<'a> Told<'a> {
         let has = self.s.macro_on(position).map(|m| m.id);
         let waits = |id| match self.macros {
             MacroState::Waiting(MacroAsk::Give(of, which)) => (*of, *which) == (position, id),
-            MacroState::Waiting(MacroAsk::Store | MacroAsk::Delete(..) | MacroAsk::Forget(..))
+            MacroState::Waiting(MacroAsk::Store | MacroAsk::Delete(..) | MacroAsk::Hide(..))
             | MacroState::Nothing
             | MacroState::Ended(..) => false,
         };

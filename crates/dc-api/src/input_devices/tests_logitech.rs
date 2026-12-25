@@ -9,6 +9,7 @@ use dc_core::input::Dpi;
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
+use super::tests_walk::{Trouble, Truth, Walked};
 use super::*;
 use crate::peripherals::Kind;
 
@@ -31,10 +32,17 @@ struct State {
     mode: u8,
     /// Where the copies must be before anything is stored.
     copies: PathBuf,
+    /// Profile 3, when that is not as the others.
+    third: Option<Vec<u8>>,
+    /// Whether this is a random walk: then what must hold at each write is looked at there.
+    walks: bool,
+    trouble: Option<(usize, Trouble)>,
+    /// How often it was plugged in. A handle from before is dead.
+    plugs: usize,
 }
 
 #[derive(Clone)]
-struct Mouse(Arc<Mutex<State>>);
+pub(super) struct Mouse(Arc<Mutex<State>>);
 
 fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
     let body = sector.len().saturating_sub(2);
@@ -72,6 +80,10 @@ impl Mouse {
             kind: 3,
             mode: 1,
             copies: dir.join("key-backups"),
+            third: None,
+            walks: false,
+            trouble: None,
+            plugs: 0,
         })))
     }
 
@@ -97,6 +109,7 @@ impl State {
             5 => {
                 let sector = match p[1] {
                     0 => &self.list,
+                    3 if self.third.is_some() => self.third.as_ref().unwrap(),
                     n => self.macros.get(&n).unwrap_or(&self.profile),
                 };
                 sector[usize::from(p[3])..]
@@ -107,7 +120,7 @@ impl State {
             }
             6 => {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
-                assert_eq!(copies.count(), 1, "a copy is kept first");
+                assert!(self.walks || copies.count() == 1, "a copy is kept first");
                 self.writing.clear();
                 self.target = p[1];
                 Vec::new()
@@ -118,7 +131,14 @@ impl State {
             }
             8 => {
                 let sector = self.writing[..SIZE].to_vec();
+                let plays = bindings(&self.profile).any(|(_, b)| b[..2] == [0, self.target]);
                 if let Some(place) = self.macros.get_mut(&self.target) {
+                    assert!(!plays, "no button plays what is there");
+                    let blank = |s: &[u8]| s[..SIZE - 2].iter().all(|b| *b == 0xFF);
+                    assert!(
+                        blank(place) || blank(&sector),
+                        "it was empty, or is emptied"
+                    );
                     *place = sector;
                     return Vec::new();
                 }
@@ -163,6 +183,118 @@ impl State {
     }
 }
 
+/// The buttons of a stored profile in both layers.
+fn bindings(profile: &[u8]) -> impl Iterator<Item = (KeyPosition, [u8; 4])> {
+    [(0_u8, 32_usize), (1, 96)]
+        .into_iter()
+        .flat_map(|(layer, from)| {
+            let all = profile[from..][..64].as_chunks::<4>().0.iter();
+            (1_u8..).zip(all).map(move |(button, binding)| {
+                let position = KeyPosition(u16::from_be_bytes([layer, button]));
+                (position, *binding)
+            })
+        })
+}
+
+impl State {
+    /// The same, unless something goes wrong once.
+    fn troubled(&mut self, q: &[u8]) -> Result<Vec<u8>, HidError> {
+        let trouble = self.trouble.take_if(|(after, _)| *after == 0);
+        if let Some((after, _)) = &mut self.trouble {
+            *after = after.saturating_sub(1);
+        }
+        match trouble.map(|(_, t)| t) {
+            None => Ok(self.respond(q)),
+            Some(Trouble::Refuses) => {
+                let mut error = vec![0x11, q[1], 0xFF, q[2], q[3], 2];
+                error.resize(20, 0);
+                Ok(error)
+            }
+            Some(Trouble::Garbles) => {
+                let mut answer = self.respond(q);
+                // A part of a sector, which has a checksum.
+                if answer.len() == 20 && q[3] >> 4 == 5 && q[2] == 2 {
+                    answer[7] ^= 0x10;
+                }
+                Ok(answer)
+            }
+            Some(Trouble::Pulled(arrives)) => {
+                if arrives {
+                    let _ = self.respond(q);
+                }
+                self.writing.clear();
+                self.plugs = self.plugs.saturating_add(1);
+                Err(HidError::Unplugged)
+            }
+        }
+    }
+}
+
+impl Walked for Mouse {
+    const BUTTONS: [KeyPosition; 3] = [DPI_SHIFT, KeyPosition(3), KeyPosition(4)];
+    const PLACES: std::ops::Range<u16> = 6..12;
+
+    fn made(dir: &Path, _: &'static str) -> Self {
+        let mouse = Self::new(dir);
+        mouse.with(|m| m.walks = true);
+        mouse
+    }
+
+    fn truth(&self) -> Truth {
+        self.with(|m| {
+            let full = |s: &[u8]| s[..SIZE - 2].iter().any(|b| *b != 0xFF);
+            let there = m.macros.iter().filter(|(_, s)| full(s));
+            let used = bindings(&m.profile).filter(|(_, b)| b[0] == 0);
+            let used: Vec<_> = used.map(|(at, b)| (at, u16::from(b[1]))).collect();
+            // It has the same bytes in each of its five profiles.
+            let in_each = |(at, n): (KeyPosition, u16)| (1..=5).map(move |p| (p, at, n));
+            Truth {
+                macros: there.map(|(n, s)| (u16::from(*n), s.clone())).collect(),
+                uses: used.into_iter().flat_map(in_each).collect(),
+                blocks: bindings(&m.profile)
+                    .map(|(at, b)| (at, b.to_vec()))
+                    .collect(),
+            }
+        })
+    }
+
+    fn put(&self, place: u16, theirs: Option<u8>) {
+        let mut bytes = vec![0xFF; SIZE];
+        if let Some(key) = theirs {
+            bytes.splice(..7, [0x43, 0, key, 0x44, 0, key, 0xFF]);
+        }
+        let place = u8::try_from(place).unwrap();
+        self.with(|m| m.macros.insert(place, sealed(bytes)));
+    }
+
+    fn bind(&self, button: KeyPosition, place: u16) {
+        let at = usize::from(button.0).saturating_mul(4).saturating_add(28);
+        self.with(|m| {
+            let mut profile = m.profile.clone();
+            let to = [0, u8::try_from(place).unwrap(), 0, 0];
+            profile[at..][..4].copy_from_slice(&to);
+            m.profile = sealed(profile);
+        });
+    }
+
+    fn plug_again(&self) {
+        self.with(|m| m.plugs = m.plugs.saturating_add(1));
+    }
+
+    fn trouble(&self, trouble: Option<(usize, Trouble)>) {
+        self.with(|m| m.trouble = trouble);
+    }
+
+    fn damage(&self, damaged: bool) -> bool {
+        self.with(|m| {
+            let mut third = m.profile.clone();
+            third[60] ^= 1;
+            m.third = damaged.then_some(third);
+        });
+        true
+    }
+}
+
 impl InputBus for Mouse {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         let ids = (0x046D, 0xC547);
@@ -176,15 +308,19 @@ impl InputBus for Mouse {
     }
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
-        Ok(Box::new(Link(self.clone(), Vec::new())))
+        let plugs = self.with(|m| m.plugs);
+        Ok(Box::new(Link(self.clone(), Vec::new(), plugs)))
     }
 }
 
-struct Link(Mouse, Vec<u8>);
+struct Link(Mouse, Vec<u8>, usize);
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
-        self.1 = self.0.with(|m| m.respond(frame.bytes()));
+        if self.0.with(|m| m.plugs) != self.2 {
+            return Err(HidError::Unplugged);
+        }
+        self.1 = self.0.with(|m| m.troubled(frame.bytes()))?;
         Ok(())
     }
 

@@ -452,25 +452,30 @@ impl Buttons {
         if self.only_looks {
             return Ok(KeyOutcome::Read(reading(&held, &held.sector)));
         }
-        if !self.is_there(&held)? {
+        if let Some(why) = self.is_missing(&held)? {
             if let Some(gone) = self.line.gone().filter(|_| !self.line.changed()) {
                 return Ok(KeyOutcome::NotRead(gone.clone()));
             }
-            return refused(NotChanged::MacroGone);
+            return refused(why);
         }
         self.end(&held, &new, &left_out)
     }
 
-    /// Whether the macro that the button is to get is in its sector, byte for byte. Nothing was written before this.
-    fn is_there(&self, held: &Held) -> Walk<bool> {
+    /// Why the button cannot get its macro: that is not in its sector, byte for byte. Nothing was written before this.
+    fn is_missing(&self, held: &Held) -> Walk<Option<NotChanged>> {
         let Some(copy) = &self.gives else {
-            return Ok(true);
+            return Ok(None);
         };
         let Place::Sector(number) = copy.place() else {
-            return Ok(false);
+            return Ok(Some(NotChanged::MacroGone));
         };
         let now = self.line.sector(0, (0, number), held.shape.size)?;
-        Ok(now.is_ok_and(|now| now == copy.bytes()))
+        Ok(match now {
+            Ok(now) if now == copy.bytes() => None,
+            Ok(now) if super::macros::is_known(&now) => Some(NotChanged::MacroGone),
+            // One that could not be read, or was read wrong, says nothing of it.
+            Ok(_) | Err(_) => Some(NotChanged::MacroUnread),
+        })
     }
 
     /// Stores it and says how that ended.

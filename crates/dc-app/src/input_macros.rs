@@ -51,10 +51,8 @@ pub enum MacroIntent {
     AskDelete(MacroId),
     /// The dialog was confirmed.
     Delete,
-    /// Ask whether to take this one, which is not in the mouse, from the list.
-    AskForget(MacroId),
-    /// That dialog was confirmed.
-    Forget,
+    /// Take this one, which is not in the mouse, from the list.
+    Hide(MacroId),
     /// Read the macros again.
     ReadAgain,
 }
@@ -200,7 +198,7 @@ pub enum MacroAsk {
     /// Delete this one, which had this name.
     Delete(MacroId, String),
     /// Take this one from the list, which had this name.
-    Forget(MacroId, String),
+    Hide(MacroId, String),
 }
 
 /// How it stands.
@@ -222,23 +220,35 @@ pub(crate) struct MacroDesk {
     pub(crate) ended: Option<(DeviceId, MacroAsk, Result<MacroEnd, ApiError>)>,
     /// The macro whose dialog "Delete?" is open.
     pub(crate) deleting: Option<(DeviceId, MacroId)>,
-    /// The macro whose dialog "Forget?" is open.
-    pub(crate) forgetting: Option<(DeviceId, MacroId)>,
-    /// Whether the page of the new macro was left while that is stored.
-    away: bool,
+    /// Which page is open.
+    pub(crate) page: MacroPage,
     /// How that ended, when it did not end well: the page that says it is not there any more.
     pub(crate) missed: Option<Missed>,
     /// How many of these there were, so that each is told by itself.
     misses: usize,
 }
 
-/// A new macro that failed after its page was left.
+/// Where somebody sees how a change of the macros ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum MacroPage {
+    /// On no page about macros.
+    #[default]
+    None,
+    /// That of a new one, for this mouse.
+    New(DeviceId),
+    /// That of all of them, or of one.
+    Stored(DeviceId),
+}
+
+/// A new macro, or a delete, that failed after its page was left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Missed {
     /// The mouse.
     pub device: DeviceId,
     /// What it is called.
     pub mouse: String,
+    /// The name of the one that was to be deleted; `None` for a new one.
+    pub deleting: Option<String>,
     /// How it ended.
     pub end: Result<MacroEnd, ApiError>,
     /// Which one this is.
@@ -300,8 +310,7 @@ impl MacroDesk {
             | MacroIntent::Give(..)
             | MacroIntent::AskDelete(_)
             | MacroIntent::Delete
-            | MacroIntent::AskForget(_)
-            | MacroIntent::Forget
+            | MacroIntent::Hide(_)
             | MacroIntent::ReadAgain => {}
         }
     }
@@ -329,27 +338,28 @@ impl MacroDesk {
         if self.asked.is_none() {
             self.draft = None;
         }
-        self.away = true;
     }
 
-    /// The page of the one that is being made is open.
-    pub(crate) fn stay(&mut self) {
-        self.away = false;
-    }
-
-    /// Keeps how storing the new macro ended, when nobody saw it: that the button did not take it is told with the buttons.
+    /// Keeps how storing the new macro or deleting one ended, when nobody saw it: that a button did not take it is told with
+    /// the buttons.
     pub(crate) fn note_missed(&mut self, mouse: String) {
-        let Some((device, MacroAsk::Store, end)) = &self.ended else {
+        let Some((device, ask, end)) = &self.ended else {
             return;
         };
+        let (seen, deleting) = match ask {
+            MacroAsk::Store => (MacroPage::New(*device), None),
+            MacroAsk::Delete(_, name) => (MacroPage::Stored(*device), Some(name.clone())),
+            MacroAsk::Give(..) | MacroAsk::Hide(..) => return,
+        };
         let told = matches!(end, Ok(MacroEnd::Done | MacroEnd::ButtonNotConfirmed));
-        if !self.away || told {
+        if self.page == seen || told {
             return;
         }
         self.misses = self.misses.saturating_add(1);
         self.missed = Some(Missed {
             device: *device,
             mouse,
+            deleting,
             end: end.clone(),
             nth: self.misses,
         });

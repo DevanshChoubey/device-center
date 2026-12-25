@@ -67,8 +67,8 @@ pub trait InputService: Send {
     fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd>;
     /// Deletes a macro of this app from the mouse, once the person has confirmed it.
     fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
-    /// Takes a macro that is not in the mouse from the list. Nothing is sent to the mouse.
-    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
+    /// Takes a macro from the list that is not in the mouse. Nothing is sent, and its copy stays.
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
@@ -160,8 +160,8 @@ impl InputService for Services {
         InputService::delete_macro(&self.devices, id, which)
     }
 
-    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
-        InputService::forget_macro(&self.devices, id, which)
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::hide_macro(&self.devices, id, which)
     }
 
     fn follow(&self, id: Option<DeviceId>) {
@@ -240,8 +240,8 @@ impl InputService for InputDevices {
         Box::new(move || ticket.poll())
     }
 
-    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
-        let ticket = InputDevices::forget_macro(self, id, which);
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        let ticket = InputDevices::hide_macro(self, id, which);
         Box::new(move || ticket.poll())
     }
 
@@ -635,7 +635,6 @@ impl InputHub {
     pub(crate) fn keep_changes(&mut self) {
         self.putting_back = None;
         self.macros.deleting = None;
-        self.macros.forgetting = None;
     }
 
     /// The dialog was confirmed: every key is put back, once.
@@ -842,10 +841,6 @@ impl InputHub {
         self.ended.retain(|id, _| on(id));
         if self.putting_back.is_some() && self.put_back_dialog().is_none() {
             self.putting_back = None;
-            changed = true;
-        }
-        if self.macros.forgetting.is_some() && self.forget_macro_dialog().is_none() {
-            self.macros.forgetting = None;
             changed = true;
         }
         if self.macros.deleting.is_some() && self.delete_dialog().is_none() {

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 use dc_protocol::input::{Family, Model, Plug};
-use dc_transport::input::{InputBus, Interface, system_input};
+use dc_transport::input::{InputBus, InputLink, Interface, system_input};
 
 use crate::check::Report;
 use crate::headsets::SystemEntryIds;
@@ -352,9 +352,16 @@ impl InputDevices {
             changes: BTreeMap::new(),
             follow: None,
         };
+        #[cfg(test)]
+        let quick = talk::QUICK.get();
+        let run = move || {
+            #[cfg(test)]
+            talk::QUICK.set(quick);
+            worker.run(&inbox);
+        };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
-            .spawn(move || worker.run(&inbox))
+            .spawn(run)
             .map_err(|e| ApiError::Startup(e.to_string()))?;
         Ok(Self {
             shared,
@@ -513,6 +520,9 @@ struct Known {
     /// The macros that were begun since it was plugged in, and while its mouse was on: nothing else tells the mouse from
     /// another of its model.
     cut_off: BTreeSet<MacroId>,
+    /// The handle that was open when the first of those was cut off. It dies when the mouse is unplugged, also when it is
+    /// back before anybody looked: only what still answers by it is the same mouse.
+    held: Option<Box<dyn InputLink>>,
     /// A driver of the system reads the batteries here.
     system_battery: bool,
     /// Which devices the system has here, where it says for certain.
@@ -616,7 +626,6 @@ impl Worker {
                 let read = self.read_keys(id);
                 if read.is_ok() {
                     self.was_read(id, true);
-                    self.read_macros_on_keys(id);
                 }
                 done.complete(read);
             }
@@ -657,7 +666,7 @@ impl Worker {
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
                 known.plugged = false;
-                known.cut_off.clear();
+                known.lose_touch();
                 known.leave(&InputState::Unplugged, &self.clock);
                 self.shared.publish(known);
                 changed.push(known.interface.model);
@@ -669,7 +678,7 @@ impl Worker {
                 if !known.plugged || known.interface != interface {
                     changed.push(interface.model);
                     known.settings_are_old(self.clock.now());
-                    known.cut_off.clear();
+                    known.lose_touch();
                     known.interface = interface;
                     known.plugged = true;
                     known.next = None;
@@ -689,6 +698,7 @@ impl Worker {
                     keys_read: BTreeMap::new(),
                     in_use: BTreeMap::new(),
                     cut_off: BTreeSet::new(),
+                    held: None,
                     system_battery: false,
                     behind: None,
                 });
@@ -797,3 +807,5 @@ mod tests_razer;
 mod tests_settings;
 #[cfg(test)]
 mod tests_via;
+#[cfg(test)]
+mod tests_walk;

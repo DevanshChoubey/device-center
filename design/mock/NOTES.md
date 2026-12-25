@@ -1735,8 +1735,8 @@ owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene ch
 | What | Scenes |
 |---|---|
 | The row on the page of the mouse | `mc-row`, `mc-row-no` |
-| Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-untold`, `mc-reading`, `mc-none`, `mc-unread`, `mc-uncertain`, `mc-forgotten` |
-| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-forget`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
+| Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-untold`, `mc-reading`, `mc-none`, `mc-unread`, `mc-uncertain`, `mc-room-unknown`, `mc-hidden` |
+| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
 | Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-choose`, `mc-record` |
 | Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-kept-3`, `-pulled`, `-button-failed` |
 | On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi` |
@@ -1756,14 +1756,15 @@ the mouse and works without it, also on another computer. On the page of a butto
   deletes, it reads the macro and every button of every profile once more. The owner allowed it for Logitech on 2026-12-25: the place is then empty again.
 - **Cut off:** the part that is in a Razer mouse can be deleted while the mouse stays plugged in, when what was confirmed reads as ours. After it was unplugged nothing tells the
   mouse from another one of its model, so the page says why the part stays. On a Logitech mouse a part always stays: only a whole macro of ours is emptied.
-- **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Forget this entry…" asks once, as
-  the keys are kept only here; then it takes the entry from the list and sends nothing. One that is in the mouse, also in part, has no such button: only the entry tells that it is ours. (`mc-gone`, `mc-forgotten`
-  and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
+- **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
+  sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
+  button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
+- **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Added after the second review.)
 - **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays
   with its time, and the kind "Macros" stays on the page of the buttons.
-- **The original of a button** is never a macro of ours. Where an older copy has one, the page says "What it did before is not known. Choose what it should do; the macro stays in the
+- **The original of a button** is never a macro of ours. Where an older copy has one, the page says "What it did before can't be put back. Choose what it should do; the macro stays in the
   mouse.", and everything but "Put the original back" can be used. "New macro" names the original when the button does something else now.
-- **When the page is left while the macro is stored** and that fails, a notice behind the bell says so and leads to Macros.
+- **When the page is left while a macro is stored or deleted** and that fails, a notice behind the bell says so and leads to Macros.
 - **Back** from "New macro" leads to where it was begun: the page of the buttons, or that of the macros. Begun from a macro, it lets the person choose the button.
 - **The recorder** drops the keys with the page. Nothing of them is logged or kept before "Store in the mouse"; then the macro is in a file only this user can read.
 - **Macros from other programs** are counted. They are not shown, changed or deleted.

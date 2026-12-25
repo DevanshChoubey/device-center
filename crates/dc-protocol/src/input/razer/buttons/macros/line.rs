@@ -1,8 +1,8 @@
 //! Questions to one mouse about its macros and their answers.
 //!
 //! The conversation is a walk over the answers so far; the first question without one is sent next. A question is asked
-//! again while the mouse says that it is busy. A write never is: one that is answered with "busy" was taken
-//! (`docs/research/stored-macros.md`).
+//! again while the mouse says that it is busy. A write never is: only its answer is read again, until it is "done" or
+//! refused (`docs/research/stored-macros.md`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -80,6 +80,7 @@ struct Out {
     write: bool,
     reads: u8,
     questions: u8,
+    /// How often it said that it is busy.
     busy: u8,
     refusals: u8,
 }
@@ -169,7 +170,7 @@ impl Line {
         if out.sent {
             return Some(Exchange {
                 frame: None,
-                wait: AGAIN,
+                wait: if out.busy > 0 { PAUSE } else { AGAIN },
                 read: true,
             });
         }
@@ -220,8 +221,14 @@ impl Line {
         let last = out.questions >= QUESTIONS;
         match heard {
             Heard::Said(said) => self.take(Ok(said)),
-            // It may have been taken, and is never sent again. Nothing counts as said (`is_done`).
-            Heard::Busy if out.write => self.take(Ok(Vec::new())),
+            // It works on it, or never looked at it. Only the answer is read again, for a limited time: the write is never
+            // sent again. When it stays busy nothing counts as said (`is_done`).
+            Heard::Busy if out.write => {
+                out.busy = out.busy.saturating_add(1);
+                if out.busy >= BUSY {
+                    self.take(Ok(Vec::new()));
+                }
+            }
             Heard::Busy => {
                 out.busy = out.busy.saturating_add(1);
                 if out.busy >= BUSY {

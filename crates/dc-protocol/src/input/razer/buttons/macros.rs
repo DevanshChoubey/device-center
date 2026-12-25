@@ -4,6 +4,9 @@
 //! free, so that nothing that was there before is touched. The mouse drops commands while it stores, and can say yes and
 //! store nothing: after each write it is asked until it is ready, and at the end every byte is read back.
 
+use std::collections::BTreeSet;
+use std::time::Duration;
+
 use dc_core::ReadError;
 
 use super::tables::{MICE, Mouse, Profile, Slots};
@@ -47,6 +50,14 @@ const BEFORE: u32 = 0;
 const BACK: u32 = 1;
 /// Asked again as the very last thing before a write.
 const LAST: u32 = 2;
+/// While the list and the count do not agree, which can be so for a while after a macro was deleted. One round for each try,
+/// beside the round it is for.
+const LAGS: u32 = 0x20;
+/// How often they are asked for again, and the pause before.
+const LAG_TRIES: u32 = 8;
+const LAG: Duration = Duration::from_millis(250);
+/// Buttons that were refused are asked for again later.
+const LATER: u32 = 3;
 const GONE: u32 = 0x10;
 const WRITTEN: u32 = 0x100;
 
@@ -67,6 +78,8 @@ pub(in crate::input) struct Macros {
     mouse: &'static Mouse,
     line: Line,
     job: Job,
+    /// The places that the kept copy of the buttons has: the mouse told of each of them once.
+    copied: Vec<(u8, u8)>,
 }
 
 /// The memory for macros, as the mouse describes it.
@@ -106,6 +119,7 @@ impl Macros {
             mouse,
             line: Line::new(model, mouse.transaction(model)),
             job,
+            copied: Vec::new(),
         })
     }
 
@@ -116,12 +130,22 @@ impl Macros {
         Self::new(model, Job::Read(ours))
     }
 
-    pub(in crate::input) fn store(model: &'static Model, copy: &MacroCopy) -> Option<Self> {
-        Self::new(model, Job::Store(copy.clone())).filter(|m| m.is_for(copy))
+    pub(in crate::input) fn store(
+        model: &'static Model,
+        copy: &MacroCopy,
+        copied: Vec<(u8, u8)>,
+    ) -> Option<Self> {
+        let dialog = Self::new(model, Job::Store(copy.clone())).filter(|m| m.is_for(copy))?;
+        Some(Self { copied, ..dialog })
     }
 
-    pub(in crate::input) fn remove(model: &'static Model, copy: &MacroCopy) -> Option<Self> {
-        Self::new(model, Job::Remove(copy.clone())).filter(|m| m.is_for(copy))
+    pub(in crate::input) fn remove(
+        model: &'static Model,
+        copy: &MacroCopy,
+        copied: Vec<(u8, u8)>,
+    ) -> Option<Self> {
+        let dialog = Self::new(model, Job::Remove(copy.clone())).filter(|m| m.is_for(copy))?;
+        Some(Self { copied, ..dialog })
     }
 
     pub(in crate::input) fn confirm(model: &'static Model, copy: &MacroCopy) -> Option<Self> {
@@ -178,7 +202,7 @@ impl Macros {
     fn ask_key(&self, key: Key) -> Walk<Reply> {
         self.line.ask(Need {
             key,
-            pause: std::time::Duration::ZERO,
+            pause: Duration::ZERO,
             by: None,
         })
     }
@@ -193,7 +217,11 @@ impl Macros {
     }
 
     fn must_hear(&self, key: Key) -> Walk<Option<Vec<u8>>> {
-        match self.ask_key(key)? {
+        self.told(self.ask_key(key)?)
+    }
+
+    fn told(&self, reply: Reply) -> Walk<Option<Vec<u8>>> {
+        match reply {
             Ok(said) => Ok(Some(said)),
             Err(No::Refused) => Ok(None),
             Err(No::Silent) => stop(self.unheard(self.line.why())),
@@ -207,7 +235,7 @@ impl Macros {
                 arguments,
                 round: BEFORE,
             },
-            pause: std::time::Duration::ZERO,
+            pause: Duration::ZERO,
             by: Some(by.clone()),
         })
     }
@@ -225,13 +253,36 @@ impl Macros {
         Ok(memory)
     }
 
-    fn numbers(&self, round: u32) -> Walk<Numbers> {
+    /// List and count, asked again for a while when they do not agree.
+    fn settled(&self, round: u32) -> Walk<Numbers> {
+        let mut numbers = self.numbers(round, Duration::ZERO)?;
+        let first = LAGS.saturating_add(round.saturating_mul(LAG_TRIES));
+        for again in 0..LAG_TRIES {
+            if numbers.agree() {
+                break;
+            }
+            numbers = self.numbers(first.saturating_add(again), LAG)?;
+        }
+        Ok(numbers)
+    }
+
+    /// List and count, asked for after `pause`.
+    fn numbers(&self, round: u32, pause: Duration) -> Walk<Numbers> {
         // A list that is not there never agrees with a count.
         let mut numbers = Numbers {
             total: u16::MAX,
             ..Numbers::default()
         };
-        let Some(count) = self.ask(COUNT, Vec::new(), round)? else {
+        let count = self.line.ask(Need {
+            key: Key {
+                id: COUNT,
+                arguments: Vec::new(),
+                round,
+            },
+            pause,
+            by: None,
+        })?;
+        let Some(count) = self.told(count)? else {
             return Ok(numbers);
         };
         numbers.count = word(&count, 0);
@@ -291,9 +342,18 @@ impl Macros {
     }
 
     /// What a button plays or does; `None` when the mouse refuses to tell.
-    fn button(&self, profile: u8, (layer, position): (u8, u8)) -> Walk<Option<Block>> {
+    fn button(&self, profile: u8, place: (u8, u8)) -> Walk<Option<Block>> {
+        self.button_in(BEFORE, profile, place)
+    }
+
+    fn button_in(
+        &self,
+        round: u32,
+        profile: u8,
+        (layer, position): (u8, u8),
+    ) -> Walk<Option<Block>> {
         let asked = vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0];
-        let said = self.ask(GET, asked, BEFORE)?;
+        let said = self.ask(GET, asked, round)?;
         Ok(said.and_then(|s| s.get(3..)?.first_chunk().copied()))
     }
 
@@ -310,7 +370,7 @@ impl Macros {
         let mut lacks: Vec<(u8, u8)> = Vec::new();
         let mut told = Vec::new();
         let mut whole = !profiles.is_empty();
-        for profile in profiles {
+        for &profile in &profiles {
             // One that does not know the question can answer it with zeros.
             let mut clicks = false;
             for place in &places {
@@ -334,8 +394,32 @@ impl Macros {
             whole &= clicks;
         }
         whole &= self.lives(&mut uses, &told)?;
-        uses.whole = whole;
+        // What is not certain already needs no more questions.
+        uses.whole = whole && (only_shown || self.lacks(&lacks, &profiles)?);
         Ok(uses)
+    }
+
+    /// Whether the buttons of its own table that the mouse refused to tell of are not on it: the copy that was made of its
+    /// buttons does not have them either, and it refuses them once more now that all others were asked for.
+    fn lacks(&self, refused: &[(u8, u8)], profiles: &[u8]) -> Walk<bool> {
+        let mut own: Vec<(u8, u8)> = refused
+            .iter()
+            .filter(|p| self.mouse.has(p.1))
+            .copied()
+            .collect();
+        own.sort_unstable();
+        own.dedup();
+        if own.iter().any(|p| self.copied.contains(p)) {
+            return Ok(false);
+        }
+        for profile in [LIVE].iter().chain(profiles) {
+            for place in &own {
+                if self.button_in(LATER, *profile, *place)?.is_some() {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Adds what the mouse does now, which another program can have changed without storing it. Whether all of it was told: a
@@ -395,14 +479,19 @@ impl Macros {
     }
 
     /// The same after a write, when the mouse may not answer for a while: `Err` when nothing came.
-    fn size_later(&self, number: u16, round: u32) -> Walk<Result<Option<u32>, ()>> {
+    fn size_later(
+        &self,
+        number: u16,
+        round: u32,
+        pause: Duration,
+    ) -> Walk<Result<Option<u32>, ()>> {
         let reply = self.line.ask(Need {
             key: Key {
                 id: SIZE,
                 arguments: number.to_be_bytes().to_vec(),
                 round,
             },
-            pause: PAUSE,
+            pause,
             by: None,
         })?;
         Ok(match reply {
@@ -414,31 +503,40 @@ impl Macros {
 
     /// How many bytes from the start are those of the copy.
     fn same(&self, copy: &MacroCopy, round: u32) -> Walk<usize> {
+        Ok(self.same_or_unread(copy, round)?.0)
+    }
+
+    /// The same, and whether it ended at a part that the mouse refused to give: that says nothing of its bytes.
+    fn same_or_unread(&self, copy: &MacroCopy, round: u32) -> Walk<(usize, bool)> {
         let mut same = 0_usize;
         for from in parts(copy) {
             let Some((key, bytes)) = Self::part(copy, from, round) else {
                 break;
             };
-            let said = self.must_hear(key)?;
-            let ours = said.is_some_and(|s| s.get(7..).is_some_and(|s| s.starts_with(&bytes)));
-            if !ours {
+            let Some(said) = self.must_hear(key)? else {
+                return Ok((same, true));
+            };
+            if !said.get(7..).is_some_and(|s| s.starts_with(&bytes)) {
                 break;
             }
             same = same.saturating_add(bytes.len());
         }
-        Ok(same)
+        Ok((same, false))
     }
 
-    fn there(&self, copy: &MacroCopy, number: u16) -> Walk<There> {
+    fn there(&self, copy: &MacroCopy, number: u16, numbers: &Numbers) -> Walk<There> {
         let all = copy.bytes().len();
         let Some(size) = self.size(number, BEFORE)? else {
-            return Ok(There::Nothing);
+            // One refusal can be of the moment: list and count must say the same.
+            let gone = numbers.agree() && !numbers.all.contains(&number);
+            return Ok(if gone { There::Nothing } else { There::Unsure });
         };
         if usize::try_from(size) != Ok(all) {
             return Ok(There::Other);
         }
-        let same = self.same(copy, BEFORE)?;
+        let (same, unread) = self.same_or_unread(copy, BEFORE)?;
         Ok(match copy.progress() {
+            _ if unread => There::Unsure,
             _ if same == all => There::Whole,
             // Of one of which nothing was seen only number and length say that it is ours: it is shown, and stays.
             Progress::Begun(seen) if same >= usize::from(seen) => There::Part,
@@ -468,12 +566,12 @@ impl Macros {
 
     fn reading(&self, copies: &[(usize, MacroCopy)]) -> Walk<MacroOutcome> {
         let memory = self.memory()?;
-        let numbers = self.numbers(BEFORE)?;
+        let numbers = self.settled(BEFORE)?;
         let uses = self.uses()?;
         let mut ours = Vec::new();
         for (of, copy) in copies {
             let Some(number) = number(copy) else { continue };
-            let there = self.there(copy, number)?;
+            let there = self.there(copy, number, &numbers)?;
             ours.push(Ours {
                 of: *of,
                 place: copy.place(),
@@ -482,15 +580,27 @@ impl Macros {
             });
         }
         let known = |o: &&Ours| matches!(o.there, There::Whole | There::Part);
-        let known = u16::try_from(ours.iter().filter(known).count()).unwrap_or(u16::MAX);
+        // Two copies can say the same of one place.
+        let known: BTreeSet<Place> = ours.iter().filter(known).map(|o| o.place).collect();
+        let known = u16::try_from(known.len()).unwrap_or(u16::MAX);
         let left = memory.most.saturating_sub(numbers.count);
         let room = room(memory.free);
-        let certain = numbers.agree() && uses.whole;
-        let next = if certain && left > 0 && room > 0 {
+        let unsure = if !numbers.agree() {
+            Some(proof::LISTS)
+        } else if !uses.whole {
+            Some(proof::BUTTONS)
+        } else {
+            None
+        };
+        let has_room = left > 0 && room > 0;
+        let next = if unsure.is_none() && has_room {
             self.free_number(&numbers.all, &uses, copies)?
         } else {
             None
         };
+        // It gives a length for numbers that its list does not have.
+        let unlisted = (has_room && next.is_none()).then_some(proof::LISTS);
+        let unsure = unsure.or(unlisted);
         let Some(layout) = self.mouse.layout else {
             return stop(MacroOutcome::Refused(NotStored::Model));
         };
@@ -498,7 +608,9 @@ impl Macros {
             layout,
             most: memory.most,
             free: next.map_or(0, |_| left),
-            unread: !certain,
+            unread: unsure.is_some(),
+            unsure,
+            there: numbers.count,
             others: numbers.count.saturating_sub(known),
             ours,
             takes: steps::TAKES,
@@ -513,7 +625,7 @@ impl Macros {
     fn is_ready(&self, copy: &MacroCopy, number: u16, write: u32) -> Walk<bool> {
         let round = WRITTEN.saturating_mul(write.saturating_add(1));
         for again in 0..READY {
-            let size = self.size_later(number, round.saturating_add(again))?;
+            let size = self.size_later(number, round.saturating_add(again), PAUSE)?;
             let all = copy.bytes().len();
             if size.is_ok_and(|s| s.is_some_and(|s| usize::try_from(s) == Ok(all))) {
                 return Ok(true);
@@ -525,24 +637,29 @@ impl Macros {
     /// Sends the macro. No part goes out unless the mouse said that it made the macro: when it was busy, what has the number
     /// now can be of another program. After that it stops at the first write that is refused, or after which the mouse is not
     /// ready.
-    fn send(&self, copy: &MacroCopy, number: u16, by: &MacroUse) -> Walk<()> {
+    ///
+    /// Whether the mouse said that it made the macro: without that nothing that is there is ours, also not the same bytes.
+    fn send(&self, copy: &MacroCopy, number: u16, by: &MacroUse) -> Walk<bool> {
         let Some(create) = proof::create(copy) else {
-            return Ok(());
+            return Ok(false);
         };
-        if !is_done(&self.write(CREATE, create, by)?) || !self.is_ready(copy, number, 0)? {
-            return Ok(());
+        if !is_done(&self.write(CREATE, create, by)?) {
+            return Ok(false);
+        }
+        if !self.is_ready(copy, number, 0)? {
+            return Ok(true);
         }
         for (write, from) in (1_u32..).zip(parts(copy)) {
             let Some(part) = proof::part(copy, from, true) else {
-                return Ok(());
+                return Ok(true);
             };
             if self.write(WRITE, part, by)? == Err(No::Refused)
                 || !self.is_ready(copy, number, write)?
             {
-                return Ok(());
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Whether all of it is there.
@@ -550,6 +667,13 @@ impl Macros {
         let all = copy.bytes().len();
         let size = self.size(number, BEFORE)?;
         Ok(size.is_some_and(|s| usize::try_from(s) == Ok(all)) && self.same(copy, BEFORE)? == all)
+    }
+
+    /// Whether something of our length is there, and the mouse refused to give a part of it.
+    fn is_unread(&self, copy: &MacroCopy, number: u16) -> Walk<bool> {
+        let size = self.size(number, BEFORE)?;
+        let long = size.is_some_and(|s| usize::try_from(s) == Ok(copy.bytes().len()));
+        Ok(long && self.same_or_unread(copy, BEFORE)?.1)
     }
 
     fn storing(&self, copy: &MacroCopy, number: u16) -> Walk<MacroOutcome> {
@@ -566,7 +690,7 @@ impl Macros {
         }
         let uses = self.uses()?;
         // The buttons take seconds. Whether the number is still free is asked last, right before the write.
-        let numbers = self.numbers(LAST)?;
+        let numbers = self.settled(LAST)?;
         let now = Before {
             numbers: &numbers,
             most: memory.most,
@@ -578,9 +702,9 @@ impl Macros {
             Ok(by) => by,
             Err(why) => return Ok(MacroOutcome::Refused(why)),
         };
-        self.send(copy, number, &by)?;
+        let made = self.send(copy, number, &by)?;
         let size = self.size(number, BACK)?;
-        if size.is_none_or(|s| usize::try_from(s) != Ok(all)) {
+        if !made || size.is_none_or(|s| usize::try_from(s) != Ok(all)) {
             return Ok(MacroOutcome::NotKept(Progress::Begun(0)));
         }
         Ok(if self.same(copy, BACK)? == all {
@@ -593,7 +717,10 @@ impl Macros {
     /// Whether the macro is not there: the list, the count and the macro itself must say so. `before` is what was there
     /// when it was: then there is one less.
     fn is_gone(&self, number: u16, before: Option<&Numbers>, round: u32) -> Walk<bool> {
-        let now = self.numbers(round)?;
+        let now = match before {
+            None => self.settled(round)?,
+            Some(_) => self.numbers(round, Duration::ZERO)?,
+        };
         Ok(match before {
             None => now.agree() && !now.all.contains(&number),
             // After a macro was deleted the list can leave out others, so it need not have as many as are counted.
@@ -618,7 +745,7 @@ impl Macros {
             ));
         }
         let uses = self.uses()?;
-        let before = self.numbers(LAST)?;
+        let before = self.numbers(LAST, Duration::ZERO)?;
         // Last, so that nothing is asked between this and the command, and its length once more after its bytes.
         let same = self.same(copy, BEFORE)?;
         let size = self.size(number, LAST)?.unwrap_or(0);
@@ -629,12 +756,15 @@ impl Macros {
         // What it answers does not count: only whether the macro is there afterwards.
         let _ = self.write(DELETE, number.to_be_bytes().to_vec(), &by)?;
         let mut there = false;
-        for again in 0..READY {
+        // At first in short steps, and then, while only the list still has it, in longer ones.
+        for again in 0..READY.saturating_add(LAG_TRIES) {
             let round = GONE.saturating_add(again);
-            match self.size_later(number, round)? {
+            let pause = if again < READY { PAUSE } else { LAG };
+            match self.size_later(number, round, pause)? {
                 Ok(None) if self.is_gone(number, Some(&before), round)? => {
                     return Ok(MacroOutcome::Removed);
                 }
+                Ok(Some(_)) if again >= READY => break,
                 Ok(Some(_)) => there = true,
                 Ok(None) | Err(()) => {}
             }
@@ -657,6 +787,9 @@ impl Macros {
             Job::Confirm(copy) => match of(copy) {
                 Some((copy, number)) if self.is_there(copy, number)? => {
                     Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())))
+                }
+                Some((copy, number)) if self.is_unread(copy, number)? => {
+                    stop(MacroOutcome::Refused(NotStored::Mouse(proof::PART_UNREAD)))
                 }
                 Some(_) => stop(MacroOutcome::Refused(NotStored::NotOurs)),
                 None => stop(MacroOutcome::Refused(NotStored::OtherDevice)),

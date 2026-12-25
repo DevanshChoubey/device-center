@@ -166,6 +166,7 @@ fn stored_line(s: &InputSnapshot, m: &StoredMacro) -> Line {
         }
         MacroThere::Other => ("Something else is in its place now.".to_owned(), true),
         MacroThere::Gone => ("It is not in this mouse any more.".to_owned(), true),
+        MacroThere::Unsure => ("It could not be read now.".to_owned(), true),
     };
     Line {
         wrong,
@@ -176,6 +177,13 @@ fn stored_line(s: &InputSnapshot, m: &StoredMacro) -> Line {
 /// How many places are left.
 fn room(m: &InputMacros) -> Line {
     let nothing_there = m.others == 0 && m.stored.is_empty();
+    if let Some(why) = m.unsure.filter(|_| m.free == 0) {
+        // The banner has "Try again".
+        return Line {
+            wrong: true,
+            ..line("Room", &sentence(why), Some("Not known now".to_owned()))
+        };
+    }
     if m.free > 0 {
         let free = if m.free == m.most {
             format!("{} places free", m.free)
@@ -310,10 +318,11 @@ pub fn macros_page(
             let text = format!("{name} is not in the mouse any more.");
             Some((*which, banner(false, "Deleted.", text)))
         }
-        MacroState::Ended(MacroAsk::Forget(which, name), Ok(MacroEnd::Done)) => {
-            let text =
-                format!("{name} is not in this list any more. Nothing was sent to the mouse.");
-            Some((*which, banner(false, "Entry forgotten.", text)))
+        MacroState::Ended(MacroAsk::Hide(which, name), Ok(MacroEnd::Done)) => {
+            let text = format!(
+                "{name} is not in this list any more. If it turns up in this mouse again, it is shown again."
+            );
+            Some((*which, banner(false, "Entry hidden.", text)))
         }
         MacroState::Ended(..) | MacroState::Waiting(_) | MacroState::Nothing => None,
     };
@@ -331,7 +340,13 @@ pub fn macros_page(
             (Some(Err(error)), Some(_)) if s.state == InputState::On => {
                 Some(banner(true, UNREAD, refusal(error)))
             }
-            (Some(Ok(()) | Err(_)) | None, Some(_) | None) => None,
+            (Some(Ok(()) | Err(_)) | None, Some(_)) => None,
+            // It is not full: something could not be told, and can be at the next reading.
+            (_, None) => m.unsure.filter(|_| m.free == 0).map(|_| {
+                let title = "Nothing can be stored now.";
+                let text = "Which places of this mouse are free is not known.".to_owned();
+                banner(true, title, text)
+            }),
         },
         old: old(s, read, now),
         stored: stored.map(|m| (m.id, stored_line(s, m))).collect(),
@@ -349,7 +364,9 @@ pub enum OneAct {
     /// Ask whether to delete it.
     Delete,
     /// Take it from the list. It is not in the mouse.
-    Forget,
+    Hide,
+    /// Read the macros once more.
+    Read,
 }
 
 /// A step as its keys and the wait after it.
@@ -443,10 +460,11 @@ fn half(m: &StoredMacro) -> Vec<(Line, Option<OneAct>)> {
 /// What to do about one that is not in the mouse any more.
 fn gone() -> Vec<(Line, Option<OneAct>)> {
     let store = line("Store it again", "It gets a new place in the mouse.", None);
-    let sub = "It goes from this list, with its keys. Nothing is sent to the mouse.";
+    let sub =
+        "It goes from this list. If the macro turns up in this mouse again, it is shown again.";
     vec![
         (store, Some(OneAct::Again)),
-        (line("This entry", sub, None), Some(OneAct::Forget)),
+        (line("This entry", sub, None), Some(OneAct::Hide)),
     ]
 }
 
@@ -461,13 +479,13 @@ pub fn one_page(
     let all = s.macros.as_ref()?.value()?;
     let m = all.stored.iter().find(|m| m.id == which)?;
     let mut said: Vec<Banner> = what_is_wrong(m.there).into_iter().collect();
-    let of_it = |ask: &MacroAsk| matches!(ask, MacroAsk::Delete(id, _) | MacroAsk::Forget(id, _) if *id == which);
+    let of_it = |ask: &MacroAsk| matches!(ask, MacroAsk::Delete(id, _) | MacroAsk::Hide(id, _) if *id == which);
     let mut waits = None;
     match state {
-        MacroState::Waiting(MacroAsk::Forget(id, _)) if *id == which => {
+        MacroState::Waiting(MacroAsk::Hide(id, _)) if *id == which => {
             waits = Some("Taking it from the list\u{2026}".to_owned());
         }
-        MacroState::Ended(MacroAsk::Forget(id, _), Err(error)) if *id == which => {
+        MacroState::Ended(MacroAsk::Hide(id, _), Err(error)) if *id == which => {
             said.push(banner(true, "The entry stays.", refusal(error)));
         }
         MacroState::Waiting(ask) if of_it(ask) => {
@@ -506,12 +524,16 @@ pub fn one_page(
         todo: match m.there {
             MacroThere::Part => half(m),
             MacroThere::Other | MacroThere::Gone => gone(),
+            MacroThere::Unsure => vec![(
+                line("Read the macros again", "It can be over in a moment.", None),
+                Some(OneAct::Read),
+            )],
             MacroThere::Whole => Vec::new(),
         },
         on,
         on_note,
         in_mouse: match m.there {
-            MacroThere::Whole | MacroThere::Part => true,
+            MacroThere::Whole | MacroThere::Part | MacroThere::Unsure => true,
             MacroThere::Other | MacroThere::Gone => false,
         },
     })
@@ -533,6 +555,10 @@ fn what_is_wrong(there: MacroThere) -> Option<Banner> {
             "It is not in this mouse any more.",
             "Another program deleted it, or this is another mouse of the same model.",
         ),
+        MacroThere::Unsure => (
+            "It could not be read now.",
+            "What is in its place is not known, so it is not given to a button and not deleted.",
+        ),
     };
     Some(banner(true, title, text.to_owned()))
 }
@@ -542,7 +568,12 @@ type Places = (Vec<(Line, Option<KeyPosition>)>, Option<String>);
 fn where_it_is(s: &InputSnapshot, m: &StoredMacro) -> Places {
     let none = |sub: &str| vec![(line("No button has it", sub, None), None)];
     match m.there {
-        MacroThere::Part => (Vec::new(), None),
+        MacroThere::Part | MacroThere::Unsure => (Vec::new(), None),
+        MacroThere::Gone if !m.on.is_empty() => {
+            let sub = "It plays nothing there.";
+            let row = |u: &MacroUse| (line(&button(s, u.position), sub, None), None);
+            (m.on.iter().map(row).collect(), None)
+        }
         MacroThere::Other | MacroThere::Gone => (none("No button can get it any more."), None),
         MacroThere::Whole if m.on.is_empty() => (
             none("Choose a button on the page of the buttons, then Macros."),
@@ -735,7 +766,7 @@ pub fn new_page(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> NewV
     }
 }
 
-/// What is behind the bell of a macro that could not be stored after its page was left.
+/// What is behind the bell of a macro that could not be stored, or not deleted, after its page was left.
 pub(crate) fn attention(inputs: &[Shown], missed: Option<&Missed>) -> Attention {
     let about = About::Change("Macro".to_owned());
     let mut out = Attention::default();
@@ -747,13 +778,20 @@ pub(crate) fn attention(inputs: &[Shown], missed: Option<&Missed>) -> Attention 
     }));
     let Some(missed) = missed else { return out };
     let mouse = &missed.mouse;
-    let not_stored = format!("The new macro was not stored in {mouse}");
+    let not_stored = missed.deleting.as_ref().map_or_else(
+        || format!("The new macro was not stored in {mouse}"),
+        |name| format!("The macro {name} was not deleted from {mouse}"),
+    );
     let (title, sub) = match &missed.end {
         // The page of the buttons and its notice say this one.
         Ok(MacroEnd::Done | MacroEnd::ButtonNotConfirmed) => return out,
+        Ok(MacroEnd::NotKept | MacroEnd::CutOff) if missed.deleting.is_some() => (
+            not_stored,
+            "The mouse did not confirm that it is gone.".to_owned(),
+        ),
         Ok(MacroEnd::NotKept) => (
             not_stored,
-            "The mouse gave something else back. No button was changed.".to_owned(),
+            "It stayed busy, or gave something else back. No button was changed.".to_owned(),
         ),
         Ok(MacroEnd::CutOff) => (
             not_stored,
@@ -819,7 +857,7 @@ fn storing(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> Storing {
         Ok(MacroEnd::NotKept) => ended(
             "The mouse did not keep the macro.",
             format!(
-                "It said yes, but gave something else back. The {button} is unchanged. The one that failed may still take a \
+                "It stayed busy, or gave something else back. The {button} is unchanged. The one that failed may still take a \
                  place, and each new try takes another."
             ),
             true,

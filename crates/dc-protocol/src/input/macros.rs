@@ -213,6 +213,8 @@ pub enum There {
     Other,
     /// Nothing.
     Nothing,
+    /// The mouse does not say for certain.
+    Unsure,
 }
 
 /// A macro of ours, as the mouse has it.
@@ -250,7 +252,11 @@ pub struct MacroReading {
     pub free: u16,
     /// Whether a place could not be read, so that nobody can tell whether it is free.
     pub unread: bool,
-    /// How many there are that this app did not make.
+    /// Why nothing can be stored although the mouse did not say that it is full.
+    pub unsure: Option<&'static str>,
+    /// How many there are.
+    pub there: u16,
+    /// How many there are that are none of the copies that were given.
     pub others: u16,
     /// The copies that were given to [`read`] and are of such a mouse, each with what is there.
     pub ours: Vec<Ours>,
@@ -283,6 +289,9 @@ pub enum NotStored {
     /// The mouse says or shows this about itself. It can be over in a moment.
     #[error("{0}")]
     Mouse(&'static str),
+    /// This profile is damaged, by its checksum: nobody can tell which macros its buttons play.
+    #[error("profile {0} in the mouse is damaged. The maker's program can write it again")]
+    Damaged(u8),
     /// No place is free.
     #[error("this mouse has no room for another macro")]
     NoRoom,
@@ -319,6 +328,7 @@ impl NotStored {
         match self {
             Self::Model | Self::NoMemory | Self::OtherMemory => true,
             Self::Mouse(_)
+            | Self::Damaged(_)
             | Self::NoRoom
             | Self::TooLong
             | Self::NotPossible(_)
@@ -399,7 +409,9 @@ pub fn read(model: &'static Model, slot: u8, ours: &[MacroCopy]) -> Option<Box<d
 /// [`NotStored`] when there is no room, or the mouse cannot press what is in it.
 pub fn place(reading: &MacroReading, new: &Macro) -> Result<MacroCopy, NotStored> {
     let bytes = encoded(reading, new)?;
-    let place = reading.next.ok_or(NotStored::NoRoom)?;
+    let place = reading
+        .next
+        .ok_or(reading.unsure.map_or(NotStored::NoRoom, NotStored::Mouse))?;
     let bytes = match place {
         Place::Sector(_) => logitech::sealed(reading.layout, &bytes).ok_or(NotStored::TooLong)?,
         Place::Number(_) => bytes,
@@ -448,9 +460,9 @@ pub fn store(
         (Family::Logitech, Place::Sector(_)) => {
             Box::new(logitech::Macros::store(model, slot, copy).ok_or(NotStored::Model)?)
         }
-        (Family::Razer, Place::Number(_)) if slot == 0 => {
-            Box::new(razer::Macros::store(model, copy).ok_or(NotStored::OtherDevice)?)
-        }
+        (Family::Razer, Place::Number(_)) if slot == 0 => Box::new(
+            razer::Macros::store(model, copy, places(backup)).ok_or(NotStored::OtherDevice)?,
+        ),
         _ => return Err(NotStored::OtherDevice),
     };
     // Its button is changed next. A macro that no button can get any more today only takes a place.
@@ -459,6 +471,12 @@ pub fn store(
     }
     backup.count(now).map_err(|_| NotStored::TooOften)?;
     Ok(dialog)
+}
+
+/// The places that a copy of the buttons has.
+fn places(backup: &KeyBackup) -> Vec<(u8, u8)> {
+    let keys = backup.keys().iter();
+    keys.map(|k| (k.layer, k.position)).collect()
 }
 
 /// Reads the macro of `copy` back: [`MacroOutcome::Stored`] when all of it is there, byte for byte, and otherwise refused with
@@ -506,9 +524,9 @@ pub fn remove(
         (Family::Logitech, Place::Sector(_)) => {
             Box::new(logitech::Macros::remove(model, slot, copy).ok_or(NotStored::Model)?)
         }
-        (Family::Razer, Place::Number(_)) if slot == 0 => {
-            Box::new(razer::Macros::remove(model, copy).ok_or(NotStored::OtherDevice)?)
-        }
+        (Family::Razer, Place::Number(_)) if slot == 0 => Box::new(
+            razer::Macros::remove(model, copy, places(backup)).ok_or(NotStored::OtherDevice)?,
+        ),
         _ => return Err(NotStored::OtherDevice),
     };
     backup.count(now).map_err(|_| NotStored::TooOften)?;
@@ -623,25 +641,44 @@ pub fn can_give(
     dialog(model, slot, backup, position, to, ours, true)
 }
 
-/// Whether the copy of the buttons has a macro of `ours` for the original of `position`: then what the button did before is
-/// not known. No new copy is made like that.
+/// Whether the original of `position` is not known, by the copy of the buttons: it was noted there, or it is a macro of `ours`.
 #[must_use]
 pub fn original_is_ours(backup: &KeyBackup, position: KeyPosition, ours: &[MacroCopy]) -> bool {
     let layout = backup.layout();
-    let place = |k: &&RawKey| {
-        let of_logitech = matches!(layout, Layout::Logitech { .. });
-        let place = if of_logitech {
+    let mut played = played_ours(layout, backup.keys(), ours);
+    backup.unknown().contains(&position) || played.any(|p| p == position)
+}
+
+/// Whether the original of `position` in this copy is a macro, whoever made it: it could not be put back.
+#[must_use]
+pub fn original_is_a_macro(backup: &KeyBackup, position: KeyPosition) -> bool {
+    let layout = backup.layout();
+    let of_logitech = matches!(layout, Layout::Logitech { .. });
+    let is = |k: &RawKey| {
+        if of_logitech {
+            logitech::position(k) == position && logitech::sector_played(k.block).is_some()
+        } else {
+            razer::place(layout, k) == position && razer::played(k.block).is_some()
+        }
+    };
+    backup.keys().iter().any(is)
+}
+
+/// The buttons of these that play one of `ours`.
+fn played_ours(
+    layout: Layout,
+    keys: &[RawKey],
+    ours: &[MacroCopy],
+) -> impl Iterator<Item = KeyPosition> {
+    let of_logitech = matches!(layout, Layout::Logitech { .. });
+    let playing = keys.iter().filter(move |k| plays(layout, k, ours));
+    playing.map(move |k| {
+        if of_logitech {
             logitech::position(k)
         } else {
             razer::place(layout, k)
-        };
-        place == position
-    };
-    backup
-        .keys()
-        .iter()
-        .filter(place)
-        .any(|k| plays(layout, k, ours))
+        }
+    })
 }
 
 /// Whether these bytes of a button play one of `ours`.
@@ -653,12 +690,20 @@ fn plays(layout: Layout, key: &RawKey, ours: &[MacroCopy]) -> bool {
     })
 }
 
-/// Whether a button of these plays one of `ours`, or a macro where one of them is: then what the button did before is not
-/// known, and this reading is no copy to go back to.
+/// The buttons that play one of `ours`, or a macro where one of them is: what they did before is not known, and this reading
+/// says nothing of it ([`KeyBackup::mark_unknown`]).
 #[must_use]
-pub fn plays_ours(reading: &KeyReading, ours: &[MacroCopy]) -> bool {
-    let layout = reading.layout;
-    layout.is_some_and(|layout| reading.raw.iter().any(|key| plays(layout, key, ours)))
+pub fn plays_ours(reading: &KeyReading, ours: &[MacroCopy]) -> Vec<KeyPosition> {
+    let of = |layout| played_ours(layout, &reading.raw, ours).collect();
+    reading.layout.map_or_default(of)
+}
+
+/// Whether the original of a button in this copy is this macro, or another one where it was, and that is not noted there yet.
+#[must_use]
+pub fn is_an_original(backup: &KeyBackup, copy: &MacroCopy) -> bool {
+    let one = std::slice::from_ref(copy);
+    let mut played = played_ours(backup.layout(), backup.keys(), one);
+    played.any(|p| !backup.unknown().contains(&p))
 }
 
 /// Whether a mouse with these abilities can press this.

@@ -1,7 +1,8 @@
 //! The copies of the macros this app stored in mice, one file for each.
 //!
 //! A copy is written before anything of its macro is sent. It is how a macro of ours is known later, byte for byte, and so
-//! what decides whether it may be taken from a button or deleted. A file that cannot be read is left as it is: its macro
+//! what decides whether it may be taken from a button or deleted. It is removed only with its macro: what a mouse says can be
+//! of the moment, or of another mouse. A file that cannot be read is left as it is: its macro
 //! counts as one of another program then.
 //!
 //! What a macro presses is the person's own. Only this user can read the files, and nothing of them reaches the log.
@@ -63,6 +64,10 @@ pub(super) struct Kept {
     pub(super) device: DeviceId,
     pub(super) made: Timestamp,
     pub(super) copy: MacroCopy,
+    /// Taken from the list by the person, or because its place got another macro of ours. It stays here: when the macro turns up
+    /// in a mouse again, it is known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) hidden: bool,
 }
 
 /// Where the copies are.
@@ -136,7 +141,7 @@ impl MacroCopies {
         Ok(())
     }
 
-    /// The place of `new` holds that macro now, so every older record of that place in the same mouse is over.
+    /// The place of `new` holds that macro now, so no older record of that place in the same mouse is shown any more.
     pub(super) fn took_over(&self, new: &Kept) {
         let same = |k: &Kept| {
             k.id != new.id
@@ -145,11 +150,24 @@ impl MacroCopies {
                 && k.copy.place() == new.copy.place()
         };
         for old in self.all().into_iter().filter(same) {
-            self.forget(old.id);
+            if let Err(failure) = self.hide(old.id) {
+                // It is shown as gone then.
+                tracing::warn!(?failure, "the copy of a macro was not hidden");
+            }
         }
     }
 
-    /// Forgets a macro that is not in the mouse.
+    /// Takes a macro from the list. Its copy stays.
+    pub(super) fn hide(&self, id: MacroId) -> Result<(), Failure> {
+        let kept = self.load(id)?;
+        self.keep(&Kept {
+            hidden: true,
+            ..kept
+        })
+    }
+
+    /// Forgets a macro that was just deleted from its mouse, or of which nothing was ever sent. Never because of what a reading
+    /// says.
     pub(super) fn forget(&self, id: MacroId) {
         if let Err(error) = fs::remove_file(self.path(id)) {
             tracing::warn!(kind = ?error.kind(), "the copy of a macro was not removed");

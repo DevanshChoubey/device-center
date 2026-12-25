@@ -33,9 +33,10 @@ pub(super) const LISTED: u16 = 32;
 /// The memory is given out in pages of this many bytes. One page more than needed must be free.
 const PAGE: usize = 256;
 
-const BUTTONS: &str = "not every button of every profile could be read, so nothing is changed";
-pub(super) const LISTS: &str =
-    "the mouse does not agree with itself on which macros it has, so nothing is changed in it";
+pub(super) const BUTTONS: &str =
+    "not every button of the mouse could be read, so nobody can tell which macros are in use";
+pub(super) const PART_UNREAD: &str = "a part of the macro could not be read now; try again";
+pub(super) const LISTS: &str = "the list of the macros in the mouse and their number do not match now, so nobody can tell which places are free";
 
 /// How many bytes of arguments a question or write announces.
 pub(in crate::input::razer::buttons) fn length(key: &Key) -> u8 {

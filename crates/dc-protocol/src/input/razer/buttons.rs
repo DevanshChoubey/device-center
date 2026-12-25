@@ -796,7 +796,15 @@ impl Buttons {
         match macros::hear(self.mouse.transaction(self.model), key, report) {
             macros::Heard::Said(said) => self.take_macro(&said),
             macros::Heard::Refused if self.questions < REFUSALS => self.sent = false,
-            macros::Heard::Refused => self.end(KeyOutcome::Refused(NotChanged::MacroGone)),
+            // It gives no length for a macro that is not there. One that has a length and refuses its bytes is there.
+            macros::Heard::Refused => {
+                let why = if matches!(self.step, Step::Part(_)) {
+                    NotChanged::MacroUnread
+                } else {
+                    NotChanged::MacroGone
+                };
+                self.end(KeyOutcome::Refused(why));
+            }
             macros::Heard::Busy | macros::Heard::Asleep => self.ask_again(),
             macros::Heard::NotYet => {
                 self.reads = self.reads.saturating_add(1);

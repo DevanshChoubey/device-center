@@ -103,8 +103,8 @@ impl InputService for Kept {
         InputService::delete_macro(&*self.service, id, which)
     }
 
-    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
-        InputService::forget_macro(&*self.service, id, which)
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::hide_macro(&*self.service, id, which)
     }
 
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {

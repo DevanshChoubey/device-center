@@ -27,9 +27,8 @@ use crate::input::macros::{
 use crate::input::{Exchange, Model};
 use dc_core::input_keys::KeyPosition;
 
-const UNREAD: NotStored = NotStored::Mouse(
-    "not everything in the memory of the mouse could be read, so nobody can tell which places are free",
-);
+const NOT_ALL: &str = "not everything in the memory of the mouse could be read, so nobody can tell which places are free";
+const UNREAD: NotStored = NotStored::Mouse(NOT_ALL);
 const GOES_ON: NotStored = NotStored::Mouse("another macro of the mouse goes on in this one");
 
 /// The first byte of each step that is written.
@@ -324,8 +323,10 @@ impl Macros {
         let shape = survey.held.shape;
         let mut starts = Vec::new();
         for profile in 1..=shape.profiles {
-            let Some(bytes) = self.profile(profile, shape)? else {
-                return refused(UNREAD);
+            let bytes = match self.certain(profile, shape)? {
+                Some(bytes) if is_known(&bytes) => bytes,
+                Some(_) => return refused(NotStored::Damaged(profile)),
+                None => return refused(UNREAD),
             };
             for (layer, position) in places() {
                 let binding = shape.binding(&bytes, layer, position);
@@ -341,20 +342,21 @@ impl Macros {
         Ok(survey)
     }
 
-    /// A profile that is whole by its checksum, or was never written. One that is neither is read once more; then nobody can
-    /// tell what its buttons play.
-    fn profile(&self, number: u8, shape: Shape) -> Go<Option<Vec<u8>>> {
+    /// A sector, read once more when it could not be read or is neither whole by its checksum nor empty. `None` when it could
+    /// not be read either time.
+    fn certain(&self, number: u8, shape: Shape) -> Go<Option<Vec<u8>>> {
         // The round of the second reading, which no write has.
         const ONCE_MORE: u8 = 3;
-        for round in [0, ONCE_MORE] {
-            let bytes = self.sector(round, number, shape)?;
-            self.still_there()?;
-            let known = bytes.ok().filter(|b| sector::is_whole(b) || is_empty(b));
-            if known.is_some() {
-                return Ok(known);
+        let first = self.sector(0, number, shape)?;
+        self.still_there()?;
+        match first {
+            Ok(bytes) if is_known(&bytes) => Ok(Some(bytes)),
+            Ok(_) | Err(_) => {
+                let again = self.sector(ONCE_MORE, number, shape)?;
+                self.still_there()?;
+                Ok(again.ok())
             }
         }
-        Ok(None)
     }
 
     fn follow_all(&self, starts: Vec<(u8, u16)>, survey: &mut Survey) -> Go<()> {
@@ -390,8 +392,7 @@ impl Macros {
         let shape = survey.held.shape;
         let mut there = BTreeMap::new();
         for number in survey.places() {
-            there.insert(number, self.sector(0, number, shape)?.ok());
-            self.still_there()?;
+            there.insert(number, self.certain(number, shape)?);
         }
         let layout = survey.held.layout();
         let ours: Vec<Ours> = of_layout(ours, layout)
@@ -421,11 +422,14 @@ impl Macros {
         let next = free.next().map(|(n, _)| Place::Sector(*n));
         let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
         let name = &survey.held.name;
+        let unread = !survey.clear || there.values().any(Option::is_none);
         Ok(MacroReading {
             layout,
             most: count(there.len()),
             free: count(free.count().saturating_add(usize::from(next.is_some()))),
-            unread: !survey.clear || there.values().any(Option::is_none),
+            unread,
+            unsure: (unread && next.is_none()).then_some(NOT_ALL),
+            there: count(there.values().filter(|b| full(b)).count()),
             others: count(others),
             ours,
             takes: Takes {
@@ -450,11 +454,9 @@ impl Macros {
             Place::Sector(number) if survey.places().contains(&number) => number,
             Place::Sector(_) | Place::Number(_) => return refused(NotStored::OtherDevice),
         };
-        let now = self.sector(0, number, survey.held.shape)?;
-        self.still_there()?;
-        match now {
-            Ok(now) if survey.clear => Ok((survey, number, now)),
-            Ok(_) | Err(_) => refused(UNREAD),
+        match self.certain(number, survey.held.shape)? {
+            Some(now) if survey.clear => Ok((survey, number, now)),
+            Some(_) | None => refused(UNREAD),
         }
     }
 
@@ -541,12 +543,12 @@ impl Macros {
         let (Place::Sector(number), true) = (copy.place(), held.layout() == copy.layout()) else {
             return refused(NotStored::OtherDevice);
         };
-        let now = self.sector(0, number, held.shape)?;
-        self.still_there()?;
-        if now.is_ok_and(|now| now == copy.bytes()) {
-            Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())))
-        } else {
-            refused(NotStored::NotOurs)
+        match self.certain(number, held.shape)? {
+            Some(now) if now == copy.bytes() => {
+                Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())))
+            }
+            Some(now) if is_known(&now) => refused(NotStored::NotOurs),
+            Some(_) | None => refused(UNREAD),
         }
     }
 
@@ -585,6 +587,11 @@ fn begins_as(ours: &[u8], now: &[u8]) -> bool {
     !sector::is_whole(now) && first(now).is_some() && first(now) == first(ours)
 }
 
+/// Whether nothing of a sector was lost: its checksum agrees, or it was never written.
+pub(super) fn is_known(bytes: &[u8]) -> bool {
+    sector::is_whole(bytes) || is_empty(bytes)
+}
+
 /// What is at the place of `copy`; one that could not be read is not known to be ours.
 fn compare(copy: &MacroCopy, now: Option<&[u8]>) -> There {
     match now {
@@ -594,7 +601,9 @@ fn compare(copy: &MacroCopy, now: Option<&[u8]>) -> There {
         Some(now) if copy.progress() != Progress::Whole && begins_as(copy.bytes(), now) => {
             There::Part
         }
-        Some(_) | None => There::Other,
+        Some(now) if sector::is_whole(now) => There::Other,
+        // Neither ours nor whole: nobody can tell what it is, or whether it was read right.
+        Some(_) | None => There::Unsure,
     }
 }
 

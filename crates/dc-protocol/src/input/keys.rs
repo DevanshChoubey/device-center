@@ -269,6 +269,8 @@ pub struct KeyBackup {
     tried: Vec<RawKey>,
     /// When the device was written to, in the last day.
     written: Vec<Timestamp>,
+    /// The buttons whose original is not known: they played a macro of this app when the copy was made.
+    unknown: Vec<KeyPosition>,
 }
 
 /// [`KeyBackup`] in a file.
@@ -290,6 +292,8 @@ struct Stored {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tried: Vec<RawKey>,
     written: Vec<Timestamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unknown: Vec<KeyPosition>,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -319,6 +323,7 @@ impl TryFrom<Stored> for KeyBackup {
             left,
             tried,
             written,
+            unknown,
         } = stored;
         let whole = match family(layout) {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
@@ -337,7 +342,7 @@ impl TryFrom<Stored> for KeyBackup {
         };
         let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
-        if !whole || written.len() > MOST {
+        if !whole || written.len() > MOST || unknown.len() > keys.len() {
             return Err(NotChanged::BadBackup);
         }
         Ok(Self {
@@ -349,6 +354,7 @@ impl TryFrom<Stored> for KeyBackup {
             left,
             tried,
             written,
+            unknown,
         })
     }
 }
@@ -364,6 +370,7 @@ impl From<KeyBackup> for Stored {
             left: backup.left,
             tried: backup.tried,
             written: backup.written,
+            unknown: backup.unknown,
         }
     }
 }
@@ -518,6 +525,23 @@ impl KeyBackup {
         self.written.push(now);
     }
 
+    /// Notes that the originals of these buttons are not known. Whether that is news.
+    pub fn mark_unknown(&mut self, buttons: &[KeyPosition]) -> bool {
+        let before = self.unknown.len();
+        for button in buttons {
+            if !self.unknown.contains(button) {
+                self.unknown.push(*button);
+            }
+        }
+        self.unknown.len() != before
+    }
+
+    /// The buttons whose original is not known.
+    #[must_use]
+    pub fn unknown(&self) -> &[KeyPosition] {
+        &self.unknown
+    }
+
     /// Whether it was written to so lately that the next change has to wait a moment.
     #[must_use]
     pub fn must_rest(&self, now: Timestamp) -> bool {
@@ -608,6 +632,9 @@ pub enum NotChanged {
     /// The macro that the button was to get is not in the mouse any more.
     #[error("the macro is not in this mouse any more, so the button was not changed")]
     MacroGone,
+    /// The macro that the button is to get could not be read back now.
+    #[error("the macro could not be read back now, so the button was not changed; try again")]
+    MacroUnread,
     /// The memory of the device was written to a moment ago, or too often today.
     #[error("the memory of the device was written to too often; try again later")]
     TooOften,
@@ -675,6 +702,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         left: Vec::new(),
         tried: Vec::new(),
         written: Vec::new(),
+        unknown: Vec::new(),
     })
     .ok()
 }
