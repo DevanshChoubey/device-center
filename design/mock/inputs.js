@@ -33,6 +33,7 @@ const INP = (() => {
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
     ...OFFICE.devices,
+    inapex: { name: "SteelSeries Apex Pro TKL (2023)", kind: "keyboard", by: "cable", tone: "#3a9fd0", keysOnly: true, zones: {}, effects: [], speeds: 0, vals: { map: "caps=Escape" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
     inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 },
     ...UNB.devices
@@ -334,6 +335,9 @@ const INP = (() => {
   /* ---------- The page ---------- */
   const page = d => {
     const x = X(d), w = word(d), out = b => hero(d) + banner(d) + b;
+    /* Only what its keys do is known. */
+    if (x.keysOnly) { const n = Object.keys(parse(val(d, "map").now, "~")).length;
+      return out(`${fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: n ? `${n} changed` : "Nothing is changed here", link: true, go: "sub:in-map" })])}<p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "Device Center knows no other settings of this keyboard yet."}</p>`); }
     if (x.none) return out(`<div class="banner info">${I.info}<span class="grow"><b>This ${w} can't be controlled yet.</b> ${x.pct != null ? "Device Center reads its battery. It" : "Device Center"} does not know a safe way to change its settings, so none are shown. The ${w} works as usual.</span></div>`);
     if (state(d.id) === "reading") return out(`<div class="group-title">Settings</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Waiting for the ${w} to say which settings it has.</p>`);
     if (noValues(d)) return out("");
@@ -390,7 +394,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi", ...UNB.ids, ...POP.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...POP.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -438,7 +442,7 @@ const INP = (() => {
       "in-depth-several": ["W A S D", sc(KB, {}, dp)], "in-depth-several-all": ["All keys, different depths", sc(KB, { "in.sel": "all" }, dp)], "in-depth-several-wait": ["Waiting", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.8,s=0.8,d=0.8" }, dp)], "in-depth-several-failed": ["Not confirmed", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.8,s=0.8,d=0.8" }, dp)],
       "in-depth-several-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth-several" })] },
     "Mice and keyboards: where they are": {
-      "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
+      "in-keys-only": ["Only its keys are known", sc("inapex", { "in.forgets": "1" })], "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
       "in-home-attention": ["Notifications: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home", notices: true })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };

@@ -1590,6 +1590,8 @@ device already has. Nothing else on that page moves.
 - **Rapid trigger** (`in-depth`, `in-depth-rapid-wait`, `in-depth-rapid-failed`, `in-depth-rapid-on`): a switch under the depth of the chosen key, with what it was
   before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
   no source knows, it is not turned on.
+- **A keyboard of which only the keys are known** (`in-keys-only`, the SteelSeries Apex Pro TKL of 2023): its page has the group "Keys" with the row that leads to them, and the
+  footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet".
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the

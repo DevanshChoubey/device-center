@@ -35,7 +35,7 @@ pub(super) const MODE: (u8, u8) = (7, 2);
 /// The tables of how far a key moves down and up for rapid trigger.
 pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 
-/// The longest of these distances, in hundredths of a millimetre: 0.01 to 2.00 mm in the maker's software, by OpenFun60
+/// The longest of these distances, in hundredths of a millimetre: 0.01 to 2.00 mm in the maker's software, by `OpenFun60`
 /// fb385b9 `mcp/Tools.cs` L209, hallboard e44694eb `hallboard/magnet.py` L72-L73 and `PlayerintheBUG` 1f28144e
 /// `ui/PROTOCOLLO.md` L109.
 const LONGEST_STEP: u16 = 200;

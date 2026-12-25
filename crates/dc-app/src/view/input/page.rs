@@ -11,7 +11,7 @@ use super::keys::{self, DEPTH_TITLE, keys_title};
 use super::rows::{
     self, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, WHITE, ZoneLights,
 };
-use super::{Ask, ReadEnd, name, not_controlled, settings_read, word};
+use super::{Ask, ReadEnd, name, settings_read, word};
 use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -87,8 +87,8 @@ pub fn page(
     if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
         return InputPage::Nothing;
     }
-    if not_controlled(s, read) {
-        return not_yet(s);
+    if super::no_settings(s, read) {
+        return only_keys(s, keys_read, now);
     }
     let Some(settings) = &s.settings else {
         return without_settings(s, read);
@@ -205,6 +205,31 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let keys = sub.map(|sub| row(keys_title(s), sub, InputSub::Keys));
     let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
     keys.into_iter().chain(depths).collect()
+}
+
+/// The page of one without known settings: what its keys do, when that is known.
+fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
+    let it = word(s);
+    match (&s.keys, read) {
+        (Some(keys), _) => InputPage::Groups {
+            groups: vec![InputGroup {
+                title: "Keys",
+                rows: open_rows(s, read),
+                note: None,
+            }],
+            footnote: if s.state == InputState::On {
+                format!("Device Center knows no other settings of this {it} yet.")
+            } else {
+                format!("{}{}", keys::from_words(&keys.map, now), off_note(s))
+            },
+        },
+        // It is asked right now, and it takes a moment.
+        (None, KeysRead::Reading) if it == "keyboard" => InputPage::Loading {
+            title: "Keys".to_owned(),
+            note: format!("Waiting for the {it} to say what its keys do."),
+        },
+        (None, KeysRead::Reading | KeysRead::Ended(_)) => not_yet(s),
+    }
 }
 
 /// Device Center knows no settings of this model.

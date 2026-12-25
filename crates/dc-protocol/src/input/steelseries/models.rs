@@ -1,5 +1,6 @@
 //! The models that are known, and how each is asked.
 
+use super::apex;
 use super::settings::LATE;
 use super::{
     BATTERY, BATTERY_CABLE, BATTERY_PLAIN, BRIGHTNESS, FEATURE, LIMIT, RATE, REPORT, SETTLE,
@@ -18,6 +19,8 @@ pub(super) enum Layout {
     Status,
     /// The percent, a zero, whether it charges. Nothing says which question it answers.
     Percent,
+    /// It has none; one of its keys is asked for ([`super::apex`]), to see that it is there.
+    Keys,
     /// It has none; one of its settings is asked for, to see that it is there.
     NoBattery,
 }
@@ -54,8 +57,9 @@ const KEYBOARD: u8 = 5;
 const BASE: u8 = 6;
 const WIRED: u8 = 7;
 const ZONES: u8 = 8;
+const KEYS: u8 = 9;
 
-static WAYS: [Way; 9] = [
+static WAYS: [Way; 10] = [
     asked(BATTERY, Layout::Steps { charging: false }),
     asked(BATTERY_CABLE, Layout::Steps { charging: true }),
     asked(BATTERY_PLAIN, Layout::Percent),
@@ -77,6 +81,7 @@ static WAYS: [Way; 9] = [
     asked(BATTERY_CABLE, Layout::Status),
     asked(RATE, Layout::NoBattery),
     asked(BRIGHTNESS, Layout::NoBattery),
+    asked(apex::GET, Layout::Keys),
 ];
 
 /// How `model` is asked.
@@ -170,6 +175,11 @@ pub static MODELS: &[Model] = &[
         },
         wait: LATE,
         ..keyboard(0x1622, "Apex 3 TKL", Plug::Cable, ZONES)
+    },
+    Model {
+        interface: 1,
+        channel: Channel::Feature(apex::LENGTH),
+        ..keyboard(apex::PRODUCT, "Apex Pro TKL (2023)", Plug::Cable, KEYS)
     },
     keyboard(0x1646, "Apex Pro TKL Wireless Gen 3", Plug::Cable, CABLE),
 ];

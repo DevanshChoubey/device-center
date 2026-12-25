@@ -172,6 +172,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::ApexProTkl2023
         | Layout::Via { .. }
         | Layout::Logitech { .. } => None,
     }
@@ -430,8 +431,8 @@ pub(in crate::input) fn plan(
             && then != is
         {
             // Of a key that does several things, only what was read is known.
-            let plain = magnetic::is_plain(then) && magnetic::is_plain(is);
-            if plain && changes(depth.position) {
+            let simple = magnetic::is_plain(then) && magnetic::is_plain(is);
+            if simple && changes(depth.position) {
                 let on = magnetic::is_rapid(then);
                 plan.rapid.push((depth.position.into(), on));
             } else {

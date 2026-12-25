@@ -215,7 +215,7 @@ fn mouse_number(button: MouseButton) -> u8 {
 
 /// The bytes that ask for `change`; `None` for the original, which is in the backup, and for more than the three
 /// modifiers that fit beside a key.
-fn encode(change: KeyChange) -> Option<Block> {
+pub(super) fn encode(change: KeyChange) -> Option<Block> {
     let mut block = [0; 7];
     match change {
         KeyChange::Off => {}

@@ -1160,6 +1160,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, **changed** | V |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
@@ -1256,6 +1257,20 @@ device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sour
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
+
+#### Apex Pro TKL (2023), 1628
+
+Interface 1, usage FFC0:0001, feature reports of 644 bytes without a number (Kaan88/mdapex `2d194462` `PROTOCOL.md` L12-L17). Read 2026-12-25, facts only.
+
+| Bytes | Meaning | Sources |
+| :--- | :--- | :--- |
+| `B6 00 n`, then `key 0 0 0 0 0` for each | what these keys do. The answer: `B6 00 00 n`, then `key does a b c d` | Ven0m0/steelseriesgg-rs `f51f5b89` `.claude/rules/experimental-protocol.md` L52 (real, firmware 1.19.7, 2026-11-11, all 91 keys); PashOK7/HallJoy `753f88f8` `steelseries_apex_gen3_protocol.h` L43-L47, L95-L103 (from the firmware of its sister 1642) |
+| `36 00 n`, then `key does a b c d` for each | sets them; no answer | the same L51 (Caps Lock became Escape, felt, read back and restored); mdapex `REVIEW.md` L90-L92 (from the maker's own description) |
+
+`does` is `51` with key codes, `61` with a media key, `00` for nothing. **Weaker:** of these only `51` was changed on a real one; `61` was read on it. A key is its number of the USB keyboard page, Fn is `F0` and
+never changed. Without a pause after the question an answer can miss its end (OpenMouse, 23 of 360), so an answer must name every key that was asked for. A count of `FF` brings every default back: the guard
+refuses it. The change is in the working memory; the keyboard stores that when its own menu is used, so the page says that it *can* forget it. The keys only a tall Enter has (`32`, `64`) and the Japanese ones are left
+out, because it was not asked which it is.
 
 ### Never sent
 

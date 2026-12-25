@@ -87,7 +87,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 
 | Setting | Models | Found | Result |
 |---|---|---|---|
-| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (no entry yet) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | Ready |
+| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (new) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | **Open**, 83 keys. Left out: the two keys only a tall Enter has and the Japanese ones, because which it is would need another question; mouse buttons and macros on a key |
 | How deep a key goes, live | 1642; 1610, 1614, 1640 | the question has one origin | Closed. Opens: `B8 61` of a 1628 or `B1 01 1A` of a 1640 from a second person |
 | DPI, brightness, buttons | Rival 3 Gen 2, 1870 | the changes are proven; the questions `B4`, `A3`, `AA` are read from the firmware only | Closed. Opens: those three answers of one mouse. **Correction:** our audit said that alloyctl saw no answer; it never asked these |
 | Sleep | Aerox 9 | the question `E9` in steelmc alone | Closed. Opens: `A9` or `E9` and the time that GG shows |

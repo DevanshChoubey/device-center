@@ -12,7 +12,7 @@ use dc_api::input_devices::{
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
-use dc_app::route::Route;
+use dc_app::route::{InputSub, Route};
 use dc_app::view::input::Ask;
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use rig::inputs::*;
@@ -757,6 +757,32 @@ fn a_device_that_was_never_read_names_no_setting() {
 fn without_settings(mut s: InputSnapshot) -> InputSnapshot {
     s.settings = None;
     s
+}
+
+// `in-keys-only`: the Apex Pro TKL (2023), of which only the keys are known.
+#[test]
+fn a_keyboard_of_which_only_the_keys_are_known_has_their_row() {
+    let mut s = without_settings(rig::inputs::fun60());
+    let name = "SteelSeries Apex Pro TKL (2023)";
+    s.peripheral.name = Some(name.to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    keys.depths.clear();
+    keys.limits = None;
+    let not_yet = "This keyboard can't be controlled yet.";
+    let fake = Fake::with(vec![s.clone()]);
+    let reason = "Device Center knows no settings of this model yet";
+    fake.0.lock().unwrap().read_ends = Some(Err(ApiError::NotSupported { reason }));
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    let foot = "Device Center knows no other settings of this keyboard yet.";
+    shows(
+        "keys",
+        &rig,
+        &["Keys", "What each key does", "2 changed", foot],
+    );
+    assert!(!rig.has(not_yet));
+    rig.click("What each key does");
+    let id = s.peripheral.id;
+    assert_eq!(rig.route(), Route::Input(id, InputSub::Keys));
 }
 
 #[test]

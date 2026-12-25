@@ -1033,7 +1033,7 @@ fn an_older_copy_gets_what_it_lacks_and_is_no_other_copy() {
     };
     let mut others = old.depths().iter().zip(new.depths());
     assert!(others.all(|(a, b)| a.agrees(b)));
-    assert!(plan_of(&old, &reading).unwrap().rapid.is_empty());
+    assert_eq!(plan_of(&old, &reading).unwrap().rapid, []);
     assert!(old.complete(&reading));
     assert_eq!(old.depths(), new.depths());
     assert!(!old.complete(&reading), "only once");

@@ -1,7 +1,7 @@
 //! `SteelSeries` mice and keyboards: batteries, and what a few are set to.
 //!
 //! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
-//! questions as a feature report of 256 bytes. Which question a model takes
+//! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`], and what its buttons do in
 //! [`buttons`]. Nothing is ever saved to a mouse's memory from here.
 //!
@@ -15,6 +15,7 @@ use std::time::Duration;
 use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
 use super::{Channel, Conversation, Exchange, Family, Found, Model, Presence};
 
+pub mod apex;
 pub mod buttons;
 pub mod models;
 pub mod settings;
@@ -136,6 +137,14 @@ macro_rules! webgg_pro {
                 "13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/14-SENSEI-RIVAL-PRO-8K-RE-AND-HANDOFF.md?plain=1#L",
                 $line
             )
+        )
+    };
+}
+macro_rules! ssgg {
+    ($at:literal) => {
+        at!(
+            "Ven0m0/steelseriesgg-rs",
+            concat!("f51f5b89e29154f55d68a32963099ace21b48e1a/", $at)
         )
     };
 }
@@ -345,6 +354,14 @@ pub static SENT: &[Sent] = &[
         proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L42", true),
         proof("https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/aerox-3-wireless-gen2.ts#L49-L52", false),
     ]),
+    asks(apex::GET, "keys, Apex Pro TKL (2023)", [
+        proof(ssgg!(".claude/rules/experimental-protocol.md?plain=1#L52"), true),
+        proof("https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/src/HallJoyProject/HallJoy/steelseries_apex_gen3_protocol.h#L43-L47", false),
+    ]),
+    changes(apex::GET, "set the keys, Apex Pro TKL (2023)", [
+        proof(ssgg!(".claude/rules/experimental-protocol.md?plain=1#L51"), true),
+        proof("https://github.com/Kaan88/mdapex/blob/2d194462407ed979b3a98217c71b27b465b076fd/REVIEW.md?plain=1#L90-L92", false),
+    ]),
     asks(buttons::GET, "buttons, Rival Pro", [PRO, proof(webgg_pro!("99"), false)]),
     changes(buttons::GET, "set the buttons, Rival Pro", [PRO, proof(webgg_pro!("115"), false)]),
 ];
@@ -401,6 +418,7 @@ fn packet(bytes: &[u8]) -> Vec<u8> {
 /// The question of `command` to a device on `channel`.
 fn question(channel: Channel, command: u8) -> Vec<u8> {
     match (channel, command) {
+        (Channel::Feature(apex::LENGTH), apex::GET) => apex::question(apex::ONE),
         (Channel::Both { feature, .. } | Channel::Feature(feature), _) => {
             let mut report = vec![command];
             report.resize(feature, 0);
@@ -420,6 +438,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
             let whole = bytes.len() == FEATURE && rest.iter().all(|b| *b == 0);
             (BRIGHTNESS, whole)
         }
+        [command @ (apex::GET | apex::SET), ..] => (*command, apex::fits(bytes)),
         [0, command @ (buttons::GET | buttons::GET_RADIO), ..] => (*command, buttons::fits(bytes)),
         [0, command, ..] if command & ASKS != 0 => (*command, bytes == packet(&[*command])),
         [0, command, ..] => (*command, settings::is_change(bytes) || buttons::fits(bytes)),
@@ -433,7 +452,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
 #[must_use]
 pub fn has_battery(model: &Model) -> bool {
     match models::way(model).layout {
-        Layout::NoBattery => false,
+        Layout::NoBattery | Layout::Keys => false,
         Layout::Steps { .. } | Layout::Status | Layout::Percent => true,
     }
 }
@@ -513,6 +532,7 @@ fn battery(way: &Way, body: &[u8]) -> Option<Said> {
         (Layout::NoBattery, [_, code, ..]) if echo => {
             settings::says(way.ask, *code).then_some(Said::level(None))
         }
+        (Layout::Keys, _) => apex::answer(apex::ONE, body).map(|_| Said::level(None)),
         (Layout::Steps { .. } | Layout::Status | Layout::Percent | Layout::NoBattery, _) => None,
     }
 }

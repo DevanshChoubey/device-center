@@ -26,7 +26,7 @@ use thiserror::Error;
 use super::logitech::buttons as logitech;
 use super::razer::buttons;
 use super::rongyuan::keymap;
-use super::steelseries::buttons as steelseries;
+use super::steelseries::{apex, buttons as steelseries};
 use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
@@ -68,6 +68,8 @@ pub enum Layout {
     Aerox3WirelessGen2,
     /// `SteelSeries` Rival Pro.
     RivalPro,
+    /// `SteelSeries` Apex Pro TKL (2023).
+    ApexProTkl2023,
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
     /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
@@ -111,9 +113,10 @@ fn family(layout: Layout) -> Family {
         | Layout::HuntsmanV2
         | Layout::BlackWidowV4Pro75
         | Layout::Razer(_) => Family::Razer,
-        Layout::Aerox9Wireless | Layout::Aerox3WirelessGen2 | Layout::RivalPro => {
-            Family::SteelSeries
-        }
+        Layout::Aerox9Wireless
+        | Layout::Aerox3WirelessGen2
+        | Layout::RivalPro
+        | Layout::ApexProTkl2023 => Family::SteelSeries,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
         Layout::Logitech { .. } => Family::Logitech,
@@ -252,6 +255,9 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Via => via::is_whole(layout, profile, &keys),
             Family::Logitech => {
                 depths.is_empty() && logitech::is_whole(layout, profile, &keys, &bytes)
+            }
+            Family::SteelSeries if layout == Layout::ApexProTkl2023 => {
+                depths.is_empty() && apex::is_whole(profile, &keys)
             }
             Family::SteelSeries => {
                 depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
@@ -493,6 +499,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
         Family::Via => Some(Box::new(via::Keys::read(ids))),
+        Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
         Family::Corsair | Family::CorsairNxp => None,
     }
@@ -518,6 +525,7 @@ fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
         Family::RongYuan | Family::Via | Family::Logitech => family(backup.layout) == model.family,
+        Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
@@ -555,6 +563,9 @@ pub fn change(
         Family::Logitech => Box::new(logitech::Buttons::change(
             model, slot, backup, position, change,
         )?),
+        Family::SteelSeries if apex::is(model) => {
+            Box::new(apex::Keys::change(backup, position, change)?)
+        }
         Family::SteelSeries => Box::new(steelseries::Buttons::change(
             model, backup, position, change,
         )?),
@@ -605,6 +616,9 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
         Family::Logitech => logitech::plan(backup, &current.stored),
+        Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => {
+            apex::plan(&backup.keys, &current.raw)
+        }
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
@@ -647,6 +661,7 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
         Family::Razer => buttons::decode,
         Family::RongYuan => keymap::action,
         Family::Logitech => logitech::decode,
+        Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => apex::decode,
         Family::SteelSeries => steelseries::decode,
         Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
@@ -754,6 +769,7 @@ pub fn restore(
         Family::Logitech => {
             Box::new(logitech::Buttons::restore(model, slot, backup).ok_or(NotChanged::Model)?)
         }
+        Family::SteelSeries if apex::is(model) => Box::new(apex::Keys::restore(backup)),
         Family::SteelSeries => {
             Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }

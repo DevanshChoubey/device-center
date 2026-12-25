@@ -505,7 +505,7 @@ fn is_old(s: &InputSnapshot, map: &Reading<KeyMap>) -> bool {
     stale || s.state != InputState::On
 }
 
-fn from_words(map: &Reading<KeyMap>, now: &Now) -> String {
+pub(super) fn from_words(map: &Reading<KeyMap>, now: &Now) -> String {
     time_of(map).map_or_else(String::new, |at| {
         format!("Values from {}. ", day_time(at, now))
     })
