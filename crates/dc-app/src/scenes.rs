@@ -310,6 +310,14 @@ impl SceneHub {
         self.run.as_ref()
     }
 
+    /// Whether the person puts one on now, so that another has to wait. One that a program puts on gives way.
+    #[must_use]
+    pub fn put_on_by_hand(&self) -> bool {
+        self.run
+            .as_ref()
+            .is_some_and(|r| r.by() == scenes::By::Hand)
+    }
+
     /// How the last one ended.
     #[must_use]
     pub fn ended(&self) -> Option<&Ended> {

@@ -1,7 +1,7 @@
 //! Switching by the program in front (mock `sc-program*`, `sc-one-gnome`): the group on the list and the one of a scene.
 
 use dc_api::desktop::front::{FrontState, NotPossible};
-use dc_api::scenes::{MAX_PROGRAMS, Scene};
+use dc_api::scenes::{MAX_PROGRAMS, Memory, Scene};
 use egui::{Margin, Ui};
 
 use super::{SceneIntent, ask, spec};
@@ -20,21 +20,20 @@ use crate::widgets::switch::{SwitchState, switch};
 pub const TITLE: &str = "By program";
 /// Its switch.
 pub const SWITCH: &str = "Switch by the program in front";
-/// Under it while it is off.
-pub const OFF: &str = "Off. Device Center does not look at which program is in front.";
-/// While it is on.
-pub const ON: &str = "Puts a scene on when one of its programs comes to the front.";
+/// Under it while no scene has it on.
+pub const OFF: &str =
+    "Off for every scene. Turn it on in a scene; until then Device Center does not look.";
+/// Under it, before the names of the scenes that have it on.
+pub const ON: &str = "On for";
 /// While it is on and the desktop does not answer.
-pub const FAILED: &str =
-    "The desktop did not say which program is in front. Turn it off and on to try again.";
+pub const FAILED: &str = "The desktop did not say which program is in front. Turn it off and on in the scene to try again.";
 /// Over what is put on when no listed program is in front.
 pub const OTHERWISE: &str = "When none of them is in front";
 /// The choice that puts nothing on.
 pub const NOTHING: &str = "Change nothing";
-/// Under the group while it is on.
-pub const NOTE: &str = "The name of the program in front is compared with your lists and forgotten. It is never stored \
-                        or logged. What a device stores in its memory is not changed this way, because that memory \
-                        wears out.";
+/// What the app looks at.
+pub const NOTE: &str = "While this is on, Device Center looks at the name of the program in front and compares it with your \
+                        lists. The name stays on this computer and is never sent or logged.";
 /// On GNOME with Wayland.
 pub const GNOME: &str = "Not possible on this desktop: GNOME on Wayland does not tell other programs which one is in \
                          front. In a GNOME session on X11, where there is one, it works.";
@@ -58,8 +57,12 @@ pub const ADD_SUB: &str = "Then bring it to the front once";
 pub const PICK: &str = "Bring the program to the front now";
 /// Under it.
 pub const PICK_SUB: &str = "The next one in front is added";
-/// Under the programs of a scene while the switch is off.
-pub const IS_OFF: &str = "Switching by program is off. Turn it on under Scenes.";
+/// The switch of a scene.
+pub const FOLLOWS: &str = "Put it on by program";
+/// Under it.
+pub const FOLLOWS_SUB: &str = "When one of these programs has been in front for some seconds";
+/// Under the programs of a scene that has noise control.
+pub const NOISE: &str = "Noise control changes at most once in 30 seconds this way, and what you change yourself stays.";
 /// Under the programs of a scene in which nothing may be switched that way.
 pub const NOTHING_TO_SWITCH: &str = "A program changes nothing in this scene: its devices may store all of it. Put it on \
                                      by hand, from the tray or by a shortcut.";
@@ -67,7 +70,7 @@ pub const NOTHING_TO_SWITCH: &str = "A program changes nothing in this scene: it
 /// What the two groups ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramIntent {
-    /// Switch by the program in front, or stop.
+    /// Let the programs of the open scene put it on, or stop.
     Switch(bool),
     /// The scene for when no listed program is in front; `None` changes nothing.
     Otherwise(Option<String>),
@@ -99,50 +102,33 @@ pub(super) fn switch_group(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let library = core.scenes.library();
-    let on = library.by_program.on;
-    let state = core.front_state();
+    let follow = core.scenes.library().scenes.iter().filter(|s| s.by_program);
+    let names: Vec<&str> = follow.map(|s| s.name.as_str()).collect();
+    let on = !names.is_empty();
     group_title(ui, TITLE, pal);
-    let mut intent = None;
-    let sub = match state {
-        Some(FrontState::NotPossible(not)) => why(not),
-        Some(FrontState::Failed) if on => FAILED,
+    let sub = match core.front_state() {
+        Some(FrontState::NotPossible(not)) => why(not).to_owned(),
+        Some(FrontState::Failed) if on => FAILED.to_owned(),
+        Some(FrontState::Starting | FrontState::Watching | FrontState::Failed) | None if on => {
+            format!("{ON} {}.", names.join(", "))
+        }
         Some(FrontState::Starting | FrontState::Watching | FrontState::Failed) | None => {
-            if on {
-                ON
-            } else {
-                OFF
-            }
+            OFF.to_owned()
         }
     };
+    let possible = core.no_programs().is_none();
+    let mut intent = None;
     group(ui, pal, |ui| {
-        if core.no_programs().is_some() && !on {
-            let line = RowSpec {
-                value: Some("\u{2014}"),
-                ..spec(SWITCH, Some(sub))
-            };
-            row(ui, svgs, &line, pal);
-            return;
-        }
-        row_with(ui, svgs, &spec(SWITCH, Some(sub)), pal, |ui| {
-            let shown = if on {
-                SwitchState::On
-            } else {
-                SwitchState::Off
-            };
-            let drawn = switch(ui, shown, false, true, pal);
-            drawn.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, SWITCH)
-            });
-            if drawn.clicked() {
-                intent = Some(ask(SceneIntent::Programs(ProgramIntent::Switch(!on))));
-            }
-        });
-        if on {
-            intent = otherwise(ui, core, svgs, pal).or(intent.take());
+        let line = RowSpec {
+            value: (!possible).then_some("\u{2014}"),
+            ..spec(SWITCH, Some(&sub))
+        };
+        row(ui, svgs, &line, pal);
+        if on && possible {
+            intent = otherwise(ui, core, svgs, pal);
         }
     });
-    if on {
+    if on && possible {
         footnote_of(ui, NOTE, pal);
     }
     intent
@@ -150,7 +136,7 @@ pub(super) fn switch_group(
 
 fn otherwise(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let library = core.scenes.library();
-    let now = library.by_program.otherwise.as_deref();
+    let now = library.otherwise.as_deref();
     row(ui, svgs, &spec(OTHERWISE, None), pal);
     let names = std::iter::once(None).chain(library.scenes.iter().map(|s| Some(s.name.as_str())));
     let names: Vec<Option<&str>> = names.collect();
@@ -173,7 +159,8 @@ fn otherwise(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
     ))))
 }
 
-/// The programs of `scene`. `switches`: a program may change one of its settings, as far as is known.
+/// The programs of `scene`, and whether they put it on. `switches`: a program may change one of its settings, as far as
+/// is known.
 pub(super) fn of_scene(
     ui: &mut Ui,
     core: &AppCore,
@@ -182,56 +169,93 @@ pub(super) fn of_scene(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let mut intent = None;
-    let adding = core.scenes.adds_program();
     group_title(ui, PROGRAMS, pal);
-    group(ui, pal, |ui| {
-        if let Some(not) = core.no_programs() {
+    if let Some(not) = core.no_programs() {
+        group(ui, pal, |ui| {
             let line = RowSpec {
                 value: Some("\u{2014}"),
-                ..spec(PROGRAMS, Some(why(not)))
+                ..spec(FOLLOWS, Some(why(not)))
             };
             row(ui, svgs, &line, pal);
-        } else if scene.programs.is_empty() && !adding {
-            row(ui, svgs, &spec(NONE, Some(NONE_SUB)), pal);
-        }
-        for program in &scene.programs {
-            ui.push_id(program, |ui| {
-                row_with(ui, svgs, &spec(program, None), pal, |ui| {
-                    let button = btn(ui, "Remove", BtnKind::Plain, true, true, pal);
-                    let said = format!("Remove {program}");
-                    button.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &said)
-                    });
-                    if button.clicked() {
-                        intent = Some(ask(SceneIntent::Programs(ProgramIntent::Remove(
-                            program.clone(),
-                        ))));
-                    }
-                });
-            });
-        }
-        if core.no_programs().is_some() {
-            return;
-        }
-        let (title, sub, label) = if adding {
-            (PICK, PICK_SUB, "Cancel")
-        } else {
-            (ADD, ADD_SUB, "Add\u{2026}")
-        };
-        let room = scene.programs.len() < MAX_PROGRAMS;
-        row_with(ui, svgs, &spec(title, Some(sub)), pal, |ui| {
-            if btn(ui, label, BtnKind::Plain, true, room || adding, pal).clicked() {
-                intent = Some(ask(SceneIntent::Programs(ProgramIntent::Add(!adding))));
-            }
         });
-    });
-    if core.no_programs().is_none() && !scene.programs.is_empty() {
-        if !switches {
-            footnote_of(ui, NOTHING_TO_SWITCH, pal);
-        } else if !core.scenes.library().by_program.on {
-            footnote_of(ui, IS_OFF, pal);
-        }
+        return None;
     }
+    let mut intent = None;
+    group(ui, pal, |ui| {
+        intent = follows(ui, scene.by_program, svgs, pal);
+        intent = names(ui, core, scene, svgs, pal).or(intent.take());
+    });
+    footnote_of(ui, NOTE, pal);
+    if !switches {
+        footnote_of(ui, NOTHING_TO_SWITCH, pal);
+    } else if scene
+        .parts
+        .iter()
+        .flat_map(|p| &p.items)
+        .any(|i| i.memory(None) == Memory::Often)
+    {
+        footnote_of(ui, NOISE, pal);
+    }
+    intent
+}
+
+fn follows(ui: &mut Ui, on: bool, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let mut intent = None;
+    row_with(ui, svgs, &spec(FOLLOWS, Some(FOLLOWS_SUB)), pal, |ui| {
+        let shown = if on {
+            SwitchState::On
+        } else {
+            SwitchState::Off
+        };
+        let drawn = switch(ui, shown, false, true, pal);
+        drawn.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, FOLLOWS)
+        });
+        if drawn.clicked() {
+            intent = Some(ask(SceneIntent::Programs(ProgramIntent::Switch(!on))));
+        }
+    });
+    intent
+}
+
+/// A row per program, and the one that adds another.
+fn names(
+    ui: &mut Ui,
+    core: &AppCore,
+    scene: &Scene,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let mut intent = None;
+    let adding = core.scenes.adds_program();
+    if scene.programs.is_empty() && !adding {
+        row(ui, svgs, &spec(NONE, Some(NONE_SUB)), pal);
+    }
+    for program in &scene.programs {
+        ui.push_id(program, |ui| {
+            row_with(ui, svgs, &spec(program, None), pal, |ui| {
+                let button = btn(ui, "Remove", BtnKind::Plain, true, true, pal);
+                let said = format!("Remove {program}");
+                button.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &said)
+                });
+                if button.clicked() {
+                    let remove = ProgramIntent::Remove(program.clone());
+                    intent = Some(ask(SceneIntent::Programs(remove)));
+                }
+            });
+        });
+    }
+    let (title, sub, label) = if adding {
+        (PICK, PICK_SUB, "Cancel")
+    } else {
+        (ADD, ADD_SUB, "Add\u{2026}")
+    };
+    let room = scene.programs.len() < MAX_PROGRAMS;
+    row_with(ui, svgs, &spec(title, Some(sub)), pal, |ui| {
+        if btn(ui, label, BtnKind::Plain, true, room || adding, pal).clicked() {
+            intent = Some(ask(SceneIntent::Programs(ProgramIntent::Add(!adding))));
+        }
+    });
     intent
 }

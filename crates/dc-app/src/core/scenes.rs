@@ -90,12 +90,18 @@ impl AppCore {
             return changed;
         };
         changed |= self.take_answers(&mut run, writes);
+        run.rest(self.resting());
         let due = run.due(&self.scene_places(), &|id| self.busy(id));
         changed |= !due.is_empty();
         for step in due {
             match step {
                 Do::Read(id) => self.input_devices.read_aside(id, false),
-                Do::Set(id, item) => self.send(&mut run, id, item),
+                Do::Set(id, item) => {
+                    if run.by() == By::Program {
+                        self.sent_by_program(id, &item);
+                    }
+                    self.send(&mut run, id, item);
+                }
             }
         }
         if !run.done() {
@@ -202,7 +208,7 @@ impl AppCore {
             .into_iter()
             .map(|n| (self.scenes.number(&n), n))
             .collect();
-        (lines, self.scenes.run.is_none())
+        (lines, !self.scenes.put_on_by_hand())
     }
 
     /// Has what a new scene can be made of read again: only a mouse or keyboard has to be asked.

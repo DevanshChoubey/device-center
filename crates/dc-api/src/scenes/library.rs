@@ -72,6 +72,8 @@ pub struct Scene {
     pub parts: Vec<Part>,
     /// The programs that put it on, by the names the system gives them.
     pub programs: Vec<String>,
+    /// Whether the person lets them. Never in a file for others, and off after one is taken.
+    pub by_program: bool,
     /// Its shortcut, from 1 to [`SHORTCUTS`]; no two scenes have the same.
     pub shortcut: Option<u8>,
 }
@@ -84,6 +86,7 @@ impl Scene {
             name,
             parts: Vec::new(),
             programs: Vec::new(),
+            by_program: false,
             shortcut: None,
         }
     }
@@ -101,15 +104,6 @@ impl Scene {
     }
 }
 
-/// Switching by the program in front.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ByProgram {
-    /// Whether the person turned it on.
-    pub on: bool,
-    /// The scene for when no listed program is in front; `None` changes nothing then.
-    pub otherwise: Option<String>,
-}
-
 /// Everything a person keeps.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
@@ -119,8 +113,9 @@ pub struct Library {
     pub keys: Vec<Scene>,
     /// The equalizers.
     pub equalizers: Vec<Scene>,
-    /// Switching by program. Never in a file for others.
-    pub by_program: ByProgram,
+    /// The scene for when a program is in front that puts none on; `None` changes nothing then. Never in a file for
+    /// others.
+    pub otherwise: Option<String>,
 }
 
 /// Whether `text` can be shown in a line without playing tricks: no control characters, nothing invisible, nothing
@@ -196,7 +191,7 @@ impl Library {
         (1..=SHORTCUTS).find(|slot| self.with_shortcut(*slot).is_none())
     }
 
-    /// Keeps `scene`, in the place of one with its name. That one's programs and shortcut stay when `scene` brings
+    /// Keeps `scene`, in the place of one with its name. That one's programs, shortcut and switch stay when `scene` brings
     /// none.
     ///
     /// # Errors
@@ -209,6 +204,7 @@ impl Library {
                 scene.programs = std::mem::take(&mut old.programs);
             }
             scene.shortcut = old.shortcut;
+            scene.by_program = old.by_program;
             *old = scene;
         } else if list.len() >= MAX_SETS {
             return Err(FileError::TooMany { what: "scenes" });
@@ -223,18 +219,26 @@ impl Library {
         let list = self.group_mut(group);
         let before = list.len();
         list.retain(|s| s.name != name);
-        if group == Group::Scenes && self.by_program.otherwise.as_deref() == Some(name) {
-            self.by_program.otherwise = None;
+        if group == Group::Scenes && self.otherwise.as_deref() == Some(name) {
+            self.otherwise = None;
         }
         self.group(group).len() != before
     }
 
-    /// The scene that has `program` in its list; the first, should two have it.
+    /// Whether the program in front puts any scene on.
+    #[must_use]
+    pub fn follows_programs(&self) -> bool {
+        self.scenes.iter().any(|s| s.by_program)
+    }
+
+    /// The scene that `program` puts on; the first, should two have it in their lists.
     #[must_use]
     pub fn for_program(&self, program: &str) -> Option<&Scene> {
         // Windows and macOS do not tell names apart by case, and neither would a person.
         let same = |p: &String| p.to_lowercase() == program.to_lowercase();
-        self.scenes.iter().find(|s| s.programs.iter().any(same))
+        self.scenes
+            .iter()
+            .find(|s| s.by_program && s.programs.iter().any(same))
     }
 }
 

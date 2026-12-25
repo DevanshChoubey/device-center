@@ -57,6 +57,10 @@ pub enum Memory {
     Chooses,
     /// The device stores it, or nobody knows that it does not.
     MayBeStored,
+    /// Noise control, as a mode: whether it is stored is not known, but a person changes it with the button of the
+    /// headphones many times a day, so a few more changes do no harm (the coordinator, 2026-12-24).
+    /// [`Run`](super::Run) makes few of them, and keeps to what the person does meanwhile.
+    Often,
 }
 
 impl Memory {
@@ -64,7 +68,7 @@ impl Memory {
     #[must_use]
     pub const fn by_program(self) -> bool {
         match self {
-            Self::NotStored | Self::Chooses => true,
+            Self::NotStored | Self::Chooses | Self::Often => true,
             Self::MayBeStored => false,
         }
     }
@@ -91,13 +95,14 @@ impl Item {
     /// ([`crate::input_devices::Offer::kept`]), `None` while it is not read.
     ///
     /// Only two things are known not to: what an offer says is lost without power (`docs/input-id-audit.md`), and
-    /// choosing a profile or mode that the device has already. For every other setting, all of the headphones'
-    /// among them, no source says where it goes, so it counts as stored.
+    /// choosing a profile or mode that the device has already. The mode of the noise control is a case of its own
+    /// ([`Memory::Often`]). For every other setting no source says where it goes, so it counts as stored.
     #[must_use]
     pub fn memory(&self, kept: Option<bool>) -> Memory {
         match self {
             Self::Input(InputSetting::Profile(_))
             | Self::Bluetooth(Setting::Bose(BoseSetting::AudioMode(_))) => Memory::Chooses,
+            Self::Bluetooth(setting) if noise_control(setting) => Memory::Often,
             Self::Input(_) if kept == Some(false) => Memory::NotStored,
             Self::Input(_) | Self::Bluetooth(_) | Self::Headset(_) | Self::Key { .. } => {
                 Memory::MayBeStored
@@ -184,6 +189,45 @@ impl Item {
             // Bluetooth settings keep the order they were found in: a mode before its level.
             Self::Bluetooth(_) | Self::Headset(_) | Self::Key { .. } => 6,
         }
+    }
+}
+
+/// Whether it chooses between noise cancelling, transparency and off. A level or a kind of it is something else.
+fn noise_control(setting: &Setting) -> bool {
+    match setting {
+        // A Sony is told the level with the mode.
+        Setting::Listening(_)
+        | Setting::Airpods(crate::airpods::AirpodsSetting::NoiseControl(_)) => true,
+        Setting::Galaxy(s) => matches!(s, GalaxySetting::NoiseControl(_)),
+        Setting::Pixel(s) => matches!(s, PixelSetting::NoiseControl(_)),
+        Setting::Nothing(s) => matches!(s, NothingSetting::NoiseControl(_)),
+        Setting::Soundcore(s) => matches!(s, SoundcoreSetting::Ambient(_)),
+        Setting::Bose(s) => matches!(s, BoseSetting::Anr(_)),
+        Setting::Oppo(s) => matches!(s, OppoSetting::NoiseControl(_)),
+        Setting::Xiaomi(s) => matches!(s, XiaomiSetting::NoiseControl(_)),
+        Setting::Sennheiser(s) => matches!(
+            s,
+            SennheiserSetting::NoiseCancelling(_)
+                | SennheiserSetting::Switch(crate::sennheiser::Switch::Transparency, _)
+        ),
+        Setting::Edifier(s) => matches!(s, crate::edifier::EdifierSetting::NoiseControl(_)),
+        Setting::Vivo(s) => matches!(s, crate::vivo::VivoSetting::NoiseControl(_)),
+        Setting::Jbl(s) => matches!(s, crate::jbl::JblSetting::NoiseControl(_)),
+        Setting::Huawei(s) => matches!(s, crate::huawei::HuaweiSetting::NoiseControl(_)),
+        Setting::Jabra(s) => matches!(s, crate::jabra::JabraSetting::NoiseMode(_)),
+        Setting::Gfps(s) => matches!(s, crate::GfpsSetting::NoiseControl(_)),
+        Setting::EqPreset(_)
+        | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
+        | Setting::SpeakToChat(_)
+        | Setting::SpeakToChatConfig(_)
+        | Setting::Dsee(_)
+        | Setting::PauseWhenTakenOff(_)
+        | Setting::AutoPowerOff(_)
+        | Setting::VoiceNotifications(_)
+        | Setting::TouchFunctions(_)
+        | Setting::NcCycle(_)
+        | Setting::Cambridge(_) => false,
     }
 }
 

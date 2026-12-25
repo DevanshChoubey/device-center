@@ -20,8 +20,7 @@ pub use file::{Effect, FileError, Incoming, Kind, MAX_BYTES, VERSION, lines, par
 pub use find::{Found, Gap, changes, key_title};
 pub use item::{Item, Memory, Reach};
 pub use library::{
-    ByProgram, Group, Library, MAX_NAME, MAX_PROGRAMS, Part, SHORTCUTS, Scene, valid_name,
-    valid_program,
+    Group, Library, MAX_NAME, MAX_PROGRAMS, Part, SHORTCUTS, Scene, valid_name, valid_program,
 };
 pub use place::{Meant, Place, meant, places};
 pub use run::{By, Do, Run, State, Step, Why, read_first};

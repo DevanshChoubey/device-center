@@ -232,8 +232,16 @@ fn only_what_is_known_not_to_be_stored_goes_by_program() {
     assert_eq!(dpi(800).memory(None), Memory::MayBeStored);
     let profile = Item::Input(InputSetting::Profile(2));
     assert_eq!(profile.memory(Some(true)), Memory::Chooses);
-    assert_eq!(off().memory(None), Memory::MayBeStored);
-    assert!(!off().memory(Some(false)).by_program());
+    let dsee = Item::Bluetooth(Setting::Dsee(true));
+    assert_eq!(dsee.memory(None), Memory::MayBeStored);
+    assert!(!dsee.memory(Some(false)).by_program());
+    // Decided by the coordinator 2026-12-24: the mode of the noise control may, its level and the equalizer may not.
+    assert_eq!(off().memory(None), Memory::Often);
+    let level = Setting::Galaxy(crate::GalaxySetting::AncLevel(3));
+    let eq = Setting::EqPreset(EqPreset::Speech);
+    for stored in [level, eq] {
+        assert!(!Item::Bluetooth(stored).memory(None).by_program());
+    }
     let key = Item::Key {
         position: KeyPosition(1),
         does: KeyChange::Off,
@@ -396,7 +404,7 @@ fn a_switch_by_program_never_sends_what_may_be_stored() {
     let game = scene(
         "Game",
         vec![
-            cans_part(Some(1), vec![off()]),
+            cans_part(Some(1), vec![Item::Bluetooth(Setting::Dsee(false))]),
             mouse_part(7, vec![dpi(800), light.clone()]),
         ],
     );
@@ -414,6 +422,61 @@ fn a_switch_by_program_never_sends_what_may_be_stored() {
     // What is left out on purpose is not counted as failed, and is told.
     assert_eq!((run.line().as_str(), run.all_set()), ("1 of 1 set", true));
     assert_eq!(run.failures().len(), 2);
+}
+
+#[test]
+fn a_program_changes_the_noise_control_only_when_it_differs_and_seldom() {
+    let one = places(&[cans(1)], &[], &[]);
+    let id = one[0].id;
+    let said = |item: &Item| {
+        let mut all = one.clone();
+        let title = super::title(item);
+        let found = all[0].found.iter_mut().find(|f| f.title == title).unwrap();
+        found.now = Ok(item.clone());
+        all
+    };
+    let quiet = scene("Quiet", vec![cans_part(Some(1), vec![off()])]);
+    // It is so already.
+    let mut run = Run::new(&quiet, &said(&off()), By::Program);
+    assert_eq!(run.due(&said(&off()), FREE), []);
+    assert!(run.done() && run.all_set());
+    // A program changed it a short while ago: this one waits its turn. A person does not.
+    let mut run = Run::new(&quiet, &one, By::Program);
+    run.rest([id].into());
+    assert_eq!(run.due(&one, FREE), []);
+    assert!(!run.done());
+    run.rest([].into());
+    assert_eq!(run.due(&one, FREE), [Do::Set(id, off())]);
+    let mut run = Run::new(&quiet, &one, By::Hand);
+    run.rest([id].into());
+    assert_eq!(run.due(&one, FREE), [Do::Set(id, off())]);
+}
+
+#[test]
+fn a_change_on_the_headphones_themselves_wins_over_the_program() {
+    let one = places(&[cans(1)], &[], &[]);
+    let id = one[0].id;
+    let quiet = scene("Quiet", vec![cans_part(Some(1), vec![off()])]);
+    let mut run = Run::new(&quiet, &one, By::Program);
+    run.rest([id].into());
+    assert_eq!(run.due(&one, FREE), []);
+    let mut pressed = one.clone();
+    let title = super::title(&off());
+    let found = pressed[0].found.iter_mut().find(|f| f.title == title);
+    found.unwrap().now = Ok(Item::Bluetooth(Setting::Listening(NcAsmSetting {
+        mode: ListeningMode::Ambient,
+        focus_on_voice: false,
+        ambient_level: 3,
+    })));
+    run.rest([].into());
+    assert_eq!(run.due(&pressed, FREE), []);
+    assert_eq!(run.steps()[0].state, State::Not(Why::Changed));
+    // Without a value nobody knows whether it differs.
+    let mut run = Run::new(&quiet, &one, By::Program);
+    let mut silent = one.clone();
+    silent[0].found.clear();
+    assert_eq!(run.due(&silent, FREE), []);
+    assert!(run.done() && !run.all_set());
 }
 
 #[test]
@@ -457,10 +520,8 @@ fn library() -> Library {
     let eq = scene("Podcasts", vec![cans_part(Some(1), vec![speech])]);
     library.keep(Group::Equalizers, eq).unwrap();
     library.scenes[0].shortcut = Some(2);
-    library.by_program = ByProgram {
-        on: true,
-        otherwise: Some("Office".to_owned()),
-    };
+    library.scenes[0].by_program = true;
+    library.otherwise = Some("Office".to_owned());
     library
 }
 
@@ -705,11 +766,24 @@ fn files_are_written_whole_and_never_over_another_ones() {
     assert!(load(dir.path()).is_err(), "damaged is not empty");
 }
 
+// What came from somebody else never starts to switch by itself.
+#[test]
+fn a_scene_that_was_taken_from_a_file_does_not_follow_programs() {
+    let mut mine = library();
+    let theirs = mine.to_text(Kind::ForOthers);
+    assert!(!theirs.contains("by_program") && !theirs.contains("otherwise"));
+    let theirs = parse(theirs.as_bytes(), Kind::ForOthers).unwrap();
+    assert!(mine.follows_programs());
+    mine.take_in(&theirs, &|_, _| true).unwrap();
+    assert!(!mine.follows_programs());
+    assert_eq!(mine.for_program("LibreOffice"), None);
+}
+
 #[test]
 fn a_scene_that_goes_is_not_the_one_for_otherwise_any_more() {
     let mut library = library();
     assert!(library.remove(Group::Scenes, "Office"));
-    assert_eq!(library.by_program.otherwise, None);
+    assert_eq!(library.otherwise, None);
     assert!(!library.remove(Group::Scenes, "Office"));
 }
 

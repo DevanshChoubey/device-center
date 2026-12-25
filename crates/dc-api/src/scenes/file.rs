@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::item::{Item, Reach};
-use super::library::{ByProgram, Group, Library, MAX_SETS, Part, Scene, check};
+use super::library::{Group, Library, MAX_SETS, Part, Scene, check};
 use super::words;
 
 /// What the file says it is.
@@ -120,14 +120,6 @@ struct RawFile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     equalizers: Vec<RawScene>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    by_program: Option<RawByProgram>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawByProgram {
-    on: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     otherwise: Option<String>,
 }
 
@@ -138,6 +130,8 @@ struct RawScene {
     devices: Vec<RawPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     programs: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_program: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shortcut: Option<u8>,
 }
@@ -175,12 +169,7 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
     }
     let raw: RawFile = serde_json::from_value(text).map_err(|_| FileError::UnknownField)?;
     let mut library = Library {
-        by_program: raw
-            .by_program
-            .map_or_else(ByProgram::default, |b| ByProgram {
-                on: b.on,
-                otherwise: b.otherwise,
-            }),
+        otherwise: raw.otherwise,
         ..Library::default()
     };
     for (group, sets) in [
@@ -208,13 +197,15 @@ fn checked(library: Library, kind: Kind) -> Result<Library, FileError> {
     match kind {
         Kind::ForOthers => {
             let sets = Group::ALL.into_iter().flat_map(|g| library.group(g));
-            let own = |s: &Scene| s.shortcut.is_some() || s.parts.iter().any(|p| p.id.is_some());
-            if library.by_program != ByProgram::default() || sets.into_iter().any(own) {
+            let own = |s: &Scene| {
+                s.shortcut.is_some() || s.by_program || s.parts.iter().any(|p| p.id.is_some())
+            };
+            if library.otherwise.is_some() || sets.into_iter().any(own) {
                 return Err(FileError::UnknownField);
             }
         }
         Kind::Local => {
-            let otherwise = library.by_program.otherwise.as_deref();
+            let otherwise = library.otherwise.as_deref();
             if otherwise.is_some_and(|name| library.get(Group::Scenes, name).is_none()) {
                 return Err(FileError::NotOurs);
             }
@@ -247,6 +238,7 @@ fn scene_of(raw: RawScene) -> Result<Scene, FileError> {
             .map(part)
             .collect::<Result<_, _>>()?,
         programs: raw.programs,
+        by_program: raw.by_program,
         shortcut: raw.shortcut,
     })
 }
@@ -291,6 +283,7 @@ fn raw_of(scene: &Scene, kind: Kind) -> Option<RawScene> {
         name: scene.name.clone(),
         devices,
         programs: scene.programs.clone(),
+        by_program: scene.by_program && kind == Kind::Local,
         shortcut: scene.shortcut.filter(|_| kind == Kind::Local),
     })
 }
@@ -303,7 +296,6 @@ impl Library {
             let all = self.group(group).iter();
             all.filter_map(|s| raw_of(s, kind)).collect()
         };
-        let own = kind == Kind::Local && self.by_program != ByProgram::default();
         let raw = RawFile {
             format: match kind {
                 Kind::Local => LOCAL,
@@ -314,10 +306,7 @@ impl Library {
             scenes: sets(Group::Scenes),
             keys: sets(Group::Keys),
             equalizers: sets(Group::Equalizers),
-            by_program: own.then(|| RawByProgram {
-                on: self.by_program.on,
-                otherwise: self.by_program.otherwise.clone(),
-            }),
+            otherwise: self.otherwise.clone().filter(|_| kind == Kind::Local),
         };
         // Plain data with text keys: it always has a text.
         let mut text = serde_json::to_string_pretty(&raw).unwrap_or_default();
@@ -382,7 +371,12 @@ impl Library {
                         part.id = mine.parts.iter().find(same).and_then(|p| p.id);
                     }
                 }
+                let name = set.name.clone();
                 new.keep(group, set)?;
+                // What came from somebody else is not put on by itself before the person has seen to it.
+                if let Some(taken) = new.get_mut(group, &name) {
+                    taken.by_program = false;
+                }
                 taken = taken.saturating_add(1);
             }
         }

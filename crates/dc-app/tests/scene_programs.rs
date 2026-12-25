@@ -18,6 +18,7 @@ use dc_api::desktop::front::{FakeFront, FrontState, NotPossible};
 use dc_api::input_devices::{Dpi, InputSetting};
 use dc_api::scenes::{Group, Item, Library, Part, Reach, Scene};
 use dc_api::testing::ReplayOptions;
+use dc_api::{ListeningMode, NcAsmSetting, Setting};
 use dc_app::route::Route;
 use dc_app::scenes::{SceneHub, ScenesPage};
 use dc_app::screens::scenes::programs as p;
@@ -44,11 +45,11 @@ const DPI: InputSetting = InputSetting::Dpi(Dpi { x: 1000, y: 1000 });
 /// "Game" for quake: the mouse's second stored profile, and a DPI, which the mouse stores. "Desk": its third profile.
 fn library(on: bool) -> Library {
     let mut library = Library::default();
-    let game = scene("Game", vec![InputSetting::Profile(1), DPI], &["quake"]);
+    let mut game = scene("Game", vec![InputSetting::Profile(1), DPI], &["quake"]);
+    game.by_program = on;
     let desk = scene("Desk", vec![InputSetting::Profile(2)], &[]);
     library.keep(Group::Scenes, game).unwrap();
     library.keep(Group::Scenes, desk).unwrap();
-    library.by_program.on = on;
     library
 }
 
@@ -79,7 +80,7 @@ fn with_mouse(library: Library) -> (Rig, Fake, Fronts) {
 fn stays_in_front(rig: &mut Rig, fronts: &Fronts, name: &str) {
     fronts.lock().unwrap().last().unwrap().program(name);
     rig.advance_ms(100);
-    rig.advance_ms(1000);
+    rig.advance_ms(3000);
     rig.advance_ms(100);
 }
 
@@ -104,7 +105,9 @@ fn every_text_is_the_mocks() {
         p::ADD_SUB,
         p::PICK,
         p::PICK_SUB,
-        p::IS_OFF,
+        p::FOLLOWS,
+        p::FOLLOWS_SUB,
+        p::NOISE,
         p::NOTHING_TO_SWITCH,
     ] {
         assert!(MOCK.contains(text), "{text}");
@@ -117,11 +120,13 @@ fn the_system_is_not_asked_until_the_switch_is_on_and_no_more_after_it_is_off() 
     rig.advance_ms(5000);
     assert_eq!(fronts.lock().unwrap().len(), 0);
     assert_eq!(rig.core().front_state(), None);
-    rig.click(p::SWITCH);
+    rig.click_first("Game");
+    assert!(!rig.switch_on(p::FOLLOWS));
+    rig.click(p::FOLLOWS);
     rig.advance_ms(100);
     assert_eq!(fronts.lock().unwrap().len(), 1);
     assert_eq!(rig.core().front_state(), Some(FrontState::Watching));
-    rig.click(p::SWITCH);
+    rig.click(p::FOLLOWS);
     rig.advance_ms(100);
     assert_eq!(rig.core().front_state(), None);
 }
@@ -147,7 +152,7 @@ fn what_passes_quickly_and_the_app_itself_change_nothing() {
     assert_eq!(fake.sets(), []);
     // Looking at Device Center while quake runs is no switch away from it.
     let mut other = library(true);
-    other.by_program.otherwise = Some("Desk".to_owned());
+    other.otherwise = Some("Desk".to_owned());
     let (mut rig, fake, fronts) = with_mouse(other);
     stays_in_front(&mut rig, &fronts, "quake");
     stays_in_front(&mut rig, &fronts, "device-center");
@@ -223,7 +228,7 @@ fn a_desktop_that_does_not_tell_is_said_so() {
         (FrontState::NotPossible(NotPossible::Desktop), p::DESKTOP),
         (FrontState::NotPossible(NotPossible::Sandbox), p::SANDBOX),
         (FrontState::Failed, p::FAILED),
-        (FrontState::Watching, p::ON),
+        (FrontState::Watching, "On for Game."),
     ] {
         front.state(state);
         rig.advance_ms(100);
@@ -236,7 +241,7 @@ fn a_scene_that_no_program_can_change_says_so() {
     let mut only_dpi = Library::default();
     let dpi = scene("Fast", vec![DPI], &["quake"]);
     only_dpi.keep(Group::Scenes, dpi).unwrap();
-    only_dpi.by_program.on = true;
+    only_dpi.scenes[0].by_program = true;
     let (mut rig, fake, fronts) = with_mouse(only_dpi);
     stays_in_front(&mut rig, &fronts, "quake");
     assert_eq!(fake.sets(), []);
@@ -244,6 +249,68 @@ fn a_scene_that_no_program_can_change_says_so() {
     rig.click_first("Fast");
     let shown = |text: &str| rig.painted_texts().iter().any(|t| t.0 == text);
     assert!(shown(p::NOTHING_TO_SWITCH));
+}
+
+/// `seconds` pass, with a tick of the app ten times in each.
+fn pass(rig: &mut Rig, seconds: i64) {
+    for _ in 0..seconds.saturating_mul(10) {
+        rig.drive_ms(100);
+    }
+}
+
+/// The headphones of the replayed session (its header has their values: Noise Cancelling), with "Talk" for zoom:
+/// Ambient, and "Quiet" for quake: Noise Cancelling. The session confirms the first change.
+#[test]
+fn a_program_switches_the_noise_control_and_not_again_at_once() {
+    let listening = |mode| {
+        Item::Bluetooth(Setting::Listening(NcAsmSetting {
+            mode,
+            focus_on_voice: true,
+            ambient_level: 12,
+        }))
+    };
+    let of = |name: &str, mode, program: &str| Scene {
+        parts: vec![Part {
+            reach: Reach::Bluetooth,
+            model: Some("WH-1000XM4".to_owned()),
+            id: None,
+            items: vec![listening(mode)],
+        }],
+        programs: vec![program.to_owned()],
+        by_program: true,
+        ..Scene::new(name.to_owned())
+    };
+    let mut library = Library::default();
+    let talk = of("Talk", ListeningMode::Ambient, "zoom");
+    let quiet = of("Quiet", ListeningMode::NoiseCancelling, "quake");
+    library.keep(Group::Scenes, talk).unwrap();
+    library.keep(Group::Scenes, quiet).unwrap();
+    let fixture = "xm4_mock_write_confirms_derived.txt";
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    let fronts = watch(&mut rig, library);
+    pass(&mut rig, 1);
+    let front = fronts.lock().unwrap()[0].clone();
+    // So already: nothing is sent.
+    let before = rig.written_chunks().len();
+    front.program("quake");
+    pass(&mut rig, 4);
+    assert_eq!(rig.written_chunks().len(), before);
+    assert!(rig.core().scenes.ended().unwrap().run.all_set());
+    front.program("zoom");
+    pass(&mut rig, 6);
+    let ended = rig.core().scenes.ended().unwrap();
+    assert_eq!(
+        (ended.run.name(), ended.run.line()),
+        ("Talk", "1 of 1 set".to_owned())
+    );
+    // Back again: it waits for 30 seconds after the last change.
+    let before = rig.written_chunks().len();
+    front.program("quake");
+    pass(&mut rig, 10);
+    assert_eq!(rig.core().scenes.running().unwrap().line(), "0 of 1 set");
+    assert_eq!(rig.written_chunks().len(), before);
+    pass(&mut rig, 20);
+    assert!(rig.written_chunks().len() > before);
 }
 
 #[cfg(feature = "snapshots")]

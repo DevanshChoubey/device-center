@@ -20,24 +20,22 @@ const SCN = (() => {
     part: banner("warn", "Office: 2 of 3 set.", "Basilisk V3 Pro did not confirm: DPI now. Nothing is tried again by itself."),
     away: banner("warn", "Office: 1 of 3 set.", "Basilisk V3 Pro is not connected, so DPI now and Light were not changed.")
   })[k];
-  const PROG = {
-    off: ["Switch by the program in front", "Off. Device Center does not look at which program is in front.", false],
-    on: ["Switch by the program in front", "Puts a scene on when one of its programs comes to the front.", true]
-  };
+  // Under a group of programs: what the app looks at, and what is special about noise control.
+  const LOOKS = "While this is on, Device Center looks at the name of the program in front and compares it with your lists. The name stays on this computer and is never sent or logged.";
+  const NOISE = "Noise control changes at most once in 30 seconds this way, and what you change yourself stays.";
   // Why a desktop has no way. The last is no "never": turning the switch off and on tries again.
   const WHY = {
     gnome: "Not possible on this desktop: GNOME on Wayland does not tell other programs which one is in front. In a GNOME session on X11, where there is one, it works.",
     desktop: "Not possible on this desktop: it does not tell other programs which one is in front.",
     sandbox: "Not possible in this Flatpak: it would need one more permission to ask Plasma which program is in front.",
-    failed: "The desktop did not say which program is in front. Turn it off and on to try again.",
+    failed: "The desktop did not say which program is in front. Turn it off and on in the scene to try again.",
     // Under the programs of a scene in which nothing may be switched that way.
     nothing: "A program changes nothing in this scene: its devices may store all of it. Put it on by hand, from the tray or by a shortcut."
   };
   const byProgram = k => {
     if (k === "gnome") return grp("By program", [line("Switch by the program in front", WHY.gnome, `<span class="row-value">—</span>`)]);
-    const [t, s, on] = PROG[k];
-    return grp("By program", [line(t, s, tick(on, t)), on && `<div class="row noicon side"><span class="row-main"><span class="row-title">When none of them is in front</span></span></div><div class="f-pick"><span class="chips"><button class="chip" aria-pressed="true">Change nothing</button><button class="chip" aria-pressed="false">Office</button><button class="chip" aria-pressed="false">Game</button></span></div>`],
-      on ? "The name of the program in front is compared with your lists and forgotten. It is never stored or logged. What a device stores in its memory is not changed this way, because that memory wears out." : "");
+    const on = k === "on", t = "Switch by the program in front";
+    return grp("By program", [line(t, on ? "On for Game." : "Off for every scene. Turn it on in a scene; until then Device Center does not look."), on && `<div class="row noicon side"><span class="row-main"><span class="row-title">When none of them is in front</span></span></div><div class="f-pick"><span class="chips"><button class="chip" aria-pressed="true">Change nothing</button><button class="chip" aria-pressed="false">Office</button><button class="chip" aria-pressed="false">Game</button></span></div>`], on ? LOOKS : "");
   };
   const list = (said, prog) => `${head("Scenes")}${said || ""}
     <p class="chk-lead">A scene sets several things at once, on one or more devices.</p>
@@ -52,9 +50,10 @@ const SCN = (() => {
     ${o.del ? `<div class="group" style="margin-top:14px">${line("Delete Office?", "Your devices stay as they are.", `<span class="row-actions">${go("one", "Keep")}${go("list", "Delete")}</span>`)}</div>` : ""}
     ${grp("Studio Cans", [line("Noise control", "", val("Noise cancelling"))])}
     ${grp("Basilisk V3 Pro", [line("DPI now", "By hand only: the device may store this", val("1000")), line("Light: logo", "By hand only: the device may store this", val("One colour, white"))])}
-    ${o.prog === "gnome" ? grp("Programs", [line("Programs", WHY.gnome, val("—"))])
-      : grp("Programs", [...(o.prog === "none" ? [line("No programs", "The scene is put on by hand, from the tray or by a shortcut.", "")] : [line("steam_app_1086940", "", go("one", "Remove", "small", "Remove steam_app_1086940")), line("Blender", "", go("one", "Remove", "small", "Remove Blender"))]),
-        o.prog === "pick" ? line("Bring the program to the front now", "The next one in front is added", go("one", "Cancel")) : line("Add a program", "Then bring it to the front once", go("pick", "Add…"))], o.prog === "none" ? "" : "Switching by program is off. Turn it on under Scenes.")}
+    ${o.prog === "gnome" ? grp("Programs", [line("Put it on by program", WHY.gnome, val("—"))])
+      : grp("Programs", [line("Put it on by program", "When one of these programs has been in front for some seconds", tick(o.prog === "on", "Put it on by program")),
+        ...(o.prog === "none" ? [line("No programs", "The scene is put on by hand, from the tray or by a shortcut.", "")] : [line("steam_app_1086940", "", go("one", "Remove", "small", "Remove steam_app_1086940")), line("Blender", "", go("one", "Remove", "small", "Remove Blender"))]),
+        o.prog === "pick" ? line("Bring the program to the front now", "The next one in front is added", go("one", "Cancel")) : line("Add a program", "Then bring it to the front once", go("pick", "Add…"))], LOOKS) + `<div class="chk-note">${NOISE}</div>`}
     ${grp("Shortcut", [o.prog === "gnome" ? line("Put on Office", "This desktop does not offer global shortcuts to apps. In its keyboard settings, you can bind this command instead: dcx scene use Office", val("—")) : line("Put on Office", o.keys || "Not set", go("one", o.keys ? "Change…" : "Set…"))], "Up to three scenes can have a shortcut.")}`;
 
   const make = (k) => {
@@ -96,7 +95,7 @@ Buttons of my Basilisk
       case "exported": return list(banner("info", "Saved in your Downloads folder", "as device-center-scenes-2026-12-24.json."));
       case "notexported": return list(banner("warn", "The file could not be saved", "in your Downloads folder."));
       case "imported": return list(banner("info", "4 imported.", "Nothing was sent to a device. Put a scene on when you want it."));
-      case "one": return one(); case "del": return one({ del: true }); case "pick": return one({ prog: "pick" }); case "noprog": return one({ prog: "none" });
+      case "one": return one(); case "del": return one({ del: true }); case "pick": return one({ prog: "pick" }); case "noprog": return one({ prog: "none" }); case "follows": return one({ prog: "on" });
       case "onegnome": return one({ prog: "gnome" }); case "keysset": return one({ keys: "Ctrl Alt 1" }); case "onepart": return one({ result: result("part") });
       case "keys": return `${head("Buttons of my Basilisk")}<div class="chk-actions">${go("run", "Put on", "primary")}${go("list", "Delete…", "")}</div>${grp("Basilisk V3 Pro", [line("Button 4", "", val("Ctrl C")), line("Button 5", "", val("Mute"))], "The device stores this. Before the first change Device Center keeps a copy of what its keys do, and you can put that back on the page of the device.")}`;
       case "eq": return `${head("Podcasts")}<div class="chk-actions">${go("run", "Put on", "primary")}${go("list", "Delete…", "")}</div>${grp("Studio Cans", [line("Equalizer", "", val("Speech"))])}`;
@@ -113,10 +112,10 @@ Buttons of my Basilisk
     "sc-one": ["A scene", V("one")], "sc-one-part": ["A scene, one not confirmed", V("onepart")], "sc-delete": ["Delete?", V("del")], "sc-keys": ["Keys", V("keys")], "sc-eq": ["Equalizer", V("eq")], "sc-shortcut": ["A scene with a shortcut", V("keysset")],
     "sc-new": ["New scene", V("new")], "sc-new-reading": ["New scene, still reading", V("newread")], "sc-new-taken": ["New scene, the name is taken", V("newtaken")], "sc-new-none": ["New scene, nothing to read", V("newnone")],
     "sc-exported": ["Exported", V("exported")], "sc-notexported": ["Could not be exported", V("notexported")], "sc-import-choose": ["Import: which file", V("choose")], "sc-import-none": ["Import: no file yet", V("nofile")], "sc-import": ["Import: what is in the file", V("import")], "sc-import-bad": ["Import: refused", V("importbad")], "sc-imported": ["Imported", V("imported")],
-    "sc-program": ["Switching by program is on", V("progon")], "sc-program-gnome": ["Not possible on GNOME with Wayland", V("gnome")], "sc-program-none": ["A scene without programs", V("noprog")], "sc-program-pick": ["Adding a program", V("pick")], "sc-one-gnome": ["A scene on GNOME with Wayland", V("onegnome")],
+    "sc-program": ["Switching by program is on for a scene", V("progon")], "sc-program-on": ["The page of that scene", V("follows")], "sc-program-gnome": ["Not possible on GNOME with Wayland", V("gnome")], "sc-program-none": ["A scene without programs", V("noprog")], "sc-program-pick": ["Adding a program", V("pick")], "sc-one-gnome": ["A scene on GNOME with Wayland", V("onegnome")],
     "sc-tray": ["The tray menu", { view: "home", f: { scn: "home", tray: "menu" } }], "sc-toast": ["Put on from the tray: all set", { view: "home", f: { scn: "home", toast: "scene" } }], "sc-toast-part": ["Put on from the tray: not all set", { view: "home", f: { scn: "home", toast: "scenepart" } }]
   };
-  const inOne = () => ["one", "del", "pick", "noprog", "onegnome", "keysset", "onepart", "keys", "eq", "new", "newread", "newtaken", "newnone", "choose", "nofile", "import", "importbad"].includes(at());
+  const inOne = () => ["one", "del", "pick", "noprog", "follows", "onegnome", "keysset", "onepart", "keys", "eq", "new", "newread", "newtaken", "newnone", "choose", "nofile", "import", "importbad"].includes(at());
   return {
     on: () => !!at(), open: () => S.view === "scenes", page,
     bar: () => `<button class="back" data-go="home">${I.back}Home</button>${inOne() ? `<button class="back in-up" data-fx="scn::list:">${I.back}<span>Scenes</span></button>` : ""}`,

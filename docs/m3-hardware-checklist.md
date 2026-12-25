@@ -267,8 +267,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   they match the Realme app. Record the model, the firmware and `dcx status <id>`.
 - **W-22 Scenes by program** (`pending`: the whole row; that `EVENT_SYSTEM_FOREGROUND` reaches the app with its window
   closed to the tray). (1) Settings, Scenes: make a scene and open it; Add, then bring Notepad to the front: "Notepad.exe"
-  is in the list. (2) Turn "Switch by the program in front" on, use another window for a few seconds, then Notepad: the
-  scene is put on about a second later, and settings marked "By hand only" are not changed. (3) Change one of the
+  is in the list. (2) On the same page turn "Put it on by program" on, use another window for a few seconds, then Notepad: the
+  scene is put on about three seconds later, and settings marked "By hand only" are not changed. (3) Change one of the
   settings by hand, use another window and go back to Notepad: your change stays. (4) Close the window to the tray and
   repeat (2) with a second scene and program. (5) Turn the switch off: nothing changes any more.
 

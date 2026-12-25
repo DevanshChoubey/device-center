@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use dc_core::DeviceId;
 
-use super::item::{Item, Reach};
+use super::item::{Item, Memory, Reach};
 use super::library::{Part, Scene};
 use super::place::{Meant, Place, meant};
 use super::words;
@@ -79,6 +79,8 @@ pub struct Step {
     pub title: String,
     /// What is asked for.
     pub item: Item,
+    /// What the device said of it when the run began, or after the last change of the run.
+    pub before: Option<Item>,
     /// How it stands.
     pub state: State,
 }
@@ -93,6 +95,8 @@ pub struct Run {
     to_read: BTreeSet<DeviceId>,
     /// Those being read.
     reading: BTreeSet<DeviceId>,
+    /// See [`Run::rest`].
+    resting: BTreeSet<DeviceId>,
 }
 
 /// What an item is called on `place`.
@@ -102,6 +106,13 @@ fn title_on(item: &Item, place: Option<&Place>) -> String {
         Item::Bluetooth(_) | Item::Headset(_) | Item::Input(_) => None,
     };
     name.cloned().unwrap_or_else(|| words::title(item))
+}
+
+/// What the device says now of the setting that `item` sets.
+fn says(place: &Place, item: &Item) -> Option<Item> {
+    let title = words::title(item);
+    let found = place.found.iter().find(|f| f.title == title);
+    found.and_then(|f| f.now.clone().ok())
 }
 
 impl Run {
@@ -114,6 +125,7 @@ impl Run {
             steps: Vec::new(),
             to_read: BTreeSet::new(),
             reading: BTreeSet::new(),
+            resting: BTreeSet::new(),
         };
         for part in &scene.parts {
             run.add(part, places);
@@ -140,6 +152,7 @@ impl Run {
                 device: device.clone(),
                 title: title_on(item, one),
                 item: item.clone(),
+                before: one.and_then(|p| says(p, item)),
                 state: why.clone().map_or(State::Waiting, State::Not),
             });
         }
@@ -166,6 +179,12 @@ impl Run {
     #[must_use]
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    /// The devices whose noise control a program changed a short while ago: a switch by program waits with the next
+    /// change of it until they are not in here any more. What a person puts on does not wait.
+    pub fn rest(&mut self, devices: BTreeSet<DeviceId>) {
+        self.resting = devices;
     }
 
     /// What to do now, given the devices as they are. Each is to be done once: what comes back from here counts as
@@ -199,6 +218,7 @@ impl Run {
     /// The next change of one device; passes over what is set already and what must not be sent.
     fn next_of(&mut self, id: DeviceId, place: Option<&Place>) -> Option<Item> {
         let by = self.by;
+        let resting = self.resting.contains(&id);
         for step in &mut self.steps {
             if step.id != Some(id) || step.state != State::Waiting {
                 continue;
@@ -218,6 +238,20 @@ impl Run {
             if by == By::Program && !memory.by_program() {
                 step.state = State::Not(Why::ByHandOnly);
                 continue;
+            }
+            if by == By::Program && memory == Memory::Often {
+                let Some(is) = now.and_then(|f| f.now.as_ref().ok()) else {
+                    step.state = State::Not(Why::Away("does not say what it is set to"));
+                    continue;
+                };
+                if step.before.get_or_insert_with(|| is.clone()) != is {
+                    // The button of the headphones, or their own app.
+                    step.state = State::Not(Why::Changed);
+                    continue;
+                }
+                if resting {
+                    continue;
+                }
             }
             step.state = State::Sent;
             return Some(step.item.clone());
@@ -245,14 +279,21 @@ impl Run {
         let Some(step) = self.steps.iter_mut().find(sent) else {
             return;
         };
+        let profile = matches!(
+            step.item,
+            Item::Input(InputSetting::Profile(_) | InputSetting::OnboardProfiles(_))
+        );
         step.state = match result {
             Ok(WriteOutcome::Confirmed) => State::Set,
             Ok(WriteOutcome::NotConfirmed) => State::Not(Why::NotConfirmed),
             Err(error) => State::Not(Why::Refused(error.to_string())),
         };
+        // One mode can switch another: that is not the person's doing.
+        for step in self.steps.iter_mut().filter(|s| s.id == Some(id)) {
+            step.before = None;
+        }
         // Another profile has other values for the rest.
-        if let Item::Input(InputSetting::Profile(_) | InputSetting::OnboardProfiles(_)) = step.item
-        {
+        if profile {
             self.to_read.insert(id);
         }
     }

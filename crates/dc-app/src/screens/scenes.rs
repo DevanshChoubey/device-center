@@ -262,7 +262,7 @@ pub(super) fn home_row(
                 label: &s.name,
                 on: false,
                 pending: on(&s.name),
-                enabled: running.is_none(),
+                enabled: !hub.put_on_by_hand(),
                 dot: None,
             })
             .collect();
@@ -448,7 +448,7 @@ fn sets(
             ui.push_id((kind, &scene.name), |ui| {
                 let mut put_on = false;
                 let open = row_with(ui, svgs, &link, pal, |ui| {
-                    let enabled = core.scenes.running().is_none();
+                    let enabled = !core.scenes.put_on_by_hand();
                     put_on = put_on_button(ui, &scene.name, enabled, pal);
                 });
                 if put_on {
@@ -476,7 +476,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
     result(ui, core, svgs, pal);
     file_note(ui, core, svgs, pal);
     let mut intent = None;
-    let idle = core.scenes.running().is_none();
+    let idle = !core.scenes.put_on_by_hand();
     let asks = core.scenes.asks_to_delete();
     let clicked = buttons(
         ui,
