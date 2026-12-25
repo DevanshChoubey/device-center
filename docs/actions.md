@@ -41,6 +41,8 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
 - `ConfigureShortcuts` does nothing for an app whose id has no dot: gnome-control-center answers "Invalid app_id", and the portal does not pass that on. The action
   `launch-panel` of `org.gnome.Settings` with `("applications", ["device-center"])` opens the right page. What is changed there comes as `ShortcutsChanged`. A key that was
   taken away stays away when it is bound again.
+- The person can give the shortcut another key on that page. The button still sends the old one then, so the words of the portal ("Press Launch7", "Press <Control>g") are
+  compared with the key; words that cannot be read are not taken for a change. A key that is taken away while the app runs is told once, and the page of the action says it.
 - The window for typing is called "Remote Desktop" and does not name the app. While something is typed, the sharing sign is shown. Letters the layout lacks are dropped
   without an error, so the app looks them up first.
 

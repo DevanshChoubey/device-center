@@ -221,6 +221,26 @@ fn a_key_the_desktop_takes_back_is_told_once_and_the_action_is_known_to_lack_it(
 }
 
 #[test]
+fn a_key_that_was_gone_before_the_start_is_not_told_again() {
+    let mut library = library();
+    library.get_mut("Sign-off").unwrap().key = Some(key("f16"));
+    let mut scene = Scene::with(library);
+    let request = scene.asked()[0].0;
+    // GNOME says what changed before it answers, also at the start.
+    let none = ShortcutEvent::Changed(Bound::none(Style::Desktop));
+    scene
+        .rig
+        .desktop_says(&scene.remote, Event::Shortcuts(none));
+    scene.answer(request, Ok(&[]));
+    let commands = scene.remote.commands();
+    let told = commands.iter().any(|c| matches!(c, Command::Notify(_)));
+    assert!(!told, "it was told when it went");
+    let core = scene.rig.core();
+    let action = core.actions.library().get("Sign-off").unwrap();
+    assert!(core.has_lost_key(action));
+}
+
+#[test]
 fn nothing_of_a_text_is_in_what_the_desktop_is_told() {
     let mut library = Library::default();
     let does = Does::Text(Private::new("hunter2".to_owned()));

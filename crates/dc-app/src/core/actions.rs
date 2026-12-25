@@ -125,21 +125,26 @@ impl AppCore {
     /// The desktop took keys back, in its own settings: each is told once. The action keeps its key, which its buttons still
     /// send, so its page can say that they do nothing now, and the desktop can be asked for it again.
     fn tick_lost(&mut self) -> bool {
-        if !self.desktop.shortcuts.take_lost() {
+        if !self.desktop.action_keys_are_known() {
+            return false;
+        }
+        let changed = self.desktop.shortcuts.take_lost();
+        if self.actions.lost.is_some() && !changed {
             return false;
         }
         let shortcuts = &self.desktop.shortcuts;
+        let before = self.actions.lost.take();
         let mut told = Vec::new();
         let mut gone = BTreeSet::new();
         for action in &self.actions.library().actions {
             if let Some(key) = action.key.filter(|k| !shortcuts.has_action_key(*k)) {
                 gone.insert(key);
-                if !self.actions.lost.contains(&key) {
+                if before.as_ref().is_some_and(|b| !b.contains(&key)) {
                     told.push(lost(&action.name));
                 }
             }
         }
-        self.actions.lost = gone;
+        self.actions.lost = Some(gone);
         for notice in told {
             self.desktop.notify(notice);
         }
@@ -150,7 +155,7 @@ impl AppCore {
     #[must_use]
     pub fn has_lost_key(&self, action: &Action) -> bool {
         let shortcuts = &self.desktop.shortcuts;
-        let settled = self.no_action_keys().is_none() && shortcuts.is_settled();
+        let settled = self.no_action_keys().is_none() && self.desktop.action_keys_are_known();
         settled && action.key.is_some_and(|k| !shortcuts.has_action_key(k))
     }
 

@@ -583,6 +583,11 @@ impl DesktopHub {
         }
     }
 
+    /// Whether the system has said which keys of actions this app has now.
+    pub fn action_keys_are_known(&self) -> bool {
+        self.restored.actions && self.shortcuts.is_settled()
+    }
+
     /// Asks the system for the keys of actions; whether it was asked.
     pub fn ask_action_keys(&mut self, keys: Vec<(dc_api::actions::ActionKey, String)>) -> bool {
         self.shortcuts.ask_actions(&self.desktop, keys)

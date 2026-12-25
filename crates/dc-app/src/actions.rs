@@ -586,8 +586,9 @@ pub struct ActionHub {
     pub(crate) done: Option<Done>,
     pub(crate) tried: Option<Tried>,
     pub(crate) giving: Option<Giving>,
-    /// The keys the desktop took back, so that each is told once.
-    pub(crate) lost: BTreeSet<ActionKey>,
+    /// The keys the desktop took back, so that each is told once. `None` until it has said what it has after the start: one that
+    /// was gone before is not told again.
+    pub(crate) lost: Option<BTreeSet<ActionKey>>,
     /// The keys the system did not give since the app started.
     pub(crate) taken: BTreeSet<ActionKey>,
     leave: Option<Leave>,
@@ -622,7 +623,7 @@ impl Default for ActionHub {
             done: None,
             tried: None,
             giving: None,
-            lost: BTreeSet::new(),
+            lost: None,
             taken: BTreeSet::new(),
             leave: None,
             asking: None,

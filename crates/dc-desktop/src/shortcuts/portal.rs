@@ -214,7 +214,8 @@ impl Session {
 
     fn bound(&self, results: &Results) -> Bound {
         let listed = results.get("shortcuts").and_then(|v| v.try_clone().ok());
-        bound_of(listed, !self.portals.registered)
+        let listed = listed.and_then(|v| Listed::try_from(v).ok());
+        bound_of(listed.unwrap_or_default(), !self.portals.registered)
     }
 
     /// Reports each press of one of this session's shortcuts, on a thread of its own.
@@ -389,19 +390,18 @@ fn heard(
             None
         }
         "ShortcutsChanged" => {
-            let (session, listed) = body.deserialize::<(OwnedObjectPath, OwnedValue)>().ok()?;
-            let bound = bound_of(Some(listed), may_forget);
+            let (session, listed) = body.deserialize::<(OwnedObjectPath, Listed)>().ok()?;
+            let bound = bound_of(listed, may_forget);
             is_current(current, &session).then_some(ShortcutEvent::Changed(bound))
         }
         _ => None,
     }
 }
 
-/// The shortcuts a portal lists: an array of an id and what is known of it.
-fn bound_of(listed: Option<OwnedValue>, may_forget: bool) -> Bound {
-    let listed = listed
-        .and_then(|v| Vec::<(String, HashMap<String, OwnedValue>)>::try_from(v).ok())
-        .unwrap_or_default();
+/// The shortcuts a portal lists: each an id and what is known of it.
+type Listed = Vec<(String, HashMap<String, OwnedValue>)>;
+
+fn bound_of(listed: Listed, may_forget: bool) -> Bound {
     let described: Vec<(String, Option<String>)> = listed
         .into_iter()
         .map(|(id, props)| {
@@ -465,6 +465,33 @@ pub(super) fn preferred_trigger(keys: Keys) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: the signal and its words, after a key was changed in its Settings. Its body is
+    // (o, a(sa{sv})), <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html>.
+    #[test]
+    fn what_is_changed_on_the_desktops_page_is_heard() {
+        let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+        let current: Current = Arc::new(Mutex::new(path("/session/new")));
+        let hears = |session: &str| {
+            let words =
+                |text: &'static str| Options::from([("trigger_description", Value::from(text))]);
+            let listed = vec![
+                ("f16", words("Press Launch7")),
+                ("f19", words("Press <Control>g")),
+            ];
+            let message = zbus::Message::signal("/org/x", SHORTCUTS, "ShortcutsChanged")
+                .unwrap()
+                .build(&(path(session), listed))
+                .unwrap();
+            heard(&message, &current, &mut Held::default(), false)
+        };
+        let Some(ShortcutEvent::Changed(bound)) = hears("/session/new") else {
+            unreachable!("it was not heard");
+        };
+        let keys: Vec<_> = bound.action_keys.iter().map(|k| k.to_text()).collect();
+        assert_eq!(keys, ["f16"]);
+        assert_eq!(hears("/session/old"), None);
+    }
 
     #[test]
     fn ubuntu_is_gnome_and_plasma_is_not() {
