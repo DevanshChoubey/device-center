@@ -256,7 +256,7 @@ fn each_set_gets_only_its_own_commands() {
 fn the_model_id_is_asked_first_and_an_uncertain_model_nothing_else() {
     // Not listed; a set the sources disagree on; and a question answered with one byte changed, which is no id
     // (sharkfin 5402ec28, docs/PROTOCOL.md lines 38 to 42).
-    for id in [1, 2739, 4311, 0x00FF_0000] {
+    for id in [1, 3263, 4311, 0x00FF_0000] {
         let mut fake = Fake::new(0x3151, 0x5030, id);
         assert_eq!(fake.read(), Settings::default());
         assert_eq!(fake.sent, [packet(INFO, 0)], "{id}");
@@ -624,10 +624,11 @@ fn every_model_with_a_certain_command_set_is_changed() {
         }
     }
     let count = |field: &str| counts.get(field).copied().unwrap_or(0);
-    assert_eq!(count("Debounce true"), 146);
+    // 15 more since 2026-12-24, with a YC3123 chip: `boards.rs`.
+    assert_eq!(count("Debounce true"), 161);
     assert_eq!(count("Debounce false"), 49);
-    assert_eq!(count("ArrowSwap true"), 146);
-    assert_eq!(count("Brightness(Keys) true"), 145);
+    assert_eq!(count("ArrowSwap true"), 161);
+    assert_eq!(count("Brightness(Keys) true"), 160);
     assert_eq!(count("Brightness(Keys) false"), 72);
 }
 

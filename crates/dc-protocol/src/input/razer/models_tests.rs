@@ -114,6 +114,58 @@ fn the_newer_rates_are_the_ones_of_the_makers_app() {
     }
 }
 
+// derived-doc: gh123man/OpenSnek 9fc182b, docs/research/BASILISK_V4_HYPERSPEED_USB.md L29-L30: the brightness is set
+// with light 00 and read with 0A, as is the effect; a question for 00 is refused.
+#[test]
+fn one_mouse_alone_is_lit_by_the_number_0() {
+    let bytes = |id, length, a: &[u8]| report(0x1F, &Command::new(id, length, a.to_vec()));
+    let dim = bytes(wire::SET_BRIGHTNESS, 3, &[1, 0, 84]);
+    for product in [0x00EA, 0x00EB] {
+        let strip = InputSetting::Brightness(LightZone::Strip, 33);
+        let mut mouse = Mouse::new(Mood::Well, 1);
+        assert_eq!(set(product, &strip, &mut mouse).0, Ok(strip));
+        assert_eq!(
+            Frame::razer_light(product, dim.clone()).unwrap().bytes(),
+            dim
+        );
+        for wrong in [
+            bytes(wire::SET_BRIGHTNESS, 3, &[1, 0x0A, 84]),
+            bytes(wire::SET_BRIGHTNESS, 3, &[1, 0, 85]),
+            bytes(wire::SET_BRIGHTNESS, 3, &[0, 0, 84]),
+            bytes(wire::BRIGHTNESS, 3, &[1, 0]),
+            bytes(wire::SET_LIGHT, 6, &[1, 0, 4, 1, 0x28]),
+            bytes(wire::SET_DPI, 7, &[1, 0, 100, 0, 100]),
+            dim[..89].to_vec(),
+        ] {
+            assert!(
+                Frame::razer_light(product, wrong.clone()).is_err(),
+                "{wrong:02X?}"
+            );
+        }
+    }
+    for product in 0..=u16::MAX {
+        let taken = Frame::razer_light(product, dim.clone()).is_ok();
+        assert_eq!(taken, [0x00EA, 0x00EB].contains(&product), "{product:04X}");
+    }
+    assert!(Frame::new(Family::Razer, dim).is_err());
+}
+
+// derived-doc: openrazer d2ef6275, driver/razermouse_driver.c L2258-L2272 and L2336-L2349 (`00:40`, first with 0 and
+// then with 1), daemon/openrazer_daemon/hardware/mouse.py L1444 and L2046 (the rates); rztray 6518c4d,
+// crates/rzproto/src/catalog/gen/mice.rs L1872 and L2544 (`Hyper40`, the same rates).
+#[test]
+fn the_rate_of_the_later_wireless_mice_has_the_newer_command() {
+    for product in [0x009F, 0x00BE, 0x00BF] {
+        let rate = InputSetting::PollingRate(8000);
+        let mut mouse = Mouse::new(Mood::Well, 1);
+        assert_eq!(set(product, &rate, &mut mouse).0, Ok(rate.clone()));
+        assert!(!mouse.got.contains(&wire::SET_POLLING));
+        // 250 Hz is in neither list.
+        let quarter = InputSetting::PollingRate(250);
+        assert!(change(model(product), 0, &known(product), &quarter).is_none());
+    }
+}
+
 #[test]
 fn a_rate_that_is_kept_per_profile_is_not_written_to_another() {
     let rate = InputSetting::PollingRate(500);
@@ -270,12 +322,18 @@ fn the_models_have_what_their_evidence_shows() {
     let light = |z| [InputField::Light(z), InputField::Brightness(z)];
     let keys = light(LightZone::Keys);
     assert_eq!(changeable(0x0257), keys);
-    // The light of a BlackWidow V4 Pro 75% is dimmed by one source only.
-    assert_eq!(changeable(0x02B3), keys[..1]);
+    // Two sources dim the light of a BlackWidow V4 Pro 75% now, and nobody was seen to.
+    assert_eq!(changeable(0x02B3), keys);
+    assert_eq!(known(0x02B3).not_tried, [keys[1]]);
+    // The sources dim a Tartarus V2 by two different numbers.
+    assert_eq!(changeable(0x022B), keys[..1]);
     let v3 = changeable(0x0099);
     assert!(!v3.contains(&InputField::SleepAfter) && v3.contains(&InputField::Wheel));
-    // A DeathAdder V4 Pro gave two rates to the two questions.
-    assert_eq!(changeable(0x00BE), [InputField::Dpi]);
+    // A DeathAdder V4 Pro gave two rates to the two questions; the newer one is the one that counts.
+    assert_eq!(
+        changeable(0x00BE),
+        [InputField::Dpi, InputField::PollingRate]
+    );
     // A light that stays dark after 0.
     let zero = InputSetting::Brightness(LightZone::Logo, 0);
     assert!(change(model(0x00D4), 0, &known(0x00D4), &zero).is_none());

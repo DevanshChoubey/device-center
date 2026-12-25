@@ -496,7 +496,7 @@ impl Script {
 
     /// A Buds T200 Lite (`065052`, reply `00 52 50 06`; derived-private: PN-OPPO-119): no noise
     /// control, switches `06 11`, preset id 0 (Balanced).
-    fn t200_lite() -> Self {
+    pub(super) fn t200_lite() -> Self {
         Self::head("Realme Buds T200 Lite", [0x52, 0x50, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
             .push_step(step(

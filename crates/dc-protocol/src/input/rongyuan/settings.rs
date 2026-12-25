@@ -230,6 +230,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::LayoutOptions
+        | InputField::StraightLines
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::ScrollReversed
@@ -275,6 +276,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
+        | InputField::StraightLines
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::ScrollReversed
@@ -391,6 +393,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::WheelAcceleration(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
+        | InputSetting::StraightLines(_)
         | InputSetting::SmartReel(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::ScrollReversed(_)

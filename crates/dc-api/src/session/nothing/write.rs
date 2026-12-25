@@ -235,10 +235,13 @@ fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
         // The table shown with this press changed. Once the device reported, that is the reported
         // table itself exactly when the press does what was asked.
         NothingSetting::Gesture(change) => {
+            let mut offered = n.choices.gestures.iter();
+            let both = offered
+                .any(|c| c.both_earbuds && c.control == change.control && c.press == change.press);
             let want = n
                 .gestures
                 .value()
-                .map(|w| gesture::changed(w.shown(), change));
+                .map(|w| gesture::changed(both, w.shown(), change));
             want.is_some_and(|want| run_op(&mut n.gestures, &want, exact, op))
         }
     }
@@ -410,9 +413,9 @@ fn gesture_request(
         return Err(ApiError::StateUnknown { feature });
     }
     let write = match model.battery {
-        BatteryLayout::Buds => GestureWrite::Changed(change),
+        BatteryLayout::Buds => gesture::earbud_write(model.id, change),
         BatteryLayout::Single => {
-            let whole = gesture::changed(table, change);
+            let whole = gesture::changed(false, table, change);
             GestureWrite::WholeHeadphone(
                 whole
                     .try_into()

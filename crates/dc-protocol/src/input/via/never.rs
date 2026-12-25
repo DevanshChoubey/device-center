@@ -1,12 +1,13 @@
 //! What a VIA keyboard is never sent.
+//!
+//! The light below the keys, the LED matrix and the light before version 11 were on it until 2026-12-24. The coordinator opened them, on the owner's
+//! general request, where two sources agree: `docs/research/unblock.md`.
 
 use crate::input::guard::NeverSent;
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
     NeverSent { command, name, why }
 }
-
-const NOT_KEPT: &str = "nobody shows that a keyboard kept it";
 
 const NO_LOCK: &str = "its lock is left to the person at the keyboard";
 
@@ -25,17 +26,8 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "set a value of the keyboard's own",
         "what it means differs per keyboard",
     ),
-    never(0x0702, "set the light below", "not verified"),
     never(0x0704, "set the sound", "not verified"),
-    never(0x0705, "set the LED matrix", "not verified"),
-    never(0x0780, "set the brightness before version 11", NOT_KEPT),
-    never(0x0781, "set the effect before version 11", NOT_KEPT),
-    never(0x0782, "set the speed before version 11", NOT_KEPT),
-    never(0x0783, "set the colour before version 11", NOT_KEPT),
-    never(0x0900, "keep the light before version 11", NOT_KEPT),
-    never(0x0902, "keep the light below", "not verified"),
     never(0x0904, "keep the sound", "not verified"),
-    never(0x0905, "keep the LED matrix", "not verified"),
     never(0x0A00, "memory reset", "it deletes all settings"),
     never(0x0B00, "bootloader", "the keyboard stops being one"),
     never(0x0E00, "read macros", "they may hold passwords"),

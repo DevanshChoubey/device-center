@@ -83,12 +83,17 @@
       { id: "ntcmf", name: "Gym Buds 2a", model: "CMF Buds 2a", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.21" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [noise3] },
-          { title: "Sound", rows: [eq("pop", CMF), sw("bass", "Enhanced bass", "on", undefined, ONLY), dash("Bass level", "Not known on this model yet")] },
-          { title: "Controls", rows: [latency(ONLY), multi(f)] }] }) },
+          { title: "Sound", rows: [eq("pop", CMF), ...bass(f)] },
+          { title: "Controls", rows: [latency(), multi(f)] }] }) },
+      { id: "ntneo", name: "Bus Buds", model: "CMF Buds Neo", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.69" },
+        page: (d, f) => ({ groups: [
+          { title: "Noise control", rows: noise(f) },
+          { title: "Sound", rows: [eq("pop", CMF.filter(o => o[0] !== "dirac" && o[0] !== "custom")), sw("bass", "Enhanced bass", "on", undefined, ONLY), dash("Bass level", "Not known on this model yet"), dash("Spatial audio", OFF)] },
+          { title: "Controls", rows: [latency(), multi(f)] },
+          { title: "Gestures", rows: [...side("l", "Left"), ...side("r", "Right")] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
         page: () => ({ readOnly: "Device Center only shows the settings of this model. Change them in the Nothing X app.", groups: [
-          { title: "Sound", rows: [eq("balanced", BASIC)] },
-          { title: "Controls", rows: [latency()] }] }) },
+          { title: "Sound", rows: [eq("balanced", BASIC)] }] }) },
       { id: "ntclip", name: "Clip Buds", model: "CMF Clip Pro", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.4" },
         page: () => ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
     ],
@@ -116,9 +121,10 @@
       "nothing-gesture-wait": ["Gesture waiting", { dev: "ntpro2", f: { l2: "next>play" } }],
       "nothing-gesture-failed": ["Gesture not confirmed", { dev: "ntpro2", f: { l2: "next!play" } }],
       "nothing-headphone": ["Headphone (1): curve only read", { dev: "nthead" }],
-      "nothing-open": ["Ear (open): nothing can be changed", { dev: "ntopen" }],
+      "nothing-open": ["Ear (open) that told only its preset: nothing can be changed", { dev: "ntopen" }],
       "nothing-clip": ["CMF Clip Pro: only recognised", { dev: "ntclip" }],
-      "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels, bass only read, its level not known", { dev: "ntcmf" }]
+      "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels", { dev: "ntcmf" }],
+      "nothing-neo": ["CMF Buds Neo: bass only read, its level not known", { dev: "ntneo" }]
     }
   });
 }

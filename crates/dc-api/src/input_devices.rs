@@ -58,6 +58,7 @@ mod live;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
 mod not_tried;
+pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 mod talk;
 mod words;

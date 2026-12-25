@@ -510,17 +510,28 @@ Listed for their settings (`razer/wired.rs`). They are asked for one setting, to
   and E found the reports on the interface with the mouse usage, as R does.
 - 02B3 is wireless; no source read here asks its battery.
 
+### Added on 2026-12-24
+
+The rows are in `razer/has.rs`, `wired.rs`, `keyboards.rs` and `mice.rs`, each with "not tried" where nobody was seen to change it; the
+sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
+
+- **Settings:** polling 00:40 of 009F, 00BE, 00BF; lights of 00EA and 025A; brightness of 02B3; sleep time of 00D0, 00D1.
+- **Light number 0:** 00EA and 00EB take their light by the number 0 and give it back as 0A. `Frame::razer_light` allows the 0 for these
+  two ids only; `Frame::new` still refuses it everywhere.
+- **New, wireless and their cables:** 00EB, 025C, 02BA, 02B9, 02CC, 02CD. For the last three the usage is taken from their sisters.
+- **New, by cable:** mice 0068, 006A, 0093, 0096, 00A1; keyboards and keypads 021E, 0226, 0227, 0228, 022B, 0241, 0243, 024E, 025D, 025E,
+  0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. An 0287 or 028D with firmware from 1.5 on has
+  another usage (000C:0001) and is not found.
+
 ### Left out
 
-- **Polling rate of 009F, 00C3, 00BE, 00BF:** O and RT have 00:40, M changed it with 00:05. On a 00BE the two questions gave
+- **Polling rate of 00C3** (009F, 00BE and 00BF are open since 2026-12-24, with 00:40): O and RT have 00:40, M changed it with 00:05. On a 00BE the two questions gave
   different rates (M L1077-L1085), and on the older receiver of the 00C3's sister OM measured that 00:40 is stored and changes nothing. So which one
   counts is not known. For 009E RT and M agree on 00:05, for 00C1 O, RT and FN (real) on 00:40.
 - **Polling rate of 00C2:** O has 00:05, RT 00:0E.
-- **Lights of 025A:** O has light number 05, RT 00, and tried 00 on a real one.
 - **Stages of 00BE, 00BF:** this mouse stores a change and does not use it (JR, see `docs/research/input/remapping.md`).
 - **Stages of 0065:** O has a table, RT only one resolution. **0067:** a change of its profile 1 alone is accepted and dropped (cepheiden, same
   file), and M got no table.
-- **Sleep time of 00D0, 00D1:** only O; RT says that they have none.
 - **Sleep time of the keyboards:** only RT, 15 to 60 minutes; and it wrote it to a real 025A alone.
 - **250 Hz on the Pro Click V2 family:** O and RT list it, but O's own code for 00:05 has no byte for it.
 - **00B9**: right after a change the mouse can still give the old stages (S, `USB_PROTOCOL.md` L405). It is asked twice; if both are the
@@ -533,17 +544,12 @@ Listed for their settings (`razer/wired.rs`). They are asked for one setting, to
 - **00D6, 00D7**: the logo. M saw it change, O and RT do not list it.
 - **001F**: its resolution has an older command (04:01) that nobody tried. **0065**: it gives its resolution forward and back as 0.
 - **00E2, 00E3, 00E7, 00E8, 00A8**: scroll wheel: 02:94 is refused (S). Newer commands (02:30) have one source for each model.
-- **00EA**: its light is written as 00 and read as 0A (S), so a change could not be confirmed.
-- **02B3**: brightness and polling: only RT.
-- **0093, 0068** (Naga Classic, Mamba HyperFlux): M tested them; O does not have them, so the resolution has one source.
-- **0096** (Naga X), **00EB** (Basilisk V4 HyperSpeed, cable), **02CD** (Joro), **02CC** (BlackWidow V4 Low-profile HyperSpeed, cable): tested by
-  owners, but no source gives the usage of their interface.
+- **02B3**: polling: O's pull request 2941 has 00:40, A1mAssist/OpenSynapse 00:0E.
 - **Docks** (00A4, 00F1, 00CF, 00B3): what answers is the mouse on them, and they do not say which one.
 - **0024, 0025, 0032, 003E, 003F** (Mamba 2012, Ouroboros, Naga Epic Chroma): only O.
-- **Every other Razer mouse and keyboard**: only O or R. B names more as working (BlackWidow 2019, Cynosa V2, Huntsman V2 Tenkeyless,
-  Tartarus V2) without saying what was changed.
+- **Every other Razer mouse and keyboard**: only O or R. What was found for others, and the record that would open each: [unblock.md](research/unblock.md).
 
-Not offered on any model: low battery threshold (the sources disagree on its values), sensitivity of the smart reel and
+Not offered on any model: low battery threshold (the sources agree since 2026-12-24, but it is on `NEVER_SENT`: the owner is asked), sensitivity of the smart reel and
 strength of the acceleration (35K only), colours per light, wave and reactive.
 
 Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
@@ -668,10 +674,10 @@ same moment can lose its answer.
 - **Other receivers** that T and W list (other 3151 products and other vendors): no source used here saw one work and says
   whether it belongs to a keyboard or a mouse.
 - **Mouse buttons.** OM and IX change them on real mice with the same bytes (`50`, profile, button, and four bytes from byte 8), and `D0`
-  reads them. But `50` is on the list of commands that are never sent, because it writes the model number elsewhere in the family. That
-  list is not loosened by the rule above, so the buttons stay closed until the owner decides.
-- **Lift-off distance, straight lines and ripple of mice.** OM and IX agree (bytes 52, 53 and bit 2 of 12). Device Center has no such settings yet;
-  they are written back as they were read.
+  reads them. But `50` is on the list of commands that are never sent, because it writes the model number elsewhere in the family. The
+  owner approved it for the ids where both saw it work, and there is none: OM saw 1755 and 1851, IX 1506. So the buttons stay closed.
+- **Ripple control of mice** (bit 2 of byte 12). OM and IX call it ripple, d3m3nk0/attack-shark-r2-r3-linux and three others motion sync. It is
+  written back as it was read. Lift-off distance (byte 52) and straight lines (byte 53) can be changed since 2026-12-24.
 - **3151:5026** (Attack Shark X82 Pro HE): T reports a level 20 to 30 points too high while its cable charges
   it, and nothing in the reply says that the cable is in.
 
@@ -685,7 +691,9 @@ debounce in the other. A model is asked its settings only when its set is certai
 - 55 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
   ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
 
-44 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+15 keyboards with a YC3123 chip, since 2026-12-24: the maker's list, the chip in the board's name and five real keyboards of that chip agree.
+
+29 named models do not pass, most of them with an RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** By cable only. What two separate sources say of a command set can be changed on every model of that set; the reason a model
@@ -716,7 +724,7 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 - **Light of 1151** (known harm): it stores each colour at 40 % of what it was given, so every write makes it darker (F).
 - **Light of 2299:** the maker calls the board "no light". That is from its name alone.
 - **Report rate.** 03 is never sent. The FUN60 Ultra stores the rate and does not use it (O).
-- **44 names with an uncertain set, and the receivers of keyboards**: read as far as before, not changed.
+- **29 names with an uncertain set, and the receivers of keyboards**: read as far as before, not changed.
 
 **4211 and 4212.** D switched profiles and light effects on a real 4211, and changed debounce and options and read them back.
 Its commit does not say which option; what each byte means it read in the firmware. Its transport is adapted from M, so the two are one
@@ -1093,7 +1101,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | S and OL disagree on the fourth fade time and the width of the mode |
+| 0x1982 keyboard backlight | Settled on 2026-12-24 (Logitech's own paper: there is no fourth fade time). Not built: setting a level switches the automatic mode off, so it needs a switch back |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 how finely the wheel counts | The kernel sets it |
@@ -1416,9 +1424,12 @@ happened. The light is set, read, and only then kept, once.
 same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
 every other keyboard the page says that nobody has tried it.
 
-**Closed although two sources agree,** because these commands are on the list of what is never sent: the light below (`07 02`, Remap and
-rumcake), the LED matrix (`07 05`, rumcake and QMK), and the light up to version 10 (`07 80` to `83`, vial-gui, vitaly and the VIA app). The
-owner decides whether they come off it. Knobs (`15`) have one source, macros are left out.
+**Approved by the owner on 2026-12-24,** where two sources agree: the light below (`07 02`, `08 02`, `09 02`, version 11 and later; Remap, rumcake, and a
+real one in mymakercorner/nazg), the LED matrix (`07 05`, `08 05`, `09 05`, version 12 and later; rumcake and QMK, **no real keyboard on record**),
+and the light up to version 10 (`07 80` to `83`, then `09`; vial-gui, vitaly, and real ones in Sora-bluesky/kbd-signal and
+diude1/Matrix-Vial-Light). Set, read back, and only then kept, once. The last two are marked "not tried": nobody wrote that `09` there survived
+unplugging, and it keeps every light at once. With rumcake, effect 0 may not switch the light off; the read-back shows it. Knobs (`15`) have
+one source, macros are left out.
 
 **Questions.** Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
 **B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two
@@ -1455,7 +1466,6 @@ user refreshes, or after a day. It is then a keyboard that can't be controlled y
   a name; the others are `LightEffect::Unknown`, and only the one in use can be chosen, with another colour or speed.
 - A keyboard that shows no RGB matrix is asked for its backlight. One that is at 0 and steady looks like a question sent
   back, so it is not shown until it is switched on at the keyboard.
-- Underglow from version 11 on, and LED matrix, are not asked: no real keyboard was seen to answer.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
 ### Access on Linux

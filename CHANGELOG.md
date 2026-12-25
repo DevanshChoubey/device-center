@@ -37,17 +37,29 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   without a receiver: battery and settings. Not on macOS.
 - Logitech devices that have it: how fast a turn frees the wheel, scroll direction, thumb wheel direction, pointer speed, and whether F1 to F12 need
   Fn.
+- More settings can be changed on earbuds. CMF Buds Neo: noise control, equalizer, low latency, two devices, gestures. CMF Buds 2a: bass, low latency.
+  CMF Buds: low latency. Nothing Ear (open): low latency, gestures. Galaxy: equalizer on Buds Core, Buds3 and Buds FE, low latency on Buds Core,
+  ambient level on Buds2 Pro, ambient and noise cancelling levels on Buds3 Pro. OnePlus: Dynamic Bass on Nord Buds 3 Pro and Buds Pro 3, equalizer on
+  Buds Pro 2 and Nord Buds 3, gestures and find on Buds 4. Edifier: equalizer on W820NB Plus and Fit900NB, sound mode on W820NB Plus and W830NB.
+- Headsets with a dongle: HyperX Cloud III Wireless, Cloud Alpha Wireless and SteelSeries Arctis Nova 5 and 5X. Power-off timer on Logitech PRO X, G535
+  and G935 and HyperX Cloud III S; sidetone on Cloud II Wireless; sidetone and timer on Arctis Nova 7 and 7X with newer firmware.
+- 31 more Razer mice, keyboards and keypads; more lights, polling rates and sleep times.
+- Lift-off distance and straight lines on Attack Shark, AJAZZ and related mice. Settings on 15 more keyboards of the MonsGeek and Akko family. On VIA
+  keyboards the light below the keys, the LED matrix and the light of older firmware.
 - None of these changes for mice and keyboards was checked on a real device. The app says so for models on which nobody was seen to do it.
 - `dcx input set` takes `dpi-shift`, `dpi-start` and `lift-off`. `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
 
 ### Changed
 
 - A Logitech device that moves from its receiver to Bluetooth is listed once.
+- Custom ambient sound is only shown on Galaxy Buds2, Buds2 Pro, Buds3 Pro, Buds FE and Buds Core, because a change could alter another setting.
+- Noise control of the OnePlus Nord Buds 2 is only shown: the sources disagree on its values.
 - `dcx input keys --json` names what a button does to the mouse, such as "dpi-next", where it said {"other":"dpi"}.
 
 ### Fixed
 
 - `dcx` has the same room for its work on every system: Windows gives a program little, and some commands came close to it.
+- HyperX Cloud II Wireless (with HP's USB id) was never found.
 - Keep music quality, turned on during a call, could leave the headset in call quality for good (Linux).
 - Keep music quality was forgotten after a restart, and could pick a microphone that hears nothing (macOS).
 - An old battery level could be shown with the time of a newer one on the Batteries page.

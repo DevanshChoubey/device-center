@@ -122,6 +122,7 @@ impl Item {
                 | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
+                | InputField::StraightLines
                 | InputField::WheelRelease
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
@@ -168,6 +169,7 @@ impl Item {
                 InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
+                | InputField::StraightLines
                 | InputField::WheelRelease
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed

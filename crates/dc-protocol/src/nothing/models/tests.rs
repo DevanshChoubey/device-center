@@ -25,8 +25,8 @@ fn every_model_matches_upstream_caps() {
             BatteryLayout::Buds
         };
         assert_eq!(m.battery, layout, "{at}: battery");
-        // The CMF Buds 2a is the one noise table we do not follow: see its own test.
-        if m.id != 0xB185 {
+        // The CMF Buds 2a, the first CMF Buds and the Neo are the noise tables we do not follow: see their own tests.
+        if ![0xB185, 0xB168, 0xB193].contains(&m.id) {
             assert_eq!(sorted(m.noise.0), row.noise, "{at}: noise bytes");
         }
         let c = m.caps;

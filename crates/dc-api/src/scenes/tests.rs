@@ -852,6 +852,7 @@ fn the_newer_settings_are_set_after_the_stages_they_count() {
             "Off",
         ),
         (InputSetting::PointerSpeed(120), "Pointer speed", "120%"),
+        (InputSetting::StraightLines(true), "Straight lines", "On"),
         (
             InputSetting::FnKeysFirst(true),
             "F1 to F12 without Fn",

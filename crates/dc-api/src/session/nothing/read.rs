@@ -539,13 +539,13 @@ mod tests {
         assert_eq!(raw_of(&s.nothing.as_ref().unwrap().enhanced_bass), Some(6));
     }
 
-    // Three clients run on real CMF Buds 2a agree on the first byte and on no level (`WRITES_OFF`).
-    // The bytes are derived-doc: 02, 05, 06 and 0A are each a level in at least one of them.
+    // The sources of the CMF Buds Neo agree on the first byte and on no level (`WRITES_OFF`).
+    // The bytes are derived-doc: 02, 05, 06 and 0A are each a level in at least one of them, and a real pair said 05.
     #[test]
     fn a_disputed_bass_level_is_never_read() {
-        let buds_2a = model_by_id(0xB185).unwrap();
+        let neo = model_by_id(0xB193).unwrap();
         let (mut s, _) = ear();
-        set_identity(&mut s, buds_2a);
+        set_identity(&mut s, neo);
         for kind_ in [kind::BASS_RET, kind::BASS_STATE] {
             for (enabled, byte) in [(true, 2), (true, 5), (true, 6), (true, 0x0A), (false, 0)] {
                 let frame = Frame {
@@ -554,8 +554,8 @@ mod tests {
                     seq: 1,
                     payload: vec![u8::from(enabled), byte],
                 };
-                let message = decoded(Some(buds_2a), &frame).unwrap();
-                apply(&mut s, buds_2a, message, live());
+                let message = decoded(Some(neo), &frame).unwrap();
+                apply(&mut s, neo, message, live());
                 assert_eq!(
                     s.nothing.as_ref().unwrap().enhanced_bass,
                     Reading::Value {

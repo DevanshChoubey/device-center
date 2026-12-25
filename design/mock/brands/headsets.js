@@ -40,7 +40,7 @@ KIT.brand({
       parts: HEADSET.one(null, { word: "High" }),
       page: () => ({ groups: [
         { title: "Microphone", rows: [HEADSET.loud()] },
-        { title: "Power", rows: [HEADSET.no("Turn off when not used", "What is known about changing it on this model is contradictory, so Device Center does not try.")] }] }) },
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "2", "5", "10", "15", "30"])] }] }) },
     { id: "hsvoid", name: "Corsair Void Elite Wireless", model: "Headset with a USB dongle", brand: "Corsair", cls: "headphones", dongle: true, tone: "#d9b62c",
       parts: HEADSET.one(62),
       page: () => ({ readOnly: "Device Center only reads the battery of this model.", groups: [{ title: "Settings", rows: [
@@ -51,7 +51,12 @@ KIT.brand({
       page: (d, f) => ({ groups: [
         { title: "Microphone", rows: [{ type: "choice", key: "side", title: "Hear your own voice", sub: "Also called sidetone or microphone monitoring", value: fv("kit.model") === "unsaid" ? "unsaid" : "1", options: [["0", "Off"], ["1", "On"]],
           words: v => ({ unsaid: "the headset says it only after a change", 0: "Off", 1: "On" })[v] }] },
-        { title: "Power", rows: [HEADSET.no("Turn off when not used", "How to change it on this model is not confirmed yet.")] }] }) }
+        { title: "Power", rows: [HEADSET.timer("20", ["10", "20", "30"])] }] }) },
+    { id: "hsalpha", name: "HyperX Cloud Alpha Wireless", model: "Headset with a USB dongle", brand: "HyperX", cls: "headphones", dongle: true, tone: "#d64545",
+      parts: HEADSET.one(54),
+      page: () => ({ groups: [
+        { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "How to change it on this model is not confirmed yet.")] },
+        { title: "Power", rows: [HEADSET.timer("20", ["0", "10", "20", "30"])] }] }) }
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
@@ -73,11 +78,12 @@ KIT.brand({
     "headset-logitech-low": ["Logitech G733: battery low", { dev: "hslogilow" }],
     "headset-logitech-charging": ["Logitech G733: charging, no level", { dev: "hslogicharging" }],
     "headset-logitech-wait": ["Logitech G733: level waiting", { dev: "hslogi", f: { side: "30>60" } }],
-    "headset-prox": ["PRO X Wireless: no timer", { dev: "hsprox" }],
+    "headset-prox": ["PRO X Wireless: sidetone and timer", { dev: "hsprox" }],
     "headset-corsair": ["Corsair Void Elite: battery only", { dev: "hsvoid" }],
-    "headset-hyperx": ["Cloud III S: on or off", { dev: "hscloud" }],
+    "headset-hyperx": ["Cloud III S: on or off, no Never", { dev: "hscloud" }],
+    "headset-alpha": ["Cloud Alpha Wireless: timer only", { dev: "hsalpha" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
     "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
-    "headset-hyperx-unsaid": ["Cloud III S: sidetone not said yet", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]
+    "headset-hyperx-unsaid": ["Cloud III S that does not answer for its sidetone", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]
   }
 });

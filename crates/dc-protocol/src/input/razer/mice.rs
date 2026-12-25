@@ -175,6 +175,11 @@ pub static MODELS: &[Model] = &[
         3,
         (0x0001, 0x0003),
     ),
+    elsewhere(
+        mouse(0x00EB, "Basilisk V4 HyperSpeed", Cable, 0x1F, 31),
+        3,
+        (0x000C, 0x0001),
+    ),
 ];
 
 #[cfg(test)]
@@ -214,6 +219,7 @@ mod tests {
         (0x00E2, 0x00E3),
         (0x00E5, 0x00E6),
         (0x00E7, 0x00E8),
+        (0x00EB, 0x00EA),
     ];
 
     fn entry(product: u16) -> &'static Model {

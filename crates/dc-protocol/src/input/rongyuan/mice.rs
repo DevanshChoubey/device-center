@@ -13,6 +13,8 @@
 //! The highest rate is in the maker's name of the board (`..._1k_8k`: 1000 by cable, 8000 by the receiver). `OpenMouse` read
 //! or set 8000 on five of these. One without such a name is set to 1000 at most.
 
+use dc_core::input::LiftOff;
+
 /// What may be changed on a mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Mouse {
@@ -23,6 +25,25 @@ pub(super) struct Mouse {
     pub(super) rate: u16,
     /// Whether its debounce is in milliseconds. 3441 keeps twice that (epomaker-linux, `crates/pan1080-codec/src/lib.rs`).
     pub(super) debounce: bool,
+    /// Its lift-off distances, in the order of their numbers; empty when its sensor's are not known.
+    pub(super) heights: &'static [LiftOff],
+}
+
+/// The lift-off distances of a PAW3395 (1 and 2 mm): `OpenMouse` (`src/gearhub/index.ts` lines 146 to 157) and
+/// d3m3nk0/attack-shark-r2-r3-linux a9e1841 (`r2-linux/docs/pan1080-protocol.md` lines 167 to 180).
+const TWO: &[LiftOff] = &[LiftOff::Low, LiftOff::High];
+/// The ones of a PAW3950 or 3955 (0.7, 1 and 2 mm), from the same two.
+const THREE: &[LiftOff] = &LiftOff::ALL;
+
+/// By the sensor in the maker's record; the one of 2285 is from `OpenMouse`.
+const fn heights(id: u32, dpi: u16) -> &'static [LiftOff] {
+    match (id, dpi) {
+        // The board's name and the record give another sensor, or the record gives none.
+        (2261 | 3540 | 3541 | 3766 | 3897, _) => &[],
+        (3053, _) | (_, 26_000) => TWO,
+        (3806 | 3849, _) | (_, 30_000 | 42_000) => THREE,
+        (_, _) => &[],
+    }
 }
 
 /// Those whose settings were changed on a real one and read back: 1755 and 1851 (`OpenMouse`,
@@ -35,6 +56,7 @@ const fn mouse(id: u32, dpi: u16, rate: u16) -> Mouse {
         dpi,
         rate,
         debounce: id != 3441,
+        heights: heights(id, dpi),
     }
 }
 
