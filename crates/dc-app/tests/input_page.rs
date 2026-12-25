@@ -105,6 +105,40 @@ fn how_a_mouse_moves_has_a_group_of_its_own() {
     assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::High)]);
 }
 
+/// A Naga V2 Pro, whose wheel has numbered stages.
+fn staged_wheel() -> InputSnapshot {
+    let mut s = mouse();
+    s.settings = Some(settings(&[(
+        can(InputField::WheelStage, Limits::Choices((1..=6).collect())),
+        InputSetting::WheelStage(2),
+    )]));
+    s
+}
+
+// derived-doc: the texts are the mock's (design/mock/unblock.js, scene unb-wheel, approved as above).
+#[test]
+fn a_wheel_with_stages_has_their_numbers() {
+    let (mut rig, fake) = page(staged_wheel());
+    let texts = [
+        "Wheel",
+        "Wheel stage",
+        "How the wheel feels when it turns. Which feel a number has is set in the maker's app.",
+        "1",
+        "6",
+    ];
+    shows("wheel stage", &rig, &texts);
+    hides("wheel stage", &rig, &["How the wheel turns", "7"]);
+    rig.click("Wheel stage: 4");
+    assert_eq!(fake.sets(), [InputSetting::WheelStage(4)]);
+
+    let (rig, _) = page(failed(staged_wheel(), InputSetting::WheelStage(6)));
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t.contains("Still stage 2")),
+        "{shown:?}"
+    );
+}
+
 #[test]
 fn a_light_below_the_keys_is_named_so() {
     let mut s = keyboard();
@@ -1016,7 +1050,7 @@ fn every_page_leads_home() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let failing = InputSetting::PollingRate(500);
-    let scenes: [(&str, InputSnapshot, f32); 15] = [
+    let scenes: [(&str, InputSnapshot, f32); 16] = [
         ("input_stored", g502x(), 1100.0),
         ("input_onboard_on", g502x_blank(true), 900.0),
         ("input_onboard_off", g502x_blank(false), 900.0),
@@ -1036,6 +1070,7 @@ fn the_pages_match_their_snapshots() {
             780.0,
         ),
         ("input_mouse", mouse(), 1640.0),
+        ("input_wheel_stage", staged_wheel(), 780.0),
         (
             "input_mouse_wait",
             pending(mouse(), stages(&[400, 800, 1600, 3200], 3)),

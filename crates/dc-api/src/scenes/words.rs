@@ -508,6 +508,7 @@ fn input(setting: &InputSetting) -> Words {
             };
             of("A fast turn frees the wheel", value)
         }
+        InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),
         InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
         InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),

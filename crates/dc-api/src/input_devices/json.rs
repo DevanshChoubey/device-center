@@ -161,7 +161,7 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
-        InputSetting::WheelRelease(v) => json!(v),
+        InputSetting::WheelRelease(v) | InputSetting::WheelStage(v) => json!(v),
         InputSetting::PointerSpeed(v) => json!(v),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
@@ -348,6 +348,7 @@ mod tests {
         for (setting, shown) in [
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
+            (InputSetting::WheelStage(3), json!(3)),
             (InputSetting::PointerSpeed(105), json!(105)),
             (InputSetting::ScrollReversed(true), json!(true)),
             (InputSetting::FnKeysFirst(false), json!(false)),

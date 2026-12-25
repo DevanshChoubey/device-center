@@ -184,6 +184,7 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => *stage < 10,
         // 0 is not a speed (`dc_protocol`'s Logitech module).
         InputSetting::WheelRelease(speed) => *speed != 0,
+        InputSetting::WheelStage(stage) => (1..=6).contains(stage),
         InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,

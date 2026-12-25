@@ -119,6 +119,7 @@ impl Group {
             | InputField::WheelAcceleration
             | InputField::SmartReel
             | InputField::WheelRelease
+            | InputField::WheelStage
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed => Self::Wheel,
             InputField::Profile | InputField::OnboardProfiles => Self::Profiles,

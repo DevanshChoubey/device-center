@@ -6,7 +6,7 @@ use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
 
 use super::lighting::ANY_LED;
 use super::settings::{
-    self as wire, Command, DPI_MIN, FIRST, LONG_SLEEP_RANGE, SLEEP_RANGE, STAGES_MAX,
+    self as wire, Command, DPI_MIN, FIRST, LONG_SLEEP_RANGE, SLEEP_RANGE, STAGES_MAX, WHEEL_STAGES,
 };
 
 /// Whether a device has several stored profiles.
@@ -300,6 +300,7 @@ impl Has {
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelStage
             | InputField::Light(_)
             | InputField::Brightness(_) => true,
             InputField::SleepAfter
@@ -346,6 +347,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::WheelStage
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
@@ -384,6 +386,7 @@ impl Has {
                 | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::WheelRelease
+                | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
@@ -416,6 +419,9 @@ impl Has {
                     SLEEP_RANGE
                 };
                 Limits::Range { min, max, step }
+            }
+            InputField::WheelStage => {
+                Limits::Choices((FIRST..=WHEEL_STAGES).map(u16::from).collect())
             }
             InputField::Brightness(_) => Limits::Range {
                 min: self.dimmest,

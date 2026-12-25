@@ -289,6 +289,7 @@ Each of the `settings` has:
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `wheel-stage` | The number of the wheel's stage, from 1. What each feels like is set in the maker's app | `one_of` |
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
 | `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
 | `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |

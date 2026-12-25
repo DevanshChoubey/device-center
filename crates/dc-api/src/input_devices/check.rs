@@ -89,7 +89,6 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => format!("{s} s"),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
-        InputSetting::WheelRelease(speed) => speed.to_string(),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
@@ -100,7 +99,9 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
-        InputSetting::Profile(n)
+        InputSetting::WheelRelease(n)
+        | InputSetting::WheelStage(n)
+        | InputSetting::Profile(n)
         | InputSetting::Layers(n)
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
@@ -142,6 +143,7 @@ fn name(field: InputField) -> String {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::WheelRelease
+        | InputField::WheelStage
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed

@@ -273,11 +273,18 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
+| 15:80 | 15:00 | wheel stage, Naga V2 Pro alone | profile, stage from 1 | 1 to 6, profile 1 alone | not on this one: RTX, RZX |
 | 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
 | 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
 
 - **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
   300 s on a real mouse and read both back with 07:83.
+- **Wheel stage** (00A7, 00A8): **RTX** anoraknophobia/RazerTux 552afae7 (GPL-2.0), `docs/hardware-notes.md` L75-L79 and `razertux/razer/naga_v2_pro.py`
+  L196-L206: its author recorded the maker's app on an own Naga V2 Pro (2026-10-27) and changes the stage with the same bytes. **RZX** jonasthim/razinux
+  795f88e8 (MIT), `docs/research/naga-v2-pro-haptic-wire.md` L22: read from the maker's own code, never sent to a mouse. Both: length 2, profile and stage from 1.
+  The number is a place in the list of stages that are switched on (RZX), so no name is shown and a mouse may have fewer than six. RTX does not say if its mouse
+  was on the cable or the receiver: the receiver counts as not tried. The commands that write what a stage is (15:03, 04, 07, 09) and 15:08 are not sent.
+  RTX saw the front button stop changing the stage after the maker's app had run; it puts that down to the app, not to these commands.
 - **Sleep time of the 02C9**: 15 to 60 minutes (RT `keyboards.rs` L1732 and `protocol.md` L296; B `features.rs` L244-L269, and B's
   pull request 28, where the owner of a real 02C9 lists the sleep time as working). The longer times go through a check of their own
   (`Frame::razer_sleep`); every other device is still refused more than 900. `07:88` is asked first, on reading and right before a
@@ -452,8 +459,8 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:008D | Naga Left Handed Edition | 1F | 20000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | none | O, RT | M L1191-L1195 |
 | 1532:008F | Naga Pro, cable | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, keys | stages, sleep | none | O, RT | M L697-L700 |
 | 1532:0090 | Naga Pro, receiver | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, keys | stages, sleep | none | O, RT | M L692-L696 |
-| 1532:00A7 | Naga V2 Pro, cable | 1F | 30000 | several | DPI, polling; brightness and effect: logo, keys | stages, sleep | none | O, RT | M L995-L999 |
-| 1532:00A8 | Naga V2 Pro, receiver | 1F | 30000 | several | DPI, polling, sleep; brightness and effect: logo, keys | stages | none | O, RT | S `2026-10-06-naga-v2-pro-wireless`; M L988-L994 |
+| 1532:00A7 | Naga V2 Pro, cable | 1F | 30000 | several | DPI, polling, wheel stage; brightness and effect: logo, keys | stages, sleep | none | O, RT | M L995-L999; wheel stage: RTX, RZX |
+| 1532:00A8 | Naga V2 Pro, receiver | 1F | 30000 | several | DPI, polling, sleep; brightness and effect: logo, keys | stages, wheel stage | none | O, RT; wheel stage: RZX | S `2026-10-06-naga-v2-pro-wireless`; M L988-L994 |
 | 1532:00B4 | Naga V2 HyperSpeed, receiver | 1F | 30000 | one | DPI, stages, polling, sleep | none | none | O | S `2026-12-07-naga-v2-hyperspeed`; M L983-L987 |
 | 1532:00E7 | Naga V3 Pro, cable | 1F | 50000 | several | DPI, stages, polling, sleep; brightness and effect: logo, wheel, keys | none | none | P 2904 | S `2026-10-18-naga-v3-pro-wired`; M L706-L708 |
 | 1532:00E8 | Naga V3 Pro, receiver | 1F | 50000 | several | DPI, stages, polling, sleep; brightness and effect: logo, wheel, keys | none | none | P 2904 | S `2026-10-17-naga-v3-pro`; M L701-L705 |

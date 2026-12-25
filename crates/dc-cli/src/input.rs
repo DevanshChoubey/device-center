@@ -390,6 +390,7 @@ fn word(offer: &Offer) -> String {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::WheelRelease
+        | InputField::WheelStage
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed

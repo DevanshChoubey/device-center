@@ -173,6 +173,8 @@ pub enum InputField {
     StraightLines,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
+    /// Which of its numbered stages the wheel is at: how it feels when it turns.
+    WheelStage,
     /// Whether the wheel scrolls the other way round.
     ScrollReversed,
     /// The same of the wheel for the thumb.
@@ -229,6 +231,8 @@ pub enum InputSetting {
     StraightLines(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
+    /// [`InputField::WheelStage`], from 1.
+    WheelStage(u8),
     /// [`InputField::ScrollReversed`].
     ScrollReversed(bool),
     /// [`InputField::ThumbWheelReversed`].
@@ -338,6 +342,7 @@ impl InputSetting {
             Self::SmartReel(_) => InputField::SmartReel,
             Self::StraightLines(_) => InputField::StraightLines,
             Self::WheelRelease(_) => InputField::WheelRelease,
+            Self::WheelStage(_) => InputField::WheelStage,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
             Self::PointerSpeed(_) => InputField::PointerSpeed,
@@ -396,6 +401,7 @@ impl Offer {
             | InputSetting::DpiShift(v)
             | InputSetting::DpiStart(v)
             | InputSetting::WheelRelease(v)
+            | InputSetting::WheelStage(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
             InputSetting::Wheel(_)

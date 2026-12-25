@@ -103,6 +103,11 @@ pub(crate) enum InputChange {
         #[arg(value_parser = release)]
         speed: u8,
     },
+    /// The stage of a wheel that has numbered ones: how it feels when it turns.
+    WheelStage {
+        /// The number of the stage, from 1.
+        stage: u8,
+    },
     /// Whether the wheel scrolls the other way round.
     ScrollReversed {
         /// On or off.
@@ -345,6 +350,7 @@ fn zone(
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::WheelRelease
+        | InputField::WheelStage
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -396,6 +402,7 @@ impl InputChange {
             }
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
             Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
+            Self::WheelStage { stage } => InputSetting::WheelStage(*stage),
             Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
             Self::ThumbWheelReversed { state } => {
                 InputSetting::ThumbWheelReversed(*state == Switch::On)

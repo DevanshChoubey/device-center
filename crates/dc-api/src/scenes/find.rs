@@ -736,6 +736,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::LiftOff => I::LiftOff(LiftOff::Low),
         F::StraightLines => I::StraightLines(false),
         F::WheelRelease => I::WheelRelease(0),
+        F::WheelStage => I::WheelStage(1),
         F::ScrollReversed => I::ScrollReversed(false),
         F::ThumbWheelReversed => I::ThumbWheelReversed(false),
         F::PointerSpeed => I::PointerSpeed(0),

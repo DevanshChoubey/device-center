@@ -367,7 +367,7 @@ const INP = (() => {
     if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
-      ${UNB.movement(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
+      ${UNB.movement(x, kr, fgrp)}${UNB.wheel(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
       ${light}${fgrp("Connection and power", [...poll(), ...sleep], fv("in.forgets", "") ? "A change here can be lost when it is switched off." : "")}<p class="footnote">${foot}</p>`);

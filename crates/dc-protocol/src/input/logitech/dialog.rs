@@ -306,6 +306,7 @@ impl Talk {
             | InputField::Debounce
             | InputField::Wheel
             | InputField::WheelAcceleration
+            | InputField::WheelStage
             | InputField::SmartReel => false,
         }
     }
@@ -951,6 +952,7 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::WheelAcceleration(_)
+        | InputSetting::WheelStage(_)
         | InputSetting::SmartReel(_) => false,
     }
 }

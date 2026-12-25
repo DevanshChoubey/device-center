@@ -1583,10 +1583,14 @@ device already has. Nothing else on that page moves.
 |---|---|
 | Movement: lift-off distance, straight lines | `unb-move`, `unb-move-wait`, `unb-move-failed` |
 | A sensor with three heights: Low, Medium, High | `unb-move-three` |
+| The stage of a wheel that has numbered ones | `unb-wheel`, `unb-wheel-wait`, `unb-wheel-failed` |
 | The light below the keys of a VIA keyboard, beside the one of the keys | `unb-below`, `unb-below-failed` |
 
 - **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
   what it is good for, and what it costs.
+- **Wheel stage** (Razer Naga V2 Pro): six chips, 1 to 6, in the group "Wheel". The names in the maker's app follow the order chosen there, and Device Center does
+  not read that order, so the line under the title says that the number's feel is set there. A stage that is switched off there is not taken, and the row says so
+  like every change that is not confirmed.
 - **Rapid trigger** (`in-depth`, `in-depth-rapid-wait`, `in-depth-rapid-failed`, `in-depth-rapid-on`): a switch under the depth of the chosen key, with what it was
   before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
   no source knows, it is not turned on.

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use dc_core::ReadError;
 use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Offer,
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
     WheelMode,
 };
 use proptest::prelude::*;
@@ -113,6 +113,7 @@ impl Mouse {
             put(wire::WHEEL, 0, vec![profile, 0]);
             put(wire::ACCELERATION, 0, vec![profile, 0]);
             put(wire::SMART_REEL, 0, vec![profile, 1]);
+            put(wire::WHEEL_STAGE, 0, vec![profile, 2]);
             for led in [1, 4, 5, 0x0A] {
                 put(wire::BRIGHTNESS, led, vec![profile, led, 84]);
                 put(wire::LIGHT, led, vec![0, led, 3]);
@@ -1001,4 +1002,47 @@ fn only_that_keyboard_takes_a_long_time() {
     }
     let question = report(0xFF, &Command::new(wire::SLEEP, 2, vec![3, 192]));
     assert!(Frame::razer_sleep(SLEEPY, question).is_err());
+}
+
+const NAGA_V2_PRO: u16 = 0x00A7;
+
+// derived-upstream: anoraknophobia/RazerTux 552afae7 docs/hardware-notes.md L75-L79 (what the maker's app sent to a real one:
+// class 15, 80 with 01 00, 00 with 01 and the stage, size 2) and jonasthim/razinux 795f88e8
+// docs/research/naga-v2-pro-haptic-wire.md L22 (the maker's own code: 80 and 00, length 2, slot and stage from 1).
+#[test]
+fn the_stage_of_a_wheel_is_asked_for_and_changed() {
+    let ask = wire::ask(Polling::Classic, InputField::WheelStage, 1).unwrap();
+    assert_eq!(ask, Command::new(0x1580, 2, vec![1]));
+    let to = |stage| set_on(&InputSetting::WheelStage(stage), 1);
+    assert_eq!(to(3), Some(vec![Command::new(0x1500, 2, vec![1, 3])]));
+    assert_eq!((to(0), to(7)), (None, None));
+    let says = |stage| heard(InputField::WheelStage, &[1, stage]);
+    assert_eq!(says(6), Ok(InputSetting::WheelStage(6)));
+    assert!(says(0).is_err() && says(7).is_err());
+
+    let mut mouse = Mouse::new(Mood::Well, 1);
+    let (value, offer) = set(NAGA_V2_PRO, &InputSetting::WheelStage(5), &mut mouse);
+    assert_eq!(value, Ok(InputSetting::WheelStage(5)));
+    assert_eq!(offer.limits, Limits::Choices((1..=6).collect()));
+    // It accepts it and stays where it was: a stage that is switched off in the maker's app.
+    let mut mouse = Mouse::new(Mood::Forgetful, 1);
+    let (value, _) = set(NAGA_V2_PRO, &InputSetting::WheelStage(5), &mut mouse);
+    assert_eq!(value, Ok(InputSetting::WheelStage(2)));
+}
+
+#[test]
+fn the_stage_of_a_wheel_is_written_in_profile_1_alone() {
+    for (profile, stage) in [(0, 1), (2, 1), (5, 1), (1, 0), (1, 7)] {
+        refused(0x1500, 2, &[profile, stage]);
+    }
+    refused(0x1500, 3, &[1, 1]);
+    refused(0x1500, 2, &[1, 1, 1]);
+    // Everything else of this class writes what a stage is.
+    for id in [0x1503, 0x1504, 0x1507, 0x1508, 0x1509, 0x150B] {
+        refused(id, 2, &[1, 1]);
+    }
+    let said = read_from(NAGA_V2_PRO, &mut Mouse::new(Mood::Well, 2));
+    let field = InputField::WheelStage;
+    let offer = said.offers.iter().find(|o| o.field == field).unwrap();
+    assert!(offer.read_only.is_some());
 }

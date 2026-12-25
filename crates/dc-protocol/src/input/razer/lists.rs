@@ -303,6 +303,34 @@ pub static SENT: &[Sent] = &[
         ],
     },
     Sent {
+        command: settings::WHEEL_STAGE,
+        name: "wheel stage",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(
+                "https://github.com/anoraknophobia/RazerTux/blob/552afae716f1a95fc28a83593ae28568bdea1116/docs/hardware-notes.md?plain=1#L75-L79",
+            ),
+            code(
+                "https://github.com/jonasthim/razinux/blob/795f88e8ebf1c998741e84387dc441c05049b3ac/docs/research/naga-v2-pro-haptic-wire.md?plain=1#L22",
+            ),
+        ],
+    },
+    Sent {
+        command: settings::SET_WHEEL_STAGE,
+        name: "change wheel stage",
+        purpose: Purpose::Change {
+            read_back: settings::WHEEL_STAGE,
+        },
+        proofs: [
+            seen(
+                "https://github.com/anoraknophobia/RazerTux/blob/552afae716f1a95fc28a83593ae28568bdea1116/docs/hardware-notes.md?plain=1#L75-L79",
+            ),
+            code(
+                "https://github.com/jonasthim/razinux/blob/795f88e8ebf1c998741e84387dc441c05049b3ac/docs/research/naga-v2-pro-haptic-wire.md?plain=1#L22",
+            ),
+        ],
+    },
+    Sent {
         command: settings::SET_SMART_REEL,
         name: "change smart reel",
         purpose: Purpose::Change {

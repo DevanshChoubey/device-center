@@ -35,6 +35,9 @@ pub(super) const ACCELERATION: u16 = 0x0296;
 pub(super) const SET_ACCELERATION: u16 = 0x0216;
 pub(super) const SMART_REEL: u16 = 0x0297;
 pub(super) const SET_SMART_REEL: u16 = 0x0217;
+/// Which of its numbered stages the wheel of a Naga V2 Pro is at.
+pub(super) const WHEEL_STAGE: u16 = 0x1580;
+pub(super) const SET_WHEEL_STAGE: u16 = 0x1500;
 pub(super) const BRIGHTNESS: u16 = 0x0F84;
 pub(super) const SET_BRIGHTNESS: u16 = 0x0F04;
 pub(super) const LIGHT: u16 = 0x0F82;
@@ -53,6 +56,9 @@ pub(super) const DPI_MIN: u16 = 100;
 pub(super) const DPI_MAX: u16 = 50_000;
 /// The most stages a mouse holds.
 pub(super) const STAGES_MAX: u8 = 5;
+/// The stages such a wheel can have. Those that are switched off in the maker's app do not count, and what each number is
+/// depends on the order chosen there.
+pub(super) const WHEEL_STAGES: u8 = 6;
 /// Seconds until it sleeps: the lowest, the highest, and the step.
 pub(super) const SLEEP_RANGE: (u16, u16, u16) = (60, 900, 60);
 /// The same for a keyboard that can be told not to sleep.
@@ -88,7 +94,9 @@ impl Command {
     pub(super) fn repeated_in(&self, answer: &[u8]) -> bool {
         let same = |i: usize| self.arguments.get(i) == answer.get(i);
         match self.id {
-            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING => same(0),
+            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING => {
+                same(0)
+            }
             BRIGHTNESS => same(0) && same(1),
             // Its first byte is 0 whatever profile was asked.
             LIGHT => same(1),
@@ -128,6 +136,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         InputField::Wheel => of(WHEEL, 2),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
         InputField::SmartReel => of(SMART_REEL, 2),
+        InputField::WheelStage => of(WHEEL_STAGE, 2),
         InputField::Brightness(zone) => {
             let led = lighting::led(zone)?;
             Some(Command::new(BRIGHTNESS, 3, vec![profile, led]))
@@ -177,6 +186,7 @@ pub(super) fn set(
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::WheelStage(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -228,6 +238,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         ),
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
+        InputSetting::WheelStage(stage) => on(SET_WHEEL_STAGE, *stage),
         InputSetting::Brightness(zone, percent) => {
             lighting::set_brightness(profile, *zone, *percent)
         }
@@ -295,7 +306,8 @@ pub(super) fn within(command: &Command) -> bool {
             end(0)
         }
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
-        (SET_PROFILE, 1) | (WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING, 2) => {
+        (SET_PROFILE, 1)
+        | (WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING, 2) => {
             stored && end(1)
         }
         (BRIGHTNESS, 3) | (LIGHT, 0x0C) => any && lighting::is_led(at(1)) && end(2),
@@ -306,6 +318,7 @@ pub(super) fn within(command: &Command) -> bool {
         (SET_PROFILE_POLLING, 2) => at(0) == FIRST && rate(Polling::PerProfile, at(1)) && end(2),
         (SET_SLEEP, 2) => sleeps_within(SLEEP_RANGE, u16::from_be_bytes([at(0), at(1)])) && end(2),
         (SET_WHEEL | SET_ACCELERATION | SET_SMART_REEL, 2) => stored && at(1) <= 1 && end(2),
+        (SET_WHEEL_STAGE, 2) => at(0) == FIRST && is_wheel_stage(at(1)) && end(2),
         (SET_BRIGHTNESS, 3) => {
             stored && lighting::is_led(at(1)) && lighting::is_level(at(2)) && end(3)
         }
@@ -313,6 +326,10 @@ pub(super) fn within(command: &Command) -> bool {
         // An open list: every other command is not ours.
         _ => false,
     }
+}
+
+fn is_wheel_stage(stage: u8) -> bool {
+    (FIRST..=WHEEL_STAGES).contains(&stage)
 }
 
 fn sleeps_within((min, max, step): (u16, u16, u16), seconds: u16) -> bool {
@@ -517,6 +534,10 @@ pub(super) fn value(
             switch("wheel acceleration", answer).map(InputSetting::WheelAcceleration)
         }
         InputField::SmartReel => switch("smart reel", answer).map(InputSetting::SmartReel),
+        InputField::WheelStage => match byte(answer, 1)? {
+            stage if is_wheel_stage(stage) => Ok(InputSetting::WheelStage(stage)),
+            other => Err(invalid("wheel stage", other)),
+        },
         InputField::Brightness(zone) => {
             let percent = lighting::percent(byte(answer, 2)?);
             Ok(InputSetting::Brightness(zone, percent))

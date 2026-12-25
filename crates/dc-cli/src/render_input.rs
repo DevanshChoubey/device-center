@@ -121,6 +121,7 @@ fn label(field: InputField) -> String {
         InputField::SmartReel => "Smart reel".to_owned(),
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
+        InputField::WheelStage => "Wheel stage".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
@@ -158,6 +159,7 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
         InputField::WheelRelease if v == u16::from(NEVER_FREED) => "never".to_owned(),
         InputField::WheelRelease
+        | InputField::WheelStage
         | InputField::Dpi
         | InputField::DpiStages
         | InputField::StraightLines
@@ -191,6 +193,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
         | InputSetting::WheelRelease(v)
+        | InputSetting::WheelStage(v)
         | InputSetting::DpiShift(v)
         | InputSetting::DpiStart(v)
         | InputSetting::Profile(v)
@@ -293,6 +296,7 @@ fn takes(offer: &Offer) -> String {
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
                 | InputField::WheelRelease
+                | InputField::WheelStage
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed

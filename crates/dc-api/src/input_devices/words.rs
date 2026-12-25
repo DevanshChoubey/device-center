@@ -24,6 +24,7 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::SmartReel => "smart-reel",
         InputField::StraightLines => "straight-lines",
         InputField::WheelRelease => "wheel-release",
+        InputField::WheelStage => "wheel-stage",
         InputField::ScrollReversed => "scroll-reversed",
         InputField::ThumbWheelReversed => "thumb-wheel-reversed",
         InputField::PointerSpeed => "pointer-speed",

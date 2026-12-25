@@ -124,6 +124,7 @@ impl Item {
                 | InputField::LiftOff
                 | InputField::StraightLines
                 | InputField::WheelRelease
+                | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
@@ -171,6 +172,7 @@ impl Item {
                 | InputField::LiftOff
                 | InputField::StraightLines
                 | InputField::WheelRelease
+                | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed

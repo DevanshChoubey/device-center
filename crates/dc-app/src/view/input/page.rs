@@ -352,8 +352,9 @@ const RESOLUTION: [InputField; 5] = [
     InputField::LiftOff,
 ];
 /// The rows about the wheel, in their order.
-const WHEEL: [InputField; 6] = [
+const WHEEL: [InputField; 7] = [
     InputField::Wheel,
+    InputField::WheelStage,
     InputField::WheelRelease,
     InputField::SmartReel,
     InputField::WheelAcceleration,
@@ -577,6 +578,9 @@ impl Rows<'_> {
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
+            InputField::WheelStage => {
+                "How the wheel feels when it turns. Which feel a number has is set in the maker's app."
+            }
             InputField::ScrollReversed => {
                 "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
             }
@@ -600,18 +604,7 @@ impl Rows<'_> {
                 ));
             }
             InputField::OnboardProfiles => {
-                return Some(match self.shown(field) {
-                    Some(InputSetting::OnboardProfiles(false)) => format!(
-                        "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
-                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
-                        self.word
-                    ),
-                    _ => format!(
-                        "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
-                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
-                        self.word
-                    ),
-                });
+                return Some(self.onboard_sub());
             }
             InputField::Layers => "How many sets of keys it can switch between",
             InputField::LayoutOptions
@@ -623,6 +616,21 @@ impl Rows<'_> {
             | InputField::Brightness(_) => return None,
         };
         Some(text.to_owned())
+    }
+
+    fn onboard_sub(&self) -> String {
+        match self.shown(InputField::OnboardProfiles) {
+            Some(InputSetting::OnboardProfiles(false)) => format!(
+                "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
+                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
+                self.word
+            ),
+            _ => format!(
+                "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
+                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
+                self.word
+            ),
+        }
     }
 
     /// The rows of a setting the device offers; none of one it does not.
@@ -681,6 +689,7 @@ impl Rows<'_> {
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::PointerSpeed
+            | InputField::WheelStage
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -712,6 +721,7 @@ impl Rows<'_> {
         };
         let choosable = match field {
             InputField::Wheel
+            | InputField::WheelStage
             | InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
@@ -1298,6 +1308,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
+        InputField::WheelStage => small().map(InputSetting::WheelStage),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
@@ -1328,6 +1339,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
         | InputSetting::WheelRelease(v)
+        | InputSetting::WheelStage(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => Some(u16::from(*v)),
         InputSetting::Dpi(_)
@@ -1353,6 +1365,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
 fn label(setting: &InputSetting) -> String {
     match setting {
         InputSetting::PollingRate(rate) => rate.to_string(),
+        InputSetting::WheelStage(stage) => stage.to_string(),
         InputSetting::Profile(p) => u16::from(*p).saturating_add(1).to_string(),
         InputSetting::SleepAfter(s) => rows::time_words(*s),
         InputSetting::Sleep(_, s) => rows::time_label(*s),
