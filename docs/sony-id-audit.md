@@ -223,7 +223,7 @@ The guard passes these ids, but a request is built only for the models named bel
 | :--- | :--- | :--- |
 | WH-1000XM6 | read and written | read and written |
 | WF-1000XM6 | read and written since 2026-12-25 | read and written since 2026-12-25 |
-| LinkBuds Fit | six bands, unchanged | read only: only BudsLink's table has the model |
+| LinkBuds Fit | six bands, unchanged | read and written since 2026-12-26 |
 | LinkBuds Clip | read only | the device lists no noise control |
 | WH-1000XM4C | read and written since 2026-12-25 | the device lists type `16`, written on this model only |
 | any other model whose device lists type 0x19 | not applicable | read only |
@@ -270,13 +270,31 @@ another program's code for that model that nobody says was tried. Two readings o
 
 ### Not enough evidence, refused
 
-- **Voice notifications** of the WH-1000XM6 (rivermoon-03/sonus `5cbccc8` sends four bytes, mos9527 three), the
-  WH-XB910N (one source, four bytes), the LinkBuds, WF-C500 and WI-C100 (no list of one is known), the WF-C510,
-  Sony ULT and WH-CH720N (one source or none).
+- **Voice notifications** of the WH-1000XM6 (rivermoon-03/sonus `5cbccc8` sends four bytes, mos9527 three) and the
+  WH-XB910N (a real one got four, DaanHessen/sonyctl; Sony's app has three).
 - **The timer (`28 04`).** On a WF-C700N the last byte differs: mos9527 `28 04 t 00`, overheard `28 04 t t`.
-- **Noise control of the WH-XB910N.** A real one lists `6A` (DaanHessen/sonyctl); that is the one source. The same one
-  lists neither wearing detection for pause (`F1`) nor for power off (`25`), which BudsLink gives it.
-- **Every setting of the LinkBuds Clip** and noise control of the **LinkBuds Fit.** One source each.
+- **Noise control of the WH-XB910N.** A real one lists `6A` (DaanHessen/sonyctl); its bytes are that one project's.
+- **Pause when taken off and power off when taken off of the WH-XB910N: closed on 2026-12-26.** BudsLink gives it both. A real one lists
+  neither wearing detection (`F1`) nor that form of power off (`25`), only the timer (`24`), and does not answer `F6 01` (sonyctl `2c24bf3`,
+  `docs/protocol.md`). The device beats the table.
+- **Every setting of the LinkBuds Clip.** A real one lists the ten bands, DSEE and voice guidance, and took four presets (mos9527 `WF-LC900.md`), so with
+  Sony's app as the source these could open. Not built: one of its touch functions has no name here, and a change would replace it.
+
+### One official source, 2026-12-26
+
+One official source is enough since the owner's decision of 2026-12-25 (`docs/engineering-rules.md`, H2). Sony's app (Sound Connect 13.3.0) keeps no
+table of models: it offers what the headphones list, each function with its own command (Omega-Destroyer/PairFree `629c134`,
+`data/sony/functions.json`, `docs/sony/PROTOCOL.md`). So here the command is the app's, and that a model has the setting is said by the
+device's own list, on every link; without that nothing is offered. `sony/rests_on.rs` has a row for each model with the kind of its source, and a
+test fails for a setting without one. **Nobody is known to have tried these on the model.**
+
+| model | setting | when the device lists | command | the app |
+| :--- | :--- | :--- | :--- | :--- |
+| LinkBuds, Sony ULT, WF-C500, WF-C510, WH-CH720N, WI-C100 | voice notifications | `41` or `42` in its second list | `48 01 00` on, `48 01 01` off | PROTOCOL.md L200, L209 |
+| LinkBuds Fit | noise control | `6D` | `68 19 01 on mode voice level auto sensitivity` | L115; BudsLink's table has the model |
+
+The ten-band equalizer (WH-1000XM6, WF-1000XM6, WH-1000XM4C), and the equalizer and DSEE of the WH-1000XM4C and WH-CH520, are offered only when
+the device lists them.
 
 ## Disabled: no second source, or the sources disagree
 

@@ -592,11 +592,11 @@ mod tests {
     }
 
     // Which models may be written on a single-family feature is a safety decision (rule H2): each
-    // needs two sources, listed in docs/sony-id-audit.md. This pins the exact sets.
+    // needs an official source or two separate ones, at `sony::rests_on`. This pins the exact sets.
     // provenance: derived-doc, Sony-Sound-Studio docs/compatibility/evidence.md (c089ec8f) and
     // mos9527 docs/device-support (6d6296ad), both read 2026-12-21.
     #[test]
-    fn only_the_models_with_two_sources_are_written() {
+    fn only_the_models_with_a_source_are_written() {
         let names = |flag: fn(&SonyCaps) -> bool| -> Vec<&str> {
             SONY_MODELS
                 .iter()
@@ -611,7 +611,7 @@ mod tests {
         );
         assert_eq!(
             names(|c| c.adaptive_ambient_writes),
-            ["WF-1000XM6", "WH-1000XM6"]
+            ["LinkBuds Fit", "WF-1000XM6", "WH-1000XM6"]
         );
         assert_eq!(
             names(|c| !c.ten_band_preset_types.is_empty()),
@@ -623,11 +623,17 @@ mod tests {
         assert_eq!(
             names(|c| c.voice_guidance),
             [
+                "LinkBuds",
                 "LinkBuds S",
+                "Sony ULT",
                 "WF-1000XM5",
                 "WF-1000XM6",
+                "WF-C500",
+                "WF-C510",
                 "WF-C700N",
-                "WH-1000XM5"
+                "WH-1000XM5",
+                "WH-CH720N",
+                "WI-C100"
             ]
         );
         assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);

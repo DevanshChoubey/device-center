@@ -1,5 +1,7 @@
 //! Tests of the Bose wire guard: the lists, and that both encode paths obey them.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::bose::frame::{FrameError, encode};
 use crate::bose::messages::{
@@ -351,6 +353,32 @@ const OPENED: [(BoseModelId, Request, &[u8]); 15] = [
         &[0x1F, 0x03, 0x05, 0x02, 0x02, 0x00],
     ),
 ];
+
+// Rule H2 of 2026-12-25: a change opened without a source fails, and so does a source that opens nothing.
+#[test]
+fn what_was_opened_in_december_has_its_sources() {
+    let opened: BTreeSet<(u16, u16)> = OPENED
+        .iter()
+        .map(|(id, _, bytes)| {
+            let function = u16::from_be_bytes([bytes[0], bytes[1]]);
+            (model_by_id(*id).product_id, function)
+        })
+        .collect();
+    let rows: BTreeSet<(u16, u16)> = RESTS_ON
+        .iter()
+        .map(|r| (model_by_id(r.model).product_id, r.function))
+        .collect();
+    assert_eq!(rows, opened);
+    for r in RESTS_ON {
+        assert_eq!(
+            r.on.lacks(r.function),
+            None,
+            "{:?} {:#06x}",
+            r.model,
+            r.function
+        );
+    }
+}
 
 #[test]
 fn the_changes_opened_in_december_are_what_their_sources_send() {

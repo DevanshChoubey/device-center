@@ -459,10 +459,8 @@ fn a_gesture_or_curve_that_is_not_checked_is_refused() {
         NothingPress::Double,
         NothingAction::Next,
     ));
-    assert!(
-        reason(0xB155, left)
-            .contains("not confirmed on this model yet, so Device Center only shows it")
-    );
+    // A B190 keeps the change and does not act on it. (A B155 stood here until 2026-12-25: `guard::RESTS_ON`.)
+    assert!(reason(0xB190, left).contains("not confirmed on this model yet"));
     assert!(
         reason(0xB171, left)
             .contains("not confirmed on this model yet, so Device Center does not show it")

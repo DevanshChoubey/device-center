@@ -420,7 +420,9 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
             | Switch::ComfortCall,
             _,
         )
-        | SennheiserSetting::AutoPowerOff(_) => other(),
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => other(),
     }
 }
 

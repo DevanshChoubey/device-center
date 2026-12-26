@@ -441,6 +441,8 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
             | Switch::AutoAnswer
             | Switch::ComfortCall => false,
         },
-        SennheiserSetting::AutoPowerOff(_) => false,
+        SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => false,
     }
 }

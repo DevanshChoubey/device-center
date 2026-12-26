@@ -51,6 +51,7 @@ fn noise(mode: ListeningMode, focus_on_voice: bool, ambient_level: u8) -> Reques
 //   docs/protocol/05-system-controls-voice-safelistening.md L262-275 (real).
 // WF-1000XM6 (42): FireWall-code/Resonance-for-Sound-Connect 9298538 docs/PROTOCOL.md L85 (real);
 //   mos9527 docs/device-support/WF-1000XM6.md L16.
+// The six after them, since 2026-12-26: Sony's app alone (`rests_on::official`), for a device whose own list has 41 or 42.
 #[test]
 fn voice_notifications() {
     for (model, listed) in [
@@ -59,6 +60,12 @@ fn voice_notifications() {
         ("LinkBuds S", 0x41),
         ("WF-C700N", 0x41),
         ("WF-1000XM6", 0x42),
+        ("LinkBuds", 0x41),
+        ("Sony ULT", 0x42),
+        ("WF-C500", 0x41),
+        ("WF-C510", 0x42),
+        ("WH-CH720N", 0x41),
+        ("WI-C100", 0x41),
     ] {
         let caps = caps(model);
         let context_of = |t2: &[u8]| context(&caps, &[0x20], t2);
@@ -95,10 +102,10 @@ fn voice_notifications() {
 }
 
 // provenance: ours (rule H2): the sources differ in the length on a WH-1000XM6 (rivermoon-03/sonus
-// 5cbccc8 sends four bytes) and one knows a WH-XB910N, so `46 01` is neither asked nor read there.
+// 5cbccc8 sends four bytes), and a real WH-XB910N gets four too (DaanHessen/sonyctl), where Sony's app has three. So `46 01` is neither asked nor read there.
 #[test]
 fn voice_notifications_of_other_models_stay_closed() {
-    for model in ["WH-1000XM6", "WH-XB910N", "WF-C510", "WH-CH720N"] {
+    for model in ["WH-1000XM6", "WH-XB910N"] {
         let caps = caps(model);
         let context = context(&caps, &[0x20], &[0x41, 0x42]);
         for request in [

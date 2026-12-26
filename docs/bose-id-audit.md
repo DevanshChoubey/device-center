@@ -117,6 +117,7 @@ scope.
 
 Two separate sources for the model, the command and the values (`docs/engineering-rules.md`). "Real" is an owner who changed it on that model and saw it reported back; "app" is a reading of the maker's own app; "program" is
 another program's code for that model that nobody says was tried. Two readings of the same app count as one source.
+The rows are data at `bose/guard/rests_on.rs`, each of the kind "two separate sources": no published reading of Bose's app says which model has which.
 Our bytes are compared in `crates/dc-protocol/src/bose/guard/tests.rs`. Nothing was tried by us.
 
 | Model | Setting | Request | Source A | Source B |

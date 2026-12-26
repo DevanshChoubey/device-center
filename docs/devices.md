@@ -199,12 +199,12 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Edifier | 花再 Evo Pro, FitBuds Turbo, NeoBuds Evo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` |
 | Headphones/Earbuds | Edifier | W200BT Plus, FitClip Ultra, NeoBuds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; readings only: batteries, and the equalizer of the W200BT Plus and the game mode of the FitClip Ultra |
 | Headphones/Earbuds | Edifier | 28 other models ([edifier-id-audit.md](edifier-id-audit.md)) | 🟡 | — | — | | | not tested on hardware by us; named, and otherwise treated like the X5 Pro: no public source says how they talk |
-| Headphones | Sennheiser | Momentum 4 Wireless, Momentum 5 Wireless, HDB 630 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G137) and `dcx`: noise cancelling, adaptive, anti-wind, transparency level, on-head detection, smart pause, auto answer, comfort call, bass boost and auto power off; and equalizer (eight bands on the Momentum 5); transparency on the Momentum 4 and 5; the paired devices are shown |
-| Headphones | Sennheiser | Accentum Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, transparency and pause in transparency in the app (G137) and `dcx` |
-| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level, bass boost, equalizer and auto power off in the app (G137) and `dcx` |
-| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency and its level, bass boost, equalizer and auto power off in the app (G137) and `dcx`; in-ear detection, smart pause and auto answer shown only |
-| Earbuds | Sennheiser | Momentum Sport | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, transparency and anti-wind in the app (G137) and `dcx`; the transparency level is shown only |
-| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
+| Headphones | Sennheiser | Momentum 4 Wireless, Momentum 5 Wireless, HDB 630 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G137) and `dcx`: noise cancelling, adaptive, anti-wind, transparency level, on-head detection, smart pause, auto answer, comfort call, bass boost and auto power off; and equalizer (eight bands on the Momentum 5); transparency and sidetone on the Momentum 4 and 5; sound mode on the Momentum 5; the paired devices are shown |
+| Headphones | Sennheiser | Accentum Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, transparency, pause in transparency, on-head detection, auto answer, comfort call, sidetone and auto power off in the app (G137) and `dcx` |
+| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level, pause in transparency, bass boost, equalizer, on-head detection, smart pause, auto answer, comfort call, sidetone and auto power off in the app (G137) and `dcx` |
+| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency, its level and its pause, bass boost, equalizer, smart pause, auto answer, sidetone and auto power off in the app (G137) and `dcx`; in-ear detection shown only |
+| Earbuds | Sennheiser | Momentum Sport | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, transparency and its pause, anti-wind, smart pause, auto answer, sidetone and auto power off in the app (G137) and `dcx`; the transparency level is shown only |
+| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, transparency and its pause, smart pause, auto answer and auto power off in the app (G137) and `dcx`; sidetone on the Accentum True Wireless |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, ambient sound on or off, firmware; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, noise cancelling on or off, stereo balance, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
@@ -355,9 +355,9 @@ columns of the others are empty, apart from a note on three models):
   hardware**. They stay Untested until an observed fixture exists.
 - **Ten-band equalizer:** changed on the WH-1000XM6, WF-1000XM6 and WH-1000XM4C; the LinkBuds Clip shows it. The presets Off, Heavy,
   Clear, Hard and Soft can be chosen on the first two (`dcx set <device> eq-ten-preset`); the others show theirs by name.
-- **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6 and WF-1000XM6, once the device has
+- **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6, WF-1000XM6 and LinkBuds Fit, once the device has
   reported its adaptive ambient setting. Every other device that lists this type shows it.
-- **Voice notifications on protocol v2:** changed on the LinkBuds S, WF-1000XM5, WF-1000XM6, WF-C700N and WH-1000XM5, when the
+- **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N and WI-C100, when the
   device's own list names them. The other v2 models do not show them.
 - **Power-off timer:** the WF-C700N and WH-CH720N show it and cannot change it yet; one project alone has the command
   ([sony-id-audit.md](sony-id-audit.md)). The WH-1000XM3 and WH-XB900N take Off, 5 minutes, 30 minutes, 1 hour and
@@ -422,7 +422,7 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   and the Buds3 FE, where the change is turned off and nothing is sent. The app's Sound page does the same (G130) and only shows
   the preset on those two. On the Buds Pro, Buds Live and Buds+ nobody is known to have tried it, and the app and `dcx` say so.
 - **Low latency** (Samsung's Gaming mode) is shown in the app (Sound page, G128) and `dcx` on every model but the original Buds, and changed
-  on the Buds+, Buds Live, Buds Pro, Buds Core, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
+  on the Buds+, Buds Live, Buds Pro, Buds FE, Buds Core, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
   low-latency`). The others have one source for it. How much delay it removes is not known.
 - **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
   Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
@@ -527,42 +527,44 @@ BudsLink's `nothingBuds/` lists 19 model names with 22 model ids (`dc-protocol`
 frames computed from upstream's algorithm, never run against a device. Linux, Windows and macOS
 are 🟡. `dcx status <device>` shows every reading below and `dcx set <device> nothing <setting> <value>`
 changes it, waiting for the device to confirm. The device's page in the app has the same settings (G133).
-The CMF Clip Pro (0xB189) and Nothing Headphone (1) Pro (0xB192), which BudsLink does not have, are recognised:
-battery and firmware only.
+The CMF Clip Pro (0xB189) and Nothing Headphone (1) Pro (0xB192), which BudsLink does not have, have since 2026-12-25 what the
+maker's own list gives them. No real one is on record.
 
 | Class | Model | Ids | Noise control | Equalizer | Enhanced bass | In-ear | Low latency | Personalised ANC | Spatial audio | Multipoint |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | Earbuds | CMF Buds 2 Plus | 0xB184 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac), own curve shown | to 5 | yes | yes | — | yes | yes |
-| Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | disabled | read only (restarts) |
+| Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets, own curve | to 5 | yes | yes | — | 0xB187: yes; 0xB172: disabled | read only (restarts) |
 | Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | to 5 | — | yes | — | — | yes |
-| Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
+| Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | yes | yes |
 | Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
 | Earbuds | CMF Buds | 0xB168 | on, transparency, off | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
 | Earbuds | CMF Buds Neo | 0xB193 | high, mid, low, adaptive, transparency, off | 5 presets (no Dirac) | on or off shown only | — | yes | — | disabled | yes |
 | Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | disabled | disabled | yes | — | — | yes |
 | Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |
 | Headphones | Nothing Headphone (1) | 0xB170 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | — | — | yes |
-| Earbuds | Nothing Ear (a) | 0xB162, 0xB183 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | yes | yes | — | — | yes |
-| Earbuds | Nothing Ear (open) | 0xB174 | none | 5 presets | — | — | yes | — | — | — |
+| Earbuds | Nothing Ear (a) | 0xB162, 0xB183 | high, mid, low, adaptive, transparency, off | 5 presets; own curve on 0xB183 | to 5 | yes | yes | — | — | yes |
+| Earbuds | Nothing Ear (open) | 0xB174 | none | 5 presets | — | — | yes | — | — | yes |
 | Earbuds | Nothing Ear (3a) | 0xB190 | high, mid, low, adaptive, transparency, off | 5 presets, only shown | — | yes | yes | — | yes | read only (restarts) |
-| Earbuds | Nothing Ear (3) | 0xB173 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | disabled | yes | yes |
+| Earbuds | Nothing Ear (3) | 0xB173 | high, mid, low, adaptive, transparency, off | 5 presets, own curve, Advanced shown | to 5 | yes | yes | disabled | yes | yes |
 | Earbuds | Ear (2) | 0xB155 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | — | yes | yes | yes | — | read only (restarts) |
-| Earbuds | Nothing Ear (1) | 0xB181 | high, low, transparency, off | 4 presets | — | — | yes | — | — | — |
+| Earbuds | Nothing Ear (1) | 0xB181 | high, low, transparency, off | 4 presets | — | yes | yes | — | — | — |
 | Earbuds | Ear (Stick) | 0xB157 | disabled | 5 presets, Advanced shown | — | yes | yes | — | — | — |
 | Earbuds | Nothing Ear | 0xB171 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | disabled | — | yes |
-| Headphones | Nothing Headphone (a) | 0xB198, 0xB186 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | disabled | — | yes | — | — | yes |
+| Earbuds | CMF Clip Pro | 0xB189 | none | 5 presets (no Dirac) | disabled | — | yes | — | disabled | yes |
+| Headphones | Nothing Headphone (1) Pro | 0xB192 | high, mid, low, adaptive, transparency, off | 5 presets, own curve | — | yes | yes | — | disabled | yes |
+| Headphones | Nothing Headphone (a) | 0xB198, 0xB186 | high, mid, low, adaptive, transparency, off | 5 presets, own curve, Advanced shown | disabled | — | yes | — | — | yes |
 
 Notes on the Nothing rows:
 
 - **disabled**: BudsLink lists the feature, but the sources we have disagree on its bytes or on whether the
   model has it. It is neither read nor written until a real device settles it, and `dcx` says why
   ([nothing-id-audit.md](nothing-id-audit.md)).
-- Low latency mode can be changed on every model but the Buds Pro (0xB163), Neckband Pro, one Ear (a) (0xB183), the Ear (Stick), the CMF Buds
-  Pro 2 and the Headphone (a), which show it. The equalizer can be changed on every model but the Ear (3a), which takes another form.
-- **Nobody is known to have tried it:** the equalizer presets of the Ear (Stick), Buds Pro, Neckband Pro, Ear (3), Ear (open), Headphone (a) and one Ear (a)
-  (0xB183), and the Dirac preset of the CMF Buds. The app and `dcx` say so.
-- Gestures: changed, one press at a time, on the Ear (a) (0xB162), Ear (3), Ear (open), Headphone (1), CMF Headphone Pro, CMF Buds 2, 2 Plus, 2a, Neo and Pro 2; shown on the Ear (2).
-  The custom equalizer curve: changed on the Ear (2), CMF Buds Pro 2 (0xB172), CMF Headphone Pro and CMF Buds 2a, and shown on the Headphone (1) and CMF Buds 2 Plus. The paired
+- Low latency mode can be changed on every model. The equalizer can be changed on every model but the Ear (3a), which takes another form.
+- **Nobody is known to have tried it:** what rests on the maker's own list alone. Which settings those are is named per model on the
+  device's page and by `dcx`, and listed in [nothing-id-audit.md](nothing-id-audit.md), "One official source".
+- Gestures: changed, one press at a time, on every model but the Neckband Pro, Ear (0xB171) and Ear (3a).
+  The custom equalizer curve: changed on the Ear (2), Ear (3), one Ear (a) (0xB183), CMF Buds Pro 2, CMF Buds 2a, CMF Headphone Pro, Headphone (a) and
+  Headphone (1) Pro, and shown on the Headphone (1) and CMF Buds 2 Plus. The paired
   devices, names only: shown on the Headphone (1) and the Buds Pro 2 with id 0xB172.
 - **Less certain than the table looks.** Sources agree on the bytes of what is listed, but we found nobody who shows it working on a real one of these models:
   - Buds Pro (0xB163): noise control and in-ear detection. Neckband Pro (0xB164): noise control and bass.
@@ -572,7 +574,7 @@ Notes on the Nothing rows:
   - Nothing Ear (3a) (0xB190): noise control and in-ear detection.
   - Nothing Headphone (a) with id 0xB198: noise control and multipoint.
   - CMF Buds Neo, CMF Clip Pro and Headphone (1) Pro: only the vendor's model lists name them.
-- Spatial audio: the Ear (3), Ear (3a) and CMF Buds 2 get two bytes and the CMF Buds 2 Plus one, as real ones of each take it. The CMF Buds 2 got one until 2026-12-25.
+- Spatial audio: the Ear (3), Ear (3a) and CMF Buds 2 get two bytes, the CMF Buds 2 Plus and one CMF Buds Pro 2 (0xB187) one, as real ones of each take it. The CMF Buds 2 got one until 2026-12-25.
 - A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
   battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
   at 0 is "not reported", never 0%.

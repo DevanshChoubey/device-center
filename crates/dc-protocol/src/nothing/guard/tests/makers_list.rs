@@ -41,7 +41,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: true,
         dirac_opteo: false,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B]),
             (2, 1, 3, &[0x08, 0x09, 0x0B]),
@@ -56,7 +56,7 @@ pub(super) const LIST: &[Row] = &[
         dual: false,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (66, 350000),
+        curve: (66, 350_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B]),
             (2, 1, 3, &[0x08, 0x09, 0x0B]),
@@ -71,7 +71,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),
@@ -87,7 +87,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x08, 0x09, 0x0B, 0x1F]),
@@ -102,7 +102,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x08, 0x09, 0x0B, 0x1F]),
@@ -117,7 +117,7 @@ pub(super) const LIST: &[Row] = &[
         dual: false,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x02, 0x08, 0x09, 0x0B]),
             (2, 1, 3, &[0x08, 0x09, 0x0B]),
@@ -132,7 +132,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: true,
         dirac_opteo: false,
-        curve: (70, 690000),
+        curve: (70, 690_000),
         controls: &[
             (6, 1, 2, &[0x08, 0x09, 0x0B]),
             (6, 1, 3, &[0x08, 0x09, 0x0B]),
@@ -146,7 +146,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: true,
         dirac_opteo: true,
-        curve: (70, 690000),
+        curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B]),
@@ -161,7 +161,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: true,
         dirac_opteo: true,
-        curve: (70, 690000),
+        curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),
@@ -183,7 +183,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: true,
-        curve: (70, 690000),
+        curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),
@@ -198,7 +198,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: true,
         dirac_opteo: true,
-        curve: (70, 690000),
+        curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),
@@ -220,7 +220,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 350000),
+        curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F, 0x20, 0x22]),
             (6, 10, 7, &[0x01, 0x0A, 0x0B, 0x1D, 0x1F, 0x20, 0x21, 0x22]),
@@ -234,7 +234,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 350000),
+        curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F, 0x20, 0x22]),
             (6, 10, 7, &[0x01, 0x0A, 0x0B, 0x1D, 0x1F, 0x20, 0x21, 0x22]),
@@ -248,7 +248,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: false,
-        curve: (70, 350000),
+        curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F]),
             (6, 10, 7, &[0x01, 0x0A, 0x0B, 0x1D]),
@@ -262,7 +262,7 @@ pub(super) const LIST: &[Row] = &[
         dual: true,
         dual_restarts: false,
         dirac_opteo: true,
-        curve: (70, 340000),
+        curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),

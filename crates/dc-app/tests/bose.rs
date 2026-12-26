@@ -174,6 +174,8 @@ fn turning_two_devices_off_asks_before_anything_is_sent() {
     const OFF: [u8; 5] = [0x01, 0x0a, 0x02, 0x01, 0x00];
     let mut rig = bose(ULTRA_HEADPHONES);
     rig.show(Screen::Device);
+    // The switch is below the window's edge.
+    rig.scroll(1200.0);
     let before = rig.written_chunks();
     for no in ["Cancel", "Escape"] {
         rig.click(SWITCH);

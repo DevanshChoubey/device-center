@@ -487,13 +487,13 @@ async fn sennheiser_readings() {
         &r,
         "battery firmware noise_cancelling adaptive anti_wind transparency pause_in_transparency \
          transparency_level on_head_detection smart_pause auto_answer comfort_call bass_boost \
-         auto_power_off equalizer",
+         auto_power_off sidetone sound_mode equalizer",
     );
     assert_values(
         &r,
         "read",
         &json!({
-            "battery": { "percent": 90 },
+            "battery": { "percent": 90 }, "sidetone": 0,
             "noise_cancelling": true, "adaptive": true, "anti_wind": "auto",
             "transparency": true, "pause_in_transparency": false, "transparency_level": 100,
             "on_head_detection": true, "smart_pause": false, "auto_answer": false,
@@ -502,6 +502,7 @@ async fn sennheiser_readings() {
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");
+    assert_eq!(r["sound_mode"]["state"], "unsupported");
 }
 
 // provenance: derived-doc: the values are those of the fixture (a real vivo TWS 4's reports).

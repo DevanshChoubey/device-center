@@ -812,6 +812,8 @@ async fn a_low_latency_write_is_confirmed_by_the_next_status() {
         (GalaxyModelId::BudsPlus, PLUS, 10),
         (GalaxyModelId::BudsLive, LIVE, 8),
         (GalaxyModelId::Buds2Pro, BUDS2_PRO, 8),
+        // Samsung's app alone, since 2026-12-26 (send_gate.rs `LOW_LATENCY_BASIS`).
+        (GalaxyModelId::BudsFe, FE, 8),
     ] {
         let model = model_of(id);
         let mut reply = payload_of(status);
@@ -840,11 +842,11 @@ async fn a_low_latency_write_is_confirmed_by_the_next_status() {
     }
 }
 
-// Only one source has the switch for the Buds FE (send_gate.rs `Disputes::low_latency`):
+// Only another client has the switch for the Buds4 (send_gate.rs `Disputes::low_latency`; the Buds FE stood here until 2026-12-26):
 // the value is read, the write is refused and nothing is sent.
 #[tokio::test(start_paused = true)]
 async fn a_single_source_low_latency_write_is_refused_and_still_read() {
-    for (id, status) in [(GalaxyModelId::BudsFe, FE)] {
+    for (id, status) in [(GalaxyModelId::Buds4, FE)] {
         let mut h = session(id, status, "").await;
         h.init_done().await;
         assert_eq!(

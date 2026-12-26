@@ -188,7 +188,7 @@ values, any other byte is no reading.
 | Buds3 FE | yes | yes (`:421-422`) | yes | yes |
 | Buds Core | no | yes (`:421-422`) | yes | yes, since 2026-12-24: a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489) |
 | Buds Pro | no | yes (`:421-422`) | yes | yes, since 2026-12-25: Gadgetbridge has it for the model too |
-| Buds FE | no | yes (`:412-413`) | yes | refused |
+| Buds FE | no | yes (`:412-413`) | yes | yes, since 2026-12-26: Samsung's app alone is enough |
 | Buds4, Buds4 Pro | yes | not named in what PairFree read of the plugin | yes | refused |
 
 A write is confirmed by the next extended status (rule H5), or by the acknowledgement with the value.
@@ -220,7 +220,7 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
   (`crates/dc-protocol/src/galaxy/captures/buds4_pro_anc_level.txt`). The Buds3 Pro is close: an owner
   reports that BudsLink's level slider works on it (BudsLink issue 15, 2026-02-27), but one project's
   payload is one source; missing is a capture of `83 <level>` and `42 83 <level>`;
-- voice detection: Buds3 FE; one-earbud control: Buds2, Buds3; sidetone: Buds3; double tap for
+- voice detection: Buds3 FE; one-earbud control: Buds2, Buds3 and, since 2026-12-26, Buds3 Pro; sidetone: Buds3; double tap for
   volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro, and since 2026-12-25 Buds2, Buds2 Pro, Buds FE, Buds Core and Buds3 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
@@ -230,7 +230,7 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - mode byte (0x78): ambient on the Buds3 (an owner reports that Samsung's app offers only Off and
   Noise Cancelling there, and that BudsLink's Transparency "does nothing": BudsLink issue 15,
   2026-03-20), adaptive on the Buds3 and Buds3 FE;
-- low latency (0x85): Buds Pro (until 2026-12-25), Buds FE, Buds4, Buds4 Pro (added 2026-12-21, see "0x85"; the Buds Core until 2026-12-24).
+- low latency (0x85): Buds Pro (until 2026-12-25), Buds FE (until 2026-12-26), Buds4, Buds4 Pro (added 2026-12-21, see "0x85"; the Buds Core until 2026-12-24).
 
 The Buds Pro was unchanged then except for the option-code check and low latency. Its noise cycle, which has the
 same byte order doubt, is refused like the others' since 2026-12-22.
@@ -414,8 +414,19 @@ known to have tried the rows marked *, and the app and `dcx` say so. GBC is Gala
   owner's Buds Pro can still check it (section "Byte order of 0x79" below): a set of ambient and off must read `33` in byte 21 after a new
   connection. The app compares what the earbuds report, so a wrong order would end as "not confirmed" at the next status.
 - **Off alone and noise cancelling alone** are not sent on these four.
-- **Seen and left:** on the Buds3 Pro option 3 of touch and hold is "interpreter" in Samsung's app and "volume" in ours, and Pinna
-  (`9c74af4`) sends the one-earbud switch of that model as `[0, 0, on]`, we as `[on]`. Neither is changed here: one source each.
+
+### Settled on 2026-12-26
+
+One official source is enough now (`docs/engineering-rules.md`, H2).
+
+- **Buds FE, low latency: opened.** Samsung's app for the model (`pearlmgr`) has the Gaming mode switch on its Labs screen and writes message 133
+  with 1 or 0 (Omega-Destroyer/PairFree `629c134` `docs/samsung/PROTOCOL.md` L412-414). Nobody is known to have tried it, and the app and `dcx` say so. The
+  Buds4 and Buds4 Pro stay closed: PairFree read their app and names no such switch.
+- **Buds3 Pro, noise control with one earbud: closed.** Samsung's plugin sends `on` alone (shu-vro/openbuds `80cc97a` `PROTOCOL.md` L186); ZASAonSK/Pinna
+  (`9c74af4`, `BudsModel.swift` L64), tried on a real one, sends `00 00 on`. We sent `on`. It is still shown. One recording of `6F` settles it.
+- **Buds3 Pro, touch and hold: two options left.** Every source has 1 for the voice assistant and 2 for noise control. From 3 on they differ:
+  Samsung's plugin has interpreter, mindfulness and Spotify, the others volume and Spotify. Those are neither offered nor named; one in use is shown as
+  its number.
 
 ## 0x86 `EQUALIZER` (added 2026-12-21)
 

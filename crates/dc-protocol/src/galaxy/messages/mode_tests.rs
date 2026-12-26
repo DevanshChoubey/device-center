@@ -358,10 +358,12 @@ fn stereo_balance_per_model() {
 fn one_earbud_sidetone_and_double_tap_per_model() {
     // One earbud: BudsLink and GalaxyBudsClient agree, except Samsung's own Buds2 app (listed
     // for revisions 3 and 4 only) and the Buds3 (BudsLink has none).
-    for id in [M::BudsPro, M::Buds2Pro, M::BudsFe, M::Buds3Pro, M::Buds4Pro] {
+    for id in [M::BudsPro, M::Buds2Pro, M::BudsFe, M::Buds4Pro] {
         expect(id, Request::SetOneEarbud(true), Sent(0x6F, &[1]));
     }
-    for id in [M::Buds2, M::Buds3] {
+    // The Buds3 Pro since 2026-12-26: one byte in Samsung's own plugin (openbuds PROTOCOL.md L186), three on a real one (Pinna
+    // BudsModel.swift L64).
+    for id in [M::Buds2, M::Buds3, M::Buds3Pro] {
         expect(id, Request::SetOneEarbud(true), NotPorted);
     }
     expect(M::BudsLive, Request::SetOneEarbud(true), NotOnModel);
@@ -391,8 +393,8 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
 // AdvancedPageViewModel.cs:104-105) and Samsung's own app writes 133 with 1 or 0 (PairFree
 // docs/samsung/PROTOCOL.md:410-422, 0ebba78). The Core: Samsung's app, and a real one acknowledged it
 // (Mr-L3gne/buds-studio a0ef0a2, docs/PROTOCOLO.md L489). The Pro, since 2026-12-25: Samsung's app, and Gadgetbridge
-// (a0948ee, GalaxyBudsProtocol.java L416-L419, devicesettings_galaxy_buds_pro.xml). Only Samsung's app has it for the
-// FE, and only GalaxyBudsClient for the Buds4 family.
+// (a0948ee, GalaxyBudsProtocol.java L416-L419, devicesettings_galaxy_buds_pro.xml). The FE, since
+// 2026-12-26: Samsung's app alone (`send_gate::LOW_LATENCY_BASIS`). Only GalaxyBudsClient has it for the Buds4 family.
 #[test]
 fn low_latency_per_model() {
     for id in [
@@ -405,11 +407,12 @@ fn low_latency_per_model() {
         M::Buds3Fe,
         M::BudsCore,
         M::BudsPro,
+        M::BudsFe,
     ] {
         expect(id, Request::SetLowLatency(true), Sent(0x85, &[1]));
         expect(id, Request::SetLowLatency(false), Sent(0x85, &[0]));
     }
-    for id in [M::BudsFe, M::Buds4, M::Buds4Pro] {
+    for id in [M::Buds4, M::Buds4Pro] {
         expect(id, Request::SetLowLatency(true), NotPorted);
         expect(id, Request::SetLowLatency(false), NotPorted);
     }
@@ -425,6 +428,23 @@ fn low_latency_per_model() {
         encode(Framing::Standard, &frame).unwrap(),
         hex("fd 04 00 85 01 4c f4 dd")
     );
+}
+
+#[test]
+fn an_opened_noise_cycle_names_its_sources() {
+    for (id, basis) in &super::send_gate::CYCLE_BASIS {
+        assert_eq!(basis.lacks(0x79), None, "{id:?}");
+    }
+}
+
+// The owner's rule of 2026-12-25 (docs/engineering-rules.md, H2): what rests on one official source names it.
+#[test]
+fn a_low_latency_that_samsungs_app_alone_has_names_the_app() {
+    for (id, basis) in &super::send_gate::LOW_LATENCY_BASIS {
+        assert_eq!(basis.lacks(0x85), None, "{id:?}");
+        assert!(super::not_tried(*id).contains(&"low latency"), "{id:?}");
+        expect(*id, Request::SetLowLatency(true), Sent(0x85, &[1]));
+    }
 }
 
 // provenance: derived-doc, GalaxyBudsClient AcknowledgementDecoder.cs:28 (one value byte after the

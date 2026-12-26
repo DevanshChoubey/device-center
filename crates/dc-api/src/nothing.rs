@@ -674,7 +674,7 @@ mod tests {
             .map(|(feature, _)| *feature)
             .collect();
         assert_eq!(off, [NothingFeature::Bass, NothingFeature::Spatial]);
-        assert!(clip.read_only.is_empty());
+        assert_eq!(clip.read_only, []);
     }
 
     // Rows: `guard::WRITES_BY_MODEL` and `gesture::accepted`.

@@ -26,7 +26,7 @@ use tokio::sync::oneshot;
 use tokio::time::{advance, sleep};
 
 use super::*;
-use crate::sennheiser::{AntiWind, NoiseMode, SennheiserSetting};
+use crate::sennheiser::{AntiWind, NoiseMode, SennheiserSetting, SoundMode};
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -82,6 +82,10 @@ const BASS_ASK: &str = "out ff 03 00 00 04 95 10 09";
 const BASS_ON: &str = "in ff 03 00 01 04 95 11 09 01";
 const TIMER_ASK: &str = "out ff 03 00 01 04 95 06 01 00";
 const TIMER_15: &str = "in ff 03 00 03 04 95 07 01 00 03 84";
+const SIDETONE_ASK: &str = "out ff 03 00 00 04 95 08 06";
+const SIDETONE_OFF: &str = "in ff 03 00 01 04 95 09 06 00";
+const SOUND_ASK: &str = "out ff 03 00 00 04 95 08 04";
+const SOUND_EQ: &str = "in ff 03 00 02 04 95 09 04 00 01";
 const GAINS_ASK: &str = "out ff 03 00 01 04 95 10 03 00";
 const GAINS: &str = "in ff 03 00 05 04 95 11 03 3c 3c 16 16 00";
 const PAIRED_ASK: &str = "out ff 03 00 00 04 95 14 00";
@@ -101,7 +105,7 @@ type Outcome = Result<WriteOutcome, ApiError>;
 const CONFIRMED: Outcome = Ok(WriteOutcome::Confirmed);
 const NOT_CONFIRMED: Outcome = Ok(WriteOutcome::NotConfirmed);
 
-/// The other values of a Momentum 4, asked for one after the other from `at`; 24 ms in all.
+/// The other values of a Momentum 4, asked for one after the other from `at`; 26 ms in all.
 fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
     [
         (DIAL_ASK, DIAL_100),
@@ -113,6 +117,7 @@ fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
         (COMFORT_ASK, COMFORT_ON),
         (BASS_ASK, BASS_ON),
         (TIMER_ASK, TIMER_15),
+        (SIDETONE_ASK, SIDETONE_OFF),
         (GAINS_ASK, GAINS),
         (PAIRED_ASK, PAIRED_ONE),
         (PAIRED_0_ASK, PAIRED_0),
@@ -123,7 +128,7 @@ fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
     .collect()
 }
 
-/// The first 90 ms of a Momentum 4 link: model, subscriptions and every value.
+/// The first 92 ms of a Momentum 4 link: model, subscriptions and every value.
 fn m4_start() -> Vec<(u32, &'static str)> {
     let mut lines = vec![
         (0, MODEL_ASK),
@@ -302,7 +307,7 @@ async fn a_momentum_4_is_named_and_read() {
 // sent when its reports were asked for), read 2026-12-25; the version byte is this model's.
 const CURVE_TW4: &str = "in ff 04 00 05 04 95 10 82 00 14 19 0f ec";
 
-/// The start of a Momentum True Wireless 4 link, which takes 78 ms.
+/// The start of a Momentum True Wireless 4 link, which takes 79 ms.
 fn tw4_start() -> Vec<(u32, &'static str)> {
     vec![
         (0, MODEL_ASK),
@@ -333,12 +338,16 @@ fn tw4_start() -> Vec<(u32, &'static str)> {
         (72, BASS_ON),
         (72, TIMER_ASK),
         (74, TIMER_15),
-        (74, ON_HEAD_ASK),
-        (76, ON_HEAD_ON),
-        (76, SMART_PAUSE_ASK),
-        (77, SMART_PAUSE_OFF),
-        (77, AUTO_ANSWER_ASK),
-        (78, AUTO_ANSWER_OFF),
+        (74, SIDETONE_ASK),
+        (75, SIDETONE_OFF),
+        (75, PAUSE_ASK),
+        (76, PAUSE_OFF),
+        (76, ON_HEAD_ASK),
+        (77, ON_HEAD_ON),
+        (77, SMART_PAUSE_ASK),
+        (78, SMART_PAUSE_OFF),
+        (78, AUTO_ANSWER_ASK),
+        (79, AUTO_ANSWER_OFF),
     ]
 }
 
@@ -371,7 +380,7 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
         r.transparency_level.value(),
         Some(&WriteState::Confirmed(50))
     );
-    // It has no adaptive mode, and nobody changed its smart pause.
+    // It has no adaptive mode, and the maker's file has no on-head detection for it.
     assert!(matches!(r.adaptive, Reading::Unsupported { .. }));
     // The equalizer comes with the report asked for at the start (gabors0 L31-L32).
     assert_eq!(
@@ -380,7 +389,8 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
     );
     for (setting, feature) in [
         (SET_ADAPTIVE_OFF, "adaptive noise cancelling"),
-        (switch(Switch::SmartPause, true), "smart pause"),
+        // Smart pause stood here until 2026-12-26 (`dc_protocol::sennheiser::rests_on`).
+        (switch(Switch::OnHead, true), "on-head detection"),
         (
             Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Auto)),
             "automatic anti-wind",
@@ -871,6 +881,16 @@ fn accentum_start(transparency: &'static str) -> Vec<(u32, &'static str)> {
         (70, SUBSCRIBED),
         (70, PAUSE_ASK),
         (80, PAUSE_OFF),
+        (80, ON_HEAD_ASK),
+        (82, ON_HEAD_ON),
+        (82, AUTO_ANSWER_ASK),
+        (84, AUTO_ANSWER_OFF),
+        (84, COMFORT_ASK),
+        (86, COMFORT_ON),
+        (86, TIMER_ASK),
+        (88, TIMER_15),
+        (88, SIDETONE_ASK),
+        (90, SIDETONE_OFF),
     ]
 }
 
@@ -976,16 +996,18 @@ fn a_setting_is_only_shown_where_the_session_refuses_it() {
     let model = |id: &str| SENNHEISER_MODELS.iter().find(|m| m.id == id).unwrap();
     let pause = SennheiserSetting::Switch(Switch::SmartPause, true);
     assert_eq!(refused(model("M4AEBT"), pause), None);
-    assert!(refused(model("MTW4"), pause).is_some());
+    assert!(
+        refused(
+            model("HDBT"),
+            SennheiserSetting::Switch(Switch::Transparency, true)
+        )
+        .is_some()
+    );
     let auto = SennheiserSetting::AntiWind(AntiWind::Auto);
     assert_eq!(refused(model("M4AEBT"), auto), None);
     assert!(refused(model("M5AEBT"), auto).is_some());
-    let without: Vec<&str> = SENNHEISER_MODELS
-        .iter()
-        .filter(|m| !has_settings(m))
-        .map(|m| m.id)
-        .collect();
-    assert_eq!(without, ["ATW1", "MTW3"]);
+    // Every model has some since 2026-12-26 (the ATW1 and MTW3 had none until then).
+    assert!(SENNHEISER_MODELS.iter().all(has_settings));
 }
 
 // ---- opened on 2026-12-25 -----------------------------------------------------------------------
@@ -1083,7 +1105,14 @@ fn m5_start(curve: &'static str) -> Vec<(u32, &'static str)> {
             *frame = "in ff 03 00 0d 04 95 13 06 4d 35 41 45 42 54 20 42 6c 61 63 6b 00";
         }
     }
-    lines.retain(|(_, frame)| *frame != GAINS_ASK && *frame != GAINS);
+    // It asks for the sound mode, and not for the curve.
+    for (_, frame) in &mut lines {
+        match *frame {
+            GAINS_ASK => *frame = SOUND_ASK,
+            GAINS => *frame = SOUND_EQ,
+            _ => {}
+        }
+    }
     let after = lines.iter().take_while(|(_, f)| *f != SUB_EQ).count();
     let mut rest = lines.split_off(after);
     lines.push(rest.remove(0));
@@ -1166,6 +1195,16 @@ async fn a_momentum_sport_takes_its_noise_control() {
         (65, SUBSCRIBED),
         (65, "out ff 03 00 00 04 95 18 03"),
         (70, "in ff 03 00 01 04 95 19 03 32"),
+        (70, PAUSE_ASK),
+        (74, PAUSE_OFF),
+        (74, SMART_PAUSE_ASK),
+        (78, SMART_PAUSE_OFF),
+        (78, AUTO_ANSWER_ASK),
+        (82, AUTO_ANSWER_OFF),
+        (82, TIMER_ASK),
+        (86, TIMER_15),
+        (86, SIDETONE_ASK),
+        (90, SIDETONE_OFF),
     ];
     lines.extend([
         (100, "out ff 03 00 02 04 95 1a 00 01 01"),
@@ -1194,5 +1233,125 @@ async fn a_momentum_sport_takes_its_noise_control() {
     assert_eq!(e.set(switch(Switch::Transparency, true)).await, CONFIRMED);
     sleep(Duration::from_millis(50)).await;
     assert_eq!(e.mode().value(), Some(&NoiseMode::Transparency));
+    e.check();
+}
+
+// ---- opened on 2026-12-26 -----------------------------------------------------------------------
+
+fn sidetone(level: u8) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::Sidetone(level))
+}
+
+fn sound(mode: SoundMode) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::SoundMode(mode))
+}
+
+const M5_CURVE: &str = "in ff 03 00 08 04 95 10 82 f8 00 08 12 14 10 08 00";
+
+// provenance: observed by others, a real Momentum 5 on 6.21.5: sidetone, Scharkenberg/Momentum5 0f02671
+// Momentum5.Tests/Fixtures/captures/2026-10-15-session3-tier1/frames.json L2968-L3121 (each level sent, with its report) and
+// Asfax03L/momentum-5-control ee40f99 docs/MOMENTUM5.md L548-L550 (`0906`); the sound mode, Ariazonaa/momentum-control 48e6dee
+// M5/m5-6.21.5-hardware.json L725-L740 (set and read back) and Asfax03L L270-L271.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_5_takes_sidetone_and_the_sound_mode() {
+    let mut lines = m5_start(M5_CURVE);
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 08 05 04"),
+        (105, "in ff 04 00 00 04 95 09 05"),
+        (105, SIDETONE_ASK),
+        // The report alone would not confirm it.
+        (107, "in ff 04 00 01 04 95 08 86 04"),
+        (110, "in ff 04 00 01 04 95 09 06 04"),
+        (110, "out ff 03 00 02 04 95 08 03 00 02"),
+        (115, "in ff 03 00 00 04 95 09 03"),
+        (115, SOUND_ASK),
+        (120, "in ff 03 00 02 04 95 09 04 00 02"),
+    ]);
+    let e = connect(&lines).await;
+    let r = e.readings();
+    assert_eq!(r.sidetone.value(), Some(&WriteState::Confirmed(0)));
+    let equalizer = WriteState::Confirmed(SoundMode::Equalizer);
+    assert_eq!(r.sound_mode.value(), Some(&equalizer));
+    let too_loud = ApiError::InvalidValue {
+        what: "sidetone level",
+    };
+    assert_eq!(e.set(sidetone(5)).await, Err(too_loud));
+    for mode in [SoundMode::Off, SoundMode::Personal] {
+        assert!(e.set(sound(mode)).await.is_err(), "{mode:?}");
+    }
+    assert_eq!(e.set(sidetone(4)).await, CONFIRMED);
+    assert_eq!(e.set(sound(SoundMode::SpeechClarity)).await, CONFIRMED);
+    e.check();
+}
+
+// ours: the value before a change can always be put back, so a profile of the maker's app (mode 3: Asfax03L L408-L410, a real
+// one) or no mode at all is only shown.
+#[tokio::test(start_paused = true)]
+async fn a_sound_mode_this_app_cannot_put_back_is_not_left() {
+    for (now, mode) in [
+        ("in ff 03 00 02 04 95 09 04 00 03", SoundMode::Personal),
+        ("in ff 03 00 02 04 95 09 04 00 00", SoundMode::Off),
+    ] {
+        let mut lines = m5_start(M5_CURVE);
+        for (_, frame) in &mut lines {
+            if *frame == SOUND_EQ {
+                *frame = now;
+            }
+        }
+        let e = connect(&lines).await;
+        let shown = e.readings().sound_mode;
+        assert_eq!(shown.value(), Some(&WriteState::Confirmed(mode)));
+        let set = e.set(sound(SoundMode::Equalizer)).await;
+        assert!(matches!(set, Err(ApiError::Refused { .. })), "{set:?}");
+        e.check();
+    }
+}
+
+// provenance: derived-doc, the maker's file for the model (`dc_protocol::sennheiser::rests_on`); the answers are synthetic. A
+// setting that is not answered is not changed.
+#[tokio::test(start_paused = true)]
+async fn a_true_wireless_3_takes_what_it_answers() {
+    let lines = [
+        (0, MODEL_ASK),
+        (10, "in ff 04 00 05 04 95 13 06 4d 54 57 33 00"),
+        (10, SUB_BATTERY),
+        (15, SUBSCRIBED),
+        (15, BATTERY_ASK),
+        (20, BATTERY_TW4),
+        (20, CHARGING_ASK),
+        (25, CHARGING_TW4),
+        (25, TRANSPARENCY_ASK),
+        (30, TRANSPARENCY_OFF_TW4),
+        (30, NOISE_ASK),
+        (35, NOISE_ON),
+        (35, SUB_NOISE),
+        (40, SUBSCRIBED),
+        (40, SUB_TRANSPARENCY),
+        (45, SUBSCRIBED),
+        (45, PAUSE_ASK),
+        (50, PAUSE_OFF),
+        (50, SMART_PAUSE_ASK),
+        (55, "in ff 04 00 00 04 95 09 8d"),
+        (55, AUTO_ANSWER_ASK),
+        (60, AUTO_ANSWER_OFF),
+        (60, TIMER_ASK),
+        (65, TIMER_15),
+        (100, TO_NOISE_OFF),
+        (105, NOISE_ACK),
+        (105, NOISE_ASK),
+        (110, NOISE_OFF),
+        (110, TRANSPARENCY_ASK),
+        (115, TRANSPARENCY_OFF_TW4),
+    ];
+    let e = connect(&lines).await;
+    assert_eq!(e.state.borrow().model, Some("Momentum True Wireless 3"));
+    let pause = e.set(switch(Switch::SmartPause, true)).await;
+    assert!(
+        matches!(pause, Err(ApiError::StateUnknown { .. })),
+        "{pause:?}"
+    );
+    assert!(e.set(sidetone(1)).await.is_err(), "its file has none");
+    assert_eq!(e.set(SET_NOISE_OFF).await, CONFIRMED);
+    sleep(Duration::from_millis(50)).await;
     e.check();
 }

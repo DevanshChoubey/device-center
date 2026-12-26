@@ -3,7 +3,7 @@
 //! the same words.
 
 use dc_core::DeviceClass;
-use dc_protocol::{galaxy, nothing};
+use dc_protocol::{galaxy, nothing, sony};
 
 use crate::DeviceSnapshot;
 use crate::input_devices::NOT_TRIED_START;
@@ -18,6 +18,10 @@ fn settings(s: &DeviceSnapshot) -> &'static [&'static str] {
     }
     if let Some(model) = crate::sennheiser::model_of(s) {
         return model.not_tried();
+    }
+    let sony = s.model.map_or(&[][..], sony::rests_on::not_tried);
+    if !sony.is_empty() {
+        return sony;
     }
     galaxy::models::GALAXY_MODELS
         .iter()

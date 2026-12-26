@@ -812,13 +812,14 @@ fn low_latency_follows_the_gate() {
         "Galaxy Buds3 Pro",
         "Galaxy Buds3 FE",
         "Galaxy Buds Core",
+        "Galaxy Buds FE",
     ] {
         let m = shown(model).expect("the Games group");
         assert!(m.row.enabled, "{model}");
         assert_eq!(m.read_only, None, "{model}");
         assert_eq!(m.line.line, WriteLine::None, "{model}");
     }
-    for model in ["Galaxy Buds FE", "Galaxy Buds4", "Galaxy Buds4 Pro"] {
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         let m = shown(model).expect("the Games group");
         assert_eq!(m.row.state, Some(false), "{model}: the value is shown");
         assert!(!m.row.enabled, "{model}");

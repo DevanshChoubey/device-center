@@ -42,6 +42,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Playback,
                 TouchFunction::Nothing,
             ],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -73,6 +74,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Nothing,
             ],
             nc_cycle: true,
+            // 6D in its list is type 19: BudsLink and Sony's app (`opened_tests`, 2026-12-26).
+            adaptive_ambient_writes: true,
             ..SonyCaps::NONE
         },
     },
@@ -119,6 +122,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             pause_when_taken_off: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -245,6 +249,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             equalizer_six_bands: true,
             audio_upsampling: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -266,6 +271,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Playback,
                 TouchFunction::Nothing,
             ],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -527,6 +533,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: false,
             }),
             nc_cycle: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -548,7 +555,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ..SonyCaps::NONE
         },
     },
-    // derived-upstream: deviceConfigs/WH-XB910N.js, c7d169b
+    // derived-upstream: deviceConfigs/WH-XB910N.js, c7d169b. `automaticPowerOffWhenTakenOff` and `pauseWhenTakenOff` are left
+    // out: a real one lists only the timer (24), neither 25 nor F1, and does not answer `F6 01` (DaanHessen/sonyctl 2c24bf3).
     ModelEntry {
         name: "WH-XB910N",
         class: DeviceClass::Headphones,
@@ -558,8 +566,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         caps: SonyCaps {
             ambient_sound_control: true,
             equalizer_six_bands: true,
-            auto_power_off_when_taken_off: true,
-            pause_when_taken_off: true,
             voice_notifications: true,
             dual_connection: Some(DualConnection {
                 routing_indicator: true,
@@ -580,6 +586,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             equalizer_six_bands: true,
             audio_upsampling: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },

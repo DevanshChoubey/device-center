@@ -218,14 +218,15 @@ fn the_buds_pro_settings_are_unchanged() {
 }
 
 // send_gate.rs `Disputes::low_latency`, from GalaxyBudsClient (9896f5e) or Gadgetbridge (a0948ee, the Buds Pro) and
-// PairFree's reading of Samsung's apps (0ebba78): two have it for the Buds2 and Buds Pro, one for the Buds FE and Buds4,
-// none for the first Buds.
+// PairFree's reading of Samsung's apps (0ebba78): two have it for the Buds2 and Buds Pro; Samsung's app alone for the
+// Buds FE, which is enough since 2026-12-26; only another client for the Buds4; none for the first Buds.
 #[test]
-fn low_latency_is_taken_only_where_both_sources_have_it() {
+fn low_latency_is_taken_only_where_samsungs_app_has_it() {
     let ask = |name| galaxy_can_set_feature(&snapshot_of(Some(name)), GalaxyFeature::LowLatency);
     assert_eq!(ask("Galaxy Buds2"), Ok(()));
     assert_eq!(ask("Galaxy Buds Pro"), Ok(()));
-    for model in ["Galaxy Buds FE", "Galaxy Buds4"] {
+    assert_eq!(ask("Galaxy Buds FE"), Ok(()));
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         assert_eq!(
             ask(model),
             Err(GalaxyRefusal::NotSupportedYet { model }),

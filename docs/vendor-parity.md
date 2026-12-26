@@ -172,7 +172,7 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Two devices at once: on and off, choose, forget [SO1] | high | read only: the list; `protocol/sony/guard/lists.rs` | device | on the never-sent list, as the change can cut our own link |
 | Adaptive Sound Control: by what you do and where you are [SO1] | medium | no | app | needs a phone's sensors and place; noise control by program would be our form |
 | Quick Access and touch functions [SO1] | medium | partly: function per side and the noise control cycle; `api/touch.rs` | device; the music service on the phone | no service can be chosen |
-| Pause when taken off, power-off time, voice messages | medium | yes; the timer is read only on two models, voice messages on five of the newer ones; `api/sony.rs` | device | one source for that timer |
+| Pause when taken off, power-off time, voice messages | medium | yes; the timer is read only on two models, voice messages on eleven of the newer ones; `api/sony.rs` | device | one source for that timer |
 | 360 Reality Audio, head tracking, listening mode [SO1] | low | no | device and cloud | not built; needs an ear photo for its best form (not verified) |
 | Find Your Equalizer, Safe Listening [SO1, SO2] | low | no | app | not built; hearing data |
 | Sound quality or stable link (not verified) | medium | partly: the codec is chosen on Linux; `desktop/codec.rs` | device | Windows and macOS let no app choose |
@@ -190,7 +190,7 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | 360 Audio [SA6] | medium | no; `api/galaxy_snapshot.rs` | phone | needs the phone's part |
 | Fit test [SA2] | low | no | device and app | not built |
 | Ring the earbuds; map [SA3] | low | partly: ring on five models; `api/session/galaxy/find.rs` | device; map: cloud | the start that is known also rings earbuds in the ear |
-| Gaming mode (low latency) | low | yes on nine models; `api/galaxy_snapshot.rs` | device | one source for the others |
+| Gaming mode (low latency) | low | yes on ten models; `api/galaxy_snapshot.rs` | device | one source for the others |
 | Change over to the device that plays; translation [SA6: translation] | medium | no | cloud and phone | Samsung account |
 
 Samsung has a small Windows app with battery, noise control, equalizer and touch [SA4, SA5]. Which models it takes today is not verified.
@@ -260,13 +260,13 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, transparency [SE1] | high | yes on seven models; `protocol/sennheiser/models.rs` | device | never tried by us |
+| Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
 | Equalizer and presets [SE3] | high | partly: bands on five models, no presets; `protocol/sennheiser/messages.rs` | device | the Accentum and Momentum Sport: one source for a form we can confirm |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
 | Touch controls (not verified) | medium | no; `api/sennheiser.rs` | device | not built |
-| Auto answer, smart pause, power-off time, comfort call [SE1: auto answer] | low | yes on the Momentum 4 and 5; `api/sennheiser.rs` | device | |
+| Auto answer, smart pause, power-off time, comfort call, sidetone [SE1: auto answer] | low | yes, by model; `api/sennheiser.rs` | device | |
 
 ### Soundcore
 
@@ -408,7 +408,7 @@ This leaves one honest hole in the goal: **a person who wants firmware updates i
 Added 2026-12-24 at the owner's request. Most closed things lack **one recording from one real device**, not new research. **Twelve lines need no new recording to start:** by our audits the evidence is there,
 and a decision or the building is missing. They come first.
 
-Reasons: **(a)** only one source. **(b)** the sources disagree. **(c)** two sources, but none from real hardware; since 2026-12-25 that is enough for headphones too, so (c) no longer closes a line (`docs/engineering-rules.md`, H2). **(d)** the sources agree, but the
+Reasons: **(a)** only one source. **(b)** the sources disagree. **(c)** two sources, but none from real hardware; since 2026-12-25 that is enough for headphones too, and so is one official source, so (c) no longer closes a line (`docs/engineering-rules.md`, H2). **(d)** the sources agree, but the
 command is on the never-sent list: the owner decides. **(e)** known harm, or known not to work. **(f)** the device cannot confirm it. **(g)** something else, said in the line.
 
 ### Open these first
@@ -465,13 +465,13 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Ambient mode | Galaxy Buds3 | (b); an owner says that it does nothing | the same with `78` for ambient | the same |
 | Voice Detect (Buds3 FE); one earbud (Buds2, Buds3); sidetone (Buds3); own ambient sound (all but the Buds Pro); double tap for volume (Buds FE, Buds4 Pro) | Galaxy | (b); one earbud on the Buds2: (f), a real one changes and never answers; double tap on the Buds4 Pro: (e), the firmware has no such command | the usual recording for each | the same |
 | Double tap for volume | Galaxy Buds4 | (b); one source found no such command in the firmware | `95`, byte 32 of the next long status, and the volume really changing on a double tap | the same |
-| Low latency | Galaxy Buds FE, Buds4, Buds4 Pro | (a) | `85` with 1 and 0, and the switch in the next status | the same |
+| Low latency | Galaxy Buds4, Buds4 Pro | (a) GalaxyBudsClient | `85` with 1 and 0, and the switch in the next status | the same |
 | Ringing the earbuds | Galaxy Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | (e) the start two sources agree on also rings in the ear | what `A0` does while an earbud is worn, and that "worn" is reported at once | `galaxy/guard.rs` |
 | The same | Galaxy Buds+ | (a) the sources may come from each other | `A0` and `A1` recorded | `galaxy/messages/find.rs` |
-| Voice messages, newer models | Sony WH-1000XM6, WH-XB910N; LinkBuds, WF-C500, WF-C510, WI-C100, ULT, WH-CH720N | (b) three bytes or four on the first; the others one source or none | the usual recording, in the log as `48 01`, and the list `07` of the device | `sony/models.rs` |
+| Voice messages, newer models | Sony WH-1000XM6, WH-XB910N | (b) three bytes or four | the usual recording, in the log as `48 01`, and the list `07` of the device | `sony/models.rs` |
 | Power-off timer | Sony WF-C700N, WH-CH720N | (b) the last byte, on the first; (a) mos9527 on the second | Sony's app changing the timer: `28 04` | [sony-id-audit.md](sony-id-audit.md) |
 | Choosing a preset of the ten-band equalizer | Sony WH-1000XM4C | (a) PawDD | the usual recording: `58 04` | `sony/models.rs` |
-| Noise control | Sony LinkBuds Fit; WH-XB910N | (a) BudsLink; (a) sonyctl | one change of each mode: `68 19`, on the second `68 16`, and the reading after it | `sony/models.rs` |
+| Noise control | Sony WH-XB910N | (a) sonyctl | one change of each mode: `68 16`, and the reading after it | `sony/models.rs` |
 | Wind noise reduction | Sony WH-1000XM4C | (a), and its author has still to try it | one change to it and back: `68 16` | the same |
 | Speak-to-Chat, pause when taken off, voice messages; every setting of the LinkBuds Clip | Sony WH-1000XM4C, LinkBuds Clip | (a) | the usual recording, or a second program | the same |
 | Noise control | Sony WF-C700N, firmware 2.0.5 | (e) confirmed and not done | update to 2.0.7 in Sony's app | `sony/firmware.rs` |
@@ -499,8 +499,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Anything | Jabra, 29 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
 | Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
 | Equalizer | Sennheiser Momentum Sport | (f) read back only with `1002`, which changes older firmware | a real one that sends `1082` after a change | `sennheiser/models.rs` |
-| Equalizer, bass boost, power-off time | Sennheiser Accentum | (b) an older form of the equalizer; (a) for the others | the usual recording | the same |
-| Any change | Sennheiser Momentum True Wireless 3, Accentum True Wireless | (a) | noise control first | the same |
+| Equalizer, bass boost | Sennheiser Accentum | (b) an older form of the equalizer; the maker's file has no bass boost | the usual recording | the same |
 | The strength, wind noise, power off and the rest | Soundcore Liberty 4 Pro | (b) SoundcoreNext set and read back most of them; the maker's app is described for a part | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | Any change but the noise control mode of the Space One Pro | Soundcore Space One Pro, Space 2 | (a) OpenSCQ30 | the usual recording: the level, the type and wind noise (`06 81`); for the Space 2 also the mode, on a real one | `soundcore/guard/lists.rs` |
 | Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
@@ -519,7 +518,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Spatial audio | CMF Buds Pro 2, CMF Buds Neo, Neckband Pro | (b) one byte or two | on and off once (`F0 52`) | the same |
 | Personal noise cancelling | Nothing Ear, Ear (3) | (b); a real Ear does not answer | nothing for the Ear | the same |
 | Gestures | Nothing Ear (2), Ear, Ear (3a) | (b) on the right earbud; the answer of an Ear; (e) an Ear (3a) keeps the change and does not act on it | the app changing one press, and the table before and after (`C0 18`) | the same |
-| Own equalizer | Nothing Headphone (1), Ear, Ear (a), Ear (3), CMF Buds 2; CMF Buds 2 Plus | (b) on the middle frequencies; on the last, 44 bytes or 53 and the overall gain | one curve saved in the app, and read again (`C0 44`) | the same |
+| Own equalizer | Nothing Headphone (1), Ear, Ear (a), Ear (open), CMF Buds, CMF Buds 2; CMF Buds 2 Plus | (b) on the middle frequencies; on the last, 44 bytes or 53 and the overall gain | one curve saved in the app, and read again (`C0 44`) | the same |
 | Ringing the earbuds | Nothing | (b), never sent | the app ringing one side, and what `C0 0A` says when it is worn | the same |
 | Most settings | Google Pixel Buds 2a | (a) | the usual recording, or the web app's traffic | `pixel/models.rs` |
 | Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |

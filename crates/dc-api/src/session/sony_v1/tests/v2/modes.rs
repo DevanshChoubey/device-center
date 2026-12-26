@@ -27,7 +27,7 @@ async fn the_devices_own_list_decides_the_modes() {
 
 // provenance: ours (rule A2): the WH-1000XM6's type 19 is written, and its modes are offered from
 // the reply to 66 19 on, which carries the bytes a write sends back. So are the WF-1000XM6's since
-// 2026-12-25 (docs/sony-id-audit.md); a LinkBuds Fit with the same list offers none.
+// 2026-12-25 and the LinkBuds Fit's since 2026-12-26 (`dc_protocol::sony::rests_on`); a WF-1000XM5 with the same list offers none.
 #[tokio::test(start_paused = true)]
 async fn the_xm6_models_offer_their_modes_and_another_does_not() {
     use ListeningMode::{Ambient, NoiseCancelling, Off};
@@ -35,7 +35,12 @@ async fn the_xm6_models_offer_their_modes_and_another_does_not() {
     let s = hosts_done(&mut h).await;
     assert_eq!(s.listening_modes, [NoiseCancelling, Ambient, Off]);
     assert_eq!(crate::sony::refuses_listening(&s), None);
-    for (name, modes) in [("WH-1000XM6", 3), ("WF-1000XM6", 3), ("LinkBuds Fit", 0)] {
+    for (name, modes) in [
+        ("WH-1000XM6", 3),
+        ("WF-1000XM6", 3),
+        ("LinkBuds Fit", 3),
+        ("WF-1000XM5", 0),
+    ] {
         let mut session = adaptive_session(model(name));
         assert!(session.state.borrow().listening_modes.is_empty(), "{name}");
         session.apply_payload(

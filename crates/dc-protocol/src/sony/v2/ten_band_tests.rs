@@ -350,9 +350,14 @@ fn adaptive_ambient_writes_are_refused_without_a_report_or_a_second_source() {
     context.note_adaptive(C1, &[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03]);
     assert!(context.awaits_adaptive());
 
-    // The WF-1000XM6 stood here until 2026-12-25 (`super::opened_tests`).
+    // A model without a source for it. The LinkBuds Fit stood here until 2026-12-26 (`rests_on`), and takes the bytes of the
+    // app's type 19: changed, on, mode, voice, level, noise adaptation, sensitivity (PairFree PROTOCOL.md L115).
     assert_eq!(
         payload(&on, &caps("LinkBuds Fit"), &adaptive(known)),
+        Ok(vec![0x68, 0x19, 0x01, 0x01, 0x01, 0x00, 0x05, 0x00, 0x00])
+    );
+    assert_eq!(
+        payload(&on, &caps("WF-1000XM5"), &adaptive(known)),
         Err(MessageError::NotPorted {
             what: ADAPTIVE_AMBIENT
         })

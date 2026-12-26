@@ -3,7 +3,7 @@
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
     AntiWind, Body, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings, SennheiserSetting,
-    Switch, model_of,
+    SoundMode, Switch, model_of,
 };
 use dc_core::{Freshness, Reading};
 
@@ -58,6 +58,16 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
             reading(&h.auto_power_off, |w| write_state(w, |v| power_off(*v))),
         ),
         (
+            "Sidetone".to_owned(),
+            reading(&h.sidetone, |w| write_state(w, |v| sidetone(*v))),
+        ),
+        (
+            "Sound mode".to_owned(),
+            reading(&h.sound_mode, |w| {
+                write_state(w, |v| sound_mode(*v).to_owned())
+            }),
+        ),
+        (
             "Equalizer".to_owned(),
             reading(&h.equalizer, |w| write_state(w, |v| gains(v))),
         ),
@@ -98,6 +108,22 @@ fn power_off(v: PowerOff) -> String {
         PowerOff::Never => "Never".to_owned(),
         PowerOff::Minutes15 | PowerOff::Minutes30 => format!("After {} minutes", v.minutes()),
         PowerOff::Minutes60 => "After 1 hour".to_owned(),
+    }
+}
+
+fn sidetone(v: u8) -> String {
+    match v {
+        0 => "Off".to_owned(),
+        level => format!("Level {level}"),
+    }
+}
+
+const fn sound_mode(v: SoundMode) -> &'static str {
+    match v {
+        SoundMode::Off => "Off",
+        SoundMode::Equalizer => "Equalizer",
+        SoundMode::SpeechClarity => "Speech clarity",
+        SoundMode::Personal => "Sound personalization",
     }
 }
 
@@ -159,6 +185,10 @@ pub(crate) fn confirmed_value(
         }
         SennheiserSetting::AutoPowerOff(_) => {
             crate::confirmed(&h.auto_power_off, |v| power_off(*v))
+        }
+        SennheiserSetting::Sidetone(_) => crate::confirmed(&h.sidetone, |v| sidetone(*v)),
+        SennheiserSetting::SoundMode(_) => {
+            crate::confirmed(&h.sound_mode, |v| sound_mode(*v).to_owned())
         }
         SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(v)),
     }

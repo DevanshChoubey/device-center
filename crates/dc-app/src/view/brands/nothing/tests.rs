@@ -686,6 +686,7 @@ fn a_model_with_no_checked_command_says_so() {
         unknown(&mut n.custom_eq);
         unknown(&mut n.gestures);
         unknown(&mut n.paired_devices);
+        n.turned_off.clear();
     });
     let (groups, footnote) = groups(&s);
     assert_eq!(groups, []);

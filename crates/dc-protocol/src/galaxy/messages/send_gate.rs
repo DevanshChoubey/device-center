@@ -115,6 +115,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // Six bytes in Samsung's plugin, and the fourth is the conversation boost: shu-vro/openbuds 80cc97a,
             // `re/vendors/samsung/PROTOCOL.md` L185.
             custom_ambient_longer: true,
+            // Since 2026-12-26, the Buds3 Pro: Samsung's own plugin sends `on` alone (openbuds, the same file, L186), and
+            // ZASAonSK/Pinna (9c74af4, `Sources/Protocol/BudsModel.swift` L64, L118: tried on a real one) `00 00 on`.
+            one_earbud: matches!(id, GalaxyModelId::Buds3Pro),
             ..none
         },
         GalaxyModelId::BudsFe => Disputes {
@@ -124,9 +127,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             double_tap: true,
             // Only GalaxyBudsClient and BudsLink, for every model alike; no real one on record.
             custom_ambient_longer: true,
-            // Samsung's app (`pearlmgr`) has the switch, PairFree PROTOCOL.md:412-414;
-            // GalaxyBudsClient's BudsFeDeviceSpec.cs does not list `AdjustSoundSync`.
-            low_latency: true,
+            // Since 2026-12-26, for as long as the model has an entry with its source.
+            low_latency: !LOW_LATENCY_BASIS.iter().any(|(model, _)| *model == id),
             ..none
         },
         GalaxyModelId::Buds3 => Disputes {
@@ -286,6 +288,92 @@ pub(super) const EQUALIZER_BASIS: [(GalaxyModelId, Basis); 3] = [
     ),
 ];
 
+/// What low latency rests on for the models it was opened on since 2026-12-25, Samsung's own app: message 133 with 1 or 0, kept by the
+/// earbuds and reported in their state. `GalaxyBudsClient` does not list it for the model and says nothing against it.
+pub(super) const LOW_LATENCY_BASIS: [(GalaxyModelId, Basis); 2] = [
+    (
+        GalaxyModelId::BudsFe,
+        gaming_mode(
+            "Samsung's Buds FE app (`pearlmgr`)",
+            "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/docs/samsung/PROTOCOL.md#L412",
+        ),
+    ),
+    // Gadgetbridge writes it for this one too (a0948ee, `GalaxyBudsProtocol.java` L96, L416-L419).
+    (
+        GalaxyModelId::BudsPro,
+        gaming_mode(
+            "Samsung's Buds Pro app (`atticmgr`)",
+            "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/docs/samsung/PROTOCOL.md#L421",
+        ),
+    ),
+];
+
+const fn gaming_mode(app: &'static str, url: &'static str) -> Basis {
+    Basis::Official {
+        app,
+        place: "the Gaming mode switch of its Labs screen; `GameModeManager`",
+        read_in: Source::Command {
+            name: "message 133 with 1 or 0",
+            id: 0x85,
+            url,
+            date: "2026-12-26",
+        },
+    }
+}
+
+/// What the noise cycle opened on 2026-12-25 rests on: `79`, each side as anc, ambient and off, or the newer two bytes on the
+/// Buds3 Pro. Real earbuds took it on the Buds2, Buds2 Pro and Buds Core; the last row's second source reads Samsung's app.
+pub const CYCLE_BASIS: [(GalaxyModelId, Basis); 5] = [
+    (
+        GalaxyModelId::BudsPro,
+        cycle(
+            "https://github.com/Freeyourgadget/Gadgetbridge/blob/a0948ee1cbc2a870f91d313f8e37df5f524465f7/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/galaxy_buds/GalaxyBudsProtocol.java#L526",
+        ),
+    ),
+    (
+        GalaxyModelId::Buds2,
+        cycle(
+            "https://github.com/memoliertorerr/MacBuds/blob/f0df28ad8eee02c4594a80fe1f6bc12c1fec6a29/docs/PROTOCOL.md#L461",
+        ),
+    ),
+    (
+        GalaxyModelId::Buds2Pro,
+        cycle(
+            "https://github.com/furkanisikay/BudsSwitch/blob/4e6f679ef82f657dde0de072bab57f4639e6a72d/docs/PROTOCOL.md#L146",
+        ),
+    ),
+    (
+        GalaxyModelId::BudsCore,
+        cycle(
+            "https://github.com/Mr-L3gne/buds-studio/blob/a0ef0a265663c2ecdeba3f529a808fc1dc22f0b5/docs/PROTOCOLO.md#L252",
+        ),
+    ),
+    (
+        GalaxyModelId::Buds3Pro,
+        cycle(
+            "https://github.com/shu-vro/openbuds/blob/80cc97af8febb0d73048a14ad3e4fbb48b4e708e/re/vendors/samsung/PROTOCOL.md#L187",
+        ),
+    ),
+];
+
+const fn cycle(other: &'static str) -> Basis {
+    const fn source(name: &'static str, url: &'static str) -> Source {
+        Source::Command {
+            name,
+            id: 0x79,
+            url,
+            date: "2026-12-25",
+        }
+    }
+    Basis::Separate([
+        source(
+            "TouchAndHoldNoiseControlsEncoder",
+            "https://github.com/timschneeb/GalaxyBudsClient/blob/b5906c4f0346f74a0c8ba65056c89c5225ae1d62/GalaxyBudsClient/Message/Encoder/TouchAndHoldNoiseControlsEncoder.cs#L18",
+        ),
+        source("the noise cycle", other),
+    ])
+}
+
 const GADGETBRIDGE_EQUALIZER: &str = "https://github.com/Freeyourgadget/Gadgetbridge/blob/a0948ee1cbc2a870f91d313f8e37df5f524465f7/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/galaxy_buds/GalaxyBudsProtocol.java#L80";
 
 const GALAXY_BUDS_RS_EQUALIZER: &str = "https://github.com/JojiiOfficial/GalaxyBuds-rs/blob/e9e6492ee08dadf6e4f2afeda4b16d80ce3a5c71/src/message/ids.rs#L7";
@@ -368,12 +456,12 @@ pub fn not_tried(id: GalaxyModelId) -> &'static [&'static str] {
         GalaxyModelId::Buds
         | GalaxyModelId::Buds2
         | GalaxyModelId::Buds2Pro
-        | GalaxyModelId::BudsFe
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds3
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
         | GalaxyModelId::Buds4Pro => &[],
+        GalaxyModelId::BudsFe => &["low latency"],
     }
 }
 
@@ -451,8 +539,8 @@ impl Disputes {
     }
 
     /// Low latency (0x85): written only where a client that writes it for the model (GalaxyBudsClient's `AdjustSoundSync`,
-    /// Gadgetbridge's game mode) and Samsung's own app for it (PairFree) both have the switch
-    /// (`docs/galaxy-id-audit.md`, "0x85"). One of the two is missing here.
+    /// Gadgetbridge's game mode) and Samsung's own app for it (PairFree) both have the switch, or Samsung's app alone
+    /// ([`LOW_LATENCY_BASIS`]; `docs/galaxy-id-audit.md`, "0x85"). Here only another client has it.
     pub(super) fn low_latency(self) -> Result<(), MessageError> {
         refuse(
             self.low_latency,

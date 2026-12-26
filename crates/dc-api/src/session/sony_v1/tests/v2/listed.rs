@@ -68,7 +68,7 @@ fn a_model_that_goes_by_its_list_has_no_equalizer_or_dsee_it_does_not_name() {
     assert!(refused(&session, preset, NO_EQUALIZER));
     // Noise control and power off of the WH-1000XM4C already went by the list.
     let (session, s) = listing("WH-1000XM4C", &[0x28]);
-    assert!(s.listening_modes.is_empty());
+    assert_eq!(s.listening_modes, []);
     assert!(matches!(s.auto_power_off, Reading::Unsupported { .. }));
     let off = Setting::AutoPowerOff(crate::AutoPowerOff::Off);
     assert!(session.prepare(off).is_err());

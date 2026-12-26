@@ -350,6 +350,62 @@ pub static SENT: &[Sent] = &[
         ),
     },
     Sent {
+        command: 0x0806,
+        what: "ask how loud your own voice is on calls",
+        upstream: "senhBudsConfig.js:100",
+        second: Source::Command {
+            name: "Sidetone, lecture",
+            id: 0x0806,
+            url: concat!(
+                "https://github.com/Asfax03L/momentum-5-control/blob/",
+                "ee40f99ab20c043e5be108e6dbcd3905119f61b4/docs/MOMENTUM5.md#L548"
+            ),
+            date: "2026-12-26",
+        },
+    },
+    Sent {
+        command: 0x0805,
+        what: "change how loud your own voice is on calls",
+        upstream: "senhBudsConfig.js:101",
+        second: Source::Command {
+            name: "Sidetone, écriture",
+            id: 0x0805,
+            url: concat!(
+                "https://github.com/Asfax03L/momentum-5-control/blob/",
+                "ee40f99ab20c043e5be108e6dbcd3905119f61b4/docs/MOMENTUM5.md#L549"
+            ),
+            date: "2026-12-26",
+        },
+    },
+    Sent {
+        command: 0x0804,
+        what: "ask for the sound mode",
+        upstream: "senhBudsConfig.js:83",
+        second: Source::Command {
+            name: "Mode audio",
+            id: 0x0804,
+            url: concat!(
+                "https://github.com/Asfax03L/momentum-5-control/blob/",
+                "ee40f99ab20c043e5be108e6dbcd3905119f61b4/docs/MOMENTUM5.md#L140"
+            ),
+            date: "2026-12-26",
+        },
+    },
+    Sent {
+        command: 0x0803,
+        what: "change the sound mode",
+        upstream: "senhBudsConfig.js:84",
+        second: Source::Command {
+            name: "Speech Clarity",
+            id: 0x0803,
+            url: concat!(
+                "https://github.com/Asfax03L/momentum-5-control/blob/",
+                "ee40f99ab20c043e5be108e6dbcd3905119f61b4/docs/MOMENTUM5.md#L270"
+            ),
+            date: "2026-12-26",
+        },
+    },
+    Sent {
         command: 0x1003,
         what: "ask the equalizer gains",
         // BudsLink reads band by band with `1002`, which old firmware takes as a change. This one is
@@ -473,12 +529,16 @@ const fn allowed(command: u16, payload: &[u8]) -> bool {
 /// The other settings. A band goes up or down by 60 tenths of a decibel (`C4` to `3C`); the bands 5 to 7
 /// are the Momentum 5's (Asfax03L/momentum-5-control ee40f99 `docs/MOMENTUM5.md` L261 and Ariazonaa/momentum-control
 /// 48e6dee `tests/CapturedPackets/M5/m5-6.21.5-hardware.json` L830-L867, both changed on a real one); the time
-/// until the device turns itself off is never, 900, 1800 or 3600 seconds, of the first timer.
+/// until the device turns itself off is never, 900, 1800 or 3600 seconds, of the first timer. Your own voice on calls
+/// (`0805`) goes from 0 to 4: a real Momentum 5 took each and reported it (Scharkenberg/Momentum5 0f02671,
+/// `Momentum5.Tests/Fixtures/captures/2026-10-15-session3-tier1/frames.json` L2968-L3121); a model with less is held to its own
+/// highest ([`super::models::SennheiserModel::sidetone_max`]). The sound mode is the equalizer (1) or speech clarity (2) only.
 const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
     matches!(
         (command, payload),
         (
-            0x1A03 | 0x1805 | 0x1803 | 0x1801 | 0x0401 | 0x080D | 0x080B | 0x0815 | 0x1009 | 0x1400,
+            0x1A03 | 0x1805 | 0x1803 | 0x1801 | 0x0401 | 0x080D | 0x080B | 0x0815 | 0x1009 | 0x1400
+            | 0x0806 | 0x0804,
             []
         ) | (0x1A02 | 0x1802, [0..=100])
             | (
@@ -486,6 +546,8 @@ const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
                 [0 | 1]
             )
             | (0x0601 | 0x1003, [0])
+            | (0x0805, [0..=4])
+            | (0x0803, [0, 1 | 2])
             | (
                 0x0600,
                 [0, 0, 0] | [0, 0x03, 0x84] | [0, 0x07, 0x08] | [0, 0x0E, 0x10]
@@ -530,7 +592,7 @@ mod tests {
                 panic!("{:#x} has no pinned source", s.command);
             };
             assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
-            assert!(matches!(date, "2026-12-05" | "2026-12-21"));
+            assert!(matches!(date, "2026-12-05" | "2026-12-21" | "2026-12-26"));
         }
     }
 
@@ -553,7 +615,8 @@ mod tests {
             (0x0600, vec![0, 0x0E, 0x10]),
         ];
         for ask in [
-            0x0401, 0x080B, 0x080D, 0x0815, 0x1009, 0x1400, 0x1801, 0x1803, 0x1805, 0x1A03,
+            0x0401, 0x0804, 0x0806, 0x080B, 0x080D, 0x0815, 0x1009, 0x1400, 0x1801, 0x1803, 0x1805,
+            0x1A03,
         ] {
             out.push((ask, vec![]));
         }
@@ -569,6 +632,8 @@ mod tests {
             }
         }
         out.extend((0..16).map(|i| (0x1401, vec![i])));
+        out.extend((0..=4).map(|level| (0x0805, vec![level])));
+        out.extend([(0x0803, vec![0, 1]), (0x0803, vec![0, 2])]);
         out
     }
 

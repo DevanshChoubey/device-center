@@ -189,6 +189,8 @@ impl Session {
                 }
                 not_read_yet(&mut h.transparency_level);
                 not_read_yet(&mut h.auto_power_off);
+                not_read_yet(&mut h.sidetone);
+                not_read_yet(&mut h.sound_mode);
                 not_read_yet(&mut h.equalizer);
                 not_read_yet(&mut h.paired_devices);
             }
@@ -246,6 +248,8 @@ impl Session {
             Feature::Switch(_)
             | Feature::TransparencyLevel(_)
             | Feature::PowerOff
+            | Feature::Sidetone
+            | Feature::SoundMode
             | Feature::Equalizer
             | Feature::PairedDevices => None,
         }));
@@ -260,6 +264,8 @@ impl Session {
             Feature::Switch(switch) => Some(Request::Switch(*switch)),
             Feature::TransparencyLevel(dial) => Some(Request::Dial(*dial)),
             Feature::PowerOff => Some(Request::PowerOff),
+            Feature::Sidetone => Some(Request::Sidetone),
+            Feature::SoundMode => Some(Request::SoundMode),
             // On the others the device tells it once its reports are asked for.
             Feature::Equalizer => (!model.eq_by_report).then_some(Request::Equalizer),
             Feature::PairedDevices => Some(Request::PairedCount),
@@ -338,6 +344,8 @@ impl Session {
             Request::Switch(switch) => self.readings(|h| no_reply(h.switch_mut(switch))),
             Request::Dial(_) => self.readings(|h| no_reply(&mut h.transparency_level)),
             Request::PowerOff => self.readings(|h| no_reply(&mut h.auto_power_off)),
+            Request::Sidetone => self.readings(|h| no_reply(&mut h.sidetone)),
+            Request::SoundMode => self.readings(|h| no_reply(&mut h.sound_mode)),
             Request::Equalizer => self.readings(|h| no_reply(&mut h.equalizer)),
             Request::PairedCount | Request::Paired(_) => {
                 self.readings(|h| no_reply(&mut h.paired_devices));
@@ -351,6 +359,8 @@ impl Session {
             | Request::SetSwitch(..)
             | Request::SetDial(..)
             | Request::SetPowerOff(_)
+            | Request::SetSidetone(_)
+            | Request::SetSoundMode(_)
             | Request::SetBand { .. } => {}
         }
     }
@@ -387,6 +397,8 @@ impl Session {
                 | Message::Modes(Origin::Report, _)
                 | Message::Switch(Origin::Report, ..)
                 | Message::Dial(Origin::Report, ..)
+                | Message::Sidetone(Origin::Report, _)
+                | Message::SoundMode(Origin::Report, _)
                 | Message::Equalizer(Origin::Report, _) => Fit::Report,
                 Message::ModelId(_)
                 | Message::Subscribed
@@ -396,6 +408,8 @@ impl Session {
                 | Message::Modes(Origin::Answer, _)
                 | Message::Switch(Origin::Answer, ..)
                 | Message::Dial(Origin::Answer, ..)
+                | Message::Sidetone(Origin::Answer, _)
+                | Message::SoundMode(Origin::Answer, _)
                 | Message::Equalizer(Origin::Answer, _)
                 | Message::PowerOff(_)
                 | Message::PairedCount(_)
@@ -433,6 +447,14 @@ impl Session {
                 freshness,
             ),
             Message::PowerOff(after) => self.power_off(after, fit, freshness),
+            Message::Sidetone(_, level) => self.sidetone(level, fit, freshness),
+            Message::SoundMode(_, mode) => self.value(
+                Feature::SoundMode,
+                |h| &mut h.sound_mode,
+                mode.map_err(|raw| invalid("sound mode", u32::from(raw))),
+                fit,
+                freshness,
+            ),
             Message::Equalizer(_, gains) => self.equalizer(gains, fit, freshness),
             Message::PairedCount(count) => self.paired_count(count, freshness),
             Message::Paired(paired) => self.paired(paired, freshness),
@@ -644,6 +666,18 @@ impl Session {
             Feature::PowerOff,
             |h| &mut h.auto_power_off,
             after.map_err(|raw| invalid("auto power off time", u32::from(raw))),
+            fit,
+            freshness,
+        );
+    }
+
+    fn sidetone(&mut self, level: Raw<u8>, fit: Fit, freshness: Freshness) {
+        let highest = self.model.map_or(0, |m| m.sidetone_max);
+        let level = level.and_then(|v| if v <= highest { Ok(v) } else { Err(v) });
+        self.value(
+            Feature::Sidetone,
+            |h| &mut h.sidetone,
+            level.map_err(|raw| invalid("sidetone level", u32::from(raw))),
             fit,
             freshness,
         );

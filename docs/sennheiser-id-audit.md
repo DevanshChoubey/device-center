@@ -4,10 +4,10 @@ Every message the Sennheiser port sends or reads, checked against a second sourc
 in `crates/dc-protocol/src/sennheiser/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests check
 it.
 
-**Result.** 32 commands are sent, each with a fixed set of payloads. Nine models are recognised from the model id they
-report, and their batteries are read. Seven have settings, changed in the app and `dcx`: Momentum 4, Momentum 5, HDB 630, Accentum,
-Accentum Plus, Momentum True Wireless 4 and Momentum Sport. What each has is under "Models". A setting is on for a model only when
-two separate sources have it for that model (`docs/engineering-rules.md`); on all but two rows one of them changed it on a real one. The owner has tested none of this.
+**Result.** 36 commands are sent, each with a fixed set of payloads. Nine models are recognised from the model id they
+report. Their batteries are read, and all have settings, changed in the app and `dcx`. What each has is under "Models". A setting is on for a
+model when a real one was seen to take it, or the maker's own file for the model has it (`docs/engineering-rules.md`, H2). The owner has
+tested none of this.
 
 ## Facts only
 
@@ -92,6 +92,8 @@ channel power it off.
 | `0601`, `0600` | 130, 131 | `00`; `00` and 0, 900, 1800 or 3600 seconds | Ariazonaa `auto-power-off.json` L13-L69 |
 | `1003` | not in BudsLink | `00` | Ariazonaa `eq-band-bass-boost.json` L21; DanSmith888 L157 |
 | `1001` | 146 | band `00` to `04`, gain `C4` to `3C` (-6.0 to 6.0 dB); Momentum 4 only | Ariazonaa `eq-band-bass-boost.json` L13, `sound-mode-preset-curve.json`; the limits from `1000` (`stage4-state.json` L62) |
+| `0806`, `0805` | 100, 101 | none; `00` to `04` | Asfax03L `docs/MOMENTUM5.md` L548, L549; Scharkenberg `frames.json` L2968-L3121 |
+| `0804`, `0803` | 83, 84 | none; `00 01`, `00 02`; Momentum 5 only | Asfax03L L140, L270-L271; Ariazonaa `M5/m5-6.21.5-hardware.json` L725-L740 |
 | `1400`, `1401` | 181, 190 | none; an index `00` to `0F` | Ariazonaa `stage4-state.json` L153-L190 |
 
 The `1A03` dispute is settled: skurtz found it always `00`, but with adaptive on, when the headphones ignore the dial
@@ -141,12 +143,12 @@ not read: BudsLink asks `1202`, the other sources `1201`.
 | `M4AEBT` | Momentum 4 Wireless | one | noise cancelling, adaptive, anti-wind, transparency and its level, pause in transparency, on-head detection, smart pause, auto answer, comfort call, bass boost, auto power off, equalizer | paired devices | Ariazonaa, innerpulsenet, DanSmith888, skurtz |
 | `M5AEBT` | Momentum 5 Wireless | one | as the Momentum 4; anti-wind has no "auto", and the equalizer has eight bands | paired devices | Ariazonaa `M5/`, Asfax03L L194-L313 |
 | `HDBT` | HDB 630 | one | as the Momentum 4 but the transparency switch | paired devices | hatemosphere `docs/02` L49-L173, jeffsmith82, BudsLink `HDB630.js` |
-| `ACAEBT` | Accentum Wireless | one | noise cancelling, transparency, pause in transparency | none | onlyilkr L112-L113, krishnakorambil-11 |
-| `ACPAEBT` | Accentum Plus Wireless | one | noise cancelling, adaptive, transparency level, bass boost, equalizer, auto power off | none | Mefgner L200-L205 (captured), BudsLink `AccentumPlusWireless.js` |
-| `MTW4` | Momentum True Wireless 4 | left, right, case | noise cancelling, transparency and its level, anti-wind (off, max), bass boost, auto power off, equalizer | on-head detection, smart pause, auto answer | gabors0 L58-L81, sandrolucy L144-L151 |
-| `MTW3` | Momentum True Wireless 3 | left, right, case | none | none | xndbogdan (vendor-derived) |
-| `ATW1` | Accentum True Wireless | left, right, case | none | none | xndbogdan (vendor-derived) |
-| `MSPORT1` | Momentum Sport | left, right, case | noise cancelling, transparency, anti-wind (off, max) | transparency level | fagostini/Budkeeper `11046fc` (a real one), xndbogdan L81 |
+| `ACAEBT` | Accentum Wireless | one | noise cancelling, transparency, pause in transparency, and see "One official source" | none | onlyilkr L112-L113, krishnakorambil-11 |
+| `ACPAEBT` | Accentum Plus Wireless | one | noise cancelling, adaptive, transparency level, bass boost, equalizer, auto power off, and see "One official source" | none | Mefgner L200-L205 (captured), BudsLink `AccentumPlusWireless.js` |
+| `MTW4` | Momentum True Wireless 4 | left, right, case | noise cancelling, transparency and its level, anti-wind (off, max), bass boost, auto power off, equalizer, and see "One official source" | on-head detection | gabors0 L58-L81, sandrolucy L144-L151 |
+| `MTW3` | Momentum True Wireless 3 | left, right, case | see "One official source" | none | xndbogdan (vendor-derived) |
+| `ATW1` | Accentum True Wireless | left, right, case | see "One official source" | none | xndbogdan (vendor-derived) |
+| `MSPORT1` | Momentum Sport | left, right, case | noise cancelling, transparency, anti-wind (off, max), and see "One official source" | transparency level | fagostini/Budkeeper `11046fc` (a real one), xndbogdan L81 |
 
 The ids of the Accentum Plus, Accentum True Wireless, Momentum True Wireless 3, Momentum Sport and HDB 630 have one
 origin (the vendor's app). This is accepted because a wrong id would only leave a model unrecognised or misnamed. The
@@ -158,13 +160,11 @@ Why something is off:
 - **Momentum Sport.** Its level is set to 1, 50 or 100 by both sources, and we have a dial, so it is only shown. Its equalizer was
   read back with `1002` only. For the touch lock the sources disagree.
 - **Momentum 5 anti-wind "auto".** It is acknowledged and reads back as "max" (Ariazonaa `m5-6.21.5-hardware.json`).
-- **Accentum equalizer, bass boost, auto power off.** The first uses the older equalizer
-  commands (onlyilkr L169); the rest have one source.
-- **Momentum True Wireless 4.** Its
-  smart pause, auto answer and on-head detection were read and never changed. Its list of paired devices has two
-  readings of the count.
-- **Momentum True Wireless 3, Accentum True Wireless.** The vendor's app names features; no second source has one.
-- **Sound mode (`0803`), sidetone, prompts, touch lock, finding an earbud (`2C02`).** Not offered. The equalizer and bass
+- **Accentum equalizer and bass boost.** The first uses the older equalizer
+  commands (onlyilkr L169); the other is not in the maker's file.
+- **Momentum True Wireless 4.** Its on-head detection was read and never changed, and the maker's file for it does not have it. Its list of
+  paired devices has two readings of the count.
+- **Prompts, touch lock, finding an earbud (`2C02`).** Not offered. The equalizer and bass
   boost are heard only while the sound mode is the equalizer.
 
 ### Opened on 2026-12-25
@@ -188,7 +188,34 @@ There the device sends the whole curve (`1082`) when its reports are asked for a
 Scharkenberg/Momentum5 `0f02671`, `frames.json` L1913, a real Momentum 5). So for these three the report with the whole wanted curve confirms the change. If it is
 lost, the change ends as not confirmed. A device that has not sent its curve is not changed. `1002` stays never sent.
 
-**Seen and not built:** sidetone and sound mode of the Momentum 5 (two real sources each); noise control of the Momentum 3, an older protocol (Gadgetbridge and the app agree).
+**Seen and not built:** noise control of the Momentum 3, an older protocol (Gadgetbridge and the app agree).
+
+### One official source, 2026-12-26
+
+One official source is enough since the owner's decision of 2026-12-25 (`docs/engineering-rules.md`, H2). Here it is Smart Control 4.9.4, which keeps a
+product file for each model (`assets/app/<model>.json`) with the properties it reads and writes there. Omega-Destroyer/PairFree `629c134`
+publishes them (`data/sennheiser/devices.json`; commands and values in `commands.json`). `sennheiser/rests_on.rs` has a row for each model and
+setting with the line, and a test fails for a row without a source. Each is read first and confirmed by reading it back.
+**Nobody is known to have tried these on the model**, and the app and `dcx` say so.
+
+| Model | Settings |
+| :--- | :--- |
+| Momentum 4 | sidetone (0 to 4) |
+| Accentum | on-head detection, auto answer, comfort call, sidetone (0 to 2), auto power off |
+| Accentum Plus | pause in transparency, on-head detection, smart pause, auto answer, comfort call, sidetone (0 to 4) |
+| Accentum True Wireless | noise cancelling, transparency and its pause, smart pause, auto answer, sidetone (0 to 2), auto power off |
+| Momentum True Wireless 3 | noise cancelling, transparency and its pause, smart pause, auto answer, auto power off |
+| Momentum True Wireless 4 | pause in transparency, smart pause, auto answer, sidetone (0 to 2) |
+| Momentum Sport | pause in transparency, smart pause, auto answer, sidetone (0 to 2), auto power off |
+
+**Seen on real ones, the Momentum 5:** sidetone (`0805`, 0 to 4; read with `0806`: Asfax03L/momentum-5-control `ee40f99` `docs/MOMENTUM5.md` L548-550,
+and Scharkenberg/Momentum5 `0f02671`, `frames.json` L2968-3121, each level with its report) and the sound mode (`0803 00 mode`, read with `0804`:
+Asfax03L L270-271; Ariazonaa `48e6dee`, `m5-6.21.5-hardware.json` L725-740). Modes: 1 the equalizer, 2 speech clarity. 0 (nothing) and 3 (a profile of
+the maker's app) are shown; from those the mode is not changed, because this app could not put it back.
+
+**In the files and left closed:** the equalizer of the Accentum and Accentum True Wireless (its form depends on the firmware, and `1003` is not shown to
+answer there), the touch lock (a real Momentum Sport does it otherwise), the anti-wind and level of the two models nobody has shown, low
+latency, prompts, finding an earbud.
 
 Not supported, and not recognised:
 
