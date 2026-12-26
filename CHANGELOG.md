@@ -5,8 +5,25 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+## 0.1.30
+
+Settings that are not certain can now be tried on your own device, some devices that never say how they are set can be sent settings, and there are
+many new mice and headsets. We tried none of it on a real device. The app and `dcx` say so where nobody is known to have tried a change on a model.
+
 ### Added
 
+- Try it: a setting that is not certain on your model can be tried on your own device. The old value is kept first, one change is sent and read back,
+  and without a yes within 30 seconds the old value goes back. A yes opens the setting for this model and firmware on this computer, and can be taken back.
+  If a trial is cut off, the app offers to put the old value back. For some MonsGeek, Akko and related keyboards, the Razer Basilisk V3 Pro 35K Phantom Green and
+  Naga V2 Pro, CMF Buds, Jabra Elite 7 Active, Soundcore P31i and P40i, Huawei FreeBuds SE 2 and FreeLace Pro 2, and Edifier W200BT Plus
+  ([the list](docs/try-it.md)). Also as `dcx try` for earbuds and headphones, while the app is closed, and `dcx input try` for mice and keyboards. Not checked on a real device.
+- Send: the SteelSeries Aerox 3 Wireless, Aerox 5 Wireless and Prime Wireless mice and some Arctis headsets never say how they are set. Their settings can now
+  be sent. The app says that it cannot check them, and never shows them as what the device has. "Keep" also saves them in the device, where that is known to work.
+  Also as `dcx input send` and `dcx headset send`. Not checked on a real device.
+- Keyboards with Vial: what the knobs do, the layout options, and the times for tapping and holding. What was there first is kept. Not checked on a real device.
+- Logitech keyboards that can keep it themselves: give a key another job, and it works without the app. Mice and keyboards that know several computers: send them to another one, after a
+  question. Not checked on a real device.
+- Edifier NeoBuds Evo: equalizer preset and game mode. Not checked on a real device.
 - ATK, VXE and VGN mice, by cable and by receiver: battery, DPI stages and their colours, polling rate, lift-off, debounce, sleep, straight lines, the light
   that shows the stage, and what the buttons do. Which of them a mouse has depends on its model. They come from the maker's own app, or from separate sources that
   agree; where nobody is known to have tried a change on a model, the app and `dcx` say so. On Windows and Linux; on macOS only the VXE R1 NK by its cable, because the
