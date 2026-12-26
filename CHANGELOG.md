@@ -3,7 +3,9 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.28
+
+This release also has what was listed for 0.1.27, which was never published.
 
 ### Added
 
@@ -32,26 +34,23 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - `dcx input lights-all <colour|off|put-back|forget>` does the same. It only says what would happen until you add `--yes`.
 - "Check my device" now lists the seven bytes that a RongYuan keyboard (MonsGeek, Akko and others) says of its light and whose meaning
   is known. On about 200 of these boards it is not known which value means one colour. If yours is one of them, the report says how you can help to find out, without Device Center changing anything.
+- "Check my device" now lists what a magnetic RongYuan keyboard says about rapid trigger: its firmware, modes and distances, not what the keys do.
+- `dcx input rapid-distances` sets how far a key must move down and up for rapid trigger.
+- Arch Linux: the files for two AUR packages are ready. They are not published yet.
 
 ### Fixed
 
-- A row that wrapped its text gets lower again when the window gets wider.
-- Logitech mice with stored profiles: when the profile button was pressed after the settings were read, a change could go to the other profile. Now
-  nothing is written, and Device Center says why. Not checked on a real device.
-
-## 0.1.27
-
-### Fixed
-
+- Windows: the app and `dcx` start on a Windows without the Visual C++ Redistributable. Before, they could stop with a message that VCRUNTIME140.dll is
+  missing.
+- Windows: notifications come from "Device Center" instead of PowerShell.
+- Windows: "Bluetooth settings" no longer needs the command prompt.
 - Magnetic RongYuan keyboards (MonsGeek, Akko and others): when a key has no distances for rapid trigger yet, Device Center says so and can set
   them, from 0.1 to 2 mm. Before, rapid trigger was only refused. Not checked on a real device.
 - Linux: global shortcuts work again after a restart of the app. On GNOME, "Change…" now opens the page where you change the keys, and a shortcut
   that is held down counts once. If you chose keys with an earlier version, please choose them once more.
-
-### Added
-
-- "Check my device" now lists what a magnetic RongYuan keyboard says about rapid trigger: its firmware, modes and distances, not what the keys do.
-- `dcx input rapid-distances` sets how far a key must move down and up for rapid trigger.
+- A row that wrapped its text gets lower again when the window gets wider.
+- Logitech mice with stored profiles: when the profile button was pressed after the settings were read, a change could go to the other profile. Now
+  nothing is written, and Device Center says why. Not checked on a real device.
 
 ## 0.1.26
 

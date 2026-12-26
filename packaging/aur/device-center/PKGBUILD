@@ -1,0 +1,72 @@
+# Maintainer: Device Center contributors <https://github.com/DevanshChoubey/device-center>
+# Version, checksums and .SRCINFO are written by scripts/aur.py of the project.
+pkgname=device-center
+pkgver=0.1.26
+pkgrel=1
+pkgdesc='Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line'
+arch=('x86_64' 'aarch64')
+url='https://github.com/DevanshChoubey/device-center'
+license=('AGPL-3.0-or-later')
+# The window opens the X11, Wayland, xkbcommon and EGL libraries when it starts, so ldd does not list them.
+depends=('bluez' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libx11' 'libxcursor' 'libxi'
+         'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+# Rust 1.100 or newer; cargo says so itself when it is older. python collects the licence texts.
+makedepends=('cargo' 'python')
+optdepends=('vulkan-driver: draw the window with Vulkan'
+            'vulkan-icd-loader: needed by the Vulkan driver'
+            'opengl-driver: draw the window with OpenGL'
+            'pipewire: default output, headset microphone, codec and sound correction'
+            'wireplumber: change the headset microphone and codec'
+            'upower: batteries of other devices'
+            'xdg-desktop-portal: global shortcuts'
+            'xdg-utils: open links in the browser')
+# makepkg's LTO flags break the C code that some crates build; the Rust code has its own LTO.
+# The release profile strips the programs, so there is nothing for a debug package.
+options=('!lto' '!debug')
+# This project's source with the sources of all crates: the build needs no network.
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver-vendor.tar.gz")
+sha256sums=('5604e25a9751a97923172e3ac308f37a186568e7fc3bb7492c25af967965f032')
+
+prepare() {
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+  # package() needs it; say so now and not after the long build.
+  local notice
+  notice="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"
+  if [[ ! -f "$notice" ]]; then
+    echo "missing $notice (the licences of the Rust standard library)" >&2
+    return 1
+  fi
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}" CARGO_TARGET_DIR=target
+  cargo build --frozen --release --no-default-features --features update -p dc-app -p dc-cli
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  [[ "$(target/release/dcx --version)" == "dcx $pkgver" ]]
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}" CARGO_NET_OFFLINE=true
+  # The project's own script collects the programs and every licence text.
+  local stage="$srcdir/stage" size
+  rm -rf "$stage"
+  scripts/stage-release.sh "$pkgver" "$CARCH-unknown-linux-gnu" target/release "$stage"
+
+  install -Dm755 -t "$pkgdir/usr/bin" "$stage"/{device-center,dcx}
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$stage"/60-device-center-*.rules
+  install -Dm644 -t "$pkgdir/usr/share/applications" packaging/linux/device-center.desktop
+  install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" packaging/icon/device-center.svg
+  for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "packaging/icon/png/device-center-$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x$size/apps/device-center.png"
+  done
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" "$stage"/{README,CHANGELOG}.md
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$stage"/{LICENSE,LICENSING.md,NOTICE,THIRD-PARTY-LICENSES.md}
+  cp -r --no-preserve=ownership "$stage/licenses" "$pkgdir/usr/share/licenses/$pkgname/"
+}

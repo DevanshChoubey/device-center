@@ -1,7 +1,7 @@
 [package]
 name = "dc-update"
 description = "device-center: finds, verifies and installs new versions of itself. The one crate that uses the network."
-version = "0.1.27"
+version = "0.1.28"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -502,7 +502,7 @@ struct Walk {
 impl Walk {
     fn new(seed: u64, dir: PathBuf) -> Self {
         let bench = bench();
-        let mut rig = Rig::new(
+        let mut rig = Rig::without_pictures(
             "xm4_mock_base_derived.txt",
             ReplayOptions::default(),
             ThemeMode::Dark,

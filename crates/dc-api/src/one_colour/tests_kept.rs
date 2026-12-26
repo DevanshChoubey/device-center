@@ -83,6 +83,62 @@ fn the_file_is_whole_when_many_write_at_once() {
     assert!(all.iter().zip(1..).all(|(d, id)| *d == lit(id, RED)));
 }
 
+/// Windows refuses a file for a moment while it is replaced: GitHub's Windows machine, 2026-12-26.
+#[test]
+fn the_file_is_read_while_it_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    on_disk(
+        &mut start(Wish::Off, &[lit(1, RED)], Kept::default()),
+        &mut [lit(1, RED)],
+        dir.path(),
+    );
+    let mut kept = load(&dir);
+    assert_eq!(kept.devices().len(), 1);
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                    assert_eq!(Kept::load(dir.path()).map(|k| k.devices().len()), Ok(1));
+                }
+            });
+        }
+        let saved: Vec<_> = (0..60).map(|_| kept.save(dir.path())).collect();
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(saved.iter().all(Result::is_ok), "{saved:?}");
+    });
+}
+
+#[test]
+fn a_refused_file_is_tried_again_but_not_for_ever() {
+    use super::disk::patiently;
+    use std::io::{Error, ErrorKind};
+    use std::time::Duration;
+
+    let refused = || Error::from(ErrorKind::PermissionDenied);
+    let long = Duration::from_secs(60);
+    let mut left = [Err(refused()), Err(Error::from_raw_os_error(32)), Ok(7)].into_iter();
+    assert_eq!(patiently(long, || left.next().unwrap()).unwrap(), 7);
+    // Anything else is an answer.
+    let mut asked = 0;
+    let missing = patiently(long, || {
+        asked += 1;
+        Err::<(), _>(Error::from(ErrorKind::NotFound))
+    });
+    assert_eq!(
+        (missing.unwrap_err().kind(), asked),
+        (ErrorKind::NotFound, 1)
+    );
+    let end = patiently(Duration::from_millis(20), || Err::<(), _>(refused()));
+    assert_eq!(end.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    let mut asked = 0;
+    let _ = patiently(Duration::ZERO, || {
+        asked += 1;
+        Err::<(), _>(refused())
+    });
+    assert_eq!(asked, 1);
+}
+
 /// Two runs at once, one step of each in turn, in every order that has them meet. Without a lock for the whole run, one
 /// drops what the other has noted and not sent yet.
 #[test]

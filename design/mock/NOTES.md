@@ -1795,7 +1795,7 @@ the mouse and works without it, also on another computer. On the page of a butto
 - **In the strip,** "Macros" has the line "Stored in the mouse, works without Device Center" under it, and "Actions" has "Done by Device Center, while it runs".
 - **A button does one thing.** When it has an action, "Macros" says which one goes (`mc-button-action`); when it plays a macro, "Actions" says that (`ac-button-macro`). Both stay
   where they are kept. Only a macro that presses the key of an action does two things, and the page says so (`mc-button-both`). A new action never gets a key that a macro of
-  ours presses. (Not approved yet: these three scenes, and the line over the chips in place of under them.)
+  ours presses. (These three scenes, and the line over the chips in place of under them: approved 2026-12-26 by the coordinator, under the owner's delegation.)
 - **Left and right button** can't be changed, as before.
 - Every page is one column, with "‹ Home" at the top left.
 
