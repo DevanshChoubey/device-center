@@ -28,6 +28,7 @@ mod inzone;
 mod maxwell;
 mod razer;
 mod razer_listening;
+mod razer_x;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -298,6 +299,9 @@ impl Talk<'_> {
         if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
             return self.razer_sidetone();
         }
+        if self.model.family == Family::RazerFeature {
+            return self.razer_x_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -351,7 +355,8 @@ impl Talk<'_> {
                 | Family::Inzone
                 | Family::InzoneBuds
                 | Family::Razer
-                | Family::RazerListening => nova::sidetone(family, max, r),
+                | Family::RazerListening
+                | Family::RazerFeature => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -365,6 +370,9 @@ impl Talk<'_> {
         if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
             return self.razer_extra(what);
         }
+        if self.model.family == Family::RazerFeature {
+            return self.razer_x_extra(what);
+        }
         if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
             return self.maxwell_filter();
         }
@@ -377,6 +385,7 @@ impl Talk<'_> {
             Family::AudezeMaxwell => self.maxwell_power_off(),
             Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
             Family::Razer | Family::RazerListening => self.razer_power_off(),
+            Family::RazerFeature => self.razer_x_power_off(),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -470,6 +479,7 @@ impl Talk<'_> {
             // The three of the Buds are read by [`Talk::buds_battery`].
             Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
             Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
+            Family::RazerFeature => self.razer_x_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
                     self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
@@ -964,6 +974,7 @@ impl Talk<'_> {
             Family::AudezeMaxwell => self.maxwell_change(setting),
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
             Family::Razer | Family::RazerListening => self.razer_change(setting),
+            Family::RazerFeature => self.razer_x_change(setting),
             Family::NovaPercent
             | Family::NovaSteps
             | Family::NovaFive
@@ -1064,7 +1075,8 @@ impl Talk<'_> {
             | Family::Inzone
             | Family::InzoneBuds
             | Family::Razer
-            | Family::RazerListening => {
+            | Family::RazerListening
+            | Family::RazerFeature => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

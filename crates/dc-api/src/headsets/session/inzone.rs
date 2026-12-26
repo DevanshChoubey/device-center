@@ -98,7 +98,8 @@ impl Talk<'_> {
             | Extra::DongleLight
             | Extra::NoiseLevel
             | Extra::CallSound
-            | Extra::FunctionKey => Err(Fault::Missing),
+            | Extra::FunctionKey
+            | Extra::PowerSaving => Err(Fault::Missing),
             Extra::NoiseControl => self.sony_noise().map(|n| n.mode),
             Extra::AmbientLevel => self.sony_noise().map(|n| n.level),
             Extra::VoiceFocus => self.sony_noise().map(|n| u8::from(n.voices)),
@@ -151,7 +152,8 @@ impl Talk<'_> {
             | Extra::DongleLight
             | Extra::NoiseLevel
             | Extra::CallSound
-            | Extra::FunctionKey => {
+            | Extra::FunctionKey
+            | Extra::PowerSaving => {
                 return Err(Fault::Missing);
             }
             Extra::NoiseControl => Ask::SetNoise(Noise {

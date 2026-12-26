@@ -46,6 +46,8 @@ pub enum Family {
     /// The same on a `BlackShark` V3: asked once, and then it is listened to, because asking for its battery often breaks its
     /// radio link.
     RazerListening,
+    /// Razer `BlackShark` V3 X: a frame of its own, in a feature report.
+    RazerFeature,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -98,6 +100,8 @@ pub enum Extra {
     CallSound,
     /// What the function key does.
     FunctionKey,
+    /// It saves power when it is not used.
+    PowerSaving,
 }
 
 impl Extra {
@@ -119,6 +123,7 @@ impl Extra {
             Self::NoiseLevel => "Noise control level",
             Self::CallSound => "Game sound during a call",
             Self::FunctionKey => "Function key",
+            Self::PowerSaving => "Power saving",
         }
     }
 }
@@ -684,9 +689,16 @@ pub static MODELS: &[Model] = &[
     super::razer::KRAKEN,
     super::razer::V3_PRO,
     super::razer::V3,
+    super::razer::V3_X,
 ];
 
 impl Model {
+    /// Whether [`Self::report`] is a feature report, not an output report.
+    #[must_use]
+    pub const fn asks_in_a_feature(&self) -> bool {
+        matches!(self.family, Family::RazerFeature)
+    }
+
     /// Whether a collection with this page and usage is the listed one.
     #[must_use]
     pub const fn is_on(&self, page: u16, usage: u16) -> bool {

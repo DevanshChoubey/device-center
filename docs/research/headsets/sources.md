@@ -294,7 +294,19 @@ Settings. Each read sends args `00 00`. **Wait 250 ms after a write before readi
 | Ten bands | class 18, 81; from byte 11 | class 18, 01, args `00 01` + ten bytes | -6 to +6 dB, bit 7 = minus | R11a:68-93; R21 .c:627-688 | official write, tested read |
 | Microphone noise filter | class 18, 8F; byte 10 | class 18, 0F, args `00 V` | 0, 1 | R11a:107-113; R21 .c:690-730 | official write, tested read |
 
+Bytes, looked up on 2026-12-26 by the coordinator: LEN (byte 6) counts only the args; TXN (byte 2) is a counter that comes back. In `captures/synapse_restart.pcap` of R11a (Synapse itself, Xbox receiver 0A5B):
+
+| Question | Its byte 62 | Answer | Its byte 62 |
+|---|---|---|---|
+| battery `07 00 03 00 00 00 02 07 80 00 00` | 85 | `07 02 03 00 00 00 02 07 80 00 5C` (92 percent) | D9 |
+| charging `07 00 02 00 00 00 02 07 84 00 00` | 81 | `07 02 02 00 00 00 02 07 84 00 00` (no) | |
+| timer, 07 83 | | `07 02 02 00 00 00 02 07 83 0E 10` (3600 s) | 98 |
+
+The answer to a write of the timer has `00 00` as args. 057C and 057D are the receivers of R21.
+
 ## Razer Barracuda X Chroma (1532:0574): not asked for, but complete
+
+Interface 3, collection FF14:0001 (R7 docs/protocols.md, "Razer Barracuda X Chroma", confirmed by two owners).
 
 FF14 frame. One interface holds FF13, FF14, consumer keys, telephony and a lamp array (R18 PROTOCOL.md:5-12). No keyboard. Checked on a real unit, firmware 1.0.9, receiver 1.4.0 (R18:3). Battery 21, charging 2A, link 20 with TT = 00 (R18:46-49; R7 docs/protocols.md:4769-4786, two owners).
 Settings with read-back (R18:34-68): preset 13/93 (07, 08, 09, FF), bands 15/95 (dB), sidetone 18/98 and 19/99 (0-15), idle 2C/AC, do not disturb 27/A7, light effect 40/C0 (static = `01 R G B`), light brightness 41/C1 (0-255). Verdict: tested device; the same numbers as the V2 HyperSpeed.
@@ -360,6 +372,12 @@ Closed on gen 4:
 - Auto power off, 78 / 74: A3:57,61 says minutes 10, 15, 20, 25, 30; R19 gen4:61-63 could not confirm the meaning; A4 calls 74 and 75 without effect. **Disagree.**
 - Base light, 79 / 75, nine bytes 20-70: same doubt on gen 4 (A3:58,62). It is official on gen 3.
 
+Bytes of the answers, looked up on 2026-12-26 by the coordinator (A1 eh_fifty.py and A3 docs/PROTOCOL.md agree). Data = what follows LEN.
+
+- Without the command in front: 54 `[bit 0 docked, bit 1 on and linked]`, 7C `[percent, 80 charging]`, 6C `[preset]`, 72, 77, 7A and 7B `[value]`. 77, 7A and 7B take one byte: 0 live, 1 saved.
+- With the command in front: `68 slider live saved`, `6A live saved`, `69 preset`, 5 live, 5 saved.
+- Answers to writes: `62 slider`, `67 preset`; of 71, 73 and 76 the command alone; of 64 the value alone.
+
 Known repair if the base stops answering: plug it out and in; hold Game and Dolby 15 s to reset the headset (A1 README.md:7-8).
 
 ## Astro A50 generation 3
@@ -387,6 +405,7 @@ Settings, read / write, tried on a real base with the old value put back (A5 gui
 | Alert volume | 7A / 76 | 0-100 |
 | Microphone equalizer | 7B / 71 | 0 bright, 1 airy, 2 warm |
 
+- Battery bytes, looked up on 2026-12-26 by the coordinator (A5 docs/A50-PROTOCOL.md; guide section 5): counted from 0 at the first byte after LEN, no command in front. Four groups `[02, field, value, 00]`; field 2 = preset (value at 6), 3 = balance (at 10), 4 = battery (at 14). Another field: not reported. STATUS must be 02. The read 77 has no payload.
 - Noise gate 6A / 64 **takes 12 bytes on gen 3, not one**. Never send the gen 4 form. Leave closed.
 - 61 saves everything. Whether values last after a power loss was not tested.
 
@@ -397,12 +416,14 @@ Gen 5 is `046D:0B1C`, A50 X is `046D:0B0B`. Interface 8, usage page FF32 usage 0
 | Fact | Value | Sources | Verdict |
 |---|---|---|---|
 | Frame | `02 0C LEN 00 CMD HANDLE payload`, LEN = 3 + payload. HANDLE is a number of our choice that comes back | R19 logitech_astro_a50.hpp:15-55 | official (G HUB captures), tested gen 5 |
-| Match | same CMD and HANDLE, and LEN above 3. LEN = 3 is only a receipt for a write. The base also sends unasked reports; read up to 8 | R19:125-407 | official |
+| Match | same CMD (HANDLE: see below), and LEN above 3. LEN = 3 is only a receipt for a write. The base also sends unasked reports; read up to 8 | R19:125-407 | official |
 | **Battery** | 06, no payload: report byte 6 = percent, byte 8 not 0 = docked/charging | R19:125-407; A2 Sources/AstroBarCore/A50XProtocol.swift:20-34,122-163 | official; also tested on an A50 X |
 | Headset off | **cannot be seen**: the base answers the same | A2 README.md:88-91 | one only (tested) |
 | Balance | 0A: 0-12, 0 = chat, 6 = middle, 12 = game. Read only | R19; A2 | official |
 | Volume | 08: byte 8, 0-21 | R19; A2 | official |
 | Other things on the interface | A2 says the vendor part stands alone and the consumer keys are on another interface. No descriptor quoted | A2 | claim |
+
+Bytes, looked up on 2026-12-26 by the coordinator (R19 logitech_astro_a50.hpp:155-165 and 53-54): balance is asked with `02 0C 03 00 0A 0C` and answered with `02 0C 04 00 0A 0C VV`. **Match on CMD alone, not on HANDLE:** the battery answer comes back with HANDLE 00, `02 0C 06 00 06 00 LEVEL LEVEL2 DOCK`.
 
 Settings: sidetone 09 (`01 FF`, 0-6), base light 0F (0-100), noise gate 14 (0 off, 1 night, 2 home, 4 tournament). A question for the same number without payload reads them back **on the A50 X** (A2 A50XDevice.swift:123-174; README.md:84-95). On gen 5 nobody has shown the read; A6 bin/astro-a50:11-16 calls them write-only. **Gen 5: battery, balance and volume only. A50 X settings: one tested project.** The names of noise gate value 0 differ. Equalizer 0D: no read-back.
 

@@ -97,7 +97,12 @@ fn listed_report(model: &Model, bytes: &[u8]) -> Option<usize> {
         .iter()
         .any(|c| model.is_on(c.page, c.usage))
         .then_some(())?;
-    d.outputs
+    let reports = if model.asks_in_a_feature() {
+        &d.features
+    } else {
+        &d.outputs
+    };
+    reports
         .iter()
         .find(|o| o.id == model.report)
         .map(descriptor::OutputReport::len)
@@ -266,6 +271,26 @@ impl HidLink for RawLink {
 
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
         next_report(&mut self.file, limit)
+    }
+
+    fn set_feature(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let bytes = frame
+            .padded(self.report_len)
+            .ok_or(HidError::NotTheListedInterface)?;
+        dc_transport_linux::set_feature(&self.file, &bytes).map_err(|e| failure(&e))?;
+        Ok(())
+    }
+
+    fn feature_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        std::thread::sleep(after);
+        let mut buffer = vec![0u8; self.report_len.saturating_add(1).min(MAX_REPORT)];
+        if let Some(id) = buffer.first_mut() {
+            *id = report;
+        }
+        let got =
+            dc_transport_linux::get_feature(&self.file, &mut buffer).map_err(|e| failure(&e))?;
+        buffer.truncate(got);
+        Ok(Some(buffer))
     }
 
     fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {

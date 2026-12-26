@@ -562,7 +562,9 @@ impl Rows<'_> {
         if let Some(prompts) = self.extra(Extra::VoicePrompts) {
             groups.push(group("Voice prompts", vec![prompts]));
         }
-        groups.push(group("Power", vec![self.power_off()]));
+        let mut power = vec![self.power_off()];
+        power.extend(self.extra(Extra::PowerSaving));
+        groups.push(group("Power", power));
         (groups, None)
     }
 
@@ -749,7 +751,8 @@ impl Rows<'_> {
             | Extra::BlockCalls
             | Extra::DongleLight
             | Extra::CallSound
-            | Extra::FunctionKey => false,
+            | Extra::FunctionKey
+            | Extra::PowerSaving => false,
         }
     }
 
@@ -984,7 +987,8 @@ const fn extra_title(what: Extra) -> &'static str {
         | Extra::BlockCalls
         | Extra::NoiseLevel
         | Extra::CallSound
-        | Extra::FunctionKey => what.title(),
+        | Extra::FunctionKey
+        | Extra::PowerSaving => what.title(),
     }
 }
 
@@ -1003,7 +1007,8 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::VoicePrompts
         | Extra::DongleLight
         | Extra::NoiseLevel
-        | Extra::FunctionKey => None,
+        | Extra::FunctionKey
+        | Extra::PowerSaving => None,
         Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),
     }
 }

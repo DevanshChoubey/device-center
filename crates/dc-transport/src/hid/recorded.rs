@@ -260,6 +260,18 @@ impl HidLink for RecordedHid {
         })
     }
 
+    fn set_feature(&mut self, frame: &Frame) -> Result<(), HidError> {
+        self.write(frame)
+    }
+
+    fn feature_report(
+        &mut self,
+        _report: u8,
+        _after: Duration,
+    ) -> Result<Option<Vec<u8>>, HidError> {
+        self.read(Duration::ZERO)
+    }
+
     /// The recording's next `in` line is what the device has when it is asked.
     fn input_report(&mut self, _report: u8, _after: Duration) -> Result<Option<Vec<u8>>, HidError> {
         self.read(Duration::ZERO)

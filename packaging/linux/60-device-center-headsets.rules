@@ -77,11 +77,17 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0fa8", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ec2", TAG+="uaccess"
 
-# Razer BlackShark V2 HyperSpeed: only interface 3. Not here: the Barracuda X Chroma, 0574, and the Kraken V4 Pro, 0568. No
-# source says which interface the one has, or lists what else passes that of the other.
+# Razer BlackShark V2 HyperSpeed and Barracuda X Chroma: only interface 3. Not here: the Kraken V4 Pro, 0568. No source lists
+# what else passes its interface.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0565", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0574", TAG+="uaccess"
 
 # Razer BlackShark V3 Pro and V3.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0577", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="057a", TAG+="uaccess"
+
+# Razer BlackShark V3 X, also for Xbox: only interface 0.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVICE_CENTER_USB_INTERFACE}="00"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="057d", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0a5b", TAG+="uaccess"

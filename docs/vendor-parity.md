@@ -645,8 +645,9 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Access on Linux | Sony INZONE H5 | (g) what else passes its interface is not known | the report descriptor of its interface 5 | `headsets/inzone.rs` |
 | Settings | Sony INZONE H5 | (a), with guessed ranges | INZONE Hub changing each once, recorded | the same |
 | Everything | Sony INZONE H9 and H7 of the first generation | (g) their control channel is a serial port | a way to a serial port | [headset-id-audit.md](headset-id-audit.md) |
-| Everything | Razer BlackShark V3 X | (g) what the length byte of its frame counts was not noted | the frame read once more in its source | [headset-id-audit.md](headset-id-audit.md) |
-| Access on Linux | Razer Barracuda X Chroma, Kraken V4 Pro | (g) which interface, or what else passes it | their report descriptors | `headsets/razer.rs` |
+| Equalizer preset | Razer BlackShark V3 X | (g) the sources name the presets differently | each preset chosen once in Synapse, recorded | [headset-id-audit.md](headset-id-audit.md) |
+| "Never" as a power-off time | Razer BlackShark V3 X | (a) not seen in a capture | Synapse switching the timer off, recorded | the same |
+| Access on Linux | Razer Kraken V4 Pro | (g) what else passes its interface | its report descriptor | `headsets/razer.rs` |
 | Sidetone, balance | Razer Kraken V4 Pro | (f) | `18`, `19` or `5C` answered by one after a change | the same |
 | Low latency | Razer BlackShark V3, V3 Pro | (e) it restarts the radio link | nothing | `headsets/guard/razer.rs` |
 | Power-off time | Audeze Maxwell 2 | (a), and its own source refuses to write it | the maker's app changing it once, recorded | `headsets/maxwell.rs` |

@@ -213,6 +213,7 @@ fn a_setting_of_another_headset_is_refused_in_words() {
         ("balance", "even"),
         ("noise-control", "off"),
         ("voice-prompts", "on"),
+        ("power-saving", "on"),
     ] {
         let (code, _, err) = dcx(NOVA, &["set", NAME, name, value]);
         assert_ne!(code, 0);

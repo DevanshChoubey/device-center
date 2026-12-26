@@ -1131,6 +1131,7 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_maxwell2", second),
         ("headset_razer", blackshark()),
         ("headset_razer_v3", v3_pro()),
+        ("headset_razer_v3x", v3_x()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
@@ -1184,6 +1185,27 @@ fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
     let shown = painted(&rig).join(" ");
     assert!(shown.contains("does not say what it is set to"), "{shown}");
     assert!(!shown.contains("only reads the battery"), "{shown}");
+}
+
+/// A `BlackShark` V3 X as in design/mock/brands/headsets.js, `headset-razer-v3x`.
+fn v3_x() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 057d"), percent(92), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.power_off = read(WriteState::Confirmed(60));
+    for (extra, value) in s.extras.iter_mut().zip([1, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_v3_x_has_the_rows_of_its_mock() {
+    let rig = tall(v3_x(), ThemeMode::Dark);
+    shows(
+        "headset-razer-v3x",
+        &rig,
+        &["5 of 15", "Noise filter", "Power saving"],
+    );
 }
 
 /// A `BlackShark` V3 Pro as in design/mock/brands/headsets.js, `headset-razer-v3`.

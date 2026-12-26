@@ -95,6 +95,11 @@ pub(crate) enum HeadsetChange {
         /// `on` or `off`.
         state: String,
     },
+    /// Whether it saves power when it is not used.
+    PowerSaving {
+        /// `on` or `off`.
+        state: String,
+    },
     /// How strong noise cancelling or ambient sound is.
     NoiseLevel {
         /// A number up to the one `status` shows.
@@ -261,6 +266,7 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
             }
         },
         HeadsetChange::BlockCalls { state } => extra_setting(&s, Extra::BlockCalls, state)?,
+        HeadsetChange::PowerSaving { state } => extra_setting(&s, Extra::PowerSaving, state)?,
         HeadsetChange::NoiseLevel { level } => extra_setting(&s, Extra::NoiseLevel, level)?,
         HeadsetChange::CallSound { sound } => extra_setting(&s, Extra::CallSound, sound)?,
         HeadsetChange::FunctionKey { does } => extra_setting(&s, Extra::FunctionKey, does)?,

@@ -2,6 +2,7 @@
 //! [`super::guard::razer`]. Sources: `docs/headset-id-audit.md`, "Razer".
 
 use super::guard::razer::{Ask, LENGTH, MINUTES, REPORT, SIDETONE_MAX, xor};
+use super::guard::razer_x;
 use super::models::{
     Extra, ExtraOffer, Family, LinuxRule, Model, NO_READ_BACK, NOT_KNOWN, Offer, Tried, Values,
 };
@@ -58,13 +59,11 @@ pub(super) const HYPERSPEED: Model = Model {
         },
     ],
 };
-/// `tochtlani/synapseless` 47c5b5b, `PROTOCOL.md` L5-L12: one interface has it all, without a keyboard, but not which number it
-/// has. So it is found by its page, and Linux has no rule for it.
+/// Interface 3: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`, "Razer Barracuda X Chroma" (two owners). What is on it:
+/// `tochtlani/synapseless` 47c5b5b, `PROTOCOL.md` L5-L12; both list no keyboard.
 pub(super) const CHROMA: Model = Model {
     products: &[0x0574],
     name: "Barracuda X Chroma",
-    interface: None,
-    linux_rule: LinuxRule::Without,
     extras: &[PRESETS, CALLS],
     ..HYPERSPEED
 };
@@ -128,6 +127,70 @@ const FUNCTION_KEY: ExtraOffer = ExtraOffer {
         (3, "Bluetooth volume"),
     ]),
 };
+
+/// The `BlackShark` V3 X, 1532:057D, and for Xbox, 1532:0A5B: a frame of its own in feature report 7. On its interface 0 are also
+/// media keys, telephone buttons and a second page of the maker's, and no keyboard (`evyrx/blackshark-linux` a5bb564,
+/// `PROTOCOL.md` L6-L18).
+pub(super) const V3_X: Model = Model {
+    products: &[0x057D, 0x0A5B],
+    name: "BlackShark V3 X",
+    family: Family::RazerFeature,
+    interface: Some(0),
+    usage: (0xFF82, 1),
+    report: razer_x::REPORT,
+    sidetone_max: razer_x::SIDETONE_MAX,
+    power_off_choices: razer_x::MINUTES,
+    linux_rule: LinuxRule::Interface(0),
+    extras: &[
+        ExtraOffer {
+            what: Extra::NoiseFilter,
+            values: Values::Switch,
+        },
+        ExtraOffer {
+            what: Extra::PowerSaving,
+            values: Values::Switch,
+        },
+    ],
+    ..HYPERSPEED
+};
+
+/// What a fetched report of a `BlackShark` V3 X says to a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XReply<'a> {
+    /// Its answer: what follows the command.
+    Answer(&'a [u8]),
+    /// The question never ran.
+    NeverRan,
+    /// It is busy, or the report is another one.
+    Other,
+}
+
+/// What `report` says to `ask`, sent with `counter`.
+#[must_use]
+pub fn x_reply(ask: razer_x::Ask, counter: u8, report: &[u8]) -> XReply<'_> {
+    let [
+        razer_x::REPORT,
+        state,
+        count,
+        _,
+        _,
+        _,
+        _,
+        class,
+        number,
+        values @ ..,
+    ] = report
+    else {
+        return XReply::Other;
+    };
+    let same = *count == counter && (*class, *number) == ask.command();
+    let whole = report.get(LENGTH.saturating_sub(2)) == Some(&razer_x::total(report));
+    match state {
+        0 if same => XReply::NeverRan,
+        2 if same && whole => XReply::Answer(values),
+        _ => XReply::Other,
+    }
+}
 
 /// What a report says to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,11 +323,31 @@ mod tests {
         assert_eq!(reply(ask, 5, &bad), Reply::Other);
     }
 
+    // Its answer to Razer Synapse (derived-upstream: `evyrx/blackshark-linux` a5bb564, `captures/synapse_restart.pcap`).
+    #[test]
+    fn a_v3_x_says_92_percent() {
+        let mut answer = vec![7, 2, 3, 0, 0, 0, 2, 7, 0x80, 0, 0x5C];
+        answer.resize(64, 0);
+        answer[62] = 0xD9;
+        let battery = razer_x::Ask::Battery;
+        assert!(matches!(
+            x_reply(battery, 3, &answer),
+            XReply::Answer([0, 0x5C, ..])
+        ));
+        assert_eq!(x_reply(battery, 4, &answer), XReply::Other);
+        assert_eq!(x_reply(razer_x::Ask::Charging, 3, &answer), XReply::Other);
+        answer[62] = 0;
+        assert_eq!(x_reply(battery, 3, &answer), XReply::Other);
+        answer[1] = 0;
+        assert_eq!(x_reply(battery, 3, &answer), XReply::NeverRan);
+    }
+
     proptest! {
         // Rule B2: no report from a device may panic a parser.
         #[test]
         fn no_report_panics(bytes in proptest::collection::vec(any::<u8>(), 0..80), n in any::<u8>()) {
             let _ = (reply(Ask::read(BATTERY), n, &bytes), news(&bytes));
+            let _ = x_reply(razer_x::Ask::Battery, n, &bytes);
             let _ = reply(Ask::read(BATTERY), n, &report(2, n & 0x1F, 0x21, 1, &bytes[..bytes.len().min(40)]));
         }
     }

@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Thirty-four models are read. Since 2026-12-26 sidetone can be changed on twenty-three, the power-off timer on twenty-three, noise control on three, the equalizer preset and the noise filter of the microphone on two, the Audeze Maxwell and Maxwell 2. The game and chat
+**Result.** Thirty-five models are read. Since 2026-12-26 sidetone can be changed on twenty-four, the power-off timer on twenty-four, noise control on three. The game and chat
 balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds and the Razer BlackShark V3 Pro, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -167,13 +167,34 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 - **A V3 and a V3 Pro are asked once.** Asking for the battery every two seconds broke the radio link of a real one and restarted the headset (OR L1749-L1752, L1857-L1870). So the dongle stays open and is only listened to; it is asked at the start, when the headset
   says that it is back, and for a setting that is changed. A refresh asks nothing. OR and another reader (WardenPro/blackshark-battery-tray `7b44256`) differ on whether a V3 answers the battery question at all: `FF` is "not known yet".
 - **A change** counts when it is read again. Sidetone gets its level before it is switched on.
-- **Linux** opens interface 3 of the HyperSpeed and interface 5 of a V3 and V3 Pro. Media keys, telephone buttons and the chip maker's service channel (page FF13, which writes the firmware) are on the same interface; no keyboard. Our guard sends nothing to that channel.
-  Of the Barracuda X Chroma no source says which interface it is, and of the Kraken V4 Pro what else is on it: no rule.
+- **Linux** opens interface 3 of the HyperSpeed and the Barracuda X Chroma (HaloBattery `ee15d11`, `docs/protocols.md`, "Razer Barracuda X Chroma", two owners; what is on it: SY L5-L12) and interface 5 of a V3 and V3 Pro. Media keys, telephone buttons and the chip maker's service channel (page FF13, which writes the firmware) are on the same interface; no keyboard. Our guard sends nothing to that channel.
+  Of the Kraken V4 Pro no source says what else is on its interface: no rule.
 - **Never sent:** `9E` (it asks and writes) and `DF` (low latency: it restarts the radio link).
 - **Left out:** the bands of the equalizer; the coloured light of a Barracuda X Chroma and a Kraken V4 Pro; sidetone and balance of a Kraken V4 Pro and the balance of a V3 (nothing reads them, or the change is not proven); microphone presets (the names
   differ); the presets of a V3 (five frames for one change); voice prompts of a V3.
-- **BlackShark V3 X** (`057D`): not built. It has a frame of its own, and what its length byte counts was not in the collected facts.
 - **Kraken V3 Pro:** a serial port, not HID.
+
+### BlackShark V3 X
+
+Receivers `1532:057D` and, for Xbox, `0A5B`. A frame of its own (`headsets/guard/razer_x.rs`), in **feature** report 7 of interface 0, page FF82.
+
+- **EV** evyrx/blackshark-linux `a5bb564` (`PROTOCOL.md`, `captures/`): captures of Razer Synapse with a real one for Xbox. **Official.** **OX** openrazer pull request 2899 `4afe386` (`driver/razerblackshark_driver.c`): asked, changed and read back on a real `057D`.
+
+**Frame**, 64 bytes: `07 00 counter 00 00 00 n class number, n values`, byte 62 the exclusive or of bytes 3 to 60, byte 63 zero. The answer is fetched after 50 ms, up to four times: byte 1 is 2 for an answer, 1 for busy and 0 for a question that never ran, which is
+asked again. It has the same counter, class and number. A headset that is off answers `FF` for everything.
+
+| What | Read, write | Values | Source |
+| :--- | :--- | :--- | :--- |
+| battery | `07 80` | percent | EV L133-L139 |
+| charging | `07 84` | 0 no | EV, `captures/synapse_restart.pcap`; OX L413-L427 |
+| sidetone level | `18 83`, `18 03` | 0 to 15; 0 is off | write EV L95-L105, read OX L429-L469 |
+| power-off timer | `07 83`, `07 03` | 1800, 2700 or 3600 seconds; "never" was not seen, so it is not offered | write EV L122-L131, read EV, the same capture |
+| power saving | `07 88`, `07 08` | 0 or 1 | write EV L115-L120, read OX L527-L567 |
+| noise filter of the microphone | `18 8F`, `18 0F` | 0 or 1 | write EV L107-L113, read OX L690-L730 |
+
+- **The answer to a change proves nothing** (its values are zeros), and for a quarter of a second the old value is read (OX L73-L78). So it is read again after 0.3 seconds.
+- **Linux** opens interface 0 only. On it are also media keys, telephone buttons and a second page of the maker's (FF90), where we send nothing; no keyboard (EV L6-L11).
+- **Left out:** the presets, because the sources name them differently, and the bands of the equalizer.
 
 ## Not built yet on 2026-12-26
 
@@ -217,6 +238,7 @@ The other Razer Barracuda and BlackShark models; Astro A50. **None of these is r
 | Razer Barracuda X Chroma | 1532:0574 | read, % | **change**, 0 to 15 | **change**, the same | – | SY: every change |
 | Razer Kraken V4 Pro | 1532:0568 | read, % | not offered: cannot be read back | not offered: no source | – | KD: battery and presets |
 | Razer BlackShark V3 Pro, V3 | 1532:0577, 057A | read once, then told, % | **change**, 0 to 15 | **change**, the same | **change** (V3 Pro) | OR: both; 30 minutes written and read on a V3 |
+| Razer BlackShark V3 X | 1532:057D, 0A5B | read, % | **change**, 0 to 15 | **change**, 30, 45 or 60 minutes | – | OX: every change on a `057D`; EV: on a `0A5B` |
 | Audeze Maxwell 2, PlayStation dongle | 3329:4B29 | read, % | **change**, not tried | not offered, same | – | none |
 
 Known disagreements, and what we do:
@@ -231,7 +253,7 @@ Known disagreements, and what we do:
 ## Which interface is opened
 
 A node is opened only if **all** of these fit, read from `sysfs` before opening it: USB bus, vendor, product, interface
-number, a top-level collection with the usage page and usage, and an output report with the id. After opening and before
+number, a top-level collection with the usage page and usage, and an output report with the id (of a BlackShark V3 X a feature report). After opening and before
 the first byte, the node's device number must be the one `sysfs` has for it, and everything is checked again.
 
 | Family | Interface | Usage page:usage | Output report | Source |
@@ -246,7 +268,8 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
-| Razer | 3 (0565), 4 (0568), 5 (0577, 057A), any (0574) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
+| Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
+| Razer BlackShark V3 X | 0 | FF82:0001 | 07, a feature report | EV, OX |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
 | HyperX Cloud III Wireless | 3 | FF13:0001 | 66 | H, headset-firmware-re |
@@ -372,7 +395,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Barracuda X Chroma and the Kraken V4 Pro, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds and the Razer BlackSharks only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, and the Razer Kraken V4 Pro, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds and the other Razer headsets only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

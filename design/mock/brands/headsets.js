@@ -117,7 +117,12 @@ KIT.brand({
         { title: "Game and chat", rows: [HEADSET.mix(10, 20, 1)] },
         { title: "Calls", rows: [{ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "1", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }] },
         { title: "Buttons", rows: [{ type: "choice", key: "fnkey", title: "Function key", value: "0", options: [["0", "Game and chat"], ["1", "Sidetone"], ["2", "Footsteps"], ["3", "Bluetooth volume"]] }] },
-        { title: "Power", rows: [HEADSET.timer("30", ["0", "15", "30", "45", "60"])] }] }) }
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv3x", name: "Razer BlackShark V3 X", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(92, { charging: false }),
+      page: () => ({ note: HEADSET.untried, groups: [
+        { title: "Microphone", rows: [HEADSET.own(5, 15), { type: "switch", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "on" }] },
+        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) }
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
@@ -153,6 +158,7 @@ KIT.brand({
     "headset-inzone-h5": ["INZONE H5: battery only", { dev: "hsh5" }],
     "headset-razer": ["BlackShark V2 HyperSpeed", { dev: "hsv2hs" }],
     "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
+    "headset-razer-v3x": ["BlackShark V3 X: power saving", { dev: "hsv3x" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
     "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
     "headset-hyperx-unsaid": ["Cloud III S that does not answer for its sidetone", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]

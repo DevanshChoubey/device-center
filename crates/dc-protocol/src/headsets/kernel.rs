@@ -70,7 +70,8 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::Inzone
         | Family::InzoneBuds
         | Family::Razer
-        | Family::RazerListening => return None,
+        | Family::RazerListening
+        | Family::RazerFeature => return None,
         Family::NovaPercent
         | Family::CorsairVoid
         | Family::ArctisOne

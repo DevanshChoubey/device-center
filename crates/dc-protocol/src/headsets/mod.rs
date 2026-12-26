@@ -84,7 +84,9 @@ pub struct Invalid {
 }
 
 /// A percentage byte, or [`Invalid`].
-pub(crate) fn percent(raw: u8) -> Result<Charge, Invalid> {
+/// # Errors
+/// [`Invalid`] above 100.
+pub fn percent(raw: u8) -> Result<Charge, Invalid> {
     if raw <= 100 {
         Ok(Charge::Percent(raw))
     } else {

@@ -27,10 +27,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Sony INZONE H9 II and INZONE Buds, over their USB receiver: battery (of the Buds both earbuds and the case), noise control with the level of ambient sound, hearing your own voice, the balance of game and chat, voice prompts and
   the time until they switch themselves off; on the H9 II also what noise control and Bluetooth do when it is switched on. Of the INZONE H5 the battery; on Linux you must give yourself access to its receiver. Others have changed these
   settings on real ones, but nobody has yet with Device Center; the app and `dcx` say so. Not checked on a real device.
-- Razer headsets, over their USB receiver: BlackShark V2 HyperSpeed, Barracuda X Chroma, BlackShark V3 Pro and V3 (battery, hearing your own voice, power-off time and more, depending on the model) and Kraken V4 Pro (battery and equalizer
-  preset). A V3 and V3 Pro are asked only once, because asking often breaks their radio link; then they tell their battery themselves. On Linux you must give yourself access to the receiver of the Barracuda X Chroma and the Kraken V4 Pro.
+- Razer headsets, over their USB receiver: BlackShark V2 HyperSpeed, Barracuda X Chroma, BlackShark V3 Pro, V3 and V3 X (battery, hearing your own voice, power-off time and more, depending on the model) and Kraken V4 Pro (battery and equalizer
+  preset). A V3 and V3 Pro are asked only once, because asking often breaks their radio link; then they tell their battery themselves. On Linux you must give yourself access to the receiver of the Kraken V4 Pro.
   Not checked on a real device.
-- `dcx headset set <headset> equalizer game`, where the presets have words, and `block-calls`, `dongle-light`, `noise-level`, `call-sound` and `function-key`.
+- `dcx headset set <headset> equalizer game`, where the presets have words, and `block-calls`, `dongle-light`, `noise-level`, `call-sound`, `function-key` and `power-saving`.
 - `dcx headset set` knows `noise-control`, `ambient-level`, `voice-focus`, `balance`, `start-noise`, `start-bluetooth` and `voice-prompts`.
 - "Needs attention" also lists an equalizer preset that a headset did not confirm.
 - Where the number of DPI stages cannot change, the buttons to add and remove one are not there.

@@ -112,6 +112,13 @@ fn every_number_rests_on_a_source_and_every_model_has_a_list() {
         }
     }
     for m in MODELS.iter().filter(|m| m.vendor == 0x1532) {
+        // The `BlackShark` V3 X has a frame and a list of its own, tested there; nothing of this one goes to it.
+        if m.family == Family::RazerFeature {
+            assert_eq!(m.products, [0x057D, 0x0A5B]);
+            assert!(encode(m, Ask::read(BATTERY), 0).is_err());
+            assert!(!super::super::razer_x::SENT.is_empty());
+            continue;
+        }
         for product in m.products {
             assert!(LISTS.iter().any(|(p, _)| p == product), "{}", m.name);
         }
