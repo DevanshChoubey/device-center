@@ -62,6 +62,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Shokz | Research needed | None known | Not known | Later | None |
 | Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 26 change settings, 5 battery and firmware only, 1 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 8 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Audeze | Supported (Untested) | audezectl, HeadsetControl and others, facts only ([headset-id-audit.md](headset-id-audit.md)) | USB dongle, not Bluetooth | None | The first Maxwell: battery, sidetone, power-off timer, equalizer preset |
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |

@@ -623,6 +623,10 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
 | Anything | HyperX Cloud Alpha, Cloud Flight, Cloud III; Corsair Virtuoso, HS80, HS70 | (a), or the interface is not named | the dongle's report descriptor, and one battery answer | [headset-id-audit.md](headset-id-audit.md) |
 
+| Access on Linux | Audeze Maxwell | (g) whether typed keys pass its interface is not known | the report descriptor of its interface 0 | `packaging/linux/60-device-center-headsets.rules` |
+| Volume limiter, balance of the earcups | Audeze Maxwell | (d) it can raise the volume limit | nothing | `headsets/guard/maxwell.rs` |
+| Everything | Audeze Maxwell 2; Razer Barracuda, BlackShark, Kraken; Astro A20, A30, A50; Sony INZONE | no source was read | a published reading of the maker's app, or two separate sources | [headset-id-audit.md](headset-id-audit.md) |
+
 ### What this list does not claim
 
 - It was made from our audit files and looked up in the lists named under "Closed in". Models that share a reason are in one line; the audit has each by itself.

@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Twenty-four models are read. Sidetone can be changed on fifteen, the power-off timer on sixteen (since 2026-12-25). The game and chat
+**Result.** Twenty-five models are read. Sidetone can be changed on sixteen, the power-off timer on seventeen (since 2026-12-26), the equalizer preset on one, the Audeze Maxwell. The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -56,6 +56,43 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 - The sidetone from version 2 on and the timer from version 3 on have another layout: then the setting is said to be missing.
 - Not here: the equalizer (`0636`; GL and HC write it with coefficients worked out for it) and `010A`, firmware update, which is on `NEVER_SENT`.
 
+## Audeze Maxwell
+
+The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:4B18` (Xbox). It speaks Airoha's RACE in HID reports. Read on
+2026-12-25, for facts only. **On 2026-12-26 the session that finished this work could not open the sources again**, so the lines below were read once, not twice.
+
+- **AC** aravance/audezectl `f6dc2c5` (Apache-2.0), `docs/PROTOCOL.md`: a published reading of the maker's Android app (com.audeze.penrose 1.0.119) by class, checked by
+  its author on a `4B19` with firmware 1.0.1.51. **Official**, and the source of every setting. HC `580e62d` `audeze_maxwell_device.hpp` has the frames and the waiting, `88630ad` the crash below.
+- The question to the dongle itself has two separate sources: GregDuhamel/HeadsetBatteryIndicator `eab31d6` (`src/maxwell/frame.rs` L21-L29) and junaydirfan/audezeforlinux `e158a4e` (`docs/PROTOCOL.md` L102).
+- The commands, each with its place in the app, and what is never sent: `crates/dc-protocol/src/headsets/guard/maxwell.rs` (`SENT`, `NEVER_SENT`).
+
+| What | Request (body after `06 len 80 05 5A n 00`) | Answer |
+| :--- | :--- | :--- |
+| battery | `D6 0C 00` | `5D`: `D6 0C 00 00 percent`; 0 comes for a moment after switching on and is no level |
+| is the dongle there (route `00`) | `D6 0C 00` | an error: the dongle works and the headset is what is silent |
+| sidetone level, 1 to 31 | `01 09 2C 00`; `00 09 2C 00 level` | `01 09 2C 00 state level` |
+| sidetone on | `83 2C 07 00`; `82 2C 07 00 0..1` | `83 2C state 07 00 0..1` |
+| power-off timer | `83 2C 01 00`; `82 2C 01 00` and on, `00`, the seconds as two bytes, all of it twice | the same value |
+| equalizer preset, 1 to 10 | `01 09 00 00`; `00 09 00 00 number` | `01 09 00 00 state number` |
+| volume limiter, only read | `01 09 28 00` | `87`, `88` on; `8D`, `8E` off |
+
+- **A reply does not come by itself.** It is input report 7, asked for every 50 ms, 25 times at most. Old replies are dropped before a question.
+- **Before a change** the headset must have answered the battery question. **After it** the value is read again, and only that confirms it.
+- **The sidetone switch turns over on any write**, so it is written only when it has to change. It and the level without a pause between them crashed a real one's firmware (HC `88630ad`): we wait 0.2 s.
+  When sidetone is switched on, the level kept in the headset is heard for that moment.
+- **Whether it charges is not said.** No source has it.
+- **An error to the battery question** is shown as no answer, not as "off": no source says what it means.
+- **On Linux there is no udev rule for it.** What was noted from the sources names the interface (0) and its page (FF13:0001), not the rest of its descriptor. Whether typed keys, or the headset's media keys, pass the same
+  interface is not known. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of interface 0 of a `4B19` and a `4B18`.
+- **Not here:** switching the limiter (it can raise the volume limit), the balance and gain of the earcups, loading equalizer coefficients, stored data, key injection, firmware: all on `NEVER_SENT`.
+  The timer of 6 hours: it does not fit the byte we keep minutes in, and a headset set to it in the maker's app is shown as "invalid value", with no choice of times.
+- **Maxwell 2:** not recognised. A search extract names two ids (`3329:4B29`, `4B28`), and no source for its commands was read.
+
+## Looked for and left out on 2026-12-26
+
+Razer Barracuda, BlackShark and Kraken; Astro A20, A30 and A50; Sony INZONE H5, H7, H9, H9 II and Buds. **None of these is recognised.** Only web search was open to that session, and
+it gave no command with its bytes for any of them. That says nothing about whether a source exists. tdryer/eh-fifty (Astro A50, 4th generation, `9886:002C`) is known to exist and was not read; it is one source that is not official, so it needs a second.
+
 ## Models
 
 | Model | Vendor:product | Battery | Sidetone | Power-off timer | Balance | Evidence from a real headset |
@@ -84,6 +121,8 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
 | HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
+| Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author tried each change |
+| Audeze Maxwell, Xbox dongle | 3329:4B18 | read, % | **change**, not tried | **change**, not tried | – | its battery was read; no change was tried |
 
 Known disagreements, and what we do:
 
@@ -110,6 +149,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
+| Audeze Maxwell | 0 | FF13:0001 | 06 | HC, AC on a real one |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
 | HyperX Cloud III Wireless | 3 | FF13:0001 | 66 | H, headset-firmware-re |
@@ -235,7 +275,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Audeze Maxwell ([why](#audeze-maxwell)); a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 
