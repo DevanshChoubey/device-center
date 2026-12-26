@@ -112,7 +112,11 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
         ),
     ];
     let said = match not_tried {
-        Some(not_tried) => serde_json::to_vec(&(offers, values, not_tried)),
+        Some(not_tried) => {
+            // No effect of a light is named by itself.
+            let effects: [LightEffect; 0] = [];
+            serde_json::to_vec(&(offers, values, not_tried, effects))
+        }
         None => serde_json::to_vec(&(offers, values)),
     };
     line(&said.unwrap())

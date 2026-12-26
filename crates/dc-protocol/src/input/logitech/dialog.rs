@@ -284,8 +284,11 @@ impl Talk {
         match field {
             InputField::OnboardProfiles
             | InputField::Brightness(_)
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst => true,
@@ -939,9 +942,12 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)

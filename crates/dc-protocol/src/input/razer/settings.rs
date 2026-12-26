@@ -155,9 +155,12 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -186,10 +189,13 @@ pub(super) fn set(
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::WheelStage(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
@@ -255,9 +261,12 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
@@ -565,9 +574,12 @@ pub(super) fn value(
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst

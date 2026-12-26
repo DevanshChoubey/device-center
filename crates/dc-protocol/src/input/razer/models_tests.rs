@@ -245,6 +245,20 @@ fn what_nobody_was_seen_to_change_here_is_marked() {
     assert_eq!(known(0x00B8).not_tried, [DpiStages]);
     assert_eq!(known(0x00A5).not_tried, [Dpi, SleepAfter]);
     assert_eq!(known(V3_PRO).not_tried, []);
+    // One colour was seen on many keyboards, but a wave or the light when pressed on few.
+    assert_eq!(
+        known(0x0244).new_effects,
+        [LightEffect::Wave, LightEffect::Reactive]
+    );
+    assert_eq!(known(0x022A).new_effects, [LightEffect::Reactive]);
+    assert_eq!(known(0x0257).new_effects, []);
+    // Their direction and speed are not read, so what goes back can differ, which "One colour" says before.
+    let traits = crate::input::settings::light_traits(model(0x0257), &known(0x0257));
+    assert_eq!(
+        traits.partly_read,
+        [LightEffect::Wave, LightEffect::Reactive]
+    );
+    assert_eq!(known(V3_PRO).new_effects, []);
     // Also after a change.
     let rate = InputSetting::PollingRate(500);
     let mut mouse = Mouse::new(Mood::Well, 1);

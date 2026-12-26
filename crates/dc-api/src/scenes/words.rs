@@ -511,6 +511,9 @@ fn input(setting: &InputSetting) -> Words {
             };
             of("A fast turn frees the wheel", value)
         }
+        InputSetting::WheelForce(percent) => of("Wheel force", format!("{percent}%")),
+        InputSetting::KeysLit(on) => of("Light of the keys", on_off(*on)),
+        InputSetting::PerformanceMode(on) => of("Performance mode", on_off(*on)),
         InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
         InputSetting::KeyLight(light) => of("Light of the keys", plain(&key_light_words(*light))),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),

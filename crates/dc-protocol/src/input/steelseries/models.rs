@@ -156,6 +156,8 @@ pub static MODELS: &[Model] = &[
     model(0x1830, "Rival 3 Wireless", Plug::Receiver, PLAIN),
     model(0x1872, "Rival 3 Wireless Gen 2", Plug::Receiver, PLAIN),
     model(0x1870, "Rival 3 Gen 2", Plug::Cable, WIRED),
+    // The interface: rivalcfg 189ff05f, `rivalcfg/devices/prime_mini.py` L9-L10.
+    model(0x184D, "Prime Mini", Plug::Cable, WIRED),
     Model {
         interface: 2,
         ..model(0x1880, "Rival Pro", Plug::Receiver, BASE)

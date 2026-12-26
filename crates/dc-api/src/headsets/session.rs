@@ -12,7 +12,8 @@ use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
 use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{
-    Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, centurion, corsair, nova,
+    Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, arctis_nine, centurion,
+    corsair, nova, nova_pro,
 };
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
@@ -304,8 +305,15 @@ impl Talk<'_> {
                 }))
             };
         }
+        if family == Family::ArctisNine {
+            self.is_known_nine()?;
+            return self.ask(Request::Sidetone, None, |r| {
+                arctis_nine::sidetone(r).map(Ok)
+            });
+        }
         self.ask(Request::Sidetone, None, |r| {
             let said = match family {
+                Family::NovaPro => nova_pro::sidetone(r),
                 Family::CloudTwo => cloud_two::sidetone(r),
                 Family::CloudThreeS => cloud_three::sidetone(r),
                 Family::CloudThree => cloud_three_wireless::sidetone(r),
@@ -316,6 +324,7 @@ impl Talk<'_> {
                 | Family::ArctisOne
                 | Family::ArctisSeven
                 | Family::ArctisPro
+                | Family::ArctisNine
                 | Family::HidPp
                 | Family::Centurion
                 | Family::CorsairVoid
@@ -350,6 +359,15 @@ impl Talk<'_> {
             }),
             Family::CloudAlpha => self.ask(Request::PowerOff, None, |r| {
                 cloud_alpha::power_off(r).map(Ok)
+            }),
+            Family::ArctisNine => {
+                self.is_known_nine()?;
+                self.ask(Request::PowerOff, None, |r| {
+                    arctis_nine::power_off(r).map(Ok)
+                })
+            }
+            Family::NovaPro => self.ask(Request::PowerOff, None, |r| {
+                nova_pro::power_off(r).map(|v| v.map_err(Fault::Invalid))
             }),
             // The guard sends the question to none of the others.
             Family::NovaPercent
@@ -408,6 +426,17 @@ impl Talk<'_> {
                 Ok((Some(Ok(battery)), None))
             }
             Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
+            Family::ArctisNine => {
+                let connected =
+                    self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
+                Ok(match connected {
+                    Some(false) => (Some(Ok(BatteryReport::HeadsetOff)), None),
+                    Some(true) | None => (Some(Ok(BatteryReport::NotReported)), None),
+                })
+            }
+            Family::NovaPro => self
+                .ask(Request::Status, None, |r| nova_pro::battery(r).map(Ok))
+                .map(|b| (Some(b), None)),
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -427,30 +456,42 @@ impl Talk<'_> {
                 cloud_three_wireless::battery,
                 cloud_three_wireless::charging,
             ),
-            Family::CloudAlpha => {
-                let (battery, balance) = self.connected_level(
-                    cloud_alpha::connected,
-                    |r| cloud_alpha::battery(r).map(Some),
-                    cloud_alpha::charging,
-                )?;
-                // `HeadsetControl` 580e62d gives no level while it charges.
-                let battery = battery.map(|b| {
-                    b.map(|report| match report {
-                        BatteryReport::Level {
-                            charging: Some(true),
-                            ..
-                        } => BatteryReport::Level {
-                            charge: ReportedCharge::NotKnownWhileCharging,
-                            charging: Some(true),
-                        },
-                        BatteryReport::Level { .. }
-                        | BatteryReport::HeadsetOff
-                        | BatteryReport::NotReported => report,
-                    })
-                });
-                Ok((battery, balance))
-            }
+            Family::CloudAlpha => self.alpha_status(),
         }
+    }
+
+    /// The battery of a Cloud Alpha Wireless.
+    fn alpha_status(&mut self) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        let (battery, balance) = self.connected_level(
+            cloud_alpha::connected,
+            |r| cloud_alpha::battery(r).map(Some),
+            cloud_alpha::charging,
+        )?;
+        // `HeadsetControl` 580e62d gives no level while it charges.
+        let battery = battery.map(|b| {
+            b.map(|report| match report {
+                BatteryReport::Level {
+                    charging: Some(true),
+                    ..
+                } => BatteryReport::Level {
+                    charge: ReportedCharge::NotKnownWhileCharging,
+                    charging: Some(true),
+                },
+                BatteryReport::Level { .. }
+                | BatteryReport::HeadsetOff
+                | BatteryReport::NotReported => report,
+            })
+        });
+        Ok((battery, balance))
+    }
+
+    /// [`Fault::Missing`] unless an Arctis 9 has the firmware whose commands are known: with another one the same bytes could do
+    /// something else.
+    fn is_known_nine(&mut self) -> Result<(), Fault> {
+        let known = self.ask(Request::Connection, None, |r| {
+            arctis_nine::is_known(r).map(Ok)
+        })?;
+        known.then_some(()).ok_or(Fault::Missing)
     }
 
     /// The battery of an Arctis Pro Wireless, asked only while its base station says that it is connected.
@@ -740,6 +781,12 @@ impl Talk<'_> {
         }
     }
 
+    /// The same for an Arctis 9, which has no level.
+    fn is_connected_nine(&mut self) -> Result<(), Fault> {
+        let connected = self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
+        (connected == Some(true)).then_some(()).ok_or(Fault::Off)
+    }
+
     /// Sends a change to a Cloud III Wireless and waits for the headset's own word.
     fn told_by_cloud_three(
         &mut self,
@@ -755,6 +802,28 @@ impl Talk<'_> {
         })
     }
 
+    /// Sends a change to a feature of HID++.
+    fn change_hidpp(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<(), Fault> {
+        self.features(features)?;
+        let (feature, function) = match setting {
+            HeadsetSetting::Sidetone(_) => (features.sidetone, 1),
+            HeadsetSetting::PowerOff(_) => (
+                features
+                    .adc
+                    .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
+                2,
+            ),
+        };
+        let feature = feature.ok_or(Fault::Missing)?;
+        self.call(request, Some(feature), function, first)?;
+        Ok(())
+    }
+
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         let request = match setting {
@@ -762,20 +831,7 @@ impl Talk<'_> {
             HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
         };
         match self.model.family {
-            Family::HidPp => {
-                self.features(features)?;
-                let (feature, function) = match setting {
-                    HeadsetSetting::Sidetone(_) => (features.sidetone, 1),
-                    HeadsetSetting::PowerOff(_) => (
-                        features
-                            .adc
-                            .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
-                        2,
-                    ),
-                };
-                let feature = feature.ok_or(Fault::Missing)?;
-                self.call(request, Some(feature), function, first)?;
-            }
+            Family::HidPp => self.change_hidpp(features, setting, request)?,
             Family::Centurion => {
                 self.is_on(features)?;
                 let feature = match setting {
@@ -817,6 +873,18 @@ impl Talk<'_> {
                 self.send(request, None)?;
                 self.pause(1)?;
             }
+            Family::ArctisNine => {
+                self.is_known_nine()?;
+                self.is_connected_nine()?;
+                self.send(request, None)?;
+                self.pause(1)?;
+                self.is_connected_nine()?;
+            }
+            Family::NovaPro => {
+                if let Some(other) = self.change_nova_pro(features, setting, request)? {
+                    return Ok(other);
+                }
+            }
             Family::NovaPercent | Family::NovaSteps => {
                 // The dongle takes and repeats a setting for a headset that is off, which confirms
                 // nothing.
@@ -836,9 +904,36 @@ impl Talk<'_> {
                 self.pause(1)?;
             }
         }
+        self.said(features, setting)
+    }
+
+    /// What the headset says of the setting that was changed.
+    fn said(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         match setting {
             HeadsetSetting::Sidetone(_) => self.sidetone(features),
             HeadsetSetting::PowerOff(_) => self.power_off(features),
         }
+    }
+
+    /// Sends a change to a Nova Pro Wireless, and tells it to keep it, once, only after it said that it has it. Else it
+    /// is what it says it has.
+    fn change_nova_pro(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<Option<u8>, Fault> {
+        let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
+        self.is_on(features)?;
+        self.send(request, None)?;
+        self.pause(1)?;
+        self.is_on(features)?;
+        let says = self.said(features, setting)?;
+        if says != asked {
+            return Ok(Some(says));
+        }
+        self.send(Request::Save, None)?;
+        self.pause(SAVE_SLICES)?;
+        Ok(None)
     }
 }

@@ -304,6 +304,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (first firmware), Arctis 7+ | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (newer firmware), Arctis Nova 5 and 5X | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer; on the Nova 7 and 7X we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis 1 Wireless, Arctis 7, Arctis Pro Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis Nova Pro Wireless, Arctis Nova 3P and 3X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone and power-off timer; we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis 9 | — | 🟡 | — | | | not tested on hardware by us; Linux and Windows; sidetone and power-off timer, no battery level; nobody tried them with the headset switched on ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis 7P+ and 7X+, Arctis Nova 7P | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | PRO X 2 LIGHTSPEED | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
@@ -759,7 +762,7 @@ knows it reads the battery and the settings, and it changes a setting when you d
 hears the keys you press in it.
 
 - **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
-  changed. A setting can be changed only where two independent sources agree on how, and the
+  changed. A setting can be changed only where the maker's own app, files, papers or firmware say how, or where two independent sources agree on it, and the
   device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
 - **"Nobody has tried it"**: on many models nobody was seen to change that setting, button or key. The page and `dcx input` say so there.
 - **Razer buttons and keys:** 83 mouse ids and 15 keyboard ids of our list, by cable or receiver. The DeathAdder V4 Pro and the Naga Trinity show their buttons
@@ -773,7 +776,7 @@ hears the keys you press in it.
   Not tried on a device by us: every setting says so.
 - **What these have,** by Bluetooth and at a Bolt or Lightspeed receiver, where the device lists it: DPI or the pointer speed, the wheel in steps or free, how fast a turn frees it, the direction of the
   wheel and of the thumb wheel, whether F1 to F12 need Fn, and the light of the keys (automatic or a level; MX Keys S and others whose
-  light a program can set, not the first MX Keys or the MX Mechanical). Not yet: what the buttons do
+  light a program can set). Also how strongly the wheel holds (MX Anywhere 3, MX Master 4), the light of the keys on or off (MX Keys, MX Mechanical), and performance mode (G305). Not yet: what the buttons do
   ([what that needs](research/input/logitech-buttons-live.md)). At a Unifying receiver under Linux there are no settings: what is typed would pass through
   ([why](input-id-audit.md#linux-the-kernels-part)).
 - **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the

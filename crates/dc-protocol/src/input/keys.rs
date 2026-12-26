@@ -70,6 +70,8 @@ pub enum Layout {
     Aerox3WirelessGen2,
     /// `SteelSeries` Rival Pro.
     RivalPro,
+    /// `SteelSeries` Rival 3 Gen 2.
+    Rival3Gen2,
     /// `SteelSeries` Apex Pro TKL (2023).
     ApexProTkl2023,
     /// A `RongYuan` keyboard, by the model id it gives itself.
@@ -118,6 +120,7 @@ fn family(layout: Layout) -> Family {
         Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::Rival3Gen2
         | Layout::ApexProTkl2023 => Family::SteelSeries,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
@@ -191,6 +194,8 @@ pub struct KeyReading {
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
+    /// Whether the second layer of a mouse is left alone because mice of its kind answered with the first instead.
+    pub layer_unsure: bool,
     /// The same for turning a key off and for media keys, when somebody was only seen to put another key on one.
     pub media_not_tried: bool,
     /// What a button of this mouse can do to the mouse itself, in the order it is shown. One that takes a DPI takes

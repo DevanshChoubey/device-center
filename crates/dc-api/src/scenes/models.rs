@@ -189,6 +189,7 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => *stage < 10,
         // 0 is not a speed (`dc_protocol`'s Logitech module).
         InputSetting::WheelRelease(speed) => *speed != 0,
+        InputSetting::WheelForce(percent) => (1..=100).contains(percent),
         InputSetting::WheelStage(stage) => (1..=6).contains(stage),
         // Only what can be chosen: 7 is the highest level of the makers.
         InputSetting::KeyLight(light) => match light {
@@ -212,6 +213,8 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::LiftOff(_)
         | InputSetting::StraightLines(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::OnboardProfiles(_)
