@@ -1102,3 +1102,43 @@ fn inzone_buds_show_three_batteries_and_the_lower_earbud_everywhere_else() {
     rig.open_notices();
     assert!(!painted(&rig).join(" ").contains("battery is low"));
 }
+
+/// The pages of the makers added on 2026-12-26 against `tests/snapshots/<scene>_<theme>.png`; the drawings are
+/// `design/mock/review/<scene>.<theme>.png`.
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_of_the_later_makers_match_their_snapshots() {
+    let mut buds = model("054c 0ec2");
+    for (part, level) in buds.peripheral.batteries.iter_mut().zip([82, 79, 55]) {
+        part.reading = read(PeripheralBattery {
+            charge: percent(level),
+            charging: None,
+        });
+    }
+    buds.sidetone = read(WriteState::Confirmed(3));
+    buds.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in buds.extras.iter_mut().zip([1, 10, 0, 50, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    let mut second = charged(model("3329 4b28"), percent(83), false);
+    second.sidetone = read(WriteState::Confirmed(5));
+    second.equalizer = read(WriteState::Confirmed(3));
+    second.extras[0].reading = read(WriteState::Confirmed(2));
+    let scenes = [
+        ("headset_inzone_h9", h9(read(WriteState::Confirmed(1)))),
+        ("headset_inzone_h9_wait", h9(pending(1, 2))),
+        ("headset_inzone_buds", buds),
+        ("headset_maxwell2", second),
+    ];
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, headset) in &scenes {
+            let id = headset.peripheral.id;
+            let mut rig = page_of(headset.clone(), mode);
+            rig.resize(1140.0, 1500.0, 1.0);
+            rig.go(Route::Device(id));
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
