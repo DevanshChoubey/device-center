@@ -527,6 +527,14 @@ fn the_equalizer_of_the_space_one() {
     let curve = <[u8; 10]>::try_from(&start[4..14]).unwrap();
     assert_eq!(body[42..52], EqFormat::body(0, &curve)[12..]);
     assert_eq!(body[52..], [0]);
+    // the state in OpenSCQ30's a3035.rs differs from this one in byte 35, and no source says what the byte is after the write: refused. The value here is
+    // fictional, because the byte may be personal
+    let mut published = space_one();
+    published[35] = 0x1e;
+    assert_eq!(
+        carried(M::SpaceOne, &published, preset(EqPreset::BassBooster)),
+        Err(EqError::HearingTest)
+    );
     let own = Request::SetEqualizerWithHearing {
         change: EqChange::Custom([0; 8]),
         hearing: HearingBytes::untested(&HearingWrite::SPACE_ONE),
@@ -567,7 +575,8 @@ fn the_equalizer_of_the_r60i_nc() {
 }
 
 // our rule (docs/soundcore-id-audit.md, "The equalizer that carries HearID"): between two writes on one state nothing differs but the preset and the bands, every
-// HearID byte goes back as read, and a state with another byte there is not written to.
+// HearID byte goes back as read, and a state with another byte anywhere from the end of the curves to the genre is not written to. The one exception is
+// byte 35 of the Space One Pro, which a real one kept through such a write (`SPACE_ONE_PRO`, SoundcoreNext a3062-eq-custom.json, c1bf3e6).
 #[test]
 fn nothing_but_the_bands_differs_and_no_hearing_test_is_written_over() {
     let mut r60i = captured(include_str!("d1202c_04.89.txt"));
@@ -575,6 +584,7 @@ fn nothing_but_the_bands_differs_and_no_hearing_test_is_written_over() {
     let mut liberty = captured(include_str!("a3954_04.29.txt"));
     liberty[66] = 0xff;
     for (id, state, channels) in [
+        (M::SpaceA40, captured(include_str!("a3936_06.43.txt")), 2),
         (M::Liberty4Pro, liberty, 2),
         (M::R60iNc, r60i, 2),
         (M::SpaceOnePro, hex(SPACE_ONE_PRO), 1),
@@ -591,14 +601,16 @@ fn nothing_but_the_bands_differs_and_no_hearing_test_is_written_over() {
         assert_eq!(one[2..4], state[genre..genre + 2], "{id:?}");
         assert_eq!(one[first + 2..last], state[test + 1..genre], "{id:?}");
         assert_eq!(one[first..last], other[first..last], "{id:?}");
-        for changed in test..genre + 2 {
+        for changed in at + 2 + 10 * channels..genre + 2 {
             let mut state = state.clone();
             state[changed] ^= 0x01;
-            assert_eq!(
-                carried(id, &state, preset(EqPreset::Pop)),
-                Err(EqError::HearingTest),
-                "{id:?} {changed}"
-            );
+            let want = if (id, changed) == (M::SpaceOnePro, 35) {
+                Ok(one.clone())
+            } else {
+                Err(EqError::HearingTest)
+            };
+            let got = carried(id, &state, preset(EqPreset::Pop));
+            assert_eq!(got, want, "{id:?} {changed}");
         }
     }
 }

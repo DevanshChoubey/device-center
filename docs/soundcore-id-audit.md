@@ -502,7 +502,7 @@ OpenSCQ30 alone is an ordinary source. Only its Liberty 4 notes name the place i
 | R60i NC (D1202C) | noise control (every part), touch controls, automatic power off, touch tone; the low battery prompt on 03.89 | r60i-control | yes, 03.89 |
 | | equalizer: 21 presets and an own curve, only when byte 60 of the state is 0 (below) | r60i-control | yes, 03.89 |
 | Space One (A3035) | noise control mode, type, level | HeadphoneCatalyst | yes, 05.94 |
-| | equalizer: 21 presets, no own curve | HeadphoneCatalyst: its author chose presets on a real one and does not name a curve | yes, 05.94 |
+| | equalizer: 21 presets, no own curve, only when bytes 35 and 36 of the state are `ff` (below: neither published state has that) | HeadphoneCatalyst: its author chose presets on a real one and does not name a curve | yes, 05.94 |
 | Liberty 3 Pro (A3952) | noise control (every part), touch controls, touch tone, wearing detection, wearing tone | Gadgetbridge lists the model with each | **not known** |
 | Sport X20 (A3968) | touch controls, touch tone, surround sound, automatic power off | Gadgetbridge lists the model with each | **not known** |
 | V20i (A3876) | touch controls, gaming mode, automatic power off | Gadgetbridge lists the model with each | **not known** |
@@ -523,18 +523,19 @@ The app and `dcx` say on the last three that nobody has tried the changes on the
 
 The write `03 87` of these four models holds the `HearID` bytes, the result of a hearing test, as that of the Space A40 does. The rules, in `eq/hearing.rs`:
 
-- From the switch to the genre every `HearID` byte goes back as it was read. `nothing_but_the_bands_differs_and_no_hearing_test_is_written_over` compares two writes on one state for each model.
+- From the switch to the genre every `HearID` byte goes back as it was read. `nothing_but_the_bands_differs_and_no_hearing_test_is_written_over` compares two writes on one state for each model, and changes every byte of the state from the end of the curves to the genre in turn.
 - Nothing is sent when `HearID` is on, when there is a hearing test (any curve, time or genre), or when the block is too short to read whole: the page says that it is not known how
   to send that data back. The write also has a byte that no state reports, so a profile could not be kept whole.
-- One byte before the switch is in the state and in the write, and the write has a constant there. Where the state has another value, nothing is sent. On the
+- The byte before the switch is in the state and in the write, and the write has a constant there. Where the state has another value, nothing is sent. On the
   **Liberty 4 Pro** the maker's app sends `ff` and every state we know of has 0 (SoundcoreNext's, omarchy-headphones' and those of cetio/soundcore-a3954-dump `73196a5`). SoundcoreNext wrote `ff` to a real one, and its notes do
   not say what byte 66 was afterwards. In cetio's states it is still 0 after five presets chosen in the maker's app, but those earbuds have a hearing test and what the app sent there is not recorded. So no
   Liberty 4 Pro we know of can have its equalizer changed yet. One state read after such a write settles it. On the **R60i NC** both sources send 0, and the state has `ff`
   until the first such write (r60i-control saw it change to 0). The one recorded state has `ff`, so many owners will see the reason instead of the control. A recording of
   the maker's app choosing a preset on an R60i NC would settle what it sends there.
-- **Not compared:** on the Space One Pro and the Space One the state has two bytes before the switch. The first (35) is not looked at, and the write sends 0 and `ff` there. A real
-  Space One Pro kept its own value (`1e`) through such a write. For the **Space One** no source shows byte 35 after a write: the published state has another value than the `ff` that is sent (our copy
-  has `ff` in both, because they may be personal).
+- The Space One and the Space One Pro have both bytes in the state (35 and 36), and both are compared, with one exception: byte 35 of the **Space One Pro**. The write sends 0 there, and a real
+  one had `1e` before it and after it (SoundcoreNext `core/data/a3062-eq-custom.json`), so it keeps its own. On the **Space One** the write sends `ff`, both published states have another value in byte 35
+  (OpenSCQ30's `a3035.rs`, firmware 06.87, and its issue 206, 06.90, where our copy has `ff` because the byte may be personal), and no source shows it after a write. So no Space One we know of can
+  have its equalizer changed yet. One state read after such a write settles it. The Space A40, the Liberty 4 Pro and the R60i NC report only the byte before the switch, and nobody can compare the other.
 - On the Liberty 4 Pro and the R60i NC an equalizer change turns **spatial audio** off. The app has no reading for it, so nothing is sent while the state has it on.
 - With one earbud in the case nothing is sent, as on the Space A40.
 - An own curve of the Space One Pro ends in 0 for a band that is not shown; OpenSCQ30 has 120, and the real headphones decide.

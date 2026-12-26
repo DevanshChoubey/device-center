@@ -283,6 +283,18 @@ async fn an_equalizer_preset_of_the_life_p3_and_the_life_q30() {
 // A Space One Pro without a hearing test, firmware 04.39: SoundcoreNext core/data/a3062-eq-custom.json (c1bf3e6), its serial number is zeros there.
 const SPACE_ONE_PRO_BEFORE: &str = "< 0101 05 ff 30 34 2e 33 39 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 1e 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 04 04 0f 03 02 51 01 01 00 05 32 01 00 00 01 01 01 00 5a 00 01 01 00 02 00 00 00 00 00 00";
 
+/// The recorded state of a Space One with the bytes that a recording blanks as they are without a hearing test, and `ff` in byte 35 as the write sends it.
+/// Both published states have another value there and are refused.
+fn space_one_with_ff() -> String {
+    let mut body = body_of(SPACE_ONE);
+    for (from, last) in [(38, 47), (53, 62)] {
+        body[from..last].fill(0xff);
+        body[last] = 0;
+    }
+    let body: Vec<_> = body.iter().map(|b| format!("{b:02x}")).collect();
+    format!("< 0101 {}", body.join(" "))
+}
+
 /// The recorded state of a Liberty 4 Pro with byte 66 as the write sends it. No published state has that: the recorded one has 0 and is refused.
 fn liberty_4_pro_with_ff() -> String {
     let mut body = body_of(LIBERTY_4_PRO);
@@ -313,6 +325,16 @@ async fn an_equalizer_whose_write_carries_the_hearing_test() {
     let after = format!("11 00 {rock}");
     let preset = S::EqPreset(EqPreset::Rock);
     takes([0x39, 0x54], &state, preset, ("03 87", &sent), (44, &after)).await;
+
+    // HeadphoneCatalyst Sources/SoundcoreDriver.swift:141-152, 943c229
+    let bass = "a0 96 82 78 78 78 78 78 78 00";
+    let absent = "ff ff ff ff ff ff ff ff ff 00";
+    let drc = "7b 7a 78 78 78 78 78 78 78 00";
+    let sent = format!("7e 7e 00 00 {bass} ff ff 00 {absent} 00 00 00 00 00 {absent} {drc} 00");
+    let after = format!("7e 7e {bass}");
+    let state = space_one_with_ff();
+    let preset = S::EqPreset(EqPreset::BassBooster);
+    takes([0x30, 0x35], &state, preset, ("03 87", &sent), (23, &after)).await;
 }
 
 // our rules A2 and H1: earbuds in the case, spatial audio that the change would turn off, and a byte that it would change: nothing is sent, and the page has
@@ -321,6 +343,8 @@ async fn an_equalizer_whose_write_carries_the_hearing_test() {
 async fn an_equalizer_that_cannot_be_carried_back_whole_is_not_changed() {
     let liberty = liberty_4_pro_with_ff();
     let liberty = liberty.as_str();
+    let space_one = space_one_with_ff();
+    let space_one = space_one.as_str();
     for (code, capture, at, value, reason) in [
         (
             [0x39, 0x54],
@@ -345,6 +369,14 @@ async fn an_equalizer_that_cannot_be_carried_back_whole_is_not_changed() {
             0,
             "this device reports HearID data",
         ),
+        // as published, but for the value, which is fictional: the write would send `ff` there
+        (
+            [0x30, 0x35],
+            space_one,
+            35,
+            0x1e,
+            "this device reports HearID data",
+        ),
         (
             [0x20, 0x2c],
             R60I,
@@ -367,7 +399,10 @@ async fn an_equalizer_that_cannot_be_carried_back_whole_is_not_changed() {
         let mut h = start_model(row(code), &text, None).await;
         let s = h.until("the state", |s| s.firmware.value().is_some()).await;
         let shown = s.soundcore.as_ref().unwrap().reported_off.equalizer.clone();
-        assert!(shown.unwrap().starts_with(reason), "{at}");
+        assert!(shown.is_some_and(|s| s.starts_with(reason)), "{at}");
+        // it is still read
+        let equalizer = &s.soundcore.as_ref().unwrap().equalizer;
+        assert!(equalizer.value().is_some(), "{at}");
         let answer = h.set(Setting::Soundcore(S::EqPreset(EqPreset::Pop))).await;
         let Err(ApiError::NotSupported { reason: said }) = answer.await.unwrap() else {
             panic!("{at}: sent");

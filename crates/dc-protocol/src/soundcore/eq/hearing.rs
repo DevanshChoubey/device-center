@@ -11,8 +11,8 @@
 //! vendor's app puts there for a user with a test. So the body is built only for devices that report exactly what those of the
 //! sources did: `HearID` off, no curves, no time and no genre. With anything else the write is refused, and nobody's hearing profile is
 //! written over. From the switch to the genre every byte goes back as it was read. The two bytes before the switch are the model's own constants:
-//! where the state has the second of them with another value, nothing is sent. The first is not compared: a real Space One Pro kept its own (`1e`)
-//! through a write of 0, and for the Space One no source shows what became of it.
+//! where the state has one of them with another value, nothing is sent. The two-channel models report only the second, the Space One and the Space One Pro
+//! both. The one exception is the first on the Space One Pro ([`HearingWrite::SPACE_ONE_PRO`]).
 
 use std::fmt;
 
@@ -52,6 +52,9 @@ pub struct HearingWrite {
     before: [u8; 2],
     /// What the state may have in the byte before the switch. Another value would be changed by the write.
     reported: &'static [u8],
+    /// Whether a real one is known to keep its own value in the first of the two bytes, whatever is sent. If not, a state that has the byte must
+    /// have what the write sends.
+    keeps_first: bool,
     /// The curves that say there is no test.
     curves: &'static [[u8; CURVE]],
     /// The times that say so.
@@ -71,6 +74,7 @@ impl HearingWrite {
         format: &EqFormat::TWO_CHANNELS,
         before: [0xFF, 0xFF],
         reported: &[0xFF],
+        keeps_first: false,
         curves: &[ABSENT],
         times: &[[0; 4]],
         kinds: &[0],
@@ -100,10 +104,13 @@ impl HearingWrite {
     };
     /// The Space One Pro: 53 bytes. `SoundcoreNext` `core/data/a3062-eq-custom.json` and `a3062-eq-presets.json` have the state before and after a write to
     /// a real one: nothing but the preset and the bands differs. An own curve ends in 0 there; `OpenSCQ30` has 120, and the real one decides.
+    /// Byte 35 of the state, the first of the two before the switch, was `1e` before the write of 0 in `a3062-eq-custom.json` and `1e` after it: the
+    /// headphones keep their own, so it is not compared.
     pub const SPACE_ONE_PRO: Self = Self {
         format: &EqFormat::ONE_CHANNEL_HEAR_ID,
         before: [0, 0],
         reported: &[0],
+        keeps_first: true,
         curves: &[ALL_FF, ABSENT],
         last_of_own: 0,
         copy: CurveCopy::Same,
@@ -111,6 +118,8 @@ impl HearingWrite {
         ..Self::SPACE_A40
     };
     /// The Space One: 53 bytes. `HeadphoneCatalyst` `Sources/SoundcoreDriver.swift:141-152` (943c229), whose author chose presets on a real one.
+    /// It sends `ff ff` before the switch. Both published states have another value in the first, byte 35: `OpenSCQ30`'s `a3035.rs` (b9d2bab, firmware
+    /// 06.87), with nothing else that differs, and its issue 206 (06.90). No source says what the byte is after a write, so such a state is not written to.
     pub const SPACE_ONE: Self = Self {
         format: &EqFormat::ONE_CHANNEL_HEAR_ID,
         zeros: 1,
@@ -123,6 +132,13 @@ impl HearingWrite {
             Some(at) => at.switch,
             None => 0,
         }
+    }
+
+    /// Where the first of the two bytes before the switch is, from the preset. `None` where the state has only the second: the curves end before that.
+    const fn first_at(&self) -> Option<usize> {
+        let curves = self.format.channels.saturating_mul(CURVE).saturating_add(2);
+        let first = self.switch().saturating_sub(2);
+        if first < curves { None } else { Some(first) }
     }
 
     /// The `HearID` bytes from the switch to the genre.
@@ -143,6 +159,8 @@ impl HearingWrite {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HearingBytes {
     write: &'static HearingWrite,
+    /// The byte before that one, if the state has it: the first byte after the curves that is not `age`.
+    first: Option<u8>,
     /// The byte before the switch.
     age: u8,
     /// From the switch to the genre; 0 after the model's length.
@@ -179,6 +197,7 @@ impl HearingBytes {
         }
         Self {
             write,
+            first: write.first_at().map(|_| write.before[0]),
             age: write.reported.first().copied().unwrap_or_default(),
             bytes,
         }
@@ -191,8 +210,13 @@ impl HearingBytes {
         let read = block.get(switch..switch.checked_add(write.length())?)?;
         let mut bytes = [0; MOST];
         bytes.get_mut(..read.len())?.copy_from_slice(read);
+        let first = match write.first_at() {
+            Some(at) => Some(*block.get(at)?),
+            None => None,
+        };
         Some(Self {
             write,
+            first,
             age: *block.get(switch.checked_sub(1)?)?,
             bytes,
         })
@@ -232,6 +256,7 @@ impl HearingBytes {
             let absent = |c: &[u8]| w.curves.iter().any(|known| known == c);
             p.switch == 0
                 && w.reported.contains(&self.age)
+                && (w.keeps_first || self.first.is_none_or(|first| first == w.before[0]))
                 && w.times.contains(&p.time)
                 && w.kinds.contains(&p.kind)
                 && p.genre == [0; 2]
@@ -318,6 +343,7 @@ fn is_untested_write(w: &'static HearingWrite, body: &[u8]) -> Option<bool> {
     bytes.get_mut(..read.len())?.copy_from_slice(&read);
     let sent = HearingBytes {
         write: w,
+        first: None,
         age: *w.reported.first()?,
         bytes,
     };
