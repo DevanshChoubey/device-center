@@ -25,8 +25,6 @@ use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
-/// Why dynamic bass is read only on the Nord Buds 4.
-const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
 /// Why dual connection is read only while the capabilities are not read, on a `OnePlus` page.
 const ONEPLUS_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
 /// The same, on a Realme page.
@@ -121,18 +119,19 @@ fn nord_buds_4_page_has_its_settings() {
         "Controls",
         "In-ear detection",
         "Dual connection",
-        "Every setting shows what the earbuds last confirmed.",
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.",
         "About",
     ] {
         assert!(rig.has(text), "{text}");
     }
+    // Since 2026-12-26 a switch, by the maker's own list (`guard::official`).
+    assert!(!rig.switch_on("Dynamic bass"));
     // a row's line is the description of its title
     for (title, sub) in [
         (
             "In-ear detection",
             "The earbuds pause music when one comes out",
         ),
-        ("Dynamic bass", DYNAMIC_BASS_LINE),
         ("Dual connection", ONEPLUS_DUAL_LINE),
     ] {
         assert_eq!(rig.sub_of(title).as_deref(), Some(sub), "{title}");
@@ -340,8 +339,8 @@ fn unconfirmed(fixture: &str) -> Rig {
 }
 
 // An OPPO Enco X3s (derived-private: PN-OPPO-210; the session's values are the fixture's synthetic inputs:
-// Adaptive, preset 1, game mode on, the other switches off). Only the maker's own list opens its noise control
-// and equalizer (docs/oppo-id-audit.md, "Opened by the maker's own list"): they have their controls, every other
+// Adaptive, preset 1, game mode on, the other switches off). Only the maker's own list opens its noise control,
+// equalizer and some switches (docs/oppo-id-audit.md, "Opened by the maker's own list"): they have their controls, every other
 // value is a row with no control, and the footnote says that nobody is known to have tried them.
 #[test]
 fn a_model_opened_by_the_makers_list_says_that_nobody_tried_it() {
@@ -370,11 +369,16 @@ fn a_model_opened_by_the_makers_list_says_that_nobody_tried_it() {
     ] {
         assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
     }
-    assert!(rig.has("As far as we know, nobody has tried these changes on this model yet: noise control and the EQ preset. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
-    // the others have no control: no slider or switch
+    assert!(rig.has("As far as we know, nobody has tried these changes on this model yet: noise control, the EQ preset, in-ear detection, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+    // Game mode waits for what the earbuds list on the link, and 3D audio stays a value: no slider or switch.
     assert_eq!(rig.sliders().len(), 0);
-    for title in ["Game mode", "In-ear detection", "Spatial audio"] {
-        assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+    for (title, switches) in [
+        ("Game mode", 0),
+        ("In-ear detection", 1),
+        ("Spatial audio", 0),
+    ] {
+        let drawn = rig.count_with_role(Role::CheckBox, title);
+        assert_eq!(drawn, switches, "{title}");
     }
     assert!(rig.has("About"));
 }
@@ -452,7 +456,7 @@ fn a_model_whose_presets_were_read_back_has_their_chips() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control, the EQ preset and dual connection are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        assert!(rig.has("Only noise control, the EQ preset and dual connection are confirmed on the Enco X3. As far as we know, nobody has tried these changes on this model yet: in-ear detection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
         #[cfg(feature = "snapshots")]
         results.extend(rig.take_snapshot_results());
     }
