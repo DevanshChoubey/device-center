@@ -52,6 +52,7 @@ impl InputBus for Keyboard {
             name: None,
             identity: b"made-up".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         };
         Ok(self.with(|k| if k.unplugged { vec![] } else { vec![one] }))
     }

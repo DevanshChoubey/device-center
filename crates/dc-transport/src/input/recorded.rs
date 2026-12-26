@@ -91,6 +91,7 @@ impl RecordedInput {
                         name,
                         identity: node.clone().into_bytes(),
                         node,
+                        layout: None,
                     },
                     steps: VecDeque::new(),
                     denied: false,

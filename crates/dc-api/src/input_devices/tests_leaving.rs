@@ -75,6 +75,7 @@ impl InputBus for Keyboard {
             name: None,
             identity: b"SYNTHETIC".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         }])
     }
 

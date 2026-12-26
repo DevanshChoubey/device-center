@@ -1275,6 +1275,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dc-mouse-helper"
+version = "0.1.29"
+dependencies = [
+ "dc-protocol",
+ "nix",
+ "proptest",
+ "rustix 1.1.6",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "dc-protocol"
 version = "0.1.29"
 dependencies = [
@@ -1293,6 +1305,7 @@ dependencies = [
  "bluer",
  "dbus",
  "dc-core",
+ "dc-mouse-helper",
  "dc-protocol",
  "dc-transport-linux",
  "dc-transport-macos",

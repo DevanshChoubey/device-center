@@ -66,6 +66,7 @@ impl InputBus for Mouse {
             name: None,
             identity: b"made-up".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         };
         Ok(if unplugged { vec![] } else { vec![one] })
     }

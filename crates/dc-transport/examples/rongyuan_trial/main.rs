@@ -581,6 +581,7 @@ mod tests {
                 name: None,
                 identity: b"a port".to_vec(),
                 node: String::new(),
+                layout: None,
             }])
         }
 

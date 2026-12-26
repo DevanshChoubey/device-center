@@ -32,6 +32,7 @@ exceptions = [
   { allow = ["AGPL-3.0-or-later"], crate = "dc-desktop-windows" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-desktop-macos" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-update" },
+  { allow = ["AGPL-3.0-or-later"], crate = "dc-mouse-helper" },
   # Data (CA certificates) that rustls-platform-verifier, of the update check, names for wasm32 only.
   # No target we build compiles it; cargo-deny reads the whole graph. CDLA-Permissive-2.0 is permissive.
   { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },

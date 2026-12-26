@@ -28,8 +28,10 @@ use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
+use access::why_no_access;
 pub use access::{
-    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
+    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SENDS_KEYS_TOO, SYSTEM_BATTERY, THROUGH_HELPER,
+    VIA_NO_ACCESS, ask_for_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
@@ -70,7 +72,7 @@ pub use unread::{
     unread_title, unread_value,
 };
 pub use words::{
-    distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
+    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
     unknown_distances, wheel_word, zone_word,
 };
 
@@ -862,6 +864,8 @@ mod check_tests;
 mod tests;
 #[cfg(test)]
 mod tests_apex;
+#[cfg(test)]
+mod tests_atk;
 #[cfg(test)]
 mod tests_depth;
 #[cfg(test)]

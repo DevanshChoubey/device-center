@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, corsair, logitech, razer, rongyuan, steelseries, via};
+use super::{Family, atk, corsair, logitech, razer, rongyuan, steelseries, via};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +200,7 @@ impl Frame {
             | Family::Logitech
             | Family::Corsair
             | Family::CorsairNxp
+            | Family::Atk
             | Family::Via => None,
         };
         let never = |c: u16| never_sent(model.family).iter().any(|n| n.command == c);
@@ -232,6 +233,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Corsair => corsair::SENT,
         Family::CorsairNxp => corsair::nxp::SENT,
         Family::Via => via::SENT,
+        Family::Atk => atk::SENT,
     }
 }
 
@@ -246,6 +248,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Corsair => corsair::NEVER_SENT,
         Family::CorsairNxp => corsair::nxp::NEVER_SENT,
         Family::Via => via::NEVER_SENT,
+        Family::Atk => atk::NEVER_SENT,
     }
 }
 
@@ -272,6 +275,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
         Family::Corsair => corsair::command_of(bytes),
         Family::CorsairNxp => corsair::nxp::command_of(bytes),
         Family::Via => via::command_of(bytes),
+        Family::Atk => atk::command_of(bytes),
     };
     command.and_then(|c| on_list(family, c))
 }
@@ -281,7 +285,7 @@ mod tests {
     use super::*;
     use crate::sources::{basis, official};
 
-    const FAMILIES: [Family; 7] = [
+    const FAMILIES: [Family; 8] = [
         Family::Razer,
         Family::RongYuan,
         Family::Logitech,
@@ -289,6 +293,7 @@ mod tests {
         Family::Corsair,
         Family::CorsairNxp,
         Family::Via,
+        Family::Atk,
     ];
 
     /// VIA: the LED matrix. These three were opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree,

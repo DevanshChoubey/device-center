@@ -1,11 +1,12 @@
 //! The resolution now and the stages of the DPI button.
 
-use dc_api::input_devices::{Dpi, DpiStages, InputSetting};
+use dc_api::input_devices::{Colour, Dpi, DpiStages, InputSetting};
 use egui::{
-    Align, CursorIcon, Id, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Align, Color32, CursorIcon, Id, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
+use super::light::{Picked, Picker};
 use super::{Page, plain};
 use crate::paint::svg::{Icon, Svgs};
 use crate::screens::sony_touch::write_line;
@@ -13,12 +14,12 @@ use crate::theme::color::{Mix, mix};
 use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::{ROW_PAD_X, SLIDER_ROW_PAD_X};
 use crate::theme::text::{ROW_SUB, ROW_TITLE};
-use crate::view::input::{DpiRow, Resolutions, StagesRow, dpi_words};
+use crate::view::input::{DpiRow, Resolutions, StageColoursRow, StagesRow, colour_name, dpi_words};
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::chips::outline;
 use crate::widgets::entry::entry;
 use crate::widgets::group::not_a_row;
-use crate::widgets::row::row_with;
+use crate::widgets::row::{row, row_with};
 use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
 use crate::widgets::{faded, focus, galley, paint_icon, radius, square};
 
@@ -42,6 +43,25 @@ const FOOT_HEIGHT: f32 = 50.0;
 const TRASH: f32 = 26.0;
 /// `.in-stno`: the number of a stage that is being edited.
 const NUMBER: f32 = 24.0;
+
+/// `.in-tint`: the dot with the colour of a stage, and the room above it.
+const TINT: f32 = 18.0;
+const TINT_GAP: f32 = 5.0;
+
+/// `.in-stages`: where the tiles of `count` stages are.
+fn places(ui: &mut Ui, count: usize) -> Vec<Rect> {
+    let n = crate::widgets::count(count.max(1));
+    let room = ui.available_width() - 2.0 * ROW_PAD_X;
+    let width = ((room - STAGE_GAP * (n - 1.0)) / n).min(STAGE_MAX_WIDTH);
+    let size = vec2(ui.available_width(), STAGE_HEIGHT + 18.0);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    not_a_row(ui);
+    let place = |i| {
+        let left = area.left() + ROW_PAD_X + (width + STAGE_GAP) * crate::widgets::count(i);
+        Rect::from_min_size(pos2(left, area.top() + 2.0), vec2(width, STAGE_HEIGHT))
+    };
+    (0..count).map(place).collect()
+}
 
 /// The slider's place for `value`: equal ratios are equal distances.
 fn place(takes: Resolutions, value: u16) -> i8 {
@@ -220,7 +240,7 @@ impl Page<'_> {
             &plain("DPI stages", Some(sub), None),
             self.pal,
             |ui| {
-                let label = if r.always.is_some() {
+                let label = if r.fixed || r.always.is_some() {
                     "Change\u{2026}"
                 } else {
                     "Add or change\u{2026}"
@@ -238,16 +258,9 @@ impl Page<'_> {
 
     /// `.in-stages`: one tile per stage. The one that was clicked.
     fn tiles(&self, ui: &mut Ui, r: &StagesRow) -> Option<usize> {
-        let count = crate::widgets::count(r.now.stages.len().max(1));
-        let room = ui.available_width() - 2.0 * ROW_PAD_X;
-        let width = ((room - STAGE_GAP * (count - 1.0)) / count).min(STAGE_MAX_WIDTH);
-        let size = vec2(ui.available_width(), STAGE_HEIGHT + 18.0);
-        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-        not_a_row(ui);
+        let places = places(ui, r.now.stages.len());
         let mut clicked = None;
-        for (i, dpi) in r.now.stages.iter().enumerate() {
-            let left = area.left() + ROW_PAD_X + (width + STAGE_GAP) * crate::widgets::count(i);
-            let rect = Rect::from_min_size(pos2(left, area.top() + 2.0), vec2(width, STAGE_HEIGHT));
+        for (i, (dpi, rect)) in r.now.stages.iter().zip(places).enumerate() {
             let on = usize::from(r.now.active) == i;
             let waits = r.waits.is_some_and(|w| usize::from(w) == i) && !on;
             if self.tile(ui, rect, (i, *dpi), (on, waits, r.enabled)) {
@@ -278,18 +291,7 @@ impl Page<'_> {
             .widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, enabled, on, name.clone()));
         focus::register(&response, STAGE_RADIUS);
         let opacity = if enabled || waits { 1.0 } else { 0.5 };
-        let (fill, border) = if on {
-            (mix(self.tone, 24, Mix::Transparent), self.tone)
-        } else {
-            (pal.fill, pal.line)
-        };
-        ui.painter().rect(
-            rect,
-            radius(STAGE_RADIUS),
-            faded(fill, opacity),
-            Stroke::new(1.0, faded(border, opacity)),
-            StrokeKind::Inside,
-        );
+        self.frame(ui, rect, on, opacity);
         if waits {
             outline(ui.painter(), rect, STAGE_RADIUS, self.tone);
         }
@@ -313,6 +315,100 @@ impl Page<'_> {
         response.clicked()
     }
 
+    /// The tile itself, without what is on it.
+    fn frame(&self, ui: &Ui, rect: Rect, on: bool, opacity: f32) {
+        let (fill, border) = if on {
+            (mix(self.tone, 24, Mix::Transparent), self.tone)
+        } else {
+            (self.pal.fill, self.pal.line)
+        };
+        ui.painter().rect(
+            rect,
+            radius(STAGE_RADIUS),
+            faded(fill, opacity),
+            Stroke::new(1.0, faded(border, opacity)),
+            StrokeKind::Inside,
+        );
+    }
+
+    /// The colour of each stage: a tile for each, and the colours for the one that is open.
+    pub(super) fn stage_colours(
+        &self,
+        ui: &mut Ui,
+        r: &StageColoursRow,
+        svgs: &mut Svgs,
+    ) -> Option<InputSetting> {
+        let kept = self.id.with("stage-colour");
+        let last = r.now.len().checked_sub(1)?;
+        let open: Option<usize> = ui.data(|d| d.get_temp(kept));
+        let open = open.unwrap_or(r.active).min(last);
+        let now = r.now.get(open).copied()?;
+        let sub =
+            "The light shows the colour of the stage in use. Choose a stage to change its colour.";
+        let value = format!(
+            "Stage {} \u{b7} {}",
+            open.saturating_add(1),
+            colour_name(now)
+        );
+        row(
+            ui,
+            svgs,
+            &plain("Colours of the stages", Some(sub), Some(&value)),
+            self.pal,
+        );
+        for (i, (colour, rect)) in (r.now.iter().zip(places(ui, r.now.len()))).enumerate() {
+            if self.colour_tile(ui, rect, (i, *colour), i == open) {
+                ui.data_mut(|d| d.insert_temp(kept, i));
+                ui.ctx().request_repaint();
+            }
+        }
+        let picker = Picker {
+            tone: self.tone,
+            pal: self.pal,
+            now: Some(now),
+            waits: r.waiting(open),
+            off: None,
+            enabled: r.enabled,
+        };
+        let chosen = match picker.show(ui, kept.with(open)) {
+            Some(Picked::Colour(colour)) => r.write(open, colour),
+            Some(Picked::Off) | None => None,
+        };
+        write_line(ui, &r.line, r.retry.as_ref(), self.pal).or(chosen)
+    }
+
+    /// `.in-tint`: the number of a stage over its colour. Whether it was clicked, which only opens it.
+    fn colour_tile(&self, ui: &Ui, rect: Rect, (index, colour): (usize, Colour), on: bool) -> bool {
+        let pal = self.pal;
+        let number = index.saturating_add(1);
+        let response = ui.interact(
+            rect,
+            ui.id().with(("dc-stage-colour", index)),
+            Sense::click(),
+        );
+        let name = format!("Colour of stage {number}: {}", colour_name(colour));
+        response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, name.clone()));
+        focus::register(&response, STAGE_RADIUS);
+        self.frame(ui, rect, on, 1.0);
+        let ink = if on { pal.text } else { pal.text_2a };
+        let small = galley(ui, &format!("Stage {number}"), ROW_SUB, ink, rect.width());
+        let height = small.size().y + TINT_GAP + TINT;
+        let top = rect.center().y - height / 2.0;
+        let dot = pos2(rect.center().x, top + height - TINT / 2.0);
+        let left = rect.center().x - small.size().x / 2.0;
+        ui.painter().galley(pos2(left, top), small, ink);
+        ui.painter().circle(
+            dot,
+            TINT / 2.0,
+            Color32::from_rgb(colour.r, colour.g, colour.b),
+            Stroke::new(1.0, pal.text_3),
+        );
+        if !on && response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        response.clicked() && !on
+    }
+
     /// The list being edited. Nothing is sent before Save, and then the whole list is one write.
     fn edit(
         &self,
@@ -323,6 +419,10 @@ impl Page<'_> {
     ) -> Option<InputSetting> {
         let mut next = draft.clone();
         let holds = match r.always {
+            _ if r.fixed => format!(
+                "Their values can be changed, and their number stays {}.",
+                draft.stages.len()
+            ),
             Some(profile) => format!(
                 "Profile {profile} always has five: their values can be changed, and none added or removed."
             ),
@@ -337,7 +437,8 @@ impl Page<'_> {
             self.pal,
             |ui| {
                 let can = added.is_some();
-                if btn(ui, "Add a stage", BtnKind::Plain, true, can, self.pal).clicked()
+                if !r.fixed
+                    && btn(ui, "Add a stage", BtnKind::Plain, true, can, self.pal).clicked()
                     && let Some(list) = added
                 {
                     next = list;
@@ -398,13 +499,16 @@ impl Page<'_> {
         };
         let trash =
             Rect::from_center_size(pos2(inner.right() - TRASH / 2.0, middle), square(TRASH));
-        let removed = self.trash(ui, trash, &name, can_remove, svgs);
+        let removed = !r.fixed && self.trash(ui, trash, &name, can_remove, svgs);
+        // Without the bin the number is at the end of the row.
+        let end = if r.fixed {
+            inner.right()
+        } else {
+            trash.left() - EDIT_GAP
+        };
         let step_width = 2.0 * STEP_HEIGHT + NUMBER_WIDTH;
         let step = Rect::from_min_size(
-            pos2(
-                trash.left() - EDIT_GAP - step_width,
-                middle - STEP_HEIGHT / 2.0,
-            ),
+            pos2(end - step_width, middle - STEP_HEIGHT / 2.0),
             vec2(step_width, STEP_HEIGHT),
         );
         let track = Rect::from_min_max(

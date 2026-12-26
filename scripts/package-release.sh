@@ -113,7 +113,9 @@ tarball="$out_dir/$name.tar.gz"
 
 # Check what was written (no `grep -q` here: it can SIGPIPE the printf under pipefail): everything promised is there, and the binaries are executable.
 listing=$("$tar_cmd" -tvzf "$tarball")
-for want in device-center dcx LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
+bins=(device-center dcx)
+case "$target" in *-linux-*) bins+=(mouse-helper) ;; esac
+for want in "${bins[@]}" LICENSE LICENSING.md NOTICE README.md CHANGELOG.md \
   licenses/Inter-OFL-1.1.txt THIRD-PARTY-LICENSES.md SOURCE licenses/Apache-2.0.txt; do
   if ! printf '%s\n' "$listing" | grep -E " ${name}/${want}\$" > /dev/null; then
     echo "archive is missing $want" >&2
@@ -125,7 +127,7 @@ if ! printf '%s\n' "$listing" | grep -E " ${name}/licenses/third-party/[^/]+/[^/
   exit 1
 fi
 echo "third-party licence files in the archive: $(printf '%s\n' "$listing" | grep -cE " ${name}/licenses/third-party/[^/]+/[^/]+\$")" >&2
-for bin in device-center dcx; do
+for bin in "${bins[@]}"; do
   if ! printf '%s\n' "$listing" | grep -E " ${name}/${bin}\$" | grep '^-rwxr-xr-x' > /dev/null; then
     echo "$bin is not executable in the archive" >&2
     exit 1

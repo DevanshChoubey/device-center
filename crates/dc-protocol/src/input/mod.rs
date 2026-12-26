@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::headsets::descriptor::Descriptor;
 
+pub mod atk;
 pub mod corsair;
 pub mod extras;
 pub mod guard;
@@ -56,6 +57,8 @@ pub enum Family {
     CorsairNxp,
     /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
     Via,
+    /// ATK, VXE and VGN wireless mice ([`atk`]).
+    Atk,
 }
 
 /// How it is connected.
@@ -127,6 +130,9 @@ impl Channel {
     }
 }
 
+/// Instead of the number of an interface: the usage page and usage alone say which one it is.
+pub const ANY_INTERFACE: u8 = u8::MAX;
+
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
@@ -145,7 +151,8 @@ pub struct Model {
     pub plug: Plug,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none.
+    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none; [`ANY_INTERFACE`] where
+    /// it differs between devices of the family.
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
@@ -157,6 +164,14 @@ pub struct Model {
     pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
+}
+
+impl Model {
+    /// Whether interface `number` can be the one that is opened. What it must have is in [`Self::usage`].
+    #[must_use]
+    pub fn is_on(&self, number: u8) -> bool {
+        self.interface == ANY_INTERFACE || self.interface == number
+    }
 }
 
 /// The next thing to do on the open interface.
@@ -227,6 +242,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(steelseries::MODELS)
         .chain(corsair::MODELS)
         .chain(corsair::nxp::MODELS)
+        .chain(atk::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -247,7 +263,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::SteelSeries
             | Family::Corsair
             | Family::CorsairNxp
-            | Family::Via,
+            | Family::Via
+            | Family::Atk,
             _,
         ) => None,
     }
@@ -261,7 +278,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair => true,
+        Family::RongYuan | Family::Corsair | Family::Atk => true,
     }
 }
 
@@ -272,12 +289,30 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
 }
 
+/// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
+/// that it does not. Where the system hands over everything an interface sends, the app does not open such a one: what is typed
+/// is never read by it.
+#[must_use]
+pub fn sends_keys_too(model: &Model) -> bool {
+    match model.family {
+        Family::Atk => atk::is_shared(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
 /// batteries the system never reads asks as [`ask`] does.
 #[must_use]
 pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Atk => Box::new(atk::Battery::without_battery(model)),
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
@@ -298,7 +333,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => None,
+        | Family::Via
+        | Family::Atk => None,
     }
 }
 
@@ -313,6 +349,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Corsair => Box::new(corsair::Battery::new(model)),
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
+        Family::Atk => Box::new(atk::Battery::new(model)),
     }
 }
 

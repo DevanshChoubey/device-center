@@ -175,7 +175,8 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Rival3Gen2
         | Layout::ApexProTkl2023
         | Layout::Via { .. }
-        | Layout::Logitech { .. } => None,
+        | Layout::Logitech { .. }
+        | Layout::Atk { .. } => None,
     }
 }
 

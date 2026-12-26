@@ -15,7 +15,7 @@
 use dc_protocol::input::{Channel, Model, Plug, find};
 use dc_transport_windows::hid::{HidCollection, HidFailure};
 
-use super::{HidError, Interface};
+use super::{HidError, Interface, Layout};
 
 /// Our word for a failure.
 pub(crate) fn error(failure: HidFailure) -> HidError {
@@ -41,6 +41,16 @@ pub(crate) fn identity(collection: &HidCollection) -> Vec<u8> {
     format!("{vendor:04x}:{product:04x} {on} {}", collection.usb).into_bytes()
 }
 
+/// The collections of the interface that `main` is on.
+fn layout(main: &HidCollection, all: &[HidCollection]) -> Layout {
+    let same = |c: &&HidCollection| (&c.usb, c.ids) == (&main.usb, main.ids);
+    let beside = all.iter().filter(same);
+    Layout {
+        number: main.ids.interface,
+        collections: beside.map(|c| (c.caps.page, c.caps.usage)).collect(),
+    }
+}
+
 /// The listed interfaces among `all`, in a stable order, each with the collections to open; the first of those is
 /// the one with the listed usage.
 fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
@@ -58,6 +68,7 @@ fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
                 name: None,
                 identity: identity(main),
                 node: main.path.clone(),
+                layout: Some(layout(main, all)),
             };
             Some((interface, to_open(model, main, all)?))
         })
@@ -74,7 +85,7 @@ fn to_open(
     main: &HidCollection,
     all: &[HidCollection],
 ) -> Option<Vec<HidCollection>> {
-    if main.ids.interface != model.interface || (main.caps.page, main.caps.usage) != model.usage {
+    if !model.is_on(main.ids.interface) || (main.caps.page, main.caps.usage) != model.usage {
         return None;
     }
     let reports = match model.channel {
@@ -147,7 +158,8 @@ mod bus {
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
             models().any(|m| {
-                (m.vendor, m.product, m.interface) == (ids.vendor, ids.product, ids.interface)
+                (m.vendor, m.product) == (ids.vendor, ids.product)
+                    && m.is_on(ids.interface)
                     && ids.bluetooth == (m.plug == Plug::Bluetooth)
             })
         })
@@ -373,6 +385,40 @@ mod tests {
             change(&mut c);
             assert!(listed(&[c]).is_empty(), "{at}");
         }
+    }
+
+    // Two collections of FF02 (`atkctl`, the A9 Plus NK): the one with usage 2 and report 8 has the settings. Windows
+    // gives its keys to another device, which is never opened.
+    #[test]
+    fn an_atk_mouse_is_opened_by_the_collection_of_its_settings_alone() {
+        let on = |product, interface, col, usage| {
+            let mut c = collection(interface, col, usage);
+            (c.ids.vendor, c.ids.product) = (0x373B, product);
+            c
+        };
+        let first = [
+            on(0x1115, 1, 1, (0x0C, 1)),
+            taking(on(0x1115, 1, 2, (0xFF02, 1)), &[0x13], 19),
+            taking(on(0x1115, 1, 3, (0xFF02, 2)), &[8], 16),
+            on(0x1115, 1, 4, (0xFF04, 1)),
+        ];
+        let second = [
+            on(0x1216, 0, 1, (1, 2)),
+            on(0x1216, 2, 1, (1, 6)),
+            taking(on(0x1216, 2, 4, (0xFF05, 1)), &[8], 63),
+        ];
+        for (all, path, beside) in [(&first[..], "path-1-3", 4), (&second[..], "path-2-4", 2)] {
+            let found = listed(all);
+            assert_eq!(found.len(), 1);
+            assert_eq!(paths(&found[0].1), [path]);
+            let layout = found[0].0.layout.as_ref().unwrap();
+            assert_eq!(layout.collections.len(), beside);
+        }
+        // Another maker's device with the same id.
+        assert_eq!(listed(&[on(0x1115, 1, 3, (0xFF02, 2))]).len(), 0);
+        let mut elsewhere = first[2].clone();
+        elsewhere.ids.interface = 0;
+        assert_eq!(listed(&[elsewhere]).len(), 0);
     }
 
     #[test]

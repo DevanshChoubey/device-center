@@ -1,6 +1,6 @@
 pkgbase = device-center
 	pkgdesc = Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line
-	pkgver = 0.1.26
+	pkgver = 0.1.29
 	pkgrel = 1
 	url = https://github.com/DevanshChoubey/device-center
 	arch = x86_64
@@ -22,6 +22,7 @@ pkgbase = device-center
 	optdepends = vulkan-driver: draw the window with Vulkan
 	optdepends = vulkan-icd-loader: needed by the Vulkan driver
 	optdepends = opengl-driver: draw the window with OpenGL
+	optdepends = polkit: settings of ATK, VXE and VGN mice
 	optdepends = pipewire: default output, headset microphone, codec and sound correction
 	optdepends = wireplumber: change the headset microphone and codec
 	optdepends = upower: batteries of other devices
@@ -29,7 +30,7 @@ pkgbase = device-center
 	optdepends = xdg-utils: open links in the browser
 	options = !lto
 	options = !debug
-	source = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.26/device-center-0.1.26-vendor.tar.gz
-	sha256sums = 5604e25a9751a97923172e3ac308f37a186568e7fc3bb7492c25af967965f032
+	source = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.29/device-center-0.1.29-vendor.tar.gz
+	sha256sums = c2591a401d6053a0b2e7bc73f9c3f9be4e3872a3e4af421eae631a98cedd2e52
 
 pkgname = device-center

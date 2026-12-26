@@ -11,14 +11,14 @@
 use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{Channel, find};
 #[cfg(target_os = "macos")]
-use dc_protocol::input::{Frame, ReportKind};
+use dc_protocol::input::{Frame, ReportKind, sends_keys_too};
 use dc_transport_macos::{HidFailure, HidUse, RawHid};
 #[cfg(target_os = "macos")]
 use dc_transport_macos::{HidLink, hid_device, hid_devices};
 
 #[cfg(target_os = "macos")]
 use super::listed::answer_with_number;
-use super::listed::has_the_report;
+use super::listed::{is_the_listed_one, layout};
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
 use super::{InputBus, InputLink};
@@ -26,10 +26,9 @@ use super::{InputBus, InputLink};
 /// The listed interface that `device` is, if it is one.
 fn inspect(device: &RawHid) -> Option<Interface> {
     let model = find(device.vendor, device.product)?;
-    if !device.usb
-        || device.interface != Some(model.interface)
-        || !has_the_report(model, &descriptor::parse(&device.descriptor)?)
-    {
+    let number = device.interface.filter(|n| model.is_on(*n))?;
+    let descriptor = descriptor::parse(&device.descriptor)?;
+    if !device.usb || !is_the_listed_one(model, &descriptor) {
         return None;
     }
     Some(Interface {
@@ -38,6 +37,7 @@ fn inspect(device: &RawHid) -> Option<Interface> {
         name: None,
         identity: identity(device)?,
         node: device.entry.to_string(),
+        layout: Some(layout(number, &descriptor)),
     })
 }
 
@@ -104,6 +104,10 @@ impl InputBus for MacInput {
         let entry: u64 = interface.node.parse().map_err(|_| HidError::Unplugged)?;
         // A registry entry never becomes another device, so nothing can change between this and opening it.
         same(hid_device(entry).as_ref().and_then(inspect), interface)?;
+        // macOS has one device for all collections of an interface, also the keys.
+        if sends_keys_too(interface.model) {
+            return Err(HidError::PermissionDenied);
+        }
         let channel = interface.model.channel;
         let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
         Ok(Box::new(Device { link, channel }))
@@ -189,6 +193,35 @@ mod tests {
             change(&mut device);
             assert_eq!(inspect(&device), None, "{at}");
         }
+    }
+
+    // macOS gives the keys of an interface to who opens its other collections, so the settings must be alone.
+    #[test]
+    fn a_mouse_that_sends_keys_with_its_settings_says_what_is_on_its_interface() {
+        // `Usage Page, Usage, Collection, End` of a keyboard, then FF05:0001 with report 8 of 63 bytes.
+        let descriptor = [
+            [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0].as_slice(),
+            &[0x06, 0x05, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08],
+            &[0x85, 0x08, 0x95, 0x3F, 0x09, 0x01, 0x91, 0x02, 0xC0],
+        ]
+        .concat();
+        let mut device = RawHid {
+            vendor: 0x373B,
+            product: 0x1216,
+            interface: Some(2),
+            descriptor,
+            ..mouse()
+        };
+        let found = inspect(&device).unwrap();
+        assert!(dc_protocol::input::sends_keys_too(found.model));
+        let layout = found.layout.unwrap();
+        assert_eq!(
+            (layout.number, layout.collections),
+            (2, vec![(1, 6), (0xFF05, 1)])
+        );
+        // The one that is opened must have no keys beside them.
+        device.product = 0x124C;
+        assert_eq!(inspect(&device), None);
     }
 
     #[test]

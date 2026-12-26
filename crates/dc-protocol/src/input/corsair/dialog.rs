@@ -146,6 +146,7 @@ impl Read {
                     self.put(
                         InputField::Dpi,
                         Limits::Dpi {
+                            fewest: 1,
                             min: DPI_MIN,
                             max: DPI_MAX,
                             step: 1,

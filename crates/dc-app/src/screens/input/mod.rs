@@ -363,6 +363,7 @@ impl Page<'_> {
                 InputRow::Profiles(c, lights) => self.profiles(ui, c, lights, svgs),
                 InputRow::Dpi(r) => self.dpi(ui, r, svgs),
                 InputRow::Stages(r) => self.stages(ui, r, svgs),
+                InputRow::StageColours(r) => self.stage_colours(ui, r, svgs),
                 InputRow::Lights(zones) => self.lights(ui, zones, svgs),
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {

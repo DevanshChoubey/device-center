@@ -12,8 +12,8 @@ use dc_transport::input::{HidError, InputBus, SystemDevice};
 
 use super::talk::Heard;
 use super::{
-    Behind, InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS,
-    POLL_OFF, RESCAN, SYSTEM_BATTERY,
+    Behind, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
+    SYSTEM_BATTERY,
 };
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -163,7 +163,8 @@ impl Known {
             | Family::Logitech
             | Family::SteelSeries
             | Family::Corsair
-            | Family::CorsairNxp => false,
+            | Family::CorsairNxp
+            | Family::Atk => false,
             Family::Via => true,
         };
         // It may come back with other firmware.
@@ -192,8 +193,10 @@ impl Known {
 
     /// Lists the interface itself while nothing was heard of what it carries.
     pub(super) fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
-        // Where the system reads the batteries, only a device that said its name is listed beside them.
-        if self.snapshots.is_empty() && !self.system_battery {
+        // Where the system reads the batteries, only a device that said its name is listed beside them. An ATK receiver has one
+        // mouse, and its page says why it cannot be asked.
+        let one = self.interface.model.family == Family::Atk;
+        if self.snapshots.is_empty() && (one || !self.system_battery) {
             self.slot(0, kind, key);
             self.stand_in = Some(0);
         }
@@ -410,7 +413,7 @@ impl InputSnapshot {
                 self.peripheral.link = LinkState::Connected { since: now };
             }
             self.set_battery(Reading::Unsupported {
-                reason: NO_ACCESS.to_owned(),
+                reason: self.why_no_access().to_owned(),
             });
             return;
         }

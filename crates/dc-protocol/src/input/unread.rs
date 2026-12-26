@@ -51,9 +51,12 @@ pub fn sent(family: Family) -> &'static [Sent] {
     match family {
         Family::SteelSeries => steelseries::unread::SENT,
         Family::Logitech => logitech::extras::LEAVES,
-        Family::Razer | Family::RongYuan | Family::Corsair | Family::CorsairNxp | Family::Via => {
-            &[]
-        }
+        Family::Razer
+        | Family::RongYuan
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via => &[],
     }
 }
 
@@ -67,6 +70,7 @@ pub fn offers(model: &Model) -> &'static [UnreadOffer] {
         | Family::Logitech
         | Family::Corsair
         | Family::CorsairNxp
+        | Family::Atk
         | Family::Via => &[],
     }
 }

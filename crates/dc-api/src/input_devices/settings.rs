@@ -19,7 +19,8 @@ use super::check::{ChangeNote, changes_something};
 use super::known::{not_requested, request};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
-    NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
+    NO_ACCESS_SETTINGS, Offer, SENDS_KEYS_TOO, Shared, VIA_NO_ACCESS, Worker, exchange,
+    why_no_access,
 };
 use crate::session::reading::{fail, observe, observe_as, update};
 use crate::{ApiError, WriteOutcome};
@@ -154,7 +155,8 @@ impl Heard {
 /// for settings their model is known to have.
 fn can_have_nothing(family: Family) -> bool {
     match family {
-        Family::Logitech => true,
+        // An ATK receiver can carry a mouse that the maker's list does not name.
+        Family::Logitech | Family::Atk => true,
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
@@ -180,6 +182,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::PollingRate
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -208,6 +211,7 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::StageColours => "list of the colours of the stages",
         InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
         InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
@@ -280,6 +284,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         InputSetting::Light(..)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -853,6 +858,8 @@ fn away(state: &InputState, model: &Model) -> Option<ApiError> {
             // What opens the others does not open this one.
             reason: if model.family == Family::Via {
                 VIA_NO_ACCESS
+            } else if why_no_access(model) == SENDS_KEYS_TOO {
+                SENDS_KEYS_TOO
             } else {
                 NO_ACCESS_SETTINGS
             },

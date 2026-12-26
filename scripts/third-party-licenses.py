@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 
+# On Linux dc-app has dc-mouse-helper among its dependencies, so what that program links is listed too.
 ROOTS = ("dc-app", "dc-cli")
 PREFIXES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT", "AUTHORS")
 LICENCE_DIRS = ("LICENSES", "LICENSE", "LICENCES", "LICENCE")

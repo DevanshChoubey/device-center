@@ -163,6 +163,10 @@ impl Device {
                         | Family::CorsairNxp,
                     )
                     | None => NO_ACCESS,
+                    Some(Family::Atk) => {
+                        let left = ours.iter().find_map(|i| i.left_alone());
+                        left.unwrap_or(NO_ACCESS)
+                    }
                 })
             }
             _ if !ours.is_empty() => Control::Ours,
@@ -183,7 +187,9 @@ impl Device {
                 | Family::Corsair
                 | Family::CorsairNxp
                 | Family::Logitech
-                | Family::Via,
+                | Family::Via
+                // Which mouse it is only its answer says, and it may be one that is not opened here.
+                | Family::Atk,
             )
             | None => Control::NotYet,
         };

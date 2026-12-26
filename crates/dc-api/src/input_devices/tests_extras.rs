@@ -104,6 +104,7 @@ impl InputBus for Keyboard {
             name: Some("Hobby Board".to_owned()),
             identity: b"SYNTHETIC-SERIAL".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         };
         Ok(self.with(|k| if k.unplugged { vec![] } else { vec![one] }))
     }
