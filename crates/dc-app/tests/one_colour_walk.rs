@@ -1472,7 +1472,7 @@ fn what_was_before_is_never_lost() {
         for thread in 0..threads {
             let met = &met;
             scope.spawn(move || {
-                for seed in (1..=60).filter(|s| s % threads == thread) {
+                for seed in (1..=90).filter(|s| s % threads == thread) {
                     for (what, n) in walk(seed, 400) {
                         *met.lock().unwrap().entry(what).or_insert(0) += n;
                     }

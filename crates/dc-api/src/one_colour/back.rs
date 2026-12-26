@@ -77,6 +77,19 @@ fn nothing_kept(kept: &Kept, whose: &Whose) -> String {
     other.map_or_else(|| words::NOTHING_KEPT.to_owned(), words::other_model)
 }
 
+/// The place of a setting when several go back.
+fn order(setting: &InputSetting) -> u8 {
+    if let InputSetting::Light(_, light) = setting {
+        if light.effect == LightEffect::Off {
+            2
+        } else {
+            0
+        }
+    } else {
+        1
+    }
+}
+
 /// What `device` does to have again what is kept of it.
 #[must_use]
 pub fn plan_back(device: &InputSnapshot, kept: &Kept) -> Plan {
@@ -114,17 +127,6 @@ pub fn plan_back(device: &InputSnapshot, kept: &Kept) -> Plan {
         return Plan::LeftOut(words::lost(&lost));
     }
     // A light that is off may take nothing else, so it goes off last; one that is on comes on first.
-    let order = |s: &InputSetting| {
-        if let InputSetting::Light(_, light) = s {
-            if light.effect == LightEffect::Off {
-                2
-            } else {
-                0
-            }
-        } else {
-            1
-        }
-    };
     let mut all: Vec<_> = has.iter().chain(&sends).copied().collect();
     all.sort_by_key(|(s, _)| order(s));
     sends.sort_by_key(|(s, _)| order(s));

@@ -570,16 +570,16 @@ impl Run {
         // Else the lights are changed already, and only the file is behind.
         let is_first = !matches!(self.waits, Waits::Forget(_)) || !self.said.is_empty();
         self.waits = next;
-        let why = match result {
-            Ok(ref kept) => {
+        let (why, all) = match result {
+            Ok(kept) => {
                 self.said.clear();
-                self.kept.clone_from(kept);
+                self.kept = kept;
                 return;
             }
-            Err(KeptError::Busy) => words::BUSY,
+            Err(KeptError::Busy) => (words::BUSY, true),
             Err(error) => {
                 self.kept_error = Some(error);
-                words::NOT_KEPT
+                (words::NOT_KEPT, !self.said.is_empty())
             }
         };
         if !is_first {
@@ -587,7 +587,7 @@ impl Run {
         }
         self.end(End::Refused(why.to_owned()));
         // The others would hear the same.
-        if result == Err(KeptError::Busy) || !self.said.is_empty() {
+        if all {
             for line in &mut self.lines {
                 if line.state == State::Waiting {
                     line.state = State::Ended(End::Refused(why.to_owned()));

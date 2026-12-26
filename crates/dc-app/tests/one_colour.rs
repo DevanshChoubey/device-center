@@ -1040,7 +1040,8 @@ fn by_its_cable(desk: &Desk, theme: ThemeMode) -> Rig {
     rig.click("Set on 2 devices");
     settle(&mut rig, 10);
     {
-        let mouse = &mut desk.0.lock().unwrap().list[0];
+        let mut state = desk.0.lock().unwrap();
+        let mouse = state.list.first_mut().unwrap();
         mouse.peripheral.id = DeviceId::from_bytes([9; 16]);
         mouse.ids.1 ^= 1;
     }
