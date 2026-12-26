@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::DeviceId;
 use dc_protocol::input::trial::{self, Heard, NotSent, Send};
-pub use dc_protocol::input::trial::{Opened, Trial};
+pub use dc_protocol::input::trial::{Opened, Trial, version as trial_version};
 use dc_transport::input::Interface;
 
 use super::keys::refused;
@@ -44,6 +44,11 @@ const NOT_THIS_ONE: &str = "there is nothing to try here on this device";
 const CHANGED: &str = "the setting changed just before the trial, so nothing was sent. Try again";
 const OTHER: &str =
     "another Device Center, the app or dcx, has a trial running now; try again when it is over";
+const UNSEEN: &str = "the light is dark or switched off now, so nobody could see the result, and nothing was sent. Make it shine first";
+const ONLY_ONE: &str =
+    "it has only one stored profile, so there is no other one to change to. Nothing was sent";
+const NOT_IN_THIS_PROFILE: &str = "it uses another stored profile than the first one, and only the settings of the first are changed on this \
+                                   model. Choose the first profile on the device, then try again";
 const NOTHING_RUNS: &str = "no trial is running";
 
 /// Why the old value is back.
@@ -390,15 +395,20 @@ impl Worker {
         }
         let (model, now) = (known.interface.model, desk.clock.now());
         let question = trial::look(model, slot, trial).ok_or(refused(NOT_THIS_ONE))?;
-        let before = desk.try_talk(&known.interface, question).before;
-        let before = before.ok_or(refused(NO_OLD_VALUE))?;
+        let seen = desk.try_talk(&known.interface, question);
+        if let Some(why) = seen.refused {
+            return Err(refused(why_not(why)));
+        }
+        let before = seen.before.ok_or(refused(NO_OLD_VALUE))?;
         let snapshot = known.snapshots.get(&slot).ok_or(ApiError::DeviceUnknown)?;
         let running = Running {
             device: id,
             ids: known.interface.ids,
             name: (snapshot.peripheral.name.clone()).unwrap_or_else(|| model.name.to_owned()),
             way,
-            old: trial_old_value(trial, snapshot).unwrap_or_else(|| "as it was read".to_owned()),
+            old: trial_old_value(trial, snapshot)
+                .or_else(|| words::old_value(&before))
+                .unwrap_or_else(|| "as it was read".to_owned()),
             made: now,
             before,
         };
@@ -412,12 +422,9 @@ impl Worker {
             // Nothing reached the device.
             forget_running(&store);
             shared.show_trial(None);
-            return Err(refused(match tried.refused {
-                Some(NotSent::Changed | NotSent::AnotherProfile | NotSent::AnotherDevice) => {
-                    CHANGED
-                }
-                None => super::settings::NOT_SENT,
-            }));
+            return Err(refused(
+                tried.refused.map_or(super::settings::NOT_SENT, why_not),
+            ));
         }
         let taken = tried.has_it;
         let began = Instant::now();
@@ -480,14 +487,18 @@ impl Worker {
         let heard = desk.try_talk(&known.interface, talk);
         let stage = match heard.refused {
             _ if heard.has_it => TrialStage::Back(because),
-            Some(NotSent::AnotherProfile) => {
+            Some(NotSent::AnotherProfile | NotSent::NotInThisProfile) => {
                 TrialStage::Stuck(StuckBy::OtherProfile(running.before.profile))
             }
             Some(NotSent::AnotherDevice) => TrialStage::Stuck(StuckBy::OtherDevice),
-            Some(NotSent::Changed) | None if heard.after.is_some() => {
+            Some(NotSent::Changed | NotSent::Unseen | NotSent::OnlyOne) | None
+                if heard.after.is_some() =>
+            {
                 TrialStage::Stuck(StuckBy::NotTaken)
             }
-            Some(NotSent::Changed) | None => TrialStage::Stuck(StuckBy::Away),
+            Some(NotSent::Changed | NotSent::Unseen | NotSent::OnlyOne) | None => {
+                TrialStage::Stuck(StuckBy::Away)
+            }
         };
         if heard.has_it
             && let Ok(store) = shared.store()
@@ -605,6 +616,16 @@ impl Worker {
         if let Err(error) = self.read_settings(id) {
             tracing::warn!(%error, "the settings were not read after a trial");
         }
+    }
+}
+
+/// Why nothing was sent, for the person who wanted to try it.
+fn why_not(why: NotSent) -> &'static str {
+    match why {
+        NotSent::Changed | NotSent::AnotherProfile | NotSent::AnotherDevice => CHANGED,
+        NotSent::Unseen => UNSEEN,
+        NotSent::OnlyOne => ONLY_ONE,
+        NotSent::NotInThisProfile => NOT_IN_THIS_PROFILE,
     }
 }
 

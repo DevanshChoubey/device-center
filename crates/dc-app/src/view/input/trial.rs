@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dc_api::input_devices::{
     ANSWER_WITHIN, Because, InputState, Opened, StuckBy, Trial, TrialStage, TrialView, Trials,
-    trial_old_value, trial_ways, trial_words,
+    trial_old_value, trial_version, trial_ways, trial_words,
 };
 use dc_core::DeviceId;
 
@@ -411,10 +411,10 @@ pub fn cut_off(view: &TrialView) -> Option<(Banner, Vec<(&'static str, TrialInte
 pub fn trial_groups(s: &Shown, trials: &Trials, closed: bool) -> Vec<InputGroup> {
     let it = word(s);
     let opened = trials.opened.iter().map(|o| {
-        let [major, minor] = o.firmware.to_be_bytes();
+        let version = trial_version(o.trial, o.firmware);
         InputRow::Button {
             title: trial_words(o.trial).title.to_owned(),
-            sub: format!("Opened by you, for this {it} with firmware {major:X}.{minor:02X}."),
+            sub: format!("Opened by you, for this {it} with firmware {version}."),
             label: "Close it again",
             does: TrialRow::Close(o.clone()),
         }

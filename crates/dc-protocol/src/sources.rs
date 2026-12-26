@@ -48,6 +48,13 @@ pub static OFFICIAL: &[Official] = &[
         app: "the firmware 1.1 of the transmitter of the Arctis 9",
         place: "the handler of each command",
     },
+    // Its `firmware_checked` names the version that every command of a model was checked against (devices/README.md there). Only models
+    // that have one are taken from here.
+    Official {
+        starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/mice.json",
+        app: "the firmware of each mouse, as SteelSeries GG ships it",
+        place: "the version in firmware_checked of the model",
+    },
     Official {
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml",
         app: "SteelSeries' own description of the device (docs/v3-backlog.md L303 there)",

@@ -269,6 +269,7 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | Ask | Change | Setting | Arguments | Limits sent | Seen on a Basilisk V3 Pro |
 |---|---|---|---|---|---|
 | 05:84 | 05:04 | profile in use | the answer and the change: number 1 to 5 | one of the list below | S, F; U read it |
+| 00:81 | never | firmware, only where something can be tried | answer: its two numbers | | O `razerchromacommon.c`, S `PARITY.md` L77 |
 | 05:81 | never | profiles it has | answer: the most there can be, then the number of each | | S, F, H |
 | 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
 | 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
@@ -361,9 +362,9 @@ A, H, S, Z, C and F are from real mice; G has its layout from captures of a real
   for it. 05:02, 05:03, 05:08 and 05:0B stay there.
 - **Light under the mouse:** 1 white, 2 red, 3 green, 4 blue, 5 cyan (F L129, G `docs/cmd_profile-en.md`).
 - **Other models that say which profile they use:** a Naga V2 Pro was told to use another one (Bmwascher/razer-naga-companion
-  7e7f69d8, `RazerProtocol.cs`), one source. A Naga V3 Pro refused, because it had only one (S). A Basilisk V3 35K (00CB): S says
+  7e7f69d8, `RazerProtocol.cs`), one source: it can be tried (`docs/try-it.md`). A Naga V3 Pro refused, because it had only one (S). A Basilisk V3 35K (00CB): S says
   that the way to choose is not settled. Cobra Pro, Basilisk V4, Naga Pro and Trinity, Mamba Wireless, Phantom Green Edition:
-  nobody. Nothing changes for them.
+  nobody. Nothing changes for the others.
 
 Profile 0 stands for what the mouse does now (S, H PHASE3, Z). On the Basilisk V3 Pro and the 35K resolution, stages and
 lights are read from there, so a change counts only when it took effect. The scroll wheel is asked from the used profile
@@ -571,7 +572,7 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
 - **007B**: one colour was not always seen (M). O and RT agree, so it is offered with the mark.
 - **0067, 0043, 004C, 004F, 0040, 0050, 0053, 0046, 0044, 0045, 0034**: lights. M could not show that they change, or they need an
   older command that no two sources describe alike.
-- **00D6, 00D7**: the logo. M saw it change, O and RT do not list it.
+- **00D6, 00D7**: the logo. M saw it change, O and RT do not list it. It can be tried (`docs/try-it.md`).
 - **001F**: its resolution has an older command (04:01) that nobody tried. **0065**: it gives its resolution forward and back as 0.
 - **00E2, 00E3, 00E7, 00E8, 00A8**: scroll wheel: 02:94 is refused (S). Newer commands (02:30) have one source for each model.
 - **02B3**: polling: O's pull request 2941 has 00:40, A1mAssist/OpenSynapse 00:0E.
@@ -1325,8 +1326,8 @@ A 0 percent without steps is not taken for a level: it is also what an empty ans
 **What can be lost when it is unplugged or off** (`Offer::kept` is false): the report rate of the Rival 3 Gen 2 (V 2731), the
 brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
 working memory), the Aerox 9 Wireless (C 43: the report rate was back at 1000 Hz) and the Rival Pro, with their buttons. For the Aerox 3
-R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that would save writes the
-device's memory and is not sent. **A Rival 3 Gen 2 stores its DPI without it:** a real one came back with it after it was unplugged, and its report rate did not
+R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that saves is
+sent only when the person asks for it ("Keep in the mouse", owner, 2026-12-26; `docs/try-it.md`). **A Rival 3 Gen 2 stores its DPI without it:** a real one came back with it after it was unplugged, and its report rate did not
 (Ven0m0/steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85-L93). Its buttons are in the same part of its memory (F `types.h`, `runtime_cfg_t`), so a change of them can stay, too. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
 (`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
 
@@ -1351,7 +1352,7 @@ chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by r
 
 | Model | What | Why |
 | --- | --- | --- |
-| Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Whether to offer changes that nobody can confirm is the owner's decision |
+| Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Since 2026-12-26 polling rate, DPI, sleep and dimming can be sent without a check (owner; `docs/try-it.md`), but not to the Dragon Lore by its receiver |
 | Aerox 9 Wireless by its cable, and the WoW ones | sleep `E9`, `69` | the firmware that was read is that of the receiver and of the plain one; in the WoW firmware these handlers are others (S 7f97b20b `aerox/README.md` L46) |
 | Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons: not asked, not shown (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree, and a wrong value in the right form would not be noticed. Both read on a real one, compared with GG, and changed, opens them |
 | the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
@@ -1554,7 +1555,7 @@ real one in mymakercorner/nazg), the LED matrix (`07 05`, `08 05`, `09 05`, vers
 and the light up to version 10 (`07 80` to `83`, then `09`; vial-gui, vitaly, and real ones in Sora-bluesky/kbd-signal and
 diude1/Matrix-Vial-Light). Set, read back, and only then kept, once. The last two are marked "not tried": nobody wrote that `09` there survived
 unplugging, and it keeps every light at once. With rumcake, effect 0 may not switch the light off; the read-back shows it. Knobs (`15`) have
-one source, macros are left out.
+one source, macros are left out. **On a Vial keyboard** its knobs, layout options and tapping times can be changed since 2026-12-26 (owner; `docs/try-it.md`).
 
 **Questions.** Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
 **B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two

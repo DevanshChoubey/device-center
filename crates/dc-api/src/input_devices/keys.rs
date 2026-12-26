@@ -160,6 +160,7 @@ impl InputDevices {
         *backups = Some(Backups::in_data_dir(dir));
         drop(backups);
         self.shared.keep_trials_in(dir);
+        self.shared.keep_extras_in(dir);
         self.keep_macros_in(dir);
     }
 
@@ -469,6 +470,9 @@ impl Worker {
         let outcome = self.change_keys_noted(id, requested, &mut note);
         note.ended(&outcome);
         self.changes.insert(id, note);
+        if outcome == Ok(WriteOutcome::Confirmed) {
+            self.shared.was_changed(id);
+        }
         outcome
     }
 

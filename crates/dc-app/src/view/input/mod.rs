@@ -4,6 +4,7 @@
 //! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
+pub mod extras;
 mod keys;
 pub mod macros;
 mod names;
@@ -12,6 +13,7 @@ mod rows;
 #[cfg(test)]
 mod tests;
 pub mod trial;
+pub mod unread;
 
 pub use keys::{
     ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,

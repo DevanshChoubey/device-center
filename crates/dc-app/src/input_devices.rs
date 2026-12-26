@@ -10,8 +10,10 @@
 //! `dc_api::connected_inputs` lists every mouse and keyboard that is connected, also one that Device Center
 //! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
+mod extras;
 mod macros;
 mod trials;
+mod unread;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,14 +23,16 @@ use std::time::{Duration, Instant};
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
-    KeyRequest, KeyWrite, Macro, MacroEnd, MacroId, Opened, Trial, TrialView, Trials,
+    self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
+    KeyPosition, KeyRequest, KeyWrite, Macro, MacroEnd, MacroId, Opened, Sending, SentNote, Trial,
+    TrialView, Trials,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
 use crate::input_macros::{MacroDesk, MacroState};
+use crate::view::input::extras::ExtraAsk;
 use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
@@ -83,6 +87,30 @@ pub trait InputService: Send {
     /// The trial that runs, how the last one ended, or one that was cut off.
     fn trial(&self) -> Option<TrialView> {
         None
+    }
+    /// What a device has of the settings of a kind of their own.
+    fn extras(&self, _id: DeviceId) -> Option<Extras> {
+        None
+    }
+    /// Asks a device for them.
+    fn read_extras(&self, _id: DeviceId) -> Answer<()> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// Changes one of them, or puts its original back.
+    fn ask_extra(&self, _id: DeviceId, _ask: ExtraAsk) -> Answer<WriteOutcome> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// What was sent last to a device that never says how it is set.
+    fn last_sent(&self, _id: DeviceId) -> Option<SentNote> {
+        None
+    }
+    /// Whether a device can be told to keep what it has now.
+    fn can_keep(&self, _id: DeviceId) -> bool {
+        false
+    }
+    /// Sends something that nothing can confirm, once.
+    fn send_unread(&self, _id: DeviceId, _what: Sending) -> Answer<SentNote> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
     }
     /// Asks for a step of a trial.
     fn ask_trial(&self, _asked: TrialAsk) -> Answer<()> {
@@ -215,6 +243,30 @@ impl InputService for Services {
     fn ask_trial(&self, asked: TrialAsk) -> Answer<()> {
         InputService::ask_trial(&self.devices, asked)
     }
+
+    fn extras(&self, id: DeviceId) -> Option<Extras> {
+        self.devices.extras(id)
+    }
+
+    fn read_extras(&self, id: DeviceId) -> Answer<()> {
+        InputService::read_extras(&self.devices, id)
+    }
+
+    fn ask_extra(&self, id: DeviceId, ask: ExtraAsk) -> Answer<WriteOutcome> {
+        InputService::ask_extra(&self.devices, id, ask)
+    }
+
+    fn last_sent(&self, id: DeviceId) -> Option<SentNote> {
+        self.devices.last_sent(id)
+    }
+
+    fn can_keep(&self, id: DeviceId) -> bool {
+        self.devices.can_keep(id)
+    }
+
+    fn send_unread(&self, id: DeviceId, what: Sending) -> Answer<SentNote> {
+        InputService::send_unread(&self.devices, id, what)
+    }
 }
 
 impl InputService for InputDevices {
@@ -317,6 +369,36 @@ impl InputService for InputDevices {
         };
         Box::new(move || ticket.poll())
     }
+
+    fn extras(&self, id: DeviceId) -> Option<Extras> {
+        InputDevices::extras(self, id)
+    }
+
+    fn read_extras(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::read_extras(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn ask_extra(&self, id: DeviceId, ask: ExtraAsk) -> Answer<WriteOutcome> {
+        let ticket = match ask {
+            ExtraAsk::Set(which, value) => self.set_extra(id, which, value),
+            ExtraAsk::Back(which) => self.put_extra_back(id, which),
+        };
+        Box::new(move || ticket.poll())
+    }
+
+    fn last_sent(&self, id: DeviceId) -> Option<SentNote> {
+        InputDevices::last_sent(self, id)
+    }
+
+    fn can_keep(&self, id: DeviceId) -> bool {
+        InputDevices::can_keep(self, id)
+    }
+
+    fn send_unread(&self, id: DeviceId, what: Sending) -> Answer<SentNote> {
+        let ticket = InputDevices::send_unread(self, id, what);
+        Box::new(move || ticket.poll())
+    }
 }
 
 /// What a page shows, and so what is read for it.
@@ -403,6 +485,8 @@ pub struct InputHub {
     macros_read: BTreeMap<DeviceId, Result<(), ApiError>>,
     macros: MacroDesk,
     trial: trials::TrialDesk,
+    unread: unread::UnreadDesk,
+    extra: extras::ExtraDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
@@ -743,6 +827,7 @@ impl InputHub {
     pub(crate) fn keep_changes(&mut self) {
         self.putting_back = None;
         self.macros.deleting = None;
+        self.unread.keeping = None;
     }
 
     /// The dialog was confirmed: every key is put back, once.
@@ -924,6 +1009,8 @@ impl InputHub {
         }
         changed |= self.poll_reads();
         changed |= self.poll_trial();
+        changed |= self.poll_unread();
+        changed |= self.poll_extras();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();

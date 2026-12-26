@@ -12,11 +12,13 @@ use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, LightEffect, Offer};
 
 use crate::input::settings::{Dialog, Settings};
+use crate::input::trial::{Opened, Permit, Trial};
 use crate::input::{Exchange, Family, Frame, Model};
 
 use super::has;
 use super::offers::{Has, Profiles, offer_of_profiles};
 use super::settings::{self as wire, Command, FIRST, LIVE};
+use super::trial;
 use super::{AGAIN, Answer, QUESTIONS, READS, read, report};
 
 /// After this many settings in a row without any answer the others are not asked.
@@ -75,15 +77,31 @@ impl Turn {
         } else {
             Frame::new(Family::Razer, bytes)
         };
-        let frame = frame.ok()?;
-        Some(Self {
+        Some(Self::with(command, transaction, frame.ok()?, sends))
+    }
+
+    /// A change that a person tries. It is sent once.
+    pub(super) fn tried(has: &Has, command: Command, trial: Trial) -> Option<Self> {
+        let transaction = has.id_for(&command);
+        let permit = Permit::new(trial, report(transaction, &command));
+        let frame = permit.frame(Family::Razer).ok()?;
+        Some(Self::with(command, transaction, frame, 1))
+    }
+
+    fn with(command: Command, transaction: u8, frame: Frame, sends: u8) -> Self {
+        Self {
             command,
             transaction,
             frame,
             sends,
             sent: false,
             reads: 0,
-        })
+        }
+    }
+
+    /// The report it sends.
+    pub(super) fn bytes(&self) -> &[u8] {
+        self.frame.bytes()
     }
 
     pub(super) fn next(&mut self, wait: Duration) -> Exchange {
@@ -168,6 +186,8 @@ impl Used {
 /// What a [`Read`] is asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Question {
+    /// Which firmware it has: what a person opened on it counts for one only.
+    Firmware,
     Profile,
     /// Which profiles it has.
     Profiles,
@@ -194,6 +214,8 @@ struct Read {
     /// Whether it is told not to sleep: its sleep time then means nothing.
     awake: bool,
     values: Vec<(InputField, Result<InputSetting, ReadError>)>,
+    /// What the person opened on this model, until its firmware is known; then what is open.
+    opened: Vec<Opened>,
 }
 
 /// Starts asking `model` for its settings. `None` when none are known.
@@ -226,6 +248,7 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
         untold: Vec::new(),
         awake: false,
         values: Vec::new(),
+        opened: Vec::new(),
     }))
 }
 
@@ -255,6 +278,22 @@ fn is_profile(field: InputField) -> bool {
 }
 
 impl Read {
+    /// Takes the answer about the firmware: what was opened for this one is asked for too.
+    fn use_firmware(&mut self, said: Result<u16, ReadError>) {
+        self.opened = trial::of_firmware(&self.opened, said.ok());
+        let Some(has) = trial::with_opened(self.model.product, &self.opened) else {
+            return;
+        };
+        let before = self.has.fields();
+        let more = has.fields().into_iter();
+        let more = more.filter(|f| !before.contains(f) && !is_profile(*f));
+        if has.choose.is_some() {
+            self.left.push_back(Question::Profiles);
+        }
+        self.left.extend(more.map(Question::Setting));
+        self.has = has;
+    }
+
     /// Takes the answer about the profile in use.
     fn use_profile(&mut self, used: Used) {
         if self.has.choose.is_some() {
@@ -324,6 +363,7 @@ impl Read {
         while self.asking.is_none() {
             let question = self.left.pop_front()?;
             let command = match question {
+                Question::Firmware => Ok(wire::ask_firmware()),
                 Question::Profile => Ok(wire::ask_profile()),
                 Question::Profiles => self
                     .has
@@ -340,6 +380,7 @@ impl Read {
                 (Ok(turn), _) => self.asking = Some((question, turn)),
                 (Err(error), Question::Setting(field)) => self.say(field, Err(error)),
                 (Err(error), Question::Sleeps) => self.sleeps(Err(error)),
+                (Err(error), Question::Firmware) => self.use_firmware(Err(error)),
                 (Err(error), Question::Profile) => self.use_profile(Used(Err(error))),
                 (Err(error), Question::Profiles) => self.profiles = Err(error),
             }
@@ -349,6 +390,25 @@ impl Read {
 }
 
 impl Dialog for Read {
+    fn open(&mut self, opened: &[Opened]) {
+        self.opened = trial::of_model(self.model.product, opened);
+        if !self.opened.is_empty() {
+            self.left.push_front(Question::Firmware);
+        }
+    }
+
+    fn trials(&self) -> Vec<Trial> {
+        trial::of(self.model.product, &self.opened_here())
+    }
+
+    fn opened_here(&self) -> Vec<Opened> {
+        if self.left.contains(&Question::Firmware) {
+            Vec::new()
+        } else {
+            self.opened.clone()
+        }
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         self.go_on()?;
         let (_, turn) = self.asking.as_mut()?;
@@ -372,6 +432,10 @@ impl Dialog for Read {
         // Asking on would only keep a sleeping mouse's receiver busy.
         let over = outcome == Outcome::Asleep || self.silent >= SILENCES;
         match question {
+            Question::Firmware => {
+                let said = outcome.arguments().and_then(|a| wire::firmware(&a));
+                self.use_firmware(said);
+            }
             Question::Profile => self.use_profile(Used::said(self.has, outcome)),
             Question::Profiles => {
                 self.profiles = outcome.arguments().and_then(|a| wire::profiles(&a));
@@ -419,6 +483,8 @@ impl Dialog for Read {
 /// What a [`Change`] does next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    /// Ask which firmware it has: what a person opened on it counts for one only.
+    Firmware,
     /// Ask which profile the mouse uses.
     Profile,
     /// Ask which profiles it has.
@@ -443,6 +509,8 @@ enum Step {
 struct Change {
     model: &'static Model,
     has: &'static Has,
+    /// What the person opened on this model.
+    opened: Vec<Opened>,
     setting: InputSetting,
     used: Used,
     /// The profile whose settings were read before; `None` for a model whose profile is not chosen here.
@@ -465,8 +533,15 @@ pub(in crate::input) fn change(
     known: &Settings,
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
-    let has = has::of(model.product)?;
+    let plain = has::of(model.product)?;
     let field = setting.field();
+    // Whether the person opened it, the mouse's firmware decides.
+    let is_plain = plain.fields().contains(&field);
+    let has = if is_plain {
+        plain
+    } else {
+        trial::with_all(model.product)?
+    };
     let offers = |known: &Settings| known.offers.iter().any(|o| o.takes(setting));
     // Which profiles there are only the mouse knows.
     let offered = has.fields().contains(&field)
@@ -478,6 +553,7 @@ pub(in crate::input) fn change(
     let mut dialog = Change {
         model,
         has,
+        opened: Vec::new(),
         setting: setting.clone(),
         used: Used::before_asking(has),
         expected: known.values.iter().find_map(|v| {
@@ -495,19 +571,42 @@ pub(in crate::input) fn change(
         checks: 0,
         value: Err(ReadError::NotReadYet),
     };
-    dialog.step = Some(if is_profile(field) {
-        Step::Profiles
-    } else if has.per_profile(field) && has.profiles != Profiles::One {
-        Step::Profile
-    } else if has.sleep_switch && field == InputField::SleepAfter {
-        Step::Sleeps
+    dialog.step = Some(if is_plain {
+        dialog.first()
     } else {
-        dialog.first_after_profile()
+        Step::Firmware
     });
     Some(Box::new(dialog))
 }
 
 impl Change {
+    /// The first step, once it is known that the setting is open.
+    fn first(&mut self) -> Step {
+        let field = self.field();
+        if is_profile(field) {
+            Step::Profiles
+        } else if self.has.per_profile(field) && self.has.profiles != Profiles::One {
+            Step::Profile
+        } else if self.has.sleep_switch && field == InputField::SleepAfter {
+            Step::Sleeps
+        } else {
+            self.first_after_profile()
+        }
+    }
+
+    /// Takes the answer about the firmware. Only what the person opened for this one is changed.
+    fn use_firmware(&mut self, said: Result<u16, ReadError>) {
+        let opened = trial::of_firmware(&self.opened, said.ok());
+        let has = trial::with_opened(self.model.product, &opened);
+        if let Some(has) = has.filter(|h| h.fields().contains(&self.field())) {
+            self.has = has;
+            self.step = Some(self.first());
+        } else {
+            self.refused = Some(trial::NOT_OPEN.to_owned());
+            self.end(Err(ReadError::NotReadYet));
+        }
+    }
+
     fn field(&self) -> InputField {
         self.setting.field()
     }
@@ -590,6 +689,7 @@ impl Change {
             wire::ask(self.has.polling, self.field(), profile).ok_or(ReadError::FeatureNotOnModel)
         };
         match step {
+            Step::Firmware => Ok(wire::ask_firmware()),
             Step::Profile | Step::Still(_) => Ok(wire::ask_profile()),
             Step::Profiles => self
                 .has
@@ -654,12 +754,17 @@ impl Change {
 }
 
 impl Dialog for Change {
+    fn open(&mut self, opened: &[Opened]) {
+        self.opened = trial::of_model(self.model.product, opened);
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         while self.turn.is_none() {
             let step = self.step?;
             let sends = match step {
                 Step::Write(..) => 1,
-                Step::Profile
+                Step::Firmware
+                | Step::Profile
                 | Step::Profiles
                 | Step::Sleeps
                 | Step::Table
@@ -682,6 +787,7 @@ impl Dialog for Change {
                 (Err(_), Step::Write(..)) if self.written => {
                     self.step = Some(self.after_writing());
                 }
+                (Err(error), Step::Firmware) => self.use_firmware(Err(error)),
                 (
                     Err(_),
                     Step::Profile | Step::Profiles | Step::Sleeps | Step::Table | Step::Write(..),
@@ -702,8 +808,12 @@ impl Dialog for Change {
         };
         self.turn = None;
         match step {
-            Step::Profile | Step::Profiles if outcome == Outcome::Asleep => {
+            Step::Firmware | Step::Profile | Step::Profiles if outcome == Outcome::Asleep => {
                 self.end(Err(ReadError::NoReply));
+            }
+            Step::Firmware => {
+                let said = outcome.arguments().and_then(|a| wire::firmware(&a));
+                self.use_firmware(said);
             }
             Step::Profile => {
                 self.used = Used::said(self.has, outcome);

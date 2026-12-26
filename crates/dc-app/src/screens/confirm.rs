@@ -20,6 +20,7 @@ use crate::input_macros::MacroIntent;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::tokens::Palette;
 use crate::view::device::{display_name, model_label};
+use crate::view::input::unread::UnreadIntent;
 use crate::view::input::{self, Shown};
 use crate::widgets::button::BtnKind;
 use crate::widgets::dialog::{DialogOutcome, DialogSpec, dialog};
@@ -47,6 +48,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     }
     if let Some(device) = core.input_devices.put_back_dialog() {
         return put_back(ctx, device, svgs, pal);
+    }
+    if let Some(device) = core.input_devices.keep_dialog() {
+        return keep_in_mouse(ctx, device, svgs, pal);
     }
     if let Some((device, stored)) = core.input_devices.delete_dialog() {
         return delete_macro(ctx, device, &stored.name, svgs, pal);
@@ -192,6 +196,33 @@ fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Op
         confirm_kind: BtnKind::Red,
     };
     outcome(ctx, &spec, Intent::PutKeysBack, svgs, pal)
+}
+
+/// "Keep what the mouse has now?" (design/mock/try-it.js `dialog`).
+fn keep_in_mouse(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let name = input::name(device);
+    let model = input::model_line(device);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", "Everything it is set to now"),
+        ("Effect", "Kept when it is unplugged"),
+        ("Way back", "Change a value again, then keep it again"),
+    ];
+    let body = "The mouse writes everything it has now into its memory: your changes, and also what another program set since it was \
+                plugged in.";
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: "Keep what the mouse has now?",
+        body: &[(body, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Keep",
+        confirm_kind: BtnKind::Primary,
+    };
+    let keep = Intent::Unread(device.peripheral.id, UnreadIntent::Keep);
+    outcome(ctx, &spec, keep, svgs, pal)
 }
 
 /// "Delete …?" of a macro in a mouse (design/mock/macros.js `dialog`).

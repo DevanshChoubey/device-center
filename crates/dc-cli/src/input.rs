@@ -21,6 +21,8 @@ use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
+use crate::input_more;
+use crate::input_send;
 use crate::input_try::{self, TryCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
@@ -41,8 +43,37 @@ pub(crate) enum InputCommand {
     Set {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
+        /// Once the mouse confirmed it, have it keep in its memory everything it has now, also what another program set. For a
+        /// `SteelSeries` mouse that forgets changes when it is unplugged. It does not say whether it kept them.
+        #[arg(long)]
+        keep: bool,
         #[command(subcommand)]
         change: Option<InputChange>,
+    },
+    /// The knobs, layout options and times for tapping and holding that a keyboard keeps. Without a name: all of them. The value something
+    /// had before its first change is kept, for `original`.
+    More {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// One of the names this lists.
+        name: Option<String>,
+        /// Its new value, or `original`.
+        value: Option<String>,
+    },
+    /// Send a value to a mouse that never says how it is set. Nobody can check whether it took it, there is no old value to put back,
+    /// and `status` does not show it. Without a value: what can be sent.
+    Send {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// What to set.
+        #[arg(requires = "value")]
+        what: Option<input_send::What>,
+        /// One of the values listed for it; `never` for a time.
+        #[arg(value_parser = input_send::value_of)]
+        value: Option<u16>,
+        /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
+        #[arg(long, requires = "what")]
+        keep: bool,
     },
     /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
     /// back; with `use-copy`, says which older copy counts.
@@ -202,7 +233,31 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             lights_all::run(cli, &devices, *light, &options)
         }
         InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
-        InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
+        InputCommand::Set {
+            device,
+            keep,
+            change,
+        } => {
+            let code = set(cli, &devices, device, change.as_ref())?;
+            if *keep && code == 0 {
+                input_send::keep(&devices, device)?;
+            }
+            Ok(code)
+        }
+        InputCommand::More {
+            device,
+            name,
+            value,
+        } => input_more::run(&devices, device, name.as_deref(), value.as_deref()),
+        InputCommand::Send {
+            device,
+            what,
+            value,
+            keep,
+        } => {
+            let asked = what.zip(*value);
+            input_send::run(&devices, device, asked, *keep)
+        }
     }
 }
 

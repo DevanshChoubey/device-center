@@ -3,8 +3,8 @@
 //! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
 //! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`], and what its buttons do in
-//! [`buttons`]. The command that saves is never sent; a Rival 3 Gen 2 stores its DPI
-//! without it.
+//! [`buttons`]. What cannot be read back, and the command that saves, are in [`unread`]; a Rival 3 Gen 2 stores its DPI
+//! without that.
 //!
 //! A receiver whose device sleeps sends `40 FF` instead of an answer, and may do so just before the answer, so
 //! both are waited for.
@@ -20,6 +20,7 @@ pub mod apex;
 pub mod buttons;
 pub mod models;
 pub mod settings;
+pub(super) mod unread;
 
 pub use models::MODELS;
 use models::{Layout, Way};
@@ -456,15 +457,12 @@ const fn never(command: u8, name: &'static str, why: &'static str) -> NeverSent 
     }
 }
 
-const SAVES: &str = "it writes the mouse's memory";
 const PAIRS: &str = "it can cut the mouse off from its receiver";
 const UNNEEDED: &str = "nothing here needs it";
 
-/// What must never be sent. Only [`SENT`] is let through; this names the commands that would do harm.
+/// What must never be sent. The three commands that save (`09`, `11`, `51`) were on it until 2026-12-26. The owner opened them that day
+/// ("Build all three"), after a change and by a click of the person only: [`crate::input::unread`]. Only [`SENT`] is let through; this names the commands that would do harm.
 pub static NEVER_SENT: &[NeverSent] = &[
-    never(0x09, "save, older mice", SAVES),
-    never(0x11, "save, by cable", SAVES),
-    never(0x51, "save, by receiver", SAVES),
     never(0x01, "pair again", PAIRS),
     never(0x71, "pairing", PAIRS),
     never(0x73, "pairing", PAIRS),

@@ -136,6 +136,10 @@ pub enum Intent {
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
+    /// Change one of the settings of a kind of their own of a keyboard, or put its original back.
+    Extra(DeviceId, crate::view::input::extras::ExtraAsk),
+    /// Send something to a mouse or keyboard that nothing can confirm, or have it keep what it has.
+    Unread(DeviceId, crate::view::input::unread::UnreadIntent),
     /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
     /// the changes. For all of them this only opens the dialog that asks first.
     ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),

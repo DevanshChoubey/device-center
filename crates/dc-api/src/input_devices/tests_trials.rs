@@ -8,6 +8,7 @@ use dc_protocol::input::Frame;
 use dc_transport::input::{HidError, InputBus, InputLink, Interface};
 
 use super::*;
+use tests_razer::Mouse;
 
 const OLD: [u8; 7] = [2, 2, 3, 8, 0xFF, 0x95, 0];
 
@@ -210,7 +211,7 @@ fn the_old_value_is_on_the_disk_before_the_change_and_goes_back_after_a_no() {
     for line in [
         "Product id: 3151:5030, model number 4211",
         "Firmware: 5.01",
-        "Tried: number 7",
+        "Tried: one colour, number 7",
         "Before: 02 02 03 08 FF 95 00",
         "Sent: 07 01 02 03 07 00 00 FF EC",
         "Answered: 01 02 03 07 00 00 FF",
@@ -361,4 +362,63 @@ fn another_device_center_leaves_a_trial_alone_while_it_runs() {
     assert_eq!(desk.keyboard.changes(), 1);
     desk.service().answer_trial(true).wait().unwrap();
     assert_eq!(desk.stage(), TrialStage::Kept);
+}
+
+/// A made-up Razer mouse with a trial of its own, and the service that has read its settings.
+fn razer(product: u16) -> (Mouse, InputDevices, DeviceId, tempfile::TempDir) {
+    let mouse = Mouse::new();
+    mouse.with(|m| m.product = product);
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let bus = Box::new(mouse.clone());
+    let service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    service.keep_backups_in(dir.path());
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    service.read_settings(id).wait().unwrap();
+    (mouse, service, id, dir)
+}
+
+#[test]
+fn another_stored_profile_is_used_until_a_no_and_can_be_chosen_after_a_yes() {
+    let (mouse, service, id, _dir) = razer(0x00A7);
+    assert_eq!(service.trials(id).can, [Trial::Profile]);
+    let second = InputSetting::Profile(1);
+    assert!(service.set(id, second.clone()).wait().is_err());
+    service.try_it(id, Trial::Profile, 1).wait().unwrap();
+    assert_eq!(mouse.with(|m| m.profile), 2);
+    assert_eq!(service.trial().unwrap().old, "stored profile 1");
+    service.answer_trial(false).wait().unwrap();
+    assert_eq!(mouse.with(|m| m.profile), 1);
+    let view = service.trial().unwrap();
+    assert_eq!(view.stage, TrialStage::Back(Because::No));
+    let report = view.report.unwrap();
+    assert!(report.contains("Firmware: 2.53\n"), "{report}");
+    assert!(
+        report.contains("Tried: another stored profile\n"),
+        "{report}"
+    );
+    service.try_it(id, Trial::Profile, 1).wait().unwrap();
+    service.answer_trial(true).wait().unwrap();
+    assert_eq!(service.trials(id).can, []);
+    let third = InputSetting::Profile(2);
+    let end = service.set(id, third).wait();
+    assert_eq!(end, Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.with(|m| m.profile), 3);
+}
+
+#[test]
+fn nobody_is_asked_about_a_light_that_is_dark() {
+    let (mouse, service, id, dir) = razer(0x00D6);
+    mouse.with(|m| m.says.insert((0x0F84, 1, 4), vec![1, 4, 0]));
+    let end = service.try_it(id, Trial::LogoLight, 1).wait();
+    assert!(end.unwrap_err().to_string().contains("dark"));
+    assert_eq!((mouse.with(|m| m.writes), service.trial()), (0, None));
+    assert!(!dir.path().join("trials.json").exists());
+    // Its brightness can be tried then.
+    service.try_it(id, Trial::LogoBrightness, 1).wait().unwrap();
+    assert_eq!(service.trial().unwrap().old, "brightness 0%");
+    service.answer_trial(false).wait().unwrap();
+    let now = mouse.with(|m| m.says[&(0x0F84, 1, 4)][2]);
+    assert_eq!(now, 0);
 }

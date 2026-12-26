@@ -83,6 +83,7 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             let title = match page {
                 InputSub::Depth => "Key depth",
                 InputSub::Try(_) => crate::view::input::trial::TRY,
+                InputSub::Knobs => crate::view::input::extras::KNOBS,
                 InputSub::Keys if input::part(s) == "button" => "Buttons",
                 InputSub::Keys => "Keys",
                 InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {

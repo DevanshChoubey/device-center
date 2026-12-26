@@ -54,6 +54,8 @@ pub enum InputSub {
     Macro(MacroId),
     /// A new one.
     NewMacro,
+    /// What each knob of a keyboard does.
+    Knobs,
     /// Trying what the sources leave open.
     Try(Trial),
 }

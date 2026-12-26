@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::headsets::descriptor::Descriptor;
 
 pub mod corsair;
+pub mod extras;
 pub mod guard;
 pub mod keys;
 pub mod logitech;
@@ -22,6 +23,7 @@ pub mod rongyuan;
 pub mod settings;
 pub mod steelseries;
 pub mod trial;
+pub mod unread;
 pub mod via;
 
 pub use guard::Frame;

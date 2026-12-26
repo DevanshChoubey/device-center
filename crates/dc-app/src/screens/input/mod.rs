@@ -7,12 +7,14 @@
 pub(crate) mod both;
 mod depth;
 mod dpi;
+pub mod extras;
 mod keys;
 pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
 pub mod trial;
+mod unread;
 
 use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
@@ -107,9 +109,21 @@ pub fn show(
     }
     let put_right = trial::banner(ui, core, Some(device), svgs, pal);
     let mut go = None;
-    let write = ui
-        .push_id(("input", id), |ui| draw.settings(ui, &page, &mut go, svgs))
+    let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
+    let (sent, write) = ui
+        .push_id(("input", id), |ui| match &sends {
+            Some(sends) => (draw.unread(ui, sends, svgs), None),
+            None => (None, draw.settings(ui, &page, &mut go, svgs)),
+        })
         .inner;
+    let sent = sent.map(|step| Intent::Unread(id, step));
+    let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
+    let sent = draw.extras(ui, core, svgs).or(sent);
+    // Below everything, also what is not of the page.
+    let footnote = sends.as_ref().map(|s| s.footnote.as_str());
+    if let Some(footnote) = footnote.or_else(|| page.footnote()) {
+        footnote_of(ui, footnote, pal);
+    }
     let asked = go
         .map(|to| match to {
             To::Page(page) => Intent::Go(Route::Input(id, page)),
@@ -117,6 +131,7 @@ pub fn show(
             To::Trial(TrialRow::Close(opened)) => Intent::Trial(TrialIntent::Close(id, opened)),
         })
         .or(put_right)
+        .or(sent)
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
     let confirmed = dc_api::works::confirmed::of_input(device);
     super::check::check_group(ui, id, confirmed, svgs, pal).or(asked)
@@ -281,12 +296,11 @@ impl Page<'_> {
                 let write = self.group(ui, group, go, svgs);
                 self.settings(ui, rest, go, svgs).or(write)
             }
-            InputPage::Groups { groups, footnote } => {
+            InputPage::Groups { groups, .. } => {
                 let mut write = None;
                 for g in groups {
                     write = self.group(ui, g, go, svgs).or(write);
                 }
-                footnote_of(ui, footnote, pal);
                 write
             }
         }
@@ -358,6 +372,7 @@ impl Page<'_> {
                         | InputSub::Macros
                         | InputSub::Macro(_)
                         | InputSub::NewMacro
+                        | InputSub::Knobs
                         | InputSub::Try(_) => Icon::Hand,
                     };
                     let spec = RowSpec {

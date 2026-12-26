@@ -492,6 +492,9 @@ impl Worker {
         let outcome = self.set_noted(id, setting, &mut note);
         note.ended(&outcome);
         self.changes.insert(id, note);
+        if outcome == Ok(WriteOutcome::Confirmed) {
+            self.shared.was_changed(id);
+        }
         outcome
     }
 
@@ -692,6 +695,11 @@ impl Desk<'_> {
                     .unwrap_or(ApiError::NotConnected)
             }
         }
+    }
+
+    /// The device could not be reached.
+    pub(super) fn lost(&self, known: &mut Known, slot: u8, error: HidError) -> ApiError {
+        self.give_up(known, slot, Fault::Hid(error))
     }
 
     /// Makes one change, which the device in `slot` offers by what it said a moment ago.

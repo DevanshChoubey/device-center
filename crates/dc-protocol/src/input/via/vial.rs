@@ -154,5 +154,112 @@ pub(super) fn board(packed: &[u8]) -> Option<Board> {
     (!used.is_empty()).then_some(Board { rows, cols, used })
 }
 
+/// A part of the keyboard that can be built in more than one way, such as one long key or two short ones there. It only tells
+/// programs which drawing fits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Choice {
+    /// What the maker calls it.
+    pub label: String,
+    /// The names of its options; empty for one that is only on or off.
+    pub options: Vec<String>,
+    /// Where its number is in the four bytes, from the lowest bit.
+    pub shift: u32,
+    /// How many bits it has.
+    pub bits: u32,
+}
+
+impl Choice {
+    fn mask(&self) -> Option<u32> {
+        1_u32.checked_shl(self.bits)?.checked_sub(1)
+    }
+
+    /// Its number in `all`.
+    pub(super) fn of(&self, all: u32) -> Option<u32> {
+        Some(all.checked_shr(self.shift)? & self.mask()?)
+    }
+
+    /// `all` with `number` for this one, and every other bit as it was.
+    pub(super) fn with(&self, all: u32, number: u32) -> Option<u32> {
+        let mask = self.mask()?;
+        let most = u32::try_from(self.options.len().max(2)).ok()?;
+        let fits = number <= mask && number < most;
+        let (mask, number) = (
+            mask.checked_shl(self.shift)?,
+            number.checked_shl(self.shift)?,
+        );
+        fits.then_some((all & !mask) | number)
+    }
+}
+
+/// How many knobs a packed definition has, and its [`Choice`]s.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct More {
+    pub knobs: u8,
+    pub choices: Vec<Choice>,
+}
+
+/// The most knobs and choices that are believed.
+const MOST_MORE: usize = 16;
+
+/// The knob on a key of the layout: its number, and the way it is turned.
+fn knob(labels: &str) -> Option<u8> {
+    let mut labels = labels.split('\n');
+    let (knob, way) = labels.next()?.split_once(',')?;
+    let is_knob = labels.nth(8) == Some("e") && matches!(way.trim(), "0" | "1");
+    knob.trim().parse().ok().filter(|_| is_knob)
+}
+
+fn choices(labels: &[Value]) -> Option<Vec<Choice>> {
+    let mut all = Vec::new();
+    let mut shift = 0_u32;
+    // The last one has the lowest bits (vial-gui, `layout_editor.py` L147-L166).
+    for label in labels.iter().rev() {
+        let texts: Vec<String> = match label {
+            Value::String(text) => vec![text.clone()],
+            Value::Array(texts) => {
+                let texts = texts.iter().map(|t| t.as_str().map(str::to_owned));
+                texts.collect::<Option<_>>()?
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => return None,
+        };
+        let (label, options) = texts.split_first()?;
+        let bits = if options.is_empty() {
+            1
+        } else {
+            let last = u32::try_from(options.len().checked_sub(1)?).ok()?;
+            u32::BITS.checked_sub(last.leading_zeros())?
+        };
+        all.push(Choice {
+            label: label.clone(),
+            options: options.to_vec(),
+            shift,
+            bits,
+        });
+        shift = shift.checked_add(bits)?;
+    }
+    all.reverse();
+    (shift <= u32::BITS && all.len() <= MOST_MORE).then_some(all)
+}
+
+/// What a packed definition says besides the matrix; `None` when it is not whole.
+pub(super) fn more(packed: &[u8]) -> Option<More> {
+    let definition: Value = serde_json::from_slice(&unpack(packed)?).ok()?;
+    let layouts = definition.get("layouts")?;
+    let keymap = layouts.get("keymap")?.as_array()?;
+    let cells = keymap.iter().filter_map(Value::as_array).flatten();
+    let knobs = cells.filter_map(Value::as_str).filter_map(knob);
+    let knobs = knobs.max().map_or(0, |last| last.saturating_add(1));
+    let labels = layouts.get("labels").and_then(Value::as_array);
+    Some(More {
+        knobs: if usize::from(knobs) <= MOST_MORE {
+            knobs
+        } else {
+            0
+        },
+        // One that is not understood would move the others.
+        choices: labels.and_then(|l| choices(l)).unwrap_or_default(),
+    })
+}
+
 #[cfg(test)]
 pub(super) mod tests;

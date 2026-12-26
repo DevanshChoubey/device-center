@@ -44,6 +44,8 @@ pub use dc_core::input_keys::{
     RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
+pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
+pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
     device as json_device, devices as json_devices, macro_outcome as json_macro_outcome,
     outcome as json_outcome,
@@ -60,7 +62,11 @@ pub use macros::{
 };
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
-    trial_file_name, trial_old_value, trial_ways, trial_words,
+    trial_file_name, trial_old_value, trial_version, trial_ways, trial_words,
+};
+pub use unread::{
+    Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
+    unread_title, unread_value,
 };
 pub use words::{
     distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
@@ -70,6 +76,8 @@ pub use words::{
 mod access;
 mod backups;
 mod check;
+mod extra_words;
+mod extras;
 mod json;
 mod key_words;
 mod keys;
@@ -80,6 +88,7 @@ mod macro_copies;
 mod macros;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
+mod more;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
@@ -87,6 +96,8 @@ pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
 mod trials;
 mod turns;
+mod unread;
+mod whole;
 mod words;
 
 use backups::Backups;
@@ -245,6 +256,7 @@ enum Order {
         asked: trials::Asked,
         done: Completer<()>,
     },
+    More(more::More),
 }
 
 struct Shared {
@@ -260,6 +272,9 @@ struct Shared {
     /// The file that lets one Device Center at a time talk about macros and change keys.
     turns: Mutex<Option<std::path::PathBuf>>,
     trials: Mutex<trials::Table>,
+    /// What was sent to devices that never say how they are set, and which can keep what was changed.
+    unread: Mutex<BTreeMap<DeviceId, unread::Notes>>,
+    extras: Mutex<extras::Table>,
     /// The device whose page is open.
     followed: Mutex<Option<DeviceId>>,
     /// How many orders wait for the thread.
@@ -364,6 +379,8 @@ impl InputDevices {
             has_turn: Arc::default(),
             turns: Mutex::default(),
             trials: Mutex::default(),
+            unread: Mutex::default(),
+            extras: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
@@ -503,6 +520,7 @@ impl InputDevices {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
+            Order::More(more) => more.refuse(&self.shared),
             Order::Trial { id, done, .. } => {
                 if let Some(id) = id {
                     self.shared.changing().remove(&id);
@@ -698,6 +716,7 @@ impl Worker {
                 self.macros_again(id);
             }
             Order::Trial { id, asked, done } => done.complete(self.serve_trial(id, asked)),
+            Order::More(more) => self.serve_more(more),
         }
         false
     }
@@ -715,6 +734,8 @@ impl Worker {
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
                 known.plugged = false;
+                self.shared.forget_sent(known);
+                self.shared.forget_extras(known);
                 known.leave(&InputState::Unplugged, &self.clock);
                 self.shared.publish(known);
                 changed.push(known.interface.model);
@@ -843,6 +864,8 @@ mod tests_apex;
 #[cfg(test)]
 mod tests_depth;
 #[cfg(test)]
+mod tests_extras;
+#[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
 mod tests_live;
@@ -860,6 +883,8 @@ mod tests_razer;
 mod tests_settings;
 #[cfg(test)]
 mod tests_trials;
+#[cfg(test)]
+mod tests_unread;
 #[cfg(test)]
 mod tests_via;
 #[cfg(test)]

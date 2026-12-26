@@ -1,0 +1,69 @@
+//! Orders about what not every device has: settings of a kind of their own ([`super::extras`]) and what can only be sent
+//! ([`super::unread`]).
+
+use dc_core::DeviceId;
+
+use super::extras::Wish;
+use super::{Extra, Sending, SentNote, Shared, Worker};
+use crate::ticket::Completer;
+use crate::{ApiError, WriteOutcome};
+
+pub(super) enum More {
+    ReadExtras {
+        id: DeviceId,
+        done: Completer<()>,
+    },
+    SetExtra {
+        id: DeviceId,
+        which: Extra,
+        wish: Wish,
+        done: Completer<WriteOutcome>,
+    },
+    Send {
+        id: DeviceId,
+        what: Sending,
+        done: Completer<SentNote>,
+    },
+}
+
+impl More {
+    /// It could not be handed to the thread.
+    pub(super) fn refuse(self, shared: &Shared) {
+        let error = ApiError::TooManyRequests;
+        match self {
+            Self::ReadExtras { done, .. } => done.complete(Err(error)),
+            Self::SetExtra { id, done, .. } => {
+                shared.changing().remove(&id);
+                done.complete(Err(error));
+            }
+            Self::Send { id, done, .. } => {
+                shared.changing().remove(&id);
+                done.complete(Err(error));
+            }
+        }
+    }
+}
+
+impl Worker {
+    pub(super) fn serve_more(&mut self, more: More) {
+        match more {
+            More::ReadExtras { id, done } => done.complete(self.read_extras(id)),
+            More::SetExtra {
+                id,
+                which,
+                wish,
+                done,
+            } => {
+                let end = self.set_extra(id, which, wish);
+                // Before the answer, which may bring the next change at once.
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
+            More::Send { id, what, done } => {
+                let end = self.send_unread(id, what);
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
+        }
+    }
+}

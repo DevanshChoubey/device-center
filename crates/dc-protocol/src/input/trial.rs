@@ -7,10 +7,11 @@
 //!
 //! What a device said before ([`Before`]) is kept on the disk by the caller before anything is sent.
 
+use dc_core::input::InputSetting;
 use serde::{Deserialize, Serialize};
 
 use super::guard::{Frame, Proof, Refused};
-use super::{Exchange, Family, Model, rongyuan};
+use super::{Exchange, Family, Model, razer, rongyuan};
 
 /// What can be tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -18,6 +19,12 @@ use super::{Exchange, Family, Model, rongyuan};
 pub enum Trial {
     /// Which number means one fixed colour of the light of a keyboard with a chip of `RongYuan`.
     LightColour,
+    /// The brightness of the logo of a Basilisk V3 Pro 35K Phantom Green Edition.
+    LogoBrightness,
+    /// The effect and colour of that logo.
+    LogoLight,
+    /// The stored profile that a Naga V2 Pro uses.
+    Profile,
 }
 
 /// An entry of the list.
@@ -39,11 +46,14 @@ const fn told(url: &'static str) -> Proof {
     Proof { url, real: false }
 }
 
-/// Everything that may be tried.
-pub static TRIED: &[Tried] = &[LIGHT_COLOUR];
+const fn seen(url: &'static str) -> Proof {
+    Proof { url, real: true }
+}
 
-static LIGHT_COLOUR_ENTRY: Tried = LIGHT_COLOUR;
-const LIGHT_COLOUR: Tried = Tried {
+/// Everything that may be tried.
+pub static TRIED: &[&Tried] = &[&LIGHT_COLOUR, &LOGO_BRIGHTNESS, &LOGO_LIGHT, &PROFILE];
+
+static LIGHT_COLOUR: Tried = Tried {
     trial: Trial::LightColour,
     family: Family::RongYuan,
     command: 0x07,
@@ -61,11 +71,44 @@ const LIGHT_COLOUR: Tried = Tried {
              Which of the two this model uses is not known for certain.",
 };
 
+const MACRAZER: &str = "https://github.com/SorcRR/macrazer/blob/31ff7454f3489a2a3f0cf688d559715559d7a9ab/Sources/MacRazer/RazerDevices.swift#L1080-L1097";
+const LOGO_UNSURE: &str = "One program changed the light of the logo on real mice of this model, in two tests of three on the cable. The lists of the others do \
+                           not say that it can be changed.";
+
+static LOGO_BRIGHTNESS: Tried = Tried {
+    trial: Trial::LogoBrightness,
+    family: Family::Razer,
+    command: 0x0F04,
+    sources: &[seen(MACRAZER)],
+    unsure: LOGO_UNSURE,
+};
+
+static LOGO_LIGHT: Tried = Tried {
+    trial: Trial::LogoLight,
+    family: Family::Razer,
+    command: 0x0F02,
+    sources: &[seen(MACRAZER)],
+    unsure: LOGO_UNSURE,
+};
+
+static PROFILE: Tried = Tried {
+    trial: Trial::Profile,
+    family: Family::Razer,
+    command: 0x0504,
+    sources: &[seen(
+        "https://github.com/Bmwascher/razer-naga-companion/blob/7e7f69d857504d02e02ed9c1be2a9b2b0348304f/src/NagaBatteryTray/Hid/RazerProtocol.cs#L319-L325",
+    )],
+    unsure: "Only one program has chosen another stored profile on this model. It works on other mice of this maker.",
+};
+
 /// The entry of `trial`.
 #[must_use]
 pub fn tried(trial: Trial) -> &'static Tried {
     match trial {
-        Trial::LightColour => &LIGHT_COLOUR_ENTRY,
+        Trial::LightColour => &LIGHT_COLOUR,
+        Trial::LogoBrightness => &LOGO_BRIGHTNESS,
+        Trial::LogoLight => &LOGO_LIGHT,
+        Trial::Profile => &PROFILE,
     }
 }
 
@@ -100,6 +143,17 @@ pub struct Opened {
 }
 
 impl Before {
+    /// The old value as a setting, where it is one that is not shown on the page of the device.
+    #[must_use]
+    pub fn setting(&self) -> Option<InputSetting> {
+        match self.trial {
+            Trial::LightColour => None,
+            Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
+                razer::trial::setting(self.trial, &self.old)
+            }
+        }
+    }
+
     /// The old value as it was read, for a report.
     #[must_use]
     pub fn old(&self) -> &[u8] {
@@ -116,8 +170,19 @@ impl Before {
             way,
             was: match self.trial {
                 Trial::LightColour => rongyuan::settings::trial::colours_of(&self.old),
+                Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => 0,
             },
         }
+    }
+}
+
+/// A version of the firmware, as the maker of the device that `trial` is for writes it.
+#[must_use]
+pub fn version(trial: Trial, firmware: u16) -> String {
+    let [major, minor] = firmware.to_be_bytes();
+    match trial {
+        Trial::LightColour => format!("{major:X}.{minor:02X}"),
+        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => format!("{major}.{minor}"),
     }
 }
 
@@ -126,6 +191,8 @@ impl Before {
 pub fn ways(trial: Trial) -> &'static [u8] {
     match trial {
         Trial::LightColour => &[7, 8],
+        // There is only one: the next one, or the other one.
+        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => &[1],
     }
 }
 
@@ -189,6 +256,12 @@ pub enum NotSent {
     AnotherProfile,
     /// The setting is not what it was when it was read for this trial.
     Changed,
+    /// Nobody could see the result: the light is dark or switched off.
+    Unseen,
+    /// There is no second one to change to.
+    OnlyOne,
+    /// Only the settings of the first stored profile are changed on this model, and it uses another one.
+    NotInThisProfile,
 }
 
 /// Talks with one device about a trial.
@@ -211,6 +284,9 @@ pub fn look(model: &'static Model, slot: u8, trial: Trial) -> Option<Box<dyn Tal
     }
     match trial {
         Trial::LightColour => rongyuan::settings::trial::look(model, slot),
+        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
+            razer::trial::look(model, trial)
+        }
     }
 }
 
@@ -227,6 +303,9 @@ pub fn send(model: &'static Model, slot: u8, before: &Before, what: Send) -> Opt
     }
     match before.trial {
         Trial::LightColour => rongyuan::settings::trial::send(model, slot, before, what),
+        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
+            razer::trial::send(model, before, what)
+        }
     }
 }
 
@@ -238,7 +317,7 @@ mod tests {
     #[test]
     fn every_entry_has_a_source_a_reason_and_is_on_no_list_of_never() {
         for entry in TRIED {
-            assert_eq!(tried(entry.trial), entry);
+            assert_eq!(tried(entry.trial), *entry);
             assert_ne!(entry.sources.len(), 0);
             for source in entry.sources {
                 assert!(
@@ -264,6 +343,12 @@ mod tests {
         assert!(!permit.allows(Family::RongYuan, 7, &[7, 2]));
         assert!(!permit.allows(Family::RongYuan, 6, &[7, 1]));
         assert!(!permit.allows(Family::Razer, 7, &[7, 1]));
+    }
+
+    #[test]
+    fn a_version_is_written_as_the_maker_does() {
+        assert_eq!(version(Trial::LightColour, 0x0510), "5.10");
+        assert_eq!(version(Trial::LogoLight, 0x0235), "2.53");
     }
 
     // Factory reset, calibration, Fn, pictures, the model number, pairing, bootloader: a permit does not help.

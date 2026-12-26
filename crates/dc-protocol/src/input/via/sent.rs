@@ -309,6 +309,57 @@ pub static SENT: &[Sent] = &[
     asks(0xFE00, "which version of Vial it has", VIAL),
     asks(0xFE01, "how long its definition is", VIAL),
     asks(0xFE02, "a part of its definition", VIAL),
+    asks(
+        0xFE03,
+        "what a knob of a Vial keyboard does",
+        [
+            vitaly!("README.md#L950-L962"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L218-L223"),
+        ],
+    ),
+    changes(
+        0xFE04,
+        "set what a knob of a Vial keyboard does",
+        0xFE03,
+        [
+            vitaly!("README.md#L964-L972"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L323-L331"),
+        ],
+    ),
+    changes(
+        0x0302,
+        "set the layout options of a Vial keyboard",
+        0x0202,
+        [
+            vitaly!("README.md#L423-L443"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L333-L337"),
+        ],
+    ),
+    asks(
+        0xFE09,
+        "which settings a Vial keyboard has",
+        [
+            vitaly!("README.md#L161-L228"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L288-L305"),
+        ],
+    ),
+    asks(
+        0xFE0A,
+        "a setting of a Vial keyboard",
+        [
+            vitaly!("README.md#L161-L228"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L306-L313"),
+        ],
+    ),
+    changes(
+        0xFE0B,
+        "set a setting of a Vial keyboard",
+        0xFE0A,
+        [
+            vitaly!("README.md#L242-L250"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L512-L518"),
+        ],
+    ),
     light_before_11(0x0880, "brightness of the light (up to version 10)"),
     light_before_11(0x0881, "effect of the light (up to version 10)"),
     light_before_11(0x0882, "speed of the light (up to version 10)"),

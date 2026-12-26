@@ -20,6 +20,7 @@ use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, P
 use crate::headsets::descriptor::{Collection, Descriptor};
 
 mod boards;
+pub(in crate::input) mod extras;
 mod keycode;
 pub(in crate::input) mod keymap;
 pub(in crate::input) mod light;
@@ -206,12 +207,27 @@ enum Ask {
     SetLight(LightForm, LightValue, [u8; 2]),
     /// Keeps the light as it is now.
     SaveLight(LightForm),
+    /// What a knob of a Vial keyboard does: layer and knob.
+    Knob(u8, u8),
+    /// Which settings above this number a Vial keyboard has.
+    Settings(u16),
+    /// One of these settings.
+    Setting(u16),
+    /// Layer, knob, whether it is turned right, and what it then does.
+    SetKnob(u8, u8, bool, u16),
+    SetLayout(u32),
+    SetSetting(u16, u16),
 }
 
 /// The most bytes of the key map in one answer.
 const PIECE: u8 = 28;
 /// The most layers, and the most rows and columns.
 const MOST: u8 = 32;
+
+fn vial_head(command: u8, id: u16) -> Vec<u8> {
+    let [low, high] = id.to_le_bytes();
+    vec![0xFE, command, low, high]
+}
 
 impl Ask {
     /// The bytes that name it. The answer starts with the same ones.
@@ -240,6 +256,12 @@ impl Ask {
             Self::SetKey([layer, row, col], _) => vec![0x05, layer, row, col],
             Self::SetLight(form, value, _) => light(0x07, form, value),
             Self::SaveLight(form) => [0x09].into_iter().chain(form.channel()).collect(),
+            Self::Knob(layer, knob) => vec![0xFE, 0x03, layer, knob],
+            Self::SetKnob(layer, knob, right, _) => vec![0xFE, 0x04, layer, knob, right.into()],
+            Self::SetLayout(_) => vec![0x03, 0x02],
+            Self::Settings(id) => vial_head(0x09, id),
+            Self::Setting(id) => vial_head(0x0A, id),
+            Self::SetSetting(id, _) => vial_head(0x0B, id),
         }
     }
 
@@ -248,7 +270,11 @@ impl Ask {
         let mut report = vec![0];
         report.extend(self.head());
         match self {
-            Self::SetKey(_, code) => report.extend(code.to_be_bytes()),
+            Self::SetKey(_, code) | Self::SetKnob(_, _, _, code) => {
+                report.extend(code.to_be_bytes());
+            }
+            Self::SetLayout(options) => report.extend(options.to_be_bytes()),
+            Self::SetSetting(_, value) => report.extend(value.to_le_bytes()),
             Self::SetLight(_, _, value) => report.extend(value),
             Self::Version
             | Self::Layers
@@ -257,6 +283,9 @@ impl Ask {
             | Self::Keys(..)
             | Self::Key(_)
             | Self::Vial(_)
+            | Self::Knob(..)
+            | Self::Settings(_)
+            | Self::Setting(_)
             | Self::SaveLight(_) => {}
         }
         report.resize(MESSAGE.saturating_add(1), 0);
@@ -266,14 +295,22 @@ impl Ask {
     /// Whether it changes something. Such a one is sent once and never again.
     fn changes(self) -> bool {
         match self {
-            Self::SetKey(..) | Self::SetLight(..) | Self::SaveLight(_) => true,
+            Self::SetKey(..)
+            | Self::SetLight(..)
+            | Self::SaveLight(_)
+            | Self::SetKnob(..)
+            | Self::SetLayout(_)
+            | Self::SetSetting(..) => true,
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
             | Self::Light(..)
             | Self::Keys(..)
             | Self::Key(_)
-            | Self::Vial(_) => false,
+            | Self::Vial(_)
+            | Self::Knob(..)
+            | Self::Settings(_)
+            | Self::Setting(_) => false,
         }
     }
 
@@ -293,6 +330,10 @@ impl Ask {
         match command {
             0x01 => Some(Self::Version),
             0x02 => Some(Self::LayoutOptions),
+            0x03 => rest
+                .get(1..5)?
+                .first_chunk()
+                .map(|o| Self::SetLayout(u32::from_be_bytes(*o))),
             0x04 => inside.then_some(Self::Key(at)),
             0x05 => {
                 let code = u16::from_be_bytes([args[3], args[4]]);
@@ -330,12 +371,59 @@ impl Ask {
                     let inside = part < vial::parts(vial::MOST_PACKED);
                     inside.then_some(vial::Part::Definition(part))
                 }
-                _ => None,
+                _ => return Self::of_vial(*rest.first_chunk()?).filter(same),
             }
             .map(Self::Vial),
             _ => None,
         }
         .filter(same)
+    }
+}
+
+impl Ask {
+    /// The knobs and settings of a Vial keyboard, from what follows `FE`.
+    fn of_vial([command, layer, knob, args @ ..]: [u8; 6]) -> Option<Self> {
+        let [way, high, low] = args;
+        let id = u16::from_le_bytes([layer, knob]);
+        let inside = layer < MOST && knob < MOST;
+        match command {
+            0x03 => inside.then_some(Self::Knob(layer, knob)),
+            0x04 => {
+                let code = u16::from_be_bytes([high, low]);
+                let sound = inside && way <= 1 && keycode::can_write(code);
+                sound.then_some(Self::SetKnob(layer, knob, way == 1, code))
+            }
+            0x09 => (id < 0x100).then_some(Self::Settings(id)),
+            0x0A => extras::is_known(id).then_some(Self::Setting(id)),
+            0x0B => {
+                let value = u16::from_le_bytes([way, high]);
+                extras::may_set(id, value).then_some(Self::SetSetting(id, value))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether nothing in its answer says what it answers.
+    fn has_no_echo(self) -> bool {
+        match self {
+            // That to the last one is a 0 in the place of `FE` when it was taken, and the rest as it was sent.
+            Self::Vial(_)
+            | Self::Knob(..)
+            | Self::Settings(_)
+            | Self::Setting(_)
+            | Self::SetSetting(..) => true,
+            Self::Version
+            | Self::Layers
+            | Self::LayoutOptions
+            | Self::Light(..)
+            | Self::Keys(..)
+            | Self::Key(_)
+            | Self::SetKey(..)
+            | Self::SetLight(..)
+            | Self::SaveLight(_)
+            | Self::SetKnob(..)
+            | Self::SetLayout(_) => false,
+        }
     }
 }
 
@@ -354,7 +442,13 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | Ask::Light(..)
         | Ask::Vial(_)
         | Ask::SetLight(..)
-        | Ask::SaveLight(_) => byte(1),
+        | Ask::SaveLight(_)
+        | Ask::Knob(..)
+        | Ask::Settings(_)
+        | Ask::Setting(_)
+        | Ask::SetKnob(..)
+        | Ask::SetLayout(_)
+        | Ask::SetSetting(..) => byte(1),
     };
     Some(u16::from_be_bytes([byte(0), argument]))
 }
@@ -385,7 +479,7 @@ fn outcome(ask: Ask, report: &[u8]) -> Option<Outcome> {
     if report == refused {
         return Some(Outcome::Refused);
     }
-    if let Ask::Vial(_) = ask {
+    if ask.has_no_echo() {
         // Nothing in it says what it answers. The question itself comes back from firmware that is not Vial.
         return Some(if report == ask.report() {
             Outcome::Refused

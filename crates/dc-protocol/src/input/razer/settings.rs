@@ -12,6 +12,7 @@ use super::lighting;
 use super::offers::Polling;
 use super::{ARGUMENTS, CLASS, ID, LENGTH, TRANSACTION, report};
 
+pub(super) const FIRMWARE: u16 = 0x0081;
 pub(super) const PROFILE: u16 = 0x0584;
 pub(super) const PROFILES: u16 = 0x0581;
 pub(super) const SET_PROFILE: u16 = 0x0504;
@@ -103,6 +104,19 @@ impl Command {
             // An open list: the other commands of the wire.
             _ => true,
         }
+    }
+}
+
+/// The question for the version of the firmware.
+pub(super) fn ask_firmware() -> Command {
+    Command::new(FIRMWARE, 2, Vec::new())
+}
+
+/// The version of the firmware, the main number in the high byte.
+pub(super) fn firmware(answer: &[u8]) -> Result<u16, ReadError> {
+    match u16::from_be_bytes([byte(answer, 0)?, byte(answer, 1)?]) {
+        0 => Err(invalid("firmware version", 0_u8)),
+        version => Ok(version),
     }
 }
 
@@ -313,9 +327,9 @@ pub(super) fn within(command: &Command) -> bool {
     let any = at(0) <= LAST_PROFILE;
     let rate = |polling: Polling, code| polling.rates().iter().any(|r| r.1 == code);
     match (command.id, command.length) {
-        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP | SLEEPS, 2) | (PROFILES, 6 | 0x10) => {
-            end(0)
-        }
+        (PROFILE | POLLING | HIGH_POLLING, 1)
+        | (SLEEP | SLEEPS | FIRMWARE, 2)
+        | (PROFILES, 6 | 0x10) => end(0),
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
         (SET_PROFILE, 1)
         | (WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING, 2) => {

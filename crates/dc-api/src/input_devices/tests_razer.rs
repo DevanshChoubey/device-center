@@ -22,6 +22,8 @@ pub(super) enum Mood {
 }
 
 pub(super) struct State {
+    /// Which mouse it is.
+    pub(super) product: u16,
     pub(super) mood: Mood,
     /// The stored profile it uses.
     pub(super) profile: u8,
@@ -55,15 +57,16 @@ impl Mouse {
                 p, 1, 2, 1, 3, 0x20, 3, 0x20, 0, 0, 2, 6, 0x40, 6, 0x40, 0, 0,
             ];
             says.insert((0x0486, p, 0), stages);
-            for (question, value) in [(0x0294, 0), (0x0296, 0), (0x0297, 1)] {
+            for (question, value) in [(0x0294, 0), (0x0296, 0), (0x0297, 1), (0x1580, 2)] {
                 says.insert((question, p, 0), vec![p, value]);
             }
-            for led in [1, 4, 0x0A] {
+            for led in [1, 4, 5, 0x0A] {
                 says.insert((0x0F84, p, led), vec![p, led, 0xFF]);
                 says.insert((0x0F82, p, led), vec![0, led, 3]);
             }
         }
         Self(Arc::new(Mutex::new(State {
+            product: 0x00AB,
             mood: Mood::Well,
             profile: 1,
             says,
@@ -99,6 +102,7 @@ impl State {
         match command {
             0x0780 => say(&[0, 0xD9]),
             0x0784 => say(&[0, 0]),
+            0x0081 => say(&[2, 53]),
             0x0584 => say(&[self.profile]),
             // What a button does: a click with its number, and on every profile but the first the back button nothing.
             0x028C => {
@@ -141,8 +145,8 @@ impl State {
 impl InputBus for Mouse {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         Ok(vec![Interface {
-            model: find(0x1532, 0x00AB).unwrap(),
-            ids: (0x1532, 0x00AB),
+            model: find(0x1532, self.with(|m| m.product)).unwrap(),
+            ids: (0x1532, self.with(|m| m.product)),
             name: None,
             identity: b"made-up".to_vec(),
             node: "made-up".to_owned(),

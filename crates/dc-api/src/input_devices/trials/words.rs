@@ -1,7 +1,7 @@
 //! What the app and `dcx` say about a trial, the same in both.
 
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
-use dc_protocol::input::trial::{Trial, tried};
+use dc_protocol::input::trial::{Before, Trial, tried};
 
 use super::super::{InputSnapshot, effect_word};
 
@@ -37,6 +37,53 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             value: "one colour",
             then: "You can now choose a colour on the page of this keyboard.",
         },
+        Trial::LogoBrightness => TrialWords {
+            title: "Brightness of the logo",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The logo is to go dark if it is bright now, or bright if it is dark now.",
+            question: "Did the logo go dark, or become bright if it was dark?",
+            value: "another brightness of the logo",
+            then: "You can now choose the brightness of the logo on the page of this mouse.",
+        },
+        Trial::LogoLight => TrialWords {
+            title: "Effect of the logo",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The logo is to shine in one colour: blue, or red if it is blue already.",
+            question: "Does the logo shine in one colour, blue or red, without changing?",
+            value: "one colour for the logo",
+            then: "You can now choose the effect and colour of the logo on the page of this mouse.",
+        },
+        Trial::Profile => TrialWords {
+            title: "Stored profile",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The mouse is to use its next stored profile. Its resolution, lights and buttons can then be others.",
+            question: "Does the light for the profile on the mouse show another profile than before?",
+            value: "another stored profile",
+            then: "You can now choose the stored profile on the page of this mouse.",
+        },
+    }
+}
+
+/// The old value of `before`, in words.
+pub(super) fn old_value(before: &Before) -> Option<String> {
+    let setting = before.setting()?;
+    if let InputSetting::Brightness(_, percent) = setting {
+        Some(format!("brightness {percent}%"))
+    } else if let InputSetting::Profile(profile) = setting {
+        let number = u16::from(profile).saturating_add(1);
+        Some(format!("stored profile {number}"))
+    } else if let InputSetting::Light(_, light) = setting {
+        let effect = effect_word(light.effect);
+        Some(light.colour.map_or_else(
+            || effect.to_owned(),
+            |c| format!("{effect}, colour #{:02X}{:02X}{:02X}", c.r, c.g, c.b),
+        ))
+    } else {
+        // No trial is about another setting.
+        None
     }
 }
 
@@ -59,5 +106,7 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
                 (effect, None) => effect_word(effect).to_owned(),
             })
         }
+        // Not asked for before the trial, and not shown.
+        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
     }
 }

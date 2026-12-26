@@ -224,7 +224,7 @@ a mouse), and every `rivalcfg` front end.
 | the same | sleep `A9`, debounce `9C` and others | pull request 294 | one source |
 | Rival 3 Wireless `1830` | DPI stages `A0`, report rate `97`, sleep `AB`, debounce `9E` | ssmouse, with captured answers; mousework from GG | **built, read only** (not the debounce) |
 | Aerox 9 Wireless `1858` | report rate `EB`, DPI `ED`, sleep `E9`, lights `E3`, buttons `EA` | steelmc, changed and read back on the mouse, firmware 1.2.4 | one source |
-| Aerox 3, 5 and Prime Wireless | the same is likely | nobody. alloyctl searched an Aerox 3 Wireless and found no read | none |
+| Aerox 3, 5 and Prime Wireless | the same is likely | nobody. alloyctl searched an Aerox 3 Wireless and found no read | none. Can be sent without a check since 2026-12-26 (`docs/try-it.md`) |
 | Rival 310, Sensei 310 | DPI of both stages and colours `92` | FFY00, who also wrote it in libratbag and rivald | one source |
 | Rival 600 | active stage `16` | libratbag only | one source |
 | Rival 100, 110, 300 | nothing | rivalcfg's author tried them (issue 117) | cannot |

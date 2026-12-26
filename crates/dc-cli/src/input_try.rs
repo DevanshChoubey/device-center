@@ -20,18 +20,30 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 pub(crate) enum Which {
     /// Which number means one fixed colour of the light.
     LightColour,
+    /// The brightness of the logo.
+    LogoBrightness,
+    /// The effect and colour of the logo.
+    LogoLight,
+    /// The stored profile in use.
+    Profile,
 }
 
 impl Which {
     fn trial(self) -> Trial {
         match self {
             Self::LightColour => Trial::LightColour,
+            Self::LogoBrightness => Trial::LogoBrightness,
+            Self::LogoLight => Trial::LogoLight,
+            Self::Profile => Trial::Profile,
         }
     }
 
     fn of(trial: Trial) -> Self {
         match trial {
             Trial::LightColour => Self::LightColour,
+            Trial::LogoBrightness => Self::LogoBrightness,
+            Trial::LogoLight => Self::LogoLight,
+            Trial::Profile => Self::Profile,
         }
     }
 
@@ -327,10 +339,14 @@ mod tests {
 
     #[test]
     fn the_person_reads_what_is_not_certain_and_that_the_old_value_goes_back() {
-        for way in trial_ways(Trial::LightColour) {
-            let text = before(Trial::LightColour, *way);
-            assert!(text.contains("What is not certain") && text.contains("within 30 seconds"));
-            assert!(text.contains("the old value goes back") && text.contains("saved"));
+        for which in Which::value_variants() {
+            let trial = which.trial();
+            assert_eq!(Which::of(trial), *which);
+            for way in trial_ways(trial) {
+                let text = before(trial, *way);
+                assert!(text.contains("What is not certain") && text.contains("within 30 seconds"));
+                assert!(text.contains("the old value goes back") && text.contains("saved"));
+            }
         }
         assert_ne!(before(Trial::LightColour, 7), before(Trial::LightColour, 8));
     }

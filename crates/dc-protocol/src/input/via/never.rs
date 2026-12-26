@@ -2,6 +2,9 @@
 //!
 //! The light below the keys, the LED matrix and the light before version 11 were on it until 2026-12-24. They were opened by the
 //! coordinator on 2026-12-24 on the owner's general request, where two sources agree: `docs/research/unblock.md`.
+//!
+//! The knobs, the layout options, and the times for tapping and holding of a Vial keyboard were on it until 2026-12-26, when the owner
+//! opened them ("Build all three"): `extras.rs`. The knobs of a plain VIA keyboard (`15`) stay: nobody was seen to set one.
 
 use crate::input::guard::NeverSent;
 
@@ -18,7 +21,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "switch matrix state",
         "it says which keys are held down",
     ),
-    never(0x0302, "set layout options", "not verified"),
     never(0x0305, "device indication", "it switches the lights"),
     never(0x0600, "keymap reset", "it deletes the keymap"),
     never(
@@ -42,15 +44,10 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     never(0xAA00, "Keychron wireless update", "a firmware update"),
     never(0xAB00, "Keychron factory test", "a factory test"),
-    never(0xFE03, "read a knob of a Vial keyboard", "not verified"),
-    never(0xFE04, "set a knob of a Vial keyboard", "not verified"),
     never(0xFE05, "whether a Vial keyboard is unlocked", NO_LOCK),
     never(0xFE06, "start to unlock a Vial keyboard", NO_LOCK),
     never(0xFE07, "unlock a Vial keyboard", NO_LOCK),
     never(0xFE08, "lock a Vial keyboard", NO_LOCK),
-    never(0xFE09, "which settings a Vial keyboard has", "not verified"),
-    never(0xFE0A, "read a setting of a Vial keyboard", "not verified"),
-    never(0xFE0B, "set a setting of a Vial keyboard", "not verified"),
     never(
         0xFE0C,
         "reset the settings of a Vial keyboard",

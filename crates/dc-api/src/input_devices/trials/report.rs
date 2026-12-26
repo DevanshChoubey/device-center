@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use dc_protocol::input::trial::{Before, Heard};
+use dc_protocol::input::trial::{Before, Heard, version, ways};
 
 use super::store::Running;
 use super::{TrialStage, words};
@@ -30,7 +30,6 @@ pub(super) fn text(
         None => "The device did not take it.",
     };
     let (vendor, product) = running.ids;
-    let [major, minor] = before.firmware.to_be_bytes();
     let trial = words::trial_words(before.trial);
     let mut text = head(&format!("{}: {result}", trial.title), &System::read());
     // Writing to a `String` cannot fail.
@@ -39,9 +38,14 @@ pub(super) fn text(
         "Brand and model: {}\nProduct id: {vendor:04X}:{product:04X}, model number {}",
         running.name, before.model
     );
-    let _ = writeln!(text, "Firmware: {major:X}.{minor:02X}");
+    let _ = writeln!(text, "Firmware: {}", version(before.trial, before.firmware));
+    let number = if ways(before.trial).len() > 1 {
+        format!(", number {}", running.way)
+    } else {
+        String::new()
+    };
     let _ = writeln!(text, "Not certain: {}", trial.unsure);
-    let _ = writeln!(text, "\nTried: number {}", running.way);
+    let _ = writeln!(text, "\nTried: {}{number}", trial.value);
     let _ = writeln!(text, "Before: {}", hex(before.old()));
     let _ = writeln!(
         text,
