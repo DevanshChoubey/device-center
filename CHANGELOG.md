@@ -3,6 +3,69 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## 0.1.29
+
+Many more settings can be changed, not only read. They come from the maker's own app or data, or from two separate sources that agree. We checked
+none of this on a real device. Where nobody is known to have tried a change on a model, the app and `dcx` say so, and a change counts only when the
+device confirms it.
+
+### Added
+
+- Galaxy Buds: equalizer presets on the Buds Pro, Buds+ and Buds Live, low latency on the Buds Pro and Buds FE, and more choices for touch and hold on
+  the Buds Pro, Buds2, Buds2 Pro and Buds Core.
+- Sony: the WH-CH520 is new. Equalizer presets on the WH-1000XM6. Noise control and equalizer on the WF-1000XM6. Noise control, equalizer bands, DSEE
+  and automatic power off on the WH-1000XM4C. Noise control on the LinkBuds Fit. Voice notifications on the WH-1000XM5, WF-1000XM5, WF-1000XM6, LinkBuds,
+  LinkBuds S, ULT, WF-C500, WF-C510, WF-C700N, WH-CH720N and WI-C100, when the device lists them.
+- `dcx set <device> eq-ten-preset` chooses a preset of Sony's ten-band equalizer.
+- Bose: equalizer and two devices at once on the QuietComfort 45, equalizer on the QuietComfort Ultra Earbuds (2nd Gen), Immersive Audio and all
+  power-off times on the QuietComfort Ultra Headphones, automatic power off on the Headphones 700, and the mode on the QuietComfort Headphones (2nd Gen).
+- Sennheiser: equalizer on the HDB 630, Momentum 5, Momentum True Wireless 4 and Accentum Plus. Noise control and more on the Momentum Sport, Momentum
+  True Wireless 3 and Accentum True Wireless. Sidetone, smart pause, auto answer and automatic power off on more models. Sidetone and sound mode on the
+  Momentum 5.
+- Nothing and CMF: low latency on every model. More equalizer presets, gestures, own curves, in-ear detection, spatial audio and two devices at once,
+  by model. Noise control on the CMF Buds. Settings for the CMF Clip Pro and Headphone (1) Pro.
+- Soundcore: noise control on the Liberty 5, Liberty 3 Pro, Space 2, Space Q45, Space One, Life P3 and R60i NC. The equalizer on the Life P3, Life Q30 /
+  Q30 and Space One Pro. Touch controls on the Liberty 4, Liberty 3 Pro, Sport X20, V20i and R60i NC. Depending on the model also gaming mode, surround
+  sound, wind noise, wearing detection, tones and automatic power off.
+- Soundcore: the Life P2 Mini, A20i, P20i / P25i / R50i, C50i, Q11i, P31i and Sleep A30, until now known by name only, show their status.
+- Jabra: noise control on the Elite Active 75t, Elite 85t and Evolve2 55, equalizer presets on the Elite 85t, in-ear detection and wind noise on the
+  Elite 8 Active, and the HearThrough level and the pause when taken out on the Elite 10.
+- JBL (Linux): the Tune Buds 2 is new, the TUNE BUDS can be changed, and the Tune Flex 2 and Wave Buds 2 get balance and voice prompts.
+- Xiaomi and Redmi: 22 models now take changes, up from 8. New: Redmi Buds 4, 4 Pro, 4 Active, 5, 6, 6 Active, 8 and 8 Active, Xiaomi Buds 3, 3T Pro,
+  4 Pro, 5 and 6, and OpenWear. Each model takes some of noise control, equalizer presets, gestures and low latency. Touch and hold can be set on most
+  of them.
+- vivo TWS 5: noise cancelling level, what transparency lets in, equalizer, game mode and in-ear detection. TWS Air3 Pro: game mode, in-ear detection
+  and two more presets.
+- Huawei: 26 models now take changes, up from 14. New: FreeBuds 4, SE, SE 2, SE 3, SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2+, FreeClip, FreeArc and
+  FreeLace Pro 2. The FreeBuds 5i and Pro 3 get their equalizer. The FreeBuds 3 and 3i, HONOR FlyPods 3 and Magic Earbuds show batteries and firmware.
+- Logitech: how strongly the wheel holds (MX Anywhere 3, MX Master 4), the light of the keys on and off (MX Keys, MX Mechanical), and performance mode
+  (G304, G305), which uses more battery.
+- SteelSeries mice: DPI stages, brightness and buttons of the Rival 3 Gen 2, the polling rate of the Prime Mini, and the sleep time of the Aerox 9
+  Wireless by its receiver.
+- SteelSeries headsets: sidetone and power-off timer of the Arctis 9; battery, sidetone and power-off timer of the Arctis Nova Pro Wireless, Nova 3P and
+  Nova 3X; battery of the Arctis 7P+, 7X+ and Nova 7P.
+- Razer: the second layer of the buttons on most mice, and the effects "Wave" and "When pressed" on most keyboards.
+- MonsGeek, Akko, AJAZZ and related keyboards: the keys of 24 more models can be changed, and six more are found by cable.
+
+### Changed
+
+- Bose: Device Center asks before it turns two devices at once off, as this can disconnect this computer.
+- Sony: the ten-band equalizer is offered only when the headphones list it.
+- Sony WH-XB910N: pause and power off when taken off are gone. The headphones do not have them.
+- Galaxy Buds3 Pro: noise control with one earbud is only shown, and touch and hold offers the voice assistant and noise control. The sources disagree
+  on the rest.
+- Soundcore: on a device with HearID data the equalizer is shown and not changed.
+- Huawei earbuds are offered only the equalizer presets they list themselves.
+- Razer Viper V3 Pro, V2 Pro and Ultimate: the second layer of the buttons is no longer shown or changed. Reports disagree on whether these mice answer
+  for the right layer. The first layer works as before.
+- SteelSeries Aerox 9 Wireless WoW Edition: the polling rate and the buttons are no longer shown or changed. Its firmware handles them in another way
+  than the plain Aerox 9, so a wrong value could not be noticed. DPI stages, brightness and battery work as before.
+
+### Fixed
+
+- CMF Buds 2: spatial audio is sent in the form real ones were seen to take.
+- Windows: scenes and actions wait a moment when Windows refuses their file, instead of failing.
+
 ## 0.1.28
 
 This release also has what was listed for 0.1.27, which was never published.
