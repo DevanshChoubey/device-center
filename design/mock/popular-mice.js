@@ -12,7 +12,7 @@ const POP = (() => {
       vals: { profile: "1", dpi: "1600", stages: "400,800,1600,3200@2", shift: "400", first: "1600", poll: "1000", onboard: "on", map: "shift=Layer 2 while held~2.rear=Volume down~2.front=Volume up" } },
     popx2: { ...logi, name: "Logitech PRO X SUPERLIGHT 2", by: "receiver", pct: 81, dpi: { min: 100, max: 32000, step: 50, stages: 5 }, zones: {}, lod: true, rates: ["125", "250", "500", "1000", "2000", "4000", "8000"],
       vals: { profile: "1", dpi: "1600", stages: "800,1600,3200@1", shift: "800", first: "1600", poll: "1000", lod: "medium", onboard: "on", map: "-" } },
-    popviper: { name: "Razer Viper V3 Pro", kind: "mouse", by: "receiver", tone: "#4caf50", pct: 64, layers: 2, own: RAZER, dpi: { min: 100, max: 30000, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0,
+    popviper: { name: "Razer Viper V4 Pro", kind: "mouse", by: "receiver", tone: "#4caf50", pct: 64, layers: 2, own: RAZER, dpi: { min: 100, max: 30000, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0,
       vals: { dpi: "1600", stages: "400,800,1600,3200,6400@2", poll: "1000", sleep: "300", map: "rear=Layer 2 while held~2.mid=Mute" } }
   };
   /* The second layer, by its own numbers: "2." and the button. What each does when new is nothing. */
@@ -31,7 +31,7 @@ const POP = (() => {
     "pop-hero-buttons": ["What a button does to the mouse itself", sc(H, { "in.key": "shift" }, mp)], "pop-hero-layer2": ["Its second layer", sc(H, { "in.layer": "2", "in.key": "2.rear" }, mp)],
     "pop-hero-layer2-main": ["Second layer: a main button stays", sc(H, { "in.layer": "2", "in.key": "2.left" }, mp)], "pop-hero-reset": ["Put every original back, with lights and DPI", sc(H, { "in.beside": "1" }, { ...mp, dialog: "in-map" })],
     "pop-x2": ["PRO X SUPERLIGHT 2: lift-off distance", sc(X2, { "in.untried": "1" })], "pop-x2-layer2-none": ["Second layer, and no button for it", sc(X2, { "in.layer": "2", "in.key": "2.rear" }, mp)],
-    "pop-viper": ["Viper V3 Pro: buttons", sc(V, { "in.key": "rear" }, mp)], "pop-viper-layer2": ["Viper V3 Pro: second layer", sc(V, { "in.layer": "2", "in.key": "2.mid" }, mp)],
+    "pop-viper": ["Viper V4 Pro: buttons", sc(V, { "in.key": "rear" }, mp)], "pop-viper-layer2": ["Viper V4 Pro: second layer", sc(V, { "in.layer": "2", "in.key": "2.mid" }, mp)],
     "pop-viper-wait": ["A button waiting", sc(V, { "in.key": "mid", [V + ".map"]: "rear=Layer 2 while held~2.mid=Mute>rear=Layer 2 while held~2.mid=Mute~mid=400 DPI while held" }, mp)] } });
   return { devices, second, layerNote, dpiRows, lodRows, scenes, HOLD, ids: Object.keys(devices) };
 })();

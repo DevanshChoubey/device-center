@@ -111,6 +111,9 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.media_not_tried().is_some() {
             all.insert("media_not_tried".to_owned(), json!(true));
         }
+        if s.layer_unsure().is_some() {
+            all.insert("layer_unsure".to_owned(), json!(true));
+        }
         if let Some(why) = k.other_keys {
             all.insert("other_keys".to_owned(), json!(why));
         }

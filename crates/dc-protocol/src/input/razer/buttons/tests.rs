@@ -343,6 +343,7 @@ fn passes(product: u16, args: [u8; 10]) -> bool {
     Frame::new(Family::Razer, report(id, &command(SET, args.to_vec()))).is_ok()
 }
 
+// The guard sees bytes, not the mouse they go to: which mouse takes them is `nothing_is_written_to_the_second_layer_of_a_viper…`.
 #[test]
 fn the_second_layer_is_written_only_where_it_is_changed() {
     let a = [2, 2, 0, 4, 0, 0, 0];
@@ -351,10 +352,10 @@ fn the_second_layer_is_written_only_where_it_is_changed() {
         args[3..].copy_from_slice(&a);
         args
     };
-    assert!(passes(0x00C0, at(4, 1)));
+    assert!(passes(0x00DE, at(4, 1)));
     // Never the main buttons, in no layer.
     for main in [1, 2] {
-        assert!(!passes(0x00C0, at(main, 0)) && !passes(0x00C0, at(main, 1)));
+        assert!(!passes(0x00DE, at(main, 0)) && !passes(0x00DE, at(main, 1)));
     }
     // The number pad of a Naga, since 2026-12-25; and a button that no mouse has.
     assert!(passes(0x00B4, at(0x40, 0)) && passes(0x00B4, at(0x40, 1)));
@@ -362,7 +363,7 @@ fn the_second_layer_is_written_only_where_it_is_changed() {
     // What cannot be put back: a macro.
     let mut macros = at(4, 1);
     macros[3..6].copy_from_slice(&[3, 3, 1]);
-    assert!(!passes(0x00C0, macros));
+    assert!(!passes(0x00DE, macros));
 }
 
 // derived-upstream: OpenMouse-Project/mouse-protocol da38edb5, docs/razer-testing.md lines 398 to 412 (tilt on a side button, the
@@ -467,6 +468,39 @@ fn what_the_second_layer_has_and_cannot_be_put_back_stays() {
     assert_eq!(mouse.keys[&(1, 1, 4)], [3, 3, 1, 2, 3, 0, 0]);
 }
 
+/// A real Viper Mini and, by one of two reports, a Viper V3 Pro answered for the other layer; the rest are of their kind.
+const VIPERS: [u16; 12] = [
+    0x008A, 0x0078, 0x007A, 0x007B, 0x0091, 0x00A5, 0x00A6, 0x00B8, 0x009E, 0x009F, 0x00C0, 0x00C1,
+];
+
+#[test]
+fn nothing_is_written_to_the_second_layer_of_a_viper_that_may_answer_for_the_first() {
+    for product in VIPERS {
+        let model = find(0x1532, product).unwrap();
+        let mut mouse = Mouse::of(model);
+        let reading = mouse.read();
+        assert!(reading.layer_unsure && !reading.layer_not_tried);
+        assert!(reading.offers.iter().all(|o| o.position.0 < 0x100));
+        assert!(reading.map.keys.iter().all(|k| k.position.0 < 0x100));
+        // A copy from before, when the layer was open and something was changed in it: it goes back without that layer.
+        let mut backup = back_up(&reading).unwrap();
+        for ((_, layer, position), block) in &mut mouse.keys {
+            if (*layer, *position) == (1, 4) || (*layer, *position) == (0, 5) {
+                *block = [0; 7];
+            }
+        }
+        let place = KeyPosition(0x104);
+        let end = change(model, 0, &mut backup, place, KeyChange::Off, at(0));
+        assert_eq!(end.err(), Some(NotChanged::NoSuchKey));
+        let end = change(model, 0, &mut backup, KeyPosition(3), HOLDS, at(0));
+        assert_eq!(end.err(), Some(NotChanged::NotPossible));
+        let talk = restore(model, 0, &mut backup, at(5000)).unwrap();
+        mouse.run(talk);
+        assert!(!mouse.writes.is_empty(), "{product:04X}");
+        assert!(mouse.writes.iter().all(|w| w[10] == 0), "{product:04X}");
+    }
+}
+
 #[test]
 fn a_mouse_without_a_second_layer_here_has_no_place_or_button_for_it() {
     let model = find(0x1532, 0x008A).unwrap();
@@ -491,7 +525,7 @@ fn a_second_layer_nobody_changed_on_the_model_says_so() {
         (reading.not_tried, reading.layer_not_tried)
     };
     assert_eq!(says(0x00B7), (false, false));
-    assert_eq!(says(0x00A6), (false, true));
+    assert_eq!(says(0x007D), (false, true));
     // Then the whole mouse says it.
     assert_eq!(says(0x00C3), (true, false));
     // Seen on a Viper V3 Pro SE, a Viper V4 Pro, a Naga V2 HyperSpeed and a Basilisk V3 (freenapse 2957716,
@@ -503,14 +537,13 @@ fn a_second_layer_nobody_changed_on_the_model_says_so() {
 
 // derived-upstream: rztray 6518c4db, crates/rzproto/src/catalog/gen/mice.rs and catalog/verified.rs L108 (Viper V4 Pro),
 // `hypershift: true` for every one of these. A real Viper Mini gives the layer that was written last for either (OpenMouse
-// mouse-protocol da38edb5, viper-mini-hid.test.ts L410-L413), and a Viper V3 Pro too (codec.ts L120-L127): so no Viper but those
-// that others saw to answer, or that had it before.
+// mouse-protocol da38edb5, viper-mini-hid.test.ts L410-L413), and a Viper V3 Pro too (codec.ts L120-L127): so no Viper but the V3
+// Pro SE and the V4 Pro, whose owners changed both and where nobody saw it fail.
 #[test]
-fn every_mouse_whose_buttons_are_changed_has_its_second_layer_but_these_vipers() {
-    const WITHOUT: [u16; 6] = [0x008A, 0x0078, 0x0091, 0x00B8, 0x009E, 0x009F];
+fn every_mouse_whose_buttons_are_changed_has_its_second_layer_but_most_vipers() {
     for mouse in tables::MICE.iter().filter(|m| m.layout.is_some()) {
-        let has = mouse.second != Second::Kept;
-        let without = mouse.products.iter().all(|p| WITHOUT.contains(p));
+        let has = mouse.second.is_open();
+        let without = mouse.products.iter().all(|p| VIPERS.contains(p));
         assert_eq!(has, !without, "{:04X?}", mouse.products);
     }
     for mouse in tables::MICE.iter().filter(|m| m.layout.is_none()) {

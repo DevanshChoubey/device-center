@@ -79,7 +79,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Profiles in the mouse [RZ1] | medium | partly: choosing one on the Basilisk V3, V3 Pro and V3 Pro 35K; `protocol/input/razer/settings.rs` | device | one source or none for the other models |
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
-| Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on five kinds of Viper and the Naga Trinity; `protocol/input/razer/buttons/tables.rs` | device | one Viper answered with the wrong layer |
+| Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on most Vipers and the Naga Trinity; `protocol/input/razer/buttons/tables.rs` | device | one Viper answered with the wrong layer |
 | Lights: off, one colour, breathing, all colours, wave, light when pressed | high | yes; the last two on 42 keyboard ids; `protocol/input/razer/lighting.rs`, `has.rs` | device | on mice the sources have two commands for the last two |
 | Macros, recorded [RZ3] | medium | yes, keys only and while the app runs; `docs/actions.md` | app, some in the device `?` | no mouse clicks or moves; stored macros: `protocol/input/razer/lists.rs` (never sent) |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
@@ -573,7 +573,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Changing the computer (Easy-Switch) | Logitech | (d) the device leaves this computer | the owner | `input/logitech/never.rs` |
 | Low battery threshold | Razer | (b) share of 255 or percent | in Synapse choose 15 % and 30 %, recorded: `07 01` | `input/razer/lists.rs` |
 | Lift-off, calibration | Razer | (e) a wrong value spoils the tracking | nothing for now | the same |
-| Second set of buttons (Hypershift) | Razer Viper, Viper Mini, Viper Mini SE, Viper 8KHz, Viper V3 HyperSpeed | (b) a real Viper Mini answered with the layer written last | both layers of one button read on one of them, before and after a change of the second | `input/razer/buttons/tables.rs` |
+| Second set of buttons (Hypershift) | Razer Vipers but the V3 Pro SE and the V4 Pro | (b) a real Viper Mini answered with the layer written last | both layers of one button read on one of them, before and after a change of the second | `input/razer/buttons/tables.rs` |
 | Macros, new and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
 | Wave, light when pressed | Razer mice, and nine keyboard ids | (b) mice: `03 0D` or `0F 02`; keyboards: another direction or command, or one source | Synapse choosing each once on a mouse that has it | `input/razer/has.rs`, `lighting.rs` |
 | Live effects, a colour for each key | Razer | (b) and (f) | Synapse's custom effect, recorded, on one keyboard | the same |

@@ -1230,6 +1230,7 @@ impl Keys {
             media_not_tried: false,
             firmware: Some(self.firmware),
             layer_not_tried: false,
+            layer_unsure: false,
             depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
             rapid_not_tried: board.magnetic && !Tried::rapid(id, self.firmware),
             offers: board.keys().map(offer).collect(),

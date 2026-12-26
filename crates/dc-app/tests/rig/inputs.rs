@@ -545,6 +545,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         memory: KeyMemory::Stored,
         not_tried: false,
         layer_not_tried: false,
+        layer_unsure: false,
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),

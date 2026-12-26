@@ -712,6 +712,7 @@ impl<'a> Told<'a> {
                 "{kept} Device Center never reads what you {does}: you choose from the list. Letters are those of a \
                  US keyboard."
             );
+            let kept = with(kept, self.s.layer_unsure().map(str::to_owned));
             let not_tried = self.s.keys_not_tried();
             let not_tried = not_tried.or_else(|| self.s.layer_not_tried());
             with(kept, not_tried.or_else(|| self.s.media_not_tried()))

@@ -314,9 +314,10 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
   `p 05 04 01 28`, light when pressed `p 05 05 00 02 01 r g b`. RT calls the light 00, as for the other effects. Where one colour was seen on a real one and these two were not, the page and `dcx` name them as not tried. **Not** on 023F, 028F, 0294, 02A1, 02A2, 02A3, 02B3, 02C9, 02CC: the
   sources have another direction or command, or only one has it. Not on mice: O sends `03:0D` there, RT `0F:02`.
 - **Second layer of buttons (Hypershift)** (since 2026-12-25 on most mice whose buttons are changed): the third byte of `02:0C` and `02:8C` is 1. OM changed it on a Naga V2 HyperSpeed, RT on a Viper V4 Pro (`docs/protocol.md` L353), FN on
-  a Viper V3 Pro, its SE and a Basilisk V3 (`FEATURES.md` L99-L121). RT lists every mouse with it. **Not** on 008A, 0067, 0078, 0091, 00B8, 009E and 009F: a real Viper Mini answers with the layer that was written last, whichever is asked
-  for, and OM says the same of a Viper V3 Pro (da38edb5 `src/razer/codec.ts` L120-L127), against FN's owner. **Open question:** the second layer of the Viper V2 Pro (00A5, 00A6), Viper Ultimate (007A, 007B) and Viper V3 Pro (00C0, 00C1) was
-  open before that was known. What settles it: on one of them, both layers of a button read before and after a change of the second.
+  a Viper V3 Pro, its SE and a Basilisk V3 (`FEATURES.md` L99-L121). RT lists every mouse with it. **Not** on 0067, and not on these Vipers: 008A, 0078, 007A, 007B, 0091, 00A5, 00A6, 00B8, 009E, 009F, 00C0, 00C1: a real Viper Mini answers with the layer that was written last, whichever is asked
+  for, and OM says the same of a Viper V3 Pro (da38edb5 `src/razer/codec.ts` L120-L127), against FN's owner. An answer does not say which layer it is about, so nothing is shown for it
+  either; the copy made before a change still holds what was read, and that layer never goes back. The Viper V3 Pro was open from 0.1.26 and closed on 2026-12-26, because the two reports disagree; the V2 Pro and the
+  Ultimate had only RT's list and their kinship. The V3 Pro SE and the V4 Pro stay open: their owners changed both layers. What opens the others: on a real one, both layers of a button read before and after a change of the second.
 
 ### Profiles
 

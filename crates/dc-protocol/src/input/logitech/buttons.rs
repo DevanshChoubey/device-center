@@ -234,6 +234,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         not_tried: !was_seen(&held.name, Part::Buttons),
         media_not_tried: false,
         firmware: None,
+        layer_unsure: false,
         layer_not_tried: shape.layers
             && was_seen(&held.name, Part::Buttons)
             && !was_seen(&held.name, Part::Layer),

@@ -7,6 +7,10 @@ use crate::peripherals::Kind;
 /// How each of these sentences starts.
 pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
 
+/// Said in the app and by `dcx`.
+const LAYER_UNSURE: &str = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked about \
+                            layer 2.";
+
 impl InputSnapshot {
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.
     #[must_use]
@@ -50,6 +54,13 @@ impl InputSnapshot {
         let keys = self.keys.as_ref()?;
         keys.layer_not_tried
             .then(|| self.told("to change layer 2 of this model yet"))
+    }
+
+    /// Why the second layer of this mouse is neither shown nor changed, when that is for what others saw.
+    #[must_use]
+    pub fn layer_unsure(&self) -> Option<&'static str> {
+        let keys = self.keys.as_ref()?;
+        keys.layer_unsure.then_some(LAYER_UNSURE)
     }
 
     /// The same for turning a key off and for media keys, when only another key was seen to be put on one.

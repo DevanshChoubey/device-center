@@ -103,7 +103,7 @@ it cannot check that.
   Viper V4 Pro ([FR razer_switch.py:267](https://github.com/JSa25/FreeRazer/blob/8d42e801ed4bae53157e712e410366264bc9812e/razer_switch.py#L267)); `02 01 00 k`, the makers' form of a key, was written back by OS (Naga Pro) and
   [NE ledger.toml:2078](https://github.com/worflor/neuron/blob/7adc2dab4a2333fbce7be6df2d57f1f00adbf86b/crates/neuron-core/protocol/ledger.toml#L2078) (Naga V2 Pro). Not taken: `06 01 05 X X Y Y`, the 35K's own thumb button, and
   `0E 01 09/0A 00 14`, the Naga Pro's own tilt: a button that still has it is shown and not changed.
-- **The held layer** is changed since 2026-12-24 on the DeathAdder V2, V2 Pro, V3, V3 Pro and V3 HyperSpeed, the Viper Ultimate, V2 Pro and V3 Pro, and the Basilisk V3 Pro: four projects wrote it to real mice, two
+- **The held layer** is changed since 2026-12-24 on the DeathAdder V2, V2 Pro, V3, V3 Pro and V3 HyperSpeed and the Basilisk V3 Pro, and since 2026-12-25 on most others, but not on most Vipers ([why](../../input-id-audit.md)): four projects wrote it to real mice, two
   of them to one of these (a Viper V3 Pro, a DeathAdder V3 Pro); the others say that nobody has tried it. Sources: [popular-mice.md](../../popular-mice.md). On every other mouse it is read, kept and never written; a Viper Mini
   does not answer for it. The button that holds it, `0C 01 01`, is written in both layers, as MV does; when it does something else again, what it did in the second layer goes back too. No source asked a mouse
   what it does *now* in that layer, so that is not compared, only what is stored.

@@ -37,10 +37,23 @@ pub(super) enum Slots {
 pub(super) enum Second {
     /// It is in the copy, and is not shown.
     Kept,
+    /// The same, because mice of its kind answered with the other layer, or because reports of that disagree. An answer
+    /// does not say which layer it is about.
+    Unsure,
     /// It is changed: the maker's own list gives this mouse one, and two sources changed it on others.
     NotTried,
     /// It is changed, and somebody was seen to change it on this model.
     Tried,
+}
+
+impl Second {
+    /// Whether it is shown and changed.
+    pub(super) const fn is_open(self) -> bool {
+        match self {
+            Self::NotTried | Self::Tried => true,
+            Self::Kept | Self::Unsure => false,
+        }
+    }
 }
 
 /// What kind of device it is.
@@ -485,7 +498,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
-        second: Second::Tried,
+        second: Second::Unsure,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -498,20 +511,21 @@ pub(super) static MICE: &[Mouse] = &[
         ],
     },
     // Viper V2 Pro, Viper V3 Pro SE, Viper Mini SE. Pro Click V2 Vertical.
-    Mouse::new(&[0x00A5, 0x00A6], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
+    Mouse::new(&[0x00A5, 0x00A6], TRIED, SIX).with_one_profile().with_second(Second::Unsure),
     Mouse::new(&[0x00DE, 0x00DF], TRIED, SIX).with_one_profile().with_second(Second::Tried),
-    Mouse::new(&[0x009E, 0x009F], TRIED, SIX).with_one_profile(),
+    Mouse::new(&[0x009E, 0x009F], TRIED, SIX).with_one_profile().with_second(Second::Unsure),
     Mouse::new(&[0x00C7, 0x00C8], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
     // Viper V3 HyperSpeed, Viper V4 Pro, Viper Mini. A real Viper Mini tells the layer that was written last, whichever it is
-    // asked for, and one project saw the same on a Viper V3 Pro (OpenMouse da38edb5, `src/razer/codec.ts` L120-L127). So no Viper
-    // has a second layer here that nobody was seen to read; the two of before 2026-12-25 are asked about in the audit.
-    Mouse::new(&[0x00B8], TRIED, SIX),
+    // asked for, and one project saw the same on a Viper V3 Pro (OpenMouse da38edb5, `src/razer/codec.ts` L120-L127). freenapse
+    // says that its author changed both layers on one. So a Viper has a second layer here only where its owner was seen to change it
+    // and nobody saw it fail: the V3 Pro SE and the V4 Pro.
+    Mouse::new(&[0x00B8], TRIED, SIX).with_second(Second::Unsure),
     Mouse::new(&[0x00E5, 0x00E6], TRIED, SIX).with_second(Second::Tried),
-    Mouse::new(&[0x008A], TRIED, SIX),
+    Mouse::new(&[0x008A], TRIED, SIX).with_second(Second::Unsure),
     // Viper, Viper Ultimate, Viper 8KHz.
-    Mouse::new(&[0x0078], NOT_TRIED, BOTH_SIDES),
-    Mouse::new(&[0x007A, 0x007B], TRIED, BOTH_SIDES).with_profiles().with_second(Second::NotTried),
-    Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles(),
+    Mouse::new(&[0x0078], NOT_TRIED, BOTH_SIDES).with_second(Second::Unsure),
+    Mouse::new(&[0x007A, 0x007B], TRIED, BOTH_SIDES).with_profiles().with_second(Second::Unsure),
+    Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles().with_second(Second::Unsure),
     // DeathAdder V2, V2 Pro, V2 X HyperSpeed.
     Mouse::new(&[0x0084], NOT_TRIED, TWO_DPI).with_profiles().with_second(Second::NotTried),
     Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles().with_id(0x1F).with_second(Second::NotTried),

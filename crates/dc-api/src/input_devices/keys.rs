@@ -104,6 +104,8 @@ pub struct InputKeys {
     /// The same for the second layer of a mouse, when a change in the first was seen
     /// ([`InputSnapshot::layer_not_tried`]).
     pub layer_not_tried: bool,
+    /// Whether the second layer of a mouse is left alone ([`InputSnapshot::layer_unsure`]).
+    pub layer_unsure: bool,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -374,6 +376,7 @@ impl InputSnapshot {
             },
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
+            layer_unsure: reading.layer_unsure,
             media_not_tried: reading.media_not_tried,
             other_keys: backup
                 .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
