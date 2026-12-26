@@ -78,10 +78,11 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
 | Razer keyboards, keypads | 41 | 41: lights, polling rate or keys |
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
-| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness |
+| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless: sent, but it cannot be checked |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel. Mice by receiver: DPI, polling rate, sleep time |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
 | ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
+| MCHOSE mice | 48 | Most: DPI, polling rate, sleep, lift-off, buttons, by model. On Linux many need the `.deb` |
 | Corsair mice, keyboards | 9 | 2: the DPI steps of the Ironclaw RGB and Nightsword RGB |
 | Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | 31: sidetone or power-off time |
 
@@ -107,6 +108,7 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 - **One colour on all devices.** Pick a colour, or Off, for every connected mouse and keyboard whose lights the app can set. "Put back" returns the lights from before.
 - **Actions.** A mouse button or a key opens a program, types a text, presses keys or puts a scene on. The app must be running.
 - **Macros in the mouse.** Store a macro in a Logitech or Razer mouse that has memory for it. It works without the app. Some games forbid macros.
+- **Try it.** A setting that is not certain on your model can be tried on your own device. The old value goes back unless you say that it worked. [For which models](docs/try-it.md).
 - **Scenes.** Keep how your devices are set under a name, and put it all back at once. Noise control can also follow the program in front, but not on GNOME with Wayland.
 - **Keep music quality in calls.** When an app opens the microphone of a Bluetooth headset, music turns dull. One button gives the app another microphone (macOS, and Linux with WirePlumber 0.5 or later). [How it works](docs/music-quality.md).
 - **On your desktop.** Global shortcuts, [widgets for Linux](docs/widgets.md), and [`dcx`](docs/command-line.md) for the terminal and scripts.
