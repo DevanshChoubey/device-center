@@ -336,7 +336,8 @@ fn check(bytes: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(u32::MAX));
     };
     let command = u16::from_le_bytes([*low, *high]);
-    if usize::from(*length) != body.len() || usize::from(*fragment) != body.len().saturating_add(4) {
+    if usize::from(*length) != body.len() || usize::from(*fragment) != body.len().saturating_add(4)
+    {
         return Err(Refusal::NotListed(u32::from(command)));
     }
     let denied = |n: &&NeverSent| n.command == command && n.key.is_none_or(|k| k == *key);
@@ -358,8 +359,7 @@ fn check(bytes: &[u8]) -> Result<(), Refusal> {
         Values::Range(low, high) => matches!(value, [v] if (low..=high).contains(v)),
         Values::Timer => MINUTES.iter().any(|m| timer(*m).as_deref() == Some(value)),
     };
-    fits.then_some(())
-        .ok_or(Refusal::Value(u32::from(command)))
+    fits.then_some(()).ok_or(Refusal::Value(u32::from(command)))
 }
 
 /// Makes the report for `ask` to a Maxwell's dongle.

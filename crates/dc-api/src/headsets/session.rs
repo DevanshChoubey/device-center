@@ -18,7 +18,7 @@ use dc_protocol::headsets::{
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
 use super::{
-    HeadsetSetting, HeadsetSnapshot, HeadsetState, NO_ACCESS, NO_TIMER, battery_reading, invalid, unsupported,
+    HeadsetSetting, HeadsetSnapshot, HeadsetState, NO_TIMER, battery_reading, invalid, unsupported,
 };
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
@@ -804,7 +804,9 @@ impl Session<'_> {
                             return Ok(WriteOutcome::NotConfirmed);
                         }
                         Err(if s.state == HeadsetState::NoAccess {
-                            ApiError::Refused { reason: NO_ACCESS }
+                            ApiError::Refused {
+                                reason: s.no_access,
+                            }
                         } else {
                             ApiError::NotConnected
                         })

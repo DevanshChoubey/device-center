@@ -13,7 +13,10 @@ fn bytes(ask: Ask) -> Vec<u8> {
 // HeadsetControl 580e62d audeze_maxwell_device.hpp (derived-upstream): `06 len route 05 5A len 00 command`.
 #[test]
 fn the_frames_are_those_of_the_sources() {
-    assert_eq!(bytes(Ask::Battery), [6, 7, 0x80, 5, 0x5A, 3, 0, 0xD6, 0x0C, 0]);
+    assert_eq!(
+        bytes(Ask::Battery),
+        [6, 7, 0x80, 5, 0x5A, 3, 0, 0xD6, 0x0C, 0]
+    );
     assert_eq!(bytes(Ask::Dongle), [6, 7, 0, 5, 0x5A, 3, 0, 0xD6, 0x0C, 0]);
     assert_eq!(bytes(Ask::Preset), [6, 8, 0x80, 5, 0x5A, 4, 0, 1, 9, 0, 0]);
     assert_eq!(
@@ -31,11 +34,15 @@ fn the_frames_are_those_of_the_sources() {
     // 15 minutes are 900 seconds, 0x0384.
     assert_eq!(
         bytes(Ask::SetPowerOff(15)),
-        [6, 16, 0x80, 5, 0x5A, 12, 0, 0x82, 0x2C, 1, 0, 1, 0, 0x84, 3, 1, 0, 0x84, 3]
+        [
+            6, 16, 0x80, 5, 0x5A, 12, 0, 0x82, 0x2C, 1, 0, 1, 0, 0x84, 3, 1, 0, 0x84, 3
+        ]
     );
     assert_eq!(
         bytes(Ask::SetPowerOff(0)),
-        [6, 16, 0x80, 5, 0x5A, 12, 0, 0x82, 0x2C, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [
+            6, 16, 0x80, 5, 0x5A, 12, 0, 0x82, 0x2C, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
     );
 }
 
@@ -99,8 +106,9 @@ fn every_command_rests_on_a_source() {
         assert_eq!(s.basis.lacks(s.command), None, "{}", s.name);
     }
     for n in NEVER_SENT {
-        assert!(SENT
-            .iter()
-            .all(|s| s.command != n.command || n.key.is_some_and(|k| k != s.key)));
+        assert!(
+            SENT.iter()
+                .all(|s| s.command != n.command || n.key.is_some_and(|k| k != s.key))
+        );
     }
 }

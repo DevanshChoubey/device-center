@@ -98,6 +98,9 @@ pub struct Model {
     pub curves: Option<Curves>,
     /// Nobody was seen to change a setting on this very model: two sources agree on how.
     pub untried: bool,
+    /// Whether the udev rule file gives access to it on Linux. False while no source shows that nothing
+    /// typed passes its interface.
+    pub linux_rule: bool,
 }
 
 const STEELSERIES: u16 = 0x1038;
@@ -181,6 +184,7 @@ const fn logitech(
         balance: false,
         curves: Some(curves),
         untried: false,
+        linux_rule: true,
     }
 }
 
@@ -206,6 +210,7 @@ const fn steelseries(
         balance: true,
         curves: None,
         untried: false,
+        linux_rule: true,
     }
 }
 
@@ -252,6 +257,7 @@ const fn hyperx(
         balance: false,
         curves: None,
         untried: false,
+        linux_rule: true,
     }
 }
 
@@ -436,6 +442,7 @@ pub static MODELS: &[Model] = &[
         balance: false,
         curves: None,
         untried: false,
+        linux_rule: true,
     },
     hyperx(
         &[0x018B, 0x0696],

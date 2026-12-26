@@ -436,12 +436,26 @@ fn frames_are_padded_to_what_the_interface_declares() {
     assert_eq!(f.padded(2), Some(vec![0, 0x39, 2]));
 }
 
+// Only the Maxwell has no rule: no source shows that nothing typed passes its interface.
+#[test]
+fn only_the_maxwell_is_without_a_udev_rule() {
+    for m in MODELS {
+        assert_eq!(
+            m.linux_rule,
+            m.family != Family::AudezeMaxwell,
+            "{}",
+            m.name
+        );
+    }
+}
+
 // The udev rules of the packages give access to the listed dongles and no others.
 #[test]
 fn the_udev_rules_name_exactly_the_listed_dongles() {
     let rules = include_str!("../../../../../packaging/linux/60-device-center-headsets.rules");
     let mut expected: Vec<String> = MODELS
         .iter()
+        .filter(|m| m.linux_rule)
         .flat_map(|m| m.products.iter().map(|p| (m.vendor, *p)))
         .map(|(v, p)| {
             format!(

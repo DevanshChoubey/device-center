@@ -1114,12 +1114,10 @@ fn a_new_snapshot_offers_what_the_model_has() {
         assert_eq!(s.power_off_choices, m.power_off_choices);
         // Not every model takes the same times.
         let time = m.power_off_choices.last().copied().unwrap_or(5);
-        for setting in [HeadsetSetting::Sidetone(1), HeadsetSetting::PowerOff(time)] {
-            let offered = match setting {
-                HeadsetSetting::Sidetone(_) => m.sidetone,
-                HeadsetSetting::PowerOff(_) => m.power_off,
-                HeadsetSetting::Equalizer(_) => unreachable!("not asked here"),
-            };
+        for (setting, offered) in [
+            (HeadsetSetting::Sidetone(1), m.sidetone),
+            (HeadsetSetting::PowerOff(time), m.power_off),
+        ] {
             assert_eq!(
                 session::Session::allowed(m, setting).is_ok(),
                 offered.is_change(),

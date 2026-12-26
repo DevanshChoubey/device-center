@@ -113,6 +113,24 @@ fn only_the_listed_interface_of_a_listed_dongle_is_found() {
     assert_eq!(found[0].model.name, "Arctis Nova 7 Gen 2");
 }
 
+// A shared or wrong id: the product alone does not make a Maxwell.
+#[test]
+fn a_maxwell_is_found_by_interface_page_and_report_and_not_by_its_id() {
+    const MAXWELL: (u16, u16) = (0x3329, 0x4B19);
+    let tree = Tree::new();
+    let good = descriptor_of(0xFF13, 6);
+    tree.plug("hidraw1", "1-1", MAXWELL, 3, &good);
+    tree.plug("hidraw2", "1-2", MAXWELL, 0, &descriptor_of(0x000C, 6));
+    tree.plug("hidraw3", "1-3", MAXWELL, 0, &descriptor_of(0xFF13, 7));
+    tree.plug("hidraw4", "1-4", (0x3329, 0x4B1A), 0, &good);
+    assert_eq!(tree.bus().dongles(), Ok(vec![]));
+    tree.plug("hidraw5", "1-5", MAXWELL, 0, &good);
+    let found = tree.bus().dongles().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].node, "hidraw5");
+    assert_eq!(found[0].model.name, "Maxwell");
+}
+
 #[test]
 fn a_bluetooth_device_with_a_listed_id_is_not_a_dongle() {
     let tree = nova();

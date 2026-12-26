@@ -39,6 +39,11 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center open this headset'
                              the dongle and plug it in again. If that does not help, install the \
                              rule file that comes with Device Center, \
                              60-device-center-headsets.rules";
+/// The same for a dongle that the rule file leaves out.
+#[cfg(not(windows))]
+pub const NO_ACCESS_NO_RULE: &str = "Linux does not let Device Center open this headset's dongle. \
+                                     Device Center has no rule file for it yet, because it is not \
+                                     known whether anything typed passes the same interface";
 /// Why there is no level while some headsets charge.
 pub const LEVEL_WHILE_CHARGING: &str = "it is charging, and this headset does not say how full it \
                                         is while it charges";
@@ -58,7 +63,7 @@ pub enum HeadsetState {
     Off,
     /// The dongle is plugged in and nothing answered. Some headsets that are off do just that.
     NoAnswer,
-    /// The system does not let this user open the dongle ([`NO_ACCESS`]).
+    /// The system does not let this user open the dongle ([`HeadsetSnapshot::no_access`]).
     NoAccess,
     /// The dongle was unplugged.
     Unplugged,
@@ -157,6 +162,8 @@ pub struct HeadsetSnapshot {
     pub balance: Reading<Balance>,
     /// Nobody was seen to change a setting on this very model.
     pub not_tried: bool,
+    /// What to do when the system does not let this user open its dongle.
+    pub no_access: &'static str,
 }
 
 /// A setting of a headset that can be changed.
@@ -190,7 +197,8 @@ impl HeadsetSetting {
 }
 
 /// Why a headset has no equalizer preset here.
-pub const NO_EQUALIZER: &str = "this headset has no equalizer presets that Device Center can select";
+pub const NO_EQUALIZER: &str =
+    "this headset has no equalizer presets that Device Center can select";
 /// Why a headset has no volume limiter reading here.
 const NO_LIMITER: &str = "Device Center does not read a volume limiter on this headset";
 
@@ -202,6 +210,22 @@ pub fn equalizer_presets(model: &Model) -> &'static [&'static str] {
     } else {
         &[]
     }
+}
+
+/// What to do when the dongle of `model` cannot be opened.
+#[cfg(not(windows))]
+const fn no_access(model: &Model) -> &'static str {
+    if model.linux_rule {
+        NO_ACCESS
+    } else {
+        NO_ACCESS_NO_RULE
+    }
+}
+
+/// What to do when a dongle cannot be opened: Windows has no rules.
+#[cfg(windows)]
+const fn no_access(_model: &Model) -> &'static str {
+    NO_ACCESS
 }
 
 /// The name a headset is listed under.
@@ -261,6 +285,7 @@ impl HeadsetSnapshot {
                 unsupported(NO_BALANCE)
             },
             not_tried: model.untried,
+            no_access: no_access(model),
         }
     }
 
@@ -306,11 +331,7 @@ impl HeadsetSnapshot {
             || unsupported(crate::json::APP_NOT_RUNNING),
             |level| battery_reading(Ok(level), now),
         ));
-        for setting in [
-            &mut self.sidetone,
-            &mut self.power_off,
-            &mut self.equalizer,
-        ] {
+        for setting in [&mut self.sidetone, &mut self.power_off, &mut self.equalizer] {
             unknown(setting);
         }
         unknown(&mut self.volume_limiter);

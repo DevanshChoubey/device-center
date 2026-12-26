@@ -273,7 +273,8 @@ impl HidLink for RawLink {
         if let Some(id) = buffer.first_mut() {
             *id = report;
         }
-        let got = dc_transport_linux::get_input(&self.file, &mut buffer).map_err(|e| failure(&e))?;
+        let got =
+            dc_transport_linux::get_input(&self.file, &mut buffer).map_err(|e| failure(&e))?;
         buffer.truncate(got);
         Ok(Some(buffer))
     }

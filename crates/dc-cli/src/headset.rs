@@ -4,9 +4,7 @@
 use std::sync::Arc;
 
 use clap::Subcommand;
-use dc_api::headsets::{
-    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, NO_ACCESS,
-};
+use dc_api::headsets::{Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets};
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::Clock;
@@ -93,7 +91,7 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
                 say(&text)?;
             }
             match &s.state {
-                HeadsetState::NoAccess => Err(Failure::new(1, format!("{NO_ACCESS}."))),
+                HeadsetState::NoAccess => Err(Failure::new(1, format!("{}.", s.no_access))),
                 HeadsetState::Failed(reason) => Err(Failure::new(1, format!("{reason}."))),
                 HeadsetState::NotReadYet
                 | HeadsetState::On
@@ -131,8 +129,15 @@ fn list(headsets: &Headsets) -> Result<u8, Failure> {
     for s in &all {
         say(&line(s))?;
     }
-    if all.iter().any(|s| s.state == HeadsetState::NoAccess) {
-        return Err(Failure::new(1, format!("{NO_ACCESS}.")));
+    let mut closed: Vec<&str> = all
+        .iter()
+        .filter(|s| s.state == HeadsetState::NoAccess)
+        .map(|s| s.no_access)
+        .collect();
+    closed.sort_unstable();
+    closed.dedup();
+    if !closed.is_empty() {
+        return Err(Failure::new(1, format!("{}.", closed.join(".\n"))));
     }
     Ok(0)
 }

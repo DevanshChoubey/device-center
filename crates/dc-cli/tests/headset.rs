@@ -143,3 +143,56 @@ fn what_is_no_recording_is_refused() {
         (2, "This is not a headset recording.\n")
     );
 }
+
+// derived-upstream: the frames of docs/headset-id-audit.md, "Audeze Maxwell": 83 %, sidetone on at 5, 15
+// minutes, preset 3, the limiter on.
+const MAXWELL: &str = "dongle 3329 4b19
+out 06 07 80 05 5a 03 00 d6 0c 00
+in 07 09 80 05 5d 05 00 d6 0c 00 00 53
+out 06 08 80 05 5a 04 00 83 2c 07 00
+in 07 0a 80 05 5b 06 00 83 2c 00 07 00 01
+out 06 08 80 05 5a 04 00 01 09 2c 00
+in 07 0a 80 05 5b 06 00 01 09 2c 00 00 05
+out 06 08 80 05 5a 04 00 83 2c 01 00
+in 07 11 80 05 5b 0d 00 83 2c 00 01 00 01 00 84 03 01 00 84 03
+out 06 08 80 05 5a 04 00 01 09 00 00
+in 07 0a 80 05 5b 06 00 01 09 00 00 00 03
+out 06 08 80 05 5a 04 00 01 09 28 00
+in 07 0a 80 05 5b 06 00 01 09 28 00 00 88
+";
+
+#[test]
+fn a_maxwell_shows_its_presets_and_selects_one() {
+    let (code, out, _) = dcx(MAXWELL, &["status", "Audeze Maxwell"]);
+    assert_eq!(code, 0, "{out}");
+    for text in [
+        "83%  read ",
+        "5 of 31  read ",
+        "after 15 minutes  read ",
+        "3 Bass Boost  read ",
+        "1 Audeze, 2 Treble Boost, 3 Bass Boost",
+        "on  read ",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+    let select = |says: &str| {
+        let recording = format!(
+            "{MAXWELL}out 06 07 80 05 5a 03 00 d6 0c 00
+in 07 09 80 05 5d 05 00 d6 0c 00 00 53
+out 06 09 80 05 5a 05 00 00 09 00 00 05
+in 07 09 80 05 5b 05 00 00 09 00 00 00
+out 06 08 80 05 5a 04 00 01 09 00 00
+in 07 0a 80 05 5b 06 00 01 09 00 00 00 {says}
+"
+        );
+        dcx(&recording, &["set", "Audeze Maxwell", "equalizer", "5"])
+    };
+    assert_eq!(select("05").0, 0);
+    let (code, out, _) = select("03");
+    assert_ne!(code, 0);
+    assert!(out.contains("Its equalizer preset: 3 Bass Boost"), "{out}");
+    // Eleven is no preset, and nothing is sent.
+    let (code, _, err) = dcx(MAXWELL, &["set", "Audeze Maxwell", "equalizer", "11"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("Give 1 to 10."), "{err}");
+}

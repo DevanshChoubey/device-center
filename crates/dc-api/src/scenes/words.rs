@@ -8,7 +8,6 @@ use crate::bose::BoseSetting;
 use crate::cambridge::CambridgeSetting;
 use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
-use dc_protocol::headsets::guard::maxwell::PRESETS;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
@@ -25,6 +24,7 @@ use crate::soundcore::{Flag, SoundcoreSetting};
 use crate::vivo::VivoSetting;
 use crate::xiaomi::XiaomiSetting;
 use crate::{GalaxySetting, GfpsSetting, ListeningMode, Setting};
+use dc_protocol::headsets::guard::maxwell::PRESETS;
 
 pub(super) const NOISE: &str = "Noise control";
 pub(super) const EQUALIZER: &str = "Equalizer";

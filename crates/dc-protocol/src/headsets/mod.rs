@@ -1,4 +1,4 @@
-//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair and `HyperX`.
+//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX` and Audeze.
 //!
 //! These are not Bluetooth devices. The computer talks to the dongle in HID reports, so this module
 //! has its own recognition ([`models`]: USB ids, interface and usage page) and its own guard

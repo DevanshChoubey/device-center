@@ -5,7 +5,7 @@
 //! comes from the snapshot: `Unsupported` with dc-api's reason where a setting is not offered.
 
 use dc_api::headsets::{
-    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, LEVEL_WHILE_CHARGING, NO_ACCESS,
+    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, LEVEL_WHILE_CHARGING,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
@@ -276,7 +276,7 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
             format!("{from}Plug it in again."),
         ),
         HeadsetState::NoAccess => {
-            let (title, todo) = NO_ACCESS.split_once(". ").unwrap_or((NO_ACCESS, ""));
+            let (title, todo) = s.no_access.split_once(". ").unwrap_or((s.no_access, ""));
             let own = if live {
                 " The battery above is Linux's own reading."
             } else {

@@ -151,12 +151,14 @@ mod bus {
             Ok(self.waiting.pop_front())
         }
 
-        fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        fn input_report(
+            &mut self,
+            report: u8,
+            after: Duration,
+        ) -> Result<Option<Vec<u8>>, HidError> {
             std::thread::sleep(after);
             let [link] = &self.open;
-            link.input(report)
-                .map(Some)
-                .map_err(|e| self.failed(e))
+            link.input(report).map(Some).map_err(|e| self.failed(e))
         }
     }
 }

@@ -1,5 +1,5 @@
 //! The Audeze Maxwell. The frames and answers are typed from the sources in `docs/headset-id-audit.md`,
-//! "Audeze Maxwell" (derived-upstream: audezectl f6dc2c5 `docs/PROTOCOL.md`, HeadsetControl 580e62d
+//! "Audeze Maxwell" (derived-upstream: audezectl f6dc2c5 `docs/PROTOCOL.md`, `HeadsetControl` 580e62d
 //! `audeze_maxwell_device.hpp`); no real capture.
 
 use super::*;
@@ -17,7 +17,7 @@ fn hex(bytes: &[u8]) -> String {
 /// A request to the headset (`route` 80) or the dongle (00).
 fn out(route: u8, body: &[u8]) -> String {
     let n = u8::try_from(body.len()).unwrap();
-    let head = [6, n + 4, route, 5, 0x5A, n, 0];
+    let head = [6, n.saturating_add(4), route, 5, 0x5A, n, 0];
     format!("out {}\n", hex(&[&head[..], body].concat()))
 }
 
@@ -34,10 +34,7 @@ fn reply(messages: &[(u8, &[u8])]) -> String {
 
 fn battery_is(level: u8) -> String {
     out(0x80, &[0xD6, 0x0C, 0])
-        + &reply(&[
-            (0x5B, &[0xD6, 0x0C, 0]),
-            (0x5D, &[0xD6, 0x0C, 0, 0, level]),
-        ])
+        + &reply(&[(0x5B, &[0xD6, 0x0C, 0]), (0x5D, &[0xD6, 0x0C, 0, 0, level])])
 }
 
 fn key(key: u8, value: u8) -> String {
@@ -58,11 +55,7 @@ fn sidetone(on: u8, level: u8) -> String {
 const QUARTER: [u8; 8] = [1, 0, 0x84, 3, 1, 0, 0x84, 3];
 
 fn all_read() -> String {
-    battery_is(83)
-        + &sidetone(1, 5)
-        + &parameter(1, &QUARTER)
-        + &key(0, 3)
-        + &key(0x28, 0x88)
+    battery_is(83) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 3) + &key(0x28, 0x88)
 }
 
 #[test]
@@ -98,8 +91,44 @@ fn a_dongle_that_answers_for_itself_means_the_headset_is_off() {
     let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
     let s = rig.again(&format!("{DONGLE}{off}"));
     assert_eq!(s.state, HeadsetState::Off);
-    assert_eq!(s.sidetone, read(WriteState::Confirmed(5), 0).make_stale(at(1000)));
+    assert_eq!(
+        s.sidetone,
+        read(WriteState::Confirmed(5), 0).make_stale(at(1000))
+    );
     assert!(rig.recorded.finished());
+}
+
+// No source says what an error to the headset's own battery question means, so it is not "off".
+#[test]
+fn an_error_to_the_battery_question_is_no_answer_and_not_off() {
+    let refused = out(0x80, &[0xD6, 0x0C, 0]) + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let s = rig.again(&format!("{DONGLE}{refused}"));
+    assert_eq!(s.state, HeadsetState::NoAnswer);
+    assert_eq!(
+        s.power_off,
+        read(WriteState::Confirmed(15), 0).make_stale(at(1000))
+    );
+    assert!(rig.recorded.finished());
+}
+
+// The rule file does not have its dongle, so it must not be named as the way out.
+#[test]
+#[cfg(not(windows))]
+fn without_access_it_says_that_there_is_no_rule_for_it() {
+    let rig = Rig::new(&format!("{DONGLE}denied\n"));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::NoAccess);
+    assert_eq!(s.no_access, NO_ACCESS_NO_RULE);
+    assert!(!NO_ACCESS_NO_RULE.contains("60-device-center-headsets.rules"));
+    assert_eq!(
+        rig.set(&format!("{DONGLE}denied\n"), HeadsetSetting::Equalizer(2)),
+        Err(ApiError::Refused {
+            reason: NO_ACCESS_NO_RULE
+        })
+    );
+    let nova = Rig::new(&format!("{NOVA}denied\n"));
+    assert_eq!(nova.one().no_access, NO_ACCESS);
 }
 
 #[test]
@@ -193,11 +222,8 @@ fn nothing_is_written_to_a_headset_that_does_not_answer() {
 
 #[test]
 fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
-    let read = battery_is(50)
-        + &sidetone(1, 5)
-        + &parameter(1, &QUARTER)
-        + &key(0, 11)
-        + &key(0x28, 0x80);
+    let read =
+        battery_is(50) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 11) + &key(0x28, 0x80);
     let rig = Rig::new(&format!("{DONGLE}{read}"));
     let s = rig.one();
     assert!(matches!(

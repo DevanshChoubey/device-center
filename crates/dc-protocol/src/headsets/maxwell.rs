@@ -35,10 +35,11 @@ const fn maxwell(products: &'static [u16], untried: bool) -> Model {
         balance: false,
         curves: None,
         untried,
+        linux_rule: false,
     }
 }
 
-/// The PlayStation dongle, on which each change was tried (audezectl f6dc2c5, `docs/PROTOCOL.md` L19-L31).
+/// The `PlayStation` dongle, on which each change was tried (audezectl f6dc2c5, `docs/PROTOCOL.md` L19-L31).
 pub(super) const PS_DONGLE: Model = maxwell(&[0x4B19], false);
 /// The Xbox dongle: its id is in the maker's app; its battery was read, no change was tried.
 pub(super) const XBOX_DONGLE: Model = maxwell(&[0x4B18], true);
@@ -143,9 +144,8 @@ fn minutes(value: &[u8]) -> Result<u8, Invalid> {
 /// What `message` answers to `ask`; `None` when it is no answer to it.
 #[must_use]
 pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
-    let status = |status: u8, answer: Answer| {
-        Some(Ok(if status == 0 { answer } else { Answer::Refused }))
-    };
+    let status =
+        |status: u8, answer: Answer| Some(Ok(if status == 0 { answer } else { Answer::Refused }));
     let (kind, body) = (message.kind, message.body.as_slice());
     match ask {
         Ask::Battery => match (kind, body) {

@@ -42,8 +42,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, GUID, HRESULT, PCWSTR};
 
 use crate::hid::{
-    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device, feature_data,
-    from_win32, padded, strings, wait_ms,
+    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device,
+    feature_data, from_win32, padded, strings, wait_ms,
 };
 
 /// The interface class of HID collections.

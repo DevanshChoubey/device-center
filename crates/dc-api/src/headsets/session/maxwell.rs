@@ -10,13 +10,13 @@ use dc_protocol::headsets::{BatteryReport, Invalid};
 use super::{Battery, Fault, HeadsetSetting, Talk};
 
 /// The pause before each time the reply is asked for, and how often it is: the maker's app does 50 ms and
-/// 25 times (HeadsetControl 580e62d `audeze_maxwell_device.hpp`).
+/// 25 times (`HeadsetControl` 580e62d `audeze_maxwell_device.hpp`).
 const WAIT: Duration = Duration::from_millis(50);
 const READS: u32 = 25;
 /// Reports that can still be waiting from before.
 const STALE: u32 = 8;
 /// The pause between switching sidetone and writing its level: the two without one crashed a real
-/// Maxwell's firmware (HeadsetControl 88630ad).
+/// Maxwell's firmware (`HeadsetControl` 88630ad).
 const AFTER_TOGGLE: Duration = Duration::from_millis(200);
 
 impl Talk<'_> {
@@ -63,7 +63,7 @@ impl Talk<'_> {
     }
 
     /// The level. A headset that is off does not answer; a dongle that still answers for itself says
-    /// that the headset is what is silent.
+    /// that the headset is what is silent. An error is not taken for "off": no source says what it means.
     pub(super) fn maxwell_battery(&mut self) -> Result<Battery, Fault> {
         match self.race(Ask::Battery) {
             Ok(Answer::Battery(Some(charge))) => Ok(Ok(BatteryReport::Level {
@@ -73,7 +73,6 @@ impl Talk<'_> {
             Ok(Answer::Battery(None)) => Ok(Ok(BatteryReport::NotReported)),
             Ok(_) => Err(Fault::NoReply),
             Err(Fault::Invalid(invalid)) => Ok(Err(invalid)),
-            Err(Fault::Declined) => Err(Fault::Off),
             Err(Fault::NoReply) => match self.race(Ask::Dongle) {
                 Ok(_) => Err(Fault::Off),
                 Err(fault) => Err(fault),
