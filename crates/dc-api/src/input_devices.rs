@@ -561,6 +561,13 @@ impl Worker {
             self.rescan();
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
+            // A test that needs no waits says itself when to look.
+            #[cfg(test)]
+            let rest = if talk::QUICK.get() {
+                Duration::from_mins(60)
+            } else {
+                rest
+            };
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {

@@ -41,6 +41,8 @@ struct State {
     upset: Upset,
     /// How often it was plugged in. A handle from before is dead.
     plugs: usize,
+    /// What its identity ends with.
+    port: &'static str,
 }
 
 #[derive(Clone)]
@@ -86,6 +88,7 @@ impl Mouse {
             keeps_nothing: false,
             upset: Upset::default(),
             plugs: 0,
+            port: "",
         })))
     }
 
@@ -300,9 +303,9 @@ impl Walked for Mouse {
         When::Change(if trouble == Trouble::Silent { 17 } else { 0 })
     }
 
-    fn made(dir: &Path, _: &'static str) -> Self {
+    fn made(dir: &Path, port: &'static str) -> Self {
         let mouse = Self::new(dir);
-        mouse.with(|m| m.upset.walks = true);
+        mouse.with(|m| (m.upset.walks, m.port) = (true, port));
         mouse
     }
 
@@ -383,11 +386,12 @@ impl Walked for Mouse {
 impl InputBus for Mouse {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         let ids = (0x046D, 0xC547);
+        let port = self.with(|m| m.port);
         Ok(vec![Interface {
             model: find(ids.0, ids.1).unwrap(),
             ids,
             name: None,
-            identity: b"SYNTHETIC".to_vec(),
+            identity: format!("SYNTHETIC{port}").into_bytes(),
             node: "made-up".to_owned(),
         }])
     }

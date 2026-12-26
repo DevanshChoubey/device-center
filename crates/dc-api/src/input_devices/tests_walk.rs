@@ -291,6 +291,13 @@ impl<M: Walked> Walk<M> {
         // The second mouse says who it is, or not.
         let second = if seed.is_multiple_of(2) { "" } else { "-2" };
         let mice = [M::made(dir.path(), ""), M::made(dir.path(), second)];
+        let who = |m: &M| m.interfaces().unwrap()[0].identity.clone();
+        let alike = who(&mice[0]) == who(&mice[1]);
+        assert_eq!(
+            alike,
+            second.is_empty(),
+            "the walk knows whether they are alike"
+        );
         let port = Port(Arc::new(mice), Arc::default());
         let now = std::sync::atomic::AtomicI64::new(0);
         // Long steps, so that the most changes of a day are never reached.
@@ -305,7 +312,7 @@ impl<M: Walked> Walk<M> {
             originals: BTreeMap::new(),
             records: BTreeMap::new(),
             deleted: None,
-            alike: second.is_empty(),
+            alike,
             unnoticed: false,
             dice: Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
             dir,
