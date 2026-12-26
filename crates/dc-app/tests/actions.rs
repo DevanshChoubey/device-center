@@ -572,6 +572,70 @@ fn another_change_of_the_button_is_never_written_over() {
     }
 }
 
+/// The same with a macro that the mouse stores: one that is there, and a new one.
+#[test]
+fn a_macro_for_the_button_is_never_written_over() {
+    use dc_api::input_devices::{KeyStroke, MacroEnd, MacroId, MacroPress};
+    use dc_app::input_macros::MacroIntent;
+    let which = MacroId::try_from(format!("{:016x}", 7)).unwrap();
+    let a = MacroPress::Key(KeyStroke::new(0, 4).unwrap());
+    let new = [
+        MacroIntent::New(BACK),
+        MacroIntent::Record(true),
+        MacroIntent::Heard(vec![a]),
+        MacroIntent::Record(false),
+        MacroIntent::Store,
+    ];
+    for intents in [&[MacroIntent::Give(BACK, which)][..], &new] {
+        for stage in 0..3 {
+            let mut scene = waits_at(stage);
+            let mouse = scene.mouse;
+            for intent in intents {
+                scene.rig.core_mut().change_macro(mouse, intent.clone());
+            }
+            // One that the mouse is too busy for is not sent, but the person has shown that they want something else.
+            let sent = usize::from(stage < 2);
+            assert_eq!(scene.fake.0.lock().unwrap().macro_asks.len(), sent);
+            scene.fake.0.lock().unwrap().macro_ends = Some(Ok(MacroEnd::Done));
+            go_on(&mut scene);
+            let to_back = |r: &KeyRequest| matches!(r, KeyRequest::One(p, _) if *p == BACK);
+            let written: Vec<_> = scene.written().into_iter().filter(to_back).collect();
+            assert_eq!(written, [], "stage {stage}");
+            assert_eq!(scene.stage(), None);
+        }
+    }
+}
+
+/// Else a button with that macro would do the action too.
+#[test]
+fn an_action_gets_no_key_that_a_macro_presses() {
+    use dc_api::input_devices::{
+        InputMacros, Macro, MacroId, MacroPlay, MacroPress, MacroStep, MacroThere, StoredMacro,
+    };
+    let mut scene = Scene::with(library());
+    let press = MacroPress::Key(key("f16").stroke().unwrap());
+    let made_of = Macro::new(vec![MacroStep { press, wait_ms: 50 }], MacroPlay::Times(1));
+    let one = StoredMacro {
+        id: MacroId::try_from(format!("{:016x}", 7)).unwrap(),
+        name: "Rapid fire".to_owned(),
+        made_of: made_of.unwrap(),
+        there: MacroThere::Whole,
+        on: Vec::new(),
+        can_delete: true,
+        can_hide: false,
+        stays: None,
+    };
+    let macros = InputMacros::made_up((99, 100), 0, vec![one]);
+    scene.fake.0.lock().unwrap().list[0].macros = Some(rig::inputs::read(macros));
+    scene.rig.advance_ms(2_000);
+    scene.give("Sign-off");
+    let stage = scene.stage();
+    assert!(
+        matches!(stage, Some(GiveStage::System(k)) if k != key("f16")),
+        "{stage:?}"
+    );
+}
+
 /// Every original is put back, or another profile is chosen, while giving waits.
 #[test]
 fn a_change_of_all_buttons_ends_it_too() {

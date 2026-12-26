@@ -121,7 +121,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
 }
 
 /// The key `query` names, of a device that has these.
-fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failure> {
+pub(crate) fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failure> {
     let plain = |text: &str| text.trim().to_lowercase().replace(' ', "-");
     let number = query.strip_prefix('#').and_then(|n| n.parse().ok());
     let mut found = has.offers.iter().filter(|o| match number {
@@ -151,7 +151,7 @@ fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failure> {
 }
 
 /// The keys of a device, read now.
-fn read(devices: &InputDevices, device: &InputSnapshot) -> Result<InputKeys, Failure> {
+pub(crate) fn read(devices: &InputDevices, device: &InputSnapshot) -> Result<InputKeys, Failure> {
     let read = devices.read_keys(device.peripheral.id).wait();
     read.map_err(|e| failed(&e))?;
     now(devices, device.clone())

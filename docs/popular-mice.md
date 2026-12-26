@@ -156,7 +156,7 @@ G HUB's list is from GH's inventory, which cites Logitech's own manual and suppo
 | Low power mode below a battery level | – | yes | missing | the mouse | `07/01` is on `NEVER_SENT`: the sources disagree on its values |
 | Performance or endurance mode (8090) | some mice | – | missing | the mouse | FE read it; no two sources for these mice |
 | Bunny hop filter of the wheel | Superlight 2, PRO 2 (8.4) | – | missing | the mouse | byte 37 of format 7: only R says what the values mean |
-| Macros without repeat | yes, also in the mouse (4) | yes, also in the mouse on some | missing | the mouse or the app | Logitech: another part of the memory, written like a profile; several real sources (OE, P). A next step. Razer: `06/03`, `06/0A` are on `NEVER_SENT` |
+| Macros without repeat | yes, also in the mouse (4) | yes, also in the mouse on some | built 2026-12-25, not tried by us | the mouse | [stored-macros.md](research/stored-macros.md). Only new macros in free places; `06/0A` stays on `NEVER_SENT` |
 | Macros that repeat, toggle, or have steps for press, hold and release; text; start a program | yes (4) | yes | missing | the app | below, "A program that runs" |
 | Double click, turbo button | by a macro | yes | missing | the mouse (Razer `0B`, `0E`) | two sources (FN, RT). Left out: some games treat it as cheating |
 | Profiles that switch by the program in front | yes (6.1) | yes | missing | the app | below |

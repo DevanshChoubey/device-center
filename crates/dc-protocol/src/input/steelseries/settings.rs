@@ -986,6 +986,17 @@ impl Talk {
     }
 }
 
+/// Whether the brightness of `model` can be changed.
+pub(in crate::input) fn is_lit(model: &Model) -> bool {
+    let light = |h: &Has| {
+        matches!(
+            h,
+            Has::Brightness | Has::AirBrightness(_) | Has::CoreBrightness
+        )
+    };
+    has(model).iter().any(light)
+}
+
 /// Starts asking `model` for its settings. `None` when none are known.
 pub(in crate::input) fn read(model: &'static Model) -> Option<Box<dyn Dialog>> {
     let all = has(model);

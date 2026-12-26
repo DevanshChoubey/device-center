@@ -26,8 +26,9 @@ use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
 use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
+use crate::one_colour::OneColour;
 use crate::prefs::{Appearance, Prefs, Settings};
-use crate::route::{Route, SubPage};
+use crate::route::{InputSub, Route, SubPage};
 use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
@@ -53,6 +54,7 @@ mod batteries;
 mod find;
 mod music;
 mod notices;
+mod one_colour;
 mod programs;
 mod scenes;
 mod sound_presets;
@@ -178,6 +180,8 @@ pub struct AppCore {
     pub checks: Checks,
     /// Our own named sets of settings.
     pub scenes: SceneHub,
+    /// One colour on all mice and keyboards.
+    pub one_colour: OneColour,
     /// What a mouse button or a key can do.
     pub actions: crate::actions::ActionHub,
     /// What the scene that is being put on sent.
@@ -270,6 +274,7 @@ impl AppCore {
             input_devices: InputHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
+            one_colour: OneColour::default(),
             actions: crate::actions::ActionHub::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
@@ -489,6 +494,8 @@ impl AppCore {
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
             | self.tick_programs()
+            // Before the scenes: one can ask the same device next, and then its answer is gone.
+            | self.tick_one_colour()
             | self.tick_actions()
             | self.tick_scenes(&writes)
             | self.tick_updates();
@@ -496,6 +503,9 @@ impl AppCore {
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = self.one_colour_due() {
+            repaint_after = repaint_after.min(due);
         }
         if let Some(due) = self.programs_due_in() {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));
@@ -540,7 +550,12 @@ impl AppCore {
             && idle.is_none_or(|left| !left.is_zero());
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
-            Route::Input(id, _) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
+                if seen =>
+            {
+                Some((id, Part::Macros))
+            }
             Route::Device(_)
             | Route::Home
             | Route::Batteries
@@ -548,6 +563,7 @@ impl AppCore {
             | Route::Input(..)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::Settings
             | Route::AddDevice => None,
@@ -935,6 +951,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::Home
             | Route::Batteries
@@ -963,6 +980,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::Home
             | Route::Batteries
@@ -991,6 +1009,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::Home
             | Route::Batteries
@@ -1341,10 +1360,16 @@ impl AppCore {
             }
             self.scenes.deleting = false;
             self.scenes.adding = None;
+            if self.route == Route::OneColour {
+                self.leave_lights();
+            }
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }
             self.route = route;
+            if route == Route::OneColour {
+                self.open_lights();
+            }
             // Nobody sees a recording of keys on another page, and it would take the next shortcut pressed.
             self.cancel_record();
             // G123 (c): the address is hidden again once its page is left.

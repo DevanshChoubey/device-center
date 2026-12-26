@@ -30,16 +30,19 @@ use dc_core::input_keys::{
 use super::settings::{Command, PROFILE, PROFILES, profiles};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
-use crate::input::guard::Frame;
+use crate::input::guard::{Frame, Refused};
 use crate::input::keys::printed;
 use crate::input::keys::{
-    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
+    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO, RawKey,
+    RestorePlan,
 };
+use crate::input::macros::{ButtonTo, MacroCopy};
 use crate::input::{Exchange, Family, Model, Plug, find};
 
 pub(in crate::input) use blocks::decode;
 use blocks::{FUNCTIONS, HOLD, can_write, can_write_key, decode_key, encode};
 use keyboards::KEYBOARDS;
+use macros::MacroUse;
 use tables::{Button, Kind, MICE, Mouse, Profile, Second, Slots};
 
 /// What one button does: what, how many bytes follow, and those bytes.
@@ -148,6 +151,18 @@ impl Mouse {
     /// Whether a person can still click, which only a mouse is for.
     fn can_click(&self, keys: &[RawKey]) -> bool {
         self.kind != Kind::Mouse || has_left(keys)
+    }
+
+    /// The bytes of a button after `change`, when it had `original` first.
+    fn after(&self, original: Block, change: KeyChange) -> Result<Block, NotChanged> {
+        match change {
+            KeyChange::Original => Ok(original),
+            KeyChange::Off
+            | KeyChange::Mouse(_)
+            | KeyChange::Key(_)
+            | KeyChange::Media(_)
+            | KeyChange::Function(_) => self.encode(change).ok_or(NotChanged::NotPossible),
+        }
     }
 
     /// The bytes for `change`; `None` when it has no such function, or for the original.
@@ -399,6 +414,8 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
     };
     let offer = |k: &RawKey| {
         let button = mouse.buttons.iter().find(|b| b.0 == k.position)?;
+        let macros = mouse.kind == Kind::Mouse && macros::played(k.block).is_some();
+        let plays = macros.then_some(PLAYS_MACRO);
         Some(KeyOffer {
             position: mouse.place(k),
             name: if k.layer == NORMAL {
@@ -406,7 +423,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
             } else {
                 format!("Layer 2, {}", button.1)
             },
-            read_only: button.2.or(kept).map(str::to_owned),
+            read_only: button.2.or(kept).or(plays).map(str::to_owned),
         })
     };
     let layout = mouse.layout.filter(|_| kept.is_none());
@@ -484,6 +501,10 @@ enum Step {
     Before(usize),
     /// Whether the same profile is still in use.
     SameProfile,
+    /// The length of the macro that a button is to get, right before the button is written.
+    Length,
+    /// Its part that begins here.
+    Part(usize),
     /// Which of the writes.
     Write(usize),
     /// The whole map again.
@@ -526,6 +547,14 @@ pub struct Buttons {
     /// Places where the mouse does something else now than it stored.
     not_live: Vec<KeyPosition>,
     found: Found,
+    /// The macros of ours that were just read back: a button may be changed to one of them, and from one.
+    macros: Vec<MacroCopy>,
+    /// The one of them that the button is to get. It is read back once more before the button is written.
+    gives: Option<MacroCopy>,
+    /// What is still to be read back right before the write: the macro that the button plays now, and the one it gets.
+    checks: Vec<MacroCopy>,
+    /// Nothing is written.
+    only_looks: bool,
     outcome: Option<KeyOutcome>,
 }
 
@@ -554,6 +583,10 @@ impl Buttons {
             wrote: false,
             not_live: Vec::new(),
             found: Found::default(),
+            macros: Vec::new(),
+            gives: None,
+            checks: Vec::new(),
+            only_looks: false,
             outcome: None,
         })
     }
@@ -585,6 +618,55 @@ impl Buttons {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
+        Self::change_to(model, (backup, false), position, |mouse, original| {
+            mouse.after(original, change)
+        })
+    }
+
+    /// The same for a macro of `ours`, or for a button that plays one of them. Any other macro is one that could not be put
+    /// back, as before.
+    pub(in crate::input) fn with_macros(
+        model: &'static Model,
+        (backup, no_original): (&KeyBackup, bool),
+        position: KeyPosition,
+        to: ButtonTo<'_>,
+        ours: &[&MacroCopy],
+    ) -> Result<Self, NotChanged> {
+        let mut talk = match to {
+            ButtonTo::Key(change) => {
+                Self::change_to(model, (backup, no_original), position, |mouse, original| {
+                    mouse.after(original, change)
+                })?
+            }
+            ButtonTo::Macro(new) => {
+                Self::change_to(model, (backup, no_original), position, |mouse, _| {
+                    let of_a_mouse = mouse.kind == Kind::Mouse;
+                    let block = macros::block(new.copy()).filter(|_| of_a_mouse);
+                    block.ok_or(NotChanged::NotPossible)
+                })?
+            }
+        };
+        talk.macros = ours.iter().map(|c| (*c).clone()).collect();
+        if let ButtonTo::Macro(new) = to {
+            talk.macros.push(new.copy().clone());
+            talk.gives = Some(new.copy().clone());
+        }
+        Ok(talk)
+    }
+
+    /// With `true` it ends before its first write: the button can be changed then.
+    pub(in crate::input) fn only_looks(mut self, only_looks: bool) -> Self {
+        self.only_looks = only_looks;
+        self
+    }
+
+    /// Changes a button to what `to` makes of the original.
+    fn change_to(
+        model: &'static Model,
+        (backup, no_original): (&KeyBackup, bool),
+        position: KeyPosition,
+        to: impl FnOnce(&Mouse, Block) -> Result<Block, NotChanged>,
+    ) -> Result<Self, NotChanged> {
         let mouse = mouse(model).ok_or(NotChanged::Model)?;
         let (layer, position) = position.of_layer();
         let button = mouse.buttons.iter().find(|b| b.0 == position);
@@ -596,17 +678,10 @@ impl Buttons {
         let original = backup.block_in(layer, *position);
         // A button that the mouse in hand did not have is not in its backup.
         let original = original.ok_or(NotChanged::BadBackup)?;
-        if !mouse.can_write(original) {
+        if !mouse.can_write(original) && !no_original {
             return Err(NotChanged::NoWayBack);
         }
-        let block = match change {
-            KeyChange::Original => original,
-            KeyChange::Off
-            | KeyChange::Mouse(_)
-            | KeyChange::Key(_)
-            | KeyChange::Media(_)
-            | KeyChange::Function(_) => mouse.encode(change).ok_or(NotChanged::NotPossible)?,
-        };
+        let block = to(mouse, original)?;
         let both = layer == NORMAL && mouse.changes(HELD);
         let beside = both
             .then(|| backup.block_in(HELD, *position))
@@ -644,6 +719,7 @@ impl Buttons {
             Step::Profile | Step::SameProfile => Some((PROFILE, vec![0; length.into()])),
             Step::Profiles => Some((PROFILES, vec![0; 6])),
             Step::Before(i) | Step::After(i) => self.places().nth(i).map(|p| ask(profile, p)),
+            Step::Length | Step::Part(_) => self.about_macro().map(|k| (k.id, k.arguments)),
             Step::Write(i) => self.writes.get(i).map(|k| {
                 let place = [profile, k.position, k.layer];
                 (set, place.into_iter().chain(k.block).collect())
@@ -653,6 +729,101 @@ impl Buttons {
                 Some(ask(LIVE, (key.layer, key.position)))
             }
             Step::Done => None,
+        }
+    }
+
+    /// The question about the macro that is read back.
+    fn about_macro(&self) -> Option<macros::Key> {
+        let copy = self.checks.first()?;
+        let (id, arguments) = match self.step {
+            // Its number, and how long it is.
+            Step::Length => (
+                macros::SIZE,
+                macros::part(copy, 0, false)?.get(..2)?.to_vec(),
+            ),
+            Step::Part(from) => (macros::READ, macros::part(copy, from, false)?),
+            Step::Profile
+            | Step::Profiles
+            | Step::Before(_)
+            | Step::SameProfile
+            | Step::Write(_)
+            | Step::After(_)
+            | Step::Live(_)
+            | Step::Done => return None,
+        };
+        Some(macros::Key {
+            id,
+            arguments,
+            round: 0,
+        })
+    }
+
+    /// Takes in what the mouse says of that macro: the button is written once all of it was the same.
+    fn take_macro(&mut self, said: &[u8]) {
+        let Some(copy) = self.checks.first() else {
+            return;
+        };
+        let same = match self.step {
+            Step::Length => {
+                let size = said.get(2..).and_then(<[u8]>::first_chunk::<4>);
+                size.is_some_and(|s| {
+                    usize::try_from(u32::from_be_bytes(*s)) == Ok(copy.bytes().len())
+                })
+            }
+            Step::Part(from) => {
+                let part = copy
+                    .bytes()
+                    .get(from..)
+                    .and_then(|b| b.chunks(macros::PART).next());
+                part.is_some_and(|p| said.get(7..).is_some_and(|s| s.starts_with(p)))
+            }
+            Step::Profile
+            | Step::Profiles
+            | Step::Before(_)
+            | Step::SameProfile
+            | Step::Write(_)
+            | Step::After(_)
+            | Step::Live(_)
+            | Step::Done => return,
+        };
+        if !same {
+            return self.end(KeyOutcome::Refused(NotChanged::MacroGone));
+        }
+        let next = if let Step::Part(from) = self.step {
+            macros::parts(copy).find(|p| *p > from)
+        } else {
+            Some(0)
+        };
+        if next.is_none() {
+            self.checks.remove(0);
+        }
+        match next {
+            Some(from) => self.go_to(Step::Part(from)),
+            None if self.checks.is_empty() => self.write_or_compare(),
+            None => self.go_to(Step::Length),
+        }
+    }
+
+    fn hear_macro(&mut self, key: &macros::Key, report: &[u8]) {
+        match macros::hear(self.mouse.transaction(self.model), key, report) {
+            macros::Heard::Said(said) => self.take_macro(&said),
+            macros::Heard::Refused if self.questions < REFUSALS => self.sent = false,
+            // It gives no length for a macro that is not there. One that has a length and refuses its bytes is there.
+            macros::Heard::Refused => {
+                let why = if matches!(self.step, Step::Part(_)) {
+                    NotChanged::MacroUnread
+                } else {
+                    NotChanged::MacroGone
+                };
+                self.end(KeyOutcome::Refused(why));
+            }
+            macros::Heard::Busy | macros::Heard::Asleep => self.ask_again(),
+            macros::Heard::NotYet => {
+                self.reads = self.reads.saturating_add(1);
+                if self.reads >= READS {
+                    self.ask_again();
+                }
+            }
         }
     }
 
@@ -686,6 +857,8 @@ impl Buttons {
             | Step::Profiles
             | Step::Before(_)
             | Step::SameProfile
+            | Step::Length
+            | Step::Part(_)
             | Step::After(_)
             | Step::Live(_)
             | Step::Done => self.end(self.broken_off(error)),
@@ -762,7 +935,8 @@ impl Buttons {
                 }
                 self.live(i.saturating_add(1));
             }
-            Step::Done => {}
+            // These are taken in by `take_macro`.
+            Step::Length | Step::Part(_) | Step::Done => {}
         }
     }
 
@@ -865,11 +1039,15 @@ impl Buttons {
                 self.writes = differing(&self.asked, &self.raw);
                 let back = |new: &RawKey| {
                     let now = self.raw.iter().find(|k| same_place(k, new));
-                    now.is_some_and(|k| self.mouse.can_write(k.block))
+                    now.is_some_and(|k| self.mouse.can_write(k.block) || self.is_ours(k.block))
                 };
                 if !self.writes.iter().all(back) {
                     return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
                 }
+                let now = self.raw.iter().find(|k| same_place(k, &new));
+                let plays = |c: &&MacroCopy| macros::block(c) == now.map(|k| k.block);
+                let old = self.macros.iter().find(plays).cloned();
+                self.checks = old.into_iter().chain(self.gives.clone()).collect();
                 if !self.writes.is_empty() && !self.mouse.can_click(&self.asked) {
                     return self.end(KeyOutcome::Refused(NotChanged::LeftClick));
                 }
@@ -888,8 +1066,19 @@ impl Buttons {
                 self.asked = backup;
             }
         }
+        if self.only_looks {
+            self.end(KeyOutcome::Read(self.reading(profile)));
+        } else if !self.checks.is_empty() && (!self.writes.is_empty() || self.gives.is_some()) {
+            // Also when the button plays the one it is given already: "done" says that this one is there.
+            self.go_to(Step::Length);
+        } else {
+            self.write_or_compare();
+        }
+    }
+
+    fn write_or_compare(&mut self) {
         if self.writes.is_empty() {
-            self.compare(profile);
+            self.compare(self.profile.unwrap_or(LIVE));
         } else {
             self.go_to(Step::Write(0));
         }
@@ -928,6 +1117,34 @@ impl Buttons {
         } else {
             self.compare(self.profile.unwrap_or(LIVE));
         }
+    }
+
+    /// Whether these are the bytes of a button that plays a macro of ours.
+    fn is_ours(&self, block: Block) -> bool {
+        self.macros.iter().any(|m| macros::block(m) == Some(block))
+    }
+
+    /// The report of this step. A macro is put on a button only with the proof that it is ours.
+    fn frame(&self, bytes: Vec<u8>) -> Result<Frame, Refused> {
+        let key = match self.step {
+            Step::Write(i) => self.writes.get(i),
+            Step::Profile
+            | Step::Profiles
+            | Step::Before(_)
+            | Step::SameProfile
+            | Step::Length
+            | Step::Part(_)
+            | Step::After(_)
+            | Step::Live(_)
+            | Step::Done => None,
+        };
+        let Some(key) = key.filter(|k| self.is_ours(k.block)) else {
+            return Frame::new(Family::Razer, bytes);
+        };
+        let profile = self.profile.unwrap_or(LIVE);
+        let of = (self.mouse, self.model);
+        let by = MacroUse::button(of, profile, *key, &self.macros).ok_or(Refused)?;
+        Frame::razer_macro(bytes, &by)
     }
 
     fn reading(&self, profile: u8) -> KeyReading {
@@ -1008,10 +1225,13 @@ impl KeyDialog for Buttons {
             Kind::Keyboard(_) if !matches!(id, PROFILE | PROFILES) => {
                 Command::new(id, length, args)
             }
+            Kind::Mouse if let Some(key) = self.about_macro() => {
+                Command::new(id, macros::length(&key), args)
+            }
             Kind::Mouse | Kind::Keyboard(_) => command(id, args),
         };
         let bytes = report(self.mouse.transaction(self.model), &command);
-        let Ok(frame) = Frame::new(Family::Razer, bytes) else {
+        let Ok(frame) = self.frame(bytes) else {
             self.end(self.broken_off(ReadError::FeatureNotOnModel));
             return None;
         };
@@ -1027,6 +1247,9 @@ impl KeyDialog for Buttons {
     }
 
     fn answer(&mut self, report: &[u8]) {
+        if let Some(key) = self.about_macro() {
+            return self.hear_macro(&key, report);
+        }
         match self.reply(report) {
             Reply::Args(args) => self.take(args),
             Reply::Asleep => self.ask_again(),
@@ -1051,6 +1274,7 @@ mod blocks;
 #[cfg(test)]
 mod keyboard_tests;
 mod keyboards;
+pub(in crate::input) mod macros;
 mod tables;
 #[cfg(test)]
 mod tests;

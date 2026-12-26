@@ -88,6 +88,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a Logitech report about a sector for macros against what `may` allows: reading one, or writing the one
+    /// sector that it was made for. [`Self::logitech`] refuses every sector beyond the profiles.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_macro(bytes: Vec<u8>, may: &logitech::MacroUse) -> Result<Self, Refused> {
+        let command = logitech::macro_command(&bytes, may);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a change of the one light of a Razer mouse that takes it by the number 0. [`Self::new`] refuses that number, for
     /// every other device and as a question.
     ///
@@ -117,6 +128,18 @@ impl Frame {
     pub fn steelseries_own(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = steelseries::own_of(product, &bytes);
         let listed = command.and_then(|c| on_list(Family::SteelSeries, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a write about a macro of a Razer mouse against what allows it: a new macro under a free number, a button that
+    /// plays a macro of ours, or deleting one of ours that nothing plays. The owner allowed these on 2026-12-25, and only
+    /// these. [`Self::new`] refuses all of them.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` was not made for exactly these bytes.
+    pub fn razer_macro(bytes: Vec<u8>, by: &razer::MacroUse) -> Result<Self, Refused> {
+        let command = razer::macro_command(&bytes, by);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 

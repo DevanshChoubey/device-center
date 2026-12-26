@@ -86,6 +86,7 @@ pub mod json;
 mod manager;
 pub mod noise;
 pub mod nothing;
+pub mod one_colour;
 pub mod oppo;
 mod pairing;
 pub mod passive;

@@ -252,6 +252,12 @@ fn what_nobody_was_seen_to_change_here_is_marked() {
     );
     assert_eq!(known(0x022A).new_effects, [LightEffect::Reactive]);
     assert_eq!(known(0x0257).new_effects, []);
+    // Their direction and speed are not read, so what goes back can differ, which "One colour" says before.
+    let traits = crate::input::settings::light_traits(model(0x0257), &known(0x0257));
+    assert_eq!(
+        traits.partly_read,
+        [LightEffect::Wave, LightEffect::Reactive]
+    );
     assert_eq!(known(V3_PRO).new_effects, []);
     // Also after a change.
     let rate = InputSetting::PollingRate(500);

@@ -88,6 +88,20 @@ impl InputSnapshot {
             .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
+    /// The same for storing a macro; on a model where that was seen, for what nobody was seen to put in one.
+    #[must_use]
+    pub fn macros_not_tried(&self) -> Option<String> {
+        let macros = self.macros.as_ref()?.value()?;
+        let what = match (macros.not_tried, macros.combos_not_tried) {
+            (true, _) => "to store a macro on this model yet",
+            (false, true) => "a macro with Ctrl, Shift, Alt, Win or a click on this model yet",
+            (false, false) => return None,
+        };
+        Some(format!(
+            "{NOT_TRIED_START} {what}. It counts only when the mouse gives the macro back unchanged."
+        ))
+    }
+
     /// One sentence for both, for a page that has both.
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {

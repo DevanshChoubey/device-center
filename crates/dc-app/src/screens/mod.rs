@@ -99,6 +99,7 @@ pub mod kit;
 pub mod microphone;
 pub mod music;
 mod notices;
+pub mod one_colour;
 pub mod oppo;
 mod rail;
 pub mod report;
@@ -138,6 +139,8 @@ pub enum Intent {
     /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
     /// the changes. For all of them this only opens the dialog that asks first.
     ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),
+    /// Something about the macros that a mouse stores. Deleting one only opens the dialog that asks first.
+    Macro(DeviceId, crate::input_macros::MacroIntent),
     /// Say which copy of what the keys did is the original.
     ChooseKeyCopy(DeviceId, dc_api::input_devices::KeyCopyChoice),
     /// Confirm the dialog "Put every original back?": one request, for the device it names.
@@ -206,6 +209,8 @@ pub enum Intent {
     Check(check::CheckIntent),
     /// Something on a page of the scenes, or their line on Home.
     Scene(scenes::SceneIntent),
+    /// Something on the page of one colour on all devices.
+    OneColour(crate::one_colour::OneIntent),
     /// Something a page about actions asks for.
     Action(crate::actions::ActionIntent),
     /// "Report that it works": a step of it.

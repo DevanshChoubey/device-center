@@ -24,7 +24,7 @@ use super::mouse;
 use super::parse::{self, SPEEDS, TIMERS};
 use super::wire::{self, INFO, packet};
 use crate::input::guard::Frame;
-use crate::input::settings::{Dialog, Glance, InUse, Settings};
+use crate::input::settings::{Dialog, Glance, InUse, LightBytes, Settings};
 use crate::input::{Exchange, Family, Kind, Model, Plug};
 
 /// How often a question is asked before it is given up.
@@ -46,6 +46,10 @@ const RATE: &str = "This is the rate stored in the keyboard. Some keyboards do n
 const LIGHTS_AFTER: [u16; 3] = [120, 180, 600];
 /// The same for deep sleep (3163, 3488, 3599 and 4258).
 const DEEP_AFTER: [u16; 4] = [600, 1200, 1680, 1800];
+
+/// How far the answer to the question for the light goes into a report: the seven bytes that are known. No source says
+/// what the ones behind them hold.
+const LIGHT_TOLD: usize = 8;
 
 /// Starts reading every setting.
 pub(crate) fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
@@ -121,6 +125,7 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
         same: 0,
         checking: false,
         values: Vec::new(),
+        light: Vec::new(),
     })
 }
 
@@ -458,6 +463,8 @@ struct Talk {
     /// Whether the model id is asked in between, to see that it is not busy.
     checking: bool,
     values: Vec<parse::Read>,
+    /// What it answered to the question for its light, without the command.
+    light: Vec<u8>,
 }
 
 impl Talk {
@@ -553,6 +560,9 @@ impl Talk {
             Stage::Read(mut left) => {
                 let command = left.pop();
                 if let (Some(report), Some(command)) = (report, command) {
+                    if command == wire::GET_LIGHT {
+                        self.light = report.get(1..LIGHT_TOLD).unwrap_or_default().to_vec();
+                    }
                     self.values.extend(parse::read(board, command, report));
                 }
                 self.go_to(if left.is_empty() {
@@ -692,6 +702,15 @@ impl Dialog for Talk {
             Heard::Answer(report) => self.weigh(&report),
             Heard::Away => self.go_to(Stage::Done),
         }
+    }
+
+    fn light_bytes(&self) -> Option<LightBytes> {
+        let board = self.board.filter(|_| !self.light.is_empty())?;
+        Some(LightBytes {
+            model: board.id,
+            bytes: self.light.clone(),
+            settled: board.may.lights.colours.is_some(),
+        })
     }
 
     fn settings(&self) -> Settings {

@@ -21,6 +21,7 @@ pub(super) mod buttons;
 pub(super) mod dialog;
 mod glow;
 mod line;
+pub(super) mod macros;
 mod models;
 mod never;
 mod office;
@@ -31,12 +32,19 @@ mod wire;
 pub use models::MODELS;
 pub(super) use models::has_battery;
 pub use never::NEVER_SENT;
-pub use wire::{SENT, command_of, command_of_feature};
+pub(super) use wire::macro_command;
+pub use wire::{MacroUse, SENT, command_of, command_of_feature};
 
 use wire::{
     BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,
     ROOT_FEATURE, SLOTS, UNIFIED_BATTERY, read, short, stretched,
 };
+
+/// Whether a device that calls itself `name` is one whose light is known to be changeable: a mouse with lights in its
+/// profile, or a keyboard whose light was seen to follow. Any other says it only when it is asked.
+pub(super) fn is_lit(name: &str) -> bool {
+    !glow::lamps(name).is_empty() || office::is_lit(name)
+}
 
 /// Logitech's USB vendor id.
 pub const VENDOR: u16 = 0x046D;

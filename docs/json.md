@@ -311,6 +311,18 @@ Each of the `settings` has:
 
 ### Keys
 
+- `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
+  `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
+  back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
+  run. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
+  `changed_elsewhere` (only for `put-back`), `outcome` (`null` when nothing was tried, else `confirmed`, `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`,
+  `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was sent something did not confirm it, or when
+  `put-back --yes` left one as it is, and 1 when all is well but `error` is set.
+  `put-back` leaves out a device whose lights something else changed since, also with `--yes`, until `--changed-elsewhere <device>` names it. A light that shows
+  something that cannot be set again is only changed when `--no-way-back <device>` names its device. What was kept at another port or by another connection can be of
+  a device that is here: `text` says so, and `--same-device <device>` with `put-back` says that it is the same one.
+- `dcx input lights-all forget --json` names what would be given up: `{"format": 1, "asked": "forget", "forgotten": false, "devices": [...]}`, each with `id`,
+  `name` and `had`. Only with `--yes` it is given up, for good; nothing is sent to a device.
 - `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
 - `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
@@ -361,6 +373,42 @@ starts with `Layer 2, `. The actions are:
   "has_copy": true
 }
 ```
+
+### Macros
+
+Macros that a Logitech or Razer mouse stores and plays by itself. Nobody here has tried it on a device.
+
+- `dcx input macros <device> --json` prints `{"format": 1, "device": {...}}`, with `macros` in the device.
+- `dcx input macros <device> store <button> <step>... --json` stores one and gives it to the button; `give <button> <macro>` gives a
+  button one that is there; `delete <macro> --yes` deletes one that was stored from here;
+  `hide <macro>` only takes one from the list that is not in the mouse any more, and sends nothing; it is shown again when it turns up. They print `outcome` and `device`.
+
+| `outcome` | Meaning | Exit code |
+| --- | --- | --- |
+| `confirmed` | The mouse gave the macro back unchanged, and confirmed the button; or the macro is gone, or its entry is hidden | 0 |
+| `not-kept` | The mouse stayed busy, or gave something else back. No button was changed, and what is there may still take a place | 3 |
+| `cut-off` | The mouse could not be asked any more. No button was changed, and a part of the macro may be there | 3 |
+| `button-not-confirmed` | The macro is stored. The mouse did not confirm the button | 3 |
+| `button-refused` | The macro is stored. The button was not changed; `reason` says why | 3 |
+
+| Field of `macros` | Meaning |
+| --- | --- |
+| `reading` | [A reading](#a-reading). `unsupported` when the mouse has no memory for them. When something is only not certain now, the command fails with the reason |
+| `not_tried` | `true` when we know of nobody who stored a macro on this model, or one with modifiers or clicks. Left out otherwise |
+
+The `value` of the reading has `most` and `free`, how many macros there can be and how many more; `unread`, whether a place could not be
+read, which then counts as used; `others`, how many are from other programs; and `stored`, those from here. Each of them has:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | What names it here. The mouse has neither |
+| `steps`, `plays` | How many steps it has, and `{"times": 2}` or `"while-held"`. What it presses is not in the output: only `show <macro>` prints it, without `--json` |
+| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place; `gone` when it is not in this mouse any more; `unsure` when it could not be read now; `damaged` when its place in the mouse is damaged |
+| `on` | The buttons that play it, each with `profile` and `position`. Profile 0 is what the mouse does now without having stored it |
+| `can_delete` | Whether `delete` can be asked for. The mouse is read again before it is done |
+
+Before anything is sent, `dcx` and the app keep a copy of the macro in the folder `macro-copies` of the app's data folder, which only this user can read.
+Only what is byte for byte such a copy is ever deleted.
 
 ## Scenes
 
