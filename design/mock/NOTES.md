@@ -1084,6 +1084,8 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
   this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
   Earbuds app."
+- Touch and hold of the 6 Play has "Nothing" and "Voice assistant" after the five others (approved 2026-12-26 by the coordinator, under the owner's
+  delegation).
 - Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
   without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
   says that, and the reason is under each earbud's card.

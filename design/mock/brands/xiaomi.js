@@ -3,16 +3,18 @@
    (crates/dc-api/src/xiaomi.rs `read_only_reason`), and the page is crates/dc-app/src/view/brands/xiaomi.rs. */
 (() => {
   const TAPS = [["play", "Play or pause"], ["prev", "Previous track"], ["next", "Next track"], ["up", "Volume up"], ["down", "Volume down"], ["none", "Nothing"]];
+  /* Touch and hold of the Redmi Buds 6 Play: "Nothing" and "Voice assistant" too (approved 2026-12-26 by the coordinator, under the owner's delegation). */
+  const HOLD = [...TAPS, ["assistant", "Voice assistant"]];
   const EQ = [["standard", "Standard"], ["treble", "Treble"], ["bass", "Bass"], ["voice", "Voice"]];
   const EQ_PLAY = [...EQ, ["boost", "Boost volume"]], EQ_PRO = [...EQ, ["custom", "Custom"]];
   const EQ_WORDS = v => (EQ_PLAY.concat(EQ_PRO).find(o => o[0] === v) || [v, v])[1];
   const GESTURES = [["Single", "single tap"], ["Double", "double tap"], ["Triple", "triple tap"], ["Hold", "touch and hold"]];
   const START = { Single: "none", Double: "play", lTriple: "prev", rTriple: "next", lHold: "up", rHold: "down" };
   /* `none`: the gestures that offer "Nothing"; `hold: false`: touch and hold is only shown; `fixed`: every gesture is, and `note` says why once. */
-  const ear = (side, key, { none = "Single Double Triple", hold = true, fixed = false, note = "" } = {}) => ({ title: `${side} earbud`, note, rows: GESTURES.map(([g, name]) => {
+  const ear = (side, key, { none = "Single Double Triple Hold", hold = true, fixed = false, note = "" } = {}) => ({ title: `${side} earbud`, note, rows: GESTURES.map(([g, name]) => {
     const row = { key: key + g, title: `${side} ${name}`, value: START[g] || START[key + g] };
     if (fixed) return { ...row, type: "value", words: v => TAPS.find(o => o[0] === v)[1] };
-    return { ...row, type: "choice", options: none.includes(g) ? TAPS : TAPS.slice(0, 5), readOnly: g === "Hold" && !hold ? WHY : "" };
+    return { ...row, type: "choice", options: !none.includes(g) ? TAPS.slice(0, 5) : g === "Hold" ? HOLD : TAPS, readOnly: g === "Hold" && !hold ? WHY : "" };
   }) });
   const STRIP = [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]];
   const NOISE = { off: "Off", nc: "Noise cancelling", transparency: "Transparency" };
@@ -47,7 +49,7 @@
       "xiaomi-latency-failed": ["Low latency not confirmed", { dev: P, f: { latency: "off!on" } }],
       "xiaomi-gesture-wait": ["Gesture waiting", { dev: P, f: { lDouble: "play>next" } }],
       "xiaomi-gesture-failed": ["Gesture not confirmed", { dev: P, f: { lDouble: "play!next" } }],
-      "xiaomi-gesture-unrec": ["Gesture not recognised", { dev: P, f: { "lHold.unrec": "0x08" } }],
+      "xiaomi-gesture-unrec": ["Gesture not recognised", { dev: P, f: { "lTriple.unrec": "0x07" } }],
       "xiaomi-gesture-missing": ["Gesture not reported", { dev: P, f: { "lTriple.read": "notlisted", "rTriple.read": "notlisted" } }],
       "xiaomi-reading": ["Reading", { dev: P, f: { "kit.state": "reading" } }],
       "xiaomi-noanswer": ["No answer", { dev: P, f: { "kit.state": "noanswer" } }],
