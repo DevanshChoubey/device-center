@@ -714,7 +714,7 @@ set to Adaptive elsewhere: the reading is shown, no segment is selected).
 
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
 Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
-`galaxy-latency-readonly` (Buds Pro): a model that dc-api refuses the change for. The row shows the value and no switch, and the
+`galaxy-latency-readonly` (Buds4 Pro; the Buds Pro until 2026-12-26): a model that dc-api refuses the change for. The row shows the value and no switch, and the
 card says why. The other low latency scenes are drawn on the Buds Pro too, as examples of the switch only.
 
 **Ambient level of the Buds2.** The approved ambient slider with that model's own top, 0 to 2 (a real one acknowledges those three:
@@ -1080,9 +1080,9 @@ mode, because a change of the mode has to send the level back. Review pictures: 
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
-Data: `brands/xiaomi.js`, drawn by the page kit. Four demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
-**Loft Buds** (6 Pro, noise control and most gestures, low latency and touch and hold only shown), **Quay Buds** (6 Lite, every gesture
-only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
+Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
+**Loft Buds** (6 Pro, all but low latency), **Pond Buds** (6 Lite) and **Brook Buds** (Redmi Buds 5), both changed, **Quay Buds** (3 Pro, every
+gesture only shown) and **Mill Buds** (Xiaomi Buds 5 Pro, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
 - **Groups:** Noise control, Sound (EQ preset, Low latency), Left earbud, Right earbud. A setting the model does not list has no row.
 - **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
   right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
@@ -1870,6 +1870,19 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
 - **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
 - "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.
+
+## Pages brought in line with 0.1.29 (approved 2026-12-26 by the coordinator, under the owner's delegation)
+
+Many settings that the drawn pages only showed can be changed since the maker's own app or data is enough as a source. The pages have the app's rows now,
+with rows and controls that were there before. Where nobody is known to have tried a change, the footnote says so, in the app's words.
+
+- **Xiaomi:** Redmi Buds 6 Pro, 6 Lite and 5 (`xiaomi-pro`, `xiaomi-6lite`, `xiaomi-5`). **Sennheiser:** `senn`, `senn-buds`, `senn-tw3`. **Nothing and CMF:** `nothing`,
+  `nothing-ear2`, `nothing-pro2`, `nothing-cmf2a`, `nothing-ear-open`, `nothing-clip-pro`. **Sony:** `sonyv2-xm6`, `sonyv2-xm6-earbuds`, `sonyv2-xm4c`. **Bose:** `bose-ultra-headphones`, `bose-nc700`,
+  `bose-qc2`. **vivo:** `vivo-air`. **OPPO family:** `oppo-buds4`, `oppo-nord3pro`, `oppo-air5pro-open`, `oppo-unconf-open`, `oppo-unconf-noise`, `oppo-unconf-eq`, `oppo-t500`. **Galaxy:** the
+  Buds Pro's equalizer and both footnotes (`galaxy-eq-pro`).
+- **States that no model has any more** stay drawn, because the app still has them: `senn-none`, `nothing-open`, `nothing-clip`, `sonyv2-xm6-buds`, `oppo-unconf`, `oppo-battery`.
+- **Examples that are another model now:** `sonyv2-readonly` (LinkBuds Clip), `bose-reads-headphones` (Sport Open Earbuds), `xiaomi-lite` (Redmi Buds 3 Pro), `xiaomi-read` (Xiaomi Buds 5 Pro),
+  `oppo-air5pro` (realme Buds Air 3 Neo), `galaxy-eq-readonly` (Buds3 FE), `galaxy-latency-readonly` (Buds4 Pro).
 
 ## One colour on all devices (approved 2026-12-25 by the coordinator, under the owner's delegation)
 

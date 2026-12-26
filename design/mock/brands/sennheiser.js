@@ -19,6 +19,12 @@ const SENN = {
   hosts: () => { const st = fv("kit.model"); return { title: "Connected devices", note: "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.",
     rows: SENN.unread() ? [{ type: "value", key: "hosts", title: "Connected devices", value: "" }] : st === "nohosts" ? [{ type: "value", title: "Connected devices", value: "None" }]
       : [{ type: "value", key: "host0", title: "Work laptop", value: "Connected" }, { type: "value", key: "host1", title: "Unnamed device", value: "Not connected" }] }; },
+  HEARD: "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer.",
+  /* Settings that the maker's own files opened (approved 2026-12-26 by the coordinator, under the owner's delegation). */
+  smart: () => SENN.onOff("smart", "Smart pause", "on", "Playback pauses when you take the earbuds off"),
+  answer: () => SENN.onOff("answer", "Auto answer", "off", "Calls are answered when you put the earbuds on"),
+  sidetone: max => ({ type: "choice", key: "side", title: "Sidetone", sub: "Hear yourself on calls", value: "1", options: [["0", "Off"], ...Array.from({ length: max }, (_, i) => [`${i + 1}`, `${i + 1}`])] }),
+  nobody: what => `Every setting shows what the ${what === "sidetone" ? "headphones" : "earbuds"} last confirmed. As far as we know, nobody has tried these changes on this model yet: ${what}. A change counts only when the ${what === "sidetone" ? "headphones" : "earbuds"} confirm it.`,
   READ_ONLY: "Not confirmed on this model yet, so Device Center only shows it"
 };
 KIT.brand({
@@ -32,28 +38,35 @@ KIT.brand({
           SENN.onOff("tr", "Transparency", "off", "Outside sound comes through"), SENN.level(f, true),
           SENN.onOff("trpause", "Pause in transparency", "off", "Playback pauses while transparency is on"), SENN.wind(true)] },
         { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off"), ...SENN.bands()],
-          note: "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." },
+          note: SENN.HEARD },
         { title: "Controls", rows: [
           SENN.onOff("worn", "On-head detection", "on", "Without it, smart pause, auto answer and auto power off may stop working"),
           SENN.onOff("smart", "Smart pause", "on", "Playback pauses when you take the headphones off"),
           SENN.onOff("answer", "Auto answer", "off", "Calls are answered when you put the headphones on"),
-          SENN.onOff("comfort", "Comfort call", "off", "Some outside sound comes through during calls"), SENN.power()] },
-        SENN.hosts()] }) },
+          SENN.onOff("comfort", "Comfort call", "off", "Some outside sound comes through during calls"), SENN.sidetone(4), SENN.power()] },
+        SENN.hosts()], note: SENN.nobody("sidetone") }) },
     { id: "sennbuds", name: "Park Buds", model: "Momentum True Wireless 4", brand: "Sennheiser", tone: "#8e8e93",
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 75 }, { key: "case", label: "Case", pct: 60 }],
       page: (d, f) => ({ groups: [
         { title: "Noise control", rows: [
           { type: "value", title: "Noise mode", value: f("tr") === "on" ? "Transparency" : f("nc") === "on" ? "Noise cancelling" : "Off" },
           SENN.onOff("nc", "Noise cancelling", "on", f("tr") === "on" && f("nc") === "on" ? "Not heard: Transparency is on" : "", { locked: f("tr") === "on" && f("nc") === "off" ? "Turn off Transparency to change this" : "" }),
-          SENN.onOff("tr", "Transparency", "off", "Outside sound comes through. While on, it wins over noise cancelling"), SENN.level(f, false), SENN.wind(false)] },
-        { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off")] },
+          SENN.onOff("tr", "Transparency", "off", "Outside sound comes through. While on, it wins over noise cancelling"), SENN.level(f, false),
+          SENN.onOff("trpause", "Pause in transparency", "off", "Playback pauses while transparency is on"), SENN.wind(false)] },
+        { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off"), ...SENN.bands()], note: SENN.HEARD },
         { title: "Controls", rows: [
           SENN.onOff("worn", "In-ear detection", "on", "", { readOnly: SENN.READ_ONLY }),
-          SENN.onOff("smart", "Smart pause", "on", "", { readOnly: SENN.READ_ONLY }),
-          SENN.onOff("answer", "Auto answer", "off", "", { readOnly: SENN.READ_ONLY }), SENN.power()] }] }) },
+          SENN.smart(), SENN.answer(), SENN.sidetone(2), SENN.power()] }], note: SENN.nobody("pause in transparency, smart pause, auto answer, sidetone") }) },
     { id: "sennold", name: "Court Buds", model: "Momentum True Wireless 3", brand: "Sennheiser", tone: "#8e8e93",
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 75 }, { key: "case", label: "Case", pct: 60 }],
-      page: () => ({ readOnly: "Change them in the Sennheiser app.", groups: [{ title: "Settings", rows: [
+      /* `kit.model: "none"`: a model without settings. None is left; the app still has the state. */
+      page: (d, f) => fv("kit.model") !== "none" ? { groups: [
+        { title: "Noise control", rows: [
+          { type: "value", title: "Noise mode", value: f("tr") === "on" ? "Transparency" : f("nc") === "on" ? "Noise cancelling" : "Off" },
+          SENN.onOff("nc", "Noise cancelling", "on"), SENN.onOff("tr", "Transparency", "off", "Outside sound comes through. While on, it wins over noise cancelling"),
+          SENN.onOff("trpause", "Pause in transparency", "off", "Playback pauses while transparency is on")] },
+        { title: "Controls", rows: [SENN.smart(), SENN.answer(), SENN.power()] }], note: SENN.nobody("noise cancelling, transparency, pause in transparency, smart pause, auto answer, auto power off") }
+        : ({ readOnly: "Change them in the Sennheiser app.", groups: [{ title: "Settings", rows: [
         { type: "reason", text: "Settings are not confirmed on the Momentum True Wireless 3 yet, so Device Center only shows its battery." }] }] }) },
     /* Listed before it said which model it is (kit.model: "reading", or "unknown" for an id no table has). */
     { id: "sennfam", name: "Desk Phones", model: "Sennheiser headphones or earbuds", brand: "Sennheiser", tone: "#8e8e93",
@@ -77,7 +90,8 @@ KIT.brand({
     "senn-buds": ["Momentum True Wireless 4", { dev: "sennbuds" }],
     "senn-buds-covered": ["Transparency over noise cancelling", { dev: "sennbuds", f: { tr: "on" } }],
     "senn-buds-lock": ["Transparency on, noise cancelling off", { dev: "sennbuds", f: { tr: "on", nc: "off" } }],
-    "senn-none": ["Model without settings", { dev: "sennold" }],
+    "senn-tw3": ["Momentum True Wireless 3", { dev: "sennold" }],
+    "senn-none": ["Model without settings (none is left)", { dev: "sennold", f: { "kit.model": "none" } }],
     "senn-model-reading": ["Model being read", { dev: "sennfam", f: { "kit.model": "reading" } }],
     "senn-model-noanswer": ["Model not answered", { dev: "sennfam", f: { "model.read": "noanswer" } }],
     "senn-model-unknown": ["Model not known", { dev: "sennfam", f: { "kit.model": "unknown", "model.read": "none:device-center does not know the model id XYZ1, so nothing is read" } }],
