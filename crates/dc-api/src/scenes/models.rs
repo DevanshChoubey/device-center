@@ -118,6 +118,10 @@ pub(super) fn in_range(item: &Item) -> bool {
         Item::Headset(HeadsetSetting::Equalizer(number)) => HEADSETS
             .iter()
             .any(|m| (1..=equalizer_presets(m).len()).contains(&usize::from(*number))),
+        Item::Headset(HeadsetSetting::Extra(what, value)) => HEADSETS
+            .iter()
+            .filter_map(|m| m.extra(*what))
+            .any(|offer| offer.name(*value).is_some()),
         Item::Input(setting) => input(setting),
         Item::Key {
             does: KeyChange::Function(MouseFunction::DpiHeld(dpi)),

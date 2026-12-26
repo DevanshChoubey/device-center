@@ -1,4 +1,4 @@
-use super::super::models::{MODELS, Offer, find};
+use super::super::models::{LinuxRule, MODELS, Offer, find};
 use super::*;
 
 const ADC: Feature = Feature {
@@ -190,6 +190,8 @@ fn each_model_takes_exactly_these_frames() {
         // Its frames are not made of these requests: `guard/maxwell/tests.rs`.
         ((0x3329, 0x4B19), vec![]),
         ((0x3329, 0x4B18), vec![]),
+        ((0x3329, 0x4B28), vec![]),
+        ((0x3329, 0x4B29), vec![]),
     ];
     let expected: Vec<_> = expected.into_iter().chain(hyperx_frames()).collect();
     assert_eq!(expected.len(), MODELS.len());
@@ -398,7 +400,10 @@ fn a_pro_x_2_is_sent_nothing_else() {
 fn a_cloud_two_is_looked_for_where_real_ones_answer() {
     for product in [0x018B, 0x0696] {
         let m = model(0x03F0, product);
-        assert_eq!((m.interface, m.usage, m.report), (3, (0xFF90, 0x0303), 6));
+        assert_eq!(
+            (m.interface, m.usage, m.report),
+            (Some(3), (0xFF90, 0x0303), 6)
+        );
     }
 }
 
@@ -436,12 +441,17 @@ fn frames_are_padded_to_what_the_interface_declares() {
     assert_eq!(f.padded(2), Some(vec![0, 0x39, 2]));
 }
 
-// Only the Xbox dongle of the Maxwell has no rule: no source shows that nothing typed passes its interface. For the
-// other one, audezectl f6dc2c5 does (`docs/PROTOCOL.md` L59-L62).
+// No source shows that nothing typed passes the interface of the first one's Xbox dongle. For its other dongle, audezectl
+// f6dc2c5 does (`docs/PROTOCOL.md` L59-L62); for interface 5 of a Maxwell 2, audezeforlinux e158a4e (`docs/DEVICE.md` L26-L51).
 #[test]
-fn only_the_maxwells_xbox_dongle_is_without_a_udev_rule() {
+fn a_maxwell_is_only_open_where_a_source_lists_its_interface() {
     for m in MODELS {
-        assert_eq!(m.linux_rule, m.products != [0x4B18], "{}", m.name);
+        let expected = match m.products {
+            [0x4B18] => LinuxRule::Without,
+            [0x4B28 | 0x4B29] => LinuxRule::Interface(5),
+            _ => LinuxRule::Whole,
+        };
+        assert_eq!(m.linux_rule, expected, "{}", m.name);
     }
 }
 
@@ -449,17 +459,32 @@ fn only_the_maxwells_xbox_dongle_is_without_a_udev_rule() {
 #[test]
 fn the_udev_rules_name_exactly_the_listed_dongles() {
     let rules = include_str!("../../../../../packaging/linux/60-device-center-headsets.rules");
-    let mut expected: Vec<String> = MODELS
-        .iter()
-        .filter(|m| m.linux_rule)
-        .flat_map(|m| m.products.iter().map(|p| (m.vendor, *p)))
-        .map(|(v, p)| {
+    let head = "SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ";
+    let mut expected: Vec<String> = Vec::new();
+    for m in MODELS {
+        let interface = match m.linux_rule {
+            LinuxRule::Whole => String::new(),
+            LinuxRule::Interface(n) => {
+                // udev looks for all ATTRS of a rule on one parent, so the number is noted by a rule of its own.
+                let note = format!(
+                    "{head}ATTRS{{bInterfaceNumber}}==\"{n:02x}\", \
+                     ENV{{DEVICE_CENTER_USB_INTERFACE}}=\"{n:02x}\""
+                );
+                if !expected.contains(&note) {
+                    expected.push(note);
+                }
+                format!("ENV{{DEVICE_CENTER_USB_INTERFACE}}==\"{n:02x}\", ")
+            }
+            LinuxRule::Without => continue,
+        };
+        expected.extend(m.products.iter().map(|p| {
             format!(
-                "SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ATTRS{{idVendor}}==\"{v:04x}\", \
-                 ATTRS{{idProduct}}==\"{p:04x}\", TAG+=\"uaccess\""
+                "{head}{interface}ATTRS{{idVendor}}==\"{:04x}\", ATTRS{{idProduct}}==\"{p:04x}\", \
+                 TAG+=\"uaccess\"",
+                m.vendor
             )
-        })
-        .collect();
+        }));
+    }
     expected.sort();
     let mut lines: Vec<String> = rules
         .lines()

@@ -159,6 +159,8 @@ out 06 08 80 05 5a 04 00 01 09 00 00
 in 07 0a 80 05 5b 06 00 01 09 00 00 00 03
 out 06 08 80 05 5a 04 00 01 09 28 00
 in 07 0a 80 05 5b 06 00 01 09 28 00 00 88
+out 06 08 80 05 5a 04 00 01 09 24 00
+in 07 0a 80 05 5b 06 00 01 09 24 00 00 02
 ";
 
 #[test]
@@ -172,6 +174,8 @@ fn a_maxwell_shows_its_presets_and_selects_one() {
         "3 Bass Boost  read ",
         "1 Audeze, 2 Treble Boost, 3 Bass Boost",
         "on  read ",
+        "high  read ",
+        "off, low, high",
     ] {
         assert!(out.contains(text), "{text}: {out}");
     }
@@ -191,6 +195,12 @@ in 07 0a 80 05 5b 06 00 01 09 00 00 00 {says}
     let (code, out, _) = select("03");
     assert_ne!(code, 0);
     assert!(out.contains("Its equalizer preset: 3 Bass Boost"), "{out}");
+    let (code, _, err) = dcx(MAXWELL, &["set", "Audeze Maxwell", "noise-filter", "loud"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("Give off, low, high."), "{err}");
+    let (code, _, err) = dcx(NOVA, &["set", NAME, "noise-filter", "low"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("does not have this setting"), "{err}");
     // Eleven is no preset, and nothing is sent.
     let (code, _, err) = dcx(MAXWELL, &["set", "Audeze Maxwell", "equalizer", "11"]);
     assert_ne!(code, 0);

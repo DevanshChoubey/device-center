@@ -118,7 +118,8 @@ impl Item {
             Self::Headset(
                 HeadsetSetting::Sidetone(_)
                 | HeadsetSetting::PowerOff(_)
-                | HeadsetSetting::Equalizer(_),
+                | HeadsetSetting::Equalizer(_)
+                | HeadsetSetting::Extra(..),
             ) => true,
             Self::Input(setting) => match setting.field() {
                 InputField::Dpi

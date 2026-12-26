@@ -5,7 +5,7 @@
 //! [`NEVER_SENT`]. The sources are in `docs/headset-id-audit.md`, "Audeze Maxwell".
 
 use super::{Frame, Refusal};
-use crate::headsets::models::{Family, Model};
+use crate::headsets::models::{Extra, Family, Model};
 use crate::wire::{Basis, Source};
 
 /// The report the requests go out in.
@@ -24,6 +24,7 @@ const BATTERY: u16 = 0x0CD6;
 
 /// Setting keys.
 pub(crate) const KEY_PRESET: u8 = 0x00;
+pub(crate) const KEY_NOISE_FILTER: u8 = 0x24;
 pub(crate) const KEY_LIMITER: u8 = 0x28;
 pub(crate) const KEY_SIDETONE_LEVEL: u8 = 0x2C;
 /// Parameters.
@@ -66,6 +67,8 @@ pub enum Ask {
     Preset,
     /// Whether the volume limiter is on. It is never written.
     Limiter,
+    /// The noise filter of the microphone.
+    NoiseFilter,
     /// Sets the sidetone level, 1 to [`SIDETONE_MAX`].
     SetSidetoneLevel(u8),
     /// Switches sidetone. The headset toggles on any write, so write it only when it differs.
@@ -74,6 +77,8 @@ pub enum Ask {
     SetPowerOff(u8),
     /// Selects the equalizer preset, 1 to 10.
     SetPreset(u8),
+    /// Sets the noise filter: 0 off, 1 low, 2 high.
+    SetNoiseFilter(u8),
 }
 
 impl Ask {
@@ -91,7 +96,9 @@ impl Ask {
             | Self::SetSidetoneLevel(_)
             | Self::SetSidetoneOn(_)
             | Self::SetPowerOff(_)
-            | Self::SetPreset(_) => HEADSET,
+            | Self::NoiseFilter
+            | Self::SetPreset(_)
+            | Self::SetNoiseFilter(_) => HEADSET,
         }
     }
 }
@@ -180,6 +187,21 @@ const ALIVE: Basis = Basis::Separate([
         date: "2026-12-25",
     },
 ]);
+
+/// The noise filter is not in the Android app. Its values are from the maker's program for computers, and were changed and read
+/// back on a real Maxwell 2 (audezeforlinux e158a4e) and a first one (audezectl f6dc2c5, `docs/PROTOCOL.md` L26, L203).
+const fn filter(command: u16) -> Basis {
+    Basis::Official {
+        app: "Audeze HQ 1.2.48",
+        place: "noise filter, setting 0x24",
+        read_in: Source::Command {
+            name: "noise filter",
+            id: command,
+            url: "https://github.com/junaydirfan/audezeforlinux/blob/e158a4e8ea85eeb07d0f3acd55885340eb81c80e/docs/PROTOCOL.md?plain=1#L136",
+            date: "2026-12-26",
+        },
+    }
+}
 
 /// Every command we send to a Maxwell.
 pub static SENT: &[Sent] = &[
@@ -274,7 +296,36 @@ pub static SENT: &[Sent] = &[
             audezectl!("EQ preset", SET_KEY, "L200"),
         ),
     ),
+    sent(
+        (GET_KEY, HEADSET, KEY_NOISE_FILTER),
+        "noise filter",
+        Values::None,
+        filter(GET_KEY),
+    ),
+    sent(
+        (SET_KEY, HEADSET, KEY_NOISE_FILTER),
+        "noise filter",
+        Values::Range(0, 2),
+        filter(SET_KEY),
+    ),
 ];
+
+/// Whether `model` has what `ask` is about: a Maxwell 2 has no limiter to read, and its timer is not changed.
+fn has(model: &Model, ask: Ask) -> bool {
+    match ask {
+        Ask::Limiter => model.limiter,
+        Ask::PowerOff | Ask::SetPowerOff(_) => model.power_off.is_change(),
+        Ask::NoiseFilter | Ask::SetNoiseFilter(_) => model.extra(Extra::NoiseFilter).is_some(),
+        Ask::Battery
+        | Ask::Dongle
+        | Ask::SidetoneLevel
+        | Ask::SidetoneOn
+        | Ask::Preset
+        | Ask::SetSidetoneLevel(_)
+        | Ask::SetSidetoneOn(_)
+        | Ask::SetPreset(_) => true,
+    }
+}
 
 /// A command that must never be sent; `key` is `None` for every key of the command.
 #[derive(Debug, Clone, Copy)]
@@ -291,15 +342,28 @@ const fn never(command: u16, key: Option<u8>, why: &'static str) -> NeverSent {
     NeverSent { command, key, why }
 }
 
-/// Commands we know and must never send.
+/// Commands we know and must never send. Many are from audezectl f6dc2c5, `docs/PROTOCOL.md` L150-L174.
 pub static NEVER_SENT: &[NeverSent] = &[
+    never(0x0402, None, "it writes the flash memory"),
+    never(0x0404, None, "it erases the flash memory"),
+    never(0x1680, None, "raw access to the memory"),
+    never(0x1681, None, "raw access to the memory"),
     never(SET_KEY, Some(KEY_LIMITER), "it can raise the volume limit"),
     never(SET_KEY, Some(0x25), "it moves the balance of the earcups"),
     never(SET_KEY, Some(0x29), "it changes the gain of one side"),
     never(SET_KEY, Some(0x2A), "it changes the gain of the other side"),
     never(0x1101, None, "key injection: it can reset to factory"),
-    never(0x1C00, None, "firmware update"),
+    never(0x1C00, None, "firmware update family"),
+    never(0x1C01, None, "firmware update family"),
+    never(0x1C02, None, "firmware update family"),
+    never(0x1C03, None, "firmware update family"),
+    never(0x1C04, None, "firmware update family"),
+    never(0x1C05, None, "firmware update family"),
+    never(0x1C06, None, "firmware update family"),
     never(0x1C07, None, "firmware update family"),
+    never(0x1C08, None, "firmware update family"),
+    never(0x1C09, None, "firmware update family"),
+    never(0x1C0A, None, "firmware update family"),
     never(0x0A01, None, "it writes the headset's stored data"),
     never(0x0A03, None, "it works on the headset's stored data"),
     never(0x0A0D, None, "it writes the headset's stored data"),
@@ -326,6 +390,8 @@ fn build(ask: Ask) -> Option<Vec<u8>> {
         ),
         Ask::SetPowerOff(minutes) => (SET_PARAMETER, HEADSET, PARAM_POWER_OFF, timer(minutes)?),
         Ask::SetPreset(number) => (SET_KEY, HEADSET, KEY_PRESET, vec![number]),
+        Ask::NoiseFilter => (GET_KEY, HEADSET, KEY_NOISE_FILTER, vec![]),
+        Ask::SetNoiseFilter(level) => (SET_KEY, HEADSET, KEY_NOISE_FILTER, vec![level]),
     };
     let [low, high] = command.to_le_bytes();
     // The battery question has one byte of 0 after the command; the others the key and a 0.
@@ -389,6 +455,9 @@ fn check(bytes: &[u8]) -> Result<(), Refusal> {
 pub fn encode(model: &Model, ask: Ask) -> Result<Frame, Refusal> {
     if model.family != Family::AudezeMaxwell {
         return Err(Refusal::NotOnModel("it is not an Audeze Maxwell"));
+    }
+    if !has(model, ask) {
+        return Err(Refusal::NotOnModel("this model does not have it here"));
     }
     let bytes = build(ask).ok_or(Refusal::Value(u32::MAX))?;
     check(&bytes)?;

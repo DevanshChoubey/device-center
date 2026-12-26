@@ -58,7 +58,8 @@ impl Hidraw {
         let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
         let model = find(vendor, product)?;
         let interface = hid.parent()?;
-        if u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()? != model.interface {
+        let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
+        if model.interface.is_some_and(|listed| listed != number) {
             return None;
         }
         let report_len = listed_report(model, &fs::read(hid.join("report_descriptor")).ok()?)?;
@@ -68,6 +69,7 @@ impl Hidraw {
             product,
             identity: identity(vendor, product, usb)?,
             node: node.to_owned(),
+            interface: number,
             report_len,
         })
     }
@@ -166,6 +168,8 @@ impl HidBus for Hidraw {
             .filter_map(|node| self.inspect(node))
             .collect();
         found.sort_by(|a, b| a.identity.cmp(&b.identity));
+        // One dongle is one headset, also where two of its interfaces fit for a moment.
+        found.dedup_by(|a, b| a.identity == b.identity);
         Ok(found)
     }
 

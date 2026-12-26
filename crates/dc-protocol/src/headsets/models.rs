@@ -56,6 +56,45 @@ impl Offer {
     }
 }
 
+/// A setting beside those every headset can have. What each model has and takes is in its [`Model::extras`].
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Extra {
+    /// How much of the sounds around you the microphone leaves out.
+    NoiseFilter,
+}
+
+impl Extra {
+    /// What it is called.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::NoiseFilter => "Noise filter",
+        }
+    }
+}
+
+/// An [`Extra`] of a model, and the values it takes, each with its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtraOffer {
+    /// Which one.
+    pub what: Extra,
+    /// Its values.
+    pub values: &'static [(u8, &'static str)],
+}
+
+impl ExtraOffer {
+    /// The name of a value; `None` for one that is not on the list.
+    #[must_use]
+    pub fn name(&self, value: u8) -> Option<&'static str> {
+        self.values
+            .iter()
+            .find(|(v, _)| *v == value)
+            .map(|(_, name)| *name)
+    }
+}
+
 /// How a battery voltage is put in words: below each of these (in mV) by two sources' curves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Curves {
@@ -63,6 +102,28 @@ pub struct Curves {
     pub a: [u16; 3],
     /// The same by source B.
     pub b: [u16; 3],
+}
+
+/// Who changed the settings of a model on a real one. None of it was us.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tried {
+    /// A source did, and the page says nothing about it.
+    Seen,
+    /// A source did, and the page says that nobody has yet with this app: the models added since 2026-12-26.
+    ByOthers,
+    /// Nobody was seen to on this very model: the sources only say how.
+    ByNobody,
+}
+
+/// What the udev rule file gives access to: only an interface of which a source shows that nothing typed passes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxRule {
+    /// Every HID interface of the dongle.
+    Whole,
+    /// Only the interface with this number. Another one can be there while the headset is off, and stays closed.
+    Interface(u8),
+    /// Nothing.
+    Without,
 }
 
 /// One headset.
@@ -78,8 +139,9 @@ pub struct Model {
     pub name: &'static str,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is.
-    pub interface: u8,
+    /// The USB interface that is opened. No other is. `None` where its number changes: then the collection and the
+    /// report alone tell it.
+    pub interface: Option<u8>,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
     /// The output report that interface must take.
@@ -96,11 +158,22 @@ pub struct Model {
     pub balance: bool,
     /// For a headset that reports its battery as a voltage.
     pub curves: Option<Curves>,
-    /// Nobody was seen to change a setting on this very model: two sources agree on how.
-    pub untried: bool,
-    /// Whether the udev rule file gives access to it on Linux. False while no source shows that nothing
-    /// typed passes its interface.
-    pub linux_rule: bool,
+    /// Who changed its settings on a real one.
+    pub tried: Tried,
+    /// What the udev rule file gives access to on Linux.
+    pub linux_rule: LinuxRule,
+    /// Whether it says if its volume limiter is on. It is never changed.
+    pub limiter: bool,
+    /// Its further settings.
+    pub extras: &'static [ExtraOffer],
+}
+
+impl Model {
+    /// What it takes for a further setting; `None` when it has none here.
+    #[must_use]
+    pub fn extra(&self, what: Extra) -> Option<&'static ExtraOffer> {
+        self.extras.iter().find(|e| e.what == what)
+    }
 }
 
 const STEELSERIES: u16 = 0x1038;
@@ -112,7 +185,7 @@ const HP: u16 = 0x03F0;
 const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
 /// Only one independent source for a command.
-const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
+pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
 const UNKNOWN: &str = "how to change it on this model is not known";
 /// The sources contradict each other.
@@ -174,7 +247,7 @@ const fn logitech(
         maker: "Logitech",
         name,
         family: Family::HidPp,
-        interface: 3,
+        interface: Some(3),
         usage,
         report: 0x11,
         sidetone: Offer::Change,
@@ -183,8 +256,10 @@ const fn logitech(
         power_off_choices: minutes(power_off, LOGITECH_MINUTES),
         balance: false,
         curves: Some(curves),
-        untried: false,
-        linux_rule: true,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
@@ -200,7 +275,7 @@ const fn steelseries(
         maker: "SteelSeries",
         name,
         family,
-        interface: 3,
+        interface: Some(3),
         usage: (0xFFC0, 1),
         report: 0,
         sidetone: settings,
@@ -209,8 +284,10 @@ const fn steelseries(
         power_off_choices: minutes(settings, NOVA_MINUTES),
         balance: true,
         curves: None,
-        untried: false,
-        linux_rule: true,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
@@ -222,7 +299,7 @@ const fn older_steelseries(
     interface: u8,
 ) -> Model {
     let mut model = steelseries(products, name, family, Offer::No(NO_READ_BACK));
-    model.interface = interface;
+    model.interface = Some(interface);
     model.usage = (0xFF43, 0x0202);
     model.report = 6;
     model.sidetone_max = 0;
@@ -247,7 +324,7 @@ const fn hyperx(
         // `HeadsetControl` has 0 for the Cloud II, which in its lists means "the first one found"
         // (`lib/device.hpp` L96, 580e62d). Real ones answer on 3: hex-dump/perihub issue 478 (018B),
         // wushuai0802/myfinder-device-battery issue 4035 (0696).
-        interface: 3,
+        interface: Some(3),
         usage,
         report,
         sidetone,
@@ -256,14 +333,16 @@ const fn hyperx(
         power_off_choices,
         balance: false,
         curves: None,
-        untried: false,
-        linux_rule: true,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
 /// `model`, on which nobody was seen to change a setting.
 const fn untried(mut model: Model) -> Model {
-    model.untried = true;
+    model.tried = Tried::ByNobody;
     model
 }
 
@@ -360,7 +439,7 @@ pub static MODELS: &[Model] = &[
     // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
     // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
     untried(Model {
-        interface: 0,
+        interface: Some(0),
         balance: false,
         ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
     }),
@@ -368,7 +447,7 @@ pub static MODELS: &[Model] = &[
     // `nova_pro_wireless.yaml` L1-L20 (the ids and the interface). Also `HeadsetControl` 580e62d. The usage:
     // late-autumn-gif/mousedock, `HeadsetExpansion.SteelSeries.cs` L67-L69; ushineko/sanshoku, `driver.go` L48, L161 (a real 12E5).
     untried(Model {
-        interface: 4,
+        interface: Some(4),
         report: 6,
         balance: false,
         power_off_choices: NOVA_PRO_MINUTES,
@@ -432,7 +511,7 @@ pub static MODELS: &[Model] = &[
         maker: "Corsair",
         name: "Void Elite Wireless",
         family: Family::CorsairVoid,
-        interface: 3,
+        interface: Some(3),
         usage: (0xFFC5, 1),
         report: 0xC9,
         sidetone: Offer::No(DISAGREE),
@@ -441,8 +520,10 @@ pub static MODELS: &[Model] = &[
         power_off_choices: &[],
         balance: false,
         curves: None,
-        untried: false,
-        linux_rule: true,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     },
     hyperx(
         &[0x018B, 0x0696],
@@ -491,6 +572,8 @@ pub static MODELS: &[Model] = &[
     ),
     super::maxwell::PS_DONGLE,
     super::maxwell::XBOX_DONGLE,
+    super::maxwell::SECOND_XBOX_DONGLE,
+    super::maxwell::SECOND_PS_DONGLE,
 ];
 
 /// The model of a dongle.

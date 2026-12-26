@@ -641,8 +641,8 @@ What a real device showed to do harm or not to work stays closed whatever the so
 
 | Access on Linux | Audeze Maxwell, Xbox dongle | (g) whether typed keys pass its interface is not known | the report descriptor of its interface 0 | `packaging/linux/60-device-center-headsets.rules` |
 | Volume limiter, balance of the earcups | Audeze Maxwell | (d) it can raise the volume limit | nothing | `headsets/guard/maxwell.rs` |
-| Balance of game and chat, noise filter, voice prompts | Audeze Maxwell | nothing: found on 2026-12-26 and not built yet | – | [headset-id-audit.md](headset-id-audit.md) |
-| Everything | Audeze Maxwell 2; Razer Barracuda, BlackShark, Kraken; Astro A20, A30, A50; Sony INZONE | no source was read | a published reading of the maker's app, or two separate sources | [headset-id-audit.md](headset-id-audit.md) |
+| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts are not built yet | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
+| Power-off time | Audeze Maxwell 2 | (a), and its own source refuses to write it | the maker's app changing it once, recorded | `headsets/maxwell.rs` |
 
 ### What this list does not claim
 

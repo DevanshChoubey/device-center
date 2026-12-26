@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use dc_protocol::headsets::guard::maxwell::{Ask, SIDETONE_MAX, encode};
 use dc_protocol::headsets::maxwell::{Answer, REPLY_REPORT, Stream, answer, limiter};
+use dc_protocol::headsets::models::Extra;
 use dc_protocol::headsets::{BatteryReport, Invalid};
 
 use super::{Battery, Fault, HeadsetSetting, Talk};
@@ -42,6 +43,7 @@ impl Talk<'_> {
                 | Ask::SetSidetoneOn(_)
                 | Ask::SetPowerOff(_)
                 | Ask::SetPreset(_)
+                | Ask::SetNoiseFilter(_)
         );
         self.link.write(&frame)?;
         let mut stream = Stream::default();
@@ -138,6 +140,17 @@ impl Talk<'_> {
         }
     }
 
+    /// The noise filter of the microphone, 0 to 2.
+    pub(super) fn maxwell_filter(&mut self) -> Result<u8, Fault> {
+        match self.value(Ask::NoiseFilter)? {
+            level @ 0..=2 => Ok(level),
+            raw => Err(Fault::Invalid(Invalid {
+                what: "noise filter",
+                raw: u16::from(raw),
+            })),
+        }
+    }
+
     pub(super) fn maxwell_limiter(&mut self) -> Result<bool, Fault> {
         let raw = self.value(Ask::Limiter)?;
         limiter(raw).map_err(Fault::Invalid)
@@ -177,6 +190,10 @@ impl Talk<'_> {
             HeadsetSetting::Equalizer(number) => {
                 self.race(Ask::SetPreset(number))?;
                 self.maxwell_preset()
+            }
+            HeadsetSetting::Extra(Extra::NoiseFilter, level) => {
+                self.race(Ask::SetNoiseFilter(level))?;
+                self.maxwell_filter()
             }
         }
     }

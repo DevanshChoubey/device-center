@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use dc_core::{Clock, DeviceId, WriteState};
 use dc_transport::hid::{Dongle, HidBus, system_hid};
 
-use super::session::{Features, Session};
+use super::session::{Features, NOT_THERE, Session};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
@@ -359,7 +359,7 @@ impl Worker {
                 known.next = now.checked_add(match known.snapshot.state {
                     HeadsetState::Off | HeadsetState::Unplugged => POLL_OFF,
                     // Opening it again asks no device anything.
-                    HeadsetState::NoAccess => RESCAN,
+                    HeadsetState::NoAccess | HeadsetState::SeemsOff => RESCAN,
                     HeadsetState::NotReadYet
                     | HeadsetState::On
                     | HeadsetState::NoAnswer
@@ -384,7 +384,9 @@ impl Worker {
             return Err(ApiError::NotConnected);
         }
         let value = setting.value();
-        let reading = setting.reading_of(&mut known.snapshot);
+        let reading = setting
+            .reading_of(&mut known.snapshot)
+            .ok_or(ApiError::Refused { reason: NOT_THERE })?;
         let since = self.clock.now();
         // One change at a time reaches here, so a pending one cannot be waiting.
         update(reading, |old| match old {

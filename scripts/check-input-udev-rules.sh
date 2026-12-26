@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Checks packaging/linux/60-device-center-input.rules against udev itself, on fake USB devices: for
-# every line of the file, the hidraw node of the listed interface gets "uaccess", and the node of
+# Checks packaging/linux/60-device-center-input.rules (or, with "headsets", 60-device-center-headsets.rules)
+# against udev itself, on fake USB devices: for every line of the file that names an interface, the hidraw node of the listed interface gets "uaccess", and the node of
 # another interface or of another USB id does not.
 #
 # Needs Linux, root, udevadm (with `verify`, systemd 254 or newer) and umockdev. Debian and Ubuntu:
 #   apt-get install udev umockdev
 # No device is needed or touched: the rules are put in a private mount that ends with the script.
 #
-# Usage: sudo scripts/check-input-udev-rules.sh
+# Usage: sudo scripts/check-input-udev-rules.sh [headsets]
 set -euo pipefail
 
-name=60-device-center-input.rules
+which=input
+[ "${1:-}" = headsets ] && { which=headsets; shift; }
+name=60-device-center-$which.rules
 rules="$(cd "$(dirname "$0")/.." && pwd)/packaging/linux/$name"
 
 for tool in udevadm umockdev-wrapper umockdev-run unshare; do
@@ -19,7 +21,8 @@ done
 [ "$(id -u)" = 0 ] || { echo "check-input-udev-rules: run as root" >&2; exit 2; }
 if [ "${1:-}" != --private ]; then
   udevadm verify "$rules"
-  exec unshare --mount --propagation private "$0" --private
+  if [ "$which" = headsets ]; then set -- headsets; else set --; fi
+  exec unshare --mount --propagation private "$0" "$@" --private
 fi
 
 mkdir -p /run/udev

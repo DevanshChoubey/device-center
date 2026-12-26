@@ -10,7 +10,10 @@
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::maxwell::PRESETS;
-use dc_protocol::headsets::models::{Family, Model, Offer};
+#[cfg(not(windows))]
+use dc_protocol::headsets::models::LinuxRule;
+pub use dc_protocol::headsets::models::{Extra, ExtraOffer};
+use dc_protocol::headsets::models::{Family, Model, Offer, Tried};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
@@ -63,6 +66,9 @@ pub enum HeadsetState {
     Off,
     /// The dongle is plugged in and nothing answered. Some headsets that are off do just that.
     NoAnswer,
+    /// The dongle has only the interface it has while the headset is off, and Linux does not let us open that one. On
+    /// purpose: nobody knows what else passes it.
+    SeemsOff,
     /// The system does not let this user open the dongle ([`HeadsetSnapshot::no_access`]).
     NoAccess,
     /// The dongle was unplugged.
@@ -156,14 +162,27 @@ pub struct HeadsetSnapshot {
     pub equalizer: Reading<WriteState<u8>>,
     /// The names of the presets, the first with number 1.
     pub equalizer_presets: &'static [&'static str],
+    /// Its further settings, in the order of the page.
+    pub extras: Vec<ExtraReading>,
     /// Whether the headset's volume limiter is on. It is only read.
     pub volume_limiter: Reading<bool>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
     /// Nobody was seen to change a setting on this very model.
     pub not_tried: bool,
+    /// Others changed its settings on a real one, and nobody has yet with this app.
+    pub tried_by_others: bool,
     /// What to do when the system does not let this user open its dongle.
     pub no_access: &'static str,
+}
+
+/// A further setting of a headset, and what it is set to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraReading {
+    /// Which one, and the values it takes.
+    pub offer: ExtraOffer,
+    /// What the headset says.
+    pub reading: Reading<WriteState<u8>>,
 }
 
 /// A setting of a headset that can be changed.
@@ -175,6 +194,8 @@ pub enum HeadsetSetting {
     PowerOff(u8),
     /// The equalizer preset, numbered from 1.
     Equalizer(u8),
+    /// A further setting, to a value of its [`ExtraOffer`].
+    Extra(Extra, u8),
 }
 
 impl HeadsetSetting {
@@ -182,20 +203,30 @@ impl HeadsetSetting {
     #[must_use]
     pub const fn value(self) -> u8 {
         match self {
-            Self::Sidetone(v) | Self::PowerOff(v) | Self::Equalizer(v) => v,
+            Self::Sidetone(v) | Self::PowerOff(v) | Self::Equalizer(v) | Self::Extra(_, v) => v,
         }
     }
 
-    /// The reading of `s` that it changes.
-    fn reading_of(self, s: &mut HeadsetSnapshot) -> &mut Reading<WriteState<u8>> {
+    /// The reading of `s` that it changes; `None` for one the headset does not have.
+    fn reading_of(self, s: &mut HeadsetSnapshot) -> Option<&mut Reading<WriteState<u8>>> {
         match self {
-            Self::Sidetone(_) => &mut s.sidetone,
-            Self::PowerOff(_) => &mut s.power_off,
-            Self::Equalizer(_) => &mut s.equalizer,
+            Self::Sidetone(_) => Some(&mut s.sidetone),
+            Self::PowerOff(_) => Some(&mut s.power_off),
+            Self::Equalizer(_) => Some(&mut s.equalizer),
+            Self::Extra(what, _) => s
+                .extras
+                .iter_mut()
+                .find(|e| e.offer.what == what)
+                .map(|e| &mut e.reading),
         }
     }
 }
 
+/// Why a further setting is not there.
+const NO_EXTRA: &str = "Device Center does not have this setting on this headset";
+/// Of a headset whose settings others changed.
+const TRIED_BY_OTHERS: &str = "Others have changed these settings on this model, but nobody has yet with Device \
+                               Center. A change counts only when the headset confirms it.";
 /// Why a headset has no equalizer preset here.
 pub const NO_EQUALIZER: &str =
     "this headset has no equalizer presets that Device Center can select";
@@ -215,10 +246,9 @@ pub fn equalizer_presets(model: &Model) -> &'static [&'static str] {
 /// What to do when the dongle of `model` cannot be opened.
 #[cfg(not(windows))]
 const fn no_access(model: &Model) -> &'static str {
-    if model.linux_rule {
-        NO_ACCESS
-    } else {
-        NO_ACCESS_NO_RULE
+    match model.linux_rule {
+        LinuxRule::Whole | LinuxRule::Interface(_) => NO_ACCESS,
+        LinuxRule::Without => NO_ACCESS_NO_RULE,
     }
 }
 
@@ -274,7 +304,15 @@ impl HeadsetSnapshot {
                 Reading::Error(ReadError::NotReadYet)
             },
             equalizer_presets: equalizer_presets(model),
-            volume_limiter: if model.family == Family::AudezeMaxwell {
+            extras: model
+                .extras
+                .iter()
+                .map(|offer| ExtraReading {
+                    offer: *offer,
+                    reading: Reading::Error(ReadError::NotReadYet),
+                })
+                .collect(),
+            volume_limiter: if model.limiter {
                 Reading::Error(ReadError::NotReadYet)
             } else {
                 unsupported(NO_LIMITER)
@@ -284,14 +322,32 @@ impl HeadsetSnapshot {
             } else {
                 unsupported(NO_BALANCE)
             },
-            not_tried: model.untried,
+            not_tried: model.tried == Tried::ByNobody,
+            tried_by_others: model.tried == Tried::ByOthers,
             no_access: no_access(model),
         }
     }
 
-    /// That nobody has tried its changes, where that is so.
+    /// Its settings that can be changed, whatever is known of each.
+    pub fn settings(&self) -> impl Iterator<Item = &Reading<WriteState<u8>>> {
+        [&self.sidetone, &self.power_off, &self.equalizer]
+            .into_iter()
+            .chain(self.extras.iter().map(|e| &e.reading))
+    }
+
+    /// Whether a change waits for the headset.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        self.settings()
+            .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })))
+    }
+
+    /// That nobody has tried its changes, or nobody with this app, where that is so.
     #[must_use]
     pub fn settings_not_tried(&self) -> Option<String> {
+        if self.tried_by_others {
+            return Some(TRIED_BY_OTHERS.to_owned());
+        }
         self.not_tried.then(|| {
             format!(
                 "{NOT_TRIED_START} these changes on this model yet. A change counts only when the headset \
@@ -334,6 +390,9 @@ impl HeadsetSnapshot {
         for setting in [&mut self.sidetone, &mut self.power_off, &mut self.equalizer] {
             unknown(setting);
         }
+        for extra in &mut self.extras {
+            unknown(&mut extra.reading);
+        }
         unknown(&mut self.volume_limiter);
         unknown(&mut self.balance);
     }
@@ -354,6 +413,9 @@ impl HeadsetSnapshot {
         gone(&mut self.sidetone, now);
         gone(&mut self.power_off, now);
         gone(&mut self.equalizer, now);
+        for extra in &mut self.extras {
+            gone(&mut extra.reading, now);
+        }
         gone(&mut self.volume_limiter, now);
         gone(&mut self.balance, now);
     }

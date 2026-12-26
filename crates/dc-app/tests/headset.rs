@@ -936,6 +936,7 @@ fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
     s.power_off = read(WriteState::Confirmed(15));
     s.equalizer = read(WriteState::Confirmed(3));
     s.volume_limiter = read(true);
+    s.extras[0].reading = read(WriteState::Confirmed(2));
     let rig = tall(s, ThemeMode::Dark);
     shows(
         "maxwell",
@@ -943,6 +944,7 @@ fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
         &["Equalizer", "Bass Boost", "Volume limiter", "On"],
     );
     assert_eq!(rig.selected("Equalizer: Bass Boost"), Some(true));
+    assert_eq!(rig.selected("Noise filter: High"), Some(true));
     assert!(!painted(&page("headset")).iter().any(|t| t == "Equalizer"));
 }
 
@@ -960,4 +962,59 @@ fn a_maxwell_with_an_xbox_dongle_and_no_access_names_no_rule_file() {
         !shown.contains("60-device-center-headsets.rules"),
         "{shown}"
     );
+}
+
+// design/mock/brands/headsets.js, `headset-maxwell2`: no limiter, and why the timer is not there.
+#[test]
+fn a_maxwell_2_shows_what_it_has_and_who_tried_it() {
+    let mut s = charged(model("3329 4b28"), percent(83), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.equalizer = read(WriteState::Confirmed(3));
+    s.extras[0].reading = failed(2, 1);
+    let rig = tall(s, ThemeMode::Dark);
+    shows(
+        "maxwell2",
+        &rig,
+        &[
+            "Noise filter",
+            "Keeps sounds around you out of your microphone",
+            "How to change it on this model is not confirmed yet.",
+        ],
+    );
+    assert_eq!(rig.selected("Noise filter: High"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Still High."), "{shown}");
+    assert!(
+        shown.contains("Others have changed these settings on this model"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Volume limiter"), "{shown}");
+}
+
+// Every change that was not confirmed is under the bell, not only the first two.
+#[test]
+fn a_preset_and_a_noise_filter_that_were_not_confirmed_need_attention() {
+    let mut s = charged(model("3329 4b19"), percent(83), false);
+    s.equalizer = failed(3, 5);
+    s.extras[0].reading = failed(2, 1);
+    let mut rig = listed(vec![s]);
+    rig.open_notices();
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Equalizer: still Bass Boost"), "{shown}");
+    assert!(shown.contains("Noise filter: still High"), "{shown}");
+}
+
+#[test]
+fn a_maxwell_2_that_seems_off_asks_nobody_to_mend_the_access() {
+    let rig = tall(
+        away(model("3329 4b28"), HeadsetState::SeemsOff),
+        ThemeMode::Dark,
+    );
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("The headset seems to be off."), "{shown}");
+    assert!(
+        shown.contains("only open its dongle while the headset is on"),
+        "{shown}"
+    );
+    assert!(!shown.contains(".rules"), "{shown}");
 }

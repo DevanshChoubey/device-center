@@ -16,7 +16,7 @@ fn listed(all: &[HidCollection]) -> Vec<(Dongle, HidCollection)> {
         .iter()
         .filter_map(|c| {
             let model = find(c.ids.vendor, c.ids.product)?;
-            let fits = c.ids.interface == model.interface
+            let fits = model.interface.is_none_or(|i| i == c.ids.interface)
                 && (c.caps.page, c.caps.usage) == model.usage
                 && c.caps.is_the_makers_own()
                 && c.caps.takes_output(model.report);
@@ -25,6 +25,7 @@ fn listed(all: &[HidCollection]) -> Vec<(Dongle, HidCollection)> {
                 product: c.ids.product,
                 identity: identity(c),
                 node: c.path.clone(),
+                interface: c.ids.interface,
                 // Windows tells the longest report's length, and takes every report in that length.
                 report_len: c.caps.output.checked_sub(1)?,
             };
@@ -71,7 +72,7 @@ mod bus {
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
             find(ids.vendor, ids.product)
-                .is_some_and(|m| m.interface == ids.interface && !ids.bluetooth)
+                .is_some_and(|m| m.interface.is_none_or(|i| i == ids.interface) && !ids.bluetooth)
         })
         .map_err(error)
     }
@@ -222,7 +223,7 @@ mod tests {
         c.ids = HidIds {
             vendor: model.vendor,
             product: model.products[0],
-            interface: model.interface,
+            interface: model.interface.unwrap(),
             bluetooth: false,
         };
         (c.caps.page, c.caps.usage) = model.usage;

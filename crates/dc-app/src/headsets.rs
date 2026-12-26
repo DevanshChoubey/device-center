@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use dc_api::headsets::{HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets};
 use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
-use dc_core::{Clock, DeviceId, Reading, WriteState};
+use dc_core::{Clock, DeviceId};
 
 use crate::view::headset::Ask;
 
@@ -108,13 +108,7 @@ impl HeadsetHub {
     /// Whether a change waits for a headset: its page turns a spinner then.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        let pending =
-            |r: &Reading<WriteState<u8>>| matches!(r.value(), Some(WriteState::Pending { .. }));
-        !self.asked.is_empty()
-            || self
-                .list
-                .iter()
-                .any(|s| pending(&s.sidetone) || pending(&s.power_off) || pending(&s.equalizer))
+        !self.asked.is_empty() || self.list.iter().any(HeadsetSnapshot::waits)
     }
 
     /// Asks for a change. One at a time: nothing is sent while another waits.

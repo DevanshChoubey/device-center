@@ -21,7 +21,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Audeze Maxwell (the first one), over its USB dongle: battery, hearing your own voice, the time until it switches itself off, and the equalizer preset. Its volume limiter is shown and
   not changed. On Linux and Windows. With the Xbox dongle nobody is known to have tried a change, and the app and `dcx` say that; on Linux you must also give yourself access to that dongle, because it is not known yet
   whether anything typed passes the same interface. Not checked on a real device.
+- Audeze Maxwell 2: battery, hearing your own voice, and the equalizer preset. On Linux its dongle can only be opened while the headset is on; otherwise the page says that the headset seems to be off. Not checked on a real device.
+- The noise filter of the microphone of both Maxwells, also as `dcx headset set <headset> noise-filter high`.
 - `dcx headset set <headset> equalizer 3`.
+- "Needs attention" also lists an equalizer preset that a headset did not confirm.
 - Where the number of DPI stages cannot change, the buttons to add and remove one are not there.
 
 ## 0.1.29

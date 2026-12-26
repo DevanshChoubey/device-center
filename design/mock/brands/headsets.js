@@ -134,6 +134,7 @@ KIT.brand({
     "headset-hyperx": ["Cloud III S: on or off, no Never", { dev: "hscloud" }],
     "headset-alpha": ["Cloud Alpha Wireless: timer only", { dev: "hsalpha" }],
     "headset-maxwell2": ["Maxwell 2: noise filter, no timer", { dev: "hsmaxwell" }],
+    "headset-maxwell2-seems-off": ["Maxwell 2 on Linux, headset off", { dev: "hsmaxwell", f: { "kit.link": "off", "kit.dongle": "seemsoff" } }],
     "headset-inzone-h9": ["INZONE H9 II", { dev: "hsh9" }],
     "headset-inzone-h9-ambient": ["INZONE H9 II: ambient sound", { dev: "hsh9", f: { noise: "ambient" } }],
     "headset-inzone-h9-wait": ["INZONE H9 II: noise control waiting", { dev: "hsh9", f: { noise: "nc>ambient" } }],

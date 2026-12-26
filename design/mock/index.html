@@ -952,7 +952,7 @@ function view(id) {
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
   if (d.dongle && FX()) {
     const x = fv("kit.dongle", "");
-    if (x === "offnew" || x === "noanswer" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
+    if (x === "offnew" || x === "noanswer" || x === "seemsoff" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
     if (fv("kit.state") === "reading") d.parts.forEach(p => { p.pct = null; p.word = null; p.note = "not read yet"; });
   }
   if (FX()) fView(d);
@@ -965,6 +965,7 @@ function freshness(d, short) {
   if (d.dongle) {   // G152
     const x = fv("kit.dongle", ""), F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`;
     if (x === "noaccess") return F(isLiveish(d) ? "" : "off", "No access to the dongle");
+    if (x === "seemsoff") return F("off", "Seems off");
     if (x === "noanswer") return F("off", "No answer");
     if (x === "failed") return F("off", "Not readable");
     if (x === "offnew") return F("off", short ? "Off" : "Off · nothing read yet");
@@ -2299,7 +2300,7 @@ function pageOppo(d0) {
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!".
    dongle: true on a device (G152): a headset with a USB dongle. It is no Bluetooth device, so the page has no
-   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "noanswer" | "failed" | "unplugged" |
+   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "seemsoff" | "noanswer" | "failed" | "unplugged" |
    "noaccess". A part may have word: "Low" in place of pct, for a headset that reports no percentage. */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };
 const DONGLE_NOTE = () => fv("kit.dongle") === "noaccess" ? "Changes are off until Device Center can open the dongle." : ["noanswer", "failed"].includes(fv("kit.dongle")) ? "Changes are off until the headset answers." : fv("kit.dongle") === "unplugged" ? "Changes are off until the dongle is plugged in." : "Changes are off while the headset is off.";
@@ -2350,6 +2351,7 @@ function dongleBanner(d) {
   switch (fv("kit.dongle", "")) {
     case "off": return B("info", I.info, `<b>The headset is off or out of reach.</b>${at} Switch it on; this page fills in when it answers.`);
     case "offnew": return B("info", I.info, "<b>The headset is off or out of reach.</b> Switch it on; this page fills in when it answers.");
+    case "seemsoff": return B("info", I.info, "<b>The headset seems to be off.</b> Switch it on. Device Center can only open its dongle while the headset is on.");
     case "noanswer": return B("warn", I.warn, "<b>The headset does not answer.</b> It may be switched off. Its dongle is plugged in.");
     case "failed": return B("warn", I.warn, "<b>Device Center could not read this headset.</b> The system could not reach the headset's dongle: input/output error. It is tried again every minute.");
     case "unplugged": return B("info", I.info, `<b>The dongle is unplugged.</b>${at} Plug it in again.`);

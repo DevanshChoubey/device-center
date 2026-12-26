@@ -60,7 +60,12 @@ fn sidetone(on: u8, level: u8) -> String {
 const QUARTER: [u8; 8] = [1, 0, 0x84, 3, 1, 0, 0x84, 3];
 
 fn all_read() -> String {
-    battery_is(83) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 3) + &key(0x28, 0x88)
+    battery_is(83)
+        + &sidetone(1, 5)
+        + &parameter(1, &QUARTER)
+        + &key(0, 3)
+        + &key(0x28, 0x88)
+        + &key(0x24, 2)
 }
 
 #[test]
@@ -77,7 +82,12 @@ fn a_maxwell_is_read_in_full() {
     assert_eq!(s.equalizer_presets[2], "Bass Boost");
     assert_eq!(s.volume_limiter, read(true, 0));
     assert!(matches!(s.balance, Reading::Unsupported { .. }));
+    assert_eq!(s.extras.len(), 1);
+    assert_eq!(s.extras[0].offer.what, Extra::NoiseFilter);
+    assert_eq!(s.extras[0].reading, read(WriteState::Confirmed(2), 0));
     assert!(!s.not_tried);
+    let said = s.settings_not_tried().unwrap();
+    assert!(said.starts_with("Others have changed"), "{said}");
     assert!(rig.recorded.finished());
 }
 
@@ -85,7 +95,8 @@ fn a_maxwell_is_read_in_full() {
 #[test]
 fn the_xbox_dongle_says_that_its_changes_are_untried() {
     let rig = Rig::new(&format!("dongle 3329 4b18\n{}", all_read()));
-    assert!(rig.one().settings_not_tried().is_some());
+    let said = rig.one().settings_not_tried().unwrap();
+    assert!(said.starts_with("As far as we know, nobody has tried"), "{said}");
 }
 
 #[test]
@@ -271,7 +282,7 @@ fn nothing_is_written_to_a_headset_that_does_not_answer() {
 #[test]
 fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
     let read =
-        battery_is(50) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 11) + &key(0x28, 0x80);
+        battery_is(50) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 11) + &key(0x28, 0x80) + &key(0x24, 2);
     let rig = Rig::new(&format!("{DONGLE}{read}"));
     let s = rig.one();
     assert!(matches!(
@@ -291,4 +302,102 @@ fn equalizer_presets_are_offered_only_on_a_maxwell() {
         assert_eq!(offered, m.maker == "Audeze", "{}", m.name);
         assert!(session::Session::allowed(m, HeadsetSetting::Equalizer(11)).is_err());
     }
+}
+
+/// The settings a Maxwell 2 is asked for: no timer and no limiter.
+fn second_read() -> String {
+    battery_is(83) + &sidetone(1, 5) + &key(0, 3) + &key(0x24, 1)
+}
+
+// audezeforlinux e158a4e `docs/PROTOCOL.md` L69-L103, L119-L152 (derived-upstream).
+#[test]
+fn a_maxwell_2_has_no_limiter_and_no_timer() {
+    let rig = Rig::new(&format!("dongle 3329 4b28\n{}", second_read()));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.peripheral.name.as_deref(), Some("Audeze Maxwell 2"));
+    assert_eq!(s.battery(), Some(&battery(percent(83), None, 0)));
+    assert_eq!(s.extras[0].reading, read(WriteState::Confirmed(1), 0));
+    assert!(matches!(s.power_off, Reading::Unsupported { .. }));
+    assert!(matches!(s.volume_limiter, Reading::Unsupported { .. }));
+    assert!(rig.recorded.finished());
+    assert!(matches!(
+        rig.set("dongle 3329 4b28\n", HeadsetSetting::PowerOff(15)),
+        Err(ApiError::Refused { .. })
+    ));
+}
+
+#[test]
+fn a_maxwell_2_that_is_off_is_off() {
+    let off = out(0x80, &[0xD6, 0x0C, 0])
+        + &out(0, &[0xD6, 0x0C, 0])
+        + &reply_on(0, &[(0x5B, &[0xD6, 0x0C, 2])]);
+    let rig = Rig::new(&format!("dongle 3329 4b29\n{off}"));
+    assert_eq!(rig.one().state, HeadsetState::Off);
+}
+
+#[test]
+fn the_noise_filter_is_written_once_and_read_back() {
+    let change = |says| {
+        battery_is(83)
+            + &out(0x80, &[0, 9, 0x24, 0, 0])
+            + &reply(&[(0x5B, &[0, 9, 0x24, 0, 0])])
+            + &key(0x24, says)
+    };
+    for (says, outcome) in [
+        (0, WriteOutcome::Confirmed),
+        (2, WriteOutcome::NotConfirmed),
+    ] {
+        let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+        let setting = HeadsetSetting::Extra(Extra::NoiseFilter, 0);
+        assert_eq!(
+            rig.set(&format!("{DONGLE}{}", change(says)), setting),
+            Ok(outcome)
+        );
+        assert_eq!(
+            rig.one().extras[0].reading.value().map(|v| *v.shown()),
+            Some(says)
+        );
+        assert!(rig.recorded.finished());
+    }
+}
+
+#[test]
+fn a_noise_filter_is_only_where_the_model_has_one_and_takes_only_its_values() {
+    for m in MODELS {
+        let allowed =
+            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::NoiseFilter, v));
+        assert_eq!(allowed(2).is_ok(), m.maker == "Audeze", "{}", m.name);
+        assert!(allowed(3).is_err());
+    }
+}
+
+// The noise filter goes with the headset, as every value (rule A2).
+#[test]
+fn a_noise_filter_of_a_headset_that_is_gone_is_stale() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let s = rig.again(&format!("{DONGLE}unplug\n"));
+    assert_eq!(
+        s.extras[0].reading,
+        read(WriteState::Confirmed(2), 0).make_stale(at(1000))
+    );
+}
+
+// The rule for Linux is for interface 5, which a Maxwell 2 has while it is on. The other one stays closed, and that is
+// nothing the person should mend.
+#[test]
+#[cfg(not(windows))]
+fn a_closed_interface_0_means_that_the_headset_seems_off() {
+    let rig = Rig::new("dongle 3329 4b28\ninterface 0\ndenied\n");
+    assert_eq!(rig.one().state, HeadsetState::SeemsOff);
+    assert_eq!(
+        rig.set(
+            "dongle 3329 4b28\ninterface 0\ndenied\n",
+            HeadsetSetting::Equalizer(2)
+        ),
+        Err(ApiError::NotConnected)
+    );
+    let on = Rig::new("dongle 3329 4b28\ninterface 5\ndenied\n").one();
+    assert_eq!(on.state, HeadsetState::NoAccess);
+    assert_eq!(on.no_access, NO_ACCESS);
 }

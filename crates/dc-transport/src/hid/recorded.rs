@@ -7,6 +7,7 @@
 //! - `in <bytes>`: a report the dongle then sends, or has when it is asked for one, or, before the first
 //!   `out`, sends by itself.
 //! - `unplug`: from here on the dongle is gone.
+//! - `interface <number>`: the USB interface it is, for a model whose number changes.
 //! - `denied`: the system does not let this user open it.
 //! - `system <status> <capacity>`: what the kernel's battery files say.
 //! - `entry <name> [<serial>]`: the kernel's list has the battery under this name.
@@ -87,6 +88,7 @@ impl RecordedHid {
                         product,
                         identity: format!("recorded {product:04x}").into_bytes(),
                         node: "recorded".to_owned(),
+                        interface: model.interface.unwrap_or(0),
                         report_len: 64,
                     },
                     steps: VecDeque::new(),
@@ -107,6 +109,9 @@ impl RecordedHid {
                     .push_back(Step::In(hex(rest).ok_or(error("not hex bytes"))?)),
                 "unplug" => state.steps.push_back(Step::Unplug),
                 "denied" => state.denied = true,
+                "interface" => {
+                    state.dongle.interface = rest.parse().map_err(|_| error("not a number"))?;
+                }
                 "system" => {
                     let (status, capacity) =
                         rest.rsplit_once(' ').ok_or(error("status and capacity"))?;

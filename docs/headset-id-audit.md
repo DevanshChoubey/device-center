@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Twenty-five models are read. Sidetone can be changed on sixteen, the power-off timer on seventeen (since 2026-12-26), the equalizer preset on one, the Audeze Maxwell. The game and chat
+**Result.** Twenty-six models are read. Since 2026-12-26 sidetone can be changed on seventeen, the power-off timer on seventeen, the equalizer preset and the noise filter of the microphone on two, the Audeze Maxwell and Maxwell 2. The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -88,15 +88,25 @@ The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:
   typed; the media keys (volume wheel) **are on the same interface**.
 - **There is no udev rule for the Xbox dongle.** Nobody shows its descriptor, nor that its interface is 0. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of a `4B18`.
 - **Other programs:** answers have no number, so another program that asks the same dongle at the same time can take ours (AC L102-L107). Then a change ends as not confirmed.
-- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20), the noise filter of the microphone (`24`), the level of the voice prompts (`20`), and whether the microphone is muted (`22`, only read).
+- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20; which end is game is disputed), the level of the voice prompts (`20`), and whether the microphone is muted (`22`, only read).
 - **Not here:** switching the limiter (it can raise the volume limit), the balance and gain of the earcups, loading equalizer coefficients, stored data, key injection, firmware: all on `NEVER_SENT`.
   The timer of 6 hours: it does not fit the byte we keep minutes in, and a headset set to it in the maker's app is shown as "invalid value", with no choice of times.
-- **Maxwell 2:** not recognised. AC has its ids (`4B28`, `4B29`, with noise cancelling `4BA8`, `4BA9`), but its author had none, and says that at least the limiter reads differently.
+### Maxwell 2
+
+The same protocol: `3329:4B28` (Xbox) and `3329:4B29` (PlayStation and PC). Sources, collected on 2026-12-26 in [sources.md](research/headsets/sources.md) by another session: **AL** junaydirfan/audezeforlinux `e158a4e` (own captures and
+reading of Audeze HQ 1.2.48, on a real `4B28`), AC, and HC `580e62d` `audeze_maxwell2.hpp` (the `4B29`).
+
+- **The interface changes its number:** 5 while the headset is on, 0 while it is off (AL `docs/PROTOCOL.md` L13). So a Maxwell is found by its page, FF13:0001, and its report, 06, whatever the number. Two such interfaces of one dongle are one headset.
+- **Linux opens interface 5 only.** AL lists it (`docs/DEVICE.md` L26-L51): page FF13, telephone buttons and media keys on the same interface, no keyboard. Nobody lists interface 0, so it stays closed; then the app says that the headset
+  seems to be off, not that access must be mended. Checked against udev itself with `scripts/check-input-udev-rules.sh headsets`.
+- **Such an interface also carries the chip maker's service channel** (firmware, flash memory, factory reset, in the same reports 06 and 07). What the rule opens, any program of the person at the computer can use. Our guard sends nothing of it (`NEVER_SENT`).
+- **Noise filter of the microphone:** `01 09 24 00`; `00 09 24 00 0..2`. Changed on a real `4B28` (AL L136) and a real `4B19` (AC L26). It is not in the Android app.
+- **Sidetone:** the level alone leaves a Maxwell 2 silent, so here the switch is written after it.
+- **Closed:** the timer (AL reads it, and its code refuses to write it); the limiter and the gains (a Maxwell 2 says `80` for all three); the balance; the models with noise cancelling (`4BA8`, `4BA9`): only their ids are known.
 
 ## Looked for and left out on 2026-12-26
 
-Razer Barracuda, BlackShark and Kraken; Astro A20, A30 and A50; Sony INZONE H5, H7, H9, H9 II and Buds. **None of these is recognised.** Only web search was open to that session, and
-it gave no command with its bytes for any of them. That says nothing about whether a source exists. tdryer/eh-fifty (Astro A50, 4th generation, `9886:002C`) is known to exist and was not read; it is one source that is not official, so it needs a second.
+Razer Barracuda, BlackShark and Kraken; Astro A20, A30 and A50; Sony INZONE H5, H7, H9, H9 II and Buds. **None of these is recognised.** What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
 
 ## Models
 
@@ -128,6 +138,8 @@ it gave no command with its bytes for any of them. That says nothing about wheth
 | HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
 | Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author made each change and read it back; sidetone and presets also by ear |
 | Audeze Maxwell, Xbox dongle | 3329:4B18 | read, % | **change**, not tried | **change**, not tried | – | its battery was read; no change was tried |
+| Audeze Maxwell 2, Xbox dongle | 3329:4B28 | read, % | **change**, 0 to 31 | not offered: nobody changed it on a real one | – | AL: preset, noise filter and sidetone changed |
+| Audeze Maxwell 2, PlayStation dongle | 3329:4B29 | read, % | **change**, not tried | not offered, same | – | none |
 
 Known disagreements, and what we do:
 
@@ -154,7 +166,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
-| Audeze Maxwell | 0 | FF13:0001 | 06 | HC, AC on a real one |
+| Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
 | HyperX Cloud III Wireless | 3 | FF13:0001 | 66 | H, headset-firmware-re |
@@ -280,7 +292,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)); a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), and of a Maxwell 2 only to interface 5; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

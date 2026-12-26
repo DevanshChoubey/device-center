@@ -1,11 +1,11 @@
-//! The Audeze Maxwell: its dongles and their answers. What may be sent is in
+//! The Audeze Maxwell and Maxwell 2: their dongles and their answers. What may be sent is in
 //! [`super::guard::maxwell`].
 //!
 //! A reply comes as input report 7, asked for (`GET_REPORT`): `07 len route` and `len` bytes of a stream
 //! of messages `05 kind length body`. Sources: `docs/headset-id-audit.md`, "Audeze Maxwell".
 
 use super::guard::maxwell::{Ask, MINUTES, SIDETONE_MAX};
-use super::models::{Family, Model, Offer};
+use super::models::{Extra, ExtraOffer, Family, LinuxRule, Model, ONE_SOURCE, Offer, Tried};
 use super::{Charge, Invalid};
 
 /// The input report that carries the replies.
@@ -17,15 +17,22 @@ const RESPONSE: u8 = 0x5B;
 /// A result that comes after the response.
 const RESULT: u8 = 0x5D;
 
-const fn maxwell(products: &'static [u16], tried: bool) -> Model {
+/// The noise filter of the microphone (audezeforlinux e158a4e, `docs/PROTOCOL.md` L136; audezectl f6dc2c5 L203).
+const FILTER: ExtraOffer = ExtraOffer {
+    what: Extra::NoiseFilter,
+    values: &[(0, "Off"), (1, "Low"), (2, "High")],
+};
+
+const fn maxwell(products: &'static [u16], name: &'static str) -> Model {
     Model {
         vendor: 0x3329,
         products,
         maker: "Audeze",
-        name: "Maxwell",
+        name,
         family: Family::AudezeMaxwell,
-        // HeadsetControl 580e62d `audeze_maxwell.hpp`, and audezectl f6dc2c5 on a real one.
-        interface: 0,
+        // Its number changes: 0 on a first Maxwell (audezectl f6dc2c5, `docs/PROTOCOL.md` L59-L62); on a Maxwell 2 it is
+        // 5 while the headset is on and 0 while it is off (audezeforlinux e158a4e, `docs/PROTOCOL.md` L13).
+        interface: None,
         usage: (0xFF13, 1),
         report: 0x06,
         sidetone: Offer::Change,
@@ -34,16 +41,46 @@ const fn maxwell(products: &'static [u16], tried: bool) -> Model {
         power_off_choices: MINUTES,
         balance: false,
         curves: None,
-        untried: !tried,
-        linux_rule: tried,
+        tried: Tried::ByOthers,
+        linux_rule: LinuxRule::Without,
+        limiter: true,
+        extras: &[FILTER],
+    }
+}
+
+/// A Maxwell 2. Its limiter always says 0x80 (audezeforlinux e158a4e, `docs/PROTOCOL.md` L137-L152), and no source shows its
+/// timer changed on a real one (`maxwell2/protocol.py` L235-L257 there refuses to).
+const fn second(products: &'static [u16]) -> Model {
+    Model {
+        power_off: Offer::No(ONE_SOURCE),
+        power_off_choices: &[],
+        limiter: false,
+        // Its collections while the headset is on: no keyboard (audezeforlinux e158a4e, `docs/DEVICE.md` L26-L51). Nobody
+        // lists those of the interface 0 it has while the headset is off.
+        linux_rule: LinuxRule::Interface(5),
+        ..maxwell(products, "Maxwell 2")
     }
 }
 
 /// The `PlayStation` dongle, on which each change was tried (audezectl f6dc2c5, `docs/PROTOCOL.md` L15-L31). Its
 /// interface also has the media keys and the telephone buttons, and no keyboard (L59-L62), so Linux may open it.
-pub(super) const PS_DONGLE: Model = maxwell(&[0x4B19], true);
+pub(super) const PS_DONGLE: Model = Model {
+    linux_rule: LinuxRule::Whole,
+    ..maxwell(&[0x4B19], "Maxwell")
+};
 /// The Xbox dongle: its id is in the maker's app; its battery was read, no change was tried.
-pub(super) const XBOX_DONGLE: Model = maxwell(&[0x4B18], false);
+pub(super) const XBOX_DONGLE: Model = Model {
+    tried: Tried::ByNobody,
+    ..maxwell(&[0x4B18], "Maxwell")
+};
+/// The Xbox dongle of a Maxwell 2: a real one (audezeforlinux e158a4e, `docs/DEVICE.md` L3-L10; the changes: `docs/PROTOCOL.md`
+/// L69-L92, L136).
+pub(super) const SECOND_XBOX_DONGLE: Model = second(&[0x4B28]);
+/// Its `PlayStation` dongle (`HeadsetControl` 580e62d, `audeze_maxwell2.hpp` L27-L31): no change was tried.
+pub(super) const SECOND_PS_DONGLE: Model = Model {
+    tried: Tried::ByNobody,
+    ..second(&[0x4B29])
+};
 
 /// One message of the headset or the dongle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,7 +203,7 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
             (RESPONSE, [0xD6, 0x0C, state, ..]) if *state != 0 => Some(Ok(Answer::Dongle)),
             _ => None,
         },
-        Ask::SidetoneLevel | Ask::Preset | Ask::Limiter => match (kind, body) {
+        Ask::SidetoneLevel | Ask::Preset | Ask::Limiter | Ask::NoiseFilter => match (kind, body) {
             (RESPONSE, [0x01, 0x09, key, 0, state, value, ..]) if *key == key_of(ask) => {
                 status(*state, Answer::Value(*value))
             }
@@ -188,7 +225,8 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
             }
             _ => None,
         },
-        Ask::SetSidetoneLevel(_) | Ask::SetPreset(_) => match (kind, body) {
+        Ask::SetSidetoneLevel(_) | Ask::SetPreset(_) | Ask::SetNoiseFilter(_) => match (kind, body)
+        {
             (RESPONSE, [0x00, 0x09, key, 0, state, ..]) if *key == key_of(ask) => {
                 status(*state, Answer::Done)
             }
@@ -206,12 +244,14 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
 /// The setting key or parameter `ask` is about.
 fn key_of(ask: Ask) -> u8 {
     use super::guard::maxwell::{
-        KEY_LIMITER, KEY_PRESET, KEY_SIDETONE_LEVEL, PARAM_POWER_OFF, PARAM_SIDETONE_ON,
+        KEY_LIMITER, KEY_NOISE_FILTER, KEY_PRESET, KEY_SIDETONE_LEVEL, PARAM_POWER_OFF,
+        PARAM_SIDETONE_ON,
     };
     match ask {
         Ask::Battery | Ask::Dongle => 0,
         Ask::Preset | Ask::SetPreset(_) => KEY_PRESET,
         Ask::Limiter => KEY_LIMITER,
+        Ask::NoiseFilter | Ask::SetNoiseFilter(_) => KEY_NOISE_FILTER,
         Ask::SidetoneLevel | Ask::SetSidetoneLevel(_) => KEY_SIDETONE_LEVEL,
         Ask::SidetoneOn | Ask::SetSidetoneOn(_) => PARAM_SIDETONE_ON,
         Ask::PowerOff | Ask::SetPowerOff(_) => PARAM_POWER_OFF,

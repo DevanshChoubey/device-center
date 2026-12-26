@@ -58,6 +58,8 @@ pub struct Dongle {
     pub identity: Vec<u8>,
     /// Which node of the bus it is.
     pub node: String,
+    /// The number of its USB interface.
+    pub interface: u8,
     /// The length the interface declares for the report we send, without its id.
     pub report_len: usize,
 }

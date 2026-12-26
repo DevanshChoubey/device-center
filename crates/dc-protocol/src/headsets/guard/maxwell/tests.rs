@@ -93,7 +93,7 @@ fn what_must_not_be_sent_is_refused_by_the_bytes() {
     let mut wrong = bytes(Ask::Battery);
     wrong[1] = 8;
     assert!(check(&wrong).is_err());
-    assert!(check(&frame(&[1, 9, 0x24, 0])).is_err());
+    assert!(check(&frame(&[1, 9, 0x22, 0])).is_err());
     let mut dongle = bytes(Ask::Preset);
     dongle[2] = 0;
     assert!(check(&dongle).is_err());
@@ -109,6 +109,32 @@ fn every_command_rests_on_a_source() {
         assert!(
             SENT.iter()
                 .all(|s| s.command != n.command || n.key.is_some_and(|k| k != s.key))
+        );
+    }
+}
+
+// audezeforlinux e158a4e `docs/PROTOCOL.md` L119-L152 (derived-upstream): its limiter says 0x80 and nothing else, and its
+// timer was never seen changed.
+#[test]
+fn a_maxwell_2_is_not_asked_for_its_limiter_or_timer() {
+    let second = find(0x3329, 0x4B28).unwrap();
+    for ask in [Ask::Limiter, Ask::PowerOff, Ask::SetPowerOff(15)] {
+        assert!(encode(second, ask).is_err(), "{ask:?}");
+        assert!(encode(maxwell(), ask).is_ok(), "{ask:?}");
+    }
+    let frame = encode(second, Ask::SetNoiseFilter(2)).unwrap();
+    assert_eq!(frame.bytes(), [6, 9, 0x80, 5, 0x5A, 5, 0, 0, 9, 0x24, 0, 2]);
+    assert!(encode(second, Ask::SetNoiseFilter(3)).is_err());
+}
+
+#[test]
+fn flash_memory_and_firmware_are_never_reached() {
+    for command in [0x0402u16, 0x0404, 0x1680, 0x1681, 0x1C00, 0x1C02, 0x1C0A] {
+        let [low, high] = command.to_le_bytes();
+        let frame = [6, 8, 0, 5, 0x5A, 4, 0, low, high, 0, 0];
+        assert!(
+            matches!(check(&frame), Err(Refusal::NeverSent(_))),
+            "{command:04x}"
         );
     }
 }

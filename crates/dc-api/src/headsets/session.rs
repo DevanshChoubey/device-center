@@ -10,7 +10,7 @@ use dc_protocol::headsets::guard::{
 };
 use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
-use dc_protocol::headsets::models::{Family, Model, Offer};
+use dc_protocol::headsets::models::{Extra, Family, LinuxRule, Model, Offer};
 use dc_protocol::headsets::{
     Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, arctis_nine, centurion,
     corsair, nova, nova_pro,
@@ -38,7 +38,7 @@ const OTHER_REPORTS: u32 = 64;
 /// The headset answered a change with an error.
 const DECLINED: &str = "the headset refused the change; it may be switched off";
 /// Why a setting is missing on a headset although its model has it.
-const NOT_THERE: &str = "this headset's firmware does not have it";
+pub(super) const NOT_THERE: &str = "this headset's firmware does not have it";
 
 /// The features of HID++ headsets, once found; they do not change while the dongle is plugged in.
 #[derive(Debug, Clone, Copy, Default)]
@@ -337,6 +337,16 @@ impl Talk<'_> {
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
+    }
+
+    /// A further setting. Only a Maxwell has one here.
+    fn extra(&mut self, what: Extra) -> Result<u8, Fault> {
+        if self.model.family != Family::AudezeMaxwell {
+            return Err(Fault::Missing);
+        }
+        match what {
+            Extra::NoiseFilter => self.maxwell_filter(),
+        }
     }
 
     /// The current power-off timer, in minutes.
@@ -649,8 +659,14 @@ impl Session<'_> {
         if self.dongle.model.family == Family::AudezeMaxwell {
             let answer = talk.maxwell_preset();
             self.settle(&mut s.equalizer, answer, NOT_THERE)?;
+        }
+        if self.dongle.model.limiter {
             let answer = talk.maxwell_limiter();
             self.limiter(&mut s.volume_limiter, answer)?;
+        }
+        for extra in &mut s.extras {
+            let answer = talk.extra(extra.offer.what);
+            self.settle(&mut extra.reading, answer, NOT_THERE)?;
         }
         Ok(())
     }
@@ -702,12 +718,21 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// Whether this is an interface that the rule for Linux leaves closed: it is there while the headset is off.
+    fn is_the_closed_one(&self) -> bool {
+        cfg!(not(windows))
+            && matches!(self.dongle.model.linux_rule, LinuxRule::Interface(n) if n != self.dongle.interface)
+    }
+
     /// The headset could not be read.
     fn give_up(&self, s: &mut HeadsetSnapshot, fault: &Fault) {
         let state = match fault {
             Fault::Off => HeadsetState::Off,
             Fault::NoReply | Fault::Declined | Fault::Invalid(_) | Fault::Missing => {
                 HeadsetState::NoAnswer
+            }
+            Fault::Hid(HidError::PermissionDenied) if self.is_the_closed_one() => {
+                HeadsetState::SeemsOff
             }
             Fault::Hid(HidError::PermissionDenied) => HeadsetState::NoAccess,
             Fault::Hid(HidError::Unplugged) => HeadsetState::Unplugged,
@@ -734,6 +759,10 @@ impl Session<'_> {
     /// Whether `setting` can be asked for on this model.
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
+            HeadsetSetting::Extra(what, value) => match model.extra(what) {
+                Some(offer) => (Offer::Change, offer.name(value).is_some(), what.title()),
+                None => (Offer::No(super::NO_EXTRA), false, what.title()),
+            },
             HeadsetSetting::Equalizer(number) => {
                 let presets = super::equalizer_presets(model);
                 let offer = if presets.is_empty() {
@@ -779,7 +808,9 @@ impl Session<'_> {
             answer
         });
         let requested = setting.value();
-        let reading = setting.reading_of(s);
+        let reading = setting
+            .reading_of(s)
+            .ok_or(ApiError::Refused { reason: NOT_THERE })?;
         match answer {
             Ok(value) => {
                 let read_at = self.now();
@@ -846,7 +877,7 @@ impl Talk<'_> {
                 cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
             }
             HeadsetSetting::PowerOff(_) => cloud_three_wireless::power_off_changed(r).map(Ok),
-            HeadsetSetting::Equalizer(_) => None,
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => None,
         })
     }
 
@@ -866,7 +897,7 @@ impl Talk<'_> {
                     .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
                 2,
             ),
-            HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
         };
         let feature = feature.ok_or(Fault::Missing)?;
         self.call(request, Some(feature), function, first)?;
@@ -882,7 +913,7 @@ impl Talk<'_> {
             HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
             HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
             // Only a Maxwell has presets here, and it was dealt with above.
-            HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
         };
         match self.model.family {
             Family::HidPp => self.change_hidpp(features, setting, request)?,
@@ -891,7 +922,7 @@ impl Talk<'_> {
                 let feature = match setting {
                     HeadsetSetting::Sidetone(_) => features.sidetone,
                     HeadsetSetting::PowerOff(_) => features.timer,
-                    HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
+                    HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
                 };
                 self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
             }
@@ -968,7 +999,7 @@ impl Talk<'_> {
         match setting {
             HeadsetSetting::Sidetone(_) => self.sidetone(features),
             HeadsetSetting::PowerOff(_) => self.power_off(features),
-            HeadsetSetting::Equalizer(_) => Err(Fault::Missing),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => Err(Fault::Missing),
         }
     }
 

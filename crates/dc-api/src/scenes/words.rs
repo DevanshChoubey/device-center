@@ -25,6 +25,7 @@ use crate::vivo::VivoSetting;
 use crate::xiaomi::XiaomiSetting;
 use crate::{GalaxySetting, GfpsSetting, ListeningMode, Setting};
 use dc_protocol::headsets::guard::maxwell::PRESETS;
+use dc_protocol::headsets::models::MODELS as HEADSETS;
 
 pub(super) const NOISE: &str = "Noise control";
 pub(super) const EQUALIZER: &str = "Equalizer";
@@ -46,6 +47,7 @@ pub fn title(item: &Item) -> String {
         Item::Headset(HeadsetSetting::Sidetone(_)) => "Hear your own voice".to_owned(),
         Item::Headset(HeadsetSetting::PowerOff(_)) => "Switches itself off".to_owned(),
         Item::Headset(HeadsetSetting::Equalizer(_)) => EQUALIZER.to_owned(),
+        Item::Headset(HeadsetSetting::Extra(what, _)) => what.title().to_owned(),
         Item::Input(setting) => input(setting).0,
         Item::Key { position, .. } => format!("Key {}", u32::from(position.0).saturating_add(1)),
     }
@@ -63,6 +65,11 @@ pub fn value(item: &Item) -> String {
         Item::Headset(HeadsetSetting::Equalizer(number)) => PRESETS
             .get(usize::from(*number).wrapping_sub(1))
             .map_or_else(|| format!("Preset {number}"), |name| (*name).to_owned()),
+        Item::Headset(HeadsetSetting::Extra(what, value)) => HEADSETS
+            .iter()
+            .filter_map(|m| m.extra(*what))
+            .find_map(|offer| offer.name(*value))
+            .map_or_else(|| value.to_string(), str::to_owned),
         Item::Input(setting) => input(setting).1,
         Item::Key { does, .. } => key(*does),
     }
