@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Thirty-nine models are read. Since 2026-12-26 sidetone can be changed on twenty-six, the power-off timer on twenty-four, noise control on three. The game and chat
+**Result.** Forty-four models are read. Since 2026-12-26 sidetone can be changed on twenty-eight, the power-off timer on twenty-seven, noise control on three. The game and chat
 balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds and the Razer BlackShark V3 Pro, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -231,9 +231,41 @@ game. No Linux rule: nobody quotes the descriptor.
 **Left out:** the bands (the sources differ on their range); the volume of the alerts (it is how loud sounds are in the ear); the balance after switching on (`77`, `73`: what it does is not said); the equalizer of the microphone (`7B`, `71`: no names for a generation 4, and where the value is on a generation 3
 is not noted); the power-off timer and the light of the base; every setting of a generation 5 (nobody has shown it read back) and of an A50 X (one project). Astro A20 and A30 have no good source; the A20 X has one.
 
+## Razer with remote mode
+
+The older frame, on usage page FF00. The receiver passes a question on to the headset only in **remote mode**. Switching that on is a change, small and for a moment; Razer Synapse does the same. Facts collected on 2026-12-26 in [sources.md](research/headsets/sources.md) by another session; the
+session that built this read that file, not the projects.
+
+- **RB** leag/razer-barracuda `ba3c537`: a reading of Razer Audio 30.0.0 for Android and of the receiver's firmware, tried on a real `0552`. **Official.** **BX** nightdevx/barracuda-x-battery `0511a01`: a real `0550`.
+- **TT** TarikTopalovic/razer-barracuda-2.4-linux `cc57a8c`: captures of Synapse 4 with a real `053C`. **Official.** **NM** nanomad/openbarracuda `f98781e`: a reading of the logs and scripts of Synapse 4, and a real `0584`. **Official.**
+- **HB** HeyOkay/HaloBattery `ee15d11`: a capture of Synapse with a real Barracuda Pro. **Official.** **OP** openrazer pull request 2862 `846cc49`: a capture of Synapse with a real BlackShark V2 Pro of 2023, every setting written and read. **Official.**
+
+**Frame:** report 1 (`0552`, `053C`, `053A`) or 2, 64 bytes: `report 80 n`, with report 2 two more bytes (zeros, on the `0550` a CRC-16), then `50 41 group number body`; `n` counts from `50`. Answer: `50 49 group number`, four bytes, the length in two, then the data. On the `0550` the
+receiver says after each report whether it took it (`O`) or is busy (`F`).
+
+| What | Group, body | On | Data |
+| :--- | :--- | :--- | :--- |
+| remote mode on, off | `0E`, `02 E1 01`, `02 E1 00` | all | nothing reads it |
+| is the headset there, without remote mode | `0E`, `01 E3` | 0552, 0550 | `02 00 E3` and 0 no, 1 yes |
+| a value | `08`, `03 number 00 00` | all | `number 01 count values`; `02` in place of `01` is something nobody asked for |
+| changing one | `08`, `04 number+80 00 01 value` | see below | |
+
+Numbers: `21` battery in percent, `2A` charging, `13` equalizer preset (0 default, 7 game, 8 music, 9 movie, `FF` custom), `18` sidetone on, `19` its level, `27` block Bluetooth calls, `2C` power-off timer in minutes.
+
+- **Remote mode is off again in every way out:** after the answers, after an error, after no answer, and when the app closes; a test checks each. Nothing reads whether it is on, so that it is off is not proven. If the app is killed in between, the next reading switches it off. While Synapse runs, too, this
+  can take the mode away from it; nobody has tried that.
+- **It is asked seldom:** every five minutes, and when its page is opened, but not twice in a minute. All questions go in one remote mode. A Barracuda X is asked first whether its headset is there, which needs no remote mode; when it is not, the mode is not touched.
+- **A BlackShark V2 Pro loses its first frame after 0.3 seconds of silence** (OP `driver/razerblackshark_driver.c` L97-L235). So remote mode is switched on before every question, up to three times, and off twice.
+- **No answer is "no answer", not "off"**, but for a Barracuda X.
+- **Linux** opens interface 3 of the `0552` only: beside this it carries volume and other media keys, and no keyboard (RB `docs/FIRMWARE_ANALYSIS.md` L100-L116). Of the others nobody lists what is on the interface.
+- **Never sent:** every report that is not such a frame (`41` to `44`, `C2`, `D1`, `D2`: they restart the receiver or write its memory), the groups `06` and `07` (storage, reset, pairing), `F0` and `E5` of group `0E` (pairing), and of the headset `2D` (Bluetooth addresses), `14`, `15`, `16`, `56`, `66`.
+- **Left out:** the bands of the equalizer; sidetone of a Barracuda X (RB heard nothing); every setting of the `053C`, which cannot be read back; the switch of the sidetone and the microphone modes of the `0584`, the same; the presets of a BlackShark V2 Pro (two more commands go before, and neither can be read
+  back); every setting of the receiver `054E` and of a Barracuda Pro (no source).
+- **Not built:** the receiver `054E` (one project, only its level); BlackShark V2 Pro for PlayStation (`1014`: remote mode needs one more command, whose bytes were not noted); BlackShark V2 Pro of 2020 (`0528`: one source for what its states mean); Kraken V3 Pro (a serial port).
+
 ## Not built yet on 2026-12-26
 
-The other Razer Barracuda and BlackShark models. **None of these is recognised yet.** What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
+See the end of each section. **None of those is recognised yet.** Astro A20 and A30 have no good source. What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
 
 ## Models
 
@@ -274,6 +306,11 @@ The other Razer Barracuda and BlackShark models. **None of these is recognised y
 | Razer Kraken V4 Pro | 1532:0568 | read, % | not offered: cannot be read back | not offered: no source | – | KD: battery and presets |
 | Razer BlackShark V3 Pro, V3 | 1532:0577, 057A | read once, then told, % | **change**, 0 to 15 | **change**, the same | **change** (V3 Pro) | OR: both; 30 minutes written and read on a V3 |
 | Razer BlackShark V3 X | 1532:057D, 0A5B | read, % | **change**, 0 to 15 | **change**, 30, 45 or 60 minutes | – | OX: every change on a `057D`; EV: on a `0A5B` |
+| Razer Barracuda X (2022) | 1532:0552, 0550 | read, % | not offered: no effect heard | **change**, never or 5 to 60 minutes | – | RB, BX: every change |
+| Razer Barracuda | 1532:053C | read, % | not offered: cannot be read back | not offered, same | – | TT: battery |
+| Razer Barracuda, newer receiver | 1532:0584 | read, % | **change**, 0 to 15 | **change**, never or 15 to 60 minutes | – | NM: both |
+| Razer Barracuda Pro | 1532:053A | read, % | not offered: no source | not offered, same | – | HB: battery |
+| Razer BlackShark V2 Pro (2023) | 1532:0555; 0583 and 0A49, not tried on these | read, % | **change**, 0 to 10 | **change**, never or 15 to 60 minutes | – | OP: every change |
 | Astro A50, generation 4 | 9886:002C | read, % | **change**, 0 to 100 | not offered: contradictory | read | EF, AC and HA: every change |
 | Astro A50, generation 3 | 9886:0015 | read, % | **change**, 0 to 100 | not offered: no source | read | OA: every change, put back |
 | Astro A50, generation 5 | 046D:0B1C | read, % | not offered: not shown to be read back | not offered, same | read | HG: battery |
@@ -308,6 +345,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
+| Razer with remote mode | 3; any (053A: not written down) | FF00:0001 (0552, 053C, 053A: any usage) | 01 (0552, 053C, 053A), 02 | RB, BX, TT, NM, HB, OP |
 | Astro A50 | 6 (generations 3 and 4), 8 (5 and A50 X) | FF32:0074 | 02 | EF, AC, OA; HG |
 | Razer BlackShark V3 X | 0 | FF82:0001 | 07, a feature report | EV, OX |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
@@ -435,7 +473,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro, the Astro A50 of generation 5 and the A50 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

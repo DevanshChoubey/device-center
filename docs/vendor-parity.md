@@ -647,6 +647,11 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Everything | Sony INZONE H9 and H7 of the first generation | (g) their control channel is a serial port | a way to a serial port | [headset-id-audit.md](headset-id-audit.md) |
 | Equalizer preset | Razer BlackShark V3 X | (g) the sources name the presets differently | each preset chosen once in Synapse, recorded | [headset-id-audit.md](headset-id-audit.md) |
 | "Never" as a power-off time | Razer BlackShark V3 X | (a) not seen in a capture | Synapse switching the timer off, recorded | the same |
+| Everything | Razer BlackShark V2 Pro for PlayStation | (g) the bytes of one command of its remote mode were not noted | the command, from its source | [headset-id-audit.md](headset-id-audit.md) |
+| Everything | Razer BlackShark V2 Pro (2020), Barracuda X with the receiver 054E | (a) | a second source for the states, and a battery answer | the same |
+| Equalizer preset | Razer BlackShark V2 Pro (2023) | (f) two commands go before it that nothing reads back | a yes to sending them | `headsets/guard/razer_pa.rs` |
+| Settings | Razer Barracuda (053C), Barracuda Pro | (f); no source for the Pro | `19` and `2C` answered by one after a change | the same |
+| Access on Linux | Razer receivers with remote mode, but the 0552 | (g) what else passes their interface | their report descriptors | `headsets/razer_pa.rs` |
 | Access on Linux | Astro A50 of generation 5, A50 X | (g) what else passes its interface | its report descriptor | [headset-id-audit.md](headset-id-audit.md) |
 | Settings | Astro A50 of generation 5, A50 X | (f), and one project reads an A50 X back | sidetone changed and read again on one of each | the same |
 | Power-off time, light of the base | Astro A50 of generation 4 | (g) the sources do not agree what the commands do | Astro Command Center changing each once, recorded | the same |

@@ -24,6 +24,8 @@ const RESCAN: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_secs(60);
 /// How often the dongle of a headset that is off is asked whether it is back.
 const POLL_OFF: Duration = Duration::from_secs(15);
+/// How often a headset is asked whose receiver has to be put in another mode for it.
+const POLL_REMOTE: Duration = Duration::from_secs(300);
 /// Requests that may wait.
 const REQUESTS: usize = 16;
 
@@ -31,6 +33,8 @@ enum Order {
     /// Everything ordered before this is done.
     Listed(Completer<()>),
     Refresh,
+    /// The page of this headset was opened.
+    Look(DeviceId),
     /// Whether dongles may be opened.
     Open(bool),
     Set {
@@ -205,6 +209,12 @@ impl Headsets {
         self.order(Order::Refresh);
     }
 
+    /// Its page was opened: a headset that is asked seldom ([`super::Asked::EveryFiveMinutes`]) is asked again, unless that was
+    /// less than a minute ago. The others are asked every minute anyway, and this does nothing.
+    pub fn look(&self, id: &DeviceId) {
+        self.order(Order::Look(*id));
+    }
+
     /// Changes a setting. The ticket is answered once the headset has confirmed it or has not.
     #[must_use]
     pub fn set(&self, id: &DeviceId, setting: HeadsetSetting) -> Ticket<WriteOutcome> {
@@ -277,6 +287,10 @@ impl Worker {
                         self.rescan();
                         self.read_due(true);
                     }
+                    Ok(Order::Look(id)) => {
+                        self.look(id);
+                        self.read_due(false);
+                    }
                     Ok(Order::Open(open)) => {
                         if self.open != open {
                             self.open = open;
@@ -343,6 +357,19 @@ impl Worker {
         }
     }
 
+    /// Makes a headset due that is asked seldom, when it was asked a minute ago or longer.
+    fn look(&mut self, id: DeviceId) {
+        let seldom = POLL_REMOTE.saturating_sub(POLL);
+        if let Some(known) = self.known.get_mut(&id)
+            && known.dongle.model.family == Family::RazerRemote
+            && known
+                .next
+                .is_some_and(|next| next.saturating_duration_since(Instant::now()) <= seldom)
+        {
+            known.next = None;
+        }
+    }
+
     /// Reads the headsets whose time has come, or every one.
     fn read_due(&mut self, all: bool) {
         for known in self.known.values_mut().filter(|k| k.plugged) {
@@ -372,7 +399,18 @@ impl Worker {
                     stop: &self.shared.stop,
                 }
                 .read(&mut known.snapshot, &mut known.features);
+                let remote = known.dongle.model.family == Family::RazerRemote;
                 known.next = now.checked_add(match known.snapshot.state {
+                    // Whether it is back is asked without that mode, where it can be.
+                    HeadsetState::Off if remote => POLL,
+                    HeadsetState::NotReadYet
+                    | HeadsetState::On
+                    | HeadsetState::NoAnswer
+                    | HeadsetState::Failed(_)
+                        if remote =>
+                    {
+                        POLL_REMOTE
+                    }
                     HeadsetState::Off | HeadsetState::Unplugged => POLL_OFF,
                     // Opening it again asks no device anything.
                     HeadsetState::NoAccess | HeadsetState::SeemsOff => RESCAN,

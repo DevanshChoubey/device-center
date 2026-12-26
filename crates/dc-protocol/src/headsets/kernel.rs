@@ -74,7 +74,8 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::RazerFeature
         | Family::AstroThree
         | Family::AstroFour
-        | Family::AstroFive => return None,
+        | Family::AstroFive
+        | Family::RazerRemote => return None,
         Family::NovaPercent
         | Family::CorsairVoid
         | Family::ArctisOne

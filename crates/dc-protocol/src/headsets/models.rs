@@ -48,6 +48,8 @@ pub enum Family {
     RazerListening,
     /// Razer `BlackShark` V3 X: a frame of its own, in a feature report.
     RazerFeature,
+    /// Razer Barracuda and `BlackShark` V2 Pro (2023): the receiver passes questions on only in "remote mode".
+    RazerRemote,
     /// Astro A50 of generation 3, over its base: the preset, the balance and the battery in one answer.
     AstroThree,
     /// Astro A50 of generation 4: the same frame with other commands.
@@ -714,6 +716,13 @@ pub static MODELS: &[Model] = &[
     super::razer::V3_PRO,
     super::razer::V3,
     super::razer::V3_X,
+    super::razer_pa::X,
+    super::razer_pa::X_OTHER,
+    super::razer_pa::BARRACUDA,
+    super::razer_pa::BARRACUDA_NEWER,
+    super::razer_pa::PRO,
+    super::razer_pa::V2_PRO,
+    super::razer_pa::V2_PRO_OTHERS,
     super::astro::FOUR,
     super::astro::THREE,
     super::astro::FIVE,

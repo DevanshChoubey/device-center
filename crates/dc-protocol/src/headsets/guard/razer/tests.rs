@@ -119,6 +119,12 @@ fn every_number_rests_on_a_source_and_every_model_has_a_list() {
             assert!(!super::super::razer_x::SENT.is_empty());
             continue;
         }
+        // Those with remote mode, too.
+        if m.family == Family::RazerRemote {
+            assert!(super::super::razer_pa::list(m).is_some());
+            assert!(encode(m, Ask::read(BATTERY), 0).is_err());
+            continue;
+        }
         for product in m.products {
             assert!(LISTS.iter().any(|(p, _)| p == product), "{}", m.name);
         }

@@ -111,6 +111,13 @@ impl HeadsetHub {
         !self.asked.is_empty() || self.list.iter().any(HeadsetSnapshot::waits)
     }
 
+    /// The page of a device was opened. One that is asked seldom is asked again.
+    pub(crate) fn opened(&self, id: DeviceId) {
+        if let (Some(service), true) = (&self.service, self.get(id).is_some()) {
+            service.look(&id);
+        }
+    }
+
     /// Asks for a change. One at a time: nothing is sent while another waits.
     pub(crate) fn request(&mut self, id: DeviceId, setting: HeadsetSetting) {
         if self.asked.contains_key(&id) {

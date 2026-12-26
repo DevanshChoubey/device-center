@@ -29,6 +29,7 @@ mod inzone;
 mod maxwell;
 mod razer;
 mod razer_listening;
+mod razer_pa;
 mod razer_x;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
@@ -306,6 +307,9 @@ impl Talk<'_> {
         if self.model.is_astro() {
             return self.astro_sidetone();
         }
+        if self.model.family == Family::RazerRemote {
+            return self.remote_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -363,7 +367,8 @@ impl Talk<'_> {
                 | Family::RazerFeature
                 | Family::AstroThree
                 | Family::AstroFour
-                | Family::AstroFive => nova::sidetone(family, max, r),
+                | Family::AstroFive
+                | Family::RazerRemote => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -383,6 +388,9 @@ impl Talk<'_> {
         if self.model.is_astro() {
             return self.astro_extra(what);
         }
+        if self.model.family == Family::RazerRemote {
+            return self.remote_extra(what);
+        }
         if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
             return self.maxwell_filter();
         }
@@ -396,6 +404,7 @@ impl Talk<'_> {
             Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
             Family::Razer | Family::RazerListening => self.razer_power_off(),
             Family::RazerFeature => self.razer_x_power_off(),
+            Family::RazerRemote => self.remote_power_off(),
             // None of them has it here.
             Family::AstroThree | Family::AstroFour | Family::AstroFive => Err(Fault::Missing),
             Family::HidPp => {
@@ -492,6 +501,7 @@ impl Talk<'_> {
             Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
             Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
             Family::AstroThree | Family::AstroFour | Family::AstroFive => self.astro_status(),
+            Family::RazerRemote => self.remote_battery().map(|b| (Some(b), None)),
             Family::RazerFeature => self.razer_x_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
@@ -655,9 +665,9 @@ impl Session<'_> {
     pub(super) fn read(&self, s: &mut HeadsetSnapshot, features: &mut Features) {
         let system = self.bus.system_battery(self.dongle);
         let link = s.peripheral.link;
-        let read = self
-            .open()
-            .and_then(|mut talk| self.read_open(&mut talk, s, features, system));
+        let read = self.open().and_then(|mut talk| {
+            talk.in_its_mode(|talk| self.read_open(talk, s, features, system))
+        });
         if let Err(fault) = read {
             self.give_up(s, &fault);
             // The system's level needs no access of ours.
@@ -880,7 +890,7 @@ impl Session<'_> {
     ) -> Result<WriteOutcome, ApiError> {
         let mut sent = false;
         let answer = self.open().and_then(|mut talk| {
-            let answer = talk.change(features, setting);
+            let answer = talk.in_its_mode(|talk| talk.change(features, setting));
             sent = talk.sent;
             answer
         });
@@ -988,6 +998,7 @@ impl Talk<'_> {
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
             Family::Razer | Family::RazerListening => self.razer_change(setting),
             Family::RazerFeature => self.razer_x_change(setting),
+            Family::RazerRemote => self.remote_change(setting),
             Family::AstroThree | Family::AstroFour | Family::AstroFive => {
                 self.astro_change(setting)
             }
@@ -1103,7 +1114,8 @@ impl Talk<'_> {
             | Family::RazerFeature
             | Family::AstroThree
             | Family::AstroFour
-            | Family::AstroFive => {
+            | Family::AstroFive
+            | Family::RazerRemote => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

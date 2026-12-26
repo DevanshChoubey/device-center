@@ -115,7 +115,7 @@ fn hyperx_frames() -> [Taken; 5] {
 }
 
 /// The Maxwells, the INZONE and the Razer headsets: they have a guard of their own.
-const OTHER_FRAMES: [(u16, u16); 17] = [
+const OTHER_FRAMES: [(u16, u16); 24] = [
     (0x3329, 0x4B19),
     (0x3329, 0x4B18),
     (0x3329, 0x4B28),
@@ -129,6 +129,13 @@ const OTHER_FRAMES: [(u16, u16); 17] = [
     (0x1532, 0x0577),
     (0x1532, 0x057A),
     (0x1532, 0x057D),
+    (0x1532, 0x0552),
+    (0x1532, 0x0550),
+    (0x1532, 0x053C),
+    (0x1532, 0x0584),
+    (0x1532, 0x053A),
+    (0x1532, 0x0555),
+    (0x1532, 0x0583),
     (0x9886, 0x002C),
     (0x9886, 0x0015),
     (0x046D, 0x0B1C),
@@ -470,14 +477,20 @@ fn linux_opens_only_what_a_source_lists() {
     for m in MODELS {
         let expected = match m.products {
             // Nor does one list all of the interface of an INZONE H5, a Kraken V4 Pro, an A50 of generation 5 or an A50 X.
-            [0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B] => LinuxRule::Without,
+            // Nor of the Razer receivers with remote mode, but for the 0552.
+            [
+                0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
+                | 0x0555,
+            ]
+            | [0x0583, 0x0A49] => LinuxRule::Without,
             // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.
             // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
             // L26-L34.
             [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2 | 0x0577 | 0x057A] => LinuxRule::Interface(5),
             // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
             // `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`, "Razer Barracuda X Chroma".
-            [0x0565 | 0x0574] => LinuxRule::Interface(3),
+            // The other: `leag/razer-barracuda` ba3c537, `docs/FIRMWARE_ANALYSIS.md` L100-L116.
+            [0x0565 | 0x0574 | 0x0552] => LinuxRule::Interface(3),
             // `evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L11.
             [0x057D, 0x0A5B] => LinuxRule::Interface(0),
             // `demoriaan/astro-a50-control` 97312e5, `docs/PROTOCOL.md` L9-L11; `BenStein1/OpenAstroCC` 0d5857f,

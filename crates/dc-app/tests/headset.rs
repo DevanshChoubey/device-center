@@ -1132,6 +1132,7 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_razer", blackshark()),
         ("headset_razer_v3", v3_pro()),
         ("headset_razer_v3x", v3_x()),
+        ("headset_razer_remote", barracuda_x()),
         ("headset_astro_a50", a50()),
         ("headset_astro_a50_gen5", a50_newest()),
     ];
@@ -1187,6 +1188,28 @@ fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
     let shown = painted(&rig).join(" ");
     assert!(shown.contains("does not say what it is set to"), "{shown}");
     assert!(!shown.contains("only reads the battery"), "{shown}");
+}
+
+/// A Barracuda X as in design/mock/brands/headsets.js, `headset-razer-remote`.
+fn barracuda_x() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0552"), percent(73), false);
+    s.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in s.extras.iter_mut().zip([7, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_barracuda_x_has_the_rows_of_its_mock_and_says_how_often_it_is_read() {
+    let rig = tall(barracuda_x(), ThemeMode::Dark);
+    shows("headset-razer-remote", &rig, &["Block Bluetooth calls"]);
+    assert_eq!(rig.selected("Equalizer: Game"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("every five minutes and when you open this page"),
+        "{shown}"
+    );
 }
 
 /// An A50 of generation 4 as in design/mock/brands/headsets.js, `headset-astro-a50`.

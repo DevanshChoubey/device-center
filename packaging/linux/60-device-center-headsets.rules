@@ -82,6 +82,9 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0565", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0574", TAG+="uaccess"
+# Razer Barracuda X of 2022 with the receiver 0552. Not here: its other receiver, 0550, and those of the other Barracudas and
+# the BlackShark V2 Pro. No source lists what else passes their interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0552", TAG+="uaccess"
 
 # Razer BlackShark V3 Pro and V3.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0577", TAG+="uaccess"

@@ -198,6 +198,8 @@ pub enum Base {
 pub enum Asked {
     /// Once a minute while it is on.
     EveryMinute,
+    /// Every five minutes, and when its page is opened: the receiver has to be put in another mode for it.
+    EveryFiveMinutes,
     /// Once when it is switched on. Then it tells its battery by itself: asking often breaks its radio link.
     Once,
 }
@@ -364,6 +366,8 @@ impl HeadsetSnapshot {
             tried_by_others: model.tried == Tried::ByOthers,
             asked: if model.family == Family::RazerListening {
                 Asked::Once
+            } else if model.family == Family::RazerRemote {
+                Asked::EveryFiveMinutes
             } else {
                 Asked::EveryMinute
             },

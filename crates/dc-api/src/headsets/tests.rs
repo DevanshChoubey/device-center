@@ -1132,4 +1132,5 @@ mod astro;
 mod inzone;
 mod maxwell;
 mod razer;
+mod razer_pa;
 mod razer_x;

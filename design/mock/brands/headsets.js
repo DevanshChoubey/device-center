@@ -123,6 +123,13 @@ KIT.brand({
       page: () => ({ note: HEADSET.untried, groups: [
         { title: "Microphone", rows: [HEADSET.own(5, 15), { type: "switch", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "on" }] },
         { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) },
+    { id: "hsbarx", name: "Razer Barracuda X (2022)", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(73, { charging: false }),
+      page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read every five minutes and when you open this page."), groups: [
+        { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "On a real one, changing it had no effect that could be heard.")] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Default"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
+        { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
+        { title: "Power", rows: [HEADSET.timer("15", ["0", "5", "15", "30", "45", "60"])] }] }) },
     { id: "hsa50", name: "Astro A50 (generation 4)", model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
       parts: HEADSET.one(64, { charging: false }),
       page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read once a minute. A change lasts until the base loses power. To keep it, save it in the maker's app."), groups: [
@@ -172,6 +179,7 @@ KIT.brand({
     "headset-razer": ["BlackShark V2 HyperSpeed", { dev: "hsv2hs" }],
     "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
     "headset-razer-v3x": ["BlackShark V3 X: power saving", { dev: "hsv3x" }],
+    "headset-razer-remote": ["Barracuda X: read every five minutes", { dev: "hsbarx" }],
     "headset-astro-a50": ["Astro A50, generation 4", { dev: "hsa50" }],
     "headset-astro-a50-gen5": ["Astro A50, generation 5: battery and balance", { dev: "hsa505" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
