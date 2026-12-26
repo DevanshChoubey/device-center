@@ -29,7 +29,7 @@ use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, NcCycle, PowerOffTime, Speak2ChatSensitivity,
-    Speak2ChatTimeout, TouchFunction,
+    Speak2ChatTimeout, TenBandPreset, TouchFunction,
 };
 
 /// dcx: your Bluetooth headphones from the command line (device-center).
@@ -278,7 +278,12 @@ pub(crate) enum Change {
         )]
         bands: Vec<i8>,
     },
-    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6), each -6 to 6, as your own preset.
+    /// Select a preset of a ten-band equalizer (Sony WH-1000XM6, WF-1000XM6).
+    EqTenPreset {
+        /// The preset.
+        preset: TenPresetArg,
+    },
+    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6, WF-1000XM6, WH-1000XM4C), each -6 to 6, as your own preset.
     EqTenBands {
         /// Ten gains, -6 to 6, for 31, 63, 125, 250, 500 Hz and 1, 2, 4, 8, 16 kHz.
         #[arg(
@@ -394,7 +399,7 @@ pub(crate) enum Change {
     },
     /// Settings of Sennheiser headphones and earbuds.
     #[command(
-        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Accentum, HDB 630)"
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Sport, Accentum, Accentum Plus, HDB 630)"
     )]
     Sennheiser {
         /// The setting to change.
@@ -617,6 +622,33 @@ impl OnOff {
         match self {
             Self::On => true,
             Self::Off => false,
+        }
+    }
+}
+
+/// A preset of a ten-band equalizer on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TenPresetArg {
+    /// Flat.
+    Off,
+    /// Heavy.
+    Heavy,
+    /// Clear.
+    Clear,
+    /// Hard.
+    Hard,
+    /// Soft.
+    Soft,
+}
+
+impl TenPresetArg {
+    pub(crate) fn preset(self) -> TenBandPreset {
+        match self {
+            Self::Off => TenBandPreset::Off,
+            Self::Heavy => TenBandPreset::Heavy,
+            Self::Clear => TenBandPreset::Clear,
+            Self::Hard => TenBandPreset::Hard,
+            Self::Soft => TenBandPreset::Soft,
         }
     }
 }

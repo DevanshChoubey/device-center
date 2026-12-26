@@ -363,6 +363,7 @@ fn own(setting: Setting, model: Option<&'static str>) -> Result<XiaomiSetting, A
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

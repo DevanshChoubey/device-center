@@ -452,6 +452,8 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         comfort_call,
         bass_boost,
         auto_power_off,
+        sidetone,
+        sound_mode,
         equalizer,
         paired_devices,
     } = r;
@@ -467,6 +469,8 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
     one(comfort_call, reason);
     one(bass_boost, reason);
     one(auto_power_off, reason);
+    one(sidetone, reason);
+    one(sound_mode, reason);
     one(equalizer, reason);
     one(paired_devices, reason);
 }

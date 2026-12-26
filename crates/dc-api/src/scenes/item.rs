@@ -225,6 +225,7 @@ fn noise_control(setting: &Setting) -> bool {
         Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::Dsee(_)
@@ -239,7 +240,10 @@ fn noise_control(setting: &Setting) -> bool {
 
 fn equalizer(setting: &Setting) -> bool {
     match setting {
-        Setting::EqPreset(_) | Setting::EqBands(_) | Setting::TenBandEqBands(_) => true,
+        Setting::EqPreset(_)
+        | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_) => true,
         Setting::Galaxy(s) => matches!(s, GalaxySetting::Eq(_)),
         Setting::Pixel(s) => matches!(s, PixelSetting::EqBands(_) | PixelSetting::EqPreset(_)),
         Setting::Nothing(s) => {
@@ -279,6 +283,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::Dsee(_)
         | Setting::Gfps(_)
@@ -436,6 +441,8 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
             | Switch::AutoAnswer
             | Switch::ComfortCall => false,
         },
-        SennheiserSetting::AutoPowerOff(_) => false,
+        SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => false,
     }
 }

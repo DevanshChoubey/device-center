@@ -497,6 +497,9 @@ pub enum Setting {
     /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
     /// (Sony protocol v2; written whole).
     TenBandEqBands([i8; 10]),
+    /// Select a preset of a ten-band equalizer (Sony protocol v2): one of
+    /// [`dc_protocol::sony::v2::TEN_BAND_PRESETS`].
+    TenBandEqPreset(TenBandPreset),
     /// Turn speak-to-chat on or off.
     SpeakToChat(bool),
     /// Set the speak-to-chat sensitivity and timeout together (written whole).

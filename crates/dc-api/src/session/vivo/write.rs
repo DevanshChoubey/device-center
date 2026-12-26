@@ -409,6 +409,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

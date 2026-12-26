@@ -65,24 +65,26 @@ pub(super) fn noise_frame(
     }
 }
 
+/// A side of a cycle in the newer layout, if it has two modes or more. GalaxyBudsClient says only such cycles are valid
+/// (`Constants.cs:380-385`, 9896f5e), and so does Samsung's app for the Buds3 Pro (shu-vro/openbuds 80cc97a,
+/// `re/vendors/samsung/PROTOCOL.md` L187).
+fn two_or_more(set: CycleSet) -> Result<u8, MessageError> {
+    let bits = set.new_bits();
+    if bits.count_ones() < 2 {
+        Err(MessageError::OutOfRange {
+            what: "noise cycle with fewer than two modes on a side",
+            raw: bits,
+        })
+    } else {
+        Ok(bits)
+    }
+}
+
 /// The newer noise cycle: one byte per side, left then right (BudsLink `setNcCycle`,
 /// `galaxyBudsSocket.js:815-848`, a7fce99; GalaxyBudsClient `TouchAndHoldNoiseControlsEncoder.cs:16-22`,
-/// 9896f5e; PairFree `SamsungSession.kt:565-576`, 0ebba78, from Samsung's plugin). GalaxyBudsClient
-/// says only cycles of two or more modes are valid (`Constants.cs:380-385`), so a side with fewer is
-/// refused.
+/// 9896f5e; PairFree `SamsungSession.kt:565-576`, 0ebba78, from Samsung's plugin).
 fn new_cycle_payload(cycle: NoiseCycle) -> Result<Vec<u8>, MessageError> {
-    let side = |set: CycleSet| {
-        let bits = set.new_bits();
-        if bits.count_ones() < 2 {
-            Err(MessageError::OutOfRange {
-                what: "noise cycle with fewer than two modes on a side",
-                raw: bits,
-            })
-        } else {
-            Ok(bits)
-        }
-    };
-    Ok(vec![side(cycle.left)?, side(cycle.right)?])
+    Ok(vec![two_or_more(cycle.left)?, two_or_more(cycle.right)?])
 }
 
 pub(super) fn cycle_payload(
@@ -94,8 +96,7 @@ pub(super) fn cycle_payload(
     if send_gate::writes_new_cycle(model.id) {
         return new_cycle_payload(cycle);
     }
-    let disputes = send_gate::disputes(model.id);
-    disputes.cycle_layout()?;
+    send_gate::disputes(model.id).cycle_layout()?;
     if caps.noise_touch_and_hold_new_version {
         return Err(MessageError::NotPorted {
             what: "noise cycle of this model's newer touch-and-hold",
@@ -111,15 +112,24 @@ pub(super) fn cycle_payload(
             what: "adaptive in the noise cycle",
         });
     }
-    if cycle.left.is_empty() || cycle.right.is_empty() {
+    let (left, right) = (cycle.left.bytes(), cycle.right.bytes());
+    if [left, right].contains(&[0, 0, 0]) {
         return Err(MessageError::OutOfRange {
             what: "noise cycle with no mode on a side",
             raw: 0,
         });
     }
-    disputes.cycle_order(cycle)?;
+    // Refused before 2026-12-25 too: no source sends a side with noise cancelling or off alone.
+    if [left, right]
+        .iter()
+        .any(|side| matches!(side, [1, 0, 0] | [0, 0, 1]))
+    {
+        return Err(MessageError::NotPorted {
+            what: "a noise cycle of off alone, or noise cancelling alone",
+        });
+    }
     let mut out = Vec::with_capacity(6);
-    out.extend_from_slice(&cycle.left.bytes());
-    out.extend_from_slice(&cycle.right.bytes());
+    out.extend_from_slice(&left);
+    out.extend_from_slice(&right);
     Ok(out)
 }

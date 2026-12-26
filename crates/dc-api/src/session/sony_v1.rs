@@ -288,7 +288,7 @@ fn fill(s: &mut DeviceSnapshot, model: &ModelEntry, why: &Why<'_>) {
     } else if model.caps.equalizer_ten_bands {
         // The model has another equalizer; say so, as a running session does.
         Reading::Unsupported {
-            reason: reads::TEN_BANDS.to_owned(),
+            reason: reads::ten_bands_reason(model).to_owned(),
         }
     } else {
         unsupported(FEATURE_EQUALIZER, model)
@@ -1219,7 +1219,7 @@ impl Session {
             }
             Message::SupportFunctions2(ids) => {
                 // It decides which paired-host list is asked (`v2::Context::learn_t2`).
-                self.protocol.learn_t2(&ids);
+                self.learn_support2(&ids);
                 debug!(count = ids.len(), "command-2 support list");
                 self.replies.bump(Want::Support2);
             }
@@ -1557,14 +1557,25 @@ impl Session {
         if self.hold_report(Want::Equalizer, pushed) {
             debug!("equalizer report held: a write waits for its read-back");
         } else if self.ten_bands_on() {
+            let preset = matches!(
+                self.write.as_ref().map(|w| w.target),
+                Some(write::Target::TenBandPreset(_))
+            );
             self.state.send_modify(|s| {
                 if let Some(reading) = s.ten_band_equalizer.as_mut() {
-                    // Only the bands decide, as in `conclude`: the reply may name another preset.
+                    // As in `conclude`: a chosen preset brings its own bands, and to bands the reply
+                    // may name another preset.
                     observe_as(
                         reading,
                         equalizer,
                         freshness(pushed, now),
-                        |requested, reported| requested.bands == reported.bands,
+                        |requested, reported| {
+                            if preset {
+                                requested.preset == reported.preset
+                            } else {
+                                requested.bands == reported.bands
+                            }
+                        },
                     );
                 }
             });

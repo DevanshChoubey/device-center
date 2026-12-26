@@ -1,0 +1,159 @@
+// Facts (which model has which setting) from the maker's own app: Sennheiser Smart Control 4.9.4 keeps one product file for each
+// model, `assets/app/<model>.json`, whose `properties` are what the app reads and writes on it. Omega-Destroyer/PairFree
+// (GPL-3.0) publishes them as data, `data/sennheiser/devices.json`, with the commands and values of each property in
+// `commands.json`, commit 629c1344, read 2026-12-26. No code taken.
+
+//! What the settings opened on the maker's word rest on: one row for each model and setting.
+//!
+//! One official source is enough (`docs/engineering-rules.md`, H2). A setting that a real device of the model was seen to take has
+//! its sources at its list in [`super::models`] instead. Not here, although the files have them: the transparency switch of
+//! the Accentum Plus (its dial does the same), the equalizers that depend on the firmware, and the touch lock, which a real
+//! Momentum Sport does otherwise.
+
+use super::messages::Switch;
+use super::models::Feature;
+use crate::wire::{Basis, Source};
+
+/// A setting a model takes, and what that rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rests {
+    /// The model id.
+    pub model: &'static str,
+    /// The setting.
+    pub feature: Feature,
+    /// The command that changes it.
+    pub command: u16,
+    /// The source.
+    pub on: Basis,
+}
+
+/// A property of a model's product file. `$line` is where PairFree's copy has it.
+macro_rules! official {
+    ($model:literal, $file:literal, $feature:expr, $command:literal, $property:literal, $line:literal) => {
+        Rests {
+            model: $model,
+            feature: $feature,
+            command: $command,
+            on: Basis::Official {
+                app: "Sennheiser Smart Control 4.9.4",
+                place: concat!($file, ", properties, ", $property),
+                read_in: Source::Command {
+                    name: $property,
+                    id: $command,
+                    url: concat!(
+                        "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/sennheiser/devices.json#L",
+                        $line
+                    ),
+                    date: "2026-12-26",
+                },
+            },
+        }
+    };
+}
+
+const NOISE: Feature = Feature::NoiseCancelling;
+const TRANSPARENCY: Feature = Feature::Switch(Switch::Transparency);
+const PAUSE: Feature = Feature::Switch(Switch::PauseInTransparency);
+const ON_HEAD: Feature = Feature::Switch(Switch::OnHead);
+const SMART_PAUSE: Feature = Feature::Switch(Switch::SmartPause);
+const ANSWER: Feature = Feature::Switch(Switch::AutoAnswer);
+const COMFORT: Feature = Feature::Switch(Switch::ComfortCall);
+const POWER_OFF: Feature = Feature::PowerOff;
+const SIDETONE: Feature = Feature::Sidetone;
+
+/// The rows.
+#[rustfmt::skip]
+pub const RESTS_ON: &[Rests] = &[
+    official!("M4AEBT", "m4.json", SIDETONE, 0x0805, "SidetoneState", "741"),
+    official!("ACAEBT", "ac1.json", ON_HEAD, 0x0400, "Setting_OnHeadDetection", "32"),
+    official!("ACAEBT", "ac1.json", ANSWER, 0x080A, "Setting_AutoCall", "33"),
+    official!("ACAEBT", "ac1.json", COMFORT, 0x0814, "Setting_ComfortCall", "34"),
+    official!("ACAEBT", "ac1.json", SIDETONE, 0x0805, "SidetoneState", "38"),
+    official!("ACAEBT", "ac1.json", POWER_OFF, 0x0600, "Config_SetTimer", "44"),
+    official!("ACPAEBT", "acp1.json", PAUSE, 0x1800, "TransparentHearingMode", "96"),
+    official!("ACPAEBT", "acp1.json", ON_HEAD, 0x0400, "Setting_OnHeadDetection", "97"),
+    official!("ACPAEBT", "acp1.json", SMART_PAUSE, 0x080C, "Setting_SmartPause", "98"),
+    official!("ACPAEBT", "acp1.json", ANSWER, 0x080A, "Setting_AutoCall", "99"),
+    official!("ACPAEBT", "acp1.json", COMFORT, 0x0814, "Setting_ComfortCall", "100"),
+    official!("ACPAEBT", "acp1.json", SIDETONE, 0x0805, "SidetoneState", "104"),
+    official!("ATW1", "atw1.json", NOISE, 0x1A04, "ANC_Status", "159"),
+    official!("ATW1", "atw1.json", TRANSPARENCY, 0x1804, "TransparentHearing_Status", "161"),
+    official!("ATW1", "atw1.json", PAUSE, 0x1800, "TransparentHearingMode", "162"),
+    official!("ATW1", "atw1.json", SMART_PAUSE, 0x080C, "Setting_SmartPause", "163"),
+    official!("ATW1", "atw1.json", ANSWER, 0x080A, "Setting_AutoCall", "164"),
+    official!("ATW1", "atw1.json", SIDETONE, 0x0805, "SidetoneState", "170"),
+    official!("ATW1", "atw1.json", POWER_OFF, 0x0600, "Config_SetTimer", "176"),
+    official!("MTW3", "tw3.json", NOISE, 0x1A04, "ANC_Status", "943"),
+    official!("MTW3", "tw3.json", TRANSPARENCY, 0x1804, "TransparentHearing_Status", "945"),
+    official!("MTW3", "tw3.json", PAUSE, 0x1800, "TransparentHearingMode", "946"),
+    official!("MTW3", "tw3.json", SMART_PAUSE, 0x080C, "Setting_SmartPause", "947"),
+    official!("MTW3", "tw3.json", ANSWER, 0x080A, "Setting_AutoCall", "948"),
+    official!("MTW3", "tw3.json", POWER_OFF, 0x0600, "Config_SetTimer", "956"),
+    official!("MTW4", "tw4.json", PAUSE, 0x1800, "TransparentHearingMode", "1064"),
+    official!("MTW4", "tw4.json", SMART_PAUSE, 0x080C, "Setting_SmartPause", "1065"),
+    official!("MTW4", "tw4.json", ANSWER, 0x080A, "Setting_AutoCall", "1066"),
+    official!("MTW4", "tw4.json", SIDETONE, 0x0805, "SidetoneState", "1072"),
+    official!("MSPORT1", "msport1.json", PAUSE, 0x1800, "TransparentHearingMode", "801"),
+    official!("MSPORT1", "msport1.json", SMART_PAUSE, 0x080C, "Setting_SmartPause", "802"),
+    official!("MSPORT1", "msport1.json", ANSWER, 0x080A, "Setting_AutoCall", "803"),
+    official!("MSPORT1", "msport1.json", SIDETONE, 0x0805, "SidetoneState", "809"),
+    official!("MSPORT1", "msport1.json", POWER_OFF, 0x0600, "Config_SetTimer", "818"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sennheiser::models::{SENNHEISER_MODELS, SennheiserModel};
+
+    fn model(id: &str) -> &'static SennheiserModel {
+        SENNHEISER_MODELS.iter().find(|m| m.id == id).unwrap()
+    }
+
+    // The owner's rule of 2026-12-25 (H2): an entry without a source fails, and so does one that opens nothing.
+    #[test]
+    fn every_row_names_its_source_and_opens_its_setting() {
+        for (i, r) in RESTS_ON.iter().enumerate() {
+            let label = format!("{} {}", r.model, r.feature.name());
+            assert_eq!(r.on.lacks(r.command), None, "{label}");
+            assert!(model(r.model).changes(r.feature), "{label}");
+            let same = |o: &&Rests| o.model == r.model && o.feature == r.feature;
+            assert_eq!(RESTS_ON.iter().skip(i).filter(same).count(), 1, "{label}");
+        }
+    }
+
+    // Nobody was seen to take what rests on the app alone, and the app and `dcx` say so.
+    #[test]
+    fn what_rests_on_the_app_alone_is_said_to_be_untried() {
+        for r in RESTS_ON {
+            assert!(
+                model(r.model).not_tried().contains(&r.feature.name()),
+                "{} {}",
+                r.model,
+                r.feature.name()
+            );
+        }
+    }
+
+    // provenance: derived-doc, the same published files, `sidetone_max` (devices.json L60, L126, L192, L763, L834, L1095): typed out
+    // here from the file, not from our table. The Momentum 5: a real one took 0 to 4 (`guard::setting_allowed`).
+    #[test]
+    fn each_model_has_the_highest_sidetone_of_its_file() {
+        let highest: Vec<_> = SENNHEISER_MODELS
+            .iter()
+            .filter(|m| m.changes(Feature::Sidetone))
+            .map(|m| (m.id, m.sidetone_max))
+            .collect();
+        assert_eq!(
+            highest,
+            [
+                ("M4AEBT", 4),
+                ("ACAEBT", 2),
+                ("ACPAEBT", 4),
+                ("ATW1", 2),
+                ("MTW4", 2),
+                ("M5AEBT", 4),
+                ("MSPORT1", 2),
+            ]
+        );
+    }
+}

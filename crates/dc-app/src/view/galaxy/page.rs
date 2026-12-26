@@ -374,6 +374,7 @@ fn refusal_for<'a>(
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -1027,6 +1028,8 @@ pub fn page(
     let mut footnote = "Every setting shows what the earbuds last confirmed.".to_owned();
     if !is_live(&link) {
         footnote.push_str(" Changes are off while not connected.");
+    } else if let Some(more) = s.settings_not_tried() {
+        footnote = format!("{footnote} {more}");
     }
     Some(GalaxyPage {
         status: st,

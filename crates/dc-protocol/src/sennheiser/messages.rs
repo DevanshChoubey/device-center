@@ -175,12 +175,55 @@ impl PowerOff {
     }
 }
 
-/// How many bands the equalizer this app reads has.
-pub const EQ_BANDS: usize = 5;
+/// The highest sidetone level any model has. 0 is off.
+pub const SIDETONE_MAX: u8 = 4;
+
+/// What the device does to the sound of music.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SoundMode {
+    /// Nothing. Only read: one owner alone set it.
+    Off,
+    /// The equalizer, with bass boost.
+    Equalizer,
+    /// Voices made clearer, for podcasts. The equalizer is not heard.
+    SpeechClarity,
+    /// A profile made with the maker's app. Only read: that app sets more than the mode for it.
+    Personal,
+}
+
+impl SoundMode {
+    const ALL: [Self; 4] = [
+        Self::Off,
+        Self::Equalizer,
+        Self::SpeechClarity,
+        Self::Personal,
+    ];
+
+    const fn raw(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Equalizer => 1,
+            Self::SpeechClarity => 2,
+            Self::Personal => 3,
+        }
+    }
+
+    /// Whether this app chooses it.
+    #[must_use]
+    pub const fn is_offered(self) -> bool {
+        match self {
+            Self::Equalizer | Self::SpeechClarity => true,
+            Self::Off | Self::Personal => false,
+        }
+    }
+}
+
+/// How many bands an equalizer has: five, or eight on the Momentum 5.
+pub const EQ_BANDS: [usize; 2] = [5, 8];
 /// The furthest a band goes up or down, in tenths of a decibel.
 pub const EQ_LIMIT: i8 = 60;
 /// The gain of each band, lowest first, in tenths of a decibel.
-pub type Gains = [i8; EQ_BANDS];
+pub type Gains = Vec<i8>;
 
 /// The most paired devices that are read.
 pub const MAX_PAIRED: u8 = 16;
@@ -240,6 +283,14 @@ pub enum Request {
     PowerOff,
     /// Change when the device turns itself off.
     SetPowerOff(PowerOff),
+    /// Ask how loud your own voice is on calls.
+    Sidetone,
+    /// Change how loud your own voice is on calls, 0 (off) to [`SIDETONE_MAX`].
+    SetSidetone(u8),
+    /// Ask for the sound mode.
+    SoundMode,
+    /// Change the sound mode, to one that [`SoundMode::is_offered`].
+    SetSoundMode(SoundMode),
     /// Ask for the gains of the equalizer.
     Equalizer,
     /// Change the gain of one equalizer band.
@@ -274,6 +325,10 @@ impl Request {
             Self::SetDial(dial, _) => dial.change(),
             Self::PowerOff => 0x0601,
             Self::SetPowerOff(_) => 0x0600,
+            Self::Sidetone => 0x0806,
+            Self::SetSidetone(_) => 0x0805,
+            Self::SoundMode => 0x0804,
+            Self::SetSoundMode(_) => 0x0803,
             Self::Equalizer => 0x1003,
             Self::SetBand { .. } => 0x1001,
             Self::PairedCount => 0x1400,
@@ -295,6 +350,8 @@ impl Request {
             | Self::Modes
             | Self::Switch(_)
             | Self::Dial(_)
+            | Self::Sidetone
+            | Self::SoundMode
             | Self::PairedCount => encode(command, &[]),
             // The first timer; and "any byte" for the equalizer, which refuses an empty question.
             Self::PowerOff | Self::Equalizer => encode(command, &[0]),
@@ -307,7 +364,8 @@ impl Request {
             Self::SetNoiseCancelling(on) | Self::SetSwitch(_, on) => {
                 encode(command, &[u8::from(on)])
             }
-            Self::SetDial(_, level) => encode(command, &[level]),
+            Self::SetDial(_, level) | Self::SetSidetone(level) => encode(command, &[level]),
+            Self::SetSoundMode(mode) => encode(command, &[0, mode.raw()]),
             Self::SetPowerOff(after) => {
                 let [high, low] = after.seconds();
                 encode(command, &[0, high, low])
@@ -379,7 +437,7 @@ pub enum Origin {
 /// Why the gains of the equalizer could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadGains {
-    /// Not five bands, but this many.
+    /// Not as many bands as an equalizer has ([`EQ_BANDS`]), but this many.
     Bands(usize),
     /// A gain further than [`EQ_LIMIT`].
     Gain(i8),
@@ -407,6 +465,10 @@ pub enum Message {
     Dial(Origin, Dial, Raw<u8>),
     /// When the device turns itself off; `Err` with the seconds when it is no time we know.
     PowerOff(Result<PowerOff, u16>),
+    /// How loud your own voice is on calls, 0 (off) to [`SIDETONE_MAX`].
+    Sidetone(Origin, Raw<u8>),
+    /// The sound mode; `Err` with the number when it is no mode we know.
+    SoundMode(Origin, Result<SoundMode, u16>),
     /// The gains of the equalizer; `Err` with the number of bands, or a gain out of range.
     Equalizer(Origin, Result<Gains, BadGains>),
     /// How many devices it is paired with.
@@ -446,6 +508,10 @@ pub fn decode(frame: &Frame) -> Message {
         (Origin::Answer, 0x0601, [0, high, low]) => {
             Message::PowerOff(power_off(u16::from_be_bytes([*high, *low])))
         }
+        (_, 0x0806, [raw]) => Message::Sidetone(origin, sidetone(*raw)),
+        (_, 0x0804, [high, low]) => {
+            Message::SoundMode(origin, sound_mode(u16::from_be_bytes([*high, *low])))
+        }
         // The report has a number of its own, `1082`.
         (Origin::Answer, 0x1003, _) | (Origin::Report, 0x1002, _) => {
             Message::Equalizer(origin, gains(payload))
@@ -454,9 +520,11 @@ pub fn decode(frame: &Frame) -> Message {
             Message::PairedCount(u16::from_be_bytes([*high, *low]))
         }
         (Origin::Answer, 0x1401, _) => Message::Paired(paired(payload)),
-        (Origin::Answer, 0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001, []) => {
-            Message::Acknowledged(question)
-        }
+        (
+            Origin::Answer,
+            0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001 | 0x0805 | 0x0803,
+            [],
+        ) => Message::Acknowledged(question),
         (_, _, _) => switch(origin, question, payload),
     }
 }
@@ -483,6 +551,20 @@ const fn percent(raw: u8) -> Raw<u8> {
     }
 }
 
+const fn sidetone(raw: u8) -> Raw<u8> {
+    match raw {
+        0..=SIDETONE_MAX => Ok(raw),
+        other => Err(other),
+    }
+}
+
+fn sound_mode(raw: u16) -> Result<SoundMode, u16> {
+    SoundMode::ALL
+        .into_iter()
+        .find(|m| u16::from(m.raw()) == raw)
+        .ok_or(raw)
+}
+
 fn power_off(seconds: u16) -> Result<PowerOff, u16> {
     PowerOff::ALL
         .into_iter()
@@ -491,10 +573,10 @@ fn power_off(seconds: u16) -> Result<PowerOff, u16> {
 }
 
 fn gains(payload: &[u8]) -> Result<Gains, BadGains> {
-    let raw: [u8; EQ_BANDS] = payload
-        .try_into()
-        .map_err(|_| BadGains::Bands(payload.len()))?;
-    let gains = raw.map(|b| i8::from_be_bytes([b]));
+    if !EQ_BANDS.contains(&payload.len()) {
+        return Err(BadGains::Bands(payload.len()));
+    }
+    let gains: Gains = payload.iter().map(|b| i8::from_be_bytes([*b])).collect();
     match gains
         .iter()
         .find(|g| g.unsigned_abs() > EQ_LIMIT.unsigned_abs())
@@ -712,12 +794,12 @@ mod tests {
             (
                 0x1103,
                 &[0x3C, 0x3C, 0x16, 0x16, 0x0A],
-                Message::Equalizer(answer, Ok([60, 60, 22, 22, 10])),
+                Message::Equalizer(answer, Ok(vec![60, 60, 22, 22, 10])),
             ),
             (
                 0x1082,
                 &[0xE2, 0xF6, 0x16, 0x16, 0],
-                Message::Equalizer(Origin::Report, Ok([-30, -10, 22, 22, 0])),
+                Message::Equalizer(Origin::Report, Ok(vec![-30, -10, 22, 22, 0])),
             ),
             (0x1500, &[0, 4], Message::PairedCount(4)),
             (
@@ -805,11 +887,13 @@ mod tests {
             decode(&frame(0x0701, &[0, 0, 1])),
             Message::PowerOff(Err(1))
         );
-        // eight bands, as the Momentum 5 has, and a gain no band has
-        assert_eq!(
-            decode(&frame(0x1103, &[0; 8])),
-            Message::Equalizer(Origin::Answer, Err(BadGains::Bands(8)))
-        );
+        // a number of bands no model has, and a gain no band has
+        for n in [0, 4, 6, 7, 9] {
+            assert_eq!(
+                decode(&frame(0x1103, &vec![0; n])),
+                Message::Equalizer(Origin::Answer, Err(BadGains::Bands(n)))
+            );
+        }
         assert_eq!(
             decode(&frame(0x1103, &[0, 0, 0, 0, 0x80])),
             Message::Equalizer(Origin::Answer, Err(BadGains::Gain(-128)))
@@ -817,7 +901,7 @@ mod tests {
         assert_eq!(decode(&frame(0x1501, &[0, 0])), Message::Paired(Err(2)));
         assert_eq!(decode(&frame(0x1905, &[1, 1])), Message::Other);
         assert!(Request::SetDial(Dial::NoiseControl, 101).encode().is_err());
-        assert!(Request::SetBand { band: 5, gain: 0 }.encode().is_err());
+        assert!(Request::SetBand { band: 8, gain: 0 }.encode().is_err());
         assert!(Request::SetBand { band: 0, gain: 61 }.encode().is_err());
         assert!(Request::Paired(MAX_PAIRED).encode().is_err());
     }

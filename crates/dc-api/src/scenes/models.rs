@@ -15,6 +15,7 @@ use dc_protocol::oppo::models::all_models;
 use dc_protocol::pixel::models::PIXEL_MODELS;
 use dc_protocol::sennheiser::models::SENNHEISER_MODELS;
 use dc_protocol::sony::models::SONY_MODELS;
+use dc_protocol::sony::v2::TEN_BAND_PRESETS;
 use dc_protocol::soundcore::models::SOUNDCORE_MODELS;
 use dc_protocol::vivo::models::VIVO_MODELS;
 use dc_protocol::xiaomi::models::XIAOMI_MODELS;
@@ -38,6 +39,7 @@ pub(super) fn fits(model: &str, setting: &Setting) -> bool {
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::Dsee(_)
@@ -127,6 +129,7 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Listening(v) => v.ambient_level <= 20,
         Setting::EqBands(b) => within(b, 10),
         Setting::TenBandEqBands(b) => within(b, 6),
+        Setting::TenBandEqPreset(p) => TEN_BAND_PRESETS.contains(p),
         Setting::Galaxy(GalaxySetting::AmbientLevel(l) | GalaxySetting::AncLevel(l))
         | Setting::Jbl(crate::jbl::JblSetting::NoiseCancellingLevel(l)) => *l <= 10,
         Setting::Nothing(NothingSetting::EnhancedBass(b)) => b.level.is_none_or(|l| l <= 5),

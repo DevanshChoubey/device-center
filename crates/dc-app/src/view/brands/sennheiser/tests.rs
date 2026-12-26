@@ -55,6 +55,8 @@ fn none(why: &ReadError) -> SennheiserReadings {
         comfort_call: e(why),
         bass_boost: e(why),
         auto_power_off: e(why),
+        sidetone: e(why),
+        sound_mode: e(why),
         equalizer: e(why),
         paired_devices: e(why),
     }
@@ -75,7 +77,9 @@ fn all() -> SennheiserReadings {
         comfort_call: live(false),
         bass_boost: live(false),
         auto_power_off: live(PowerOff::Minutes15),
-        equalizer: live([20, 0, -5, 0, 15]),
+        sidetone: live(1),
+        sound_mode: no(),
+        equalizer: live(vec![20, 0, -5, 0, 15]),
         paired_devices: value(vec![
             SennheiserHost {
                 name: "Work laptop".to_owned(),
@@ -254,15 +258,18 @@ fn a_momentum_4_has_every_setting() {
                     "Smart pause",
                     "Auto answer",
                     "Comfort call",
+                    "Sidetone",
                     "Auto power off",
                 ]
             ),
             ("Connected devices", vec!["Work laptop", "Unnamed device"]),
         ]
     );
+    // Sidetone rests on the maker's file alone (`dc_protocol::sennheiser::rests_on`).
     assert_eq!(
         note,
-        "Every setting shows what the headphones last confirmed."
+        "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: \
+         sidetone. A change counts only when the headphones confirm it."
     );
     assert_eq!(g[1].note.as_deref(), Some(EQ_NOTE));
     assert_eq!(g[3].note.as_deref(), Some(NOTE));
@@ -349,7 +356,7 @@ fn each_equalizer_band_is_its_own_slider() {
 #[test]
 fn a_waiting_band_says_so_on_its_own_row() {
     let mut h = all();
-    h.equalizer = pending([20, 0, 30, 0, 15], [20, 0, -5, 0, 15]);
+    h.equalizer = pending(vec![20, 0, 30, 0, 15], vec![20, 0, -5, 0, 15]);
     let rows = rows(&momentum_4(h));
     assert_eq!(
         slider(&rows, "Equalizer band 3").line,
@@ -403,8 +410,8 @@ fn an_anti_wind_change_waits_and_may_fail() {
     );
 }
 
-// `senn-buds`: what a Momentum True Wireless 4 reports, three of its switches read only, and an
-// anti-wind without "Auto".
+// `senn-buds`: what a Momentum True Wireless 4 reports, its in-ear detection read only (smart pause and auto answer were too, until
+// 2026-12-26), and an anti-wind without "Auto".
 #[test]
 fn a_true_wireless_4_shows_what_it_cannot_change() {
     let mut h = all();
@@ -427,24 +434,25 @@ fn a_true_wireless_4_shows_what_it_cannot_change() {
             "In-ear detection",
             "Smart pause",
             "Auto answer",
+            "Sidetone",
             "Auto power off",
         ]
     );
-    assert_eq!(note, "Every setting shows what the earbuds last confirmed.");
+    assert_eq!(
+        note,
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: \
+         pause in transparency, smart pause, auto answer, sidetone. A change counts only when the earbuds confirm it."
+    );
     let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
-    for (name, on) in [
-        ("In-ear detection", "On"),
-        ("Smart pause", "On"),
-        ("Auto answer", "Off"),
-    ] {
-        assert_eq!(
-            shown(&rows, name),
-            (
-                Some(on.to_owned()),
-                Some("Not confirmed on this model yet, so Device Center only shows it.".to_owned())
-            )
-        );
-    }
+    assert_eq!(
+        shown(&rows, "In-ear detection"),
+        (
+            Some("On".to_owned()),
+            Some("Not confirmed on this model yet, so Device Center only shows it.".to_owned())
+        )
+    );
+    // Its file has two levels, the headphones' four.
+    assert_eq!(labels(choice(&rows, "Sidetone")), ["Off", "1", "2"]);
     assert_eq!(labels(choice(&rows, "Anti-wind")), ["Off", "Max"]);
     let level = slider(&rows, "Transparency level");
     assert!(level.enabled && level.sub.is_none());
@@ -504,14 +512,37 @@ fn an_unknown_transparency_leaves_the_mode_unknown() {
     );
 }
 
-// `senn-none`
+// The Momentum 5's sound mode, on the approved choice row; and a profile of the maker's app, which this app could not put back,
+// is shown and locked.
+#[test]
+fn a_sound_mode_is_chosen_or_kept() {
+    let page = |mode| {
+        let mut h = all();
+        h.sound_mode = live(mode);
+        rows(&device("Momentum 5 Wireless", h))
+    };
+    let open = page(SoundMode::Equalizer);
+    let row = choice(&open, "Sound mode");
+    assert_eq!(labels(row), ["Equalizer", "Speech clarity"]);
+    assert!(row.enabled);
+    assert_eq!(
+        labels(choice(&open, "Sidetone")),
+        ["Off", "1", "2", "3", "4"]
+    );
+    let kept = page(SoundMode::Personal);
+    let row = choice(&kept, "Sound mode");
+    assert!(!row.enabled);
+    assert!(
+        row.sub
+            .as_deref()
+            .is_some_and(|s| s.contains("Sennheiser app first"))
+    );
+}
+
+// `senn-none`. No model is left without settings (the two here had none until 2026-12-26), so each is drawn as if it had.
 #[test]
 fn a_model_without_settings_says_why() {
-    for name in [
-        "Momentum True Wireless 3",
-        "Accentum True Wireless",
-        "Momentum Sport",
-    ] {
+    for name in ["Momentum True Wireless 3", "Accentum True Wireless"] {
         let mut h = none(&ReadError::NotReadYet);
         for reading in [
             &mut h.noise_cancelling,
@@ -520,7 +551,21 @@ fn a_model_without_settings_says_why() {
         ] {
             *reading = no();
         }
-        let (g, note) = groups(&device(name, h));
+        let s = device(name, h);
+        let without = dc_api::sennheiser::SennheiserModel {
+            changeable: &[],
+            ..*model_of_name(name).unwrap()
+        };
+        let writes = Writes::new();
+        let now = now();
+        let Page::Groups {
+            groups: g,
+            footnote,
+        } = super::battery_only(Kit::new(&s, &writes, &now), &without)
+        else {
+            panic!("no groups");
+        };
+        let note = footnote.unwrap_or_default();
         assert_eq!(
             g[0].rows,
             [Row::Reason(format!(

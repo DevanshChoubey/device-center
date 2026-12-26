@@ -2,7 +2,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::sennheiser::{AntiWind, PowerOff, SennheiserSetting, Switch};
+use dc_api::sennheiser::{AntiWind, PowerOff, SennheiserSetting, SoundMode, Switch};
 
 use crate::args::OnOff;
 
@@ -36,11 +36,22 @@ pub(crate) enum SennheiserChange {
         /// The time.
         time: PowerOffArg,
     },
-    /// One band of the five-band equalizer (Momentum 4 Wireless only). The others keep theirs.
+    /// How loud your own voice is on calls. The highest level differs per model: 2 or 4.
+    Sidetone {
+        /// The level, 0 (off) to 4.
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=4))]
+        level: u8,
+    },
+    /// The sound mode (Momentum 5): the equalizer, or clearer voices without it.
+    SoundMode {
+        /// Equalizer or speech-clarity.
+        mode: SoundModeArg,
+    },
+    /// One band of the equalizer: five bands, or eight on the Momentum 5. The others keep theirs.
     /// It is heard only while the sound mode is the equalizer.
     EqBand {
-        /// The band, 1 (lowest) to 5.
-        #[arg(value_parser = clap::value_parser!(u8).range(1..=5))]
+        /// The band, 1 (lowest) to 5 or 8.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=8))]
         band: u8,
         /// The gain in tenths of a decibel, -60 to 60.
         #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i8).range(-60..=60))]
@@ -94,6 +105,15 @@ pub(crate) enum AntiWindArg {
     Auto,
 }
 
+/// A sound mode on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SoundModeArg {
+    /// The equalizer.
+    Equalizer,
+    /// Clearer voices.
+    SpeechClarity,
+}
+
 /// An auto-power-off time on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum PowerOffArg {
@@ -127,6 +147,11 @@ impl SennheiserChange {
                 PowerOffArg::Min15 => PowerOff::Minutes15,
                 PowerOffArg::Min30 => PowerOff::Minutes30,
                 PowerOffArg::Hour1 => PowerOff::Minutes60,
+            }),
+            Self::Sidetone { level } => SennheiserSetting::Sidetone(*level),
+            Self::SoundMode { mode } => SennheiserSetting::SoundMode(match mode {
+                SoundModeArg::Equalizer => SoundMode::Equalizer,
+                SoundModeArg::SpeechClarity => SoundMode::SpeechClarity,
             }),
             Self::EqBand { band, gain } => SennheiserSetting::EqualizerBand {
                 band: band.saturating_sub(1),

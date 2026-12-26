@@ -40,7 +40,7 @@ use dc_protocol::nothing::frame::Frame;
 use dc_protocol::nothing::gesture::{self, Gesture, GestureWrite};
 use dc_protocol::nothing::guard::{self, Refusal};
 use dc_protocol::nothing::message::{Request, kind};
-use dc_protocol::nothing::models::{BatteryLayout, EqPreset, NothingModel};
+use dc_protocol::nothing::models::{EqPreset, NothingModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -412,16 +412,15 @@ fn gesture_request(
     if !table.iter().any(|g| g.same_press(&change)) {
         return Err(ApiError::StateUnknown { feature });
     }
-    let write = match model.battery {
-        BatteryLayout::Buds => gesture::earbud_write(model.id, change),
-        BatteryLayout::Single => {
-            let whole = gesture::changed(false, table, change);
-            GestureWrite::WholeHeadphone(
-                whole
-                    .try_into()
-                    .map_err(|_| ApiError::StateUnknown { feature })?,
-            )
-        }
+    let write = if let Some(write) = gesture::single_write(model.id, change) {
+        write
+    } else {
+        let whole = gesture::changed(false, table, change);
+        GestureWrite::WholeHeadphone(
+            whole
+                .try_into()
+                .map_err(|_| ApiError::StateUnknown { feature })?,
+        )
     };
     Ok(Request::SetGesture(write))
 }
@@ -577,6 +576,7 @@ impl Session {
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
             | Setting::TenBandEqBands(_)
+            | Setting::TenBandEqPreset(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

@@ -168,6 +168,7 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::EqPreset(p) => of(EQUALIZER, said(p)),
         Setting::EqBands(b) => of(BANDS, gains(*b)),
         Setting::TenBandEqBands(b) => of(BANDS, gains(*b)),
+        Setting::TenBandEqPreset(p) => of(EQUALIZER, said(p)),
         Setting::SpeakToChat(on) => of("Speak-to-chat", on_off(*on)),
         Setting::Dsee(on) => of("DSEE", on_off(*on)),
         Setting::PauseWhenTakenOff(on) => of("Pause when taken off", on_off(*on)),
@@ -419,7 +420,9 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
             | Switch::ComfortCall,
             _,
         )
-        | SennheiserSetting::AutoPowerOff(_) => other(),
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => other(),
     }
 }
 

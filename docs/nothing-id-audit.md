@@ -88,16 +88,16 @@ The table above is about the id. The payload was compared separately.
 | :--- | :--- | :--- | :--- |
 | `0xC01E` | nothing | Gadgetbridge (`Ear1Support.java` L378): nothing. nothing-toolbox, arslanovngc/nada, the vendor app: `03` | Kept: a read, and one independent source sends the same |
 | `0xF010` | `preset 00` | noctalia-plugins (a real B155, L168), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), the vendor app: one byte | Two bytes on B155 and B171, one on B170 (`ONE_BYTE`); read elsewhere |
-| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. ncr/omarchy-headphones `docs/captures` (`a342576`): one byte set and read back on a real B173, B175 and B179. lucaciuc/NothingX `PROTOCOL.md` L106-108 (`95fddec`): the same on a B184. An owner of a B175 reports that two bytes work too (noctalia-plugins L377); the capture wins | Two bytes on B155 and B171; one on B170, B173, B175, B179 and B184; read elsewhere |
+| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. ncr/omarchy-headphones `docs/captures` (`a342576`): one byte set and read back on a real B173, B175 and B179. lucaciuc/NothingX `PROTOCOL.md` L106-108 (`95fddec`): the same on a B184. An owner of a B175 reports that two bytes work too (noctalia-plugins L377); the capture wins | Two bytes on B155, B162, B168, B171, B181, B185 and B193; one elsewhere (`ONE_BYTE`), as the app itself sent it |
 | `0xF00F` | `01 mode 00` | the same everywhere | Sent; a mode the model's table does not have is refused |
 | `0xF01D` | `preset 00` | arslanovngc/nada (captured), Gadgetbridge: the same | Sent |
 | `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF004` | `01 01 on` | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF01A`, `0xF011` | `on` | nothing-toolbox, noctalia-plugins: the same | Sent, except where listed below |
-| `0xF052` | `on` | Gadgetbridge: the same. ear-web: two bytes | Sent on B179 and B184 only |
+| `0xF052` | `on 00`; `on` alone on B184 and B187 | see "Opened on 2026-12-25" | Sent on B173, B179, B184, B187 and B190 |
 | `0xC028` | `00`, the number of the packet | nothing-toolbox, arslanovngc/nada (B172, live): the same | Sent on B170 and B172 only |
-| `0xF041` | 53 bytes, see "Custom equalizer" | see there | Written on B155 and B172 only |
-| `0xF003` | count, then four bytes for each press, see "Gestures" | see there | Written on B170 and B172 only |
+| `0xF041` | 53 bytes, see "Custom equalizer" | see there | Written on the models of "Custom equalizer" only |
+| `0xF003` | count, then four bytes for each press, see "Gestures" | see there | Written on the models named there |
 
 All other reads have an empty payload.
 
@@ -115,6 +115,12 @@ not select the custom preset. A reply that is not whole decibels is an invalid v
 | B172 | 0.66, 3500 Hz | arslanovngc/nada `command.rs` L383-413: eight captured writes of the vendor app. ear-web says 0.7 and 6900 Hz; the capture wins | Read and written |
 | B155 | 0.7, 3400 Hz | noctalia-plugins L420-429: written to a real one and read back; ear-web has the same | Read and written |
 | B170 | disputed | nothing-toolbox (L117) read 6900 Hz and wrote curves; the vendor config says 3500 | Read only |
+| B175 | 0.66, 3500 Hz | see "Opened on 2026-12-25" | Read and written |
+| B184 | 0.66, 3500 Hz | two real ones return them (NothingX `95fddec`, buds-tray `da48332`) | Read only: both programs send 44 bytes where the vendor app's own form has 53, and they disagree on the overall gain |
+| B185 | 0.7, 6900 Hz | see "Opened on 2026-12-25" | Read and written |
+| B173, B183 | 0.7, 3400 Hz | the maker's list; its app has no equalizer screen of their own for them. A real B173 took a curve and gave it back | Read and written |
+| B187 | 0.7, 6900 Hz | the same | Read and written |
+| B186, B192, B198 | 0.7, 3500 Hz | the same | Read and written |
 | B171 | disputed | nothing-ear-linux: 0.66 and 3500 Hz on a real one; ear-web: 0.7 and 3400 | Off, see "The Nothing Ear" |
 | others | ear-web only | no reply from a real device | Off |
 
@@ -134,10 +140,13 @@ press.
 | :--- | :--- | :--- |
 | B172 | arslanovngc/nada `gesture.rs` L128-190 and L220-269: 37 captured changes through every menu, the table read live. Only the changed press is written, and press and hold for both earbuds at once | Read and written |
 | B170 | nothing-toolbox L145-162 and `src/decode.rs` L437-447: every action offered was written and read back, always with the whole table of three. BudsLink sends one entry; we send the tested form | Read and written |
-| B155 | noctalia-plugins L217-222: the table was read, never written | Read only |
+| B155 | noctalia-plugins L217-222 read the table of a real one: the right earbud is 03. The maker's list and app have 03 too. ear2ctl (`f90f450`) and BudsLink have it otherwise | Read and written, one press at a time |
 | B171 | nothing-ear-linux read it; the write is disputed by nobody but not confirmed | Off, see "The Nothing Ear" |
-| B184 | chukfinley/nada has the vendor app's table, no reply | Off |
-| others | BudsLink and ear-web only | Off |
+| B162, B173, B175, B179, B184, B185, B187 | see "Opened on 2026-12-25" | Read and written, one press at a time |
+| B174, B193 | since 2026-12-24, `guard/lists.rs` | Read and written |
+| B157, B163, B168, B181, B183, B186, B189, B192, B198 | the maker's list, see "One official source" | Read and written, one press at a time |
+| B190 | ezvk/nadamas `4b3b3d9`: a real one keeps the change, reads it back and goes on doing the old thing | Off |
+| B164 | the maker's list: its button would be called a wheel here | Off, needs a word of its own |
 
 `gesture::accepted` holds the actions of each press, per model; any other is refused. The actions 1F,
 20 and 21 drive a Nothing phone: they are shown when set and never offered.
@@ -177,8 +186,8 @@ the earbuds are not worn (`0xC00A`). A Nothing Ear is the best candidate.
 | Model | Id | What we do |
 | :--- | :--- | :--- |
 | Ear (3), Ear (a), Headphone (1), Headphone (a), Ear (3a), CMF Buds 2, 2 Plus, 2a, CMF Headphone Pro | see the lists | Supported from BudsLink's tables, within the limits on this page |
-| CMF Clip Pro | `B189` | Recognised: battery and firmware only. The name and id are in the vendor's list (ear-web, swift-nothing-ear); no capture of its settings |
-| Nothing Headphone (1) Pro | `B192` | The same |
+| CMF Clip Pro | `B189` | Since 2026-12-25, from the maker's list alone: presets Rock to Classical, low latency, multipoint, gestures. No real one is on record |
+| Nothing Headphone (1) Pro | `B192` | The same: noise control, presets, own curve, in-ear detection, low latency, multipoint, gestures |
 | Nothing Ear (note) | `B191` | No public source for its connection: it may use another app and need a sign-in |
 | Unnamed ids | `B182`, `B195`, `B197`, `B201`, `B220` | In one list only, as variants of models above. Recognised by name, not by id |
 | CMF speakers | `E494`, `E495` | Not earbuds |
@@ -193,21 +202,65 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | Ear (Stick) | `B157` | noise control | BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01 |
 | Nothing Ear | `B171` | personalised noise cancelling | BudsLink lists it. The vendor config does not, and a real one does not answer C020 (SebastienDuruz/nothing-ear-linux) |
 | Nothing Ear (3) | `B173` | personalised noise cancelling | BudsLink lists it. The vendor config does not |
-| CMF Buds | `B168` | noise control | BudsLink: noise cancelling 04. A real pair (YTArmen/cmf-buds-linux `1e4dc03`), ear-web and the vendor mask (49): 01. The real pair has weaker 02 and 03, the vendor's list one strength. Opens: `C01E` before and after the vendor's app sets each mode |
 | CMF Buds Neo | `B193` | the Dirac and custom presets | 06: BudsLink has it as custom, a real pair said it while the maker's app showed Immersion Boost (kbmod/earlink). 00: BudsLink alone |
 | CMF Headphone Pro | `B175` | enhanced bass | BudsLink lists five levels. The vendor config has no bass enhancement for it |
 | Nothing Headphone (a) | `B186` | enhanced bass | BudsLink: twice the level (02, 04, 06). ear-web: 00, 05, 0A |
 | Nothing Headphone (a) | `B198` | enhanced bass | As B186: the vendor config gives both bass type 3 |
 | CMF Headphone Pro | `B175` | in-ear detection | BudsLink lists it. The vendor config says the model has none |
 | Neckband Pro | `B164` | spatial audio | BudsLink: one byte. ear-web: two |
-| CMF Buds Pro 2 | `B172` | spatial audio | BudsLink: one byte. ear-web: two; Gadgetbridge has none for it |
-| Nothing Ear (3) | `B173` | spatial audio | BudsLink: one byte. ear-web: two |
-| CMF Buds Pro 2 | `B187` | spatial audio | BudsLink: one byte. ear-web: two |
-| Nothing Ear (3a) | `B190` | spatial audio | BudsLink: one byte. ear-web: two |
-| CMF Buds Neo | `B193` | spatial audio | BudsLink: one byte. kbmod/earlink, on a real pair: two |
-| CMF Buds 2, CMF Buds Pro 2 | `B179`, `B187` | the Dirac preset | BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only |
-| CMF Buds | `B168` | the Dirac preset | BudsLink: 00 is Dirac. something-x: 00 is Balanced |
-| All models on `0xC01F` except B155, B170 and B175 | 12 ids | the Voice and More bass presets | BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): the other way round. Real devices settle BudsLink's order for B155 and B170 only |
+| CMF Buds Pro 2 | `B172` | spatial audio | BudsLink: one byte. ear-web, FizzyGS/cmf-buds-control (`b0e6ff2`) and the vendor app: two. The real one that ignores two bytes is the other id, B187 |
+| CMF Buds Neo | `B193` | spatial audio | BudsLink: one byte, and a real pair answers with one. kbmod/earlink: two |
+| CMF Clip Pro | `B189` | spatial audio | On the maker's list; two readings of its app differ on one byte or two |
+| CMF Clip Pro | `B189` | enhanced bass, the Dirac and custom presets | Another scale (type 3), as on the Neo; the Neo of the same app version differs on the presets |
+| Nothing Headphone (1) Pro | `B192` | spatial audio | Three choices (off, on, with head tracking); our switch has two |
+
+### Opened on 2026-12-25
+
+"Real" is an owner who changed it on that model and saw it reported back; "app" is a reading of the maker's own app; "program" is
+another program's code for that model that nobody says was tried. Two readings of the same app count as one source. "PairFree" is Omega-Destroyer/PairFree `629c134` (GPL-3.0), which publishes the vendor app's own frames
+(`data/nothing/emulator_vectors.json`) and its list of what each model has (`devices.json`). Lines and commits are at the entries of `guard/lists.rs` and
+`gesture.rs`. Nothing was tried by us.
+
+| Setting | Models | Source A | Source B |
+| :--- | :--- | :--- | :--- |
+| Presets Voice (`01`) and More bass (`03`) | 12 ids on `0xC01F` | BudsLink (program) | the vendor app's own frames, `emulator_vectors.json` L36-58 (app). something-x has the order of the app's screen |
+| Choosing a preset, `preset 00` | B162, B181 | BudsLink | Louis15c/eartray `194c938` (real B162), Shaykhy/NothingBar `3dada21` (real B181) |
+| the same | B157, B163, B164, B173, B174, B183, B186, B198 | BudsLink (program) | PairFree, frames and lists (app). **Nobody is known to have tried these** |
+| Dirac (`00`) | B168, B179, B187 | BudsLink | PairFree; read back on a B179 (usamabinshahid97/cmf-companion `817e027`), answered by a B187 (Abberate/nothing-x-app-macos `693163a`). Not tried on a B168 |
+| Low latency | B162, B181 (two bytes), B190 (one) | BudsLink; for B190 PairFree | eartray, NothingBar, ezvk/nadamas `4b3b3d9` (real) |
+| Noise control | B168 | YTArmen/cmf-buds-linux `1e4dc03` (real) | PairFree and ear-web (app): `01`, `05`, `07`. The weaker strengths `02`, `03` of the real pair have one source and are not offered |
+| Spatial audio, `on 00` | B173, B190 | PairFree; lucaciuc/NothingX `95fddec` L93-98 (app) | DaanHessen/earctl `e31159c` (real B173), nadamas `README.md` L93 (real B190) |
+| the same: **a correction** | B179 | the app, and cmf-companion | it got one byte until now, which no real one was seen to take |
+| Own curve | B175 | vishnu-v-a/CMF-Headphones-Companion `79f88d9` (six recorded writes of the app) | Garlics07/Nothing-Headphones `afe76a4` (real) |
+| the same | B185 | FRSRD/BudsControl `85150a0` (real) | PairFree: the vendor's list, and the curve a real pair returned |
+| Gestures, one press at a time | B162, B173, B175, B179, B184, B185, B187 | PairFree's list for each model (app) | eartray, oneydef/EarA-linux issue 29, Kaizeur-io/simple-nothing-macos `617d3ff`, cmf-companion, NothingX, abhinavbahadursingh/cmfBuds2 `9772e36`, VesselWave/nothing-x `f16f157` (real, read back) |
+
+**Noise control of the CMF Buds (B168)** uses `01`, approved on 2026-12-25: a real pair (YTArmen/cmf-buds-linux) and the maker's own mask agree on `01`, and
+BudsLink's `04` is the one that is out.
+
+#### One official source
+
+Later on 2026-12-25 the owner decided that one official source is enough (`docs/engineering-rules.md`, H2). Here it is the list Nothing X 3.10.5 carries, `ear_white_list.json`:
+Omega-Destroyer/PairFree publishes it (`data/nothing/devices.json`), and lucaciuc/NothingX read the same file. The commands are the app's too, named by class or recorded as it sent
+them. `guard/rests_on.rs` has a row for each model and command with the line, and a test compares the rows with the list. **Nobody is known to have tried them on the model**, unless said.
+
+| Setting | Models | Kind | Command |
+| :--- | :--- | :--- | :--- |
+| Low latency, one byte | B157, B163, B164, B172, B183, B186, B187, B189, B192, B198 | official | `F040 01` or `02`, recorded from the app |
+| In-ear detection | B179, B181, B192 | official | `F004 01 01 on`, recorded. The device's own list of features decides whether it is shown |
+| Multipoint | B174, B189, B192 | official | `F01A on`; only where the list has no restart. A real B174 answers the reading |
+| Own curve | B173, B183, B186, B187, B192, B198 | official | `F041`; only models the app has no other equalizer screen for |
+| Gestures | B155, B157, B163, B168, B181, B183, B186, B189, B192, B198 | official | `F003`, one press. Real ones took it on the B155 (left earbud) and B168 |
+| Presets | B189 (`F01D`, 1 to 5), B192 (`F010`) | official | recorded from the app for `F010` |
+| Noise control | B192 | official | `F00F 01 mode 00`, recorded |
+| Enhanced bass, twice the level | B173 | seen on a real one | oneydef/EarA-linux issue 29 (`F051 01 06`, read back) |
+| Spatial audio, one byte | B187 | two separate | ezvk/nadamas (a real one ignores two bytes), BudsLink |
+
+**Still closed and why:** the own curve of B162, B164, B168, B170,
+B171, B174 and B179 (the list and the product's own screen differ), of B190 (its presets are closed, so it could not be heard) and of B184 (the length differs); bass of B186, B189, B193, B195 and B198 (scales differ); bass and in-ear detection of the B175 and personal
+noise cancelling of B171 and B173 (not there, or no answer: closed for good); noise control of the B157 (only its newest firmware has it, and the sources differ); multipoint of the
+B190 (BudsLink says it restarts, the list does not); spatial audio of B164, B172, B189 and B193 (one byte or two); spatial audio of B170, B175, B186, B192 and B198 (more choices than a switch);
+gestures of the B190 (kept and not acted on) and the presets of the B190 (their order is disputed on a real one).
 
 **Opened on 2026-12-24** (sources, commits and lines: `guard/lists.rs`, `models.rs`, `gesture.rs` and [unblock.md](research/unblock.md)). CMF Buds
 Neo (B193): noise control with six modes, equalizer 1 to 5, low latency, two devices, gestures. CMF Buds (B168): low
@@ -226,14 +279,12 @@ Headphone Pro reported that the equalizer and bass commands BudsLink lists do no
 `0xC050` and `0xF01D` (L377-384, L408), as ear-web has them, so the equalizer follows that and not
 BudsLink's table.
 
-Spatial audio stays on for the CMF Buds 2 and 2 Plus, where Gadgetbridge sends the same single byte
-as BudsLink; ear-web sends two there too.
+Spatial audio on the CMF Buds 2 and 2 Plus:
 
 - **B184 (CMF Buds 2 Plus):** both forms work on a real one. One byte: chukfinley/nada (`4e7b1a7`, `docs/PROTOCOL.md` L103-109) measured that a bass
   write is ignored while spatial audio is on, and takes effect after `F052 [00]`; its app sends one byte for on too, and its README says that it was
   verified end to end on this model. Two bytes: lucaciuc/NothingX (`95fddec`, `PROTOCOL.md` L92-99), `00 00` and `01 00`. It stays on, with one byte.
-- **B179 (CMF Buds 2): in doubt.** Gadgetbridge and BudsLink have one byte and ear-web two, and no recording of a real one shows either. It stays on
-  because the buds are asked afterwards: if they ignore the byte, the change shows as not confirmed. A recording would settle it.
+- **B179 (CMF Buds 2):** two bytes since 2026-12-25, see above.
 - While spatial audio is on, a B184 accepts a bass write and ignores it (nada, above). That shows as not confirmed too.
 
  A preset that is off is not shown as the current one either: `dcx` gives its number.
@@ -311,9 +362,9 @@ all of it ends within the same 5 s.
   answered `01 0A`. Two others still differ: `goesbyabhi/cmf_buds_control` has `00`, `05`, `0A` and names no read-back;
   `howsillyistoosilly/nothingBluetooth` has the level itself, which `0A` on a scale to 5 rules out. A change is read back.
 - **CMF Buds (B168):** `YTArmen/cmf-buds-linux` (`1e4dc03`, a real one) also uses `02` and `03` for weaker noise cancelling; the maker's
-  list has one strength. Noise control stays off on this model until that is settled.
+  list has one strength. Only `01`, `05` and `07` are offered.
 - **No other row shows a value whose meaning is disputed on that model** (checked 2026-12-21): the noise
-  control of B157 and B168 is not read at all, and a disputed preset number is shown as a number,
+  control of B157 is not read at all, and a disputed preset number is shown as a number,
   not a name. Bass levels elsewhere are twice the level in every source run on those models (the vendor config gives the other scheme to
   B186, B189, B195, B197 and B198 only). On the B168 `YTArmen/cmf-buds-linux` reads the equalizer through
   another command (`0xC01F`) with other names, marked not verified; we read `0xC050`, where BudsLink and

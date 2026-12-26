@@ -29,7 +29,7 @@ use crate::peripherals::{
     Charge, Kind, Level, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
-use crate::sennheiser::{AntiWind, SennheiserReadings};
+use crate::sennheiser::{AntiWind, SennheiserReadings, SoundMode};
 use crate::soundcore::{
     AmbientMode, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode, Press, RefreshRate,
     Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
@@ -347,6 +347,7 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
+    SoundMode { Off: "off", Equalizer: "equalizer", SpeechClarity: "speech_clarity", Personal: "personal" };
     VivoNoise {
         NoiseCancelling: "noise-cancelling", Off: "off", Transparency: "transparency",
     };
@@ -983,6 +984,11 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
         "auto_power_off",
         reading(&h.auto_power_off, |w| written(w, power_off)),
     );
+    r.put(
+        "sidetone",
+        reading(&h.sidetone, |w| written(w, |v| json!(v))),
+    );
+    r.setting("sound_mode", &h.sound_mode);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(
         "equalizer",

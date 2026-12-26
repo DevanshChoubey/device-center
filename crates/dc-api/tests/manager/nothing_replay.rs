@@ -130,15 +130,10 @@ async fn init_reads() {
             freshness: snapshot_at(320)
         }
     );
-    // The device reports preset 03. The sources disagree on what that is on this model
-    // (`guard::OFF_PRESETS`), so it is not named.
-    assert!(
-        matches!(
-            n.eq_preset,
-            Reading::Error(ReadError::InvalidValue { raw: 3, .. })
-        ),
-        "{:?}",
-        n.eq_preset
+    // The device reports preset 03, More bass (`guard::OFF_PRESETS`).
+    assert_eq!(
+        n.eq_preset,
+        ok(dc_api::nothing::NothingEq::MoreBass, snapshot_at(360))
     );
     assert_eq!(n.in_ear_detection, ok(true, snapshot_at(400)));
     assert_eq!(n.low_latency, ok(false, snapshot_at(420)));

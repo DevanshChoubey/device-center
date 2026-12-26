@@ -94,6 +94,7 @@ fn an_unchecked_curve_never_leaves() {
         (0xB172, set(curve(i8::MIN, 0, 0), Bands::BudsPro2), false),
         (0xB170, set(flat, Bands::BudsPro2), false),
         (0xB171, set(flat, Bands::BudsPro2), false),
+        (0xB184, set(flat, Bands::BudsPro2), false),
     ] {
         assert_eq!(
             request.frame(model_by_id(id), 1).is_ok(),
@@ -101,4 +102,40 @@ fn an_unchecked_curve_never_leaves() {
             "{id:#06x} {request:?}"
         );
     }
+}
+
+// provenance: observed, by others: two writes of the vendor app (Nothing X 3.10.0) to a CMF Headphone Pro (B175), recorded:
+// vishnu-v-a/CMF-Headphones-Companion `tests/fixtures/eq-capture-packets.json` L7 (flat; the answer, whose 44 bytes the
+// write has too) and L14 (bass 2), commit 79f88d98, read 2026-12-25.
+#[test]
+fn a_headphone_pro_gets_the_bytes_the_vendor_app_sent_it() {
+    let bands = Bands::of(0xB175).unwrap();
+    let curve = |bass| Curve {
+        bass,
+        mid: 0,
+        treble: 0,
+    };
+    let flat = "03 00 00 00 80 01 00 00 00 00 00 00 75 44 c3 f5 28 3f 02 00 00 00 00 00 c0 5a 45 00 00 80 3f 00 00 00 00 00 00 \
+        00 0c 43 cd cc 4c 3f 00 00 00 00 00 00 00 00 00";
+    let bass = "03 00 00 00 c0 01 00 00 00 00 00 00 75 44 c3 f5 28 3f 02 00 00 00 00 00 c0 5a 45 00 00 80 3f 00 00 00 00 40 00 \
+        00 0c 43 cd cc 4c 3f 00 00 00 00 00 00 00 00 00";
+    assert_eq!(payload(curve(0), bands), bytes(flat));
+    assert_eq!(payload(curve(2), bands), bytes(bass));
+    // The CMF Buds 2 Plus: its owners' programs send another length, so its curve is only read.
+    assert_eq!(Bands::of(0xB184), None);
+}
+
+// provenance: derived-doc: 980 Hz with Q 0.7, 6900 Hz with Q 1, 140 Hz with Q 0.8, and the total minus the highest boost:
+// FRSRD/BudsControl `src/app/commands.rs` L62-L75 (85150a0e) and the vendor's list (PairFree 629c1344 `devices.json`, B185,
+// `simple_eq`). The floats are from an independent script.
+#[test]
+fn a_buds_2a_has_its_own_bands() {
+    let curve = Curve {
+        bass: 0,
+        mid: 1,
+        treble: -2,
+    };
+    let want = "03 00 00 80 bf 01 00 00 80 3f 00 00 75 44 33 33 33 3f 02 00 00 00 c0 00 a0 d7 45 00 00 80 3f 00 00 00 00 00 00 \
+        00 0c 43 cd cc 4c 3f 00 00 00 00 00 00 00 00 00";
+    assert_eq!(payload(curve, Bands::of(0xB185).unwrap()), bytes(want));
 }

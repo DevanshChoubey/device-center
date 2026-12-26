@@ -9,15 +9,15 @@
 //! A change is confirmed only by reading the value back: the acknowledgement is empty, and a report
 //! the device sends on its own may be lost or about something else. The read-back is asked after
 //! the acknowledgement; without one the change runs out (its 5 s end with the request's), and
-//! nothing more is sent. An answer with another value asks again a second later. An error answer to the change ends it as not confirmed. A change that has not been
+//! nothing more is sent. The one exception is the equalizer of a model whose curve only its reports tell
+//! (`SennheiserModel::eq_by_report`): there the report with the whole wanted curve confirms, and a lost
+//! one ends the change as not confirmed. An answer with another value asks again a second later. An error answer to the change ends it as not confirmed. A change that has not been
 //! sent when its time runs out is dropped, never sent late.
 
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::sennheiser::messages::{
-    AntiWind, Dial, EQ_BANDS, EQ_LIMIT, Gains, Request, Switch,
-};
+use dc_protocol::sennheiser::messages::{AntiWind, Dial, EQ_LIMIT, Gains, Request, Switch};
 use dc_protocol::sennheiser::models::{Feature, SennheiserModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -26,7 +26,7 @@ use tracing::debug;
 use super::{Fit, Session};
 use crate::sennheiser::{
     FAMILY_LABEL, SennheiserReadings, SennheiserSetting, can_change, feature,
-    noise_cancelling_covered,
+    noise_cancelling_covered, sound_mode_kept,
 };
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
@@ -52,6 +52,8 @@ enum Stage {
     Queued,
     /// The change is sent.
     Sent,
+    /// The change is acknowledged, and only a report tells the value.
+    Reported,
     /// The read-back is asked for, or waits to be.
     Asking,
     /// The read-back is asked for again at this time.
@@ -63,7 +65,7 @@ impl Write {
     pub(super) fn next(&self) -> Instant {
         match self.stage {
             Stage::AskAt(at) => at.min(self.due),
-            Stage::Queued | Stage::Sent | Stage::Asking => self.due,
+            Stage::Queued | Stage::Sent | Stage::Reported | Stage::Asking => self.due,
         }
     }
 }
@@ -83,12 +85,16 @@ const fn change(setting: SennheiserSetting, feature: Feature) -> Request {
                 | Feature::AntiWind
                 | Feature::Switch(_)
                 | Feature::PowerOff
+                | Feature::Sidetone
+                | Feature::SoundMode
                 | Feature::Equalizer
                 | Feature::PairedDevices => Dial::NoiseControl,
             };
             Request::SetDial(dial, level)
         }
         SennheiserSetting::AutoPowerOff(after) => Request::SetPowerOff(after),
+        SennheiserSetting::Sidetone(level) => Request::SetSidetone(level),
+        SennheiserSetting::SoundMode(mode) => Request::SetSoundMode(mode),
         SennheiserSetting::EqualizerBand { band, gain } => Request::SetBand { band, gain },
     }
 }
@@ -101,6 +107,8 @@ const fn read_back(feature: Feature) -> Request {
         Feature::Switch(switch) => Request::Switch(switch),
         Feature::TransparencyLevel(dial) => Request::Dial(dial),
         Feature::PowerOff => Request::PowerOff,
+        Feature::Sidetone => Request::Sidetone,
+        Feature::SoundMode => Request::SoundMode,
         Feature::Equalizer => Request::Equalizer,
         Feature::PairedDevices => Request::PairedCount,
     }
@@ -141,6 +149,8 @@ fn moved(model: &SennheiserModel, setting: SennheiserSetting) -> Vec<Request> {
         | SennheiserSetting::Switch(..)
         | SennheiserSetting::TransparencyLevel(_)
         | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_)
         | SennheiserSetting::EqualizerBand { .. } => Vec::new(),
     };
     features
@@ -160,8 +170,10 @@ fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) 
         SennheiserSetting::Switch(switch, on) => start(h.switch_mut(switch), on, now),
         SennheiserSetting::TransparencyLevel(level) => start(&mut h.transparency_level, level, now),
         SennheiserSetting::AutoPowerOff(after) => start(&mut h.auto_power_off, after, now),
+        SennheiserSetting::Sidetone(level) => start(&mut h.sidetone, level, now),
+        SennheiserSetting::SoundMode(mode) => start(&mut h.sound_mode, mode, now),
         SennheiserSetting::EqualizerBand { band, gain } => {
-            let gains = current(&h.equalizer).map(|w| *w.shown());
+            let gains = current(&h.equalizer).map(|w| w.shown().clone());
             gains
                 .and_then(|gains| with_band(gains, band, gain))
                 .is_some_and(|gains| start(&mut h.equalizer, gains, now))
@@ -182,6 +194,8 @@ fn end(h: &mut SennheiserReadings, feature: Feature) {
         Feature::Switch(switch) => update(h.switch_mut(switch), time_out),
         Feature::TransparencyLevel(_) => update(&mut h.transparency_level, time_out),
         Feature::PowerOff => update(&mut h.auto_power_off, time_out),
+        Feature::Sidetone => update(&mut h.sidetone, time_out),
+        Feature::SoundMode => update(&mut h.sound_mode, time_out),
         Feature::Equalizer => update(&mut h.equalizer, time_out),
         Feature::AntiWind => update(&mut h.anti_wind, time_out),
         // It is only read.
@@ -237,7 +251,7 @@ impl Session {
                 feature: called(setting),
                 model: name,
             })?;
-        in_range(setting)?;
+        in_range(setting, self.model)?;
         self.heard(setting)?;
         let now = self.clock.now();
         let mut begun = false;
@@ -251,7 +265,7 @@ impl Session {
     }
 
     /// Refuses to turn noise cancelling on under transparency: the Accentum would say that it is
-    /// on, and it would not be heard.
+    /// on, and it would not be heard. And a change of a sound mode this app could not put back.
     fn heard(&self, setting: SennheiserSetting) -> Result<(), ApiError> {
         let covered = setting == SennheiserSetting::NoiseCancelling(true)
             && self.model.is_some_and(|m| {
@@ -264,7 +278,17 @@ impl Session {
                 reason: "transparency is on and wins over noise cancelling; turn transparency off",
             });
         }
-        Ok(())
+        // The value before a change can always be put back.
+        let kept = matches!(setting, SennheiserSetting::SoundMode(_))
+            .then(|| {
+                self.state
+                    .borrow()
+                    .sennheiser
+                    .as_ref()
+                    .and_then(sound_mode_kept)
+            })
+            .flatten();
+        kept.map_or(Ok(()), |reason| Err(ApiError::Refused { reason }))
     }
 
     /// `request` went out.
@@ -294,8 +318,33 @@ impl Session {
             .as_ref()
             .is_some_and(|w| w.stage == Stage::Sent && w.change.command() == command);
         if ours && fit == Fit::Current {
-            self.ask_back();
+            if self.report_only() {
+                if let Some(write) = self.write.as_mut() {
+                    write.stage = Stage::Reported;
+                }
+            } else {
+                self.ask_back();
+            }
         }
+    }
+
+    /// Whether the change in flight is one that only a report confirms.
+    fn report_only(&self) -> bool {
+        self.model.is_some_and(|m| m.eq_by_report)
+            && self
+                .write
+                .as_ref()
+                .is_some_and(|w| w.feature == Feature::Equalizer)
+    }
+
+    /// Whether a report may confirm the change in flight: it is such a change, and it was sent.
+    fn report_confirms(&self, fit: Fit) -> bool {
+        fit == Fit::Report
+            && self.report_only()
+            && self
+                .write
+                .as_ref()
+                .is_some_and(|w| matches!(w.stage, Stage::Sent | Stage::Reported))
     }
 
     /// The device refused the request with `command`.
@@ -355,7 +404,8 @@ impl Session {
     }
 
     /// The value the device sent for `feature`, or why it is none. During a change of it, only the
-    /// answer to the read-back can confirm; any other value keeps the change waiting.
+    /// answer to the read-back can confirm (see [`Self::report_confirms`] for the one exception); any
+    /// other value keeps the change waiting.
     pub(super) fn value<T: Clone + PartialEq>(
         &mut self,
         feature: Feature,
@@ -375,11 +425,12 @@ impl Session {
             return;
         }
         let read_back = self.is_read_back(fit);
+        let decides = read_back || self.report_confirms(fit);
         let mut confirmed = false;
         if let Ok(value) = got {
             self.readings(|h| {
                 let reading = field(h);
-                if read_back && wants(reading, &value) {
+                if decides && wants(reading, &value) {
                     observe(reading, value, freshness);
                     confirmed = true;
                 } else {
@@ -474,18 +525,26 @@ const fn called(setting: SennheiserSetting) -> &'static str {
         SennheiserSetting::Switch(switch, _) => switch.name(),
         SennheiserSetting::TransparencyLevel(_) => "transparency level",
         SennheiserSetting::AutoPowerOff(_) => "auto power off",
+        SennheiserSetting::Sidetone(_) => "sidetone",
+        SennheiserSetting::SoundMode(_) => "sound mode",
         SennheiserSetting::EqualizerBand { .. } => "equalizer",
     }
 }
 
 /// Refuses a value no device accepts.
-const fn in_range(setting: SennheiserSetting) -> Result<(), ApiError> {
+fn in_range(setting: SennheiserSetting, model: Option<&SennheiserModel>) -> Result<(), ApiError> {
+    let bands = model.map_or(0, |m| m.eq_bands);
     match setting {
+        SennheiserSetting::Sidetone(level) if level > model.map_or(0, |m| m.sidetone_max) => {
+            Err(ApiError::InvalidValue {
+                what: "sidetone level",
+            })
+        }
         SennheiserSetting::TransparencyLevel(101..) => Err(ApiError::InvalidValue {
             what: "transparency level",
         }),
         SennheiserSetting::EqualizerBand { band, gain }
-            if band as usize >= EQ_BANDS || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
+            if usize::from(band) >= bands || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
         {
             Err(ApiError::InvalidValue {
                 what: "equalizer band or gain",
@@ -497,6 +556,8 @@ const fn in_range(setting: SennheiserSetting) -> Result<(), ApiError> {
         | SennheiserSetting::Switch(..)
         | SennheiserSetting::TransparencyLevel(_)
         | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_)
         | SennheiserSetting::EqualizerBand { .. } => Ok(()),
     }
 }
@@ -509,6 +570,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

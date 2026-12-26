@@ -144,12 +144,12 @@ fn an_ear_open_gets_the_recorded_writes() {
         (Press::DoubleHold, Assistant, "01 02 01 09 0b"),
         (Press::DoubleHold, Action::None, "01 02 01 09 01"),
     ] {
-        let write = earbud_write(0xB174, gesture(Control::Left, press, action));
+        let write = single_write(0xB174, gesture(Control::Left, press, action)).unwrap();
         assert_eq!(write.payload(), bytes(wanted));
         assert!(Request::SetGesture(write).frame(open, 1).is_ok());
     }
     // Not in the vendor's list for it.
-    let off = earbud_write(0xB174, gesture(Control::Left, Press::Double, Action::None));
+    let off = single_write(0xB174, gesture(Control::Left, Press::Double, Action::None)).unwrap();
     assert!(Request::SetGesture(off).frame(open, 1).is_err());
     let change = gesture(Control::Left, Press::Hold, Assistant);
     assert!(!change.for_both_earbuds(0xB174) && change.for_both_earbuds(0xB172));
@@ -201,4 +201,128 @@ fn a_change_touches_its_press_only() {
             gesture(Control::Right, Press::Hold, Assistant),
         ]
     );
+}
+
+/// One change, and the payload its sources give.
+type Case = (u16, Control, Press, Action, [u8; 5]);
+
+// provenance: derived-doc, read 2026-12-25: the payloads of the sources at `guard/lists.rs` `WRITES_BY_MODEL`, one entry each:
+// Louis15c/eartray `docs/PROTOCOL.md` L265-L266 (B162); the vendor app's own frame `F003 01 02 01 02 08` (Omega-Destroyer/PairFree
+// 629c1344 `data/nothing/emulator_vectors.json` L86) for the form; usamabinshahid97/cmf-companion `Protocol.swift` L185 (B179);
+// abhinavbahadursingh/cmfBuds2 `docs/CMF_Buds_2a_app_build_brief.md` L110 (B185); Kaizeur-io/simple-nothing-macos
+// `docs/protocol.md` L97 (B175); VesselWave/nothing-x `docs/investigation.md` L113, L119 (B187: `2,1,9`, `4,1,2`).
+const ONE_ENTRY: [Case; 13] = [
+    // The vendor app's own frame, and the right earbud as its list for the model has it (`defaultControl`, `03 01 02 09`).
+    (
+        0xB155,
+        Control::Left,
+        Press::Double,
+        Action::Previous,
+        [1, 2, 1, 2, 0x08],
+    ),
+    (
+        0xB155,
+        Control::Right,
+        Press::Double,
+        Action::Next,
+        [1, 3, 1, 2, 0x09],
+    ),
+    // The list's `defaultControl` for the Headphone (a): `06 0A 01 0B`.
+    (
+        0xB186,
+        Control::Button,
+        Press::Single,
+        Action::Assistant,
+        [1, 6, 0x0A, 1, 0x0B],
+    ),
+    (
+        0xB162,
+        Control::Left,
+        Press::Double,
+        Action::Previous,
+        [1, 2, 1, 2, 0x08],
+    ),
+    (
+        0xB162,
+        Control::Right,
+        Press::Hold,
+        Action::VolumeUp,
+        [1, 3, 1, 7, 0x12],
+    ),
+    (
+        0xB173,
+        Control::Right,
+        Press::Hold,
+        Action::Assistant,
+        [1, 3, 1, 7, 0x0B],
+    ),
+    (
+        0xB175,
+        Control::Button,
+        Press::Hold,
+        Action::None,
+        [1, 6, 0x0A, 7, 0x01],
+    ),
+    (
+        0xB175,
+        Control::Wheel,
+        Press::Hold,
+        Action::NoiseCycle,
+        [1, 6, 1, 7, 0x0A],
+    ),
+    (
+        0xB179,
+        Control::Left,
+        Press::Hold,
+        Action::NoiseAncOff,
+        [1, 2, 1, 7, 0x14],
+    ),
+    (
+        0xB184,
+        Control::Left,
+        Press::Double,
+        Action::PlayPause,
+        [1, 2, 1, 2, 0x02],
+    ),
+    (
+        0xB185,
+        Control::Right,
+        Press::DoubleHold,
+        Action::VolumeDown,
+        [1, 3, 1, 9, 0x13],
+    ),
+    (
+        0xB187,
+        Control::Left,
+        Press::DoubleHold,
+        Action::Assistant,
+        [1, 2, 1, 9, 0x0B],
+    ),
+    (
+        0xB187,
+        Control::CaseDial,
+        Press::Double,
+        Action::Next,
+        [1, 4, 1, 2, 0x09],
+    ),
+];
+
+#[test]
+fn the_models_that_take_one_entry_get_one_entry() {
+    use crate::nothing::message::Request;
+    use crate::nothing::models::model_by_id;
+    for (id, control, press, action, payload) in ONE_ENTRY {
+        let change = gesture(control, press, action);
+        assert!(!change.for_both_earbuds(id), "{id:04X}");
+        let write = single_write(id, change).unwrap();
+        assert_eq!(write.payload(), payload, "{id:04X} {change:?}");
+        let frame = Request::SetGesture(write).frame(model_by_id(id), 1);
+        assert!(frame.is_ok(), "{id:04X} {change:?}");
+    }
+    // The B170 takes its whole table. No write for a B190, which keeps the change and does not act on it. (A B155 stood here until
+    // 2026-12-25, for its right earbud: the maker's list and the table of a real one have device 03.)
+    let next = gesture(Control::Left, Press::Double, Action::Next);
+    assert_eq!(single_write(0xB170, next), None);
+    let write = Request::SetGesture(single_write(0xB190, next).unwrap());
+    assert!(write.frame(model_by_id(0xB190), 1).is_err());
 }
