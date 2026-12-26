@@ -25,6 +25,7 @@ on:
       - Cargo.toml
       - "**/Cargo.toml"
       - Cargo.lock
+      - .cargo/**
   workflow_dispatch:
 
 permissions:
@@ -139,6 +140,13 @@ jobs:
             echo "::error::device-center was built without the update check (feature \`update\`)"
             exit 1
           fi
+      # The runner has the Visual C++ libraries, so the smoke test would not miss them; the import
+      # table tells (.cargo/config.toml).
+      - name: Check that the programs start on a clean Windows
+        if: runner.os == 'Windows'
+        run: |
+          "$PYTHON" -B -I scripts/test_check_windows_imports.py
+          "$PYTHON" -B -I scripts/check-windows-imports.py "$BIN_DIR/device-center.exe" "$BIN_DIR/dcx.exe"
       - name: Smoke test (needs no device)
         run: |
           exe=""

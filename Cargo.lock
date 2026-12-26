@@ -638,6 +638,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1144,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "dc-api"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "blake3",
  "dc-api",
@@ -1167,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "dc-app"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "clap",
  "dc-api",
@@ -1191,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "dc-cli"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "clap",
  "dc-api",
@@ -1207,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "dc-core"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1215,14 +1225,16 @@ dependencies = [
 
 [[package]]
 name = "dc-desktop"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dc-core",
  "dc-desktop-macos",
  "dc-desktop-windows",
+ "kbvm",
  "ksni",
  "notify-rust",
  "proptest",
+ "reis",
  "rustix 1.1.6",
  "serde_json",
  "tempfile",
@@ -1241,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "dc-desktop-macos"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -1252,7 +1264,7 @@ dependencies = [
 
 [[package]]
 name = "dc-desktop-windows"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -1264,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "dc-protocol"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dc-core",
  "lzma-rust2",
@@ -1276,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "bluer",
  "dbus",
@@ -1297,14 +1309,14 @@ dependencies = [
 
 [[package]]
 name = "dc-transport-linux"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "dc-transport-macos"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "block2 0.6.2",
  "dc-core",
@@ -1321,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport-windows"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dc-core",
  "proptest",
@@ -1335,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "dc-update"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dc-core",
  "minisign",
@@ -1349,6 +1361,12 @@ dependencies = [
  "tracing",
  "ureq",
 ]
+
+[[package]]
+name = "debug-fn"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24efe21bd9a78102d1225f10f0a41d9d5b43f4df7ae8235f39a9c79e4d476c1e"
 
 [[package]]
 name = "der"
@@ -2296,6 +2314,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
+name = "isnt"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1697e6b71679da96d5c41bb9035116141baadbf59a60625fd66cb3c9584e7b0"
+
+[[package]]
 name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2426,6 +2450,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "kbvm"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87848566101698caf999ac33fca97f46a4127150168280a384ebf2987a46a194"
+dependencies = [
+ "arrayvec",
+ "bstr",
+ "cfg-if",
+ "debug-fn",
+ "hashbrown 0.17.2",
+ "indexmap",
+ "isnt",
+ "kbvm-proc",
+ "linearize",
+ "pkg-config",
+ "secure-execution",
+ "smallvec",
+ "thiserror 2.0.21",
+ "unicode-width",
+]
+
+[[package]]
+name = "kbvm-proc"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "634c57aa7634150e449ddee5625e759a71077e9f71d44677bea5ad7196ca91da"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2553,6 +2610,28 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "linearize"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8c5e7ca4987243a1ced6f0ecad7c7731650479bdc52997687eff4e912fef9f"
+dependencies = [
+ "cfg-if",
+ "linearize-derive",
+ "version_check",
+]
+
+[[package]]
+name = "linearize-derive"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "401d53eac39730352d7443646e75fda6cb933bf6dff060fe20a4f0d979f1bef3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3782,6 +3861,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "reis"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4b967ec6489a42067a20724f11987bb96178ea796873cbe1afd25fb93ee6f85f"
+dependencies = [
+ "enumflags2",
+ "log",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4035,6 +4125,15 @@ dependencies = [
  "pbkdf2",
  "salsa20",
  "sha2",
+]
+
+[[package]]
+name = "secure-execution"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23ceccce47e43305aa02a0d9182ad09364357d073447435d7ae2e219ce750e55"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]

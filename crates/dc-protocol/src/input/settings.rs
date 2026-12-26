@@ -4,11 +4,13 @@
 //! [`super::guard`] lets through. [`read`] asks for all of them. [`change`] sends one change and then asks for that
 //! setting again: only what the device then says is its value (rule H5).
 
-use dc_core::input::{InputField, InputSetting, Offer};
+use dc_core::input::{Colour, InputField, InputSetting, LightEffect, LightTraits, Offer};
 use dc_core::{ReadError, Timestamp};
 
-use super::keys::{KeyBackup, NotChanged};
-use super::{Exchange, Family, Model, Plug, corsair, logitech, razer, rongyuan, steelseries, via};
+use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
+use super::{
+    Exchange, Family, Kind, Model, Plug, corsair, logitech, razer, rongyuan, steelseries, via,
+};
 
 /// What a device said of its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,6 +43,23 @@ pub trait Dialog: Send {
     fn taken_as(&self) -> Option<InputSetting> {
         None
     }
+
+    /// What the device said of its light byte by byte, where what one of them means is not settled for every model. Only
+    /// for a report that a person sends.
+    fn light_bytes(&self) -> Option<LightBytes> {
+        None
+    }
+}
+
+/// The answer to the question for the light, of a keyboard with one of the chips of `MonsGeek` and Akko.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LightBytes {
+    /// The number of its model.
+    pub model: u32,
+    /// Effect, speed, brightness, which colours, red, green and blue.
+    pub bytes: Vec<u8>,
+    /// Whether it is known which byte means one colour on this model.
+    pub settled: bool,
 }
 
 /// What a device uses now, of what its own buttons change.
@@ -136,6 +155,50 @@ pub fn change(
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => None,
     }
+}
+
+/// What is particular about the lights of `model`, which said `known` of itself.
+#[must_use]
+pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
+    let partly_read = match model.family {
+        // The profile keeps a period, and a light that got another effect in between has the usual one again
+        // (`logitech/glow.rs`); the other lights have one, too.
+        Family::Logitech => vec![LightEffect::Breathing, LightEffect::Spectrum],
+        // The direction belongs to the effect (`rongyuan/parse.rs`).
+        Family::RongYuan => vec![LightEffect::Wave],
+        Family::Razer
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => Vec::new(),
+    };
+    LightTraits {
+        hue_only: model.family == Family::Via,
+        partly_read,
+        most_a_day: known.stored.map(|_| MOST_A_DAY),
+    }
+}
+
+/// Whether a device of `model` that calls itself `name` is known to have a light that can be set, before it was asked for
+/// its settings. A Logitech device says it only when it is asked, so there only the models that are known by name count;
+/// a keyboard that speaks VIA counts, because nearly every one has a light.
+#[must_use]
+pub fn is_lit(model: &Model, name: &str) -> bool {
+    match model.family {
+        Family::Razer => razer::is_lit(model.product),
+        // By its receiver nothing of a keyboard can be changed, and no light of a mouse is known.
+        Family::RongYuan => model.kind == Kind::Keyboard && model.plug == Plug::Cable,
+        Family::SteelSeries => steelseries::settings::is_lit(model),
+        Family::Logitech => logitech::is_lit(name),
+        Family::Via => true,
+        Family::Corsair | Family::CorsairNxp => false,
+    }
+}
+
+/// The colour that a device with [`LightTraits::hue_only`] shows for `colour`. `None` for black, which has no hue.
+#[must_use]
+pub fn nearest_hue(colour: Colour) -> Option<Colour> {
+    via::read::nearest(colour)
 }
 
 /// Whether a change of `setting` is stored in a profile of the device, by what [`read`] learned of it: then it is made

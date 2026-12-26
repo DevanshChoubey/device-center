@@ -828,6 +828,32 @@ fn fresh_text_colours() {
     assert_eq!(colour(FreshKind::Stale, true), Some(pal.orange_text));
 }
 
+// A row that wrapped its text is one line high again when there is room, also with something at its right.
+#[test]
+fn a_row_gets_lower_again_when_it_gets_wider() {
+    let sub = "The keys are heard in this window only, and only between the two clicks on Record";
+    for (chevron, value) in [(false, None), (true, None), (false, Some("On"))] {
+        let pal = dark();
+        let state = (260.0_f32, Svgs::default());
+        let mut h = harness(vec2(900.0, 200.0), state, move |ui, (width, svgs)| {
+            ui.set_width(*width);
+            let s = RowSpec {
+                sub: Some(sub),
+                chevron,
+                value,
+                ..spec("Row")
+            };
+            row(ui, svgs, &s, &pal);
+        });
+        h.run();
+        let height = |h: &Harness<'_, (f32, Svgs)>| h.get_by_label("Row").rect().height();
+        assert!(height(&h) > size::ROW_MIN_HEIGHT, "{chevron} {value:?}");
+        h.state_mut().0 = 860.0;
+        h.run();
+        assert_eq!(height(&h), size::ROW_MIN_HEIGHT, "{chevron} {value:?}");
+    }
+}
+
 // derived-doc: design/mock/index.html:224-225, commit 2428585 (`.hero .fresh`: height 28, --glass, 1px --line,
 // radius 999 [a pill]); G15 keeps its blur, which egui cannot draw (docs/m2-mock-gaps.md).
 #[test]

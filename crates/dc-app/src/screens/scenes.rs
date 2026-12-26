@@ -143,7 +143,7 @@ pub fn show(
     }
 }
 
-fn head(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(super) fn head(ui: &mut Ui, text: &str, pal: &Palette) {
     head_line(ui, text, HOME_TITLE, pal.text, true);
     ui.add_space(CHECK_HEAD_BOTTOM);
 }
@@ -159,19 +159,24 @@ fn line(ui: &mut Ui, text: &str, note: bool, ink: egui::Color32) {
         });
 }
 
-fn lead(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(super) fn lead(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.add_space(CHECK_LEAD_TOP);
     line(ui, text, false, pal.text_2a);
     ui.add_space(CHECK_LEAD_BOTTOM);
 }
 
-fn note(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(super) fn note(ui: &mut Ui, text: &str, pal: &Palette) {
+    note_in(ui, text, pal.red_text);
+}
+
+/// A note under the buttons.
+pub(super) fn note_in(ui: &mut Ui, text: &str, ink: egui::Color32) {
     ui.add_space(CHECK_NOTE_TOP);
-    line(ui, text, true, pal.red_text);
+    line(ui, text, true, ink);
 }
 
 /// The buttons under a head; the one that was clicked.
-fn buttons(ui: &mut Ui, all: &[(&str, BtnKind, bool)], pal: &Palette) -> Option<usize> {
+pub(super) fn buttons(ui: &mut Ui, all: &[(&str, BtnKind, bool)], pal: &Palette) -> Option<usize> {
     let mut clicked = None;
     ui.add_space(CHECK_ACTIONS_TOP);
     ui.horizontal_wrapped(|ui| {
@@ -185,7 +190,7 @@ fn buttons(ui: &mut Ui, all: &[(&str, BtnKind, bool)], pal: &Palette) -> Option<
     clicked
 }
 
-fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
+pub(super) fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
     RowSpec {
         icon: None,
         title,

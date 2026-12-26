@@ -83,7 +83,9 @@ impl AppCore {
                 | Route::Batteries
                 | Route::Settings
                 | Route::AddDevice
-                | Route::Scenes(_) => false,
+                | Route::OneColour
+                | Route::Scenes(_)
+                | Route::Actions(_) => false,
             };
             let seen = page || self.desktop.keeps_running() || self.desktop.holds_music();
             (seen && self.closing.is_none() && self.devices.iter().any(music::connected))

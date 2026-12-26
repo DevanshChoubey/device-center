@@ -1,7 +1,7 @@
 [package]
 name = "dc-desktop"
 description = "device-center: the desktop around the app (tray icon, notifications, open at login, pausing players). Headless: no UI crate."
-version = "0.1.27"
+version = "0.1.28"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -29,7 +29,12 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 rustix = { version = "1", features = ["event", "pipe"] }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-x11rb = "0.13"
+x11rb = { version = "0.13", features = ["xtest", "xkb"] }
+# Typing for an action (`src/typing/`), both pure Rust, nothing linked. `reis` (MIT) speaks the protocol (EI) behind the
+# RemoteDesktop portal; `kbvm` (MIT OR Apache-2.0) reads the keyboard layout the compositor hands over, so that a text is
+# typed whole or not at all.
+reis = { version = "0.7", default-features = false }
+kbvm = { version = "0.2", default-features = false }
 
 # Windows and macOS (ruling C as revised by the owner, 2026-12-05: every system in the same PR).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

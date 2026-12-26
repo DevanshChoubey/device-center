@@ -296,6 +296,8 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Shortcut { .. }
+        // One that puts a scene on does it as `dcx scene use`.
+        | Command::Action { .. }
         | Command::Scene { .. } => true,
         // The app does not run the headsets with a dongle, and does not answer for the mice and keyboards.
         Command::Scan { .. }

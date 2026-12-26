@@ -12,6 +12,7 @@
 //! for `dcx connect`, `dcx disconnect` and `dcx shortcut`, the system or the sound system) did not
 //! confirm a change. `dcx shortcut` exits 1 whenever it changed nothing.
 
+mod action;
 mod app;
 mod args;
 mod args_airpods;
@@ -38,6 +39,8 @@ mod follow;
 mod headset;
 mod input;
 mod input_keys;
+mod input_macros;
+mod lights_all;
 mod music;
 mod oppo;
 mod pair;
@@ -233,6 +236,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Batteries { .. }
         | Command::Headset { .. }
         | Command::Input { .. }
+        | Command::Action { .. }
         | Command::Scene { .. }
         | Command::Update { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
@@ -255,6 +259,7 @@ fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
         } => update::check(cli.json, replayed(cli)),
         Command::Headset { command } => headset::run(cli, command),
         Command::Input { command } => input::run(cli, command),
+        Command::Action { command } => action::run(cli, command),
         Command::Scene { command } => scene::run(cli, command),
         Command::Batteries { watch, passive } => batteries(cli, *watch, *passive),
         // The sound system only.
@@ -321,8 +326,15 @@ fn has_json(command: &Command) -> bool {
         | Command::Scene {
             command: scene::SceneCommand::List,
         }
+        | Command::Action {
+            command:
+                action::ActionCommand::List
+                | action::ActionCommand::Show { .. }
+                | action::ActionCommand::Run { .. },
+        }
         | Command::Update { .. } => true,
-        Command::Scene { .. }
+        Command::Action { .. }
+        | Command::Scene { .. }
         | Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
