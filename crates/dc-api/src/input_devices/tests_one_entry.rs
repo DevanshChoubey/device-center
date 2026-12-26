@@ -448,3 +448,21 @@ fn the_receiver_is_asked_at_once_when_a_mouse_connects_by_bluetooth() {
     };
     assert!(one.by_bluetooth && one.state == InputState::On);
 }
+
+// Linux from 6.15 on reads the battery of some VXE and VGN mice (`hid-kysona`), and we do not open them there.
+#[test]
+fn a_mouse_that_is_left_alone_is_one_entry_with_the_battery_the_kernel_reads() {
+    let recording = "device 3554 f58a\ndenied\nbehind 0 aa-01 kysona-0003:3554:F58A.0001-battery\n";
+    let bus = RecordedInput::parse(recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::NoAccess);
+    let name = "Compx VXE NordicMouse 1K Dongle";
+    let others = vec![entry("aa-01", name, Kind::Mouse, 80)];
+    let list = beside(&service.snapshots(), others);
+    assert_eq!(shown(&list), [(Some(name), Kind::Mouse, Some(80))]);
+    // Without that driver it is there too, and says why it has no level.
+    let alone = beside(&service.snapshots(), Vec::new());
+    assert_eq!(alone.len(), 1);
+    assert_eq!(percent_of(&alone[0]), None);
+}

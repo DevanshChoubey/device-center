@@ -377,6 +377,21 @@ fn check_reports_a_mouse_on_usb_too() {
     assert!(report.contains("does not let this app open it"), "{report}");
 }
 
+// An ATK, VXE or VGN mouse on Linux and macOS: no rule file would help, so none is named.
+#[cfg(not(windows))]
+#[test]
+fn a_mouse_that_is_left_alone_says_why() {
+    let why = dc_api::input_devices::SENDS_KEYS_TOO;
+    for args in [
+        &["list"][..],
+        &["status", "VXE mouse receiver"],
+        &["set", "VXE mouse receiver", "polling-rate", "500"],
+    ] {
+        let (code, _, err) = dcx("device 3554 f58a\ndenied\n", args);
+        assert_eq!((code, err), (1, format!("{why}.\n")), "{args:?}");
+    }
+}
+
 #[test]
 fn status_says_what_nobody_has_tried_on_this_model() {
     let values = [is(InputSetting::PollingRate(500))];

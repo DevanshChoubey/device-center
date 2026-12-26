@@ -132,6 +132,7 @@ impl InputBus for Mouse {
             name: None,
             identity: format!("SYNTHETIC-SERIAL{port}{by_cable}").into_bytes(),
             node: "made-up".to_owned(),
+            layout: None,
         }])
     }
 
@@ -620,6 +621,7 @@ impl InputBus for Keyboard {
             name: None,
             identity: b"SYNTHETIC-SERIAL".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         }])
     }
 

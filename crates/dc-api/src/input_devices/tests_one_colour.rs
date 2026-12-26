@@ -82,6 +82,7 @@ impl InputBus for Board {
             name: None,
             identity: b"board".to_vec(),
             node: "made-up".to_owned(),
+            layout: None,
         }])
     }
 

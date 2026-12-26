@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise};
+use dc_protocol::input::{
+    Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise, sends_keys_too,
+};
 use rustix::fs::OFlags;
 
 use super::bluetooth::BluetoothInput;
-use super::listed::{answer_with_number, has_the_report};
+use super::listed::{answer_with_number, is_the_listed_one, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
@@ -56,7 +58,7 @@ impl HidrawInput {
         let (model, name) = match find(vendor, product) {
             // Its id on Bluetooth is not one it has on USB.
             Some(model) if model.plug == Plug::Bluetooth => return None,
-            Some(model) if number == model.interface => (model, None),
+            Some(model) if model.is_on(number) => (model, None),
             Some(_) => return None,
             None => (recognise(&descriptor)?, hid_name(&uevent)),
         };
@@ -67,7 +69,7 @@ impl HidrawInput {
         {
             return None;
         }
-        if !has_the_report(model, &descriptor) {
+        if !is_the_listed_one(model, &descriptor) {
             return None;
         }
         Some(Interface {
@@ -76,6 +78,7 @@ impl HidrawInput {
             name,
             identity: identity(vendor, product, interface.parent()?)?,
             node: node.to_owned(),
+            layout: Some(layout(number, &descriptor)),
         })
     }
 }
@@ -177,10 +180,12 @@ impl InputBus for HidrawInput {
         let class = self.sys.join("class/hidraw").join(&interface.node);
         let hid = fs::canonicalize(class.join("device")).ok()?;
         let usb = hid.parent()?.parent()?;
+        // An ATK receiver carries one mouse, and newer kernels read its battery (`hid-kysona`, `hid-pulsar`).
+        let one = interface.model.family == Family::Atk;
         match interface.model.plug {
             // Answered above.
             Plug::Bluetooth => None,
-            Plug::Cable => {
+            Plug::Cable | Plug::Receiver if one || interface.model.plug == Plug::Cable => {
                 let all = hid_devices(usb);
                 let entries: Vec<_> = all.iter().flat_map(|hid| batteries(hid, None)).collect();
                 (!entries.is_empty()).then(|| {
@@ -192,7 +197,7 @@ impl InputBus for HidrawInput {
                 })
             }
             // Of another receiver the system does not say how many devices it carries.
-            Plug::Receiver => (driver_of(&hid).as_deref() == Some(SPLITS))
+            Plug::Cable | Plug::Receiver => (driver_of(&hid).as_deref() == Some(SPLITS))
                 .then(|| split_devices(usb))
                 .flatten(),
         }
@@ -208,6 +213,10 @@ impl InputBus for HidrawInput {
             None => Err(HidError::Unplugged),
         };
         same(self)?;
+        // It hands over everything the interface sends, also the keys.
+        if sends_keys_too(interface.model) {
+            return Err(HidError::PermissionDenied);
+        }
         let flags = OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NOFOLLOW;
         let file = OpenOptions::new()
             .read(true)
@@ -421,6 +430,120 @@ mod tests {
         assert_eq!(listed(&dir), Some(false));
         split(&hid);
         assert_eq!(listed(&dir), Some(true));
+    }
+
+    /// `Usage Page, Usage, Collection, 8 bits, Report ID (8), n bytes out, End`; `report` is the last two.
+    fn collection(page: u16, usage: u8, report: Option<u8>) -> Vec<u8> {
+        let [low, high] = page.to_le_bytes();
+        let mut out = vec![0x06, low, high, 0x09, usage, 0xA1, 0x01, 0x75, 0x08];
+        if let Some(length) = report {
+            out.extend([0x85, 0x08, 0x95, length, 0x09, usage, 0x91, 0x02]);
+        }
+        out.push(0xC0);
+        out
+    }
+
+    /// A `sysfs` with one interface of an ATK, VXE or VGN mouse, and its HID directory.
+    fn atk(ids: (u16, u16), number: u8, descriptor: &[u8]) -> (tempfile::TempDir, PathBuf) {
+        let (dir, _) = logitech(0xC082);
+        let usb = dir.path().join("devices/usb1/1-4");
+        fs::remove_dir_all(&usb).unwrap();
+        let interface = usb.join(format!("1-4:1.{number}"));
+        let hid = interface.join(format!("0003:{:04X}:{:04X}.0001", ids.0, ids.1));
+        fs::create_dir_all(&hid).unwrap();
+        let id = format!("HID_ID=0003:{:08X}:{:08X}\n", ids.0, ids.1);
+        fs::write(hid.join("uevent"), id).unwrap();
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        fs::write(
+            interface.join("bInterfaceNumber"),
+            format!("{number:02x}\n"),
+        )
+        .unwrap();
+        let class = dir.path().join("class/hidraw/hidraw0/device");
+        fs::remove_file(&class).unwrap();
+        symlink(&hid, class).unwrap();
+        fs::write(dir.path().join("hidraw0"), "").unwrap();
+        (dir, hid)
+    }
+
+    fn found(dir: &tempfile::TempDir) -> Vec<Interface> {
+        HidrawInput::at(dir.path(), dir.path())
+            .interfaces()
+            .unwrap()
+    }
+
+    // As `OpenMouse` `captures/vxe-r1-nk/receiver.json` and the A9 Plus NK have it: a keyboard, media keys and the
+    // maker's collections.
+    #[test]
+    fn a_mouse_whose_settings_come_with_its_keys_is_found_and_never_opened() {
+        let keys = [collection(1, 6, None), collection(0x0C, 1, None)].concat();
+        let first = [keys.clone(), collection(0xFF02, 2, Some(16))].concat();
+        let second = [keys, collection(0xFF05, 1, Some(63))].concat();
+        for (ids, number, descriptor) in [
+            ((0x373B, 0x101B), 1, &first),
+            ((0x3554, 0xF58A), 1, &first),
+            ((0x373B, 0x1216), 2, &second),
+        ] {
+            let (dir, _) = atk(ids, number, descriptor);
+            let bus = HidrawInput::at(dir.path(), dir.path());
+            let found = found(&dir);
+            assert_eq!(found.len(), 1, "{ids:04x?}");
+            assert_eq!(bus.open(&found[0]).err(), Some(HidError::PermissionDenied));
+            let layout = found[0].layout.clone().unwrap();
+            assert_eq!(layout.number, number);
+            assert_eq!(layout.collections[..2], [(1, 6), (0x0C, 1)]);
+        }
+        // The same without keys: nobody has published that it is so, and it is not opened either.
+        let (dir, _) = atk((0x373B, 0x101B), 1, &collection(0xFF02, 2, Some(16)));
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        assert_eq!(
+            bus.open(&found(&dir)[0]).err(),
+            Some(HidError::PermissionDenied)
+        );
+    }
+
+    #[test]
+    fn another_device_with_the_id_of_such_a_mouse_is_not_taken_for_one() {
+        let ids = (0x3554, 0xF58A);
+        let right = collection(0xFF02, 2, Some(16));
+        assert_eq!(found(&atk(ids, 1, &right).0).len(), 1);
+        for (number, descriptor) in [
+            (0, right.clone()),
+            (1, collection(0xFF02, 1, Some(16))),
+            (1, collection(0xFF03, 2, Some(16))),
+            (1, collection(0xFF02, 2, Some(15))),
+            (1, collection(0xFF02, 2, None)),
+            (1, MOUSE.to_vec()),
+        ] {
+            assert_eq!(found(&atk(ids, number, &descriptor).0), []);
+        }
+        // An id of a maker that shares its vendor id, and that no list has.
+        assert_eq!(found(&atk((0x3554, 0x0001), 1, &right).0), []);
+    }
+
+    // `OpenMouse` `captures/vxe-r1-nk/wired.json`: FFB1 and FF05 on an interface of their own.
+    #[test]
+    fn the_mouse_that_has_its_settings_alone_is_opened_and_only_as_long_as_they_are() {
+        let alone = [collection(0xFFB1, 2, None), collection(0xFF05, 1, Some(63))].concat();
+        let (dir, _) = atk((0x373B, 0x124C), 1, &alone);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        // A plain file is not the node of the mouse; opening it was tried.
+        let refused = bus.open(&found(&dir)[0]).err();
+        assert_eq!(refused, Some(HidError::NotTheListedInterface));
+        let with_keys = [alone, collection(1, 6, None)].concat();
+        assert_eq!(found(&atk((0x373B, 0x124C), 1, &with_keys).0), []);
+    }
+
+    #[test]
+    fn the_battery_that_the_kernel_reads_is_the_one_mouse_of_its_receiver() {
+        let (dir, hid) = atk((0x3554, 0xF58A), 1, &collection(0xFF02, 2, Some(16)));
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        assert_eq!(bus.system_devices(&found(&dir)[0]), None);
+        let entry = hid.join("power_supply/kysona-0003:3554:F58A.0001-battery");
+        fs::create_dir_all(&entry).unwrap();
+        fs::write(entry.join("type"), "Battery\n").unwrap();
+        let devices = bus.system_devices(&found(&dir)[0]).unwrap();
+        assert_eq!(devices.len(), 1);
     }
 
     #[test]

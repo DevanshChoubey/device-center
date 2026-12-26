@@ -48,13 +48,18 @@ impl InputSnapshot {
             .then(|| self.told("to change layer 2 of this model yet"))
     }
 
-    /// The same for turning a key off and for media keys, when only another key was seen to be put on one.
+    /// The same for turning a key off and for media keys, when only another key was seen to be put on one. Of a mouse,
+    /// for keys on its buttons.
     #[must_use]
     pub fn media_not_tried(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
         let can = keys.offers.iter().any(|o| o.read_only.is_none());
-        (can && keys.media_not_tried)
-            .then(|| self.told("to turn a key off or make it a media key on this model yet"))
+        let tried = if self.peripheral.kind == Kind::Mouse {
+            "to put a key or a media key on a button of this model yet"
+        } else {
+            "to turn a key off or make it a media key on this model yet"
+        };
+        (can && keys.media_not_tried).then(|| self.told(tried))
     }
 
     /// The same for how far its keys are pressed.

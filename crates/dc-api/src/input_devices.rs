@@ -28,8 +28,10 @@ use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
+use access::why_no_access;
 pub use access::{
-    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
+    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SENDS_KEYS_TOO, SYSTEM_BATTERY, VIA_NO_ACCESS,
+    ask_for_access,
 };
 #[cfg(feature = "desktop")]
 pub(crate) use backups::keys_in_copies;
@@ -811,6 +813,8 @@ mod check_tests;
 mod tests;
 #[cfg(test)]
 mod tests_apex;
+#[cfg(test)]
+mod tests_atk;
 #[cfg(test)]
 mod tests_depth;
 #[cfg(test)]

@@ -1,5 +1,8 @@
 //! What to do when the system does not let this user open a device.
 
+use dc_protocol::input::{Model, find, sends_keys_too};
+
+use super::{InputSnapshot, InputState};
 use crate::{ApiError, Repaint, Ticket};
 
 /// What to do when the system does not let this user open a device.
@@ -62,6 +65,35 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  ask it. Device Center does not change that by itself: every \
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
+
+/// Why a mouse is not opened on a system that hands over everything its interface sends.
+pub const SENDS_KEYS_TOO: &str = "Device Center does not open this mouse on Linux and macOS. There its settings and \
+                                  battery come together with the keys that its buttons press, and what is typed is \
+                                  never read";
+
+/// What to say of a `model` that this user's system does not let us open, or that is left alone.
+pub(crate) fn why_no_access(model: &Model) -> &'static str {
+    if cfg!(not(windows)) && sends_keys_too(model) {
+        SENDS_KEYS_TOO
+    } else {
+        NO_ACCESS
+    }
+}
+
+impl InputSnapshot {
+    /// Why it is left alone, when that is not for the person to change; `None` for any other.
+    #[must_use]
+    pub fn left_alone(&self) -> Option<&'static str> {
+        let why = self.why_no_access();
+        (self.state == InputState::NoAccess && why == SENDS_KEYS_TOO).then_some(why)
+    }
+
+    /// [`why_no_access`] for this device.
+    pub(super) fn why_no_access(&self) -> &'static str {
+        let (vendor, product) = self.ids;
+        find(vendor, product).map_or(NO_ACCESS, why_no_access)
+    }
+}
 
 /// Said of a battery the system reads.
 pub const SYSTEM_BATTERY: &str = "the system's own list has this battery";

@@ -11,6 +11,7 @@ use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use dc_protocol::input::guard::Purpose;
 use dc_protocol::input::settings::LightBytes;
 use dc_protocol::input::{Exchange, Model, Plug};
+use dc_transport::input::Layout;
 
 use super::macros::Counted;
 use super::settings::NO_ANSWER;
@@ -172,6 +173,8 @@ fn name(field: InputField) -> String {
 struct Reached {
     /// The model of our table, how it is plugged in, and its USB ids and interface.
     model: String,
+    /// What the interface says of itself, where the system shows it.
+    layout: Option<Layout>,
     subject: Subject,
     snapshot: InputSnapshot,
 }
@@ -218,6 +221,8 @@ impl Worker {
             let (_, snapshot) = k.find(id)?;
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
+            let layout = k.interface.layout.as_ref();
+            let number = layout.map_or(model.interface, |l| l.number);
             let plug = match model.plug {
                 Plug::Cable => "by its cable, USB",
                 Plug::Receiver => "by its receiver, USB",
@@ -239,9 +244,10 @@ impl Worker {
             Some(Reached {
                 subject: subject.with_ids(k.interface.ids),
                 model: format!(
-                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
-                    model.maker, model.name, model.interface
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {number}",
+                    model.maker, model.name
                 ),
+                layout: layout.cloned(),
                 snapshot: snapshot.clone(),
             })
         });
@@ -336,6 +342,13 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     };
     match &snapshot.state {
         InputState::Unplugged => {}
+        InputState::NoAccess if let Some(why) = snapshot.left_alone() => {
+            refused(page, "this app leaves it alone".to_owned());
+            if let Some(layout) = &reached.layout {
+                what_is_on(page, layout);
+            }
+            page.fail(format!("{why}."));
+        }
         InputState::NoAccess => {
             refused(page, "the system does not let this app open it".to_owned());
             page.fail("The device is plugged in, but the system does not let this app open it.");
@@ -377,6 +390,19 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
             settings(page, snapshot, read, personal);
         }
     }
+}
+
+/// Below step 2: what the interface with the settings of a device we leave alone holds beside them. One without keys could
+/// be opened (`docs/input-id-audit.md`, "ATK, VXE and VGN").
+fn what_is_on(page: &mut Page, layout: &Layout) {
+    let all = layout.collections.iter();
+    let all: Vec<String> = all.map(|(p, u)| format!("{p:04x}:{u:04x}")).collect();
+    let _ = writeln!(
+        page.text,
+        "   interface {} has {}",
+        layout.number,
+        all.join(", ")
+    );
 }
 
 /// Below step 4: what a keyboard with one of the chips of `MonsGeek` and Akko said of its light. Which byte is one
