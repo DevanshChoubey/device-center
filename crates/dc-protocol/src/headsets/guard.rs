@@ -116,7 +116,7 @@ pub struct Sent {
     pub changes: bool,
     /// The values its argument may have; `None` when it has none.
     pub values: Option<(u8, u8)>,
-    /// Two independent sources, at least one of them from a real headset.
+    /// Two independent sources. One of them is official ([`crate::sources`]), or at least one is from a real headset.
     pub proofs: [Proof; 2],
 }
 

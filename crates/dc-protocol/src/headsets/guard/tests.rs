@@ -235,6 +235,10 @@ fn every_command_has_an_official_source_or_two_with_a_real_headset() {
         let real = s.proofs.iter().any(|p| p.real);
         let two = project(&s.proofs[0]) != project(&s.proofs[1]);
         assert!(official || (real && two), "{}", s.name);
+        // The shared type says the same. The commands of HID++ are longer than its ids, and have two ordinary sources.
+        let id = u16::try_from(s.command).unwrap_or_default();
+        let basis = crate::sources::basis(id, s.name, s.proofs.map(|p| p.url));
+        assert_eq!(basis.lacks(id), None, "{}", s.name);
         for p in &s.proofs {
             // A pinned commit, and a line unless it is a capture file.
             let (_, at) = p.url.split_once("/blob/").unwrap();

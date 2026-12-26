@@ -191,7 +191,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::official;
+    use crate::sources::{basis, official};
 
     const FAMILIES: [Family; 7] = [
         Family::Razer,
@@ -220,6 +220,12 @@ mod tests {
                 assert!(official || real != without, "{}", s.name);
                 let two = owner(s.proofs[0].url) != owner(s.proofs[1].url);
                 assert!(official || two, "{}", s.name);
+                // The shared type says the same. Of two ordinary links some lead to an issue, which has no commit.
+                let urls = s.proofs.map(|p| p.url);
+                if official || urls.iter().all(|u| u.contains("/blob/")) {
+                    let lacks = basis(s.command, s.name, urls).lacks(s.command);
+                    assert_eq!(lacks, None, "{}", s.name);
+                }
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];
                     assert!(known.iter().any(|k| p.url.starts_with(k)), "{}", p.url);
