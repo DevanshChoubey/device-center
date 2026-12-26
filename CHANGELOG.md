@@ -15,8 +15,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   never a key. Without it, as in the Flatpak, the page of the mouse says so ([what it does](docs/input-id-audit.md)).
 - `dcx input set <device> lift-off 1.2` and `dcx input set <device> stage-colours ff0000 00ff00`.
 - Audeze Maxwell (the first one), over its USB dongle: battery, hearing your own voice, the time until it switches itself off, and the equalizer preset. Its volume limiter is shown and
-  not changed. On Windows. On Linux you must give yourself access to the dongle, because it is not known yet whether anything typed passes the same interface; the app says so. With the Xbox dongle nobody is known to have tried a change, and
-  the app and `dcx` say that. Not checked on a real device.
+  not changed. On Linux and Windows. With the Xbox dongle nobody is known to have tried a change, and the app and `dcx` say that; on Linux you must also give yourself access to that dongle, because it is not known yet
+  whether anything typed passes the same interface. Not checked on a real device.
 - `dcx headset set <headset> equalizer 3`.
 - Where the number of DPI stages cannot change, the buttons to add and remove one are not there.
 

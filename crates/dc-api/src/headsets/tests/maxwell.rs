@@ -21,15 +21,20 @@ fn out(route: u8, body: &[u8]) -> String {
     format!("out {}\n", hex(&[&head[..], body].concat()))
 }
 
-/// The reply report with these messages.
+/// The reply report of the headset with these messages.
 fn reply(messages: &[(u8, &[u8])]) -> String {
+    reply_on(0x80, messages)
+}
+
+/// The same on a route: a reply has the one of its request (audezectl f6dc2c5 `docs/PROTOCOL.md` L80-L82).
+fn reply_on(route: u8, messages: &[(u8, &[u8])]) -> String {
     let mut fresh = Vec::new();
     for (kind, body) in messages {
         fresh.extend([5, *kind, u8::try_from(body.len()).unwrap(), 0]);
         fresh.extend_from_slice(body);
     }
     let n = u8::try_from(fresh.len()).unwrap();
-    format!("in {}\n", hex(&[&[7, n, 0x80][..], &fresh].concat()))
+    format!("in {}\n", hex(&[&[7, n, route][..], &fresh].concat()))
 }
 
 fn battery_is(level: u8) -> String {
@@ -87,7 +92,7 @@ fn the_xbox_dongle_says_that_its_changes_are_untried() {
 fn a_dongle_that_answers_for_itself_means_the_headset_is_off() {
     let off = out(0x80, &[0xD6, 0x0C, 0])
         + &out(0, &[0xD6, 0x0C, 0])
-        + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+        + &reply_on(0, &[(0x5B, &[0xD6, 0x0C, 2])]);
     let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
     let s = rig.again(&format!("{DONGLE}{off}"));
     assert_eq!(s.state, HeadsetState::Off);
@@ -112,21 +117,23 @@ fn an_error_to_the_battery_question_is_no_answer_and_not_off() {
     assert!(rig.recorded.finished());
 }
 
-// The rule file does not have its dongle, so it must not be named as the way out.
+// The rule file does not have the Xbox dongle, so it must not be named as the way out.
 #[test]
 #[cfg(not(windows))]
-fn without_access_it_says_that_there_is_no_rule_for_it() {
-    let rig = Rig::new(&format!("{DONGLE}denied\n"));
+fn without_access_the_xbox_dongle_says_that_there_is_no_rule() {
+    let rig = Rig::new("dongle 3329 4b18\ndenied\n");
     let s = rig.one();
     assert_eq!(s.state, HeadsetState::NoAccess);
     assert_eq!(s.no_access, NO_ACCESS_NO_RULE);
     assert!(!NO_ACCESS_NO_RULE.contains("60-device-center-headsets.rules"));
     assert_eq!(
-        rig.set(&format!("{DONGLE}denied\n"), HeadsetSetting::Equalizer(2)),
+        rig.set("dongle 3329 4b18\ndenied\n", HeadsetSetting::Equalizer(2)),
         Err(ApiError::Refused {
             reason: NO_ACCESS_NO_RULE
         })
     );
+    let playstation = Rig::new(&format!("{DONGLE}denied\n"));
+    assert_eq!(playstation.one().no_access, NO_ACCESS);
     let nova = Rig::new(&format!("{NOVA}denied\n"));
     assert_eq!(nova.one().no_access, NO_ACCESS);
 }
@@ -147,23 +154,64 @@ fn an_unplugged_dongle_is_said_to_be_so() {
     assert_eq!(s.state, HeadsetState::Unplugged);
 }
 
-// audezectl f6dc2c5 "Sidetone": written only when it differs, then the level, then both read back.
-#[test]
-fn switching_sidetone_on_writes_the_switch_and_then_the_level() {
-    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
-    let change = battery_is(83)
+/// Sidetone is off, and the level is written before anything can be heard.
+fn level_first(level: u8) -> String {
+    battery_is(83)
         + &parameter(7, &[0])
-        + &out(0x80, &[0x82, 0x2C, 7, 0, 1])
-        + &reply(&[(0x5B, &[0x82, 0x2C, 0, 7, 0])])
-        + &out(0x80, &[0, 9, 0x2C, 0, 20])
+        + &out(0x80, &[0, 9, 0x2C, 0, level])
         + &reply(&[(0x5B, &[0, 9, 0x2C, 0, 0])])
-        + &sidetone(1, 20);
+}
+
+fn switched_on() -> String {
+    out(0x80, &[0x82, 0x2C, 7, 0, 1]) + &reply(&[(0x5B, &[0x82, 0x2C, 0, 7, 0])])
+}
+
+// The level kept in the headset may be louder than the one asked for, so it is never heard.
+#[test]
+fn switching_sidetone_on_writes_the_level_before_the_switch() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change =
+        level_first(20) + &parameter(7, &[0]) + &key(0x2C, 20) + &switched_on() + &sidetone(1, 20);
     assert_eq!(
         rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Sidetone(20)),
         Ok(WriteOutcome::Confirmed)
     );
     assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(20), 0));
     assert!(rig.recorded.finished());
+}
+
+// Writing the level is reported to switch sidetone on, and any write of the switch to turn it over
+// (audezectl f6dc2c5 `docs/PROTOCOL.md` L227-L232): writing it now would switch sidetone off again.
+#[test]
+fn a_level_that_switches_sidetone_on_leaves_the_switch_alone() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change = level_first(20) + &parameter(7, &[1]) + &sidetone(1, 20);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Sidetone(20)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn sidetone_stays_off_when_the_headset_did_not_take_the_level() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change = level_first(2) + &parameter(7, &[0]) + &key(0x2C, 31);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Sidetone(2)),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
+// A late error of the headset is not the dongle's word that it is alone.
+#[test]
+fn a_reply_on_the_other_route_is_not_the_dongles() {
+    let late = out(0x80, &[0xD6, 0x0C, 0])
+        + &out(0, &[0xD6, 0x0C, 0])
+        + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+    let rig = Rig::new(&format!("{DONGLE}{late}"));
+    assert_eq!(rig.one().state, HeadsetState::NoAnswer);
 }
 
 #[test]
@@ -214,7 +262,7 @@ fn nothing_is_written_to_a_headset_that_does_not_answer() {
     let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
     let off = out(0x80, &[0xD6, 0x0C, 0])
         + &out(0, &[0xD6, 0x0C, 0])
-        + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+        + &reply_on(0, &[(0x5B, &[0xD6, 0x0C, 2])]);
     let result = rig.set(&format!("{DONGLE}{off}"), HeadsetSetting::Sidetone(3));
     assert_eq!(result, Err(ApiError::NotConnected));
     assert!(rig.recorded.finished());

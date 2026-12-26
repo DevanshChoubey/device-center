@@ -13,11 +13,12 @@ use super::{Battery, Fault, HeadsetSetting, Talk};
 /// 25 times (`HeadsetControl` 580e62d `audeze_maxwell_device.hpp`).
 const WAIT: Duration = Duration::from_millis(50);
 const READS: u32 = 25;
-/// Reports that can still be waiting from before.
-const STALE: u32 = 8;
-/// The pause between switching sidetone and writing its level: the two without one crashed a real
+/// Reports that can still be waiting from before: after a reset the dongle may repeat a whole queue of old ones
+/// (audezectl f6dc2c5 `docs/PROTOCOL.md` L141, `crates/core/src/device.rs` L167).
+const STALE: u32 = 64;
+/// The pause between writing sidetone's level and its switch: the two without one crashed a real
 /// Maxwell's firmware (`HeadsetControl` 88630ad).
-const AFTER_TOGGLE: Duration = Duration::from_millis(200);
+const BETWEEN: Duration = Duration::from_millis(200);
 
 impl Talk<'_> {
     /// Drops what the dongle still holds, so that an old answer cannot be taken for the new one.
@@ -49,7 +50,7 @@ impl Talk<'_> {
                 return Err(Fault::Refused);
             }
             if let Some(report) = self.link.input_report(REPLY_REPORT, WAIT)? {
-                stream.push(&report);
+                stream.push(ask.route(), &report);
             }
             while let Some(message) = stream.take() {
                 match answer(ask, &message) {
@@ -142,21 +143,33 @@ impl Talk<'_> {
         limiter(raw).map_err(Fault::Invalid)
     }
 
+    /// The switch turns over on any write, and writing the level is reported to switch sidetone on (audezectl
+    /// f6dc2c5 `docs/PROTOCOL.md` L227-L232). So the switch is written only when it has to change, and to switch
+    /// on, the level goes first: the one kept in the headset may be louder than the one asked for.
+    fn change_sidetone(&mut self, level: u8) -> Result<u8, Fault> {
+        let on = self.sidetone_on()?;
+        if level > 0 {
+            self.race(Ask::SetSidetoneLevel(level))?;
+            if !on {
+                self.link.input_report(REPLY_REPORT, BETWEEN)?;
+                if !self.sidetone_on()? {
+                    if self.value(Ask::SidetoneLevel)? != level {
+                        return Ok(0);
+                    }
+                    self.race(Ask::SetSidetoneOn(true))?;
+                }
+            }
+        } else if on {
+            self.race(Ask::SetSidetoneOn(false))?;
+        }
+        self.maxwell_sidetone()
+    }
+
     /// Writes once, waits for the headset to take it, and reads the value back.
     pub(super) fn maxwell_change(&mut self, setting: HeadsetSetting) -> Result<u8, Fault> {
         self.maxwell_is_on()?;
         match setting {
-            HeadsetSetting::Sidetone(level) => {
-                // The switch toggles on any write, so it is written only when it has to change.
-                if self.sidetone_on()? != (level > 0) {
-                    self.race(Ask::SetSidetoneOn(level > 0))?;
-                    self.link.input_report(REPLY_REPORT, AFTER_TOGGLE)?;
-                }
-                if level > 0 {
-                    self.race(Ask::SetSidetoneLevel(level))?;
-                }
-                self.maxwell_sidetone()
-            }
+            HeadsetSetting::Sidetone(level) => self.change_sidetone(level),
             HeadsetSetting::PowerOff(minutes) => {
                 self.race(Ask::SetPowerOff(minutes))?;
                 self.maxwell_power_off()

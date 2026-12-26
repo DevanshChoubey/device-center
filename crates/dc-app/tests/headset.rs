@@ -946,12 +946,12 @@ fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
     assert!(!painted(&page("headset")).iter().any(|t| t == "Equalizer"));
 }
 
-// The rule file leaves the Maxwell out, so its page must not send anyone to it.
+// The rule file leaves the Xbox dongle out, so its page must not send anyone to it.
 #[test]
 #[cfg(not(windows))]
-fn a_maxwell_without_access_names_no_rule_file() {
+fn a_maxwell_with_an_xbox_dongle_and_no_access_names_no_rule_file() {
     let rig = tall(
-        away(model("3329 4b19"), HeadsetState::NoAccess),
+        away(model("3329 4b18"), HeadsetState::NoAccess),
         ThemeMode::Dark,
     );
     let shown = painted(&rig).join(" ");

@@ -32,7 +32,7 @@ pub(crate) const PARAM_SIDETONE_ON: u8 = 0x07;
 
 /// The loudest sidetone level.
 pub const SIDETONE_MAX: u8 = 31;
-/// The equalizer presets, by their number minus 1.
+/// The equalizer presets, by their number minus 1, as the maker's app names them.
 pub const PRESETS: [&str; 10] = [
     "Audeze",
     "Treble Boost",
@@ -40,10 +40,10 @@ pub const PRESETS: [&str; 10] = [
     "Immersive",
     "Competition",
     "Footsteps",
-    "Custom 1",
-    "Custom 2",
-    "Custom 3",
-    "Custom 4",
+    "Preset 1",
+    "Preset 2",
+    "Preset 3",
+    "Preset 4",
 ];
 /// The power-off times the maker's app offers, in minutes; 0 is never. Its 360 is left out: it does not
 /// fit the byte the app keeps minutes in.
@@ -74,6 +74,26 @@ pub enum Ask {
     SetPowerOff(u8),
     /// Selects the equalizer preset, 1 to 10.
     SetPreset(u8),
+}
+
+impl Ask {
+    /// The route it goes out on; its reply has the same.
+    #[must_use]
+    pub const fn route(self) -> u8 {
+        match self {
+            Self::Dongle => DONGLE,
+            Self::Battery
+            | Self::SidetoneLevel
+            | Self::SidetoneOn
+            | Self::PowerOff
+            | Self::Preset
+            | Self::Limiter
+            | Self::SetSidetoneLevel(_)
+            | Self::SetSidetoneOn(_)
+            | Self::SetPowerOff(_)
+            | Self::SetPreset(_) => HEADSET,
+        }
+    }
 }
 
 /// What a command's value may be.

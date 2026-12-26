@@ -59,7 +59,7 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 ## Audeze Maxwell
 
 The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:4B18` (Xbox). It speaks Airoha's RACE in HID reports. Read on
-2026-12-25, for facts only. **On 2026-12-26 the session that finished this work could not open the sources again**, so the lines below were read once, not twice.
+2026-12-25, for facts only. On 2026-12-26 a second reading compared every command, value and answer below with AC at its commit: they agree. The other sources were read once.
 
 - **AC** aravance/audezectl `f6dc2c5` (Apache-2.0), `docs/PROTOCOL.md`: a published reading of the maker's Android app (com.audeze.penrose 1.0.119) by class, checked by
   its author on a `4B19` with firmware 1.0.1.51. **Official**, and the source of every setting. HC `580e62d` `audeze_maxwell_device.hpp` has the frames and the waiting, `88630ad` the crash below.
@@ -78,15 +78,20 @@ The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:
 
 - **A reply does not come by itself.** It is input report 7, asked for every 50 ms, 25 times at most. Old replies are dropped before a question.
 - **Before a change** the headset must have answered the battery question. **After it** the value is read again, and only that confirms it.
-- **The sidetone switch turns over on any write**, so it is written only when it has to change. It and the level without a pause between them crashed a real one's firmware (HC `88630ad`): we wait 0.2 s.
-  When sidetone is switched on, the level kept in the headset is heard for that moment.
+- **The sidetone switch is reported to turn over on any write**, and writing the level to switch sidetone on (AC L227-L232, from HC; AC tried neither). So the switch is written only when it has to change. To switch
+  sidetone on, the level goes first, so that the louder one the headset may have kept is never heard; then it is asked whether that switched sidetone on, and whether it has the level. If it did not take the
+  level, sidetone stays off and the change is not confirmed. The level and the switch without a pause between them crashed a real one's firmware (HC `88630ad`): we wait 0.2 s.
+- **A reply has the route of its request** (AC L80-L82): one on the other route is not taken. The dongle also says by itself that the headset came or went (L125-L137); we do not use that.
 - **Whether it charges is not said.** No source has it.
 - **An error to the battery question** is shown as no answer, not as "off": no source says what it means.
-- **On Linux there is no udev rule for it.** What was noted from the sources names the interface (0) and its page (FF13:0001), not the rest of its descriptor. Whether typed keys, or the headset's media keys, pass the same
-  interface is not known. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of interface 0 of a `4B19` and a `4B18`.
+- **Linux may open the PlayStation dongle.** AC read its report descriptor (L59-L62): interface 0, its only HID interface beside 5 for sound, has the page FF13, the media keys and the telephone buttons. No keyboard, so nothing that is
+  typed; the media keys (volume wheel) **are on the same interface**.
+- **There is no udev rule for the Xbox dongle.** Nobody shows its descriptor, nor that its interface is 0. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of a `4B18`.
+- **Other programs:** answers have no number, so another program that asks the same dongle at the same time can take ours (AC L102-L107). Then a change ends as not confirmed.
+- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20), the noise filter of the microphone (`24`), the level of the voice prompts (`20`), and whether the microphone is muted (`22`, only read).
 - **Not here:** switching the limiter (it can raise the volume limit), the balance and gain of the earcups, loading equalizer coefficients, stored data, key injection, firmware: all on `NEVER_SENT`.
   The timer of 6 hours: it does not fit the byte we keep minutes in, and a headset set to it in the maker's app is shown as "invalid value", with no choice of times.
-- **Maxwell 2:** not recognised. A search extract names two ids (`3329:4B29`, `4B28`), and no source for its commands was read.
+- **Maxwell 2:** not recognised. AC has its ids (`4B28`, `4B29`, with noise cancelling `4BA8`, `4BA9`), but its author had none, and says that at least the limiter reads differently.
 
 ## Looked for and left out on 2026-12-26
 
@@ -121,7 +126,7 @@ it gave no command with its bytes for any of them. That says nothing about wheth
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
 | HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
-| Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author tried each change |
+| Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author made each change and read it back; sidetone and presets also by ear |
 | Audeze Maxwell, Xbox dongle | 3329:4B18 | read, % | **change**, not tried | **change**, not tried | – | its battery was read; no change was tried |
 
 Known disagreements, and what we do:
@@ -275,7 +280,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Audeze Maxwell ([why](#audeze-maxwell)); a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)); a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

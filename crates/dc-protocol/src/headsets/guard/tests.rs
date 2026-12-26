@@ -436,16 +436,12 @@ fn frames_are_padded_to_what_the_interface_declares() {
     assert_eq!(f.padded(2), Some(vec![0, 0x39, 2]));
 }
 
-// Only the Maxwell has no rule: no source shows that nothing typed passes its interface.
+// Only the Xbox dongle of the Maxwell has no rule: no source shows that nothing typed passes its interface. For the
+// other one, audezectl f6dc2c5 does (`docs/PROTOCOL.md` L59-L62).
 #[test]
-fn only_the_maxwell_is_without_a_udev_rule() {
+fn only_the_maxwells_xbox_dongle_is_without_a_udev_rule() {
     for m in MODELS {
-        assert_eq!(
-            m.linux_rule,
-            m.family != Family::AudezeMaxwell,
-            "{}",
-            m.name
-        );
+        assert_eq!(m.linux_rule, m.products != [0x4B18], "{}", m.name);
     }
 }
 

@@ -17,7 +17,7 @@ const RESPONSE: u8 = 0x5B;
 /// A result that comes after the response.
 const RESULT: u8 = 0x5D;
 
-const fn maxwell(products: &'static [u16], untried: bool) -> Model {
+const fn maxwell(products: &'static [u16], tried: bool) -> Model {
     Model {
         vendor: 0x3329,
         products,
@@ -34,15 +34,16 @@ const fn maxwell(products: &'static [u16], untried: bool) -> Model {
         power_off_choices: MINUTES,
         balance: false,
         curves: None,
-        untried,
-        linux_rule: false,
+        untried: !tried,
+        linux_rule: tried,
     }
 }
 
-/// The `PlayStation` dongle, on which each change was tried (audezectl f6dc2c5, `docs/PROTOCOL.md` L19-L31).
-pub(super) const PS_DONGLE: Model = maxwell(&[0x4B19], false);
+/// The `PlayStation` dongle, on which each change was tried (audezectl f6dc2c5, `docs/PROTOCOL.md` L15-L31). Its
+/// interface also has the media keys and the telephone buttons, and no keyboard (L59-L62), so Linux may open it.
+pub(super) const PS_DONGLE: Model = maxwell(&[0x4B19], true);
 /// The Xbox dongle: its id is in the maker's app; its battery was read, no change was tried.
-pub(super) const XBOX_DONGLE: Model = maxwell(&[0x4B18], true);
+pub(super) const XBOX_DONGLE: Model = maxwell(&[0x4B18], false);
 
 /// One message of the headset or the dongle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,11 +57,15 @@ pub struct Message {
 pub struct Stream(Vec<u8>);
 
 impl Stream {
-    /// Adds what a reply report has that is new. A report with another number, or a length of 0, has nothing.
-    pub fn push(&mut self, report: &[u8]) {
-        let [REPLY_REPORT, length, _, rest @ ..] = report else {
+    /// Adds what a reply report has that is new for a question asked on `route`: a reply has the route of its request.
+    /// A report with another number or route, or a length of 0, has nothing.
+    pub fn push(&mut self, route: u8, report: &[u8]) {
+        let [REPLY_REPORT, length, from, rest @ ..] = report else {
             return;
         };
+        if *from != route {
+            return;
+        }
         if let Some(fresh) = rest.get(..usize::from(*length)) {
             self.0.extend_from_slice(fresh);
         }
@@ -230,7 +235,7 @@ mod tests {
     fn all(reports: &[Vec<u8>]) -> Vec<Message> {
         let mut stream = Stream::default();
         for r in reports {
-            stream.push(r);
+            stream.push(0x80, r);
         }
         std::iter::from_fn(|| stream.take()).collect()
     }
@@ -261,6 +266,14 @@ mod tests {
             Some(Ok(Answer::Battery(Some(Charge::Percent(40)))))
         );
         assert_eq!(replies.len(), 1);
+    }
+
+    // audezectl f6dc2c5 `docs/PROTOCOL.md` L80-L82 (derived-upstream).
+    #[test]
+    fn a_reply_on_another_route_is_not_taken() {
+        let mut stream = Stream::default();
+        stream.push(0, &report(&[5, 0x5B, 3, 0, 0xD6, 0x0C, 2]));
+        assert_eq!(stream.take(), None);
     }
 
     #[test]
