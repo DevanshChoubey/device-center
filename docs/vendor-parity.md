@@ -299,7 +299,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Battery of earbuds and case [HM1] | high | yes; `api/oppo.rs` | device | 59 of 90 models are read and never changed: no owner has confirmed them |
+| Battery of earbuds and case [HM1] | high | yes; `api/oppo.rs` | device | 9 of 90 models are read for their battery only |
 | Noise control | high | yes on confirmed models; `api/oppo.rs` | device | the same |
 | Controls: what two or three taps do [HM1] | medium | yes on confirmed models; `protocol/oppo/gestures.rs` | device | the same |
 | Equalizer presets (HeyMelody's side: not verified) | high | yes on confirmed models; `api/oppo.rs` | device | |
@@ -527,7 +527,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Most settings | Google Pixel Buds 2a | (a) | the usual recording, or the web app's traffic | `pixel/models.rs` |
 | Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
-| Every change | OPPO, OnePlus, Realme, DIZO: 83 models | (g) no owner has confirmed the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
+| Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
 | Bass, voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
 | Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
 | Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |

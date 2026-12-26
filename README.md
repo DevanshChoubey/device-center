@@ -51,9 +51,9 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | Apple AirPods, Beats (Linux only) | 31 | 15: the noise control mode |
 | Bose | 21, of these 4 by name only | 12 |
 | Nothing, CMF | 21 | 21: noise control, equalizer and more, by model |
-| OnePlus | 32 | 18, and noise control on 1 more |
-| OPPO | 58 | 13, and noise control on 2 more |
-| realme | 45 | 21 |
+| OnePlus | 32 | 18, and some settings on 13 more |
+| OPPO | 58 | 13, and some settings on 37 more |
+| realme | 45 | 23, and some settings on 11 more |
 | Soundcore | 41, of these 13 by name only | 17 |
 | Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | Pro, Pro 2, 2a | all 3: noise control, equalizer |

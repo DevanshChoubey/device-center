@@ -24,6 +24,8 @@ device confirms it.
   Momentum 5.
 - Nothing and CMF: low latency on every model. More equalizer presets, gestures, own curves, in-ear detection, spatial audio and two devices at once,
   by model. Noise control on the CMF Buds. Settings for the CMF Clip Pro and Headphone (1) Pro.
+- OnePlus, OPPO and realme earbuds: many more models can now be changed, not only read: noise control, equalizer presets, switches such as in-ear
+  detection, game mode and dual connection, and what taps do, where the maker's own app lists the setting for the model.
 - Soundcore: noise control on the Liberty 5, Liberty 3 Pro, Space 2, Space Q45, Space One, Life P3 and R60i NC. The equalizer on the Life P3, Life Q30 /
   Q30 and Space One Pro. Touch controls on the Liberty 4, Liberty 3 Pro, Sport X20, V20i and R60i NC. Depending on the model also gaming mode, surround
   sound, wind noise, wearing detection, tones and automatic power off.
