@@ -1211,7 +1211,7 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
     assert!(matches!(groups(&p).noise, Some(Noise::Strip(_))));
     assert_eq!(
         groups(&p).note,
-        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, dual connection and spatial audio. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, dual connection and spatial audio. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. When dual connection is changed, the earbuds may disconnect for a moment."
     );
     let mut t01 = by_id(0x06_4412);
     readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));

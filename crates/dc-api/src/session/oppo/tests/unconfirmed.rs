@@ -259,10 +259,12 @@ async fn an_enco_free4_is_read_and_changes_only_what_two_sources_open() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    // 3D audio dropped the link of a sister model, and high-res audio does on every one. (Dual connection and the hearing
-    // profile are the maker's own list's, on a link that lists switch changes.)
+    // 3D audio dropped the link of a sister model, and high-res audio does on every one. For dual connection only the
+    // value it already had was written, and turning it on restarted a sister model. (The hearing profile is the maker's
+    // own list's, on a link that lists switch changes.)
     for setting in [
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
+        OppoSetting::Switch(Feature::DualConnection, true),
         OppoSetting::Switch(Feature::HighRes, true),
         OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {

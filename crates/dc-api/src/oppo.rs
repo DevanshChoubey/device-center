@@ -590,17 +590,24 @@ pub fn not_tried(model: &OppoModel) -> Vec<&'static str> {
 }
 
 /// That, as far as we know, nobody has tried the changes of [`not_tried`] on `model`, though the maker's
-/// app lists them. `None` where there is none.
+/// app lists them, and that a change of dual connection may cut the link for a moment. `None` where there is none.
 #[must_use]
 pub fn settings_not_tried(model: &OppoModel) -> Option<String> {
-    let what = match not_tried(model).as_slice() {
+    let new = not_tried(model);
+    let what = match new.as_slice() {
         [] => return None,
         [one] => (*one).to_owned(),
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
     };
+    // Turning it on restarted one model (docs/oppo-id-audit.md, "What stays closed, and why").
+    let dual = if new.contains(&Feature::DualConnection.name()) {
+        " When dual connection is changed, the earbuds may disconnect for a moment."
+    } else {
+        ""
+    };
     Some(format!(
         "{NOT_TRIED_START} these changes on this model yet: {what}. They come from the maker's own list for this \
-         model. A change counts only when the earbuds confirm it."
+         model. A change counts only when the earbuds confirm it.{dual}"
     ))
 }
 

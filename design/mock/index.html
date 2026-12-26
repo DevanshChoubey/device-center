@@ -2066,14 +2066,15 @@ const pageWalk = d => `${hero(d)}${linkBanner(d)}<div class="group-title">More</
    Draws only what dc-api's OppoReadings holds for the Nord Buds 4 (crates/dc-api/src/oppo.rs; model row in
    crates/dc-protocol/src/oppo/models.rs): noise control Off, Transparency, Noise cancelling with Auto, Low, Mid, High
    (NOISE_NORD4); EQ preset Balanced, Vocal, Bass (PRESETS_BUDS4); in-ear detection, spatial audio and dual connection (G148).
-   Dynamic bass is read only (crates/dc-protocol/src/oppo/guard/lists.rs gives the reason). The model has no game mode,
+   Dynamic bass is a switch since 2026-12-26: only the maker's own list has it, and the footnote says that nobody is known to have tried it
+   (approved 2026-12-26 by the coordinator, under the owner's delegation). The model has no game mode,
    bass level, high-res audio, wind noise reduction, vocal enhancement or auto answer, so no row is drawn for them.
    One write at a time, as on the Sony touch page: while one change waits, the other controls are off. */
 const OP_NC = { off: "Off", transparency: "Transparency", "nc-auto": "Noise cancelling, auto", "nc-low": "Noise cancelling, low", "nc-mid": "Noise cancelling, mid", "nc-high": "Noise cancelling, high" };
 const OP_LEVELS = [["nc-auto", "Auto"], ["nc-low", "Low"], ["nc-mid", "Mid"], ["nc-high", "High"]];
 const OP_EQ = ["Balanced", "Vocal", "Bass"];
-const OP_KEYS = ["op.nc", "op.eq", "op.spatial", "op.ear", "op.dual"];
-const OP_DEF = { "op.nc": "nc-auto", "op.eq": "Balanced", "op.spatial": "off", "op.ear": "on", "op.dual": "on" };
+const OP_KEYS = ["op.nc", "op.eq", "op.spatial", "op.ear", "op.dual", "op.dyn"];
+const OP_DEF = { "op.nc": "nc-auto", "op.eq": "Balanced", "op.spatial": "off", "op.ear": "on", "op.dual": "on", "op.dyn": "off" };
 const opWaiting = () => OP_KEYS.some(k => fval(k, OP_DEF[k]).wait) || (oxOn() && Object.keys(OX_DEF).some(k => fval(k, OX_DEF[k]).wait));
 const opFam = v => v && v.startsWith("nc-") ? "nc" : v;
 function opNoise(d, lock) {
@@ -2110,6 +2111,9 @@ const RO_NOT_CONFIRMED = b => `Not confirmed on this model yet, so Device Center
 const RO_LINK = b => `The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the ${b} app.`;
 const RO_PHONE_3D = b => `These earbuds leave 3D audio to the phone, so Device Center only shows it. You can change it in the ${b} app.`;
 const LINK_GAME = ["link", "op.game", "Game mode", "Less audio delay, for games"], LINK_3D = ["link", "op.spatial", "Spatial audio", ""], LINK_DUAL = ["link", "op.dual", "Dual connection", "", "On"];
+/* What only the maker's own list opens (dc_api::oppo::settings_not_tried; approved 2026-12-26 by the coordinator, under the owner's delegation):
+   the same words on the page and in dcx. The last sentence only where dual connection is among them. */
+const opUntried = what => `As far as we know, nobody has tried these changes on this model yet: ${what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]}. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.${what.includes("dual connection") ? " When dual connection is changed, the earbuds may disconnect for a moment." : ""}`;
 const opDualSub = () => fval("op.dual", OP_DEF["op.dual"]).now === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.";
 const opLinkRow = ([k, key, title, sub, now = "Off"]) => { if (k !== "link") return [k, key, title, sub]; const l = fv("op.link", "");
   return l === "" ? ["ro", title, now, RO_LINK] : l === "phone" && key === "op.spatial" ? ["ro", title, "Off", RO_PHONE_3D] : [key, title, sub]; };
@@ -2178,7 +2182,7 @@ function pageOppoMore(d0, m0) {
       ${opSections(d, [val("EQ preset", "Deep bass")], [val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "On")], [val("Game mode", "Off")], `Device Center only shows the settings of this model. Change them in the ${m.brand} app.`, true)}${tail}`;
   }
   const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass"].some(k => fval(k, OP_MORE_DEF[k]).wait);
-  const def = k => OP_DEF[k] ?? OP_MORE_DEF[k];
+  const def = k => OP_MORE_DEF[k] ?? OP_DEF[k];
   const tog = ([k, title, a, b]) => k === "ro" ? opRO(title, a, b(m.brand)) : [fr(title, k === "op.dual" ? opDualSub() : a || "", (() => { const v = fval(k, def(k)), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
     fmsg(k, def(k), `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   const eq = fval("op.eq", m.eq ? m.eq[0] : "");
@@ -2248,10 +2252,10 @@ function pageOppo(d0) {
     fmsg("op.eq", OP_DEF["op.eq"], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   return `${hero(d)}${linkBanner(d)}${byNameBanner()}${oxBanner(d)}${top}${opNoise(d, lock)}
     ${opSections(d, eqRows, [...opTog(d, "op.spatial", "Spatial audio", "", lock),
-      opRO("Dynamic bass", "Off", "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.")],
+      ...opTog(d, "op.dyn", "Dynamic bass", "", lock)],
       [...opTog(d, "op.ear", "In-ear detection", "The earbuds pause music when one comes out", lock),
       ...opTog(d, "op.dual", "Dual connection", opDualSub(), lock)],
-      earlier ? "Changes are off until the earbuds send current values." : "Every setting shows what the earbuds last confirmed.")}
+      earlier ? "Changes are off until the earbuds send current values." : `Every setting shows what the earbuds last confirmed. ${opUntried(["dynamic bass"])}`)}
     ${tail}`;
 }
 

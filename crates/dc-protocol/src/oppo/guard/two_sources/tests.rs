@@ -461,6 +461,9 @@ fn the_rest_of_these_models_stays_closed() {
     let on = |f| Request::SetFeatureSwitch(f, true);
     // Turning dual connection on restarted a real Enco X2 (cnnceart/FlymeEars README.md:147, c10d596).
     closed(0x06_3C10, &on(Feature::DualConnection));
+    // On the Enco Free4 only the value it already had was written (Xocks/Enco-Free4-Control-for-macOS
+    // docs/Feature_Status.md:21, 0a665dc).
+    closed(0x06_8C10, &on(Feature::DualConnection));
     // 3D audio dropped the link of a real Enco Free4 Dynaudio (biu-ykxl/oppo-enco-controller
     // docs/VERIFIED.md:83, 4cfd976), and goes another way on the Air5s and Clip2.
     for id in [0x06_8C10, 0x06_C010, 0x06_C810, 0x06_E010] {

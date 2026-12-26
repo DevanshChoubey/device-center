@@ -319,7 +319,7 @@ const SWITCHES: &[(u32, &[u8])] = &[
     (0x06_7C10, &[0x04, 0x06, 0x11, 0x0B]),
     (0x06_8410, &[0x06]),
     (0x06_8810, &[0x06]),
-    (0x06_8C10, &[0x11, 0x0B]),
+    (0x06_8C10, &[0x0B]),
     (0x06_9010, &[0x06, 0x11, 0x0B]),
     (0x06_9850, &[0x11]),
     (0x06_9C10, &[0x04, 0x06, 0x11, 0x0B]),
@@ -715,6 +715,9 @@ fn what_is_disputed_stays_closed() {
     };
     let on = |feature| Request::SetFeatureSwitch(feature, true);
     closed(0x06_3C10, on(Feature::DualConnection));
+    // On the Enco Free4 an owner only ever wrote the value it already had (Xocks/Enco-Free4-Control-for-macOS 0a665dc,
+    // docs/Feature_Status.md L21): closed until somebody shows the change on a real pair.
+    closed(0x06_8C10, on(Feature::DualConnection));
     for id in [0x06_2010, 0x06_2014, 0x06_3414] {
         closed(id, on(Feature::GameMode));
     }

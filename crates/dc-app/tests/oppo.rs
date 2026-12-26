@@ -369,7 +369,7 @@ fn a_model_opened_by_the_makers_list_says_that_nobody_tried_it() {
     ] {
         assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
     }
-    assert!(rig.has("As far as we know, nobody has tried these changes on this model yet: noise control, the EQ preset, in-ear detection, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+    assert!(rig.has("As far as we know, nobody has tried these changes on this model yet: noise control, the EQ preset, in-ear detection, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. When dual connection is changed, the earbuds may disconnect for a moment. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
     // Game mode waits for what the earbuds list on the link, and 3D audio stays a value: no slider or switch.
     assert_eq!(rig.sliders().len(), 0);
     for (title, switches) in [

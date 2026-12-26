@@ -289,7 +289,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | :--- | :--- |
 | Every setting of the Buds Wireless 3 | Nothing shows how they confirm a change, and they report switches they do not have |
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
-| Dual connection `11`, OPPO Enco X2 | Turning it on restarted a real pair ("What stays closed, and why") |
+| Dual connection `11`, OPPO Enco X2 and Free4 | Turning it on restarted a real Enco X2; nobody has shown it on a Free4 ("What stays closed, and why") |
 | Game mode `06`, Buds Pro 2 | Its owner says low latency does not work yet (PN-OPPO-10) |
 | Game mode `06`, Buds Pro 2R | Its owner says low latency does not work yet (PN-OPPO-75) |
 | Game mode `06`, Enco Free2 | Its owner says the source app shows it off (PN-OPPO-91) |
@@ -1431,6 +1431,7 @@ Notes on single rows:
 | Model | Setting | Why |
 | :--- | :--- | :--- |
 | OPPO Enco X2 `063C10` | dual connection | two sources agree, but turning it on restarted a real pair (FlymeEars `README.md` L147) |
+| OPPO Enco Free4 `068C10` | dual connection | the maker's list has it, but an owner only wrote the value it already had (Enco-Free4-Control-for-macOS `0a665dc` `docs/Feature_Status.md` L21) and it restarted the sister model Enco X2: closed until somebody shows it on a real pair |
 | OPPO Enco Free4, Free4 Dynaudio | 3D audio | it dropped the link of a real Free4 Dynaudio (oppo-enco-controller `docs/VERIFIED.md` L83) |
 | OPPO Enco Air5s, Clip2 | 3D audio, game mode of the Air5s | they switch it with `0422` and `0423`, which are not sent |
 | realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
@@ -1531,7 +1532,8 @@ writes; an entry without an app, a place or a pinned reading fails. **As far as 
 Since 2026-12-26. Rows: `guard/official/switches.rs`. `0403 <id> <0|1>`, each read back. HeyMelody's flags and their ids: PairFree
 `docs/oneplus/CATALOG_MAPPING.md` L15 and L36 to L43 (`PollCommandManager`, `setSwitchFeature`); the flags of every raw copy that has them agree.
 realme Link's ids: `PROTOCOL.md` L253. Game mode, dual connection and the hearing profile go out only on a link that lists switch changes (bit 7), game
-mode also only with bits 41 and 49 clear; every other switch not where the earbuds' list leaves the command out.
+mode also only with bits 41 and 49 clear; every other switch not where the earbuds' list leaves the command out. Where only the maker's list opens dual connection, the page and `dcx status` say before a change that the
+earbuds may disconnect for a moment (`dc_api::oppo::settings_not_tried`).
 
 | Model | Id | Switches | Where |
 | :--- | :--- | :--- | :--- |
@@ -1581,7 +1583,7 @@ mode also only with bits 41 and 49 clear; every other switch not where the earbu
 | OPPO Enco Air4 Pro | `067C10` | `04` in-ear detection, `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L9560 to L9577 |
 | OPPO Enco R3 | `068410` | `06` game mode | PairFree `devices.json` L9867 to L9873 |
 | OPPO Enco Air 3i | `068810` | `06` game mode | PairFree `devices.json` L10042 to L10044 |
-| OPPO Enco Free4 | `068C10` | `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10335 to L10353 |
+| OPPO Enco Free4 | `068C10` | `0B` hearing profile | PairFree `devices.json` L10335 to L10353 |
 | OPPO Enco Air4 | `069010` | `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10539 to L10552 |
 | OPPO Enco Air4i | `069850` | `11` dual connection | PairFree `devices.json` L10732 to L10743 |
 | OPPO Enco R3 Pro | `069C10` | `04` in-ear detection, `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10954 to L10971 |

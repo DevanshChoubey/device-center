@@ -378,9 +378,12 @@ fn what_only_the_makers_list_opens_is_said_to_be_untried() {
         Some(
             "As far as we know, nobody has tried these changes on this model yet: noise control, the EQ \
              preset, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds \
-             confirm it."
+             confirm it. When dual connection is changed, the earbuds may disconnect for a moment."
         )
     );
+    // Without dual connection there is no such sentence.
+    let nord4 = settings_not_tried(model(0x06_7014)).unwrap();
+    assert!(!nord4.contains("disconnect"), "{nord4}");
 }
 
 // derived-private: PN-OPPO-301 (realme Buds Air 7: double 581, triple 8825, per-bud hold 8833),

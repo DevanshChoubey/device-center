@@ -196,9 +196,14 @@ fn an_unconfirmed_model_has_values_only_and_its_own_footnote() {
 
 /// The start of the footnote of a model whose changes `what` only the maker's own list opens.
 fn untried(what: &str) -> String {
+    let dual = if what.contains("dual connection") {
+        " When dual connection is changed, the earbuds may disconnect for a moment."
+    } else {
+        ""
+    };
     format!(
         "As far as we know, nobody has tried these changes on this model yet: {what}. They come from the \
-         maker's own list for this model. A change counts only when the earbuds confirm it."
+         maker's own list for this model. A change counts only when the earbuds confirm it.{dual}"
     )
 }
 
@@ -422,8 +427,8 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
 }
 
 // What two public sources open on the Enco Free4 (`guard::TWO_SOURCES`) has the rows of a confirmed model: the
-// strip, the chips with the maker's names, and the switches; game mode once the link allows it. Dual connection, of the
-// maker's own list (`guard::official`), still waits for it. 3D audio and high-res audio stay values.
+// strip, the chips with the maker's names, and the switches; game mode once the link allows it. 3D audio, dual
+// connection and high-res audio stay values.
 #[test]
 fn an_opened_setting_has_the_row_of_a_confirmed_model() {
     let mut s = of(ENCO_FREE4);
@@ -448,16 +453,14 @@ fn an_opened_setting_has_the_row_of_a_confirmed_model() {
                 assert!(row.enabled, "{c:?}");
                 switches.push(row.title);
             }
-            Control::ReadOnly { title, line, .. } => {
-                assert_eq!(line.is_some(), *title == "Dual connection", "{c:?}");
-            }
+            Control::ReadOnly { line, .. } => assert_eq!(*line, None, "{c:?}"),
             Control::Eq(_) | Control::Bass(_) | Control::Dash { .. } => panic!("{c:?}"),
         }
     }
     assert_eq!(switches, ["In-ear detection", "Game mode"]);
     assert_eq!(
         g.note,
-        "Only noise control, the EQ preset, in-ear detection, game mode and gestures are confirmed on the Enco Free4. As far as we know, nobody has tried these changes on this model yet: dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."
+        "Only noise control, the EQ preset, in-ear detection, game mode and gestures are confirmed on the Enco Free4. As far as we know, nobody has tried these changes on this model yet: the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."
     );
 }
 

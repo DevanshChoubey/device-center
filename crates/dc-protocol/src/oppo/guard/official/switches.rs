@@ -305,7 +305,7 @@ pub(super) static SWITCHES: &[Official] = &[
     // OPPO Enco Free4
     heymelody(
         0x06_8C10,
-        Opened::Switches(&[DualConnection, HearingProfile]),
+        Opened::Switches(&[HearingProfile]),
         at!(PAIRFREE, "10335-L10353"),
     ),
     // OPPO Enco Air4
