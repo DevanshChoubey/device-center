@@ -20,6 +20,7 @@ use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, KeysCommand};
+use crate::input_macros::{self, MacrosCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, lights_all, say};
@@ -75,6 +76,14 @@ pub(crate) enum InputCommand {
         /// Millimetres, such as 1.5, or `original`. `dcx input keys <device>` shows the limits.
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
+    },
+    /// The macros in a mouse, which it plays by itself: how many, and those that were stored from here. With `store`, `give`,
+    /// `show` or `delete`, does that.
+    Macros {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<MacrosCommand>,
     },
     /// Turn rapid trigger of a magnetic key on or off: it then also reacts when it changes direction further down. Waits
     /// for the device to confirm it. `dcx input depth <device> <key> original` puts this back, too.
@@ -151,6 +160,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::RapidTrigger { device, key, state } => {
             let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
             input_keys::change(&devices, device, key, Asked::Depth(rapid), cli.json)
+        }
+        InputCommand::Macros { device, command } => {
+            input_macros::macros(&devices, device, command.as_ref(), cli.json)
         }
         InputCommand::RapidDistances {
             device,

@@ -369,6 +369,42 @@ starts with `Layer 2, `. The actions are:
 }
 ```
 
+### Macros
+
+Macros that a Logitech or Razer mouse stores and plays by itself. Nobody here has tried it on a device.
+
+- `dcx input macros <device> --json` prints `{"format": 1, "device": {...}}`, with `macros` in the device.
+- `dcx input macros <device> store <button> <step>... --json` stores one and gives it to the button; `give <button> <macro>` gives a
+  button one that is there; `delete <macro> --yes` deletes one that was stored from here;
+  `hide <macro>` only takes one from the list that is not in the mouse any more, and sends nothing; it is shown again when it turns up. They print `outcome` and `device`.
+
+| `outcome` | Meaning | Exit code |
+| --- | --- | --- |
+| `confirmed` | The mouse gave the macro back unchanged, and confirmed the button; or the macro is gone, or its entry is hidden | 0 |
+| `not-kept` | The mouse stayed busy, or gave something else back. No button was changed, and what is there may still take a place | 3 |
+| `cut-off` | The mouse could not be asked any more. No button was changed, and a part of the macro may be there | 3 |
+| `button-not-confirmed` | The macro is stored. The mouse did not confirm the button | 3 |
+| `button-refused` | The macro is stored. The button was not changed; `reason` says why | 3 |
+
+| Field of `macros` | Meaning |
+| --- | --- |
+| `reading` | [A reading](#a-reading). `unsupported` when the mouse has no memory for them. When something is only not certain now, the command fails with the reason |
+| `not_tried` | `true` when we know of nobody who stored a macro on this model, or one with modifiers or clicks. Left out otherwise |
+
+The `value` of the reading has `most` and `free`, how many macros there can be and how many more; `unread`, whether a place could not be
+read, which then counts as used; `others`, how many are from other programs; and `stored`, those from here. Each of them has:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | What names it here. The mouse has neither |
+| `steps`, `plays` | How many steps it has, and `{"times": 2}` or `"while-held"`. What it presses is not in the output: only `show <macro>` prints it, without `--json` |
+| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place; `gone` when it is not in this mouse any more; `unsure` when it could not be read now; `damaged` when its place in the mouse is damaged |
+| `on` | The buttons that play it, each with `profile` and `position`. Profile 0 is what the mouse does now without having stored it |
+| `can_delete` | Whether `delete` can be asked for. The mouse is read again before it is done |
+
+Before anything is sent, `dcx` and the app keep a copy of the macro in the folder `macro-copies` of the app's data folder, which only this user can read.
+Only what is byte for byte such a copy is ever deleted.
+
 ## Scenes
 
 `dcx --json scene list` prints one object:
@@ -391,6 +427,36 @@ computer; a device whose model is not known is left out.
 A file is taken whole or not at all: at most 512 KB, at most 50 sets of a kind, no field this version does not know, no
 value out of range, and only settings a scene may hold (nothing that rings, resets, unpairs or updates a device).
 Importing never sends anything to a device.
+
+## Actions
+
+`dcx --json action list` prints what a button can do. A text and what a program is started with are only counted:
+
+```json
+{"format":1,"actions":[
+  {"name":"Open Files","on":true,"key":"f16","does":"installed","program":"Files","entry":"org.gnome.Nautilus.desktop"},
+  {"name":"Sign-off","on":true,"key":null,"does":"text","letters":44}
+]}
+```
+
+| Member | What it is |
+|---|---|
+| `on` | Whether its button does it. One from a file is off until the person turns it on in the app |
+| `key` | The key its button sends, or `null` when no button was given it |
+| `does` | `installed` (`program`, `entry`), `program` (`program`, `arguments`: how many), `file`, `web`, `text` (`letters`), `keys` (`keys`, `times`) or `scene` (`scene`) |
+
+`dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
+↵ marks a new line, `[Tab]` a tab, `[special space]` a blank that is not the usual one, and `[joins]` and `[keeps apart]` signs between letters that
+nobody sees.
+The last line says it when a terminal would run a command, because Enter, Ctrl + M or Ctrl + J is pressed.
+
+`dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:
+
+```json
+{"format":1,"name":"Sign-off","result":"typed","text":"Typed. All 44 letters were handed to your system."}
+```
+
+`result` is `started`, `typed`, `stopped`, `failed` or `busy` (another action is being done). An action that puts a scene on prints what `dcx scene use` prints.
 
 ## Readings
 

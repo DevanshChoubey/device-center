@@ -23,6 +23,8 @@ mod offers;
 mod settings;
 pub mod wired;
 
+pub(super) use buttons::macros;
+pub use buttons::macros::MacroUse;
 pub use lists::{NEVER_SENT, SENT};
 
 /// Razer's USB vendor id.
@@ -105,6 +107,11 @@ pub(super) fn long_sleep_of(product: u16, bytes: &[u8]) -> Option<u16> {
     settings::command_by_long_sleep(bytes)
 }
 
+/// The write about a macro that `bytes` are, when `by` allows exactly them ([`super::guard::Frame::razer_macro`]).
+pub(super) fn macro_command(bytes: &[u8], by: &MacroUse) -> Option<u16> {
+    by.allows(bytes)
+}
+
 /// The command of `bytes`, when it is exactly a report we build, with every value inside its limits.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
@@ -115,6 +122,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     battery
         .or_else(|| settings::command_of(bytes))
         .or_else(|| buttons::command_of(bytes))
+        .or_else(|| macros::asks(bytes))
         .filter(|_| transaction != 0)
 }
 

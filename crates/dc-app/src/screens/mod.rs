@@ -79,6 +79,7 @@
     reason = "layout maths in points; rule A8 allows it in dc-app"
 )]
 
+pub mod actions;
 pub mod add;
 pub mod add_dialogs;
 mod bar;
@@ -138,6 +139,8 @@ pub enum Intent {
     /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
     /// the changes. For all of them this only opens the dialog that asks first.
     ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),
+    /// Something about the macros that a mouse stores. Deleting one only opens the dialog that asks first.
+    Macro(DeviceId, crate::input_macros::MacroIntent),
     /// Say which copy of what the keys did is the original.
     ChooseKeyCopy(DeviceId, dc_api::input_devices::KeyCopyChoice),
     /// Confirm the dialog "Put every original back?": one request, for the device it names.
@@ -208,6 +211,8 @@ pub enum Intent {
     Scene(scenes::SceneIntent),
     /// Something on the page of one colour on all devices.
     OneColour(crate::one_colour::OneIntent),
+    /// Something a page about actions asks for.
+    Action(crate::actions::ActionIntent),
     /// "Report that it works": a step of it.
     Report(report::ReportIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).

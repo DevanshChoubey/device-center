@@ -7,20 +7,35 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Actions: a mouse button or a key can open a program, a file or a web address, type a text, press keys with pauses, or put a scene on. Make them
+  under Settings, Actions, and give one to a button on the page of the mouse or keyboard. An action works only while Device Center runs. On Linux
+  your desktop asks you once for the keys, and once before anything is typed; on a Mac, typing needs the Accessibility permission. Not checked on a
+  real device.
+- Actions can be exported and imported in one readable file. It holds your texts, and the programs with what they are started with. Imported actions
+  are shown in full and are off until you turn each one on.
+- `dcx action` lists, shows, runs, exports and imports actions.
+- Logitech and Razer mice that have a memory for it: store a macro in the mouse and give it to a button. It works without Device Center, also on
+  another computer. Record the keys in the app, or use `dcx input macros`. A macro only goes into a free place, is read back, and only then gets its
+  button; macros of other programs are never changed or deleted. Your own can be deleted when no button uses them. Some games forbid macros, and a
+  macro is no place for a password. Not checked on a real device.
+- An entry for a macro that is not in the mouse any more can be hidden, also with `dcx input macros <device> hide <macro>`. If the macro turns up in
+  the mouse again, it is shown again.
 - One colour on all devices: pick a colour, or Off, and it goes to every connected mouse and keyboard whose lights Device Center can set. First the page
   says what each device will do: get this colour, get the nearest one it can show, only go dark, or be left out, with the reason. Afterwards it says for each
   device whether it confirmed the colour, and "Try again" is only for those that did not. The page is on Home when two or more such devices are connected.
   Not checked on a real device.
 - "Put back" returns the lights to what they were before the first colour, also after a restart. If something else changed a light in between, the page says so
   first, and so does `dcx`. What the app and `dcx` keep is one list, and what was kept first stays. "Forget what was kept…" gives it up, after a question.
+  When the same mouse is back at another port or on its cable, Device Center asks whether it is the same one and never guesses.
   A light whose present effect Device Center cannot set again, such as a wave, is left alone unless you turn it on in the list.
 - What was set can be kept as a scene.
 - `dcx input lights-all <colour|off|put-back|forget>` does the same. It only says what would happen until you add `--yes`.
-- "Check my device" now lists the seven bytes that a RongYuan keyboard (MonsGeek, Akko and others) says of its light and whose meaning is known. On about 200 of these boards it is not known which
-  value means one colour. If yours is one of them, the report says how you can help to find out, without Device Center changing anything.
+- "Check my device" now lists the seven bytes that a RongYuan keyboard (MonsGeek, Akko and others) says of its light and whose meaning
+  is known. On about 200 of these boards it is not known which value means one colour. If yours is one of them, the report says how you can help to find out, without Device Center changing anything.
 
 ### Fixed
 
+- A row that wrapped its text gets lower again when the window gets wider.
 - Logitech mice with stored profiles: when the profile button was pressed after the settings were read, a change could go to the other profile. Now
   nothing is written, and Device Center says why. Not checked on a real device.
 

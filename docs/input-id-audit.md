@@ -565,8 +565,34 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
 Not offered on any model: low battery threshold (the sources agree since 2026-12-24, but it is on `NEVER_SENT`: the owner is asked), sensitivity of the smart reel and
 strength of the acceleration (35K only), colours per light, wave and reactive.
 
-Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
+Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile storage, erasing all macros (`06:0A`), two more commands of that class
+(`06:04`, `06:0C`), calibration. The numbers are from
 O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
+
+### Macros in the mouse
+
+The owner allowed this on 2026-12-25, for mice only. What each source says, with links: [stored-macros.md](research/stored-macros.md).
+
+- **Asked:** `06:8E` (memory), `06:80` (how many), `06:8B` (which numbers), `06:88` (length), `06:89` (a part).
+- **Sent:** `06:08` (make one) and `06:09` (a part of it), only under a number that was free in the last question before
+  `06:08` (list, count and length agree, also for what the mouse does now, profile 0), and `06:09` only after our `06:08` was answered with "done"; `06:03` (delete), only for a macro that this app
+  made, read back byte for byte just before, which no button of any profile plays. They are refused everywhere else.
+- **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held). Whether the button can have it is
+  asked before the first write. The macro is read once more right before the button is written, also when the button plays it already and nothing is
+  written, and so is the macro of ours that the button plays until then. No part that is sent is all zeros: a mouse that kept nothing would look the same.
+- **One at a time:** the app and `dcx` take turns by a lock file while macros are read or written and while a button of such a mouse changes. Where that file
+  cannot be opened, macros are not written; everything else works as without it.
+- **"Ours"** is only what this mouse gives back whole and equal to a kept copy, number and bytes. A number alone never says so, and neither does a copy: it can be of
+  another mouse of the model. A copy is removed only after the mouse confirmed that the macro was deleted.
+- **A button that is refused:** one that the kept copy of the buttons has stops storing and deleting. One that the copy does not have either is asked for again
+  at the end, first in profile 0.
+- **Cut off:** such a macro is deleted only when every byte that was confirmed reads as ours, and the mouse was not unplugged since: nothing else tells it
+  from another mouse of its model.
+- **Not sent:** anything to a Lancehead (`0059`, `005A`): its buttons do not name a macro as the others do. A mouse that answers "busy" to `06:08` is
+  asked for its answer again for a second, without another `06:08`; when it stays busy it gets nothing more.
+- **Counted:** storing, giving a button a macro, and deleting count as changes of the memory, as every other button change: 1 second apart, at most 100 a day.
+- **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
+  tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
 ## RongYuan (MonsGeek, Akko and others)
 
@@ -1071,7 +1097,13 @@ written each have two separate sources (`docs/research/input/logitech.md`, "Stor
 - **Read back whole.** If it is neither the new nor the old one, the old one is stored once more. Then the mouse
   is made to load it, by choosing another switched-on profile and this one again. At least 1 second lies between two writes, and
   at most 100 are made a day.
-- **Never written:** left and right button in both layers, macros, the lights of any other mouse, names, the list of profiles, the factory's profiles.
+- **Macros,** allowed by the owner on 2026-12-25 ([stored-macros.md](research/stored-macros.md)): one in one sector that is empty, in macro format 1 and profile formats
+  1 to 5. It is read back whole before a button points to it. "Delete" empties a sector again, only when it holds byte for byte the macro this app stored and no
+  button of any profile plays it. A profile that is not whole by its checksum, a sector that cannot be read, or a macro that cannot be followed to its end, counts as used. Right before a
+  button is written, the macro of ours that it gets and the one that it plays until then are read back. "Put every original back" into a profile that is damaged never
+  writes the binding of a macro from the copy: such a button is switched off and named. Seen on a real device by
+  others: G502 Hero, G502 Lightspeed; "nobody has tried it" on all others.
+- **Never written:** left and right button in both layers, macros of other programs, the lights of any other mouse, names, the list of profiles, the factory's profiles.
 
 | Part | Seen on a real device | All others |
 |---|---|---|

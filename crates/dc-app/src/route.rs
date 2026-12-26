@@ -1,5 +1,6 @@
 //! Where the window is.
 
+use dc_api::input_devices::MacroId;
 use dc_core::DeviceId;
 
 /// A page of one device.
@@ -40,13 +41,19 @@ pub enum SubPage {
     OppoTouch,
 }
 
-/// A page about the keys of a mouse or keyboard on USB.
+/// A page about the keys or the macros of a mouse or keyboard on USB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InputSub {
     /// What each key or button does.
     Keys,
     /// How deep each magnetic key must go.
     Depth,
+    /// The macros that a mouse stores.
+    Macros,
+    /// One of them.
+    Macro(MacroId),
+    /// A new one.
+    NewMacro,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device
@@ -71,6 +78,8 @@ pub enum Route {
     Scenes(crate::scenes::ScenesPage),
     /// One colour on all mice and keyboards.
     OneColour,
+    /// A page of the actions.
+    Actions(crate::actions::ActionsPage),
     /// The Add a device page: scan and pair.
     AddDevice,
 }

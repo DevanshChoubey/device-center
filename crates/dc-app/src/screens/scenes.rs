@@ -165,7 +165,7 @@ pub(super) fn lead(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.add_space(CHECK_LEAD_BOTTOM);
 }
 
-fn note(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(super) fn note(ui: &mut Ui, text: &str, pal: &Palette) {
     note_in(ui, text, pal.red_text);
 }
 

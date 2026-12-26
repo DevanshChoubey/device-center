@@ -2,7 +2,7 @@
 //!
 //! What is stored is always a whole profile that the mouse itself gave a moment before, with only the bytes of the
 //! change and its checksum different. It is read back and compared. When it is neither the new nor the old one, the
-//! old one is stored once more. The list of profiles, the factory's profiles and macros are never written.
+//! old one is stored once more. The list of profiles and the factory's profiles are never written; macros are in `macros`.
 
 use dc_core::ReadError;
 
@@ -53,6 +53,8 @@ pub(super) enum Part {
     Steps,
     LiftOff,
     Lights,
+    /// A macro of its own.
+    Macros,
 }
 
 pub(super) fn was_seen(name: &str, part: Part) -> bool {
@@ -66,6 +68,7 @@ pub(super) fn was_seen(name: &str, part: Part) -> bool {
             "PRO X 2",
         ],
         Part::Buttons | Part::Layer | Part::Steps => &["G502 X", "G502 LIGHTSPEED", "G502 HERO"],
+        Part::Macros => &["G502 LIGHTSPEED", "G502 HERO"],
         Part::LiftOff => &[],
         Part::Lights => &["G502 X PLUS", "G502 HERO", "G502 LIGHTSPEED"],
     };
@@ -140,7 +143,7 @@ impl Line {
     }
 
     /// Reads a whole sector.
-    fn sector(&self, round: u8, (high, number): (u8, u8), size: u16) -> Walk<Reply> {
+    pub(super) fn sector(&self, round: u8, (high, number): (u8, u8), size: u16) -> Walk<Reply> {
         let last = size.saturating_sub(PART);
         let mut all = Vec::new();
         let mut from = 0_u16;
@@ -280,8 +283,8 @@ impl Line {
         Ok(Decides::Other(IN_FACTORY))
     }
 
-    /// Sends a whole profile. It stops at the first part that is not confirmed: nothing is sent twice.
-    fn write(&self, round: u8, number: u8, sector: &[u8]) -> Walk<()> {
+    /// Sends a whole sector: a profile, or one for a macro. It stops at the first part that is not confirmed: nothing is sent twice.
+    pub(super) fn write(&self, round: u8, number: u8, sector: &[u8]) -> Walk<()> {
         let [high, low] = u16::try_from(sector.len()).unwrap_or(0).to_be_bytes();
         let start = vec![0, number, 0, 0, high, low];
         if self.onboard(round, 6, start)?.is_err() {

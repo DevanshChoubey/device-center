@@ -21,6 +21,7 @@ pub(super) mod buttons;
 pub(super) mod dialog;
 mod glow;
 mod line;
+pub(super) mod macros;
 mod models;
 mod never;
 mod office;
@@ -31,7 +32,8 @@ mod wire;
 pub use models::MODELS;
 pub(super) use models::has_battery;
 pub use never::NEVER_SENT;
-pub use wire::{SENT, command_of, command_of_feature};
+pub(super) use wire::macro_command;
+pub use wire::{MacroUse, SENT, command_of, command_of_feature};
 
 use wire::{
     BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,

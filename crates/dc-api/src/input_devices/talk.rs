@@ -1,7 +1,7 @@
 //! The conversations with an open device.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dc_core::Clock;
 use dc_protocol::input::{self, Conversation, Exchange, Found, Presence};
@@ -66,7 +66,11 @@ pub(super) fn exchange(
     if let Some(frame) = &next.frame {
         link.send(frame)?;
     }
-    let mut left = next.wait;
+    #[cfg(test)]
+    let quick = QUICK.get();
+    #[cfg(not(test))]
+    let quick = false;
+    let mut left = if quick { Duration::ZERO } else { next.wait };
     while !left.is_zero() && !stop.load(Ordering::Relaxed) {
         let slice = left.min(SLICE);
         std::thread::sleep(slice);
@@ -101,5 +105,15 @@ impl Known {
         };
         self.read.retain(|slot, _| on(slot));
         self.keys_read.retain(|slot, _| on(slot));
+        // While it was off, another mouse can have taken its slot.
+        if !snapshots.values().all(|s| s.state == InputState::On) {
+            self.lose_touch();
+        }
     }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Whether a made-up device needs none of the waits: set before a service is made, which takes it over.
+    pub(super) static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

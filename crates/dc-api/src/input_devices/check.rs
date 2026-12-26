@@ -12,6 +12,7 @@ use dc_protocol::input::guard::Purpose;
 use dc_protocol::input::settings::LightBytes;
 use dc_protocol::input::{Exchange, Model, Plug};
 
+use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
@@ -44,6 +45,11 @@ impl ChangeNote {
     /// Of a key only that it was one: what it was changed to is the person's own.
     pub(super) fn of_keys() -> Self {
         Self::asking("what a key does".to_owned())
+    }
+
+    /// The same of a macro.
+    pub(super) fn of_macros() -> Self {
+        Self::asking("a macro in the mouse".to_owned())
     }
 
     fn asking(asked: String) -> Self {
@@ -205,6 +211,7 @@ impl Worker {
         let began = Instant::now();
         self.rescan();
         let read = self.read_settings(id);
+        let counted = self.count_macros(id);
         let personal = Personal::new([]);
         let system = System::read();
         let reached = self.known.iter().find_map(|k| {
@@ -251,6 +258,7 @@ impl Worker {
             if let Some(light) = &light {
                 light_bytes(&mut page, light);
             }
+            stored_macros(&mut page, counted);
         } else {
             let why = "not a device this app can control yet, or not plugged in now";
             page.step(1, "Plugged in and known", Err(why.to_owned()));
@@ -456,6 +464,24 @@ fn settings(
         let only = only.map_or_default(|why| format!(" (shown only: {})", personal.clean(why)));
         let _ = writeln!(page.text, "   {said}{only}");
     }
+}
+
+/// How many macros the mouse has. What is in them is not said, nor what they are called. A failure here is not one of the
+/// device: most mice have no memory for them.
+fn stored_macros(page: &mut Page, counted: Option<Result<Counted, String>>) {
+    let said = match counted {
+        None => return,
+        Some(Err(why)) => format!("none, {why}"),
+        Some(Ok(Counted {
+            most,
+            free,
+            others,
+            ours,
+        })) => {
+            format!("room for {most}, {free} free; {ours} of this app, {others} of other programs")
+        }
+    };
+    let _ = writeln!(page.text, "Macros in the mouse: {said}");
 }
 
 /// The last change: what was asked, whether anything was sent at all, and what was read back.

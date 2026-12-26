@@ -5,6 +5,7 @@
 //! service never stops a frame. The core outlives the window: closing it to the tray keeps the
 //! app running ([`run_loop`]).
 
+pub mod actions;
 pub mod add;
 pub mod args;
 pub mod bluetooth_settings;
@@ -17,6 +18,7 @@ pub mod finds;
 pub mod forgets;
 pub mod headsets;
 pub mod input_devices;
+pub mod input_macros;
 pub mod link_requests;
 pub mod logging;
 pub mod one_colour;
@@ -653,7 +655,9 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());
     let mut core = core.with_sound_presets(presets);
     core.one_colour = one_colour::OneColour::start(dir.clone(), waker.repaint());
-    core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
+    let downloads = checks::system_downloads;
+    core.actions = actions::ActionHub::start(dir.clone(), downloads, waker.repaint());
+    core.scenes = scenes::SceneHub::start(dir, downloads, waker.repaint());
     core
 }
 

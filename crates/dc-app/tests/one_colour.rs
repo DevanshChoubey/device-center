@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use dc_api::check::Report;
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
-    Colour, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
-    LightEffect, LightZone, Limits, Offer,
+    Colour, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
+    KeyRequest, LightEffect, LightZone, Limits, Macro, MacroEnd, MacroId, Offer,
 };
 use dc_api::one_colour::KeptError;
 use dc_api::peripherals::{Kind, Peripheral};
@@ -167,6 +167,32 @@ impl InputService for Desk {
     }
 
     fn set_keys(&self, _id: DeviceId, _requested: KeyRequest) -> Answer<WriteOutcome> {
+        Box::new(|| None)
+    }
+
+    fn read_macros(&self, _id: DeviceId) -> Answer<()> {
+        Box::new(|| Some(Ok(())))
+    }
+
+    fn store_macro(
+        &self,
+        _id: DeviceId,
+        _to: KeyPosition,
+        _name: &str,
+        _new: Macro,
+    ) -> Answer<MacroEnd> {
+        Box::new(|| None)
+    }
+
+    fn give_macro(&self, _id: DeviceId, _to: KeyPosition, _given: MacroId) -> Answer<MacroEnd> {
+        Box::new(|| None)
+    }
+
+    fn delete_macro(&self, _id: DeviceId, _which: MacroId) -> Answer<MacroEnd> {
+        Box::new(|| None)
+    }
+
+    fn hide_macro(&self, _id: DeviceId, _which: MacroId) -> Answer<MacroEnd> {
         Box::new(|| None)
     }
 
