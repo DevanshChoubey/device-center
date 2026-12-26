@@ -645,3 +645,54 @@ fn put_back_warns_first_and_forgets_only_what_is_back() {
     );
     assert_eq!(lights_all(START, &["put-back"]).0, 1);
 }
+
+/// M2 of the second review of 2026-12-25: changed by its receiver, and then on its cable, which has another number.
+#[test]
+fn one_mouse_on_its_cable_and_its_receiver_is_asked_about() {
+    use LightEffect::{Spectrum, Static};
+    let dir = tempfile::tempdir().unwrap();
+    let lights_all = |recording: &str, args: &[&str]| {
+        run_in(
+            dir.path(),
+            recording,
+            &[&["input", "lights-all"], args].concat(),
+        )
+    };
+    let (was, blue) = (lights([Spectrum, Spectrum]), lights([Static, Static]));
+    let send = format!(
+        "{START}{was}{was}{}{}{}{blue}",
+        set_light(LightZone::Logo, Static, Some(BLUE)),
+        lights([Static, Spectrum]),
+        set_light(LightZone::Wheel, Static, Some(BLUE)),
+    );
+    assert_eq!(lights_all(&send, &["2f6bff", "--yes"]).0, 0);
+
+    let cable = START.replace("00ab", "00aa");
+    assert_ne!(cable, START);
+    let there = format!("{cable}{blue}");
+    // Its colour is ours and not what it had.
+    let (_, out, _) = lights_all(&there, &["off", "--yes"]);
+    assert!(out.contains("Left out: Shows what was set here"), "{out}");
+    let (code, out, _) = lights_all(&there, &["put-back"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("May be the same device that was changed at another port or by another connection. That one had: All colours. If it is the same, name it with --same-device"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("Nothing was sent: there is nothing to change.\n"),
+        "{out}"
+    );
+    let back = format!(
+        "{cable}{blue}{blue}{}{}{}{was}",
+        set_light(LightZone::Logo, Spectrum, None),
+        lights([Spectrum, Static]),
+        set_light(LightZone::Wheel, Spectrum, None),
+    );
+    let (code, out, _) = lights_all(&back, &["put-back", "--yes", "--same-device", NAME]);
+    assert!(
+        code == 0 && out.ends_with("Confirmed: All colours, as before.\n1 of 1 confirmed.\n"),
+        "{out}"
+    );
+    assert_eq!(lights_all(START, &["put-back"]).0, 1, "nothing is left");
+}

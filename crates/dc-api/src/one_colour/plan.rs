@@ -42,6 +42,8 @@ pub struct Change {
     pub becomes: InputSetting,
     /// What there is to go back to; `None` when this change is itself the way back.
     pub before: Option<Before>,
+    /// What the device said when this was worked out. It is sent only while that is so.
+    pub saw: Option<InputSetting>,
 }
 
 /// What would be lost on a device: the settings that cannot be put back, with what each shows now. The person agrees to
@@ -98,7 +100,7 @@ pub struct Deed {
     pub line: String,
     /// What its lights show then.
     pub shows: Shows,
-    /// Why what it has now could not be put back; `None` when it can.
+    /// Why this could not be put back; `None` when it can. Without anything in `loses` it was so before this change.
     pub no_way_back: Option<String>,
     /// The same, to agree to.
     pub loses: Losses,
@@ -291,6 +293,7 @@ impl Desk<'_> {
         if now.as_ref() == Some(&becomes) {
             return;
         }
+        let saw = now.clone();
         let before = match now {
             None => Before::Lost(None),
             Some(now) if self.moved.contains(&becomes.field()) => Before::Moved(now),
@@ -303,6 +306,7 @@ impl Desk<'_> {
             sends,
             becomes,
             before: Some(before),
+            saw,
         });
     }
 
@@ -492,6 +496,10 @@ pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     let Some(settings) = &device.settings else {
         return Plan::NotRead;
     };
+    let whose = Whose::of(device);
+    if !kept.knows_profile(settings, &whose) {
+        return Plan::LeftOut(words::NO_PROFILE.to_owned());
+    }
     let zones = zones(settings);
     let has = |field| settings.offers.iter().any(|o| o.field == field);
     if zones.is_empty() && !has(InputField::KeyLight) {
@@ -500,7 +508,7 @@ pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     let mut desk = Desk {
         settings,
         kept,
-        whose: Whose::of(device),
+        whose: whose.clone(),
         moved: kept.moved(device),
         changes: Vec::new(),
         targets: Vec::new(),
@@ -532,10 +540,20 @@ pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     if settings.values.values().any(stale) {
         return Plan::NotRead;
     }
-    match wish {
+    let mut told = match wish {
         Wish::Colour(colour) => for_colour(settings, colour, &parts, changes, targets),
         Wish::Off => for_off(settings, &parts, changes, targets),
+    };
+    if let Plan::Does(deed) = &mut told
+        && deed.no_way_back.is_none()
+        && deed
+            .changes
+            .iter()
+            .any(|c| kept.is_lost(&whose, c.becomes.field()))
+    {
+        deed.no_way_back = Some(words::LOST_BEFORE.to_owned());
     }
+    told
 }
 
 type Parts = [(Option<LightZone>, Part)];

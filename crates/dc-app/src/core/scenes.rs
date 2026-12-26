@@ -26,6 +26,16 @@ pub(super) struct Putting {
     told: bool,
 }
 
+/// Whether one colour sets this too.
+const fn is_light(item: &Item) -> bool {
+    matches!(
+        item,
+        Item::Input(
+            InputSetting::Light(..) | InputSetting::Brightness(..) | InputSetting::KeyLight(_)
+        )
+    )
+}
+
 /// How a change that was asked of a hub stands.
 pub(super) fn stands<S: PartialEq>(
     ask: &crate::view::input::Ask<'_, S>,
@@ -75,10 +85,7 @@ impl AppCore {
         if let Some(run) = &mut self.scenes.run {
             run.changed_by_hand(id, item);
         }
-        if let Item::Input(
-            InputSetting::Light(..) | InputSetting::Brightness(..) | InputSetting::KeyLight(_),
-        ) = item
-        {
+        if is_light(item) {
             self.leave_lights_of(id);
         }
     }
@@ -107,6 +114,10 @@ impl AppCore {
                 Do::Set(id, item) => {
                     if run.by() == By::Program {
                         self.sent_by_program(id, &item);
+                    }
+                    // The scene is the newer wish: a run that waits for it does not go on with this device.
+                    if is_light(&item) {
+                        self.leave_lights_of(id);
                     }
                     self.send(&mut run, id, item);
                 }

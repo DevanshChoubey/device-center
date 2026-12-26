@@ -44,6 +44,7 @@ pub use dc_core::input_keys::{
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
 pub use key_words::{function_word, key_action_word, key_change};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
+pub(crate) use list::same_device;
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
 pub use words::{
     distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,

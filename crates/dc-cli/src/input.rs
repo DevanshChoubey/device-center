@@ -121,6 +121,10 @@ pub(crate) enum InputCommand {
         /// device.
         #[arg(long, value_name = "DEVICE")]
         changed_elsewhere: Vec<String>,
+        /// With `put-back`: this is the device whose lights were kept at another port or by another connection. Give it
+        /// once for each such device.
+        #[arg(long, value_name = "DEVICE")]
+        same_device: Vec<String>,
     },
 }
 
@@ -166,11 +170,13 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             yes,
             no_way_back,
             changed_elsewhere,
+            same_device,
         } => {
             let options = lights_all::Options {
                 yes: *yes && !dry_run,
                 no_way_back,
                 changed_elsewhere,
+                same_device,
             };
             lights_all::run(cli, &devices, *light, &options)
         }

@@ -781,3 +781,29 @@ fn a_stored_profile_is_written_as_the_page_of_the_mouse_writes_it() {
     assert_ne!(sent.len(), 0);
     assert_eq!(sent, own);
 }
+
+/// Each stored profile has lights of its own: what one had never goes to the other.
+#[test]
+fn what_one_stored_profile_had_does_not_go_to_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let hero = hero(dir.path()).with_two();
+    let was = hero.with(|m| (m.profile.clone(), m.second.clone()));
+    let rig = rig_in(dir, vec![member(hero.clone())]);
+    assert_eq!(rig.put(Wish::Colour(BLUE)).count(), (1, 1));
+    hero.with(|m| m.on_second = true);
+    let back = rig.back();
+    assert!(
+        matches!(end(&back, "HERO"), End::LeftOut(why) if why.contains("another stored profile")),
+        "{:?}",
+        back.lines()
+    );
+    assert_eq!(hero.with(|m| m.second.clone()), was.1);
+    // The second one gets a colour too, and each has its own again.
+    let run = rig.put(Wish::Colour(BLUE));
+    assert_eq!(run.count(), (1, 1), "{:?}", run.lines());
+    assert_eq!(rig.back().count(), (1, 1));
+    assert_eq!(hero.with(|m| m.second.clone()), was.1);
+    hero.with(|m| m.on_second = false);
+    assert_eq!(rig.back().count(), (1, 1));
+    assert_eq!(hero.with(|m| m.profile.clone()), was.0);
+}

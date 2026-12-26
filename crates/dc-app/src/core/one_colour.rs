@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use dc_api::input_devices::InputState;
 use dc_api::one_colour::{
-    Do, Goal, Kept, Plan, Run, Shows, Wish, changed_elsewhere, changes_elsewhere, has_light, plan,
+    Do, Goal, Kept, MayBeSame, Plan, Run, Shows, Wish, changed_elsewhere, changes_elsewhere,
+    has_light, may_be_same, plan,
 };
 use dc_api::scenes::Item;
 use dc_core::DeviceId;
@@ -97,7 +98,7 @@ impl AppCore {
         if self.one_colour.back_wanted && self.one_colour.reading().is_none() {
             self.one_colour.back_wanted = false;
             changed = true;
-            if self.elsewhere().is_empty() {
+            if self.elsewhere().is_empty() && self.may_be_same().is_empty() {
                 self.put_lights_back();
             } else {
                 self.one_colour.step = Step::AskBack;
@@ -206,10 +207,21 @@ impl AppCore {
             .collect()
     }
 
+    /// What is kept under another port or connection and may be of a device that is here.
+    #[must_use]
+    pub fn may_be_same(&self) -> Vec<MayBeSame> {
+        let kept = self.kept_lights();
+        kept.map_or_else(Vec::new, |k| may_be_same(self.input_devices.list(), &k))
+    }
+
     fn put_lights_back(&mut self) {
         let Some(kept) = self.kept_lights() else {
             return;
         };
+        let said = self.may_be_same().into_iter();
+        let said = said.filter(|s| self.one_colour.is_same(s.was, s.is));
+        let said: Vec<_> = said.map(|s| s.edit).collect();
+        let kept = kept.with(&said);
         let seen = self.input_devices.list().iter();
         let seen = seen.map(|d| (d.peripheral.id, changes_elsewhere(d, &kept)));
         let seen = seen.collect();
@@ -219,7 +231,7 @@ impl AppCore {
             (id, name)
         };
         let devices: Vec<_> = kept.devices().into_iter().map(named).collect();
-        let run = Run::back(kept, &devices, &seen);
+        let run = Run::back(kept, &devices, &seen).after(said);
         self.start_lights(run);
         self.one_colour.wish = None;
     }
@@ -284,8 +296,18 @@ impl AppCore {
                 page.back_wanted = true;
                 self.look_at_lights();
             }
+            OneIntent::Same(was, is, yes) => {
+                // What is kept of one goes to one, and one gets it of one.
+                page.same.retain(|(w, i)| *w != was && *i != is);
+                if yes {
+                    page.same.insert((was, is));
+                }
+            }
             OneIntent::PutBackNow => self.put_lights_back(),
-            OneIntent::Cancel => page.step = Step::Before,
+            OneIntent::Cancel => {
+                page.start_over();
+                page.step = Step::Before;
+            }
             OneIntent::Forget => {
                 page.start_over();
                 page.step = Step::AskForget;
@@ -343,6 +365,12 @@ impl AppCore {
     /// Takes in what the disk did, and nothing else.
     pub fn one_colour_polls(&mut self) {
         self.one_colour.poll();
+    }
+
+    /// As if a program put this scene on.
+    pub fn scene_by_program(&mut self, name: &str) -> bool {
+        use dc_api::scenes::{By, Group};
+        self.put_on(Group::Scenes, name, By::Program, false)
     }
 
     /// As if the person put this scene on.

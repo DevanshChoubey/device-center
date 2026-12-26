@@ -1,5 +1,5 @@
 //! A long random walk over one colour on all devices: the app and a stand-in for `dcx` with one file, on two mice that
-//! are alike and two other devices. After every step what the lights were before our first colour is still kept, or was
+//! are alike, of which one is also used by another connection, and three other devices, one with stored profiles. After every step what the lights were before our first colour is still kept, or was
 //! confirmed back, or was given up by the person; nothing goes out after the person chose something else; and "as before"
 //! is only said when it is so.
 //!
@@ -27,7 +27,8 @@ use dc_api::input_devices::{
     LightEffect, LightZone, Limits, Offer,
 };
 use dc_api::one_colour::{
-    Do, Goal, Kept, Losses, Plan, Run, State, Store, Wish, changes_elsewhere, plan, plan_back,
+    Do, Goal, Kept, Losses, MayBeSame, Plan, Run, State, Store, Wish, changes_elsewhere,
+    may_be_same, plan, plan_back,
 };
 use dc_api::peripherals::{Kind, Peripheral};
 use dc_api::scenes::{Item, Library, Part, Reach, Scene};
@@ -37,7 +38,7 @@ use dc_app::input_devices::{Answer, InputHub, InputService};
 use dc_app::one_colour::{OneColour, OneIntent, Step};
 use dc_app::route::Route;
 use dc_app::scenes::SceneHub;
-use dc_core::DeviceId;
+use dc_core::{DeviceId, ReadError, Reading};
 use rig::inputs::{away, can, device, light, percent_offer, settings};
 use rig::{Rig, Screen, ThemeMode};
 
@@ -53,8 +54,8 @@ const APP: usize = 0;
 const DCX: usize = 1;
 
 type Values = BTreeMap<InputField, InputSetting>;
-/// A port and a setting of the device there.
-type At = (u8, InputField);
+/// A port, the stored profile in use, and a setting of the device there.
+type At = (u8, u8, InputField);
 
 fn id(port: u8) -> DeviceId {
     DeviceId::from_bytes([port; 16])
@@ -92,9 +93,28 @@ struct Real {
     looks: InputSnapshot,
     offers: Vec<Offer>,
     has: Values,
+    /// The lights of its other stored profile, for one that has two, and which one is in use.
+    other: Values,
+    in_use: u8,
     awake: bool,
-    /// What one colour set and nothing else changed since.
-    ours: BTreeSet<InputField>,
+    /// What one colour set and nothing else changed since, by profile.
+    ours: BTreeSet<(u8, InputField)>,
+}
+
+impl Real {
+    /// What it has in this profile.
+    fn values(&self, profile: u8) -> &Values {
+        if profile == self.in_use {
+            &self.has
+        } else {
+            &self.other
+        }
+    }
+
+    fn lights(&self) -> Vec<InputField> {
+        let all = self.has.keys().copied();
+        all.filter(|f| *f != InputField::Profile).collect()
+    }
 }
 
 /// A change that a program asked for.
@@ -102,8 +122,8 @@ struct Asked {
     who: usize,
     port: u8,
     setting: InputSetting,
-    /// Once the device got it: what it had, whether that was ours, and whether it took it.
-    came: Option<(InputSetting, bool, bool)>,
+    /// Once the device got it: its profile, what it had, whether that was ours, and whether it took it.
+    came: Option<(u8, InputSetting, bool, bool)>,
     /// Its program ended before it went out.
     dead: bool,
 }
@@ -118,6 +138,8 @@ struct World {
     deaf: bool,
     /// For so many steps the app has no answer to what it reads.
     slow: usize,
+    /// For so many readings the question for the profile has no answer.
+    mute: usize,
 }
 
 impl World {
@@ -130,12 +152,19 @@ impl World {
         let mut s = real.looks.clone();
         s.peripheral.id = id(port);
         s.plugged = id(port);
-        let all: Vec<_> = real
-            .offers
-            .iter()
-            .map(|o| (o.clone(), has[&o.field].clone()))
-            .collect();
-        s.settings = Some(settings(&all));
+        if port > 10 {
+            // By its cable: another number, and the name as another part of the device writes it.
+            s.ids.1 ^= 1;
+        }
+        let said = real.offers.iter().filter(|o| has.contains_key(&o.field));
+        let said: Vec<_> = said.map(|o| (o.clone(), has[&o.field].clone())).collect();
+        let mut settings = settings(&said);
+        if said.len() < real.offers.len() {
+            let none = Reading::Error(ReadError::NoReply);
+            settings.values.insert(InputField::Profile, none);
+            settings.offers.clone_from(&real.offers);
+        }
+        s.settings = Some(settings);
         s
     }
 
@@ -166,9 +195,24 @@ impl World {
         if !real.awake {
             return Err(ApiError::NotConnected);
         }
-        let has = real.has.clone();
+        let mut has = real.has.clone();
+        if self.mute > 0 && has.remove(&InputField::Profile).is_some() {
+            self.mute -= 1;
+        }
         self.read[who].insert(port, (has, false));
         Ok(())
+    }
+
+    /// The device says what it has now, and both programs hear it: as when one reads it again after its own change.
+    fn says(&mut self, port: u8) {
+        let Some(has) = self.real(port).map(|r| r.has.clone()) else {
+            return;
+        };
+        for read in &mut self.read {
+            if let Some((heard, _)) = read.get_mut(&port).filter(|(_, old)| !*old) {
+                heard.clone_from(&has);
+            }
+        }
     }
 
     fn change(&mut self, number: usize) -> Result<WriteOutcome, ApiError> {
@@ -184,21 +228,26 @@ impl World {
         let offer = real.offers.iter().find(|o| o.field == setting.field());
         assert!(offer.unwrap().takes(&setting), "{setting:?}");
         let was = real.has[&setting.field()].clone();
-        let was_ours = real.ours.contains(&setting.field());
+        let profile = real.in_use;
+        let was_ours = real.ours.contains(&(profile, setting.field()));
         if gone || !real.awake {
             // It was tried: a program cannot be sure that nothing came through, so it keeps what was there.
-            self.asked[number].came = Some((was, was_ours, false));
+            self.asked[number].came = Some((profile, was, was_ours, false));
             return Err(ApiError::NotConnected);
         }
         if !deaf {
             real.has.insert(setting.field(), setting.clone());
         }
-        self.asked[number].came = Some((was, was_ours, !deaf));
+        self.asked[number].came = Some((profile, was, was_ours, !deaf));
         if deaf {
             return Ok(WriteOutcome::NotConfirmed);
         }
-        if let Some((has, _)) = self.read[who].get_mut(&port) {
-            has.insert(setting.field(), setting);
+        let scene = is_purple(&setting);
+        for (reader, read) in self.read.iter_mut().enumerate() {
+            // The scene is of the app; `dcx` hears of it as of any other change ([`World::says`]).
+            if let Some((has, _)) = read.get_mut(&port).filter(|_| reader == who || scene) {
+                has.insert(setting.field(), setting.clone());
+            }
         }
         Ok(WriteOutcome::Confirmed)
     }
@@ -282,6 +331,10 @@ fn shows(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> InputS
     InputSetting::Light(zone, light(effect, colour, None))
 }
 
+fn is_purple(setting: &InputSetting) -> bool {
+    matches!(setting, InputSetting::Light(_, l) if l.colour == Some(PURPLE))
+}
+
 fn is_wave(setting: &InputSetting) -> bool {
     matches!(setting, InputSetting::Light(_, l) if l.effect == LightEffect::Wave)
 }
@@ -295,7 +348,7 @@ fn nearest(setting: &InputSetting) -> InputSetting {
     }
 }
 
-/// Two mice alike, a mouse of another model, and a keyboard with a brightness and no Off.
+/// Two mice alike, a mouse of another model, a keyboard with a brightness and no Off, and a mouse with stored profiles.
 fn bench() -> Bench {
     let red = Some(THEIRS[0]);
     let real = |ports: [u8; 2], name, kind, all: Vec<(Offer, InputSetting)>| Real {
@@ -304,6 +357,8 @@ fn bench() -> Bench {
         looks: device(ports[0], name, kind, true),
         offers: all.iter().map(|(o, _)| o.clone()).collect(),
         has: all.into_iter().map(|(o, v)| (o.field, v)).collect(),
+        other: Values::new(),
+        in_use: 0,
         awake: true,
         ours: BTreeSet::new(),
     };
@@ -321,6 +376,16 @@ fn bench() -> Bench {
     let waving = shows(LightZone::Logo, LightEffect::Wave, None);
     let still = shows(LightZone::Keys, LightEffect::Static, red);
     let dim = InputSetting::Brightness(LightZone::Keys, 40);
+    let choices = can(InputField::Profile, Limits::Choices(vec![0, 1]));
+    let logo = |colour| shows(LightZone::Logo, LightEffect::Static, Some(colour));
+    let first = vec![
+        (choices, InputSetting::Profile(0)),
+        (lamp(LightZone::Logo, &ALL), logo(THEIRS[1])),
+    ];
+    let mut stored = real([5, 15], "Stored mouse", Kind::Mouse, first);
+    stored.other = stored.has.clone();
+    let second = [InputSetting::Profile(1), logo(THEIRS[2])];
+    stored.other.extend(second.map(|v| (v.field(), v)));
     let bench = Bench::default();
     bench.with(|w| {
         w.all = vec![
@@ -341,6 +406,7 @@ fn bench() -> Bench {
                     (percent_offer(LightZone::Keys, 25), dim),
                 ],
             ),
+            stored,
         ];
     });
     bench
@@ -354,6 +420,16 @@ enum First {
     Wave,
     /// It was one of ours, from the other port: that is not to be called what it had.
     Ours,
+}
+
+fn first_of(was: &InputSetting, was_ours: bool) -> First {
+    if was_ours {
+        First::Ours
+    } else if is_wave(was) {
+        First::Wave
+    } else {
+        First::Had(was.clone())
+    }
 }
 
 /// What the person said to one program.
@@ -383,8 +459,12 @@ struct Walk {
     waiting: Vec<(usize, Goal)>,
     /// The lines of each program whose end was looked at.
     ended: [BTreeSet<DeviceId>; 2],
-    /// The other program sent something during the run, so its lights can be different again.
-    mixed: bool,
+    /// The ports whose lights a scene set since the last run of each program began: its lines can be older than that.
+    scened: [BTreeSet<u8>; 2],
+    /// Whether the app was sending when the book was last kept.
+    sending: bool,
+    /// What the person said is one device, and to whom: the program, its port then, its port now, and the profile.
+    pairs: Vec<(usize, u8, u8, u8)>,
     seed: u64,
     trace: Vec<String>,
     /// The app ends now: what is confirmed at this moment stays in the file, for nobody is there to take it out.
@@ -424,6 +504,9 @@ impl Walk {
         scene
             .parts
             .extend(purple(&[4, 14], "Keyboard", &[LightZone::Keys]));
+        scene
+            .parts
+            .extend(purple(&[5, 15], "Stored mouse", &[LightZone::Logo]));
         rig.core_mut().scenes = SceneHub::with(Library {
             scenes: vec![scene],
             ..Library::default()
@@ -440,7 +523,9 @@ impl Walk {
             booked: 0,
             waiting: Vec::new(),
             ended: Default::default(),
-            mixed: false,
+            scened: Default::default(),
+            sending: false,
+            pairs: Vec::new(),
             ends: false,
             seed,
             trace: Vec::new(),
@@ -493,6 +578,7 @@ impl Walk {
             ..Said::default()
         };
         self.ended[APP].clear();
+        self.new_run();
     }
 
     /// The app goes on until it waits for something other than its own disk.
@@ -530,6 +616,9 @@ impl Walk {
             Some(Do::Keep(edits)) => {
                 run.was_kept(self.store.edit(&edits));
                 if edits.len() == 1 && run.turn().is_some() {
+                    if run.goal() != Goal::Back && self.dice.one_in(12) {
+                        return self.killed_after_the_note(&run, &format!("{edits:?}"));
+                    }
                     // The change follows at once.
                     self.dcx = Some(run);
                     return self.step_dcx();
@@ -563,35 +652,76 @@ impl Walk {
         }
     }
 
+    /// `dcx` ends after it has noted a light and before it changes it. What it noted is what the light has now.
+    fn killed_after_the_note(&mut self, run: &Run, noted: &str) {
+        self.trace.push("dcx: killed after a note".to_owned());
+        self.note("killed after a note");
+        self.store.end();
+        let kept = Kept::load(&self.dir).unwrap();
+        let line = run.lines().iter().find(|l| Some(l.id) == run.turn());
+        let line = line.unwrap();
+        let port = port_of(line.id);
+        // The note has this light's change.
+        let next = |t: &&InputSetting| noted.contains(&format!("becomes: {t:?}"));
+        let field = line.targets.iter().find(next).map(InputSetting::field);
+        if let Some(field) = field {
+            let (profile, ours) = self.bench.with(|w| {
+                let real = w.all.iter().find(|r| r.ports.contains(&port)).unwrap();
+                (real.in_use, real.ours.contains(&(real.in_use, field)))
+            });
+            let at = (port, profile, field);
+            let first = first_of(&self.has(at), ours);
+            if !self.first.contains_key(&at) && self.is_kept(&kept, at, &first) {
+                self.first.insert(at, first);
+            }
+        }
+        self.keep_book();
+    }
+
     // The book.
 
     /// Takes in what was asked, what came of it, and how lines ended.
     fn keep_book(&mut self) {
+        let sending = self.step_of() == Step::Sending;
+        if sending && !self.sending {
+            // It was asked for while a scene was put on, and begins after that.
+            self.scened[APP].clear();
+        }
+        self.sending = sending;
         let goals = [
             self.rig.core().one_colour.run().map(Run::goal),
             self.dcx.as_ref().map(Run::goal),
         ];
         let asked = self.bench.with(|w| {
             let new = w.asked[self.booked..].iter();
-            new.map(|a| (a.who, a.setting.clone())).collect::<Vec<_>>()
+            let new = new.map(|a| (a.who, a.port, a.setting.clone()));
+            new.collect::<Vec<_>>()
         });
-        for (who, setting) in asked {
+        for (who, port, setting) in asked {
             let number = self.booked;
             self.booked += 1;
-            let purple = matches!(&setting, InputSetting::Light(_, l) if l.colour == Some(PURPLE));
-            if purple {
+            // A run can put back what the scene had set before.
+            let run = self.rig.core().one_colour.run().and_then(Run::asked);
+            let of_run = who == DCX || run == Some(Do::Set(id(port), setting.clone()));
+            if is_purple(&setting) && !of_run {
                 self.note("scene");
-                // It comes right behind the last change of a run, whose end is told a moment later.
-                self.mixed = true;
+                self.trace.push(format!("  the scene sets {port}"));
+                self.scened.iter_mut().for_each(|s| {
+                    s.insert(port);
+                });
                 continue;
             }
-            self.trace.push(format!("  {who} sends {setting:?}"));
+            self.check(
+                who == DCX || !self.scened[APP].contains(&port),
+                "the run goes on with a device that a scene has set since",
+            );
+            self.trace
+                .push(format!("  {who} sends {setting:?} to {port}"));
             self.check(
                 self.said[who].may_send,
                 "something goes out after the person chose something else",
             );
             self.waiting.push((number, goals[who].unwrap()));
-            self.mixed |= goals.iter().all(Option::is_some) && self.dcx.is_some();
         }
         for (number, goal) in std::mem::take(&mut self.waiting) {
             let came = self.bench.with(|w| {
@@ -600,10 +730,13 @@ impl Walk {
             });
             match came {
                 (_, _, _, None) => self.waiting.push((number, goal)),
-                (who, port, setting, Some((was, was_ours, taken))) => match goal {
-                    Goal::Set(_) => self.coloured(who, port, &setting, &was, was_ours, taken),
-                    Goal::Back => self.put_back(who, port, &setting, &was, was_ours, taken),
-                },
+                (who, port, setting, Some((profile, was, was_ours, taken))) => {
+                    let at = (port, profile, setting.field());
+                    match goal {
+                        Goal::Set(_) => self.coloured(who, at, &was, was_ours, taken),
+                        Goal::Back => self.put_back(who, at, &setting, &was, was_ours, taken),
+                    }
+                }
             }
         }
         self.scene_took();
@@ -617,39 +750,51 @@ impl Walk {
     fn scene_took(&mut self) {
         self.bench.with(|w| {
             for real in &mut w.all {
-                let has = &real.has;
-                real.ours.retain(
-                    |f| !matches!(&has[f], InputSetting::Light(_, l) if l.colour == Some(PURPLE)),
-                );
+                let (has, in_use) = (&real.has, real.in_use);
+                real.ours
+                    .retain(|(p, f)| *p != in_use || !is_purple(&has[f]));
             }
         });
     }
 
-    fn mark(&self, port: u8, field: InputField, ours: bool) {
+    /// The book has nothing of this light any more. It is still ours while the book has it for the other port.
+    fn release(&mut self, at: At) {
+        self.first.remove(&at);
+        let ports = self.bench.with(|w| {
+            let real = w.all.iter().find(|r| r.ports.contains(&at.0));
+            real.unwrap().ports
+        });
+        let left = |port: &u8| self.first.contains_key(&(*port, at.1, at.2));
+        if !ports.iter().any(left) {
+            self.mark(at, false);
+        }
+    }
+
+    fn mark(&self, (port, profile, field): At, ours: bool) {
         self.bench.with(|w| {
             // By the port where it is: it can have been moved since.
             if let Some(real) = w.all.iter_mut().find(|r| r.ports.contains(&port)) {
                 if ours {
-                    real.ours.insert(field);
+                    real.ours.insert((profile, field));
                 } else {
-                    real.ours.remove(&field);
+                    real.ours.remove(&(profile, field));
                 }
             }
         });
     }
 
-    fn coloured(
-        &mut self,
-        who: usize,
-        port: u8,
-        setting: &InputSetting,
-        was: &InputSetting,
-        was_ours: bool,
-        taken: bool,
-    ) {
+    fn coloured(&mut self, who: usize, at: At, was: &InputSetting, was_ours: bool, taken: bool) {
         self.note("coloured");
-        let at = (port, setting.field());
         let new = !self.first.contains_key(&at);
+        // Our colour can also be the very one that it had at its other port before.
+        let had_it = |((port, _, field), first): (&At, &First)| {
+            let same = self.bench.with(|w| {
+                let real = w.all.iter().find(|r| r.ports.contains(&at.0));
+                real.unwrap().ports.contains(port)
+            });
+            same && *field == at.2 && *first == First::Had(was.clone())
+        };
+        let was_ours = was_ours && !(new && self.first.iter().any(had_it));
         let from_other_port = was_ours && new;
         if is_wave(was) || (from_other_port && matches!(was, InputSetting::Light(..))) {
             let what = if from_other_port { "moved" } else { "wave" };
@@ -662,48 +807,40 @@ impl Walk {
             );
         }
         if new {
-            let first = if was_ours {
-                First::Ours
-            } else if is_wave(was) {
-                First::Wave
-            } else {
-                First::Had(was.clone())
-            };
-            self.first.insert(at, first);
+            self.first.insert(at, first_of(was, was_ours));
         }
         if taken {
             self.said[who].run_yes.remove(&at);
-            self.mark(port, setting.field(), true);
+            self.mark(at, true);
         }
     }
 
     fn put_back(
         &mut self,
         who: usize,
-        port: u8,
+        at: At,
         setting: &InputSetting,
         was: &InputSetting,
         was_ours: bool,
         taken: bool,
     ) {
         self.note("put back");
-        let at = (port, setting.field());
+        self.said_the_same(|(by, _, is, _)| (by, is) == (who, at.0));
         match self.first.get(&at) {
-            // A second program can have put it back a moment ago.
-            None => self.check(self.mixed, "something is put back that nobody changed"),
+            None => self.fail("something is put back that nobody changed"),
             Some(First::Had(had)) => self.check(
                 had == setting || nearest(had) == *setting,
                 &format!("{setting:?} is put back, and it had {had:?}"),
             ),
             // It cannot be told from the person's own brightness.
-            Some(First::Ours) if matches!(at.1, InputField::Brightness(_)) => {}
+            Some(First::Ours) if matches!(at.2, InputField::Brightness(_)) => {}
             Some(first @ (First::Wave | First::Ours)) => {
                 self.fail(&format!("{setting:?} is put back for {first:?}"));
             }
         }
-        if !was_ours && was != setting && !self.mixed {
+        if !was_ours && was != setting {
             self.check(
-                self.said[who].seen.contains(&(port, was.clone())),
+                self.said[who].seen.contains(&(at.0, was.clone())),
                 &format!("{was:?} of something else was undone, and nobody was asked"),
             );
         }
@@ -711,7 +848,7 @@ impl Walk {
             if !self.ends {
                 self.first.remove(&at);
             }
-            self.mark(port, setting.field(), false);
+            self.mark(at, false);
         }
     }
 
@@ -727,9 +864,8 @@ impl Walk {
         } else {
             self.dcx.as_ref()
         };
-        let Some(run) = run.filter(|r| r.goal() == Goal::Back) else {
-            return;
-        };
+        let Some(run) = run else { return };
+        let goal = run.goal();
         let new = run
             .lines()
             .iter()
@@ -738,7 +874,7 @@ impl Walk {
             .map(|l| {
                 (
                     l.id,
-                    l.outcome(Goal::Back).unwrap(),
+                    l.outcome(goal).unwrap(),
                     l.targets.clone(),
                     l.is_well(),
                 )
@@ -746,21 +882,33 @@ impl Walk {
             .collect();
         for (id, said, targets, well) in new {
             self.ended[who].insert(id);
-            if !well || self.mixed {
+            let port = port_of(id);
+            // What a device did not say, because it slept, nobody can know.
+            let heard = self.bench.with(|w| {
+                let awake = w.real(port).is_some_and(|r| r.awake);
+                awake && w.read[who].get(&port).is_some_and(|(_, old)| !*old)
+            });
+            // A scene comes right behind the last change of a run, whose end is told a moment later.
+            if !well || !heard || self.scened[who].contains(&port) {
                 continue;
             }
-            self.note("as before");
-            let port = port_of(id);
-            let has = self.bench.with(|w| w.real(port).map(|r| r.has.clone()));
-            let Some(has) = has else { continue };
+            let real = self
+                .bench
+                .with(|w| w.real(port).map(|r| (r.in_use, r.has.clone())));
+            let Some((in_use, has)) = real else { continue };
             for target in &targets {
                 self.check(
                     has[&target.field()] == *target,
                     &format!("{said:?}, and it has {has:?}"),
                 );
             }
-            let lost = |((p, field), first): (&At, &First)| {
-                *p == port && *first == First::Wave && !is_wave(&has[field])
+            if goal != Goal::Back {
+                self.note("confirmed");
+                continue;
+            }
+            self.note("as before");
+            let lost = |((p, profile, field), first): (&At, &First)| {
+                (*p, *profile) == (port, in_use) && *first == First::Wave && !is_wave(&has[field])
             };
             let left = self.first.iter().any(lost);
             self.check(
@@ -771,10 +919,10 @@ impl Walk {
     }
 
     /// Whether the file has this.
-    fn is_kept(&self, kept: &Kept, (port, field): At, first: &First) -> bool {
+    fn is_kept(&self, kept: &Kept, (port, profile, field): At, first: &First) -> bool {
         let probe = self.bench.with(|w| {
             let real = w.all.iter().find(|r| r.ports.contains(&port)).unwrap();
-            World::drawn(real, port, &real.has)
+            World::drawn(real, port, real.values(profile))
         });
         let (targets, said) = match plan_back(&probe, kept) {
             Plan::Does(deed) => (deed.targets, deed.line),
@@ -804,16 +952,25 @@ impl Walk {
         }
     }
 
-    fn has(&self, (port, field): At) -> InputSetting {
+    fn has(&self, (port, profile, field): At) -> InputSetting {
         self.bench.with(|w| {
             let real = w.all.iter().find(|r| r.ports.contains(&port));
-            real.unwrap().has[&field].clone()
+            real.unwrap().values(profile)[&field].clone()
         })
     }
 
     /// What was before our first colour is in the file, or the light has it again.
     fn look_at_file(&mut self) {
         let kept = Kept::load(&self.dir).unwrap();
+        // Whether the file has one of the pairs under its port now yet.
+        let moved = |(_, was, _, profile): &(usize, u8, u8, u8)| {
+            let mut first = self.first.iter();
+            first.any(|(at, first)| {
+                (at.0, at.1) == (*was, *profile) && !self.is_kept(&kept, *at, first)
+            })
+        };
+        let moved: Vec<_> = self.pairs.iter().copied().filter(moved).collect();
+        self.said_the_same(|pair| moved.contains(&pair));
         for (at, first) in self.first.clone() {
             let now = self.has(at);
             let again = match &first {
@@ -825,9 +982,31 @@ impl Walk {
             if self.is_kept(&kept, at, &first) {
                 continue;
             }
+            if self.pairs.iter().any(|(_, was, ..)| *was == at.0) {
+                // It is kept at the port where the person said that this device is now.
+                self.said_the_same(|(_, was, ..)| was == at.0);
+                return self.look_at_file();
+            }
             self.check(again, &format!("{at:?} had {first:?}, and that is lost"));
-            self.first.remove(&at);
-            self.mark(at.0, at.1, false);
+            self.release(at);
+        }
+    }
+
+    /// The file has it now that these are one device.
+    fn said_the_same(&mut self, which: impl Fn((usize, u8, u8, u8)) -> bool) {
+        let (now, later) = self.pairs.iter().copied().partition(|p| which(*p));
+        self.pairs = later;
+        let now: Vec<(usize, u8, u8, u8)> = now;
+        for (_, was, is, profile) in now {
+            self.note("the same");
+            for (at, first) in self.first.clone() {
+                let to = (is, profile, at.2);
+                let free = matches!(self.first.get(&to), None | Some(First::Ours));
+                if (at.0, at.1) == (was, profile) && free {
+                    self.first.remove(&at);
+                    self.first.insert(to, first);
+                }
+            }
         }
     }
 
@@ -847,16 +1026,25 @@ impl Walk {
         self.said[APP].yes.clear();
     }
 
+    /// The app's last run is gone, and with it what was said of which device is which. Until then it can be tried again.
+    fn new_run(&mut self) {
+        self.pairs.retain(|(who, ..)| *who != APP);
+    }
+
     /// The lights that `deed` would lose, which the person says yes to.
-    fn lost(port: u8, loses: &Losses, plan: &Plan) -> Vec<At> {
+    fn lost(one: &InputSnapshot, loses: &Losses, plan: &Plan) -> Vec<At> {
         let Plan::Does(deed) = plan else {
             return Vec::new();
         };
         assert_eq!(*loses, deed.loses);
+        let port = port_of(one.peripheral.id);
+        let profile = &one.settings.as_ref().unwrap().values;
+        let profile = profile.get(&InputField::Profile).and_then(Reading::value);
+        let profile = profile.map_or(0, |p| u8::from(*p.shown() == InputSetting::Profile(1)));
         let gone =
             |c: &&dc_api::one_colour::Change| c.before.as_ref().is_some_and(|b| !b.goes_back());
         let gone = deed.changes.iter().filter(gone);
-        gone.map(|c| (port, c.becomes.field())).collect()
+        gone.map(|c| (port, profile, c.becomes.field())).collect()
     }
 
     fn on_the_page(&mut self) {
@@ -885,7 +1073,8 @@ impl Walk {
                 for id in failed.collect::<Vec<_>>() {
                     self.ended[APP].remove(&id);
                 }
-                self.mixed = self.dcx.is_some();
+                self.said[APP].seen.clear();
+                self.scened[APP].clear();
                 self.does(OneIntent::Again);
             }
             _ => {
@@ -911,8 +1100,7 @@ impl Walk {
             if sending || loses.is_empty() {
                 continue;
             }
-            let port = port_of(one.peripheral.id);
-            self.said[APP].yes.extend(Self::lost(port, &loses, &told));
+            self.said[APP].yes.extend(Self::lost(&one, &loses, &told));
             self.does(OneIntent::Turn(one.peripheral.id, true, loses));
         }
     }
@@ -941,7 +1129,8 @@ impl Walk {
             .push(format!("app: sends {wish:?} to {}", list.len()));
         self.said[APP].may_send = true;
         self.said[APP].run_yes = std::mem::take(&mut self.said[APP].yes);
-        self.mixed = self.dcx.is_some();
+        self.scened[APP].clear();
+        self.new_run();
         self.does(OneIntent::Send(list));
     }
 
@@ -967,10 +1156,16 @@ impl Walk {
             Step::AskBack => {
                 self.trace.push("app: puts back all the same".to_owned());
                 let kept = self.rig.core().one_colour.kept().unwrap().clone().unwrap();
-                self.said[APP].seen = self.shown(APP, &kept);
+                self.new_run();
+                let pairs = self.truly_same(APP, self.rig.core().may_be_same());
+                for pair in &pairs {
+                    self.does(OneIntent::Same(pair.was, pair.is, true));
+                }
+                let edits: Vec<_> = pairs.into_iter().map(|p| p.edit).collect();
+                self.said[APP].seen = self.shown(APP, &kept.with(&edits));
                 self.said[APP].may_send = true;
                 self.ended[APP].clear();
-                self.mixed = self.dcx.is_some();
+                self.scened[APP].clear();
                 self.note("asked");
                 self.does(OneIntent::PutBackNow);
             }
@@ -983,10 +1178,30 @@ impl Walk {
                 self.said[APP].seen.clear();
                 self.said[APP].may_send = true;
                 self.ended[APP].clear();
-                self.mixed = self.dcx.is_some();
+                self.scened[APP].clear();
                 self.does(OneIntent::PutBack);
             }
         }
+    }
+
+    /// Those of `pairs` that are one device in truth, each once: the person knows. At times they do not say so.
+    fn truly_same(&mut self, who: usize, pairs: Vec<MayBeSame>) -> Vec<MayBeSame> {
+        let mut taken = BTreeSet::new();
+        let mut same = Vec::new();
+        for pair in pairs {
+            let (was, is) = (port_of(pair.was), port_of(pair.is));
+            let real = self.bench.with(|w| {
+                let real = w.all.iter().find(|r| r.ports.contains(&is)).unwrap();
+                real.ports.contains(&was).then_some(real.in_use)
+            });
+            let Some(profile) = real else { continue };
+            if self.dice.one_in(4) || !taken.insert(is) {
+                continue;
+            }
+            self.pairs.push((who, was, is, profile));
+            same.push(pair);
+        }
+        same
     }
 
     /// What was shown is given up: what is gone from the file then was given up by the person.
@@ -996,8 +1211,7 @@ impl Walk {
         for (at, first) in self.first.clone() {
             let had = shown.devices().iter().any(|(i, _)| *i == id(at.0));
             if had && (first == First::Ours || !self.is_kept(&kept, at, &first)) {
-                self.first.remove(&at);
-                self.mark(at.0, at.1, false);
+                self.release(at);
             }
         }
     }
@@ -1034,6 +1248,7 @@ impl Walk {
         if self.dcx.is_some() {
             if self.dice.one_in(6) {
                 self.trace.push("dcx: killed".to_owned());
+                self.keep_book();
                 self.dcx = None;
                 self.store.end();
             }
@@ -1047,12 +1262,14 @@ impl Walk {
         }
         let (list, named) = (self.list(DCX), self.dice.one_in(2));
         let kept = Kept::load(&self.dir).unwrap();
+        // What was said to the last one and not written down is forgotten.
+        self.pairs.retain(|(who, ..)| *who != DCX);
         let mut said = Said {
             may_send: true,
             ..Said::default()
         };
         self.ended[DCX].clear();
-        self.mixed = self.step_of() == Step::Sending;
+        self.scened[DCX].clear();
         let run = if self.dice.one_in(2) {
             let wish = self.wish();
             self.trace
@@ -1065,7 +1282,7 @@ impl Walk {
                     continue;
                 }
                 let id = one.peripheral.id;
-                let given_up = Self::lost(port_of(id), &deed.loses, &told);
+                let given_up = Self::lost(one, &deed.loses, &told);
                 said.run_yes.extend(given_up);
                 agreed.insert(id, deed.loses.clone());
                 go.push((id, one.peripheral.name.clone().unwrap()));
@@ -1075,6 +1292,13 @@ impl Walk {
             self.trace
                 .push(format!("dcx: put back, yes to all: {named}"));
             let (mut go, mut seen) = (Vec::new(), BTreeMap::new());
+            let pairs = if named {
+                self.truly_same(DCX, may_be_same(&list, &kept))
+            } else {
+                Vec::new()
+            };
+            let same: Vec<_> = pairs.into_iter().map(|p| p.edit).collect();
+            let kept = kept.with(&same);
             for (id, model) in kept.devices() {
                 let one = list.iter().find(|s| s.peripheral.id == id);
                 let changes = one.map_or_else(Vec::new, |s| changes_elsewhere(s, &kept));
@@ -1086,14 +1310,21 @@ impl Walk {
             if named {
                 said.seen = self.shown(DCX, &kept);
             }
-            Run::back(kept, &go, &seen)
+            Run::back(kept, &go, &seen).after(same)
         };
         self.said[DCX] = said;
         self.dcx = Some(run);
     }
 
-    /// Whether a program is between the reading of this device and its last change. That takes a moment, in which nobody
-    /// can tell a change of something else: a device has no way to say so.
+    /// Whether a change for this port is on its way. Nobody can tell a change of something else in that moment.
+    fn on_its_way(&self, port: u8) -> bool {
+        self.bench.with(|w| {
+            let waits = |(number, _): &(usize, Goal)| w.asked[*number].port == port;
+            self.waiting.iter().any(waits)
+        })
+    }
+
+    /// Whether a program is at this device, between its reading and its last change.
     fn in_turn(&self, port: u8) -> bool {
         let app = self.rig.core().one_colour.run().and_then(Run::turn);
         let dcx = self.dcx.as_ref().and_then(Run::turn);
@@ -1102,31 +1333,37 @@ impl Walk {
 
     /// Something happens to a device, or to its lights, that no colour of ours did.
     fn meanwhile(&mut self) {
-        let which = self.dice.next(4);
-        if self.in_turn(self.bench.with(|w| w.all[which].port)) && self.dice.one_in(2) {
+        // Rather to the one whose turn it is.
+        let ports = self
+            .bench
+            .with(|w| w.all.iter().map(|r| r.port).collect::<Vec<_>>());
+        let at = ports.iter().position(|p| self.in_turn(*p));
+        let which = self.dice.next(ports.len());
+        let which = at.filter(|_| self.dice.one_in(2)).unwrap_or(which);
+        let port = ports[which];
+        if self.on_its_way(port) {
             self.bench.with(|w| w.deaf = true);
             return;
         }
-        let kind = self.dice.next(8);
+        let kind = self.dice.next(9);
         let theirs = self.dice.of(&THEIRS);
         let zone = self.dice.next(2);
-        let turn = self.in_turn(self.bench.with(|w| w.all[which].port));
+        let turn = self.in_turn(port);
+        if turn && kind > 3 {
+            self.note("changed in its turn");
+        }
         let trace = self.bench.with(|w| {
             if kind == 0 {
                 w.deaf = zone == 0;
                 w.slow = zone * 6;
+                w.mute = zone * 2;
                 return "the next change is ignored, or the answers take a while".to_owned();
             }
-            if turn && kind > 3 {
-                return String::new();
-            }
             let real = &mut w.all[which];
-            let fields: Vec<InputField> = real.has.keys().copied().collect();
             match kind {
                 1 | 2 => {
                     // It sleeps for a short time only.
                     real.awake = !real.awake || kind == 2;
-                    let port = real.port;
                     for read in &mut w.read {
                         if let Some((_, old)) = read.get_mut(&port) {
                             *old = true;
@@ -1135,14 +1372,23 @@ impl Walk {
                     format!("{port} sleeps or wakes")
                 }
                 3 => {
-                    let old = real.port;
-                    real.port = real.ports[usize::from(old == real.ports[0])];
+                    real.port = real.ports[usize::from(port == real.ports[0])];
                     for read in &mut w.read {
-                        read.remove(&old);
+                        read.remove(&port);
                     }
-                    format!("{old} is plugged in at its other port")
+                    format!("{port} is plugged in at its other port")
+                }
+                4 | 5 if !real.other.is_empty() => {
+                    std::mem::swap(&mut real.has, &mut real.other);
+                    real.in_use ^= 1;
+                    let said = format!("{port} uses its stored profile {}", real.in_use);
+                    if turn {
+                        w.says(port);
+                    }
+                    said
                 }
                 _ => {
+                    let fields = real.lights();
                     let field = fields[zone % fields.len()];
                     let new = if let InputField::Light(zone) = field {
                         if which == 2 && kind < 6 {
@@ -1153,9 +1399,13 @@ impl Walk {
                     } else {
                         InputSetting::Brightness(LightZone::Keys, 40)
                     };
-                    let said = format!("{}: something else sets {new:?}", real.port);
+                    let said = format!("{port}: something else sets {new:?}");
                     real.has.insert(field, new);
-                    real.ours.remove(&field);
+                    real.ours.remove(&(real.in_use, field));
+                    // What a device says between two changes is heard; else it is heard at the next reading.
+                    if turn {
+                        w.says(port);
+                    }
                     said
                 }
             }
@@ -1180,10 +1430,16 @@ impl Walk {
                 }
                 self.rig.core_mut().go(route);
             }
-            15 if self.dice.one_in(4) && self.dcx.as_ref().and_then(Run::turn).is_none() => {
-                self.trace.push("app: the scene".to_owned());
-                self.chose();
-                self.rig.core_mut().scene_by_hand(SCENE);
+            15 if self.dice.one_in(3) => {
+                if self.dice.one_in(2) {
+                    self.trace.push("app: the scene".to_owned());
+                    self.chose();
+                    self.rig.core_mut().scene_by_hand(SCENE);
+                } else {
+                    self.trace.push("a program: the scene".to_owned());
+                    self.note("by a program");
+                    self.rig.core_mut().scene_by_program(SCENE);
+                }
             }
             16 if self.dice.one_in(3) => {
                 self.trace.push("app: starts again".to_owned());
@@ -1191,8 +1447,7 @@ impl Walk {
             }
             17..=20 => self.starts_dcx(),
             21..=25 => self.meanwhile(),
-            // While a scene is put on, the same moment as in `in_turn`.
-            26..=32 if self.rig.core().scenes.running().is_none() => self.step_dcx(),
+            26..=32 => self.step_dcx(),
             _ => {}
         }
         self.keep_book();
@@ -1235,6 +1490,11 @@ fn what_was_before_is_never_lost() {
         "moved",
         "given up",
         "scene",
+        "confirmed",
+        "changed in its turn",
+        "by a program",
+        "the same",
+        "killed after a note",
     ] {
         assert!(met.get(what).is_some_and(|n| *n > 10), "{what}: {met:?}");
     }

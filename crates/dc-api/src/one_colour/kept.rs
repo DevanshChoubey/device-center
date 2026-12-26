@@ -7,7 +7,10 @@ use dc_core::{DeviceId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::plan::{Change, current, profile};
-use crate::input_devices::{InputField, InputSetting, InputSnapshot, LightEffect};
+use crate::input_devices::{
+    InputField, InputSetting, InputSettings, InputSnapshot, LightEffect, same_device,
+};
+use crate::peripherals::Kind;
 
 /// How many of the values that were set here are remembered for one setting.
 const MOST_OURS: usize = 8;
@@ -77,6 +80,7 @@ impl Before {
 pub(super) struct Whose {
     pub(super) id: DeviceId,
     ids: (u16, u16),
+    kind: Kind,
     model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<u8>,
@@ -87,6 +91,7 @@ impl Whose {
         Self {
             id: device.peripheral.id,
             ids: device.ids,
+            kind: device.peripheral.kind,
             model: device.peripheral.name.clone().unwrap_or_default(),
             profile: device.settings.as_ref().and_then(profile),
         }
@@ -95,6 +100,20 @@ impl Whose {
     /// Another model can be at the port of one without a number of its own.
     fn same_model(&self, other: &Self) -> bool {
         self.ids == other.ids && self.model == other.model
+    }
+
+    /// Whether both can be one device: at another port, or by its cable and its receiver, which have different numbers
+    /// and can have one id. Told as everywhere in the app, by name and kind.
+    fn may_be(&self, other: &Self) -> bool {
+        (self.id != other.id || self.ids != other.ids)
+            && same_device((self.kind, &self.model), (other.kind, &other.model))
+    }
+
+    /// Whether both are this device, and only one of the two says which profile it is of.
+    fn same_but_profile(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.same_model(other)
+            && self.profile.is_some() != other.profile.is_some()
     }
 }
 
@@ -210,6 +229,8 @@ enum What {
     Became(Whose, InputSetting),
     /// The device says that it has these again.
     Back(Whose, Vec<InputSetting>),
+    /// The person says that the second is the first one, under another id now.
+    Same(Whose, Whose),
     /// The person gives up what they were shown.
     Forget(Kept),
 }
@@ -262,6 +283,7 @@ impl Kept {
                         lights.retain(|l| !again.iter().any(|a| l.before.is(a)));
                     }
                 }
+                What::Same(was, is) => self.same(was, is),
                 What::Forget(shown) => {
                     for device in &shown.0 {
                         let gone = |l: &One| device.lights.iter().any(|s| s.before == l.before);
@@ -342,6 +364,86 @@ impl Kept {
         self.0.iter().any(same)
     }
 
+    /// Whether it is known in which profile the lights of a device are, if it has any: by what it offers, and by what is
+    /// kept of it. Without that nothing can be told apart, so nothing is sent.
+    pub(super) fn knows_profile(&self, settings: &InputSettings, whose: &Whose) -> bool {
+        let same = |d: &Device| d.whose.id == whose.id && d.whose.same_model(whose);
+        let mut own = self.0.iter().filter(|d| same(d));
+        let offers = settings.offers.iter();
+        whose.profile.is_some()
+            || (offers.clone().all(|o| o.field != InputField::Profile)
+                && own.all(|d| d.whose.profile.is_none()))
+    }
+
+    /// Whether what `field` was is noted and cannot be put back.
+    pub(super) fn is_lost(&self, whose: &Whose, field: InputField) -> bool {
+        let mut lights = self.lights(whose).iter();
+        lights.any(|l| l.is_of(field) && !l.before.goes_back())
+    }
+
+    /// The ids under which `device` may have been changed before, with what makes that its own. It shows a colour that was
+    /// set there, or did when it got its first one here.
+    pub(super) fn same_as(&self, device: &InputSnapshot) -> Vec<(DeviceId, Edit)> {
+        let (is, settings) = (Whose::of(device), device.settings.as_ref());
+        let own = self.lights(&is);
+        let shows = |light: &One| {
+            let Some(field) = light.field() else {
+                return false;
+            };
+            let first = own.iter().find(|l| l.is_of(field)).map(|l| &l.before);
+            match first {
+                Some(Before::Kept { .. } | Before::Lost(_)) => false,
+                Some(Before::Moved(was)) => light.is_ours(was) && tells(was),
+                None => settings
+                    .and_then(|s| current(s, field))
+                    .is_some_and(|now| light.is_ours(now) && !light.before.is(now) && tells(now)),
+            }
+        };
+        let others = self.0.iter();
+        let others = others.filter(|d| d.whose.may_be(&is) && d.whose.profile == is.profile);
+        let others = others.filter(|d| d.lights.iter().any(shows));
+        let edit = |d: &Device| Edit(What::Same(d.whose.clone(), is.clone()));
+        others.map(|d| (d.whose.id, edit(d))).collect()
+    }
+
+    /// Moves what is kept from `was` to `is`. A light of which `is` has something of its own stays under `was`: nothing
+    /// that was kept is lost by this.
+    fn same(&mut self, was: &Whose, is: &Whose) {
+        let Some(at) = self.0.iter().position(|d| d.whose == *was) else {
+            return;
+        };
+        let mut first = self.0.remove(at);
+        let own = self.lights(is);
+        let taken = |l: &One| {
+            let own = own.iter().find(|o| o.field() == l.field());
+            own.is_some_and(|o| !matches!(o.before, Before::Moved(_)))
+        };
+        let (stay, go): (Vec<One>, Vec<One>) = first.lights.into_iter().partition(taken);
+        if self.lights(is).is_empty() {
+            self.0.push(Device {
+                whose: is.clone(),
+                read_at: first.read_at,
+                lights: Vec::new(),
+            });
+        }
+        if let Some(own) = self.0.iter_mut().find(|d| d.whose == *is) {
+            own.read_at = own.read_at.min(first.read_at);
+            for mut light in go {
+                let here = own.lights.iter().position(|o| o.field() == light.field());
+                if let Some(here) = here.map(|at| own.lights.remove(at)) {
+                    // All that was set at either place is ours.
+                    here.ours.iter().for_each(|o| {
+                        light.add(o);
+                    });
+                    light.elsewhere = here.elsewhere.or(light.elsewhere);
+                }
+                own.lights.push(light);
+            }
+        }
+        first.lights = stay;
+        self.0.push(first);
+    }
+
     /// What sets `field` as it was before.
     pub(super) fn before(&self, whose: &Whose, field: InputField) -> Option<&InputSetting> {
         let light = self.lights(whose).iter().find(|l| l.is_of(field))?;
@@ -413,7 +515,7 @@ impl Kept {
             d.lights.iter().filter_map(of).collect()
         };
         let others = self.0.iter();
-        let others = others.filter(|d| d.whose.id != whose.id && d.whose.same_model(&whose));
+        let others = others.filter(|d| d.whose.may_be(&whose) || d.whose.same_but_profile(&whose));
         let telling = others
             .map(ours)
             .filter(|all| all.iter().any(|(_, tells)| *tells));

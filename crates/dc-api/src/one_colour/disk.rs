@@ -92,6 +92,7 @@ impl Store {
         if self.lock.is_none() {
             fs::create_dir_all(&self.dir)?;
             self.lock = Some(lock(&self.dir)?);
+            clean(&self.dir);
         }
         let had = self.load()?;
         let mut kept = had.clone().with(edits);
@@ -137,7 +138,10 @@ impl Kept {
         if self.is_empty() {
             return match fs::remove_file(path) {
                 Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-                Ok(()) | Err(_) => Ok(()),
+                Ok(()) | Err(_) => {
+                    sync(dir);
+                    Ok(())
+                }
             };
         }
         let text = self.text()?;
@@ -147,6 +151,7 @@ impl Kept {
         written.inspect_err(|_| {
             let _ = fs::remove_file(&temp);
         })?;
+        sync(dir);
         Ok(())
     }
 
@@ -166,6 +171,34 @@ impl Kept {
             }
         }
         Err(KeptError::Io(ErrorKind::FileTooLarge))
+    }
+}
+
+/// Makes the name of the file last through a power cut, on systems where a folder can be synced.
+fn sync(dir: &Path) {
+    #[cfg(unix)]
+    if let Err(error) = File::open(dir).and_then(|dir| dir.sync_all()) {
+        tracing::warn!(kind = ?error.kind(), "the folder of the lights was not synced");
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+/// Whether `name` is one that [`Kept::save`] gives a file it has not finished.
+fn is_unfinished(name: &str) -> bool {
+    let numbers = name.strip_prefix(FILE).and_then(|n| n.strip_suffix(".tmp"));
+    let numbers = numbers.and_then(|n| n.strip_prefix('.')?.split_once('.'));
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    numbers.is_some_and(|(process, count)| number(process) && number(count))
+}
+
+/// Removes what programs left that were ended while they wrote. Only with the lock: nobody writes then.
+fn clean(dir: &Path) {
+    let Ok(all) = fs::read_dir(dir) else { return };
+    for file in all.flatten() {
+        if file.file_name().to_str().is_some_and(is_unfinished) {
+            let _ = fs::remove_file(file.path());
+        }
     }
 }
 

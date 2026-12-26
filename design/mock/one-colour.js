@@ -73,6 +73,7 @@ const ONE = (() => {
       case "runread": return after("run", "", go("done", "Stop after this one", ""), STOPS).replace("Waiting for it to confirm", "Reading what it has now");
       case "part": return after(k, banner("warn", "Blue: 1 of 5 devices confirmed it.", "Nothing is tried again by itself."), go("run", "Try again on 3 devices", "primary") + go("backrun", "Put back", ""), `${LATER} ${BACK}`);
       case "backask": return `${HEAD}${banner("warn", "A light was changed elsewhere since.", "Look below before you put it back.")}${grp("Put back", ASK.map(([n, t]) => row(n, t)))}<div class="chk-actions">${go("backrun", "Put back", "primary")}${go("done", "Cancel", "")}</div><div class="chk-note">${BACK}</div>`;
+      case "backsame": return `${HEAD}${banner("warn", "One of these may be a device you changed before.", "Turn it on only if it is the same one.")}${grp("Put back", [row("Basilisk V3 Pro", "Is not plugged in"), row("Basilisk V3 Pro", "May be the same device that was changed at another port or by another connection. That one had: All colours. Turn it on only if it is the same one", tick(false, "Basilisk V3 Pro"))])}<div class="chk-actions">${go("backrun", "Put back", "primary")}${go("done", "Cancel", "")}</div><div class="chk-note">${BACK}</div>`;
       case "backrun": return after(k, "", "");
       case "back": return after(k, banner("info", "Put back: 4 of 4 devices confirmed it.", "They have what they had at 14:31."), "");
       case "backpart": return after(k, banner("warn", "Put back: 2 of 4 devices confirmed it.", "Nothing is tried again by itself."), go("backrun", "Try again on 1 device", "primary"), LATER);
@@ -85,7 +86,7 @@ const ONE = (() => {
     "one-home": ["Home: the row", { view: "home", f: { one: "home" } }],
     "one-reading": ["Reading what the devices have", V("reading")], "one-choose": ["No colour chosen yet", V("choose")], "one-kept": ["Opened later, with something to put back", V("kept")], "one-forget": ["Forget what was kept?", V("forget")], "one-ready": ["Blue: what will happen", V("ready")], "one-own": ["Another colour", V("own")], "one-off": ["Off: what will happen", V("off")],
     "one-wave": ["One that cannot be put back, turned on", V("wave")], "one-none": ["Nothing can be set", V("none")], "one-run": ["Sending", V("run")], "one-run-read": ["Sending: the next one is read", V("runread")], "one-done": ["All confirmed", V("done")], "one-same": ["All had it already", V("same")],
-    "one-part": ["Unplugged, not confirmed, refused", V("part")], "one-back-ask": ["Put back: one was changed elsewhere", V("backask")], "one-back-run": ["Putting back", V("backrun")], "one-back": ["All put back", V("back")], "one-back-part": ["Not all put back", V("backpart")], "one-back-left": ["Two of them left out", V("backleft")]
+    "one-part": ["Unplugged, not confirmed, refused", V("part")], "one-back-ask": ["Put back: one was changed elsewhere", V("backask")], "one-back-same": ["Put back: the same mouse by its cable?", V("backsame")], "one-back-run": ["Putting back", V("backrun")], "one-back": ["All put back", V("back")], "one-back-part": ["Not all put back", V("backpart")], "one-back-left": ["Two of them left out", V("backleft")]
   };
   return {
     open: () => S.view === "onecolour", page,

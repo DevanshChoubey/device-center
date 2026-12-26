@@ -3,7 +3,7 @@
 
 use dc_api::input_devices::{Colour, InputState};
 use dc_api::one_colour::{
-    End, Goal, Kept, Line, Losses, Plan, Shows, State, Wish, not_read, plan, plan_back,
+    End, Goal, Kept, Line, Losses, MayBeSame, Plan, Shows, State, Wish, not_read, plan, plan_back,
     what_is_kept,
 };
 use dc_core::DeviceId;
@@ -84,6 +84,11 @@ pub const KEEP_SCENE: &str = "Keep as a scene\u{2026}";
 pub const ELSEWHERE: (&str, &str) = (
     "A light was changed elsewhere since.",
     "Look below before you put it back.",
+);
+/// The same when only this is asked: what is kept under another port or connection may be of a device that is here.
+pub const SAME: (&str, &str) = (
+    "One of these may be a device you changed before.",
+    "Turn it on only if it is the same one.",
 );
 /// Gives up what was kept, and the question before it.
 pub const FORGET: &str = "Forget what was kept\u{2026}";
@@ -395,11 +400,11 @@ fn will(
         Plan::Does(deed) => {
             let text = match &deed.no_way_back {
                 None => deed.line.clone(),
-                Some(why) if on => format!("{}. {why}", deed.line),
+                Some(why) if on || deed.loses.is_empty() => format!("{}. {why}", deed.line),
                 Some(why) => format!("{why}, so it is left out unless you turn it on"),
             };
             loses = deed.loses.clone();
-            let lost = deed.no_way_back.is_some() && !on;
+            let lost = !deed.loses.is_empty() && !on;
             (text, if lost { Shows::Same } else { deed.shows }, true)
         }
         Plan::Nothing { line, shows, .. } => (line.clone(), *shows, false),
@@ -613,15 +618,18 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
 
 /// Something else changed a light since it was kept: what would come back, and what is there now.
 fn ask_back(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let (bold, rest) = ELSEWHERE;
+    let (changed, same) = (core.elsewhere(), core.may_be_same());
+    let (bold, rest) = if changed.is_empty() { SAME } else { ELSEWHERE };
     banner(ui, BannerKind::Warn, bold, rest, svgs, pal);
     let none = Kept::default();
     let kept = core.one_colour.kept().and_then(|k| k.as_ref().ok());
     let kept = kept.unwrap_or(&none);
-    let changed = core.elsewhere();
+    let mut intent = None;
     group_title(ui, PUT_BACK, pal);
     group(ui, pal, |ui| {
-        for (id, model) in kept.devices() {
+        let asked = |id| same.iter().any(|pair| pair.is == id);
+        let own = kept.devices().into_iter().filter(|(id, _)| !asked(*id));
+        for (id, model) in own {
             let shown = core.input_devices.get(id);
             let name = shown.map_or_else(|| model.to_owned(), |s| crate::view::input::name(s));
             let told = changed.iter().find(|(of, _)| *of == id);
@@ -636,6 +644,9 @@ fn ask_back(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             );
             row(ui, svgs, &spec(&name, Some(&text)), pal);
         }
+        for pair in &same {
+            intent = may_be(ui, core, pair, svgs, pal).or(intent.take());
+        }
     });
     let all = [
         (PUT_BACK, BtnKind::Primary, true),
@@ -645,13 +656,39 @@ fn ask_back(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     if let Some(note) = back_note(core) {
         note_in(ui, &note, pal.text_2a);
     }
-    clicked.map(|i| {
+    let clicked = clicked.map(|i| {
         ask(if i == 0 {
             OneIntent::PutBackNow
         } else {
             OneIntent::Cancel
         })
-    })
+    });
+    clicked.or(intent)
+}
+
+/// A device that may be one whose lights were kept under another id. Off until the person says that it is.
+fn may_be(
+    ui: &mut Ui,
+    core: &AppCore,
+    pair: &MayBeSame,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = crate::view::input::name(core.input_devices.get(pair.is)?);
+    let on = core.one_colour.is_same(pair.was, pair.is);
+    let state = if on {
+        SwitchState::On
+    } else {
+        SwitchState::Off
+    };
+    let text = format!("{}. {}", pair.text, SAME.1.trim_end_matches('.'));
+    let mut intent = None;
+    row_with(ui, svgs, &spec(&name, Some(&text)), pal, |ui| {
+        if switch(ui, state, false, true, pal).clicked() {
+            intent = Some(ask(OneIntent::Same(pair.was, pair.is, !on)));
+        }
+    });
+    intent
 }
 
 /// Before what is kept is given up: of which devices, and what each had.

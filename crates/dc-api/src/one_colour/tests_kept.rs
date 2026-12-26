@@ -212,13 +212,21 @@ fn another_model_at_the_same_place_gets_nothing() {
     named_so[0].peripheral.name = Some("Other board".to_owned());
     let mut numbered = all.clone();
     numbered[0].ids.1 ^= 1;
-    for other in [&mut named_so, &mut numbered] {
+    for other in [&mut numbered, &mut named_so] {
         let mut run = back(&load(&dir));
         assert_eq!(on_disk(&mut run, other, dir.path()), []);
         assert_eq!(
             words(&run),
             ["Is not the device that was changed: that one is a Board 1"]
         );
+        // With the same name and only another number it can be the same one by its cable: the person is asked.
+        let asks = other[0].ids != all[0].ids;
+        assert_eq!(may_be_same(other, &load(&dir)).len(), usize::from(asks));
+        if asks {
+            let mut run = start(Wish::Colour(GREEN), other, load(&dir));
+            assert_eq!(on_disk(&mut run, other, dir.path()), []);
+            continue;
+        }
         // What it has itself is kept beside the other's.
         let mut run = start(Wish::Colour(GREEN), other, load(&dir));
         on_disk(&mut run, other, dir.path());

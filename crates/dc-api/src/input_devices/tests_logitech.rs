@@ -130,7 +130,12 @@ impl State {
             }
             6 => {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
-                assert_ne!(copies.count(), 0, "a copy is kept first");
+                // One for each profile that was changed; the profile in use has its own before it is written to.
+                let profiles = if self.second.is_empty() { 1 } else { 2 };
+                assert!(
+                    (1..=profiles).contains(&copies.count()),
+                    "a copy is kept first"
+                );
                 self.writing.clear();
                 self.sector = p[1];
                 Vec::new()

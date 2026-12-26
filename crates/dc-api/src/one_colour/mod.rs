@@ -8,18 +8,24 @@
 mod back;
 mod disk;
 mod kept;
+mod line;
 mod plan;
 mod run;
 mod words;
 
-pub use back::{changed_elsewhere, changes_elsewhere, plan_back, what_is_kept};
+pub use back::{
+    MayBeSame, changed_elsewhere, changes_elsewhere, may_be_same, plan_back, what_is_kept,
+};
 pub use disk::{FILE, KeptError, Store};
 pub use kept::{Before, Edit, Kept};
+pub use line::{End, Line, State};
 pub use plan::{Change, Deed, Losses, Plan, Shows, Wish, has_light, plan};
-pub use run::{Do, End, Goal, Line, Run, State};
+pub use run::{Do, Goal, Run};
 pub use words::not_read;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_kept;
+#[cfg(test)]
+mod tests_turn;

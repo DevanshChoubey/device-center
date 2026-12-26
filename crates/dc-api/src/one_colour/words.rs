@@ -1,7 +1,7 @@
 //! The sentences about one colour on all devices, the same in the app and in `dcx`. Without their full stop.
 
 use super::kept::Before;
-use super::run::End;
+use super::line::End;
 use crate::ApiError;
 use crate::input_devices::{InputField, InputSetting, LightEffect, LightZone};
 use crate::scenes::{Item, value};
@@ -19,6 +19,12 @@ pub(super) const CAN_HELP: &str =
 pub(super) const ALWAYS_ON: &str = "Its light cannot be switched off from here";
 pub(super) const OTHER_PROFILE: &str =
     "Uses another stored profile now. Choose the one it had, then put it back";
+pub(super) const NO_PROFILE: &str =
+    "Did not say which stored profile it uses, so nothing is sent. Look again";
+pub(super) const CHANGED: &str = "Was changed after it was read, so that was left as it is";
+/// Of a colour after the first one.
+pub(super) const LOST_BEFORE: &str =
+    "What it had before the first colour could not be kept, so it cannot be put back";
 pub(super) const NOTHING_KEPT: &str = "Nothing is kept of it any more";
 pub(super) const BUSY: &str = "Device Center or dcx is changing lights at this moment. Nothing was sent. Try again when that is done";
 pub(super) const NOT_KEPT: &str =
@@ -67,7 +73,8 @@ pub(super) fn zones(all: &[Option<LightZone>]) -> String {
 /// Why what a light shows could not be put back.
 pub(super) fn no_way_back(before: &Before) -> String {
     if matches!(before, Before::Moved(_)) {
-        return "Shows what was set here on a device of the same model, perhaps on this one at another port. What it had \
+        return "Shows what was set here on a device of the same model, perhaps on this one at another port or by another \
+                connection. What it had \
                 before could not be put back"
             .to_owned();
     }
@@ -110,7 +117,7 @@ pub(super) fn as_before(had: &[(&InputSetting, &Before)]) -> String {
 pub(super) fn lost(all: &[&Before]) -> String {
     let moved = |b: &&Before| matches!(b, Before::Moved(_));
     if !all.is_empty() && all.iter().all(moved) {
-        return "What it had before is not known here. If it was at another port then, plug it in there and put it back"
+        return "What it had before is not known here. It may be what was kept at another port or by another connection: Put back asks about that"
             .to_owned();
     }
     let word = |was: &InputSetting| {
@@ -137,6 +144,13 @@ pub(super) fn lost(all: &[&Before]) -> String {
     format!(
         "Does not come back, because it could not be kept: {}",
         was.join(", ")
+    )
+}
+
+/// For the question whether two entries are one device.
+pub(super) fn may_be_same(had: &str) -> String {
+    format!(
+        "May be the same device that was changed at another port or by another connection. That one had: {had}"
     )
 }
 

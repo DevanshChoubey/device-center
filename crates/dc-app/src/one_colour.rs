@@ -30,6 +30,8 @@ pub enum OneIntent {
     Again,
     /// Put back what the lights showed before: asks first when something else changed one of them.
     PutBack,
+    /// Whether the second is the first one, whose lights were kept under another id: only the person can tell.
+    Same(DeviceId, DeviceId, bool),
     /// Put it back now.
     PutBackNow,
     /// Do not.
@@ -47,7 +49,7 @@ pub enum OneIntent {
 pub enum Step {
     /// What would happen.
     Before,
-    /// Something else changed a light since: put it back?
+    /// Something else changed a light since, or what is kept may be of another device that is here: put it back?
     AskBack,
     /// Give up what is kept?
     AskForget,
@@ -109,6 +111,8 @@ pub struct OneColour {
     pub(crate) off: BTreeSet<DeviceId>,
     /// Those turned on though what they show cannot be put back: what the page said is lost. Only while it says so.
     pub(crate) agreed: BTreeMap<DeviceId, Losses>,
+    /// Which entries the person said are of a device that is here: its id then, and its id now.
+    pub(crate) same: BTreeSet<(DeviceId, DeviceId)>,
     pub(crate) looks: BTreeMap<DeviceId, Look>,
     pub(crate) step: Step,
     pub(crate) run: Option<Run>,
@@ -128,6 +132,7 @@ impl Default for OneColour {
             wish: None,
             off: BTreeSet::new(),
             agreed: BTreeMap::new(),
+            same: BTreeSet::new(),
             looks: BTreeMap::new(),
             step: Step::Before,
             run: None,
@@ -249,6 +254,7 @@ impl OneColour {
     pub(crate) fn start_over(&mut self) {
         self.back_wanted = false;
         self.agreed.clear();
+        self.same.clear();
         if matches!(self.step, Step::AskBack | Step::AskForget) {
             self.step = Step::Before;
         }
@@ -326,6 +332,12 @@ impl OneColour {
         let all = self.looks.len();
         let read = self.looks.values().filter(|l| **l != Look::Waits).count();
         (read < all || self.kept.is_none()).then_some((read, all))
+    }
+
+    /// Whether the person said that what is kept of `was` is of `is`.
+    #[must_use]
+    pub fn is_same(&self, was: DeviceId, is: DeviceId) -> bool {
+        self.same.contains(&(was, is))
     }
 
     /// Whether this device is changed: not when the person turned it off, and one that `loses` something only when they

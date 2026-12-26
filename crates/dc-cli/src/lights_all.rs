@@ -8,10 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
+use dc_api::ApiError;
 use dc_api::input_devices::{Colour, InputDevices, InputSetting, InputSnapshot};
 use dc_api::one_colour::{
-    Deed, Do, Edit, Kept, KeptError, Plan, Run, Shows, State, Store, Wish, changed_elsewhere,
-    changes_elsewhere, not_read, plan, plan_back, what_is_kept,
+    Deed, Do, Edit, Kept, KeptError, MayBeSame, Plan, Run, Shows, State, Store, Wish,
+    changed_elsewhere, changes_elsewhere, may_be_same, not_read, plan, plan_back, what_is_kept,
 };
 use dc_core::{Clock, DeviceId, Timestamp};
 use serde_json::{Value, json};
@@ -63,6 +64,7 @@ pub(crate) struct Options<'a> {
     pub(crate) yes: bool,
     pub(crate) no_way_back: &'a [String],
     pub(crate) changed_elsewhere: &'a [String],
+    pub(crate) same_device: &'a [String],
 }
 
 /// What one device would do, and how it ended.
@@ -73,6 +75,8 @@ struct Row {
     /// Something else changed its lights since they were kept, and to this.
     elsewhere: Option<String>,
     changes: Vec<InputSetting>,
+    /// Whether what was kept under another id may be of it, and the person did not say so.
+    may_be: bool,
     /// The person named it: it is changed though what it shows now is lost then.
     anyway: bool,
     /// How it ended, once it was sent: a word and a sentence, and whether it has what was asked for.
@@ -82,13 +86,13 @@ struct Row {
 impl Row {
     /// Whether it is changed.
     fn goes(&self) -> bool {
-        let lost = |d: &Deed| d.no_way_back.is_some() || self.elsewhere.is_some();
+        let lost = |d: &Deed| !d.loses.is_empty() || self.elsewhere.is_some();
         matches!(&self.plan, Plan::Does(deed) if self.anyway || !lost(deed))
     }
 
     /// Whether the run of a put back has it: not one that waits for the person to name it.
     fn is_asked(&self) -> bool {
-        self.goes() || !matches!(self.plan, Plan::Does(_))
+        !self.may_be && (self.goes() || !matches!(self.plan, Plan::Does(_)))
     }
 
     fn text(&self) -> String {
@@ -97,6 +101,7 @@ impl Row {
         }
         let text = match &self.plan {
             Plan::Does(deed) => match &deed.no_way_back {
+                Some(why) if deed.loses.is_empty() => format!("{}. {why}", deed.line),
                 Some(why) if !self.anyway => {
                     return format!("Left out: {why}. Name it with --no-way-back to change it");
                 }
@@ -170,7 +175,11 @@ pub(crate) fn run(
     for query in named {
         anyway.insert(input::find(devices, query)?.peripheral.id);
     }
-    let mut rows = rows(devices, asked, &kept, &anyway);
+    let mut said = BTreeSet::new();
+    for query in options.same_device {
+        said.insert(input::find(devices, query)?.peripheral.id);
+    }
+    let (mut rows, same) = rows(devices, asked, &kept, &anyway, &said);
     let any = rows.iter().any(Row::goes);
     let since = kept.read_at();
     // One that is as before already gets nothing, and is not kept any longer.
@@ -180,7 +189,7 @@ pub(crate) fn run(
         if any && !cli.json {
             say("Sending, one device after the other…")?;
         }
-        error = send(devices, asked, &dir, kept, &mut rows);
+        error = send(devices, asked, &dir, kept, same, &mut rows);
     }
     let sent = rows.iter().any(|r| r.ended.is_some());
     if cli.json {
@@ -204,64 +213,122 @@ pub(crate) fn run(
     // One that was only left out because nobody named it is not put back, and a script is to know that.
     let waits = |r: &Row| sent && asked == Asked::PutBack && !r.is_asked();
     let failed = |r: &Row| waits(r) || r.ended.as_ref().is_some_and(|(_, _, well)| !well);
-    Ok(if rows.iter().any(failed) {
-        NOT_CONFIRMED
-    } else {
-        0
-    })
+    Ok(code(rows.iter().any(failed), error))
 }
 
+/// How the program ends. An `error` alone: the lights are as asked, and the file still has what is not so any more.
+fn code(failed: bool, error: Option<KeptError>) -> u8 {
+    if failed {
+        NOT_CONFIRMED
+    } else {
+        u8::from(error.is_some())
+    }
+}
+
+/// What is kept under another id and may be of a device that is here and was not named, and the edits for those that were.
+fn pairs(
+    here: &[InputSnapshot],
+    asked: Asked,
+    kept: &Kept,
+    said: &BTreeSet<DeviceId>,
+) -> (Vec<MayBeSame>, Vec<Edit>) {
+    if asked != Asked::PutBack {
+        return (Vec::new(), Vec::new());
+    }
+    let mut pairs = may_be_same(here, kept);
+    // What is kept of one goes to one.
+    let (mut same, mut taken) = (Vec::new(), BTreeSet::new());
+    pairs.retain(|p| {
+        let yes = said.contains(&p.is) && !taken.contains(&p.was) && !taken.contains(&p.is);
+        if yes {
+            same.push(p.edit.clone());
+            taken.extend([p.was, p.is]);
+        }
+        !yes && !taken.contains(&p.is)
+    });
+    (pairs, same)
+}
+
+/// A line for each device, and what the person said of which device is which.
 fn rows(
     devices: &InputDevices,
     asked: Asked,
     kept: &Kept,
     anyway: &BTreeSet<DeviceId>,
-) -> Vec<Row> {
-    let row = |device: &InputSnapshot| {
-        let id = device.peripheral.id;
-        let read = devices.read_settings(id).wait();
-        let now = input::now(devices, device.clone());
+    said: &BTreeSet<DeviceId>,
+) -> (Vec<Row>, Vec<Edit>) {
+    let read = |device: &InputSnapshot| {
+        let read = devices.read_settings(device.peripheral.id).wait();
+        (input::now(devices, device.clone()), read)
+    };
+    let here: Vec<_> = input::shown(devices).iter().map(read).collect();
+    let now: Vec<InputSnapshot> = here.iter().map(|(now, _)| now.clone()).collect();
+    let (pairs, same) = pairs(&now, asked, kept, said);
+    let kept = &kept.clone().with(&same);
+    let row = |(now, read): &(InputSnapshot, Result<(), ApiError>)| {
+        let id = now.peripheral.id;
         let mut plan = match asked {
-            Asked::Wish(wish) => plan(&now, wish, kept),
-            Asked::PutBack | Asked::Forget => plan_back(&now, kept),
+            Asked::Wish(wish) => plan(now, wish, kept),
+            Asked::PutBack | Asked::Forget => plan_back(now, kept),
         };
-        if let (Plan::NotRead, Err(error)) = (&plan, &read) {
+        if let (Plan::NotRead, Err(error)) = (&plan, read) {
             plan = Plan::LeftOut(not_read(error));
         }
         Row {
             id,
-            name: device.peripheral.name.clone().unwrap_or_default(),
+            name: now.peripheral.name.clone().unwrap_or_default(),
             plan,
             elsewhere: (asked == Asked::PutBack)
-                .then(|| changed_elsewhere(&now, kept))
+                .then(|| changed_elsewhere(now, kept))
                 .flatten(),
-            changes: changes_elsewhere(&now, kept),
+            changes: changes_elsewhere(now, kept),
+            may_be: false,
             anyway: anyway.contains(&id),
             ended: None,
         }
     };
-    let here = input::shown(devices);
     if asked != Asked::PutBack {
-        return here.iter().map(row).collect();
+        return (here.iter().map(row).collect(), same);
     }
     let of = |(id, model): (DeviceId, &str)| {
-        here.iter().find(|d| d.peripheral.id == id).map_or_else(
-            || Row {
-                id,
-                name: model.to_owned(),
-                plan: Plan::LeftOut(
-                    "Is not plugged in. What it showed is kept, so it can be put back later"
-                        .to_owned(),
-                ),
-                elsewhere: None,
-                changes: Vec::new(),
-                anyway: false,
-                ended: None,
-            },
-            row,
-        )
+        here.iter()
+            .find(|(d, _)| d.peripheral.id == id)
+            .map_or_else(
+                || Row {
+                    id,
+                    name: model.to_owned(),
+                    plan: Plan::LeftOut(
+                        "Is not plugged in. What it showed is kept, so it can be put back later"
+                            .to_owned(),
+                    ),
+                    elsewhere: None,
+                    changes: Vec::new(),
+                    may_be: false,
+                    anyway: false,
+                    ended: None,
+                },
+                row,
+            )
     };
-    kept.devices().into_iter().map(of).collect()
+    let own = kept.devices().into_iter();
+    let own = own.filter(|(id, _)| pairs.iter().all(|p| p.is != *id));
+    let mut all: Vec<Row> = own.map(of).collect();
+    for pair in &pairs {
+        let found = here.iter().find(|(d, _)| d.peripheral.id == pair.is);
+        if let Some(found) = found {
+            let text = format!(
+                "{}. If it is the same, name it with --same-device to put that back",
+                pair.text
+            );
+            all.push(Row {
+                plan: Plan::LeftOut(text),
+                may_be: true,
+                elsewhere: None,
+                ..row(found)
+            });
+        }
+    }
+    (all, same)
 }
 
 /// Gives up what is kept, once with `--yes`; before that it names the devices and what each had.
@@ -314,6 +381,7 @@ fn send(
     asked: Asked,
     dir: &Path,
     kept: Kept,
+    same: Vec<Edit>,
     rows: &mut [Row],
 ) -> Option<KeptError> {
     let going = || rows.iter().filter(|r| r.goes());
@@ -334,7 +402,7 @@ fn send(
                 .filter(|r| r.anyway)
                 .map(|r| (r.id, r.changes.clone()))
                 .collect();
-            Run::back(kept, &list, &seen)
+            Run::back(kept.with(&same), &list, &seen).after(same)
         }
     };
     let mut store = Store::new(dir.to_owned());
@@ -405,6 +473,13 @@ fn tell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_could_not_be_written_is_no_success() {
+        assert_eq!(code(false, None), 0);
+        assert_eq!(code(false, Some(KeptError::NotOurs)), 1);
+        assert_eq!(code(true, Some(KeptError::NotOurs)), NOT_CONFIRMED);
+    }
 
     #[test]
     fn a_colour_off_and_put_back_are_told_apart() {

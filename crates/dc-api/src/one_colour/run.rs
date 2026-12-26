@@ -14,11 +14,10 @@ use dc_core::{DeviceId, Timestamp};
 use super::back::plan_back;
 use super::disk::KeptError;
 use super::kept::{Edit, Kept, Whose};
+use super::line::{End, Line, State, Still, ended, is_gone};
 use super::plan::{Change, Deed, Losses, Plan, Wish, away, current, plan};
 use super::words;
-use crate::input_devices::{
-    InputField, InputSetting, InputSnapshot, InputState, NO_ANSWER, NOT_SENT,
-};
+use crate::input_devices::{InputField, InputSetting, InputSnapshot, InputState};
 use crate::{ApiError, WriteOutcome};
 
 /// How long a device that counts its changes rests between two: a little more than its memory needs.
@@ -43,144 +42,6 @@ pub enum Do {
     Keep(Vec<Edit>),
     /// Ask this device for this change, then call [`Run::answered`].
     Set(DeviceId, InputSetting),
-}
-
-/// How a device ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum End {
-    /// It confirmed every change.
-    Confirmed,
-    /// It was so already, and nothing was sent.
-    Already,
-    /// It refused a change, or cannot take it now, for this reason.
-    Refused(String),
-    /// It did not answer, so nothing was sent to it, or no more.
-    NoAnswer,
-    /// It was sent, and the device did not say that it has it.
-    NotConfirmed,
-    /// It was unplugged.
-    Unplugged,
-    /// Nothing was sent, for this reason.
-    LeftOut(String),
-    /// The person stopped before its turn.
-    Stopped,
-}
-
-impl End {
-    /// Whether the device has what was asked for.
-    #[must_use]
-    pub const fn is_well(&self) -> bool {
-        match self {
-            Self::Confirmed | Self::Already => true,
-            Self::Refused(_)
-            | Self::NoAnswer
-            | Self::NotConfirmed
-            | Self::Unplugged
-            | Self::LeftOut(_)
-            | Self::Stopped => false,
-        }
-    }
-
-    /// One word or two for it.
-    #[must_use]
-    pub const fn word(&self) -> &'static str {
-        match self {
-            Self::Confirmed => "Confirmed",
-            Self::Already => "Nothing to do",
-            Self::Refused(_) => "Refused",
-            Self::NoAnswer => "No answer",
-            Self::NotConfirmed => "Not confirmed",
-            Self::Unplugged => "Unplugged",
-            Self::LeftOut(_) => "Left out",
-            Self::Stopped => "Stopped",
-        }
-    }
-}
-
-/// How a device stands.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum State {
-    /// Its turn has not come.
-    Waiting,
-    /// It is being read, or what it has is being kept.
-    Preparing,
-    /// This was sent, or is next.
-    Sending(InputField),
-    /// It is over.
-    Ended(End),
-}
-
-/// One device of a run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Line {
-    /// Its id.
-    pub id: DeviceId,
-    /// What it is called.
-    pub name: String,
-    /// What it does, once that is worked out from its reading.
-    pub line: Option<String>,
-    /// How it stands.
-    pub state: State,
-    /// The settings that it has now as asked.
-    pub done: Vec<InputField>,
-    /// Every setting the wish stands for on it.
-    pub targets: Vec<InputSetting>,
-    /// What the person agreed to lose on it.
-    agreed: Losses,
-    /// What something else set on it that the person saw, and agreed to undo.
-    seen: Vec<InputSetting>,
-    /// Changes still to send.
-    left: VecDeque<Change>,
-    /// The first of them is on disk; whether that made a new entry.
-    noted: Option<bool>,
-    /// The worst that came so far.
-    worst: Option<End>,
-    /// Which device it was when it was read, and in which of its stored profiles.
-    whose: Option<Whose>,
-    counted: bool,
-    /// Nothing more is sent to it: the person chose something else.
-    cut: bool,
-}
-
-impl Line {
-    /// How it ended, as a sentence without its full stop; `None` before that. Every setting that did and did not get
-    /// there is in it. `goal`: the run's.
-    #[must_use]
-    pub fn outcome(&self, goal: Goal) -> Option<String> {
-        let State::Ended(end) = &self.state else {
-            return None;
-        };
-        let targets: Vec<InputField> = self.targets.iter().map(InputSetting::field).collect();
-        let back = goal == Goal::Back;
-        Some(words::outcome(
-            end,
-            back,
-            self.line.as_deref(),
-            &self.done,
-            &targets,
-        ))
-    }
-
-    /// Whether it has what was asked for.
-    #[must_use]
-    pub fn is_well(&self) -> bool {
-        matches!(&self.state, State::Ended(end) if end.is_well())
-    }
-
-    /// Whether trying again can do something: it failed, and it was not left out for a reason of its own.
-    fn can_again(&self) -> bool {
-        match &self.state {
-            State::Ended(end) => match end {
-                End::Confirmed | End::Already | End::LeftOut(_) => false,
-                End::Refused(_)
-                | End::NoAnswer
-                | End::NotConfirmed
-                | End::Unplugged
-                | End::Stopped => true,
-            },
-            State::Waiting | State::Preparing | State::Sending(_) => false,
-        }
-    }
 }
 
 /// What was asked of the front end and has no answer yet.
@@ -214,47 +75,8 @@ pub struct Run {
     kept_error: Option<KeptError>,
     /// What the file does not have yet.
     owed: Vec<Edit>,
-}
-
-/// Whether the device is not plugged in any more.
-fn is_gone(id: DeviceId, devices: &[InputSnapshot]) -> bool {
-    let device = devices.iter().find(|d| d.peripheral.id == id);
-    device.is_none_or(|d| d.state == InputState::Unplugged)
-}
-
-/// How an error of a device ends its line.
-fn ended(error: &ApiError, gone: bool) -> End {
-    if gone {
-        return End::Unplugged;
-    }
-    let silent = match error {
-        ApiError::NotConnected | ApiError::DeviceUnknown => true,
-        ApiError::Refused { reason } => [NO_ANSWER, NOT_SENT].contains(reason),
-        ApiError::FeatureNotOnModel { .. }
-        | ApiError::WritePending
-        | ApiError::InvalidValue { .. }
-        | ApiError::ControlChannelBusy
-        | ApiError::HeldBySystem
-        | ApiError::ConnectionRefused
-        | ApiError::Transport(_)
-        | ApiError::StateUnknown { .. }
-        | ApiError::ConnectFailed
-        | ApiError::LinkNotConfirmed { .. }
-        | ApiError::BluetoothOff
-        | ApiError::NoBluetoothAdapter
-        | ApiError::PermissionDenied
-        | ApiError::TooManyRequests
-        | ApiError::NotSupported { .. }
-        | ApiError::IdKey(_)
-        | ApiError::Startup(_)
-        | ApiError::Shutdown => false,
-    };
-    if silent {
-        End::NoAnswer
-    } else {
-        // It says itself what is the matter.
-        End::Refused(error.to_string())
-    }
+    /// What the person said of which device is which, until it is written: the run does not go on without it.
+    said: Vec<Edit>,
 }
 
 impl Run {
@@ -290,6 +112,14 @@ impl Run {
         run
     }
 
+    /// Writes these first: what the person said of which device is which ([`MayBeSame`](super::MayBeSame)).
+    #[must_use]
+    pub fn after(mut self, edits: Vec<Edit>) -> Self {
+        self.owed.clone_from(&edits);
+        self.said = edits;
+        self
+    }
+
     fn start(goal: Goal, devices: &[(DeviceId, String)], kept: Kept) -> Self {
         let line = |(id, name): &(DeviceId, String)| Line {
             id: *id,
@@ -306,6 +136,7 @@ impl Run {
             whose: None,
             counted: false,
             cut: false,
+            says: Vec::new(),
         };
         Self {
             goal,
@@ -316,6 +147,7 @@ impl Run {
             rests_from: None,
             kept_error: None,
             owed: Vec::new(),
+            said: Vec::new(),
         }
     }
 
@@ -427,11 +259,15 @@ impl Run {
         }
         let (here, _) = self.failed(devices);
         self.kept_error = None;
+        self.owed.clone_from(&self.said);
         for line in self.lines.iter_mut().filter(|l| here.contains(&l.id)) {
             line.state = State::Waiting;
             line.cut = false;
             line.left.clear();
             line.done.clear();
+            line.says.clear();
+            // What the person saw then is not what may be there now.
+            line.seen.clear();
             line.worst = None;
         }
     }
@@ -459,7 +295,7 @@ impl Run {
         loop {
             let idle = matches!(self.waits, Waits::Nothing | Waits::Fresh | Waits::Look);
             if idle && self.line().is_some_and(|l| l.cut) {
-                self.end_cut();
+                self.end_cut(devices);
             }
             if self.waits == Waits::Fresh {
                 self.waits = Waits::Read;
@@ -478,7 +314,7 @@ impl Run {
                 return Some(Do::Keep(edits));
             }
             if self.turn.is_some() {
-                if let Some(next) = self.send(now) {
+                if let Some(next) = self.send(devices, now) {
                     return Some(next);
                 }
                 if self.turn.is_some() {
@@ -509,7 +345,18 @@ impl Run {
     }
 
     /// Ends the device whose turn it is, without what was still to be sent.
-    fn end_cut(&mut self) {
+    fn end_cut(&mut self, devices: &[InputSnapshot]) {
+        self.not_sent();
+        let Some(line) = self.line() else { return };
+        let undone = line.undone(devices);
+        let all = !undone && line.left.is_empty() && matches!(line.state, State::Sending(_));
+        let end = line.worst.take();
+        let end = end.unwrap_or(if all { End::Confirmed } else { End::Stopped });
+        self.end(end);
+    }
+
+    /// The next change does not go out. When only it made an entry, that is taken out again.
+    fn not_sent(&mut self) {
         let Some(line) = self.line() else { return };
         let new = line.noted.take() == Some(true);
         let unsent = line.left.front().filter(|_| new);
@@ -517,11 +364,39 @@ impl Run {
             let edit = Edit::not_sent(whose.clone(), change.becomes.field());
             self.owed.push(edit);
         }
-        let Some(line) = self.line() else { return };
-        let all = line.left.is_empty() && matches!(line.state, State::Sending(_));
-        let end = line.worst.take();
-        let end = end.unwrap_or(if all { End::Confirmed } else { End::Stopped });
-        self.end(end);
+    }
+
+    /// Whether the next change can go out as it was worked out. Else that light is left as it is, or all that is left
+    /// when the device uses another profile.
+    fn holds(&mut self, devices: &[InputSnapshot]) -> bool {
+        let Some(line) = self.line() else {
+            return false;
+        };
+        let still = line
+            .left
+            .front()
+            .map_or(Still::So, |c| line.still(c, devices));
+        if still == Still::So {
+            return true;
+        }
+        self.not_sent();
+        let gone = self.turn().is_none_or(|id| is_gone(id, devices));
+        let Some(line) = self.line() else {
+            return false;
+        };
+        if still == Still::Away {
+            line.worst = Some(if gone { End::Unplugged } else { End::NoAnswer });
+            line.left.clear();
+            return false;
+        }
+        line.worst
+            .get_or_insert(End::LeftOut(words::CHANGED.to_owned()));
+        if still == Still::Old {
+            line.left.clear();
+        } else if let Some(change) = line.left.pop_front() {
+            line.drop_brightness_of(change.becomes.field());
+        }
+        false
     }
 
     /// Works out what the device does, now that it was read.
@@ -607,6 +482,8 @@ impl Run {
         let changes: Vec<InputField> = changes.collect();
         let same = deed.targets.iter().map(InputSetting::field);
         line.done = same.filter(|f| !changes.contains(f)).collect();
+        line.says = deed.targets.clone();
+        line.says.retain(|t| line.done.contains(&t.field()));
         line.line = Some(deed.line);
         line.targets = deed.targets;
         line.left = deed.changes.into();
@@ -622,7 +499,14 @@ impl Run {
     }
 
     /// The next change of the device whose turn it is; ends its line when there is none.
-    fn send(&mut self, now: Timestamp) -> Option<Do> {
+    fn send(&mut self, devices: &[InputSnapshot], now: Timestamp) -> Option<Do> {
+        while !self.holds(devices) {}
+        // What the file has too much goes first.
+        if !self.owed.is_empty() {
+            let edits = std::mem::take(&mut self.owed);
+            self.waits = Waits::Forget(edits.clone());
+            return Some(Do::Keep(edits));
+        }
         let rests = self.rests_from.is_some_and(|from| {
             let since = now.as_millis().saturating_sub(from.as_millis());
             (0..REST_MS).contains(&since)
@@ -632,6 +516,10 @@ impl Run {
         let kept = whose.map_or_else(Vec::new, |w| self.kept.fields(&w));
         let line = self.line()?;
         if line.left.is_empty() {
+            if line.undone(devices) {
+                line.worst
+                    .get_or_insert(End::LeftOut(words::CHANGED.to_owned()));
+            }
             let end = line.worst.take().unwrap_or(End::Confirmed);
             self.end(end);
             return None;
@@ -679,23 +567,30 @@ impl Run {
             Waits::Keep(_) | Waits::Forget(_) => Waits::Nothing,
             Waits::Nothing | Waits::Fresh | Waits::Read | Waits::Look | Waits::Set(_) => return,
         };
-        let is_first = !matches!(self.waits, Waits::Forget(_));
+        // Else the lights are changed already, and only the file is behind.
+        let is_first = !matches!(self.waits, Waits::Forget(_)) || !self.said.is_empty();
         self.waits = next;
-        match result {
-            Ok(kept) => self.kept = kept,
-            // The others would hear the same.
-            Err(KeptError::Busy) if is_first => {
-                self.end(End::Refused(words::BUSY.to_owned()));
-                for line in &mut self.lines {
-                    if line.state == State::Waiting {
-                        line.state = State::Ended(End::Refused(words::BUSY.to_owned()));
-                    }
-                }
+        let why = match result {
+            Ok(ref kept) => {
+                self.said.clear();
+                self.kept.clone_from(kept);
+                return;
             }
+            Err(KeptError::Busy) => words::BUSY,
             Err(error) => {
                 self.kept_error = Some(error);
-                if is_first {
-                    self.end(End::Refused(words::NOT_KEPT.to_owned()));
+                words::NOT_KEPT
+            }
+        };
+        if !is_first {
+            return;
+        }
+        self.end(End::Refused(why.to_owned()));
+        // The others would hear the same.
+        if result == Err(KeptError::Busy) || !self.said.is_empty() {
+            for line in &mut self.lines {
+                if line.state == State::Waiting {
+                    line.state = State::Ended(End::Refused(why.to_owned()));
                 }
             }
         }
@@ -731,14 +626,16 @@ impl Run {
         if well {
             line.agreed.done(field);
         }
-        if let (true, Some(whose), Goal::Set(_)) = (well, whose, self.goal) {
+        if well {
             // It may have rounded what it was told: that is still ours.
-            let says = devices
-                .iter()
-                .find(|d| d.peripheral.id == id)
-                .and_then(|d| current(d.settings.as_ref()?, field));
-            if let Some(says) = says.filter(|s| **s != change.becomes) {
-                self.owed.push(Edit::became(whose, says.clone()));
+            let device = devices.iter().find(|d| d.peripheral.id == id);
+            let says = device.and_then(|d| current(d.settings.as_ref()?, field));
+            let says = says.unwrap_or(&change.becomes).clone();
+            line.says.push(says.clone());
+            if let (Some(whose), Goal::Set(_)) = (whose, self.goal)
+                && says != change.becomes
+            {
+                self.owed.push(Edit::became(whose, says));
             }
         }
         let Some(line) = self.line() else { return };
@@ -750,10 +647,7 @@ impl Run {
                 line.left.clear();
             }
             // A light that did not take the colour is not made brighter.
-            if let InputField::Light(zone) = field {
-                line.left
-                    .retain(|c| c.becomes.field() != InputField::Brightness(zone));
-            }
+            line.drop_brightness_of(field);
         }
         if counted {
             self.rests_from = Some(now);

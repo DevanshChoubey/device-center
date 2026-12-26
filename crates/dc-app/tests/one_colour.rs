@@ -375,6 +375,8 @@ fn every_text_is_the_mocks() {
         words::KEEP_SCENE,
         words::ELSEWHERE.0,
         words::ELSEWHERE.1,
+        words::SAME.0,
+        words::SAME.1,
         words::FORGET,
         words::FORGET_ASK.0,
         words::FORGET_ASK.1,
@@ -748,6 +750,13 @@ fn it_looks_like_the_mock() {
         settle(&mut rig, 20);
         rig.snapshot(&format!("one_colour_left_{word}"));
         results.extend(rig.take_snapshot_results());
+
+        let desk = Desk::of(vec![basilisk(), keychron()]);
+        let mut rig = by_its_cable(&desk, theme);
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 3);
+        rig.snapshot(&format!("one_colour_same_{word}"));
+        results.extend(rig.take_snapshot_results());
     }
 }
 
@@ -1021,5 +1030,51 @@ fn disk(rig: &mut Rig, times: usize) {
     for _ in 0..times {
         std::thread::sleep(std::time::Duration::from_millis(5));
         settle(rig, 1);
+    }
+}
+
+/// The mouse got its colour by its receiver, and now it is on its cable: another id and another number.
+fn by_its_cable(desk: &Desk, theme: ThemeMode) -> Rig {
+    let mut rig = page(desk, theme);
+    blue(&mut rig);
+    rig.click("Set on 2 devices");
+    settle(&mut rig, 10);
+    {
+        let mouse = &mut desk.0.lock().unwrap().list[0];
+        mouse.peripheral.id = DeviceId::from_bytes([9; 16]);
+        mouse.ids.1 ^= 1;
+    }
+    rig.go(Route::Home);
+    rig.go(Route::OneColour);
+    settle(&mut rig, 3);
+    rig
+}
+
+/// M2 of the second review of 2026-12-25: nobody but the person can say that it is the same mouse.
+#[test]
+fn one_mouse_by_another_connection_is_asked_about() {
+    let name = "Razer Basilisk V3 Pro";
+    for same in [false, true] {
+        let desk = Desk::of(vec![basilisk(), keychron()]);
+        let mut rig = by_its_cable(&desk, ThemeMode::Dark);
+        let sent = desk.sets().len();
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 3);
+        assert!(has(&rig, words::SAME.0), "{:#?}", painted(&rig));
+        assert_eq!(desk.sets().len(), sent);
+        if same {
+            rig.click(name);
+            settle(&mut rig, 1);
+        }
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 10);
+        // The two lights of the mouse, and the one of the keyboard.
+        assert_eq!(desk.sets().len(), sent + if same { 3 } else { 1 });
+        let told = if same {
+            "All colours, as before"
+        } else {
+            "Is not plugged in"
+        };
+        assert!(has(&rig, told), "{:#?}", painted(&rig));
     }
 }

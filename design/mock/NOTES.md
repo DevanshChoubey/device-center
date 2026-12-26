@@ -1483,7 +1483,10 @@ opened nothing.
   device is not listed.
 - **What counts as before** (after the review of 2026-12-25): the first thing kept of a light stays, whatever the app or `dcx` sends later. What could not be
   kept is noted too and named at Put back, so our own colour is never called what the device had. A brightness between two steps comes back as "the nearest".
-  The same model showing our colour at another port starts turned off, like a wave. Another model at the same port gets nothing.
+  The same model showing our colour at another port, or by its cable instead of its receiver, starts turned off, like a wave. Put back then asks whether it is the
+  same device (`one-back-same`, drawn after the second review, not approved yet) and never guesses. Another model at the same port gets nothing.
+- **Between the reading and each change:** when a device says by then that a light or its stored profile is another one, that light is left as it is. One that
+  does not say which stored profile it uses gets nothing.
 - **A yes** for a wave is for that wave, until another colour is chosen, the page is left or the colour was sent.
 - **Put back** that was only asked for ends when another colour is chosen or the page is left. A device that slept at the question and shows something else at its
   turn is left out, and Put back asks about it. A scene put on by hand ends a run; a light set by hand on a device's own page is left so.
@@ -1750,7 +1753,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | Before: reading, no colour yet, opened later with something to put back, the question before that is forgotten, a colour, another colour, Off, all have it already, nothing to set | `one-reading`, `one-choose`, `one-kept`, `one-forget`, `one-ready`, `one-own`, `one-off`, `one-same`, `one-none` |
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
-| Putting back; one that something else changed in between | `one-back-ask`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
+| Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.
