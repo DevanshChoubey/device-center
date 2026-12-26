@@ -5,6 +5,7 @@
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
 mod keys;
+pub mod macros;
 mod names;
 mod page;
 mod rows;
@@ -13,8 +14,9 @@ mod tests;
 
 pub use keys::{
     ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
-    DepthView, Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, OlderCopies, Opened, PutBack,
-    RapidWay, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title, part, put_back,
+    DepthView, Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies,
+    Opened, PutBack, RapidWay, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title,
+    part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
@@ -162,6 +164,9 @@ impl Shown {
             only_ours: false,
             battery_from_system: own.is_some(),
             keys: None,
+            stores_macros: false,
+            macros: None,
+            macro_stage: None,
             // It offers nothing.
             settings: Some(InputSettings {
                 offers: Vec::new(),

@@ -11,6 +11,7 @@ use crate::actions::{ActionIntent, GiveStage, Kept};
 use crate::core::AppCore;
 use crate::core::actions::{Was, key_of};
 use crate::paint::svg::Svgs;
+use crate::screens::input::both::instead_of_macro;
 use crate::screens::sony_touch::{note_line, pick_specs, write_line};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::WriteLine;
@@ -138,7 +139,7 @@ pub(crate) fn show(
         );
         return None;
     }
-    note_line(ui, BY, pal);
+    who_does_it(ui, view, pal);
     let library = core.actions.library();
     let position = chosen.position;
     let offered = core.actions.offered(device, position);
@@ -198,6 +199,14 @@ pub(crate) fn show(
     intent
         .map(ask)
         .or_else(|| state(ui, core, chosen, svgs, pal))
+}
+
+/// Who does an action, and which macro goes from the button when it gets one.
+fn who_does_it(ui: &mut Ui, view: &KeysView, pal: &Palette) {
+    note_line(ui, BY, pal);
+    if let Some((_, name, _)) = view.macros.as_ref().and_then(|m| m.has.as_ref()) {
+        note_line(ui, &instead_of_macro(name), pal);
+    }
 }
 
 /// What giving it waits for.

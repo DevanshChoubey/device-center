@@ -18,6 +18,7 @@ pub mod finds;
 pub mod forgets;
 pub mod headsets;
 pub mod input_devices;
+pub mod input_macros;
 pub mod link_requests;
 pub mod logging;
 pub mod paint;

@@ -610,13 +610,19 @@ impl Page<'_> {
         }
         let key = self.id.with(("kind", chosen.position));
         let kind = self.opened_kind(ui, chosen);
-        if let Some(kind) = self.kinds(ui, chosen.kinds, kind) {
+        if let Some(kind) = self.kinds(ui, &chosen.kinds, kind) {
             ui.data_mut(|d| d.insert_temp(key, kind));
             ui.ctx().request_repaint();
         }
         if kind == ActionKind::Actions {
             return actions::button::show(ui, core, self.device, (view, chosen), svgs, pal)
                 .or(asked);
+        }
+        if kind == ActionKind::Macros
+            && let Some(macros) = &view.macros
+        {
+            let given = self.macro_chips(ui, core, chosen, macros, view.enabled, svgs);
+            return given.or(asked);
         }
         let chips = view.chips(kind);
         let names: Vec<String> = chips

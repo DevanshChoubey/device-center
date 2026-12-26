@@ -1727,6 +1727,62 @@ Pictures: `review/tray-batteries-*.png`.
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
 
+## Macros stored in the mouse (approved 2026-12-25 by the coordinator, under the owner's delegation; built)
+
+`macros.js`; states `#scene=mc-*`, groups "Macros in the mouse: …"; pictures `review/macros-*.png`. A macro here is a few keys that the **mouse** presses by itself. The
+owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene changes: the row, the kind "Macros" and the pages are drawn only in the scenes `mc-*`.
+
+| What | Scenes |
+|---|---|
+| The row on the page of the mouse | `mc-row`, `mc-row-no` |
+| Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-untold`, `mc-reading`, `mc-none`, `mc-unread`, `mc-uncertain`, `mc-room-unknown`, `mc-hidden` |
+| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-damaged`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
+| Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-choose`, `mc-record` |
+| Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-kept-3`, `-pulled`, `-button-failed` |
+| On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi`, `-action`, `-both` |
+
+**Beside "Actions".** The recorder, its rows and its words are the same. The difference is said on both: an action works only while Device Center is running; a macro is stored in
+the mouse and works without it, also on another computer. On the page of a button both are kinds in the same strip, "Actions" and then "Macros". `mc-button*` shows both.
+
+**Behaviour.**
+
+- **A macro begins with a button.** The person chooses it on the page of the buttons, then "Macros", then one that is in the mouse, or "New macro…".
+- **Storing has three steps, and each is shown:** store, read back, then the button. The button is not touched before the mouse gave the whole macro back unchanged. Nothing is
+  shown as done before the mouse confirmed the button. When the mouse did not keep the macro, "Try again" says first that the failed one may still take a place; after three
+  tries in a row it is not offered any more.
+- **If it stops half way** the page says at which step, and what the button does. The macro that is only half there is in the list, marked.
+- **"Put the original back"** is the one of the page, unchanged. The macro then stays in the mouse, and no button has it.
+- **Delete** asks first, and names device, model, part and effect. It is there for Razer and Logitech, only for a macro that Device Center made and that no button has. Before it
+  deletes, it reads the macro and every button of every profile once more. The owner allowed it for Logitech on 2026-12-25: the place is then empty again.
+- **Cut off:** the part that is in a Razer mouse can be deleted while the mouse stays plugged in, when what was confirmed reads as ours. After it was unplugged nothing tells the
+  mouse from another one of its model, so the page says why the part stays. On a Logitech mouse a part always stays: only a whole macro of ours is emptied.
+- **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
+  sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
+  button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
+- **A place that is damaged** (`mc-damaged`, Logitech): read twice alike, and its checksum is wrong. It does not go by itself, so it has "Hide", and no "Try again". (Approved 2026-12-25 by the
+  coordinator, under the owner's delegation, with this text.)
+- **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Approved 2026-12-25 by
+  the coordinator, under the owner's delegation.)
+- **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays
+  with its time, and the kind "Macros" stays on the page of the buttons.
+- **The original of a button** is never a macro of ours. Where an older copy has one, the page says "What it did before can't be put back. Choose what it should do; the macro stays in the
+  mouse.", and everything but "Put the original back" can be used. "New macro" names the original when the button does something else now.
+- **When the page is left while a macro is stored or deleted** and that fails, a notice behind the bell says so and leads to Macros.
+- **Back** from "New macro" leads to where it was begun: the page of the buttons, or that of the macros. Begun from a macro, it lets the person choose the button.
+- **The recorder** drops the keys with the page. Nothing of them is logged or kept before "Store in the mouse"; then the macro is in a file only this user can read.
+- **Macros from other programs** are counted. They are not shown, changed or deleted.
+- **A key can't stay down:** a step is always "press, let go, then wait".
+- **Room:** Logitech, about 20 keys in one macro and as many macros as there are empty places; Razer, what the mouse says. A place that can't be read counts as used. A mouse
+  that has nothing and says that nothing is free (G305) "does not tell which places are free". How many are left is also on "New macro".
+- **What the pages say at their end:** all of it on "New macro" (it works without the app; some games forbid macros; the maker's program may write over it; no passwords; and on
+  a model nobody tried, that); elsewhere one line.
+- **In the strip,** "Macros" has the line "Stored in the mouse, works without Device Center" under it, and "Actions" has "Done by Device Center, while it runs".
+- **A button does one thing.** When it has an action, "Macros" says which one goes (`mc-button-action`); when it plays a macro, "Actions" says that (`ac-button-macro`). Both stay
+  where they are kept. Only a macro that presses the key of an action does two things, and the page says so (`mc-button-both`). A new action never gets a key that a macro of
+  ours presses. (Not approved yet: these three scenes, and the line over the chips in place of under them.)
+- **Left and right button** can't be changed, as before.
+- Every page is one column, with "‹ Home" at the top left.
+
 ## Actions (approved 2026-12-25 by the coordinator, under the owner's delegation, with the list of programs)
 
 `actions.js`; states `#scene=ac-*`, groups "Actions: …"; pictures `review/actions-*.png`. An action opens something, types a text, presses keys or puts a scene
@@ -1777,7 +1833,7 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **After making one from a button's page** the person is back at that button, with the new action offered. The button gets it only on a click.
 - **Deleting** names the buttons that have the action, as last read, and offers to put their originals back first. If a device does not confirm that, the action stays.
 - **A key taken away later** in the settings of the desktop: the action's page says that its button does nothing now, and can ask for the key again.
-- **"Actions" beside "Macros":** macros are stored in the device (another page of this mock, by another session). Under "Actions" stands "Done by Device Center, while it runs".
+- **"Actions" beside "Macros":** macros are stored in the mouse ("Macros stored in the mouse", above). Under "Actions" stands "Done by Device Center, while it runs".
 - **Import** starts with none chosen; the scene shows two chosen. It shows programs, what they are started with, texts and keys in full. What is imported is off, and no button gets one by itself. One with a name that is there gets another name; nothing is replaced.
 - **One that is off** does nothing at all: also "Try it" waits until it is turned on.
 - **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.

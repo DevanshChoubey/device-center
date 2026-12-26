@@ -16,6 +16,7 @@ pub mod corsair;
 pub mod guard;
 pub mod keys;
 pub mod logitech;
+pub mod macros;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;

@@ -27,7 +27,7 @@ use crate::headsets::HeadsetHub;
 use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
-use crate::route::{Route, SubPage};
+use crate::route::{InputSub, Route, SubPage};
 use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
@@ -540,7 +540,12 @@ impl AppCore {
             && idle.is_none_or(|left| !left.is_zero());
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
-            Route::Input(id, _) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
+                if seen =>
+            {
+                Some((id, Part::Macros))
+            }
             Route::Device(_)
             | Route::Home
             | Route::Batteries

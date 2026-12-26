@@ -15,8 +15,8 @@ use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
-    LightEffect, LightZone, Limits, MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer,
-    OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, WheelMode,
+    LightEffect, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton, MouseFunction,
+    NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -80,6 +80,8 @@ pub fn device(id: u8, name: &str, kind: Kind, by_cable: bool) -> InputSnapshot {
     s.peripheral.link = LinkState::Connected { since: at("14:00") };
     s.state = InputState::On;
     s.by_cable = by_cable;
+    // Those that store macros are in `input_macros.rs`.
+    s.stores_macros = false;
     s
 }
 
@@ -394,6 +396,19 @@ pub struct State {
     pub key_sets: Vec<KeyRequest>,
     pub copies: Vec<KeyCopyChoice>,
     pub copy_ends: Option<Result<(), ApiError>>,
+    pub macro_reads: usize,
+    pub macro_read_ends: Option<Result<(), ApiError>>,
+    pub macro_asks: Vec<AskedMacro>,
+    pub macro_ends: Option<Result<MacroEnd, ApiError>>,
+}
+
+/// What the app asked of the macros of a mouse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AskedMacro {
+    Store(KeyPosition, String, Macro),
+    Give(KeyPosition, MacroId),
+    Delete(MacroId),
+    Hide(MacroId),
 }
 
 /// A service that keeps what it was asked and answers when the test says so.
@@ -433,6 +448,34 @@ impl InputService for Fake {
         Box::new(move || state.lock().unwrap().set_ends.clone())
     }
 
+    fn read_macros(&self, _id: DeviceId) -> Answer<()> {
+        self.0.lock().unwrap().macro_reads += 1;
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().macro_read_ends.clone())
+    }
+
+    fn store_macro(
+        &self,
+        _: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd> {
+        self.ask_macro(AskedMacro::Store(to, name.to_owned(), new))
+    }
+
+    fn give_macro(&self, _: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd> {
+        self.ask_macro(AskedMacro::Give(to, given))
+    }
+
+    fn delete_macro(&self, _: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.ask_macro(AskedMacro::Delete(which))
+    }
+
+    fn hide_macro(&self, _: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.ask_macro(AskedMacro::Hide(which))
+    }
+
     fn choose_copy(&self, _id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         self.0.lock().unwrap().copies.push(choice);
         let state = Arc::clone(&self.0);
@@ -446,6 +489,12 @@ impl InputService for Fake {
 }
 
 impl Fake {
+    fn ask_macro(&self, asked: AskedMacro) -> Answer<MacroEnd> {
+        self.0.lock().unwrap().macro_asks.push(asked);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().macro_ends.clone())
+    }
+
     pub fn key_sets(&self) -> Vec<KeyRequest> {
         self.0.lock().unwrap().key_sets.clone()
     }
@@ -554,6 +603,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
+        no_original: Vec::new(),
+        own: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed
             .iter()

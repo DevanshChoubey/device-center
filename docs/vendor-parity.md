@@ -43,7 +43,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Polling rate | medium | yes, the same mice; `protocol/input/logitech/stored.rs` | device | hardly tried |
 | Simple button changes: key, mouse button, media key [GH1] | high | partly: mice with profiles in memory; not left and right; `protocol/input/logitech/buttons.rs` | device | DPI, profile and tilt cannot be chosen as an action (`dc-core/src/input_keys.rs`) |
 | Another profile for each game or program, by itself [GH1, GH3] | high | no; `api/desktop/press.rs` has the only actions there are | app | not built |
-| Macros, text blocks, opening programs [GH1] | medium | yes, while the app runs, on every device whose keys can be changed; `desktop/typing.rs`, `api/actions/`, `docs/actions.md` | app; a simple macro also device `?` | not tried with a real mouse; no endless repeat, no mouse clicks in a sequence; stored macros have no second source here |
+| Macros, text blocks, opening programs [GH1] | medium | yes. While the app runs, on every device whose keys can be changed: `desktop/typing.rs`, `api/actions/`, `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/logitech/macros.rs` | app; a simple macro also device | not tried with a real mouse; no mouse clicks in an action; endless repeat only in a macro of the mouse |
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | no; `protocol/input/logitech/buttons.rs` | device or app `?` | not built |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
@@ -80,7 +80,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
 | Hypershift, a second set of buttons [RZ1] | medium | no; `protocol/input/razer/buttons.rs` | device or app `?` | not built; the mouse has the layer, we keep it as it is |
-| Macros, recorded [RZ3] | medium | yes, keys only and while the app runs; `docs/actions.md` | app, some in the device `?` | no mouse clicks or moves; stored macros: `protocol/input/razer/lists.rs` (never sent) |
+| Macros, recorded [RZ3] | medium | yes. While the app runs, keys only: `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/razer/buttons/macros.rs` | app, some in the device | not tried with a real mouse; no mouse moves; not stored in keyboards |
 | Lights: off, one colour, breathing, all colours | high | yes; `protocol/input/razer/lighting.rs` | device | wave and reactive are shown and not offered: one source |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
@@ -575,7 +575,7 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Low battery threshold | Razer | (b) share of 255 or percent | in Synapse choose 15 % and 30 %, recorded: `07 01` | `input/razer/lists.rs` |
 | Lift-off, calibration | Razer | (e) a wrong value spoils the tracking | nothing for now | the same |
 | Second set of buttons (Hypershift) | Razer | (a) for writing it | one button of the second layer changed on a Basilisk V3 Pro and read back: **the owner has this mouse** | `input/razer/buttons.rs` |
-| Macros, new and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
+| New and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
 | Wave, reactive | Razer | (a) for reactive; the V3 Pro does not list wave | Synapse choosing each once on a model that has it (`0F 02`) | `input/razer/lighting.rs` |
 | Live effects, a colour for each key | Razer | (b) and (f) | Synapse's custom effect, recorded, on one keyboard | the same |
 | Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
