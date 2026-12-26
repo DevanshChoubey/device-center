@@ -339,24 +339,32 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
     ] {
         let [dpi, rate, light] = commands;
         for product in products {
-            let before = aerox_9(commands);
+            let wow = WOW.contains(&product);
+            let mut before = aerox_9(commands).to_vec();
+            if wow {
+                before.remove(1);
+            }
             let settings = asked(product, &before);
             assert_eq!(
                 said(&settings, InputField::DpiStages),
                 Ok(stages(&[400, 800, 1600], 1))
             );
-            assert_eq!(
-                said(&settings, InputField::PollingRate),
-                Ok(InputSetting::PollingRate(1000))
-            );
+            if !wow {
+                assert_eq!(
+                    said(&settings, InputField::PollingRate),
+                    Ok(InputSetting::PollingRate(1000))
+                );
+            }
             assert_eq!(
                 said(&settings, InputField::Brightness(LightZone::Whole)),
                 Ok(whole(100))
             );
-            let wow = WOW.contains(&product);
-            assert!(settings.offers.iter().all(|o| {
-                !o.kept && o.read_only.is_some() == (wow && o.field == InputField::PollingRate)
-            }));
+            assert!(
+                settings
+                    .offers
+                    .iter()
+                    .all(|o| o.read_only.is_none() && !o.kept)
+            );
             // The unused stages go back as they are.
             let new = [4, 2, 4, 9, 0x12, 0xD6, 7];
             let after = [input(&[dpi & 0x7F, 0]), input(&[&[dpi][..], &new].concat())];
@@ -374,9 +382,7 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
                 input(&[rate, 1]),
             ];
             let half = InputSetting::PollingRate(500);
-            if wow {
-                assert!(change(known(product), 0, &settings, &half).is_none());
-            } else {
+            if !wow {
                 confirms(product, &before, &half, &[rate & 0x7F, 1], &after);
             }
             let after = [
@@ -398,19 +404,32 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
 // derived-upstream: milescoviello/steelmc 7f97b20b, `aerox/README.md` L46: in the firmware 1.5.2 of the WoW Edition the handlers for
 // the report rate and the buttons are not those of the plain model.
 #[test]
-fn the_wow_edition_1874_and_1876_keeps_its_report_rate() {
+fn the_wow_edition_1874_and_1876_is_not_asked_for_its_report_rate_and_buttons() {
     for (product, commands) in [(0x1874, [0xED, 0xEB, 0xE3]), (0x1876, [0xAD, 0xAB, 0xA3])] {
-        let settings = asked(product, &aerox_9(commands));
-        let mut offers = settings.offers.iter();
-        let rate = offers.find(|o| o.field == InputField::PollingRate).unwrap();
-        assert_eq!(rate.read_only.as_deref(), Some(OTHER_FIRMWARE));
-        let known_rate = said(&settings, InputField::PollingRate);
-        assert_eq!(known_rate, Ok(InputSetting::PollingRate(1000)));
-        assert!(!settings.not_tried.contains(&InputField::PollingRate));
-        for hertz in [125, 250, 500, 1000] {
-            let wanted = InputSetting::PollingRate(hertz);
-            assert!(change(known(product), 0, &settings, &wanted).is_none());
-        }
+        let model = known(product);
+        let [dpi, _, light] = aerox_9(commands);
+        let (settings, asked_for) = play(read(model, 0).unwrap(), &[dpi, light]);
+        let fields: Vec<_> = settings.offers.iter().map(|o| o.field).collect();
+        assert_eq!(
+            fields,
+            [
+                InputField::DpiStages,
+                InputField::Brightness(LightZone::Whole)
+            ]
+        );
+        assert!(settings.values.iter().all(|(_, v)| v.is_ok()));
+        // Two questions, and none for the rate.
+        let numbers: Vec<_> = asked_for.iter().map(|b| b[0]).collect();
+        assert_eq!(numbers, [commands[0], commands[2]]);
+        let plain = asked(0x1858, &aerox_9([0xED, 0xEB, 0xE3]));
+        let half = InputSetting::PollingRate(500);
+        assert!(change(model, 0, &plain, &half).is_none());
+        assert!(super::buttons::Buttons::read(model).is_none());
+        assert!(super::buttons::layout(model).is_none());
+        assert!(super::left_out(model).is_some());
+    }
+    for product in [0x1858, 0x185A] {
+        assert_eq!(super::left_out(known(product)), None);
     }
 }
 
@@ -925,11 +944,7 @@ fn what_nobody_was_seen_to_change_says_so() {
         let Some(talk) = read(model, 0) else { continue };
         let settings = talk.settings();
         let expected = match model.product {
-            0x1872 => settings.offers.iter().map(|o| o.field).collect(),
-            0x1874 | 0x1876 => vec![
-                InputField::DpiStages,
-                InputField::Brightness(LightZone::Whole),
-            ],
+            0x1872 | 0x1874 | 0x1876 => settings.offers.iter().map(|o| o.field).collect(),
             0x1892 | 0x184D => vec![InputField::PollingRate],
             0x1870 => vec![InputField::Brightness(LightZone::Whole)],
             _ => Vec::new(),

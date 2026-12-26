@@ -68,6 +68,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         not_tried: Vec::new(),
         new_effects: Vec::new(),
         light_traits: LightTraits::default(),
+        left_out: None,
     }
 }
 

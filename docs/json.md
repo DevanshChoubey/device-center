@@ -256,6 +256,7 @@ battery: `dcx input` lists it, `dcx batteries` does not. A battery that the syst
 | `by` | `cable`, `receiver` or `bluetooth` |
 | `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
+| `left_out` | A sentence on what a sister model has and is neither asked nor shown on this one. Left out when there is nothing |
 
 Each of the `settings` has:
 

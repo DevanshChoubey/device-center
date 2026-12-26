@@ -189,6 +189,8 @@ pub struct InputSettings {
     pub new_effects: Vec<LightEffect>,
     /// What is particular about its lights.
     pub light_traits: LightTraits,
+    /// What its sister has and is neither asked nor shown here, as a sentence.
+    pub left_out: Option<&'static str>,
 }
 
 enum Order {

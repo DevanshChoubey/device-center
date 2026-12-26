@@ -37,9 +37,9 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LightZone, Limits, Offer};
 
 use super::{
-    AIR_LIGHT, ASKS, BRIGHTNESS, CLICK, LEVELS, OTHER_FIRMWARE, PLAIN_RATE, PLAIN_STAGES, POWER,
-    RADIO_RATE, RADIO_SLEEP, RADIO_STAGES, RATE, READS, SENDS, SETTLE, SLEEP, STAGES, STAGES_PRO,
-    WOW, body, packet, question,
+    AIR_LIGHT, ASKS, BRIGHTNESS, CLICK, LEVELS, PLAIN_RATE, PLAIN_STAGES, POWER, RADIO_RATE,
+    RADIO_SLEEP, RADIO_STAGES, RATE, READS, SENDS, SETTLE, SLEEP, STAGES, STAGES_PRO, body, packet,
+    question,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Channel, Exchange, Family, Frame, Model};
@@ -297,8 +297,7 @@ fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
         CORE_PRODUCT => matches!(has, Has::CoreBrightness),
         _ => false,
     };
-    let all = all.iter().filter(|h| h.offer_on(model).read_only.is_none());
-    all.filter(|h| new(h)).map(|h| h.field()).collect()
+    all.iter().filter(|h| new(h)).map(|h| h.field()).collect()
 }
 
 /// How a wireless mouse is connected.
@@ -350,12 +349,13 @@ fn has(model: &Model) -> &'static [Has] {
             Has::AirBrightness(By::Receiver),
             Has::AirSleep,
         ],
+        // Without the report rate: [`super::left_out`].
         0x1874 => &[
             Has::AirStages(By::Receiver),
-            Has::AirRate(By::Receiver),
             Has::AirBrightness(By::Receiver),
         ],
-        0x185A | 0x1876 => &[
+        0x1876 => &[Has::AirStages(By::Cable), Has::AirBrightness(By::Cable)],
+        0x185A => &[
             Has::AirStages(By::Cable),
             Has::AirRate(By::Cable),
             Has::AirBrightness(By::Cable),
@@ -438,15 +438,6 @@ impl Has {
             | Self::PlainRate
             | Self::PlainSleep
             | Self::Brightness => AFTER_CHANGE,
-        }
-    }
-
-    /// The offer on this mouse.
-    fn offer_on(self, model: &Model) -> Offer {
-        let stays = matches!(self, Self::AirRate(_)) && WOW.contains(&model.product);
-        Offer {
-            read_only: stays.then(|| OTHER_FIRMWARE.to_owned()),
-            ..self.offer()
         }
     }
 
@@ -1020,7 +1011,7 @@ pub(in crate::input) fn change(
 ) -> Option<Box<dyn Dialog>> {
     let has = has(model)
         .iter()
-        .find(|h| h.offer_on(model).takes(setting) && h.can_hold(setting))?;
+        .find(|h| h.offer().takes(setting) && h.can_hold(setting))?;
     let talk = Talk::new(model, std::slice::from_ref(has), Some(setting.clone()));
     Some(Box::new(talk))
 }
@@ -1080,7 +1071,7 @@ impl Dialog for Talk {
     fn settings(&self) -> Settings {
         Settings {
             new_effects: Vec::new(),
-            offers: self.all.iter().map(|h| h.offer_on(self.model)).collect(),
+            offers: self.all.iter().map(|h| h.offer()).collect(),
             values: self.values.clone(),
             not_tried: not_tried(self.model, &self.all),
             stored: None,

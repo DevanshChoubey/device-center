@@ -1229,7 +1229,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1838, 183A; 1878, 187A | Aerox 3 Wireless; CS2 Dragon Lore | yes | none | G; Q 87-88 (`d2 15`, `92 95`); D for the Dragon Lore |
 | 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
 | 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed**; sleep, **changed** by the receiver alone | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both); sleep S 7f97b20b `aerox/src/device.rs` 324-327, 389-395 |
-| 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it**; report rate and buttons only read | the row above only |
+| 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it** | the row above only. The battery is shown because R names this edition for it: `aerox9_wireless_wired.py` L16-L21 (1876) with L137-L143, and `aerox9_wireless_wireless.py` L39 (1874) |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
 | 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
 | 1892 | the same, cable | yes | DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
@@ -1244,7 +1244,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
 **Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
-same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are only read. Rival 3 Wireless Gen 2 (1872): W
+same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are not asked for. Rival 3 Wireless Gen 2 (1872): W
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
 
@@ -1346,7 +1346,7 @@ chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by r
 | --- | --- | --- |
 | Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Whether to offer changes that nobody can confirm is the owner's decision |
 | Aerox 9 Wireless by its cable, and the WoW ones | sleep `E9`, `69` | the firmware that was read is that of the receiver and of the plain one; in the WoW firmware these handlers are others (S 7f97b20b `aerox/README.md` L46) |
-| Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons, only read (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree. A change of both on a real one, read back and tried, opens it |
+| Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons: not asked, not shown (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree, and a wrong value in the right form would not be noticed. Both read on a real one, compared with GG, and changed, opens them |
 | the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
 | Aerox 3 Wireless Gen 2 | high efficiency, dimming, lights | no two sources on a question and its answer, or no setting here that fits |
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |

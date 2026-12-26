@@ -131,7 +131,8 @@ pub fn page(
             Some(_) | None if old => note,
             Some(_) | None => {
                 let all = format!("Every setting shows what the {it} last confirmed.");
-                with(all, s.settings_not_tried())
+                let all = with(all, s.settings_not_tried());
+                with(all, settings.left_out.map(str::to_owned))
             }
         },
     }

@@ -102,6 +102,9 @@ fn whole(s: &InputSnapshot) -> Value {
             })
             .collect();
         o.insert("settings".to_owned(), Value::Array(list));
+        if let Some(why) = settings.left_out {
+            o.insert("left_out".to_owned(), json!(why));
+        }
     }
     if let Some(k) = &s.keys {
         let mut all = keys(k);

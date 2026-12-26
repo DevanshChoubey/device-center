@@ -24,12 +24,19 @@ pub mod settings;
 pub use models::MODELS;
 use models::{Layout, Way};
 
-/// The Aerox 9 Wireless `WoW` Edition, by receiver and by cable. steelmc 7f97b20b read its firmware 1.5.2 (`aerox/README.md` L46,
-/// `aerox/src/protocol.rs` L11-L13): the handlers for the report rate and the buttons did not come out the same as those of the
-/// plain model, whose commands these are. So neither is changed.
+/// The Aerox 9 Wireless `WoW` Edition, by receiver and by cable.
 const WOW: [u16; 2] = [0x1874, 0x1876];
-/// Why not.
-const OTHER_FIRMWARE: &str = "the firmware of this edition handles this in another way than that of the plain Aerox 9, so it can only be read here";
+
+/// What is known of the plain model and neither asked nor shown on `model`, as a sentence. steelmc 7f97b20b read the firmware
+/// 1.5.2 of the `WoW` Edition (`aerox/README.md` L46, `aerox/src/protocol.rs` L11-L13): the handlers for the report rate and the
+/// buttons did not come out the same as those of the plain Aerox 9, so a wrong value could pass for a right one.
+#[must_use]
+pub fn left_out(model: &Model) -> Option<&'static str> {
+    WOW.contains(&model.product).then_some(
+        "The polling rate and the buttons are not shown: the firmware of this edition handles them in another way than that of \
+         the plain Aerox 9.",
+    )
+}
 
 /// The length of the report, without its number.
 pub const REPORT: usize = 64;

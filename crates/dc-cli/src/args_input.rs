@@ -581,6 +581,7 @@ mod tests {
             not_tried: Vec::new(),
             new_effects: Vec::new(),
             light_traits: LightTraits::default(),
+            left_out: None,
         }
     }
 
@@ -631,6 +632,7 @@ mod tests {
             not_tried: Vec::new(),
             new_effects: Vec::new(),
             light_traits: LightTraits::default(),
+            left_out: None,
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

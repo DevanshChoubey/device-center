@@ -179,6 +179,20 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
     }
 }
 
+/// What is known of a sister of `model` and is neither asked nor shown here, as a sentence.
+#[must_use]
+pub fn left_out(model: &Model) -> Option<&'static str> {
+    match model.family {
+        Family::SteelSeries => steelseries::left_out(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::Via
+        | Family::Corsair
+        | Family::CorsairNxp => None,
+    }
+}
+
 /// Whether a device of `model` that calls itself `name` is known to have a light that can be set, before it was asked for
 /// its settings. A Logitech device says it only when it is asked, so there only the models that are known by name count;
 /// a keyboard that speaks VIA counts, because nearly every one has a light.

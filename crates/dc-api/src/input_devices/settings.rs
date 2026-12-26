@@ -358,6 +358,7 @@ impl InputSettings {
             not_tried: said.not_tried.clone(),
             new_effects: said.new_effects.clone(),
             light_traits: settings::light_traits(model, said),
+            left_out: settings::left_out(model),
         }
     }
 }
