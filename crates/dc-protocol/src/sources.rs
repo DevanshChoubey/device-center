@@ -34,6 +34,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "apps/engine/install/deviceSpecifications/rival-3-v2.lisp",
     },
     Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/aerox-3-wireless-gen2.ts",
+        app: "SteelSeries GG 121.0.0",
+        place: "apps/engine/install/deviceSpecifications/aerox_3_wireless_gen2_mouse.lisp, _dongle.lisp and _shared.lisp",
+    },
+    Official {
         starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/prime-mini.ts",
         app: "SteelSeries GG 121.0.0",
         place: "apps/engine/install/deviceSpecifications/prime_mini.lisp",
@@ -47,19 +52,6 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/arctis/",
         app: "the firmware 1.1 of the transmitter of the Arctis 9",
         place: "the handler of each command",
-    },
-    // Its `firmware_checked` names the version that every command of a model was checked against (devices/README.md there). Only models
-    // that have one are taken from here.
-    Official {
-        starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/mice.json",
-        app: "the firmware of each mouse, as SteelSeries GG ships it",
-        place: "the version in firmware_checked of the model",
-    },
-    // As above. Only the Nova 7 and 7P of the first firmware are taken from here (`headsets::unread`).
-    Official {
-        starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/headsets.json",
-        app: "the firmware of each headset, as SteelSeries GG ships it",
-        place: "the version in firmware_checked of the model",
     },
     Official {
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml",

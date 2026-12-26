@@ -6,7 +6,8 @@
 //!
 //! | Models | Sidetone | Power-off timer, in minutes | Keep |
 //! |---|---|---|---|
-//! | Nova 7 (first firmware), 7+ | `39 l`, 0 to 3 | `A3 m` | `09` |
+//! | Nova 7 (first firmware) | `39 l`, 0 to 3 | `A3 m` | the sources differ on its report, so not sent |
+//! | 7+ | the same | the same | `09` |
 //! | Arctis 1 Wireless | `35 1 0 l`, 1 to 18; off: `35` | `53 m` | `09` |
 //! | Arctis 7 | the same | `51 m` | `09` |
 //! | Arctis Pro Wireless | `39 AA l`, 0 to 9 | `3C AA t`, in steps of ten | one source, so not sent |
@@ -74,19 +75,6 @@ macro_rules! lam {
         }
     };
 }
-/// Official: the firmware of these models ([`crate::sources`]).
-macro_rules! steelmc {
-    ($at:literal) => {
-        Proof {
-            url: concat!(
-                "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/headsets.json#",
-                $at
-            ),
-            real: false,
-        }
-    };
-}
-
 const NOVA_SEVEN: &[u16] = &[0x2202, 0x2206, 0x223A, 0x227A];
 const NOVA_SEVEN_P: &[u16] = &[0x220A];
 const SEVEN_PLUS: &[u16] = &[0x220E, 0x2236];
@@ -117,8 +105,8 @@ pub static SENT: &[Sent] = &[
         0x39,
         "sidetone",
         [
-            steelmc!("L290-L316"),
             hc!("steelseries_arctis_nova_7.hpp#L184"),
+            lam!("nova_7.yaml#L12-L18"),
         ],
     ),
     sent(
@@ -126,35 +114,17 @@ pub static SENT: &[Sent] = &[
         0xA3,
         "power-off timer",
         [
-            steelmc!("L317-L335"),
             hc!("steelseries_arctis_nova_7.hpp#L242"),
-        ],
-    ),
-    sent(
-        NOVA_SEVEN,
-        0x09,
-        "keep",
-        [
-            steelmc!("L399-L404"),
-            hc!("steelseries_arctis_nova_7.hpp#L190"),
-        ],
-    ),
-    sent(
-        NOVA_SEVEN_P,
-        0xA3,
-        "power-off timer",
-        [
-            steelmc!("L632-L650"),
             lam!("base_arctis_nova_7.yaml#L61-L64"),
         ],
     ),
     sent(
         NOVA_SEVEN_P,
-        0x09,
-        "keep",
+        0xA3,
+        "power-off timer",
         [
-            steelmc!("L700-L705"),
-            lam!("base_arctis_nova_7.yaml#L79-L81"),
+            hc!("steelseries_arctis_nova_7p.hpp#L17-L43"),
+            lam!("base_arctis_nova_7.yaml#L61-L64"),
         ],
     ),
     sent(
@@ -278,7 +248,11 @@ const fn offer(sidetone: &'static [u8], keep: bool) -> Offers {
     }
 }
 
-static NOVA_OFFERS: Offers = offer(&[0, 1, 2, 3], true);
+/// Not kept: `HeadsetControl` saves an equalizer of these with report 6 (`06 09`, `steelseries_arctis_nova_7.hpp` L409) and only a 227E
+/// with `00 09`, which is what Linux-Arctis-Manager has for all of them.
+static NOVA_OFFERS: Offers = offer(&[0, 1, 2, 3], false);
+static NOVA_P_OFFERS: Offers = offer(&[], false);
+static PLUS_OFFERS: Offers = offer(&[0, 1, 2, 3], true);
 static WITHOUT_SIDETONE: Offers = offer(&[], true);
 /// Of 18 levels. One source has a scale up to 100; nobody was seen to go above 18.
 static OLDER_OFFERS: Offers = offer(&[0, 6, 12, 18], true);
@@ -288,9 +262,13 @@ static PRO_OFFERS: Offers = offer(&[0, 3, 6, 9], false);
 #[must_use]
 pub fn offers(product: u16) -> Option<&'static Offers> {
     let has = |all: &[&[u16]]| all.iter().any(|p| p.contains(&product));
-    if has(&[NOVA_SEVEN, SEVEN_PLUS, SEVEN_X_PLUS]) {
+    if has(&[NOVA_SEVEN]) {
         Some(&NOVA_OFFERS)
-    } else if has(&[NOVA_SEVEN_P, SEVEN_PLUS_ALL]) {
+    } else if has(&[NOVA_SEVEN_P]) {
+        Some(&NOVA_P_OFFERS)
+    } else if has(&[SEVEN_PLUS, SEVEN_X_PLUS]) {
+        Some(&PLUS_OFFERS)
+    } else if has(&[SEVEN_PLUS_ALL]) {
         Some(&WITHOUT_SIDETONE)
     } else if has(&[ONE, SEVEN]) {
         Some(&OLDER_OFFERS)
@@ -394,7 +372,7 @@ mod tests {
             (0x2202, Unread::Sidetone(3), &[0, 0x39, 3][..]),
             (0x227A, Unread::PowerOff(30), &[0, 0xA3, 30]),
             (0x220A, Unread::PowerOff(0), &[0, 0xA3, 0]),
-            (0x220A, Unread::Keep, &[0, 0x09]),
+            (0x220E, Unread::Keep, &[0, 0x09]),
             (0x2216, Unread::Sidetone(1), &[0, 0x39, 1]),
             (0x2212, Unread::PowerOff(90), &[0, 0xA3, 90]),
             (0x12B3, Unread::Sidetone(0), &[6, 0x35]),

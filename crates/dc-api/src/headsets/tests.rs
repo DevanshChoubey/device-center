@@ -1130,12 +1130,12 @@ fn a_new_snapshot_offers_what_the_model_has() {
 }
 
 /// derived-doc: `docs/headset-id-audit.md`: 2 of 4 steps on battery, then `39 2` (`dc_protocol::headsets::unread`). Synthetic.
-const OLD_NOVA: &str = "dongle 1038 2202\nout 00 b0\nin b0 03 02 03 64 64\n";
+const SEVEN_PLUS: &str = "dongle 1038 220e\nout 00 b0\nin b0 03 02 03 64 64\n";
 
 #[test]
 fn what_is_sent_to_a_headset_that_never_answers_is_never_a_reading() {
     let recording = format!(
-        "{OLD_NOVA}out 00 b0\nin b0 03 02 03 64 64\nout 00 39 02\nout 00 b0\nin b0 03 02 03 64 64\nout 00 09\n"
+        "{SEVEN_PLUS}out 00 b0\nin b0 03 02 03 64 64\nout 00 39 02\nout 00 b0\nin b0 03 02 03 64 64\nout 00 09\n"
     );
     let rig = Rig::new(&recording);
     let s = rig.one();
@@ -1157,7 +1157,7 @@ fn what_is_sent_to_a_headset_that_never_answers_is_never_a_reading() {
 
 #[test]
 fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
-    let off = Rig::new(&format!("{OLD_NOVA}out 00 b0\nin b0 01 02 03 64 64\n"));
+    let off = Rig::new(&format!("{SEVEN_PLUS}out 00 b0\nin b0 01 02 03 64 64\n"));
     let id = off.one().peripheral.id;
     let end = off
         .headsets

@@ -372,6 +372,26 @@ fn a_yes_opens_the_colour_for_this_model_and_firmware_only() {
     assert!(!takes_colours(&after_update) && trials == [Trial::LightColour]);
 }
 
+// 0 is what is kept for a keyboard that does not say its firmware: a yes would count after every update.
+#[test]
+fn without_a_firmware_nothing_is_tried_and_nothing_is_open() {
+    let mut keyboard = Keyboard::new(M1_V5);
+    let before = keyboard.look().before.unwrap();
+    keyboard.firmware = 0;
+    let (_, trials) = keyboard.read(&[]);
+    assert_eq!(trials, []);
+    assert_eq!(keyboard.look().before, None);
+    let unsaid = Before {
+        firmware: 0,
+        ..before.clone()
+    };
+    let heard = keyboard.send(&unsaid, Send::Try(7));
+    assert!(heard.sent.is_none() && keyboard.is_untouched());
+    let opened = [unsaid.opened(7)];
+    let (settings, _) = keyboard.read(&opened);
+    assert!(!takes_colours(&settings));
+}
+
 #[test]
 fn it_is_not_offered_where_the_colour_is_known_or_harm_is() {
     let all = super::super::super::boards::all();

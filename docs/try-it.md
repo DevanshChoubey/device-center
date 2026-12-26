@@ -14,7 +14,8 @@ tried on a device by us.**
    value: the device can be the keyboard.
 5. "Is back" is said only when the device names the old value again. Until then the file keeps it. After a crash the app shows it on Home and on the page of the
    device; `dcx input try <device> put-back` does the same. It goes back only to the same model, firmware and profile.
-6. A yes opens the setting for this model with this firmware, on this computer. "Close it again" takes that back.
+6. A yes counts for every device of this model with this firmware on this computer, not only for the one that was tried. "Close it again" takes that back. A device that does
+   not say its firmware has no trial, because a yes would outlive an update.
 7. The report has the model, the firmware, the setting, and what was sent and answered. It is shown, saved or copied, never sent.
 
 One trial runs at a time. Meanwhile nothing else is written to that device, also not by a second Device Center (`trials.lock`).
@@ -31,7 +32,7 @@ commands and on none of `NEVER_SENT`.
 |---|---|---|---|---|
 | Colour of the light, `07` | Keyboards with a chip of RongYuan by their cable, where `colours` is not known (`rongyuan/boards.rs`): 4211, 4212 and 2268, on which the sources disagree, and every other model with a known command set for which only the maker's app says it | whether 7 or 8 in the low half of byte 4 is one fixed colour | PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux 1f28144e (7 on the 4211) against dniminenn/sharkfin 5402ec28 (8), as `docs/input-id-audit.md` quotes them | all keys in one colour, blue; red if they are blue already |
 | Brightness of the light at the sides, `08`, read with `88` | 32 keyboards with a chip of RongYuan of the newer set, by their cable, for which the maker's own list says `hasSideLight` (`SIDES` in `rongyuan/boards.rs`) | nobody is known to have seen the light follow | echtzeit-solutions/monsgeek-akko-linux b9bce32b, GKihlstadius/hallboard e44694eb and sharkfin 5402ec28, all from the maker's app; reading it was done on real ones | the light at the sides goes dark, or bright if it was dark. Its effect, colour and speed go back byte for byte with it |
-| Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners; OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
+| Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners by cable: two passed (0.12.1 and 0.14.0); in the second report the logo got dark, but the red was not seen, though the mouse had acknowledged it. The one test by receiver (00D7) sent the red to another light. OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
 | Colour of the logo, `0F:02`, light 4 | the same | the same | the same | the logo in blue; red if it is blue already |
 | Profile in use, `05:04` | Naga V2 Pro, 00A7 and 00A8 | whether the mouse takes another profile this way | Bmwascher/razer-naga-companion 7e7f69d8 `RazerProtocol.cs` L319-L325, on a real one: its light followed | the light of the profile changes, and the buttons can do something else. Only when the mouse has a second profile |
 
@@ -89,7 +90,9 @@ a Send button, and shows no state. What was sent last is a note with its time, i
 | Sleep | `69` | `29` | the same | minutes, or never |
 | Lights get dark | `63` | `23` | the same | seconds, or never. The same report holds the brightness and the smart mode, so it also sets full brightness and turns that mode off; the page says so |
 
-The source is steelmc 7f97b20b, `devices/families/mice.json`: read from the firmware, with the version of the firmware that was read (`sources.rs`). **Not** the Dragon Lore by its
+Each product has two places of its own in `steelseries/unread.rs` (`MODELS`), and a test fails without: a recording of the maker's app with a real Aerox 3 Wireless (gort818), OpenMouse with a real one by cable, rivalcfg 189ff05f, and
+steelmc 7f97b20b, which says that it checked every command against the firmware of the model but not where. None of them is official. steelmc uses the names of rivalcfg for models and fields, so only its check counts as a second word.
+For the Aerox 5 Wireless and Prime Wireless nobody is on record by name who saw each command work. **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
 
 ## Headsets
@@ -99,22 +102,23 @@ dongle says that the headset is off.
 
 | Models | Hear your own voice | Turn off when not used | Keep |
 |---|---|---|---|
-| Arctis Nova 7 and 7X, first firmware (2202, 2206, 223A, 227A) | `39`, 0 to 3 | `A3`, minutes | `09` |
-| Arctis Nova 7P (220A) | it has none | `A3` | `09` |
+| Arctis Nova 7 and 7X, first firmware (2202, 2206, 223A, 227A) | `39`, 0 to 3 | `A3`, minutes | closed: the sources differ on the report (`06 09` and `00 09`) |
+| Arctis Nova 7P (220A) | it has none | `A3` | closed, the same |
 | Arctis 7+ and 7X+ (220E, 2236, 2216) | `39` | `A3` | `09` |
 | Arctis 7P+ (2212) | it has none | `A3` | `09` |
 | Arctis 1 Wireless (12B3, 12B6) | `35`: off, 6, 12, 18 | `53` | `09` |
 | Arctis 7 (1260, 12AD) | the same | `51` | `09` |
 | Arctis Pro Wireless (1290) | `39 AA`: 0, 3, 6, 9 | `3C AA`, in steps of 10 minutes | not offered: only HeadsetControl has the command (`90 AA`) |
 
-The Nova 7 and 7P rest on their firmware (steelmc, `devices/families/headsets.json`); the others on HeadsetControl, whose settings were added by owners of the headsets, and on Linux-Arctis-Manager. For the Arctis 1 and 7 the two
+All rest on HeadsetControl 580e62d, whose settings were added by owners of the headsets, and on Linux-Arctis-Manager 1ccd4e4. For the Arctis 1 and 7 the two
 have another scale for the level (18 and 100): only levels up to 18 are sent. The equalizer, the volume limiter, the microphone level and the lights are not offered.
 
 # Keep in the mouse
 
 What a SteelSeries mouse is told can be lost when it is switched off. "Keep in the mouse" sends the maker's save command once: `51 00` by receiver, `11 00` by cable, `09` on the Rival 3
 Wireless (1830). It is offered only after a change in this session that the mouse confirmed or that the person sent, and it asks first: the mouse keeps everything it has now, also what another program set.
-The mouse does not say whether it kept it, and the app says so. Not for the Rival 3 Wireless Gen 2 (1872; known harm in the same part of its memory).
+The mouse does not say whether it kept it, and the app says so. Each product has two places of its own (`KEEPS`). Not for the Rival 3 Wireless Gen 2 (1872; known harm in the same part of its memory), and not
+for the Aerox 3 Wireless Gen 2 behind its receiver (1890): steelmc has `11 00` there; OpenMouse, from SteelSeries' files, and the rivalcfg in dms-aerox3-battery-widget 49cfdc4b have `51 00`. By its cable (1892) all have `11 00`.
 
 # Knobs, layout options and tapping times of a Vial keyboard
 

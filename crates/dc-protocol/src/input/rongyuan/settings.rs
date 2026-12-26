@@ -778,7 +778,8 @@ impl Dialog for Talk {
     fn trials(&self) -> Vec<Trial> {
         let read = self.goal == Goal::Read && self.stage != Stage::Prove;
         let board = self.board.filter(|_| read);
-        board.map_or_else(Vec::new, |b| trial::of(b, self.line.model.plug))
+        let plug = self.line.model.plug;
+        board.map_or_else(Vec::new, |b| trial::can_try(b, self.firmware, plug))
     }
 
     fn opened_here(&self) -> Vec<Opened> {

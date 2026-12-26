@@ -272,7 +272,8 @@ fn ended(s: &Shown, view: &TrialView, state: TrialState<'_>) -> TrialPage {
         | TrialStage::Unfinished => (
             "It works, and it stays.".to_owned(),
             format!(
-                "{} This is for your {it} with the firmware it has now: after an update of the firmware it is closed again.",
+                "{} This counts for every {it} of this model with this firmware on this computer. After an update of the firmware it is \
+                 closed again.",
                 trial_words(view.trial).then
             ),
         ),
@@ -414,7 +415,7 @@ pub fn trial_groups(s: &Shown, trials: &Trials, closed: bool) -> Vec<InputGroup>
         let version = trial_version(o.trial, o.firmware);
         InputRow::Button {
             title: trial_words(o.trial).title.to_owned(),
-            sub: format!("Opened by you, for this {it} with firmware {version}."),
+            sub: format!("Opened by you, for every {it} of this model with firmware {version}."),
             label: "Close it again",
             does: TrialRow::Close(o.clone()),
         }

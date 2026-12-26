@@ -282,8 +282,8 @@ fn ended(devices: &InputDevices) -> Result<u8, Failure> {
 pub(crate) fn end(stage: TrialStage, old: &str) -> (String, u8) {
     match stage {
         TrialStage::Kept => {
-            let line = "It works, and it stays. It is open on this device with the firmware it has now: after an update of the \
-                        firmware it is closed again.";
+            let line = "It works, and it stays. This counts for every device of this model with this firmware on this computer. After an \
+                        update of the firmware it is closed again.";
             (line.to_owned(), 0)
         }
         TrialStage::Back(because) => {

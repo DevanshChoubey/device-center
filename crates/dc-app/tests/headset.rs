@@ -896,10 +896,10 @@ fn a_slider_asks_once_when_it_is_let_go() {
     );
 }
 
-/// The service on an Arctis Nova 7 with its first firmware, which never says what it is set to.
-fn old_nova(more: &str) -> Rig {
+/// The service on an Arctis 7+, which never says what it is set to and can keep it.
+fn arctis_seven_plus(more: &str) -> Rig {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
-    played(&format!("dongle {NOVA_OLD}\n{is_on}{is_on}{more}"))
+    played(&format!("dongle 1038 220e\n{is_on}{is_on}{more}"))
 }
 
 /// Draws frames until `text` is there.
@@ -915,7 +915,7 @@ fn until_shown(rig: &mut Rig, text: &str) {
 #[test]
 fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
-    let mut rig = old_nova(&format!("out 00 39 02\n{is_on}out 00 09\n"));
+    let mut rig = arctis_seven_plus(&format!("out 00 39 02\n{is_on}out 00 09\n"));
     rig.resize(1140.0, 1400.0, 1.0);
     let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t.contains(text));
     assert!(!has(&rig, "Keep in the headset"));

@@ -147,8 +147,8 @@ fn what_is_no_recording_is_refused() {
 #[test]
 fn send_never_says_that_the_headset_has_it() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
-    let old = format!("dongle 1038 2202\n{is_on}{is_on}out 00 a3 1e\n{is_on}out 00 09\n");
-    let name = "SteelSeries Arctis Nova 7 or 7X";
+    let old = format!("dongle 1038 220e\n{is_on}{is_on}out 00 a3 1e\n{is_on}out 00 09\n");
+    let name = "SteelSeries Arctis 7+";
     let (code, out, _) = dcx(&old, &["send", name]);
     assert_eq!(code, 0);
     assert!(

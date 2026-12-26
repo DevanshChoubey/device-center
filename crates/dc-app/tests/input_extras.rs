@@ -10,7 +10,9 @@
 
 mod rig;
 
-use dc_api::input_devices::{Extra, ExtraTakes, ExtraView, Extras, Tap, extra_code, key_change};
+use dc_api::input_devices::{
+    Extra, ExtraTakes, ExtraView, Extras, InputSnapshot, Tap, extra_code, key_change,
+};
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
 use dc_app::view::input::extras::ExtraAsk;
@@ -76,8 +78,15 @@ fn extras() -> Extras {
     }
 }
 
+/// A keyboard under a made-up name: its settings are of no model in particular.
+fn named(name: &str) -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some(name.to_owned());
+    s
+}
+
 fn page() -> (Rig, Fake, DeviceId) {
-    let s = keyboard();
+    let s = named("Hobby Board");
     let id = s.peripheral.id;
     let fake = Fake::with(vec![s]);
     fake.0.lock().unwrap().extras = Some(extras());
@@ -116,7 +125,7 @@ fn office() -> Extras {
 }
 
 fn office_page() -> (Rig, Fake, DeviceId) {
-    let s = keyboard();
+    let s = named("Office Board");
     let id = s.peripheral.id;
     let fake = Fake::with(vec![s]);
     fake.0.lock().unwrap().extras = Some(office());

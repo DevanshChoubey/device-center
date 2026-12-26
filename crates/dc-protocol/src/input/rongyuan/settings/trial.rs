@@ -63,9 +63,21 @@ pub(in crate::input) fn brightness(old: &[u8]) -> Option<InputSetting> {
     Some(InputSetting::Brightness(LightZone::Sides, percent))
 }
 
+/// The firmware of a keyboard that did not say it. Then nothing is tried: a yes would still count after an update.
+pub(super) const NOT_SAID: u16 = 0;
+
+/// What can be tried on `board` with this firmware.
+pub(super) fn can_try(board: Board, firmware: u16, plug: Plug) -> Vec<Trial> {
+    if firmware == NOT_SAID {
+        Vec::new()
+    } else {
+        of(board, plug)
+    }
+}
+
 /// What can be tried on `board`. Its light must be one that is changed here already: a board that has none, or whose light is
 /// known to take harm, has no effects ([`Board::may`]).
-pub(super) fn of(board: Board, plug: Plug) -> Vec<Trial> {
+fn of(board: Board, plug: Plug) -> Vec<Trial> {
     let Lights {
         colours, effects, ..
     } = board.may.lights;
@@ -78,8 +90,12 @@ pub(super) fn of(board: Board, plug: Plug) -> Vec<Trial> {
     all.into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 
-/// What the person found out on the model `id` with this firmware, where it is not known anyway.
+/// What the person found out on the model `id` with this firmware, where it is not known anyway. Nothing for a keyboard that did not
+/// say its firmware ([`NOT_SAID`]).
 fn found(trial: Trial, id: u32, firmware: u16, opened: &[Opened]) -> Option<&Opened> {
+    if firmware == NOT_SAID {
+        return None;
+    }
     let is_open = boards::board(id).is_some_and(|b| of(b, Plug::Cable).contains(&trial));
     let ours = |o: &&Opened| {
         o.trial == trial
@@ -293,7 +309,7 @@ impl trial::Talk for Talk {
         // A board on which it is not open gets no further than its proof.
         if self
             .board
-            .is_some_and(|b| !of(b, self.line.model.plug).contains(&trial))
+            .is_some_and(|b| !can_try(b, self.firmware, self.line.model.plug).contains(&trial))
         {
             return None;
         }

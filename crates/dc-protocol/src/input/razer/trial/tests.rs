@@ -99,6 +99,30 @@ fn the_logo_goes_dark_and_back_and_its_colour_too() {
     }
 }
 
+// A brightness is kept in percent. Of the 256 bytes a mouse can say, 101 are the byte of a percentage; with any other nothing is tried,
+// because its neighbour would come back.
+#[test]
+fn every_brightness_that_is_tried_comes_back_as_the_same_byte() {
+    let mut tried = 0;
+    for raw in 0..=0xFF_u8 {
+        let mut mouse = mouse(Mood::Well, 1);
+        for profile in 0..=5 {
+            let says = vec![profile, 4, raw];
+            mouse.says.insert((wire::BRIGHTNESS, profile, 4), says);
+        }
+        let byte = |mouse: &Mouse| mouse.says[&(wire::BRIGHTNESS, 1, 4)][2];
+        let Some(before) = look_at(PHANTOM_GREEN, Trial::LogoBrightness, &mut mouse).before else {
+            continue;
+        };
+        tried += 1;
+        let sent = send_to(PHANTOM_GREEN, &before, Send::Try(1), &mut mouse);
+        assert!(sent.has_it && byte(&mouse) != raw, "{raw}");
+        let back = send_to(PHANTOM_GREEN, &before, Send::Back, &mut mouse);
+        assert!(back.has_it && byte(&mouse) == raw, "{raw}");
+    }
+    assert_eq!(tried, 101);
+}
+
 #[test]
 fn the_old_value_can_be_said_in_words() {
     let old = |product, trial| {

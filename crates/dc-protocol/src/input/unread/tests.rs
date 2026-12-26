@@ -49,9 +49,37 @@ fn by_cable_the_bit_of_the_receiver_is_not_there() {
         assert_eq!(to(Unread::DimAfter, 0), 0x23);
         assert_eq!(bytes(keep(model(product)))[0], 0x11);
     }
-    // Its Gen 2 takes the plain command by its receiver, too (steelmc, devices/families/extras.json).
-    assert_eq!(bytes(keep(model(0x1890)))[0], 0x11);
+    assert_eq!(bytes(keep(model(0x1892)))[0], 0x11);
+    // Behind its receiver the sources have `11 00` and `51 00`: closed until one is settled.
+    assert!(keep(model(0x1890)).is_none());
     assert_eq!(bytes(keep(model(0x1830)))[0], 9);
+}
+
+// Rule H2, for each product and not only for the command.
+#[test]
+fn every_product_has_two_places_of_its_own() {
+    use crate::sources::official;
+    let places = crate::input::steelseries::unread::places();
+    for (product, proofs) in &places {
+        let owner = |p: &crate::input::guard::Proof| p.url.split('/').nth(3).map(str::to_owned);
+        let found = proofs.iter().any(|p| official(p.url).is_some());
+        assert!(
+            found || owner(&proofs[0]) != owner(&proofs[1]),
+            "{product:04X}"
+        );
+        for p in proofs {
+            assert!(
+                p.url.contains("/blob/") && p.url.contains("#L"),
+                "{product:04X}"
+            );
+        }
+    }
+    for m in models().filter(|m| m.vendor == VENDOR) {
+        let of = |n| usize::from(n);
+        let wanted = of(!offers(m).is_empty()) + of(keep(m).is_some());
+        let has = places.iter().filter(|(id, _)| *id == m.product);
+        assert_eq!(has.count(), wanted, "{:04X}", m.product);
+    }
 }
 
 #[test]

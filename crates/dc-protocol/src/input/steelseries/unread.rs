@@ -9,8 +9,9 @@
 //! | `23 0F 01 0 0` and milliseconds | full brightness, no smart mode, time until the lights get dark, 0 is never |
 //! | `11 0`, `51 0` by a receiver that passes it on; `09` on a Rival 3 Wireless | keep what it has now |
 //!
-//! Official: the firmware of each model, as steelmc read it. Its `firmware_checked` names the version. The receiver of the Dragon Lore
-//! Edition (1878) has none there, so nothing is sent to it.
+//! No source is official: steelmc says that it checked every command of a model against its firmware (`firmware_checked` names the
+//! version), but not where in it. So each product has two places of its own ([`MODELS`], [`KEEPS`]). steelmc names its models and fields
+//! as rivalcfg does; what counts from it is that check. The receiver of the Dragon Lore Edition (1878) has none, so nothing is sent to it.
 
 use super::settings::sensor_value;
 use super::{Proof, Purpose, Sent, packet};
@@ -27,16 +28,91 @@ const LIGHT: u8 = 0x23;
 const KEEP: u8 = 0x11;
 const KEEP_OLD: u8 = 0x09;
 
-const RECEIVERS: [u16; 5] = [0x1838, 0x1852, 0x185C, 0x1860, 0x1840];
-const CABLES: [u16; 6] = [0x183A, 0x187A, 0x1854, 0x185E, 0x1862, 0x1842];
+macro_rules! steelmc {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/",
+            $at
+        )
+    };
+}
+macro_rules! rivalcfg {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/",
+            $at
+        )
+    };
+}
+macro_rules! openmouse {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/",
+            $at
+        )
+    };
+}
+macro_rules! gort {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/gort818/aerox3-wireless/blob/aa1020d493bfcb451438a5cd5e00aed249d9bc29/aerox3-wireless.txt",
+            $at
+        )
+    };
+}
 
-/// Those that take [`KEEP`] with the bit for a receiver, and without it. An Aerox 3 Wireless Gen 2 takes it without, by both ways.
-const KEEP_BY_RECEIVER: [u16; 6] = [0x1838, 0x1852, 0x185C, 0x1860, 0x1840, 0x1858];
-const KEEP_BY_CABLE: [u16; 12] = [
-    0x183A, 0x187A, 0x1854, 0x185E, 0x1862, 0x1842, 0x185A, 0x1876, 0x1870, 0x184D, 0x1890, 0x1892,
+/// A product, whether it is a receiver, and where two sources name the commands of its settings.
+type Settings = (u16, bool, [Proof; 2]);
+
+/// The mice whose settings are sent.
+#[rustfmt::skip]
+static MODELS: &[Settings] = &[
+    (0x1838, true, [seen(gort!("#L41-L108")), code(rivalcfg!("aerox3_wireless_wireless.py#L24-L38"))]),
+    // OpenMouse says what a real 183A did with them.
+    (0x183A, false, [seen(openmouse!("aerox3-wireless.ts#L4-L23")), code(steelmc!("mice.json#L335"))]),
+    (0x187A, false, [code(rivalcfg!("aerox3_wireless_wired.py#L17-L112")), code(steelmc!("mice.json#L335"))]),
+    (0x1852, true, [code(rivalcfg!("aerox5_wireless_wireless.py#L21-L44")), code(steelmc!("mice.json#L2110"))]),
+    (0x185C, true, [code(rivalcfg!("aerox5_wireless_wireless.py#L28-L44")), code(steelmc!("mice.json#L2110"))]),
+    (0x1860, true, [code(rivalcfg!("aerox5_wireless_wireless.py#L34-L44")), code(steelmc!("mice.json#L2110"))]),
+    (0x1854, false, [code(rivalcfg!("aerox5_wireless_wired.py#L10-L118")), code(steelmc!("mice.json#L1650"))]),
+    (0x185E, false, [code(rivalcfg!("aerox5_wireless_wired.py#L16-L118")), code(steelmc!("mice.json#L1650"))]),
+    (0x1862, false, [code(rivalcfg!("aerox5_wireless_wired.py#L22-L118")), code(steelmc!("mice.json#L1650"))]),
+    (0x1840, true, [code(rivalcfg!("prime_wireless_wireless.py#L21-L38")), code(steelmc!("mice.json#L4387"))]),
+    (0x1842, false, [code(rivalcfg!("prime_wireless_wired.py#L10-L113")), code(steelmc!("mice.json#L4001"))]),
 ];
-/// A Rival 3 Wireless. Not its Gen 2: a wrong write made one unusable.
-const KEEP_AS_BEFORE: [u16; 1] = [0x1830];
+
+/// The mice that can keep what they have: the command, and where two sources name it for this very product. Not an Aerox 3 Wireless Gen 2
+/// behind its receiver (1890): steelmc has `11 00` there, `OpenMouse` and the rivalcfg in dms-aerox3-battery-widget 49cfdc4b have `51 00`. Not a
+/// Rival 3 Wireless Gen 2: a wrong write made one unusable.
+#[rustfmt::skip]
+static KEEPS: &[(u16, u8, [Proof; 2])] = &[
+    (0x1838, KEEP | BY_RECEIVER, [seen(gort!("#L73")), code(rivalcfg!("aerox3_wireless_wireless.py#L40"))]),
+    (0x183A, KEEP, [seen(openmouse!("aerox3-wireless.ts#L19-L23")), code(steelmc!("mice.json#L335"))]),
+    (0x187A, KEEP, [code(rivalcfg!("aerox3_wireless_wired.py#L172-L175")), code(steelmc!("mice.json#L335"))]),
+    (0x1852, KEEP | BY_RECEIVER, [code(rivalcfg!("aerox5_wireless_wireless.py#L46")), code(steelmc!("mice.json#L2110"))]),
+    (0x185C, KEEP | BY_RECEIVER, [code(rivalcfg!("aerox5_wireless_wireless.py#L46")), code(steelmc!("mice.json#L2110"))]),
+    (0x1860, KEEP | BY_RECEIVER, [code(rivalcfg!("aerox5_wireless_wireless.py#L46")), code(steelmc!("mice.json#L2110"))]),
+    (0x1854, KEEP, [code(rivalcfg!("aerox5_wireless_wired.py#L181-L184")), code(steelmc!("mice.json#L1650"))]),
+    (0x185E, KEEP, [code(rivalcfg!("aerox5_wireless_wired.py#L181-L184")), code(steelmc!("mice.json#L1650"))]),
+    (0x1862, KEEP, [code(rivalcfg!("aerox5_wireless_wired.py#L181-L184")), code(steelmc!("mice.json#L1650"))]),
+    (0x1840, KEEP | BY_RECEIVER, [code(rivalcfg!("prime_wireless_wireless.py#L40")), code(steelmc!("mice.json#L4387"))]),
+    (0x1842, KEEP, [code(rivalcfg!("prime_wireless_wired.py#L135-L138")), code(steelmc!("mice.json#L4001"))]),
+    (0x1858, KEEP | BY_RECEIVER, [code(rivalcfg!("aerox9_wireless_wireless.py#L40")), code(steelmc!("mice.json#L2962"))]),
+    (0x185A, KEEP, [code(rivalcfg!("aerox9_wireless_wired.py#L144-L147")), code(steelmc!("mice.json#L2582"))]),
+    (0x1876, KEEP, [code(rivalcfg!("aerox9_wireless_wired.py#L144-L147")), code(steelmc!("mice.json#L2582"))]),
+    // SteelSeries GG's own files, as OpenMouse names them ([`crate::sources`]).
+    (0x1870, KEEP, [code(GG_RIVAL_3), code(rivalcfg!("rival3_gen2.py#L161-L164"))]),
+    (0x184D, KEEP, [code(GG_PRIME_MINI), code(rivalcfg!("prime_mini.py#L95-L98"))]),
+    (0x1892, KEEP, [code(openmouse!("aerox-3-wireless-gen2.ts#L250-L253")), code(steelmc!("extras.json#L1735"))]),
+    (0x1830, KEEP_OLD, [code(rivalcfg!("rival3_wireless.py#L78-L81")), code(steelmc!("mice.json#L6398"))]),
+];
+
+const GG_RIVAL_3: &str = "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/rival-3-v2.ts#L89-L90";
+const GG_PRIME_MINI: &str = "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/prime-mini.ts#L69-L70";
+
+fn settings(product: u16) -> Option<&'static Settings> {
+    MODELS.iter().find(|m| m.0 == product)
+}
 
 const RATES: [(u16, u8); 4] = [(125, 3), (250, 2), (500, 1), (1000, 0)];
 const DPIS: &[u16] = &[400, 800, 1200, 1600, 2400, 3200];
@@ -62,39 +138,14 @@ const OFFERS: &[UnreadOffer] = &[
     },
 ];
 
-macro_rules! steelmc {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/",
-            $at
-        )
-    };
-}
-macro_rules! rivalcfg {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/",
-            $at
-        )
-    };
-}
-macro_rules! gort {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/gort818/aerox3-wireless/blob/aa1020d493bfcb451438a5cd5e00aed249d9bc29/aerox3-wireless.txt",
-            $at
-        )
-    };
-}
-
-const fn listed(command: u8, name: &'static str, official: &'static str, other: Proof) -> Sent {
+const fn listed(command: u8, name: &'static str, checked: &'static str, other: Proof) -> Sent {
     Sent {
         command: command as u16,
         name,
         purpose: Purpose::Unread,
         proofs: [
             Proof {
-                url: official,
+                url: checked,
                 real: false,
             },
             other,
@@ -108,13 +159,14 @@ const fn seen(url: &'static str) -> Proof {
     Proof { url, real: true }
 }
 
-/// Every command here. The first source is the firmware. The second one saw it on a real Aerox 3 Wireless, or is program code.
+/// Every command here, with the places for an Aerox 3 Wireless or the model in the name; those of each product are in [`MODELS`] and
+/// [`KEEPS`]. By cable a real 183A took them, by receiver a real 1838.
 pub(in crate::input) static SENT: &[Sent] = &[
     listed(
         RATE,
         "send the report rate, by cable",
         steelmc!("mice.json#L335"),
-        code(rivalcfg!("aerox3_wireless_wired.py#L38-L52")),
+        seen(openmouse!("aerox3-wireless.ts#L4-L23")),
     ),
     listed(
         RATE | BY_RECEIVER,
@@ -126,7 +178,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
         STAGES,
         "send one DPI stage, by cable",
         steelmc!("mice.json#L335"),
-        code(rivalcfg!("aerox3_wireless_wired.py#L24-L37")),
+        seen(openmouse!("aerox3-wireless.ts#L4-L23")),
     ),
     listed(
         STAGES | BY_RECEIVER,
@@ -138,7 +190,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
         SLEEP,
         "send the sleep time, by cable",
         steelmc!("mice.json#L335"),
-        code(rivalcfg!("aerox3_wireless_wired.py#L89-L100")),
+        seen(openmouse!("aerox3-wireless.ts#L4-L23")),
     ),
     listed(
         SLEEP | BY_RECEIVER,
@@ -150,7 +202,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
         LIGHT,
         "send brightness and dimming, by cable",
         steelmc!("mice.json#L335"),
-        code(rivalcfg!("aerox3_wireless_wired.py#L101-L112")),
+        seen(openmouse!("aerox3-wireless.ts#L4-L23")),
     ),
     listed(
         LIGHT | BY_RECEIVER,
@@ -162,7 +214,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
         KEEP,
         "keep what it has now",
         steelmc!("mice.json#L335"),
-        code(rivalcfg!("aerox3_wireless_wired.py#L172-L175")),
+        seen(openmouse!("aerox3-wireless.ts#L19-L23")),
     ),
     listed(
         KEEP | BY_RECEIVER,
@@ -180,11 +232,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
 
 /// What can be sent to the mouse with this product id.
 pub(in crate::input) fn offers(product: u16) -> &'static [UnreadOffer] {
-    if RECEIVERS.contains(&product) || CABLES.contains(&product) {
-        OFFERS
-    } else {
-        &[]
-    }
+    settings(product).map_or(&[], |_| OFFERS)
 }
 
 /// Whether the mouse with this product id can be told to keep what it has.
@@ -193,15 +241,8 @@ pub(in crate::input) fn keeps(product: u16) -> bool {
 }
 
 fn keep_command(product: u16) -> Option<u8> {
-    if KEEP_BY_RECEIVER.contains(&product) {
-        Some(KEEP | BY_RECEIVER)
-    } else if KEEP_BY_CABLE.contains(&product) {
-        Some(KEEP)
-    } else if KEEP_AS_BEFORE.contains(&product) {
-        Some(KEEP_OLD)
-    } else {
-        None
-    }
+    let found = KEEPS.iter().find(|(id, ..)| *id == product);
+    found.map(|(_, command, _)| *command)
 }
 
 /// The report that makes this mouse keep what it has.
@@ -223,7 +264,7 @@ pub(in crate::input) fn report(model: &Model, what: Unread, value: u16) -> Optio
         Unread::SleepAfter => [&[SLEEP][..], &time(60_000)?].concat(),
         Unread::DimAfter => [&[LIGHT, 0x0F, 1, 0, 0][..], &time(1000)?].concat(),
     };
-    if RECEIVERS.contains(&model.product)
+    if settings(model.product).is_some_and(|m| m.1)
         && let Some(command) = bytes.first_mut()
     {
         *command |= BY_RECEIVER;
@@ -240,4 +281,11 @@ pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u8> {
     let known = offers(model.product).iter().any(of_offer)
         || keeps(model.product) && keep(model.product) == bytes;
     known.then(|| bytes.get(1).copied())?
+}
+
+/// The products and their places, for the test that none is without.
+#[cfg(test)]
+pub(in crate::input) fn places() -> Vec<(u16, [Proof; 2])> {
+    let settings = MODELS.iter().map(|m| (m.0, m.2));
+    settings.chain(KEEPS.iter().map(|k| (k.0, k.2))).collect()
 }
