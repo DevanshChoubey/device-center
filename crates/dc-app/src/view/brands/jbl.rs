@@ -8,12 +8,14 @@
 use dc_api::jbl::{
     BALANCE, Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, POWER_OFF_MINUTES, PowerOff,
     SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, VOICE_AWARE, VoiceAware, balance_words,
-    settable_modes,
+    not_tried, settable_modes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
 use super::fastpair;
-use crate::view::kit::{Face, Group, Kit, Page, Range, Row, Segment, has, sentence};
+use crate::view::kit::{
+    CONFIRMED_NOTE, Face, Group, Kit, Page, Range, Row, Segment, has, sentence,
+};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -74,6 +76,9 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         );
     }
     more(&mut k, j);
+    if let Some(untried) = not_tried(s) {
+        k.footnote(format!("{CONFIRMED_NOTE} {untried}"));
+    }
     Some(k.finish())
 }
 

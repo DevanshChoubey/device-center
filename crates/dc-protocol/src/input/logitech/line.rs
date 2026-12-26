@@ -9,7 +9,8 @@ use std::time::Duration;
 use dc_core::ReadError;
 
 use super::wire::{
-    DIRECT, Heard, LAST_INDEX, MARK, ONBOARD_PROFILES, ROOT, ROOT_FEATURE, SLOTS, long, read, short,
+    DIRECT, Heard, LAST_INDEX, MARK, MacroUse, ONBOARD_PROFILES, ROOT, ROOT_FEATURE, SLOTS, long,
+    read, short,
 };
 use super::{CONNECT_FAILED, READS, RESOURCE_ERROR, UNKNOWN_DEVICE, framed};
 use crate::input::guard::{Frame, Purpose};
@@ -83,6 +84,12 @@ impl Line {
         self.changed
     }
 
+    /// Whether this function of a feature was answered, whatever it said.
+    pub(super) fn has_ended(&self, feature: u16, function: u8) -> bool {
+        let same = |q: &&Question| (q.feature, q.function) == (feature, function);
+        self.answers.keys().any(|q| same(&q))
+    }
+
     /// Why nothing more is asked.
     pub(super) fn gone(&self) -> Option<&ReadError> {
         self.gone.as_ref()
@@ -125,6 +132,16 @@ impl Line {
 
     pub(super) fn has(&self, feature: u16) -> Walk<bool> {
         Ok(matches!(self.index(feature)?, Ok(Some(_))))
+    }
+
+    /// The version of `feature`; `None` when the device does not have it.
+    pub(super) fn version(&self, feature: u16) -> Walk<Option<u8>> {
+        if !self.has(feature)? {
+            return Ok(None);
+        }
+        // Its index, its kind, its version.
+        let reply = self.ask(Self::lookup(feature))?;
+        Ok(reply.ok().and_then(|p| p.get(2).copied()))
     }
 
     pub(super) fn call(&self, feature: u16, function: u8, params: Vec<u8>) -> Walk<Reply> {
@@ -172,8 +189,21 @@ impl Line {
 
     /// Sends what the walk needs next.
     pub(super) fn send(&mut self, question: Question) -> Option<Exchange> {
+        self.send_as(question, None)
+    }
+
+    /// The same; what is about a sector for macros goes out only with what allows it.
+    pub(super) fn send_as(
+        &mut self,
+        question: Question,
+        may: Option<&MacroUse>,
+    ) -> Option<Exchange> {
         let report = framed(self.model, self.report(&question)?);
-        let frame = Frame::logitech(question.feature, report.clone()).ok()?;
+        let frame = match may {
+            Some(may) => Frame::logitech_macro(report.clone(), may),
+            None => Frame::logitech(question.feature, report.clone()),
+        };
+        let frame = frame.ok()?;
         self.changes = matches!(frame.command().purpose, Purpose::Change { .. });
         self.changed |= self.changes;
         self.asking = Some((question, report));

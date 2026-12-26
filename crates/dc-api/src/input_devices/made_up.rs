@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, Offer};
 use dc_protocol::input::settings::{Dialog, Settings};
 use dc_protocol::input::{self, Exchange, Frame, Model};
 
@@ -84,19 +84,24 @@ impl Dialog for MadeUp {
             Vec<Offer>,
             Vec<(InputField, Result<InputSetting, ReadError>)>,
             Vec<InputField>,
+            Vec<LightEffect>,
         );
         if let Ok((offers, values)) = serde_json::from_slice::<Said>(report) {
             self.settings = Settings {
                 offers,
                 values,
                 not_tried: Vec::new(),
+                new_effects: Vec::new(),
                 stored: None,
             };
-        } else if let Ok((offers, values, not_tried)) = serde_json::from_slice::<Untried>(report) {
+        } else if let Ok((offers, values, not_tried, new_effects)) =
+            serde_json::from_slice::<Untried>(report)
+        {
             self.settings = Settings {
                 offers,
                 values,
                 not_tried,
+                new_effects,
                 stored: None,
             };
         }

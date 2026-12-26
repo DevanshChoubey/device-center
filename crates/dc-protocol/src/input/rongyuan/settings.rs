@@ -24,7 +24,7 @@ use super::mouse;
 use super::parse::{self, SPEEDS, TIMERS};
 use super::wire::{self, INFO, packet};
 use crate::input::guard::Frame;
-use crate::input::settings::{Dialog, Glance, InUse, Settings};
+use crate::input::settings::{Dialog, Glance, InUse, LightBytes, Settings};
 use crate::input::{Exchange, Family, Kind, Model, Plug};
 
 /// How often a question is asked before it is given up.
@@ -46,6 +46,10 @@ const RATE: &str = "This is the rate stored in the keyboard. Some keyboards do n
 const LIGHTS_AFTER: [u16; 3] = [120, 180, 600];
 /// The same for deep sleep (3163, 3488, 3599 and 4258).
 const DEEP_AFTER: [u16; 4] = [600, 1200, 1680, 1800];
+
+/// How far the answer to the question for the light goes into a report: the seven bytes that are known. No source says
+/// what the ones behind them hold.
+const LIGHT_TOLD: usize = 8;
 
 /// Starts reading every setting.
 pub(crate) fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
@@ -121,6 +125,7 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
         same: 0,
         checking: false,
         values: Vec::new(),
+        light: Vec::new(),
     })
 }
 
@@ -232,10 +237,14 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst => false,
@@ -280,10 +289,14 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst => None,
@@ -331,16 +344,11 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
     let light = || wire::raw_light(now).ok_or(());
     let (old, new) = match setting {
         InputSetting::Profile(p) if *p < board.may.profiles => {
-            return if now.get(1) == Some(p) {
-                Ok(None)
-            } else {
-                match board.commands {
-                    Commands::New => wire::set_profile_new(*p),
-                    Commands::Old => wire::set_profile_old(*p),
-                }
-                .map(Some)
-                .ok_or(())
+            let change = match board.commands {
+                Commands::New => wire::set_profile_new(*p),
+                Commands::Old => wire::set_profile_old(*p),
             };
+            return unless(now.get(1) == Some(p), change);
         }
         InputSetting::Sleep(timer, seconds) if board.may.sleep => {
             let old = wire::timers(now, 8).ok_or(())?;
@@ -399,10 +407,14 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::LayoutOptions(_)
         | InputSetting::StraightLines(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::StageColours(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_) => return Err(()),
@@ -454,6 +466,8 @@ struct Talk {
     /// Whether the model id is asked in between, to see that it is not busy.
     checking: bool,
     values: Vec<parse::Read>,
+    /// What it answered to the question for its light, without the command.
+    light: Vec<u8>,
 }
 
 impl Talk {
@@ -549,6 +563,9 @@ impl Talk {
             Stage::Read(mut left) => {
                 let command = left.pop();
                 if let (Some(report), Some(command)) = (report, command) {
+                    if command == wire::GET_LIGHT {
+                        self.light = report.get(1..LIGHT_TOLD).unwrap_or_default().to_vec();
+                    }
                     self.values.extend(parse::read(board, command, report));
                 }
                 self.go_to(if left.is_empty() {
@@ -690,6 +707,15 @@ impl Dialog for Talk {
         }
     }
 
+    fn light_bytes(&self) -> Option<LightBytes> {
+        let board = self.board.filter(|_| !self.light.is_empty())?;
+        Some(LightBytes {
+            model: board.id,
+            bytes: self.light.clone(),
+            settled: board.may.lights.colours.is_some(),
+        })
+    }
+
     fn settings(&self) -> Settings {
         let Some(board) = self.board.filter(|_| self.stage != Stage::Prove) else {
             return Settings::default();
@@ -710,6 +736,7 @@ impl Dialog for Talk {
             Vec::new()
         };
         Settings {
+            new_effects: Vec::new(),
             offers,
             values,
             not_tried,

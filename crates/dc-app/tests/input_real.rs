@@ -23,8 +23,8 @@ use std::time::Duration;
 use dc_api::ApiError;
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
-    InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
-    Limits, Offer,
+    InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
+    KeyRequest, Limits, Macro, MacroEnd, MacroId, Offer,
 };
 use dc_api::peripherals::{Kind, Peripheral, Source, SystemStatus, peripheral_id};
 use dc_api::testing::ReplayOptions;
@@ -78,6 +78,33 @@ impl InputService for Kept {
 
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<dc_api::WriteOutcome> {
         InputService::set_keys(&*self.service, id, requested)
+    }
+
+    fn read_macros(&self, _id: DeviceId) -> Answer<()> {
+        let reason = "the recording has no macros";
+        Box::new(move || Some(Err(ApiError::NotSupported { reason })))
+    }
+
+    fn store_macro(
+        &self,
+        id: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd> {
+        InputService::store_macro(&*self.service, id, to, name, new)
+    }
+
+    fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd> {
+        InputService::give_macro(&*self.service, id, to, given)
+    }
+
+    fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::delete_macro(&*self.service, id, which)
+    }
+
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::hide_macro(&*self.service, id, which)
     }
 
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {

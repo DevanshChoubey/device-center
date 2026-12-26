@@ -10,13 +10,13 @@
 
 use dc_api::vivo::{
     EqPreset, NOISE_LEVELS, NoiseLevel, NoiseMode, Place, Places, TRANSPARENCY_KINDS, Tested,
-    TransparencyKind, VivoReadings, VivoSetting, model_of, noise_control_refused,
-    noise_level_refused, transparency_refused,
+    TransparencyKind, VivoModel, VivoReadings, VivoSetting, equalizer_refused, model_of,
+    noise_control_refused, noise_level_refused, settings_not_tried, transparency_refused,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{Reading, WriteState};
 
-use crate::view::kit::{Face, Field, Kit, Page, Segment, unrecognised};
+use crate::view::kit::{CONFIRMED_NOTE, Face, Field, Kit, Page, Segment, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -29,10 +29,14 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     if s.settings == SettingsSupport::NotSupported {
         return None;
     }
-    let tested = model_of(s)?.tested?;
+    let model = model_of(s)?;
+    let tested = model.tested?;
     let mut k = Kit::new(s, writes, now);
+    if let Some(not_tried) = settings_not_tried(model) {
+        k.footnote(format!("{CONFIRMED_NOTE} {not_tried}"));
+    }
     noise(&mut k, &tested, readings);
-    sound(&mut k, &tested, readings);
+    sound(&mut k, model, &tested, readings);
     if tested.wear {
         k.group("Controls");
         k.switch("In-ear detection", &readings.wear_detection, |on| {
@@ -89,7 +93,7 @@ fn noise(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
     .locked(mode.and_then(transparency_refused).map(sentence));
 }
 
-fn sound(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
+fn sound(k: &mut Kit<'_>, model: &VivoModel, tested: &Tested, r: &VivoReadings) {
     k.group("Sound");
     if !tested.presets.is_empty() {
         let options: Vec<(String, EqPreset)> =
@@ -100,6 +104,11 @@ fn sound(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
             &options,
             |p| eq_words(*p),
             |p| Setting::Vivo(VivoSetting::Equalizer(p)),
+        )
+        .locked(
+            shown(&r.equalizer)
+                .and_then(|p| equalizer_refused(model, p))
+                .map(sentence),
         );
     }
     if tested.game_mode {

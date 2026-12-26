@@ -1,5 +1,5 @@
 # provenance: derived from an observed capture
-# source: Shaykhy/NothingBar Tests/main.swift L27-34, commit 3dada21c6ec194cb1e4b375641c3e82f3fe04b88: replies of a real Nothing ear (1), firmware 0.6700.1.88, control 0x0160 and no CRC. Changed here: the sequence numbers (they echo our requests) and the times. Whether an ear (1) answers the model request is not known, so it does not answer here
+# source: Shaykhy/NothingBar Tests/main.swift L27-34, commit 3dada21c6ec194cb1e4b375641c3e82f3fe04b88: replies of a real Nothing ear (1), firmware 0.6700.1.88, control 0x0160 and no CRC. Changed here: the sequence numbers (they echo our requests) and the times. Whether an ear (1) answers the model request is not known, so it does not answer here; nor is it for in-ear detection (C00E) and the gestures (C018), asked since 2026-12-26
 # model: Nothing ear (1)
 # address: 02:00:00:00:00:31
 # name: Nothing ear (1)
@@ -12,8 +12,10 @@
 2440 in 55 60 01 1f 40 01 00 05 00
 2540 out 55 60 01 42 c0 00 00 06 20 d2
 2560 in 55 60 01 42 40 0b 00 06 30 2e 36 37 30 30 2e 31 2e 38 38
-2660 out 55 60 01 41 c0 00 00 07 a5 12
-2680 in 55 60 01 41 40 01 00 07 01
-2780 out 55 60 01 1e c0 00 00 08 71 1b
-2800 in 55 60 01 1e 40 03 00 08 01 05 00
-3300 in 55 00 01 01 e0 05 00 00 02 02 5a 03 5a
+2660 out 55 60 01 0e c0 00 00 07 f0 dc
+4660 out 55 60 01 41 c0 00 00 08 e5 16
+4680 in 55 60 01 41 40 01 00 08 01
+4780 out 55 60 01 1e c0 00 00 09 b0 db
+4800 in 55 60 01 1e 40 03 00 09 01 05 00
+4900 out 55 60 01 18 c0 00 00 0a 78 da
+5300 in 55 00 01 01 e0 05 00 00 02 02 5a 03 5a

@@ -268,7 +268,8 @@ fn the_wave_buds_2_have_the_four_modes_and_nothing_else() {
 
 #[test]
 fn a_model_that_is_only_read_has_no_control() {
-    let mut s = device("JBL TUNE BUDS", DeviceClass::Earbuds);
+    // no model of the table is only read since 2026-12-25; a name that is not in it takes nothing either
+    let mut s = device("JBL Tune Beam", DeviceClass::Earbuds);
     let j = s.jbl.as_mut().unwrap();
     j.noise_cancelling_level = no("x");
     j.equalizer = no("x");
@@ -284,6 +285,29 @@ fn a_model_that_is_only_read_has_no_control() {
         note,
         "Device Center only shows the settings of this model. Change them in the JBL Headphones app."
     );
+}
+
+// Our rule H2: where nobody is known to have tried a change on the model, the page says so, and names it when the others were tried.
+#[test]
+fn a_change_nobody_tried_is_named_under_the_page() {
+    for (model, words) in [
+        ("JBL Live 770NC", None),
+        ("JBL TUNE BUDS", Some("tried a change on this model")),
+        ("JBL Wave Buds 2", Some("tried to change the balance on")),
+        (
+            "JBL Tune Flex 2",
+            Some("tried to change the voice prompts and the balance on"),
+        ),
+        (
+            "JBL Tune Buds 2",
+            Some("tried to change the noise cancelling level and the voice prompts on"),
+        ),
+    ] {
+        let (_, note) = drawn(&device(model, DeviceClass::Earbuds));
+        assert!(note.starts_with(CONFIRMED_NOTE), "{note}");
+        assert_eq!(note.contains("nobody has"), words.is_some(), "{note}");
+        assert!(words.is_none_or(|w| note.contains(w)), "{model}: {note}");
+    }
 }
 
 const NO_LINK: &str = "no JBL control link was found; close the JBL app on your phone, then \

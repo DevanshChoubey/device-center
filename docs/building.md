@@ -10,6 +10,9 @@ cargo build --workspace
 cargo test --workspace        # or: cargo nextest run --workspace
 ```
 
+On Windows the C runtime is linked into the programs, so they need no Visual C++ Redistributable (`.cargo/config.toml`).
+A `RUSTFLAGS` variable turns that off. `python scripts/check-windows-imports.py target/release/dcx.exe` tells.
+
 Before a pull request, read [CONTRIBUTING.md](../CONTRIBUTING.md). A build without the update check:
 [updates.md](updates.md#building-without-the-update-check).
 
@@ -21,6 +24,7 @@ Before a pull request, read [CONTRIBUTING.md](../CONTRIBUTING.md). A build witho
 | `dc-protocol` | Pure protocol code: bytes in, messages out, no I/O |
 | `dc-transport` | The one seam to the OS Bluetooth stack, plus recorded-fixture replay |
 | `dc-api` | The interface front ends use: sessions, supervision, events |
+| `dc-mouse-helper` | Linux: the small program with all rights that asks the mice whose settings come with their keys ([why](input-id-audit.md)) |
 | `dc-cli` | The `dcx` command line |
 | `dc-app` | The desktop app (egui) |
 

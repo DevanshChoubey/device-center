@@ -180,9 +180,7 @@ impl Source {
         match self {
             Source::Command {
                 name, url, date, ..
-            } => {
-                !name.is_empty() && url.contains("/blob/") && !date.is_empty() && self.agrees_id(id)
-            }
+            } => !name.is_empty() && at_a_commit(url) && !date.is_empty() && self.agrees_id(id),
             Source::Observed { .. } => self.agrees_id(id),
             Source::GalaxyBudsClient { .. }
             | Source::Gadgetbridge { .. }
@@ -201,6 +199,20 @@ impl Source {
             Source::Gadgetbridge { .. } => "Gadgetbridge",
         }
     }
+}
+
+/// Whether a URL names a file at a commit id, not at a branch or a tag, which move.
+/// A repository with SHA-256 ids has 64 digits.
+fn at_a_commit(url: &str) -> bool {
+    let Some((commit, file)) = url
+        .split_once("/blob/")
+        .and_then(|(_, rest)| rest.split_once('/'))
+    else {
+        return false;
+    };
+    matches!(commit.len(), 7..=40 | 64)
+        && commit.bytes().all(|b| b.is_ascii_hexdigit())
+        && !file.is_empty()
 }
 
 #[cfg(test)]
@@ -229,10 +241,22 @@ mod tests {
         assert_eq!(official("App 1.0", "models.json", one).lacks(0x2B04), None);
         assert_eq!(Basis::Separate([one, other]).lacks(0x2B04), None);
         assert_eq!(Basis::Seen(one).lacks(0x2B04), None);
+        let sha256 = at(
+            "https://github.com/a/one/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/a.py",
+        );
+        assert_eq!(Basis::Seen(sha256).lacks(0x2B04), None);
         for basis in [
             official("", "models.json", one),
             official("App 1.0", " ", one),
             Basis::Seen(at("https://github.com/a/one")),
+            // A branch or a tag moves; a commit id has 7 to 40 hex digits, or 64 with SHA-256.
+            Basis::Seen(at("https://github.com/a/one/blob/main/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/v1.2.3/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/abc123/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/0123456")),
+            Basis::Seen(at(
+                "https://github.com/a/one/blob/0123456789012345678901234567890123456789a/b.md",
+            )),
             official("App 1.0", "models.json", at("https://github.com/a/one")),
             Basis::Separate([one, one]),
             Basis::Separate([one, at("https://github.com/a/one/blob/0123456/b.md#L9")]),

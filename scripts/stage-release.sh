@@ -82,7 +82,9 @@ done <<< "$assets"
 mkdir -p "$dir/licenses"
 chmod 0755 "$dir" "$dir/licenses"
 
-for bin in device-center dcx; do
+bins=(device-center dcx)
+case "$target" in *-linux-*) bins+=(mouse-helper) ;; esac
+for bin in "${bins[@]}"; do
   if [ ! -x "$bin_dir/$bin$exe" ]; then
     echo "missing executable $bin_dir/$bin$exe" >&2
     exit 1
@@ -96,7 +98,8 @@ case "$target" in
   *-linux-*)
     # For whoever installs from the archive; the .deb installs it itself.
     install -m 0644 "$root/packaging/linux/60-device-center-headsets.rules" \
-      "$root/packaging/linux/60-device-center-input.rules" "$dir/" ;;
+      "$root/packaging/linux/60-device-center-input.rules" \
+      "$root/packaging/linux/io.github.DevanshChoubey.device-center.mouse-helper.policy" "$dir/" ;;
 esac
 for entry in "${third_party_licences[@]}"; do
   install -m 0644 "$root/${entry%%:*}" "$dir/${entry##*:}"
@@ -104,8 +107,10 @@ done
 
 repo=$(sed -n 's/^repository = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 tag="v${version}"
+helper_command=""
 case "$target" in
   *-linux-*)
+    helper_command="  cargo build --release --locked --target ${target} -p dc-mouse-helper"
     deps="    published on crates.io (https://crates.io/crates/<name>/<version>), including libdbus-sys,
     whose crate holds the C sources of the libdbus that is linked in (see NOTICE);" ;;
   *)
@@ -130,9 +135,10 @@ ${tag} together with all crate sources fetched by 'cargo vendor' (its dependenci
 resolve offline after unpacking), so the source is available from the same place as the binaries.
 Build command of the binaries:
   cargo build --release --locked --no-default-features --features update --target ${target} -p dc-app -p dc-cli
+${helper_command}
 SRC
 if [ "${STAGE_SKIP_THIRD_PARTY:-0}" != 1 ]; then
   (cd "$root" && "$python_cmd" scripts/third-party-licenses.py "$target" "$(native "$dir")") >&2
 fi
 find "$dir" -type d -exec chmod 0755 {} +
-find "$dir" -type f ! -name "device-center$exe" ! -name "dcx$exe" -exec chmod 0644 {} +
+find "$dir" -type f ! -name "device-center$exe" ! -name "dcx$exe" ! -name mouse-helper -exec chmod 0644 {} +

@@ -39,6 +39,8 @@ Requires:       libX11-xcb.so.1()(64bit)
 Requires:       libXcursor.so.1()(64bit)
 Requires:       libXi.so.6()(64bit)
 Recommends:     bluez
+# Starts the program for mice whose settings come with their keys.
+Recommends:     %{_bindir}/pkexec
 Recommends:     libEGL.so.1()(64bit)
 Recommends:     libvulkan.so.1()(64bit)
 # Run by the app for the default output, and the headset microphone and codec.
@@ -68,7 +70,14 @@ mkdir -p %{buildroot}%{_defaultlicensedir}/device-center
 cd %{buildroot}%{_docdir}/device-center
 mv LICENSE LICENSING.md NOTICE THIRD-PARTY-LICENSES.md licenses %{buildroot}%{_defaultlicensedir}/device-center/
 
-%files
+# The program for mice whose settings come with their keys, and its policy file. The .deb files up to 0.1.29 lack both.
+: > %{_builddir}/mouse-helper.files
+if [ -e %{buildroot}%{_libexecdir}/device-center/mouse-helper ]; then
+  echo '%{_libexecdir}/device-center/' > %{_builddir}/mouse-helper.files
+  echo '%{_datadir}/polkit-1/actions/io.github.DevanshChoubey.device-center.mouse-helper.policy' >> %{_builddir}/mouse-helper.files
+fi
+
+%files -f %{_builddir}/mouse-helper.files
 %{_bindir}/device-center
 %{_bindir}/dcx
 %{_datadir}/applications/device-center.desktop

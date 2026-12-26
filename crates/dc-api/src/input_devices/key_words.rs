@@ -4,7 +4,10 @@
 //! layout decides what is typed. The numbers are those of the keyboard page (07) of the USB HID usage tables, checked
 //! one by one against `hid_keyboard` in the Linux kernel, `drivers/hid/hid-input.c`, v6.12 (facts only).
 
-use super::{KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction};
+use super::{
+    KeyAction, KeyChange, KeyStroke, MacroPress, MacroStep, MediaKey, MouseButton, MouseFunction,
+    OtherAction,
+};
 
 /// The modifiers, from the lowest bit.
 const MODIFIERS: [&str; 8] = [
@@ -206,9 +209,55 @@ pub fn key_change(text: &str) -> Option<KeyChange> {
         .or_else(|| stroke_of(&text).map(KeyChange::Key))
 }
 
+/// The step of a macro that `text` names: what is pressed, and after a colon the wait in milliseconds, which is
+/// 0 when it is left out.
+#[must_use]
+pub fn macro_step(text: &str) -> Option<MacroStep> {
+    let (press, wait) = text.split_once(':').unwrap_or((text, "0"));
+    let digits = !wait.is_empty() && wait.bytes().all(|b| b.is_ascii_digit());
+    let wait_ms = digits.then(|| wait.parse().ok()).flatten()?;
+    let press = match key_change(press)? {
+        KeyChange::Key(key) => MacroPress::Key(key),
+        KeyChange::Mouse(button) => MacroPress::Mouse(button),
+        KeyChange::Media(key) => MacroPress::Media(key),
+        KeyChange::Function(_) | KeyChange::Off | KeyChange::Original => return None,
+    };
+    Some(MacroStep { press, wait_ms })
+}
+
+/// The same back.
+#[must_use]
+pub fn macro_step_word(step: MacroStep) -> String {
+    let press = key_action_word(match step.press {
+        MacroPress::Key(key) => KeyAction::Key(key),
+        MacroPress::Mouse(button) => KeyAction::Mouse(button),
+        MacroPress::Media(key) => KeyAction::Media(key),
+    });
+    if step.wait_ms == 0 {
+        press
+    } else {
+        format!("{press}:{}", step.wait_ms)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_of_a_macro_is_read_back() {
+        for text in ["a", "ctrl+c:50", "mouse-left:5000", "volume-up", "ctrl"] {
+            let step = macro_step(text).unwrap();
+            assert_eq!(macro_step_word(step), text);
+        }
+        assert_eq!(macro_step("a:0"), macro_step("a"));
+        let wrong = [
+            "", ":", "a:", "a:x", "a:-1", "a:70000", "a:1:2", "off", "original", "dpi-up",
+        ];
+        for text in wrong {
+            assert_eq!(macro_step(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn every_word_is_read_back() {

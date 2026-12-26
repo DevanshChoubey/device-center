@@ -9,7 +9,8 @@ use dc_core::{Freshness, ReadError, Reading, WriteState};
 
 use super::keys::{self, DEPTH_TITLE, keys_title};
 use super::rows::{
-    self, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, WHITE, ZoneLights,
+    self, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch, WHITE,
+    ZoneLights,
 };
 use super::{Ask, ReadEnd, name, settings_read, word};
 use crate::route::InputSub;
@@ -131,7 +132,9 @@ pub fn page(
             Some(_) | None if old => note,
             Some(_) | None => {
                 let all = format!("Every setting shows what the {it} last confirmed.");
-                with(all, s.settings_not_tried())
+                let all = with(all, s.settings_not_tried());
+                let all = with(all, settings.left_out.map(str::to_owned));
+                with(all, s.through_helper().map(str::to_owned))
             }
         },
     }
@@ -204,7 +207,9 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let sub = sub.or_else(|| keys::keys_sub(s, end));
     let keys = sub.map(|sub| row(keys_title(s), sub, InputSub::Keys));
     let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
-    keys.into_iter().chain(depths).collect()
+    let macros = super::macros::row_sub(s).filter(|_| keys.is_some());
+    let macros = macros.map(|sub| row(super::macros::HEAD, sub, InputSub::Macros));
+    keys.into_iter().chain(macros).chain(depths).collect()
 }
 
 /// The page of one without known settings: what its keys do, when that is known.
@@ -343,23 +348,34 @@ struct Rows<'a> {
     enabled: bool,
 }
 
+/// Under "Shift DPI".
+const DPI_SHIFT: &str = "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held";
 /// The rows about the resolution, in their order.
-const RESOLUTION: [InputField; 5] = [
+const RESOLUTION: [InputField; 6] = [
     InputField::Dpi,
     InputField::DpiStages,
+    InputField::StageColours,
     InputField::DpiShift,
     InputField::DpiStart,
     InputField::LiftOff,
 ];
 /// The rows about the wheel, in their order.
-const WHEEL: [InputField; 7] = [
+const WHEEL: [InputField; 8] = [
     InputField::Wheel,
     InputField::WheelStage,
     InputField::WheelRelease,
+    InputField::WheelForce,
     InputField::SmartReel,
     InputField::WheelAcceleration,
     InputField::ScrollReversed,
     InputField::ThumbWheelReversed,
+];
+
+/// The rows about the connection and the battery, in their order.
+const CONNECTION: [InputField; 3] = [
+    InputField::PollingRate,
+    InputField::PerformanceMode,
+    InputField::SleepAfter,
 ];
 
 fn is_dpi(field: InputField) -> bool {
@@ -367,6 +383,7 @@ fn is_dpi(field: InputField) -> bool {
         field,
         InputField::Dpi
             | InputField::DpiStages
+            | InputField::StageColours
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
@@ -376,7 +393,10 @@ fn is_dpi(field: InputField) -> bool {
 fn is_light(field: InputField) -> bool {
     matches!(
         field,
-        InputField::Light(_) | InputField::Brightness(_) | InputField::KeyLight
+        InputField::Light(_)
+            | InputField::Brightness(_)
+            | InputField::KeyLight
+            | InputField::KeysLit
     )
 }
 
@@ -425,7 +445,7 @@ impl Rows<'_> {
             .collect();
         let connection = match (
             self.has(InputField::PollingRate),
-            self.has(InputField::SleepAfter),
+            self.has(InputField::SleepAfter) || self.has(InputField::PerformanceMode),
         ) {
             (true, true) => "Connection and power",
             (true, false) => "Connection",
@@ -480,7 +500,7 @@ impl Rows<'_> {
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
-                all(&[InputField::PollingRate, InputField::SleepAfter]),
+                all(&CONNECTION),
                 lost(|f| matches!(f, InputField::PollingRate | InputField::SleepAfter)),
             ),
         ];
@@ -568,9 +588,7 @@ impl Rows<'_> {
                 "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice."
             }
-            InputField::DpiShift => {
-                "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held"
-            }
+            InputField::DpiShift => DPI_SHIFT,
             InputField::DpiStart => "The stage the mouse begins with when it is switched on",
             InputField::LiftOff => self.lift_off_sub(),
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
@@ -580,6 +598,13 @@ impl Rows<'_> {
             }
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
+            }
+            InputField::WheelForce => "How strongly the wheel holds between its steps",
+            InputField::KeysLit => {
+                "Off: the keys stay dark, and the light keys of the keyboard do nothing."
+            }
+            InputField::PerformanceMode => {
+                "Reacts as fast as it can and uses more battery. Off saves the battery."
             }
             InputField::WheelStage => {
                 "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing."
@@ -616,6 +641,7 @@ impl Rows<'_> {
             InputField::LayoutOptions
             | InputField::Dpi
             | InputField::DpiStages
+            | InputField::StageColours
             | InputField::Sleep(_)
             | InputField::Wheel
             | InputField::Light(_)
@@ -651,6 +677,7 @@ impl Rows<'_> {
         vec![match field {
             InputField::Dpi => self.dpi(offer),
             InputField::DpiStages => self.stages(offer),
+            InputField::StageColours => self.stage_colours(),
             InputField::DpiShift => self.step(offer, title, InputSetting::DpiShift),
             InputField::DpiStart => self.step(offer, title, InputSetting::DpiStart),
             InputField::LiftOff if offer.limits == Limits::Fixed => self.choice(
@@ -676,6 +703,8 @@ impl Rows<'_> {
             InputField::StraightLines => self.switch(field, title, InputSetting::StraightLines),
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
             InputField::WheelRelease => self.release(offer, title),
+            InputField::KeysLit => self.switch(field, title, InputSetting::KeysLit),
+            InputField::PerformanceMode => self.switch(field, title, InputSetting::PerformanceMode),
             InputField::ScrollReversed => self.switch(field, title, InputSetting::ScrollReversed),
             InputField::ThumbWheelReversed => {
                 self.switch(field, title, InputSetting::ThumbWheelReversed)
@@ -696,6 +725,7 @@ impl Rows<'_> {
             | InputField::LayoutOptions
             | InputField::PointerSpeed
             | InputField::WheelStage
+            | InputField::WheelForce
             | InputField::KeyLight
             | InputField::Brightness(_) => self.number(offer, title),
         }]
@@ -740,12 +770,16 @@ impl Rows<'_> {
             }
             InputField::Dpi
             | InputField::DpiStages
+            | InputField::StageColours
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
             | InputField::SmartReel
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -1000,7 +1034,7 @@ impl Rows<'_> {
 
     fn dpi(&self, offer: &Offer) -> InputRow {
         let stand = self.stand(InputField::Dpi, Names::All);
-        let (takes, _) = resolutions(&offer.limits);
+        let (takes, _, _) = resolutions(&offer.limits);
         let now = match stand.shown {
             Some(InputSetting::Dpi(now)) => now,
             // `only_shown` has drawn one without a value.
@@ -1017,7 +1051,7 @@ impl Rows<'_> {
 
     fn stages(&self, offer: &Offer) -> InputRow {
         let stand = self.stand(InputField::DpiStages, Names::All);
-        let (takes, most) = resolutions(&offer.limits);
+        let (takes, most, fewest) = resolutions(&offer.limits);
         let Some(InputSetting::DpiStages(now)) = stand.shown else {
             return InputRow::Line {
                 line: stand.line,
@@ -1037,6 +1071,32 @@ impl Rows<'_> {
             always: profile_in_use(self.settings).filter(|n| {
                 *n > 1 && most == 5 && self.word == "mouse" && self.has(InputField::Profile)
             }),
+            fixed: fewest == most,
+            enabled: self.enabled,
+            line: stand.line,
+            retry: stand.retry,
+        })
+    }
+
+    fn stage_colours(&self) -> InputRow {
+        let stand = self.stand(InputField::StageColours, Names::All);
+        let Some(InputSetting::StageColours(now)) = stand.shown else {
+            return InputRow::Line {
+                line: stand.line,
+                retry: stand.retry,
+            };
+        };
+        let active = match self.shown(InputField::DpiStages) {
+            Some(InputSetting::DpiStages(stages)) => usize::from(stages.active),
+            _ => 0,
+        };
+        InputRow::StageColours(StageColoursRow {
+            active: active.min(now.len().saturating_sub(1)),
+            now,
+            waits: match stand.waits {
+                Some(InputSetting::StageColours(to)) => Some(to),
+                _ => None,
+            },
             enabled: self.enabled,
             line: stand.line,
             retry: stand.retry,
@@ -1057,6 +1117,7 @@ impl Rows<'_> {
         // The order of the parts, whatever the order of the offers.
         zones.sort_unstable();
         let mut rows = self.rows(InputField::KeyLight);
+        rows.extend(self.rows(InputField::KeysLit));
         if !zones.is_empty() {
             let zones = zones.into_iter().map(|zone| self.zone(zone));
             rows.push(InputRow::Lights(zones.collect()));
@@ -1279,13 +1340,15 @@ fn with_effect(now: Option<Light>, effect: LightEffect, speeds: u8, colours: boo
 }
 
 /// The values a resolution takes, and the most stages.
-fn resolutions(limits: &Limits) -> (Resolutions, u8) {
+/// The resolutions, the most of them and the fewest.
+fn resolutions(limits: &Limits) -> (Resolutions, u8, u8) {
     match limits {
         Limits::Dpi {
             min,
             max,
             step,
             stages,
+            fewest,
         } => (
             Resolutions {
                 min: *min,
@@ -1293,6 +1356,7 @@ fn resolutions(limits: &Limits) -> (Resolutions, u8) {
                 step: *step,
             },
             *stages,
+            *fewest,
         ),
         Limits::Fixed | Limits::Choices(_) | Limits::Range { .. } | Limits::Light { .. } => (
             Resolutions {
@@ -1301,6 +1365,7 @@ fn resolutions(limits: &Limits) -> (Resolutions, u8) {
                 step: 1,
             },
             0,
+            1,
         ),
     }
 }
@@ -1316,12 +1381,14 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
+        InputField::WheelForce => small().map(InputSetting::WheelForce),
         InputField::WheelStage => small().map(InputSetting::WheelStage),
         InputField::KeyLight => KeyLight::of_number(value).map(InputSetting::KeyLight),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::Wheel
@@ -1329,6 +1396,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::SmartReel
         | InputField::StraightLines
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::FnKeysFirst
         | InputField::ArrowSwap
@@ -1348,12 +1417,14 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
+        | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => Some(u16::from(*v)),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::Wheel(_)
@@ -1361,6 +1432,8 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::SmartReel(_)
         | InputSetting::StraightLines(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::ArrowSwap(_)
@@ -1389,16 +1462,20 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::Debounce(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)

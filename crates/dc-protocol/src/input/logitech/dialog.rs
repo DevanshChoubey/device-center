@@ -284,8 +284,11 @@ impl Talk {
         match field {
             InputField::OnboardProfiles
             | InputField::Brightness(_)
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst => true,
@@ -300,6 +303,7 @@ impl Talk {
             InputField::Light(_) => unseen(Part::Lights),
             InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::Layers
@@ -332,6 +336,7 @@ impl Talk {
         let offer = |field, stages| Offer {
             field,
             limits: Limits::Dpi {
+                fewest: 1,
                 min,
                 max,
                 step,
@@ -439,6 +444,7 @@ impl Talk {
         let offer = |field, stages| Offer {
             field,
             limits: Limits::Dpi {
+                fewest: 1,
                 min,
                 max,
                 step,
@@ -939,15 +945,19 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::Brightness(..) => true,
         InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
+        | InputSetting::StageColours(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::StraightLines(_)
         | InputSetting::Layers(_)

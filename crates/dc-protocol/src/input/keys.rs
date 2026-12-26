@@ -16,13 +16,14 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    MouseFunction, PressDepth, RapidMoves,
+    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
+    KeyPosition, MouseFunction, PressDepth, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::atk::buttons as atk;
 use super::logitech::buttons as logitech;
 use super::razer::buttons;
 use super::rongyuan::keymap;
@@ -35,7 +36,9 @@ const REST_MS: i64 = 1_000;
 /// The time [`MOST`] counts for.
 const DAY_MS: i64 = 86_400_000;
 /// The most changes in a day.
-const MOST: usize = 100;
+const MOST: usize = MOST_A_DAY as usize;
+/// The same, to be told.
+pub const MOST_A_DAY: u8 = 100;
 /// The DPI that a button can switch to while it is held: every mouse that takes one has a sensor for all of them.
 pub const HELD_DPI: std::ops::RangeInclusive<u16> = 100..=6400;
 
@@ -68,6 +71,8 @@ pub enum Layout {
     Aerox3WirelessGen2,
     /// `SteelSeries` Rival Pro.
     RivalPro,
+    /// `SteelSeries` Rival 3 Gen 2.
+    Rival3Gen2,
     /// `SteelSeries` Apex Pro TKL (2023).
     ApexProTkl2023,
     /// A `RongYuan` keyboard, by the model id it gives itself.
@@ -86,6 +91,15 @@ pub enum Layout {
         rows: u8,
         /// How many columns a row has.
         cols: u8,
+    },
+    /// An ATK, VXE or VGN mouse, by the two numbers it gives itself.
+    Atk {
+        /// Whether it speaks the second protocol, in which the numbers mean another mouse.
+        second: bool,
+        /// The first number.
+        cid: u8,
+        /// The second.
+        mid: u32,
     },
     /// A stored profile of a Logitech mouse.
     Logitech {
@@ -116,10 +130,12 @@ fn family(layout: Layout) -> Family {
         Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::Rival3Gen2
         | Layout::ApexProTkl2023 => Family::SteelSeries,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
         Layout::Logitech { .. } => Family::Logitech,
+        Layout::Atk { .. } => Family::Atk,
     }
 }
 
@@ -189,6 +205,8 @@ pub struct KeyReading {
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
+    /// Whether the second layer of a mouse is left alone because mice of its kind answered with the first instead.
+    pub layer_unsure: bool,
     /// The same for turning a key off and for media keys, when somebody was only seen to put another key on one.
     pub media_not_tried: bool,
     /// What a button of this mouse can do to the mouse itself, in the order it is shown. One that takes a DPI takes
@@ -206,7 +224,8 @@ pub struct KeyReading {
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
     pub(super) raw_depths: Vec<RawDepth>,
-    /// The whole stored profile of a Logitech mouse, which is stored as one piece; empty for others.
+    /// The whole stored profile of a Logitech mouse, which is stored as one piece; the keys that the buttons of an ATK
+    /// mouse press; empty for others.
     pub(super) stored: Vec<u8>,
     /// What a Logitech mouse calls itself; empty for others.
     pub(super) name: String,
@@ -269,6 +288,8 @@ pub struct KeyBackup {
     tried: Vec<RawKey>,
     /// When the device was written to, in the last day.
     written: Vec<Timestamp>,
+    /// The buttons whose original is not known: they played a macro of this app when the copy was made.
+    unknown: Vec<KeyPosition>,
 }
 
 /// [`KeyBackup`] in a file.
@@ -290,6 +311,8 @@ struct Stored {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tried: Vec<RawKey>,
     written: Vec<Timestamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unknown: Vec<KeyPosition>,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -319,6 +342,7 @@ impl TryFrom<Stored> for KeyBackup {
             left,
             tried,
             written,
+            unknown,
         } = stored;
         let whole = match family(layout) {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
@@ -333,11 +357,13 @@ impl TryFrom<Stored> for KeyBackup {
             Family::SteelSeries => {
                 depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
             }
+            Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
             Family::Corsair | Family::CorsairNxp => false,
         };
-        let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
+        let has_bytes = matches!(family(layout), Family::Logitech | Family::Atk);
+        let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
-        if !whole || written.len() > MOST {
+        if !whole || written.len() > MOST || unknown.len() > keys.len() {
             return Err(NotChanged::BadBackup);
         }
         Ok(Self {
@@ -349,6 +375,7 @@ impl TryFrom<Stored> for KeyBackup {
             left,
             tried,
             written,
+            unknown,
         })
     }
 }
@@ -364,6 +391,7 @@ impl From<KeyBackup> for Stored {
             left: backup.left,
             tried: backup.tried,
             written: backup.written,
+            unknown: backup.unknown,
         }
     }
 }
@@ -388,9 +416,24 @@ impl KeyBackup {
             Family::Via => via::position(self.layout, key),
             Family::Razer => buttons::place(self.layout, key),
             Family::Logitech => KeyPosition::in_layer(key.layer, key.position),
-            Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
-                key.position.into()
+            Family::RongYuan
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Atk => key.position.into(),
+        }
+    }
+
+    /// What its places did, in every layer. For looking whether a key is in use, also on a device that is away.
+    #[must_use]
+    pub fn actions(&self) -> Vec<KeyAction> {
+        match meaning(self.layout) {
+            Meaning::Via => {
+                let all = via::changed(self.layout, &self.keys);
+                all.into_iter().map(|b| b.action).collect()
             }
+            Meaning::Of(did) => self.keys.iter().map(|k| did(k.block)).collect(),
+            Meaning::Unknown => Vec::new(),
         }
     }
 
@@ -474,7 +517,8 @@ impl KeyBackup {
         is_silent(self.layout) && !buttons::differing(now, &self.keys).iter().all(ours)
     }
 
-    /// The whole stored profile of a Logitech mouse, byte for byte; empty for others.
+    /// The whole stored profile of a Logitech mouse, or the keys that the buttons of an ATK mouse press, byte for byte;
+    /// empty for others.
     #[must_use]
     pub fn stored(&self) -> &[u8] {
         &self.stored
@@ -510,7 +554,7 @@ impl KeyBackup {
     }
 
     /// Forgets writes that are more than a day old, and notes one now.
-    fn note(&mut self, now: Timestamp) {
+    pub(super) fn note(&mut self, now: Timestamp) {
         self.written.retain(|t| since(*t, now) < DAY_MS);
         if self.written.len() >= MOST {
             self.written.remove(0);
@@ -518,12 +562,40 @@ impl KeyBackup {
         self.written.push(now);
     }
 
+    /// Notes that the originals of these buttons are not known. Whether that is news.
+    pub fn mark_unknown(&mut self, buttons: &[KeyPosition]) -> bool {
+        let before = self.unknown.len();
+        for button in buttons {
+            if !self.unknown.contains(button) {
+                self.unknown.push(*button);
+            }
+        }
+        self.unknown.len() != before
+    }
+
+    /// The buttons whose original is not known.
+    #[must_use]
+    pub fn unknown(&self) -> &[KeyPosition] {
+        &self.unknown
+    }
+
+    /// Whether it was written to so lately that the next change has to wait a moment.
+    #[must_use]
+    pub fn must_rest(&self, now: Timestamp) -> bool {
+        let just_now = |t: &Timestamp| (0..REST_MS).contains(&since(*t, now));
+        self.written.iter().any(just_now)
+    }
+
+    /// Whether so many more changes are allowed today.
+    pub(super) fn has_left(&self, changes: usize, now: Timestamp) -> bool {
+        let today = self.written.iter().filter(|t| since(**t, now) < DAY_MS);
+        today.count().saturating_add(changes) <= MOST
+    }
+
     /// Whether the memory may be written to now. A time that is still to come (the clock was set back) counts for
     /// the day and not for the rest.
     fn rested(&self, now: Timestamp) -> bool {
-        let today = self.written.iter().filter(|t| since(**t, now) < DAY_MS);
-        let just_now = |t: &Timestamp| (0..REST_MS).contains(&since(*t, now));
-        today.count() < MOST && !self.written.iter().any(just_now)
+        self.has_left(1, now) && !self.must_rest(now)
     }
 }
 
@@ -591,6 +663,15 @@ pub enum NotChanged {
     /// The keyboard has no such function for a key.
     #[error("a key of this keyboard cannot do this")]
     NotPossible,
+    /// What the key did before is not known: the copy was made while it played a macro of this app.
+    #[error("what this button did before is not known; choose something else for it")]
+    NoOriginal,
+    /// The macro that the button was to get is not in the mouse any more.
+    #[error("the macro is not in this mouse any more, so the button was not changed")]
+    MacroGone,
+    /// The macro that the button is to get could not be read back now.
+    #[error("the macro could not be read back now, so the button was not changed; try again")]
+    MacroUnread,
     /// The memory of the device was written to a moment ago, or too often today.
     #[error("the memory of the device was written to too often; try again later")]
     TooOften,
@@ -642,6 +723,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
+        Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Corsair | Family::CorsairNxp => None,
     }
 }
@@ -658,19 +740,26 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         left: Vec::new(),
         tried: Vec::new(),
         written: Vec::new(),
+        unknown: Vec::new(),
     })
     .ok()
 }
+
+/// Why a button is not changed that plays a macro, unless this app knows the macro.
+pub const PLAYS_MACRO: &str = "it plays a macro, which could not be put back from here";
 
 /// Why no key can be changed after [`NotChanged::OtherKeys`].
 const OTHER_KEYS: &str = "the keyboard can be using another profile than the one that was changed";
 
 /// Whether `backup` can be of `model`. A keyboard says which model it is only in the dialog, which checks it there.
-fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
+pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
-        Family::RongYuan | Family::Via | Family::Logitech => family(backup.layout) == model.family,
+        // Such a mouse, too, says which one it is only in the dialog.
+        Family::RongYuan | Family::Via | Family::Logitech | Family::Atk => {
+            family(backup.layout) == model.family
+        }
         Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
@@ -715,6 +804,7 @@ pub fn change(
         Family::SteelSeries => Box::new(steelseries::Buttons::change(
             model, backup, position, change,
         )?),
+        Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
@@ -769,6 +859,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             apex::plan(&backup.keys, &current.raw)
         }
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
+        Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
@@ -799,6 +890,32 @@ pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer>
     offers
 }
 
+/// How the bytes of a place are read.
+enum Meaning {
+    /// As a VIA keyboard has them, by layer.
+    Via,
+    /// Each by itself.
+    Of(fn(buttons::Block) -> KeyAction),
+    /// There are no copies of such a device.
+    Unknown,
+}
+
+fn meaning(layout: Layout) -> Meaning {
+    match family(layout) {
+        Family::Via => Meaning::Via,
+        Family::Razer => Meaning::Of(buttons::decode),
+        Family::RongYuan => Meaning::Of(keymap::action),
+        Family::Logitech => Meaning::Of(logitech::decode),
+        Family::SteelSeries if layout == Layout::ApexProTkl2023 => Meaning::Of(apex::decode),
+        Family::SteelSeries => Meaning::Of(steelseries::decode),
+        Family::Atk if matches!(layout, Layout::Atk { second: true, .. }) => {
+            Meaning::Of(atk::decode_second)
+        }
+        Family::Atk => Meaning::Of(atk::decode_first),
+        Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
+    }
+}
+
 /// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
 /// the others are offered, too. They are compared byte for byte: two functions this program does not know are not taken for the same.
 ///
@@ -815,16 +932,10 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
         return Err(NotChanged::OtherKeys);
     }
     let changed = buttons::differing(&backup.keys, &current.raw);
-    let did = match family(backup.layout) {
-        Family::Via => return Ok(via::changed(backup.layout, &changed)),
-        Family::Razer => buttons::decode,
-        Family::RongYuan => keymap::action,
-        Family::Logitech => logitech::decode,
-        Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => apex::decode,
-        Family::SteelSeries => steelseries::decode,
-        Family::Corsair | Family::CorsairNxp => {
-            return Err(NotChanged::Model);
-        }
+    let did = match meaning(backup.layout) {
+        Meaning::Via => return Ok(via::changed(backup.layout, &changed)),
+        Meaning::Of(did) => did,
+        Meaning::Unknown => return Err(NotChanged::Model),
     };
     let offered = |p: KeyPosition| current.offers.iter().any(|o| o.position == p);
     let shown = changed.iter().filter_map(|k| {
@@ -853,6 +964,31 @@ pub fn changed_settings(
         &backup.stored,
         &current.stored,
     ))
+}
+
+/// Whether everything of `backup` is back that can go back: all of a whole profile, but for the buttons whose original is not
+/// known. Only for mice.
+#[must_use]
+pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
+    if changed(backup, current).is_err() {
+        return false;
+    }
+    match family(backup.layout) {
+        Family::Logitech => logitech::is_back(backup, current, &backup.unknown),
+        Family::Razer => buttons::differing(&backup.keys, &current.raw)
+            .iter()
+            .all(|k| {
+                backup
+                    .unknown
+                    .contains(&buttons::macros::place(backup.layout, k))
+            }),
+        Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via
+        | Family::Atk => false,
+    }
 }
 
 /// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no
@@ -951,6 +1087,7 @@ pub fn restore(
         Family::SteelSeries => {
             Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }
+        Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
         Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }

@@ -169,7 +169,9 @@ fn air3_neo_row() {
     let m = model(AIR3_NEO);
     assert_eq!(m.noise, []);
     assert_eq!(m.eq_presets, []);
-    assert_eq!(ids(m), Vec::<u8>::new());
+    // derived-upstream: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L11172-L11174
+    // (`gameMode`): switch `06`; tried by an owner, in another public project.
+    assert_eq!(ids(m), vec![0x06]);
 }
 
 // derived-private: PN-OPPO-107 (`statusQuery` "05 06"; no `ancModes`).
@@ -351,9 +353,10 @@ fn the_new_rows_use_the_presets_of_the_budslink_realme_rows() {
 // No new realme row has an equalizer whose presets are not ported: each lists realme Link's four,
 // three presets with no name (T01), or no equalizer data at all (PN-OPPO-106, PN-OPPO-115, PN-OPPO-116).
 #[test]
-fn no_realme_row_is_unported() {
+fn only_the_air3_neos_equalizer_is_unported() {
     for m in &REALME_MODELS {
-        assert!(!m.eq_not_ported(), "{}", m.name);
+        // Its presets: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L11154-L11171.
+        assert_eq!(m.eq_not_ported(), m.product_id == AIR3_NEO, "{}", m.name);
     }
 }
 

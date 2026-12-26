@@ -5,14 +5,16 @@
 use super::eq::{Channel, EqBlock, EqChange, EqPreset, EqState, apply, encode_set};
 use super::frame::Frame;
 use super::messages::{
-    AmbientMode, CycleSet, GestureAction, Message, ModesFormat, NcMode, Request, SoundModes,
-    SoundcoreAutoPowerOff, State, TransportMode, decode,
+    AmbientMode, CycleSet, GestureAction, Message, ModesFormat, NcMode, Request,
+    SOUND_MODES_LENGTH, SoundModes, SoundcoreAutoPowerOff, State, TransportMode, decode,
 };
 use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
 mod earbuds;
 mod features;
 mod headphones;
+mod issues;
+mod sources;
 mod states;
 mod writes;
 
@@ -139,7 +141,7 @@ fn sound_mode_writes_are_built_the_same() {
         let modes = SoundModes::decode(&body, &ModesFormat::LIBERTY_4_NC).unwrap();
         // without the reported bytes, so every field comes from its typed value
         let typed = SoundModes {
-            raw: [0; 7],
+            raw: [0; SOUND_MODES_LENGTH],
             ..modes
         };
         assert_eq!(typed.encode().unwrap(), body);

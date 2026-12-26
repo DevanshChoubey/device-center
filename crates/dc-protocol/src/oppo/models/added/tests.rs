@@ -95,15 +95,17 @@ fn assert_buds4_style_tree(m: &OppoModel) {
 fn buds_pro_2_row() {
     let m = model(BUDS_PRO_2);
     assert_buds4_style_tree(m);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L1803-L1833.
     assert_eq!(
         m.eq_presets,
         &[
             (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::Bold, 3),
             (OppoEqPreset::Vocal, 2),
             (OppoEqPreset::Bass, 1)
         ]
     );
-    assert_eq!(m.preset_of(3), OppoEqPreset::Unknown(3));
     assert_eq!(m.preset_of(7), OppoEqPreset::Unknown(7));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1d]);
     assert!(!m.has(Feature::SpatialAudio));
@@ -138,16 +140,18 @@ fn buds_3_row() {
 fn buds_pro_3_row() {
     let m = model(BUDS_PRO_3);
     assert_buds4_style_tree(m);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L4239-L4273.
     assert_eq!(
         m.eq_presets,
         &[
             (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::Bold, 1),
             (OppoEqPreset::Vocal, 2),
-            (OppoEqPreset::Bass, 3)
+            (OppoEqPreset::Bass, 3),
+            (OppoEqPreset::Dynaudio, 7)
         ]
     );
-    assert_eq!(m.preset_of(1), OppoEqPreset::Unknown(1));
-    assert_eq!(m.preset_of(7), OppoEqPreset::Unknown(7));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1d]);
     assert!(!m.has(Feature::SpatialAudio) && !m.has(Feature::GameMode));
     assert!(m.left_right_case && !m.bass_level);

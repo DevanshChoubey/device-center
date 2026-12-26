@@ -495,6 +495,9 @@ pub enum Request {
     /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
     /// (protocol v2).
     SetTenBands([i8; 10]),
+    /// Choose a preset of a ten-band equalizer (protocol v2 only): one of
+    /// [`super::v2::TEN_BAND_PRESETS`].
+    SetTenBandPreset(super::v2::TenBandPreset),
     /// Ask whether speak-to-chat is on.
     SpeakToChat,
     /// Turn speak-to-chat on or off.
@@ -573,6 +576,7 @@ impl Request {
                 Ok(())
             }
             Request::SetTenBands(bands) => super::v2::check_ten_bands(bands),
+            Request::SetTenBandPreset(preset) => super::v2::check_ten_band_preset(*preset),
             Request::SetAutoPowerOff(AutoPowerOff::After(
                 time @ (PowerOffTime::Min15 | PowerOffTime::Unknown(_)),
             )) => Err(MessageError::OutOfRange {
@@ -647,6 +651,7 @@ impl Request {
             | Request::SetEqPreset(_)
             | Request::SetEqBands { .. }
             | Request::SetTenBands(_)
+            | Request::SetTenBandPreset(_)
             | Request::SetSpeakToChat(_)
             | Request::SetSpeakToChatConfig { .. }
             | Request::SetPauseWhenTakenOff(_)
@@ -759,7 +764,7 @@ impl Request {
             Request::PairedHosts => vec![OP_GET_PAIRED_HOSTS, PAIRED_HOSTS_LIST],
             // Upstream reads and sets these on protocol v2 only (`sonySocketV2.js`); its v1
             // socket has neither, although some v1 models carry `touchSensorSingle`.
-            Request::SetTenBands(_) => {
+            Request::SetTenBands(_) | Request::SetTenBandPreset(_) => {
                 return Err(MessageError::NotPorted {
                     what: "the ten-band equalizer is read and set on protocol v2 only",
                 });
@@ -793,6 +798,7 @@ impl Request {
             | Request::SetEqPreset(_)
             | Request::SetEqBands { .. }
             | Request::SetTenBands(_)
+            | Request::SetTenBandPreset(_)
             | Request::SpeakToChat
             | Request::SetSpeakToChat(_)
             | Request::SpeakToChatConfig

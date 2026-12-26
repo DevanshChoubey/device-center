@@ -2,12 +2,12 @@
 //! action has, kept in step with what the system registered. The system calls are a
 //! [`NativeHotKeys`]; tests use fakes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{
-    Action, Bound, Keys, ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest,
-    ShortcutSink, Style, Trigger,
+    Action, ActionKey, Bound, Held, Key, Keys, Mods, ShortcutBackend, ShortcutError, ShortcutEvent,
+    ShortcutRequest, ShortcutSink, Style, Trigger,
 };
 use crate::DesktopError;
 
@@ -40,6 +40,8 @@ pub trait NativeHotKeys: Send {
 pub struct OwnKeys<N> {
     native: N,
     keys: BTreeMap<Action, Keys>,
+    /// The keys of actions the system accepted.
+    actions: BTreeSet<ActionKey>,
     sink: Option<ShortcutSink>,
     started: bool,
 }
@@ -50,6 +52,7 @@ impl<N: NativeHotKeys> OwnKeys<N> {
         Self {
             native,
             keys: BTreeMap::new(),
+            actions: BTreeSet::new(),
             sink: None,
             started: false,
         }
@@ -63,6 +66,7 @@ impl<N: NativeHotKeys> OwnKeys<N> {
                 .iter()
                 .map(|(action, keys)| (*action, Trigger::Keys(*keys)))
                 .collect(),
+            action_keys: self.actions.clone(),
             may_forget: false,
         }
     }
@@ -101,12 +105,59 @@ impl<N: NativeHotKeys> OwnKeys<N> {
     }
 }
 
+impl<N: NativeHotKeys> OwnKeys<N> {
+    /// Has exactly these keys of actions, as far as the system accepts them.
+    fn set_actions(&mut self, wanted: &[(ActionKey, String)]) -> Result<Bound, ShortcutError> {
+        if !self.started {
+            return Err(DesktopError::NotOnThisSystem.into());
+        }
+        let wanted: BTreeSet<ActionKey> = wanted.iter().map(|(key, _)| *key).collect();
+        let native = &mut self.native;
+        self.actions.retain(|key| {
+            let stays = wanted.contains(key);
+            if !stays {
+                native.unregister(key.hot_key());
+            }
+            stays
+        });
+        for key in wanted {
+            if self.actions.contains(&key) {
+                continue;
+            }
+            match self.native.register(key.hot_key(), keys_of(key)) {
+                Ok(()) => {
+                    self.actions.insert(key);
+                }
+                Err(error) => {
+                    tracing::debug!(%error, "the system did not give a key for an action");
+                }
+            }
+        }
+        Ok(self.bound())
+    }
+}
+
+/// The key of an action as the system registers it.
+fn keys_of(key: ActionKey) -> Keys {
+    let mods = Mods {
+        ctrl: key.held() == Held::Ctrl,
+        shift: key.held() == Held::Shift,
+        ..Mods::default()
+    };
+    Keys {
+        mods,
+        key: Key::Function(key.number()),
+    }
+}
+
 impl<N: NativeHotKeys> ShortcutBackend for OwnKeys<N> {
     fn start(&mut self, sink: ShortcutSink) {
         let presses = Arc::clone(&sink);
         let on_press: PressFn = Arc::new(move |number| {
             if let Some(action) = Action::from_number(number) {
                 presses(ShortcutEvent::Pressed(action));
+            } else if let Some(key) = ActionKey::of_hot_key(number) {
+                presses(ShortcutEvent::ActionPressed(key));
             }
         });
         let ready = self
@@ -122,10 +173,11 @@ impl<N: NativeHotKeys> ShortcutBackend for OwnKeys<N> {
         let number = request.request();
         let result = match request {
             // The desktop does not choose here: the app records the keys.
-            ShortcutRequest::Choose { .. } | ShortcutRequest::Restore { .. } => {
-                Err(DesktopError::NotOnThisSystem.into())
-            }
+            ShortcutRequest::Choose { .. } => Err(DesktopError::NotOnThisSystem.into()),
             ShortcutRequest::Set { action, keys, .. } => self.set(action, keys),
+            ShortcutRequest::Actions { keys, .. } | ShortcutRequest::Restore { keys, .. } => {
+                self.set_actions(&keys)
+            }
         };
         if let Err(error) = &result {
             tracing::debug!(%error, "a shortcut was not set");
@@ -142,6 +194,9 @@ impl<N: NativeHotKeys> ShortcutBackend for OwnKeys<N> {
         if self.started {
             for action in std::mem::take(&mut self.keys).into_keys() {
                 self.native.unregister(action.number());
+            }
+            for key in std::mem::take(&mut self.actions) {
+                self.native.unregister(key.hot_key());
             }
             self.native.stop();
             self.started = false;

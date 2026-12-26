@@ -103,6 +103,8 @@ pub(super) struct Has {
     rates: Option<&'static [u16]>,
     /// The effects its lights have.
     effects: &'static [LightEffect],
+    /// Of the wave and the light when pressed, those somebody was seen to choose on a real one.
+    seen: &'static [LightEffect],
     /// The lowest brightness, in percent.
     dimmest: u16,
     /// Whether its one light is changed by the number 0, although it is read by its own.
@@ -146,6 +148,7 @@ impl Has {
             polling: Polling::Classic,
             rates: None,
             effects: EFFECTS,
+            seen: &[],
             dimmest: 0,
             by_zero: false,
             sleep_switch: false,
@@ -194,6 +197,18 @@ impl Has {
     pub(super) const fn lights(mut self, zones: &'static [LightZone]) -> Self {
         self.lights = zones;
         self
+    }
+
+    pub(super) const fn seen(mut self, effects: &'static [LightEffect]) -> Self {
+        self.seen = effects;
+        self
+    }
+
+    /// The effects its lights have that nobody was seen to choose, though others were.
+    pub(super) fn new_effects(&self) -> Vec<LightEffect> {
+        let late = [LightEffect::Wave, LightEffect::Reactive];
+        let has = |e: &LightEffect| self.effects.contains(e) && !self.seen.contains(e);
+        late.into_iter().filter(has).collect()
     }
 
     pub(super) const fn effects(mut self, effects: &'static [LightEffect]) -> Self {
@@ -290,6 +305,12 @@ impl Has {
         all
     }
 
+    /// Whether a light of it can be changed.
+    pub(super) fn is_lit(&self) -> bool {
+        let light = |f: &InputField| matches!(f, InputField::Light(_) | InputField::Brightness(_));
+        !self.lights.is_empty() || self.change.iter().chain(self.untried).any(light)
+    }
+
     /// The commands that set `setting` of `profile`, in order ([`wire::set`]).
     pub(super) fn set(
         &self,
@@ -320,6 +341,7 @@ impl Has {
             | InputField::Brightness(_) => true,
             InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::DpiShift
@@ -327,9 +349,12 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -355,6 +380,7 @@ impl Has {
             | InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::DpiShift
@@ -362,10 +388,13 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::WheelStage
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -395,6 +424,7 @@ impl Has {
                 | InputField::PollingRate
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
+                | InputField::StageColours
                 | InputField::ArrowSwap
                 | InputField::StraightLines
                 | InputField::DpiShift
@@ -402,10 +432,13 @@ impl Has {
                 | InputField::LiftOff
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::KeyLight
                 | InputField::WheelStage
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst
@@ -417,6 +450,7 @@ impl Has {
 
     fn limits(&self, field: InputField) -> Limits {
         let dpi = |stages| Limits::Dpi {
+            fewest: 1,
             min: DPI_MIN,
             max: self.dpi_max,
             step: 1,
@@ -453,6 +487,7 @@ impl Has {
             },
             InputField::Debounce
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::DpiShift
@@ -460,9 +495,12 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst

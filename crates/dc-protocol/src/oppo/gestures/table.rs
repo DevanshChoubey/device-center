@@ -7,7 +7,8 @@
 //! control, or each bud's hold where the entry has a hold mask; 4 a hold with options, or the hold
 //! for both buds where the entry says so. The slide, the long hold and the on-call rows are left
 //! out, and so are the rows that list none of these (the Enco M33 and the `OnePlus`
-//! `BulletsWireless` Z2 ANC list only gestures 25 and 26).
+//! `BulletsWireless` Z2 ANC list only gestures 25 and 26). One row is from public sources, named at
+//! it.
 
 use super::{GestureRow, Hold};
 
@@ -22,9 +23,13 @@ const fn row(product_id: u32, single: u32, double: u32, triple: u32, hold: Hold)
 }
 
 /// Every model with gestures of ours, in product id order.
-pub(super) static GESTURE_ROWS: [GestureRow; 104] = [
+pub(super) static GESTURE_ROWS: [GestureRow; 105] = [
     // PN-OPPO-258: OnePlus Bullets Wireless Z3.
     row(0x05_1014, 4, 64, 32, Hold::Options(1)),
+    // realme Buds T100. derived-upstream: `Omega-Destroyer/PairFree` 629c134 `data/oneplus/realme.json`
+    // L11959-L12199 (`double` and `triple` 1 6 5 11 12 3 0, and one `hold` for both buds) and Gadgetbridge
+    // (`guard::TWO_SOURCES`).
+    row(0x06_0020, 0, 637, 637, Hold::BothBuds),
     // PN-OPPO-259: OPPO Enco Free.
     row(0x06_0410, 0, 7, 0, Hold::None),
     // PN-OPPO-260: OnePlus Buds.

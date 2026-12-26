@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use dc_protocol::input::guard::Purpose;
+use dc_protocol::input::settings::LightBytes;
 use dc_protocol::input::{Exchange, Model, Plug};
+use dc_transport::input::Layout;
 
+use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+    colour_word, effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word,
+    zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -43,6 +47,11 @@ impl ChangeNote {
     /// Of a key only that it was one: what it was changed to is the person's own.
     pub(super) fn of_keys() -> Self {
         Self::asking("what a key does".to_owned())
+    }
+
+    /// The same of a macro.
+    pub(super) fn of_macros() -> Self {
+        Self::asking("a macro in the mouse".to_owned())
     }
 
     fn asking(asked: String) -> Self {
@@ -97,6 +106,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(v)
         | InputSetting::StraightLines(v)
         | InputSetting::ScrollReversed(v)
+        | InputSetting::KeysLit(v)
+        | InputSetting::PerformanceMode(v)
         | InputSetting::ThumbWheelReversed(v)
         | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
@@ -107,10 +118,16 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Layers(n)
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
-        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
+        InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
+            all.join(" ")
+        }
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
-        InputSetting::Brightness(_, percent) => format!("{percent}%"),
+        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+            format!("{percent}%")
+        }
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
     };
     format!("{field} {value}")
@@ -136,6 +153,7 @@ fn name(field: InputField) -> String {
         }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -145,10 +163,13 @@ fn name(field: InputField) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -165,6 +186,8 @@ fn name(field: InputField) -> String {
 struct Reached {
     /// The model of our table, how it is plugged in, and its USB ids and interface.
     model: String,
+    /// What the interface says of itself, where the system shows it.
+    layout: Option<Layout>,
     subject: Subject,
     snapshot: InputSnapshot,
 }
@@ -204,12 +227,15 @@ impl Worker {
         let began = Instant::now();
         self.rescan();
         let read = self.read_settings(id);
+        let counted = self.count_macros(id);
         let personal = Personal::new([]);
         let system = System::read();
         let reached = self.known.iter().find_map(|k| {
             let (_, snapshot) = k.find(id)?;
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
+            let layout = k.interface.layout.as_ref();
+            let number = layout.map_or(model.interface, |l| l.number);
             let plug = match model.plug {
                 Plug::Cable => "by its cable, USB",
                 Plug::Receiver => "by its receiver, USB",
@@ -231,11 +257,16 @@ impl Worker {
             Some(Reached {
                 subject: subject.with_ids(k.interface.ids),
                 model: format!(
-                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
-                    model.maker, model.name, model.interface
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {number}",
+                    model.maker, model.name
                 ),
+                layout: layout.cloned(),
                 snapshot: snapshot.clone(),
             })
+        });
+        let light = self.known.iter().find_map(|k| {
+            let (slot, _) = k.find(id)?;
+            k.read.get(&slot)?.light.clone()
         });
         let mut page = Page {
             text: "\nSTEPS\n".to_owned(),
@@ -243,6 +274,10 @@ impl Worker {
         };
         if let Some(reached) = &reached {
             steps(&mut page, reached, &read, &personal);
+            if let Some(light) = &light {
+                light_bytes(&mut page, light);
+            }
+            stored_macros(&mut page, counted);
         } else {
             let why = "not a device this app can control yet, or not plugged in now";
             page.step(1, "Plugged in and known", Err(why.to_owned()));
@@ -320,12 +355,28 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     };
     match &snapshot.state {
         InputState::Unplugged => {}
+        InputState::NoAccess if let Some(why) = snapshot.left_alone() => {
+            let what = if cfg!(target_os = "linux") {
+                "the helper program is not installed, or was not allowed to start"
+            } else {
+                "this app leaves it alone"
+            };
+            refused(page, what.to_owned());
+            if let Some(layout) = &reached.layout {
+                what_is_on(page, layout);
+            }
+            page.fail(format!("{why}."));
+        }
         InputState::NoAccess => {
             refused(page, "the system does not let this app open it".to_owned());
             page.fail("The device is plugged in, but the system does not let this app open it.");
         }
         InputState::Failed(why) => {
             refused(page, personal.clean(why));
+            // The helper program refuses an interface with something nobody can name, and here is what that is.
+            if let (true, Some(layout)) = (snapshot.is_shared(), &reached.layout) {
+                what_is_on(page, layout);
+            }
             page.fail(
                 "The device is plugged in, but the system reported an error when this app opened or \
                  read it.",
@@ -362,6 +413,39 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
         }
     }
 }
+
+/// Below step 2: what the interface with the settings of a device we leave alone holds beside them. One without keys could
+/// be opened (`docs/input-id-audit.md`, "ATK, VXE and VGN").
+fn what_is_on(page: &mut Page, layout: &Layout) {
+    let all = layout.collections.iter();
+    let all: Vec<String> = all.map(|(p, u)| format!("{p:04x}:{u:04x}")).collect();
+    let _ = writeln!(
+        page.text,
+        "   interface {} has {}",
+        layout.number,
+        all.join(", ")
+    );
+}
+
+/// Below step 4: what a keyboard with one of the chips of `MonsGeek` and Akko said of its light. Which byte is one
+/// colour differs from board to board, and one report with a light of one colour shows it.
+fn light_bytes(page: &mut Page, light: &LightBytes) {
+    let known = light.bytes.iter().map(|b| format!("{b:02x}"));
+    let known: Vec<String> = known.collect();
+    let _ = writeln!(
+        page.text,
+        "   light bytes, model {}: {} (effect, speed, brightness, colours, red, green, blue)",
+        light.model,
+        known.join(" ")
+    );
+    if !light.settled {
+        let _ = writeln!(page.text, "   {ONE_COLOUR}");
+    }
+}
+
+/// How a person can show which byte is one colour, without this app sending anything new.
+const ONE_COLOUR: &str = "Which colours byte means one colour is not known for this model. Set the light to one still \
+     colour with the keyboard's own keys, then press Check again.";
 
 /// Step 4: each setting, with its value or why there is none.
 fn settings(
@@ -428,6 +512,24 @@ fn settings(
         let only = only.map_or_default(|why| format!(" (shown only: {})", personal.clean(why)));
         let _ = writeln!(page.text, "   {said}{only}");
     }
+}
+
+/// How many macros the mouse has. What is in them is not said, nor what they are called. A failure here is not one of the
+/// device: most mice have no memory for them.
+fn stored_macros(page: &mut Page, counted: Option<Result<Counted, String>>) {
+    let said = match counted {
+        None => return,
+        Some(Err(why)) => format!("none, {why}"),
+        Some(Ok(Counted {
+            most,
+            free,
+            others,
+            ours,
+        })) => {
+            format!("room for {most}, {free} free; {ours} of this app, {others} of other programs")
+        }
+    };
+    let _ = writeln!(page.text, "Macros in the mouse: {said}");
 }
 
 /// The last change: what was asked, whether anything was sent at all, and what was read back.

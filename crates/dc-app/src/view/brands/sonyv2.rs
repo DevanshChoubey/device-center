@@ -10,8 +10,8 @@
 //! (G123). A model that is only read shows values and one footnote.
 
 use dc_api::sony::{
-    SonySettings, is_v2, reads_only, refuses_auto_power_off, refuses_listening, refuses_ten_bands,
-    settings_of,
+    SonySettings, is_v2, reads_only, refuses_auto_power_off, refuses_listening, refuses_pause,
+    refuses_ten_band_presets, refuses_ten_bands, settings_of,
 };
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, Equalizer, ListeningMode, NcAsmSetting, Setting,
@@ -110,7 +110,8 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             &s.pause_when_taken_off,
             Setting::PauseWhenTakenOff,
         )
-        .sub(sub);
+        .sub(sub)
+        .read_only(refuses_pause(model).filter(|_| !reads_only));
     }
     if has.auto_power_off {
         power_off(&mut k, s, reads_only);
@@ -273,7 +274,7 @@ fn band(k: &mut Kit<'_>, field: &Field<Equalizer>, shown: Equalizer, title: &str
     );
 }
 
-/// The ten-band equalizer: its preset, which is only shown, and the bands as sliders where they
+/// The ten-band equalizer: its preset, which is only shown where dc-api refuses it, and the bands as sliders where they
 /// can be changed or as one row with dc-api's reason where they cannot.
 fn ten_band_equalizer(
     k: &mut Kit<'_>,
@@ -289,14 +290,29 @@ fn ten_band_equalizer(
         k.value(EQUALIZER, field, |e| ten_band_preset(e.preset));
         return;
     };
-    let preset = k.value(PRESET, field.clone().map(|e| e.preset), |p| {
-        ten_band_preset(*p)
-    });
-    // dc-api gives the six-band reading of these models the reason a preset cannot be chosen.
-    if let Reading::Unsupported { reason } = &s.equalizer
-        && !reads_only
-    {
-        preset.read_only(Some(reason.clone()));
+    let chosen = field.clone().map(|e| e.preset);
+    if s.model.and_then(refuses_ten_band_presets).is_none() {
+        k.choice(
+            PRESET,
+            chosen,
+            &[
+                ("Off", TenBandPreset::Off),
+                ("Heavy", TenBandPreset::Heavy),
+                ("Clear", TenBandPreset::Clear),
+                ("Hard", TenBandPreset::Hard),
+                ("Soft", TenBandPreset::Soft),
+            ],
+            |p| ten_band_preset(*p),
+            Setting::TenBandEqPreset,
+        );
+    } else {
+        let preset = k.value(PRESET, chosen, |p| ten_band_preset(*p));
+        // dc-api gives the six-band reading of these models the reason a preset cannot be chosen.
+        if let Reading::Unsupported { reason } = &s.equalizer
+            && !reads_only
+        {
+            preset.read_only(Some(reason.clone()));
+        }
     }
     if let Some(reason) = refused {
         k.value(TEN_BANDS_ROW, field.map(|e| e.bands), |bands| {

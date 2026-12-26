@@ -253,7 +253,10 @@ fn note(ctx: &Ctx<'_>, sides: &[SideGroup; 2], any_stale: bool) -> Option<String
         return Some(EARLIER_NOTE.to_owned());
     }
     if has(|b| matches!(b, Body::Chips(_))) {
-        return Some(CONFIRMED_NOTE.to_owned());
+        return Some(match dc_api::oppo::gestures_not_tried(ctx.model) {
+            Some(new) => format!("{CONFIRMED_NOTE} {new}"),
+            None => CONFIRMED_NOTE.to_owned(),
+        });
     }
     if !has(|b| matches!(b, Body::Value { .. })) {
         return None;

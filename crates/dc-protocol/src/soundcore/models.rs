@@ -318,6 +318,8 @@ pub struct StateLayout {
     /// The LDAC on/off byte, for a model that reports LDAC in its state rather than answering
     /// `01 7f`.
     pub ldac: Option<usize>,
+    /// Whether spatial audio is on, on a model whose equalizer write turns it off.
+    pub spatial_audio: Option<usize>,
 }
 
 /// When the session may send, as upstream does it.
@@ -437,11 +439,38 @@ pub const FLAG_FIRMWARE: &[FlagFirmware] = &[
                   offers it on every firmware and names none",
         outside: "it is not known which firmware of this model has this setting",
     },
+    FlagFirmware {
+        model: SoundcoreModelId::Liberty4Pro,
+        flag: Flag::LowBatteryPrompt,
+        ranges: &[((4, 29), (4, 29))],
+        sources: "SoundcoreNext set it off and on and read it back on firmware 04.29 (.scratch/a3954-settings/issues/04-live-acceptance.md:28-30 and \
+                  :52, c1bf3e6); OpenSCQ30 a3954.rs:75, b9d2bab, offers it on every firmware and names none",
+        outside: "it is not known which firmware of this model has this setting",
+    },
+    FlagFirmware {
+        model: SoundcoreModelId::R60iNc,
+        flag: Flag::LowBatteryPrompt,
+        ranges: &[((3, 89), (3, 89))],
+        sources: "r60i-control set it and read it back on firmware 03.89 (docs/protocol.md:472 and :483, 2719f54); OpenSCQ30 d1202.rs, b9d2bab, offers \
+                  it on every firmware and names none",
+        outside: "it is not known which firmware of this model has this setting",
+    },
 ];
 
 /// The index that goes with "off" in an automatic power off write, for a model whose vendor's app does not send 0: observed, second
-/// hand, `captures/a3959_01.65.txt` (`00 03`, sent while the index was 2).
-const POWER_OFF_INDEX_OF_OFF: &[(SoundcoreModelId, u8)] = &[(SoundcoreModelId::P30i, 3)];
+/// hand, `captures/a3959_01.65.txt` (`00 03`, sent while the index was 2). Gadgetbridge sends the same 3 to the Sport X20 and the V20i
+/// (`SoundcoreProtocolImplV1.java:248-252` and `:708-718`, a96c488). `SoundcoreNext` switched a real Liberty 4 Pro off with the index it had, 2
+/// (`04-live-acceptance.md:53`, c1bf3e6). `OpenSCQ30` sends the index of the state with "off", which can be any of these.
+const POWER_OFF_INDEX_OF_OFF: &[(SoundcoreModelId, u8)] = &[
+    (SoundcoreModelId::P30i, 3),
+    (SoundcoreModelId::SportX20, 3),
+    (SoundcoreModelId::V20i, 3),
+    (SoundcoreModelId::Liberty4Pro, 2),
+];
+
+/// The first digits of the serial number of a model whose code does not start it: two owners' R60i NC (D1202C) have `1202`
+/// (`captures/d1202c_04.89.txt`, and issue 268 of `OpenSCQ30`), as a P31i has.
+const SERIAL_CODES: &[(SoundcoreModelId, [u8; 2])] = &[(SoundcoreModelId::R60iNc, [0x12, 0x02])];
 
 /// A part of the state that some models have in a format this app does not decode yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -499,6 +528,14 @@ impl SoundcoreModel {
             .iter()
             .find(|(id, _)| *id == self.id)
             .map_or(0, |(_, index)| *index)
+    }
+
+    /// The digits a serial number of this model starts with, as two bytes: those of its code, but for [`SERIAL_CODES`].
+    fn serial_code(&self) -> [u8; 2] {
+        SERIAL_CODES
+            .iter()
+            .find(|(id, _)| *id == self.id)
+            .map_or(self.code, |(_, digits)| *digits)
     }
 
     /// The model's vendor UUID: the prefix of its series, then the code (see [`vendor_uuid`]).
@@ -596,6 +633,7 @@ const LAYOUT: StateLayout = StateLayout {
     cycle_by_link: false,
     equalizer: Some((37, EqLayout::Block)),
     ldac: None,
+    spatial_audio: None,
 };
 
 const BUTTON_ORDER: &[Button] = &[

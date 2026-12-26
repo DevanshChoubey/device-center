@@ -12,7 +12,7 @@ use dc_protocol::headsets::guard::maxwell::PRESETS;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
-    SleepTimer, WheelMode, function_word, key_action_word, key_light_words, lift_word,
+    SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -173,6 +173,7 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::EqPreset(p) => of(EQUALIZER, said(p)),
         Setting::EqBands(b) => of(BANDS, gains(*b)),
         Setting::TenBandEqBands(b) => of(BANDS, gains(*b)),
+        Setting::TenBandEqPreset(p) => of(EQUALIZER, said(p)),
         Setting::SpeakToChat(on) => of("Speak-to-chat", on_off(*on)),
         Setting::Dsee(on) => of("DSEE", on_off(*on)),
         Setting::PauseWhenTakenOff(on) => of("Pause when taken off", on_off(*on)),
@@ -424,7 +425,9 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
             | Switch::ComfortCall,
             _,
         )
-        | SennheiserSetting::AutoPowerOff(_) => other(),
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => other(),
     }
 }
 
@@ -485,6 +488,13 @@ fn input(setting: &InputSetting) -> Words {
             let all: Vec<String> = s.stages.iter().map(|d| dpi(*d)).collect();
             of("DPI stages", all.join(", "))
         }
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all
+                .iter()
+                .map(|c| format!("#{}", colour_word(*c)))
+                .collect();
+            of("Colours of the stages", all.join(", "))
+        }
         InputSetting::PollingRate(hz) => of("Polling rate", format!("{hz} Hz")),
         InputSetting::SleepAfter(s) => of("Sleeps", seconds(*s)),
         InputSetting::Sleep(timer, s) => {
@@ -503,7 +513,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
         InputSetting::DpiStart(stage) => of("DPI at the start", stage_words(*stage)),
-        InputSetting::LiftOff(l) => of("Lift-off distance", plain(lift_word(*l))),
+        InputSetting::LiftOff(l) => of("Lift-off distance", plain(&lift_word(*l))),
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
         InputSetting::WheelRelease(speed) => {
             let value = if *speed == NEVER_FREED {
@@ -513,6 +523,9 @@ fn input(setting: &InputSetting) -> Words {
             };
             of("A fast turn frees the wheel", value)
         }
+        InputSetting::WheelForce(percent) => of("Wheel force", format!("{percent}%")),
+        InputSetting::KeysLit(on) => of("Light of the keys", on_off(*on)),
+        InputSetting::PerformanceMode(on) => of("Performance mode", on_off(*on)),
         InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
         InputSetting::KeyLight(light) => of("Light of the keys", plain(&key_light_words(*light))),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),

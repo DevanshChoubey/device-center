@@ -1,10 +1,18 @@
 //! Tests of the OPPO wire guard: the lists, and that the encoder obeys them.
 
+use super::official::tests::typed as listed_by_maker;
+use super::two_sources::tests::typed as agreed;
 use super::*;
 use crate::oppo::models::OPPO_MODELS;
 
 fn refusal(command: u16, payload: &[u8]) -> Option<Refusal> {
     encode(command, 1, payload).err()
+}
+
+/// Whether the tables typed out from the sources have the change `request` makes on `m`: the maker's own
+/// list, or two public sources.
+fn typed(m: &OppoModel, request: &Request) -> bool {
+    agreed(m, request) || listed_by_maker(m, request)
 }
 
 // Rule H2: everything we send has a second source besides BudsLink that gives the same id.
@@ -289,8 +297,11 @@ fn what_cannot_be_confirmed_is_read_only() {
         assert_eq!(off(&Request::SetNoiseControl(&[1])), all, "{}", m.name);
         for f in Feature::ALL {
             // The hearing profile: only the Buds Air 7 Pro's owner line names it among these
-            // (derived-private: PN-OPPO-253; the Buds 4's names no feature, PN-OPPO-257).
-            let hearing = f == Feature::HearingProfile && m.product_id != 0x06_4C12;
+            // (derived-private: PN-OPPO-253; the Buds 4's names no feature, PN-OPPO-257). Two public sources
+            // open it on the Buds 4 (`two_sources`).
+            let hearing = f == Feature::HearingProfile
+                && m.product_id != 0x06_4C12
+                && !typed(m, &Request::SetFeatureSwitch(f, true));
             let read_only =
                 all || hearing || matches!(f, Feature::HighRes | Feature::DualConnection);
             assert_eq!(
@@ -374,8 +385,8 @@ fn nord_requests_pass_with_their_bytes() {
 }
 
 // What the Nord rows may change. High-res audio and dual connection stay read only on every model.
-// The Nord Buds 4's BassWave `1D` is read only too: only HeyMelody's data lists it
-// (derived-private: PN-OPPO-27, [VENDOR]); its owner's confirmation (PN-OPPO-34) does not name it.
+// The Nord Buds 4's BassWave `1D` is changed since 2026-12-26: HeyMelody's data lists it, which is enough
+// (`official`); nobody is known to have tried it.
 // The Pro's firmware sets and reads `1D` (PN-OPPO-29, [FIRMWARE]).
 #[test]
 fn nord_writes_that_are_off() {
@@ -392,10 +403,8 @@ fn nord_writes_that_are_off() {
             assert!(off(id, &Request::SetFeatureSwitch(f, true)), "{f:?}");
         }
     }
-    assert!(off(
-        NORD4,
-        &Request::SetFeatureSwitch(Feature::DynamicBass, true)
-    ));
+    let bass = Request::SetFeatureSwitch(Feature::DynamicBass, true);
+    assert!(!off(NORD4, &bass) && untried(nord4(NORD4), &bass));
     assert!(!off(
         NORD4_PRO,
         &Request::SetFeatureSwitch(Feature::DynamicBass, true)
@@ -527,10 +536,15 @@ fn added_requests_pass_with_their_bytes() {
         for (_, preset) in m.eq_presets {
             let passes = Request::SetEqPreset(*preset).encode(1).is_ok();
             assert_eq!(passes, *preset <= 3, "{} {preset}", m.name);
-            // provenance: observed: the two Nords' own lists (`PRESETS_BY_MODEL`). No other added
-            // model has a preset above 3.
+            // provenance: observed: the two Nords' own lists (`PRESETS_BY_MODEL`). The only other
+            // preset above 3 is the Buds Pro 3's 7, from two public sources.
             if !passes {
-                assert!([NORD_BUDS_3_PRO, NORD_BUDS_3].contains(&id), "{}", m.name);
+                assert!(
+                    [NORD_BUDS_3_PRO, NORD_BUDS_3].contains(&id)
+                        || typed(m, &Request::SetEqPreset(*preset)),
+                    "{}",
+                    m.name
+                );
             }
         }
     }
@@ -552,8 +566,8 @@ fn added_requests_pass_with_their_bytes() {
 
 // The tier rule (docs/oppo-id-audit.md "Tiers"): a confirmed model's writes are only what its owner line names (PN-OPPO-6 to
 // PN-OPPO-10) and whose command already has a second source, or what an owner wrote and read back
-// (the sources are at `OFF`). No line names bass boost, so `1D` is read only on the three where no
-// owner tried it.
+// (the sources are at `OFF`), or, since 2026-12-26, what the maker's own list has (`official`): the bass
+// boost `1D` of the two where no owner tried it, and the Buds Pro 2's wear detection.
 #[test]
 fn added_writes_that_are_off() {
     let off = |id, r: &Request| write_off(added(id), r).is_some();
@@ -566,10 +580,12 @@ fn added_writes_that_are_off() {
             assert!(off(id, &sw(f)), "{} {f:?}", m.name);
         }
         // provenance: observed: the Buds Pro 3 (nic0manz/oneplus_buds3_pro_dotnet ecb5ab8,
-        // README.md L24) and the Nord Buds 3 Pro (S1M0N38/opnb3p c034d1b, docs/wire.md L116-131).
+        // README.md L24) and the Nord Buds 3 Pro (S1M0N38/opnb3p c034d1b, docs/wire.md L116-131);
+        // the Nord Buds 3 by two public sources (`two_sources`).
+        assert!(!off(id, &sw(Feature::DynamicBass)), "{}", m.name);
         assert_eq!(
-            off(id, &sw(Feature::DynamicBass)),
-            ![BUDS_PRO_3, NORD_BUDS_3_PRO].contains(&id),
+            untried(m, &sw(Feature::DynamicBass)),
+            ![BUDS_PRO_3, NORD_BUDS_3_PRO, NORD_BUDS_3].contains(&id),
             "{} dynamic bass",
             m.name
         );
@@ -597,8 +613,8 @@ fn added_writes_that_are_off() {
     for id in [NORD_BUDS_3_PRO, NORD_BUDS_3] {
         assert!(off(id, &sw(Feature::GameMode)), "{id:#x}");
     }
-    // Buds Pro 2: wear detection and low latency are read only.
-    assert!(off(BUDS_PRO_2, &sw(Feature::InEarDetection)));
+    // Buds Pro 2: low latency is read only, as its owner says that it does not work.
+    assert!(!off(BUDS_PRO_2, &sw(Feature::InEarDetection)));
     assert!(off(BUDS_PRO_2, &sw(Feature::GameMode)));
     // The Nord Buds 4 Pro keeps its dynamic bass switch: the new rows name only the five.
     let nord4_pro = crate::oppo::models::model_by_product_id(0x06_6814).unwrap();
@@ -620,7 +636,7 @@ fn assert_writes(want: &[Writes]) {
             assert_eq!(off, !noise, "{} noise", m.name);
         }
         for (_, preset) in m.eq_presets {
-            let r = Request::SetEqPreset(*preset);
+            let r = set_eq_preset(m, *preset);
             assert_eq!(write_off(m, &r).is_some(), !eq, "{} eq {preset}", m.name);
             // What is written also passes the encoder.
             assert!(!eq || r.encode(1).is_ok(), "{} eq {preset}", m.name);
@@ -639,23 +655,26 @@ fn assert_writes(want: &[Writes]) {
 // The tier rule for the remaining confirmed OnePlus rows: a write is on only where the owner
 // line names it (derived-private: PN-OPPO-72 to PN-OPPO-81) and the command or switch is already on
 // `SENT` / `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a
-// bitmap this app does not read, PN-OPPO-18); bass boost `1D` (no line names it); 3D audio on the
+// bitmap this app does not read, PN-OPPO-18); 3D audio on the
 // Buds Pro 4 (`spatialModes`, so it may go through `0x0422`, PN-OPPO-51, PN-OPPO-98); the Buds Pro
-// 2R's noise control and wear detection (its line names neither); the equalizer of the Buds Ace
-// (not named); high-res audio and dual connection on every model.
+// 2R's game mode (its owner says that it does not work); high-res audio on every model. Bass boost `1D` and the Buds
+// Pro 2R's wear detection are written since 2026-12-26, by the maker's own list (`official`). What waits for the link
+// (game mode, dual connection) reads as off here, where no link is at hand.
 #[test]
 fn oneplus_writes_that_are_off() {
-    use Feature::InEarDetection as Wear;
+    use Feature::{DynamicBass as Bass, InEarDetection as Wear};
     assert_writes(&[
-        (0x06_2814, true, false, &[]),
+        // The Buds Ace's equalizer and the Buds Pro 2R's noise control since 2026-12-25, by the maker's
+        // own list (`official`).
+        (0x06_2814, true, true, &[Bass]),
         (0x06_E410, false, true, &[Wear]),
-        (0x06_7814, true, true, &[Wear]),
-        (0x06_3414, false, true, &[]),
+        (0x06_7814, true, true, &[Wear, Bass]),
+        (0x06_3414, true, true, &[Wear, Bass]),
         (0x06_1014, true, false, &[Wear]),
-        (0x05_0C14, true, true, &[]),
-        (0x05_1014, false, true, &[]),
+        (0x05_0C14, true, true, &[Bass]),
+        (0x05_1014, false, true, &[Bass]),
         // Noise control was on until 2026-12-25: its two sources disagree (`OFF`).
-        (0x06_2414, false, true, &[]),
+        (0x06_2414, false, true, &[Bass]),
         (0x06_2C14, false, true, &[]),
         (0x06_5854, false, true, &[]),
     ]);
@@ -676,28 +695,27 @@ fn oneplus_writes_that_are_off() {
 
 // The tier rule for the confirmed OPPO rows (derived-private: PN-OPPO-82 to PN-OPPO-94). Read
 // only: game mode `06` on every row (PN-OPPO-18; the Enco Free2's owner also says the app shows it
-// off); bass boost `1D` (no line names it); 3D audio on the Enco X4 (`spatialModes`, PN-OPPO-70,
-// PN-OPPO-98) and the Enco Free3 (its line does not name it); wear detection on the Enco Air5 Pro
-// (not named); the equalizer where the only preset of ours is Clear Vocals (Enco Air2 Pro, Air3i,
-// Buds2, Buds3 Pro, Free2: a write could not go back to the others); high-res audio and dual
-// connection on every model.
+// off); 3D audio on the Enco X4 (`spatialModes`, PN-OPPO-70,
+// PN-OPPO-98) and the Enco Free3 (its line does not name it); high-res audio and dual connection on every
+// model. Bass boost `1D` and the Enco Air5 Pro's wear detection: the maker's own list (`official`). The equalizer is written since
+// 2026-12-25 on every row that has one: two public sources (`two_sources`) give its presets.
 #[test]
 fn enco_writes_that_are_off() {
-    use Feature::InEarDetection as Wear;
+    use Feature::{DynamicBass as Bass, InEarDetection as Wear};
     assert_writes(&[
-        (0x06_3810, true, false, &[Wear]),
-        (0x06_7010, false, false, &[]),
-        (0x06_5C10, true, false, &[Wear]),
-        (0x06_D810, true, false, &[Wear]),
-        (0x06_C410, true, false, &[]),
+        (0x06_3810, true, true, &[Wear]),
+        (0x06_7010, false, true, &[]),
+        (0x06_5C10, true, true, &[Wear]),
+        (0x06_D810, true, true, &[Wear]),
+        (0x06_C410, true, true, &[Wear, Bass]),
         (0x06_2410, false, false, &[]),
-        (0x06_4810, false, false, &[]),
+        (0x06_4810, false, true, &[]),
         (0x06_8010, false, true, &[]),
-        (0x06_A850, false, false, &[]),
-        (0x06_2010, true, false, &[Wear]),
-        (0x06_6010, true, false, &[Wear]),
-        (0x06_EC10, true, false, &[Wear]),
-        (0x06_1410, true, false, &[Wear]),
+        (0x06_A850, false, true, &[]),
+        (0x06_2010, true, true, &[Wear]),
+        (0x06_6010, true, true, &[Wear]),
+        (0x06_EC10, true, true, &[Wear, Bass]),
+        (0x06_1410, true, true, &[Wear]),
     ]);
     // The Enco Buds2 Pro's Bass is 0406 [02] (PN-OPPO-66, PN-OPPO-16).
     assert_eq!(
@@ -738,8 +756,10 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
         if !m.has(Feature::SpatialAudio) {
             continue;
         }
+        // And the Buds Air 5 Pro, a `spatialToggle` row two public sources open (`two_sources`).
         let settled = [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414]
             .contains(&m.product_id)
+            || typed(m, &sw)
             || REALME_SPATIAL_NAMED.contains(&m.product_id);
         // The Nord Buds 4 and 4 Pro keep writing it as shipped: their approved app page has no
         // read-only wording for 3D audio in the mock.
@@ -765,22 +785,30 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a bitmap this
 // app does not read, PN-OPPO-18); voice boost `09` and dynamic sound `1D` (no line names them);
 // wind noise reduction on the Buds Air 5, Air 5 Pro and Air8 Pro, 3D audio on the Air 5 Pro and
-// T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
-// the equalizer of the Air 5 Pro and Air8 Pro (not named), of the T200 Lite (its line names no
+// T500, and wear detection on the Air 5 Pro (not named);
+// the equalizer of the Air 5 Pro (not named), of the T200 Lite (its line names no
 // feature: "every feature except find my earbuds", PN-OPPO-137) and of the T01 (not named, and
-// its presets have no name here); high-res audio and dual connection on every model. The Air 5 Pro's line
-// names noise control and says the switches are read back, so noise control is its only write.
+// its presets have no name here); high-res audio and dual connection on every model. Written since
+// 2026-12-25 by two public sources each (`two_sources`), whatever the line names: the Air 5's voice boost
+// and wind noise reduction, the Air 5 Pro's equalizer and switches, the T200 Lite's equalizer, the T310's
+// voice boost and dynamic sound.
 #[test]
 fn realme_writes_that_are_off() {
-    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial, WindNoise as Wind};
+    use Feature::{
+        DynamicBass as Bass, InEarDetection as Wear, SpatialAudio as Spatial,
+        VocalEnhancement as Voice, WindNoise as Wind,
+    };
     assert_writes(&[
         (0x06_1812, false, false, &[]),
         (0x06_1012, false, true, &[]),
-        (0x06_2012, true, true, &[Wear]),
-        (0x06_1C12, true, false, &[]),
-        (0x06_3412, true, true, &[Wear, Wind]),
-        (0x06_3012, true, true, &[Spatial, Wear, Wind]),
-        (0x06_6C12, true, false, &[Wear, Spatial]),
+        (0x06_2012, true, true, &[Wear, Voice, Wind]),
+        (0x06_1C12, true, true, &[Voice, Spatial, Wear, Wind]),
+        // Voice boost, the Air8 Pro's wind noise reduction and the T500's 3D audio: the maker's own list, 2026-12-26.
+        (0x06_3412, true, true, &[Wear, Voice, Wind]),
+        (0x06_3012, true, true, &[Spatial, Wear, Voice, Wind]),
+        // The Air8 Pro's equalizer and the T500's noise control since 2026-12-25, by the maker's own list
+        // (`official`).
+        (0x06_6C12, true, true, &[Wear, Spatial, Voice, Wind]),
         (0x06_5C12, false, true, &[Spatial]),
         (0x06_4412, false, false, &[]),
         (0x06_0020, false, false, &[]),
@@ -788,11 +816,11 @@ fn realme_writes_that_are_off() {
         (0x06_2812, false, false, &[]),
         (0x06_5452, true, true, &[Spatial]),
         (0x06_5852, true, true, &[]),
-        (0x06_5052, false, false, &[]),
+        (0x06_5052, false, true, &[]),
         (0x06_2412, true, true, &[Spatial]),
-        (0x06_3C12, true, true, &[Spatial, Wind]),
-        (0x06_7052, false, true, &[]),
-        (0x06_6452, true, true, &[Wear, Spatial, Wind]),
+        (0x06_3C12, true, true, &[Voice, Spatial, Bass, Wind]),
+        (0x06_7052, true, true, &[Spatial]),
+        (0x06_6452, true, true, &[Wear, Spatial, Voice, Wind]),
         (0x05_0812, true, true, &[Spatial]),
     ]);
     // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404
@@ -892,7 +920,8 @@ fn every_mode_that_was_read_back_has_its_records() {
 
 // The tier rule (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
 // off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes. Since 2026-12-25 but for the noise
-// control modes and the equalizer presets that were set on a real pair and read back (`READ_BACK`, `PRESETS_READ_BACK`).
+// control modes and the equalizer presets that were set on a real pair and read back (`READ_BACK`, `PRESETS_READ_BACK`)
+// and what the maker's own list (`official`) or two public sources open (`two_sources`); of that, game mode and dual connection wait for the link.
 #[test]
 fn an_unconfirmed_model_takes_no_change() {
     let unconfirmed: Vec<&OppoModel> = crate::oppo::models::unconfirmed_models().collect();
@@ -903,7 +932,15 @@ fn an_unconfirmed_model_takes_no_change() {
             let sent = matches!(&r, Request::SetNoiseControl(set) if open.contains(set))
                 || matches!(&r, Request::SetEqPreset(0..=3) if m.product_id == 0x06_0C14)
                 || matches!(&r, Request::SetEqPreset(0..=3 | 7) if m.product_id == 0x06_7410);
-            let expected = (!sent).then_some(NOT_CONFIRMED);
+            let by_link = matches!(
+                r,
+                Request::SetFeatureSwitch(Feature::GameMode | Feature::DualConnection, _)
+            );
+            let expected = match (sent, typed(m, &r)) {
+                (_, true) if by_link => Some(CAPS_NOT_READ),
+                (true, _) | (_, true) => None,
+                (false, false) => Some(NOT_CONFIRMED),
+            };
             assert_eq!(write_off(m, &r), expected, "{} {r:?}", m.name);
         }
         for r in [
@@ -1026,14 +1063,23 @@ const GAME_BY_LINK: [u32; 25] = [
     0x05_0812,
 ];
 
-/// Game mode stays read only whatever the bitmap says: the owner line does not name low latency
-/// (Enco Air2 Pro PN-OPPO-82, Buds2 Pro PN-OPPO-89, realme Buds Air 3S PN-OPPO-125, Air 5 Pro
-/// PN-OPPO-127, Clip PN-OPPO-131, T200 Lite PN-OPPO-137), or says it does not work (Buds Pro 2
-/// PN-OPPO-10, Buds Pro 2R PN-OPPO-75, Enco Free2 PN-OPPO-91).
-const GAME_NEVER: [u32; 9] = [
-    0x06_3810, 0x06_8010, 0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052, 0x06_2014, 0x06_3414,
-    0x06_2010,
+/// The models whose real bitmap ends before bit 41 or 49, and whose game mode is `06` (the evidence:
+/// `game_mode_goes_out_on_the_five_models_whose_bitmap_ends_early`).
+const GAME_SHORT: [u32; 5] = [0x06_4414, 0x06_2012, 0x20_0006, 0x06_4810, 0x06_5052];
+
+/// The rows whose game mode two public sources open, by the same bitmap (`two_sources`): realme Buds Air 5
+/// Pro, T200 Lite, Air 3, Air 3 Neo and Air Pro; OPPO Enco Free4, Free4 Dynaudio and X2.
+const GAME_TWO_SOURCES: [u32; 8] = [
+    0x06_1C12, 0x06_5052, 0x06_0812, 0x06_1812, 0x20_0006, 0x06_8C10, 0x06_C010, 0x06_3C10,
 ];
+
+/// Game mode stays read only whatever the bitmap says: the owner line says it does not work (Buds Pro 2
+/// PN-OPPO-10, Buds Pro 2R PN-OPPO-75, Enco Free2 PN-OPPO-91), which beats the maker's list. The Enco Air2 Pro,
+/// Buds2 Pro and realme Buds Air 3S and Clip, whose lines only do not name it, are in that list (`official`).
+const GAME_NEVER: [u32; 3] = [0x06_2014, 0x06_3414, 0x06_2010];
+
+/// Confirmed models whose game mode only the maker's own list opens, by the same bitmap.
+const GAME_BY_LIST: [u32; 4] = [0x06_3810, 0x06_8010, 0x06_1012, 0x06_5C12];
 
 /// The confirmed rows whose owner line names 3D audio and whose `1B` was read only because the
 /// bitmap picks `1B` or `0422` (PN-OPPO-103): Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip,
@@ -1052,10 +1098,13 @@ const SPATIAL_BY_LINK: [u32; 10] = [
 // :422-425 and its notes :110 ("Capability bit 7 advertises SET `0403`").
 #[test]
 fn game_mode_follows_the_bitmap_read_on_the_link() {
-    for id in GAME_BY_LINK {
+    let all = GAME_BY_LINK.into_iter().chain(GAME_TWO_SOURCES);
+    for id in all.chain(GAME_BY_LIST) {
         let m = by_id(id);
+        // An unconfirmed row only where two public sources open it.
         assert!(
-            m.has(Feature::GameMode) && !m.is_unconfirmed(),
+            m.has(Feature::GameMode)
+                && (!m.is_unconfirmed() || GAME_TWO_SOURCES.contains(&m.product_id)),
             "{}",
             m.name
         );
@@ -1096,10 +1145,10 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
             m.name
         );
     }
-    // The rest of the row is not opened by the bitmap: the Nord Buds 3's dynamic bass stays off.
-    let nord3 = by_id(0x06_5014);
-    let bass = Request::SetFeatureSwitch(Feature::DynamicBass, true);
-    assert!(write_off_on_link(nord3, &bass, Some(&caps(&[7, 43]))).is_some());
+    // The rest of the row is not opened by the bitmap: the Buds 3's high-res audio stays off.
+    let buds3 = by_id(0x06_3C14);
+    let high = Request::SetFeatureSwitch(Feature::HighRes, true);
+    assert!(write_off_on_link(buds3, &high, Some(&caps(&[7, 43]))).is_some());
     // provenance: observed: the equalizer of both Nords is on, on any link (`PRESETS_BY_MODEL`).
     for id in [0x06_5014, 0x06_4414] {
         let r = Request::SetEqPreset(3);
@@ -1124,7 +1173,7 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
         payload[1] = 0x80;
         crate::oppo::bitmap::Capabilities::from_reply(&payload).unwrap()
     };
-    for id in GAME_BY_LINK {
+    for id in GAME_BY_LINK.into_iter().chain(GAME_TWO_SOURCES) {
         let m = by_id(id);
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
@@ -1134,9 +1183,9 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
                 write_off_on_link(m, &sw, Some(&status_only)),
                 Some(CAPS_NOT_READ)
             );
-            // provenance: derived-upstream: the two rows of `GAME_SHORT_BITMAP` are the exception, on
-            // the evidence of `game_mode_goes_out_on_the_two_models_whose_bitmap_ends_early`.
-            let short = [0x06_4414, 0x06_2012].contains(&id);
+            // provenance: derived-upstream: the rows of `GAME_SHORT` are the exception, on
+            // the evidence of `game_mode_goes_out_on_the_five_models_whose_bitmap_ends_early`.
+            let short = GAME_SHORT.contains(&id);
             for bytes in [1, 5, 6] {
                 assert_eq!(
                     write_off_on_link(m, &sw, Some(&bitmap(bytes))),
@@ -1155,11 +1204,11 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
     }
 }
 
-// The answers of two real models end before bit 41 or 49, and `0403 06` works on both: so on these
-// two, and no other, a bit past the end is clear. No bitmap, a clear bit 7 and a set disputed bit
+// The answers of five real models end before bit 41 or 49, and `0403 06` works on each: so on these
+// five, and no other, a bit past the end is clear. No bitmap, a clear bit 7 and a set disputed bit
 // still refuse.
 #[test]
-fn game_mode_goes_out_on_the_two_models_whose_bitmap_ends_early() {
+fn game_mode_goes_out_on_the_five_models_whose_bitmap_ends_early() {
     let answer = |payload: &[u8]| crate::oppo::bitmap::Capabilities::from_reply(payload).unwrap();
     // provenance: derived-upstream: the Nord Buds 3 Pro's `8100` payload, S1M0N38/opnb3p c034d1b and
     // GazzasaurusRex/oneplus-buds-omarchy b85229d docs/devices/oneplus-nord-buds-3-pro.md L228 (six
@@ -1170,10 +1219,25 @@ fn game_mode_goes_out_on_the_two_models_whose_bitmap_ends_early() {
     // that `0403 06` works there with a `0204` push of the new value: linux-pilot/openBuds 57e27b3
     // docs/protocol.md section 10a.
     let air5 = [0x00, 0xBF, 0x0F, 0x5A, 0x00];
+    // provenance: derived-upstream: the realme Buds Air Pro's payload (two bytes: up to bit 15), and that
+    // `0403 06` is written, pushed and read back there: seen on a real pair by an owner, in another public project.
+    let air_pro = [0x00, 0xFF, 0xFF];
+    // provenance: derived-upstream: the OPPO Enco Buds2's (four bytes: up to bit 31), and game mode there: the same.
+    let buds2 = [0x00, 0x9B, 0x2C, 0x50, 0x80];
+    // provenance: derived-upstream: the realme Buds T200 Lite's (six bytes: up to bit 47, bit 41 clear),
+    // onlymash/WaveTune f3294d2 docs/api/OPPO_BLUETOOTH_API.md L201-L208; `0403 06` and its answers there:
+    // wergio/GameModeTray 8aa44d5 profiles/realme-buds-t200-lite.json.
+    let t200_lite = [0x00, 0xBF, 0x5C, 0xC0, 0x20, 0x45, 0x00];
     let status_only = answer(&[0x00]);
     for on in [true, false] {
         let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
-        for (id, payload) in [(0x06_4414, &nord3pro[..]), (0x06_2012, &air5[..])] {
+        for (id, payload) in [
+            (0x06_4414, &nord3pro[..]),
+            (0x06_2012, &air5[..]),
+            (0x20_0006, &air_pro[..]),
+            (0x06_4810, &buds2[..]),
+            (0x06_5052, &t200_lite[..]),
+        ] {
             let m = by_id(id);
             assert_eq!(write_off_on_link(m, &sw, Some(&answer(payload))), None);
             assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
@@ -1253,17 +1317,19 @@ fn the_bitmap_opens_nothing_else() {
             let gated = matches!(
                 r,
                 Request::SetFeatureSwitch(Feature::GameMode, _)
-                    if GAME_BY_LINK.contains(&m.product_id)
+                    if GAME_BY_LINK.contains(&m.product_id) || typed(m, &r)
             ) || matches!(
                 r,
                 Request::SetFeatureSwitch(Feature::DualConnection, _)
-                    if DUAL_WRITES.contains(&m.product_id)
+                    if DUAL_WRITES.contains(&m.product_id) || typed(m, &r)
             ) || matches!(
                 r,
                 Request::SetFeatureSwitch(Feature::SpatialAudio, _)
                     if SPATIAL_BY_LINK.contains(&m.product_id)
             );
-            if gated {
+            // What only the maker's list opens needs the command in the bitmap: see
+            // `earbuds_that_leave_the_command_out_are_not_written`.
+            if gated || listed_by_maker(m, &r) {
                 continue;
             }
             for c in &open {
@@ -1406,7 +1472,10 @@ fn gestures_are_changed_only_where_an_owner_names_them() {
     for m in crate::oppo::models::all_models() {
         assert_eq!(write_off(m, &read), None, "{:06x}", m.product_id);
         let reason = write_off(m, &set_gesture(0x06));
-        if m.is_unconfirmed() {
+        if typed(m, &set_gesture(0x06)) {
+            // Two public sources (`two_sources`).
+            assert_eq!(reason, None, "{:06x}", m.product_id);
+        } else if m.is_unconfirmed() {
             assert_eq!(reason, Some(NOT_CONFIRMED));
         } else if named.contains(&m.product_id) {
             assert_eq!(reason, None, "{:06x}", m.product_id);
@@ -1415,10 +1484,13 @@ fn gestures_are_changed_only_where_an_owner_names_them() {
             assert_eq!(reason, Some(GESTURES_NOT_NAMED), "{:06x}", m.product_id);
         }
     }
-    // The Enco X4 (PN-OPPO-93) and the Buds T200 Lite (PN-OPPO-137).
-    for id in [0x06_EC10, 0x06_5052] {
+    // The Enco X4 (PN-OPPO-93), and a function the T200 Lite's two public sources do not both list.
+    for (id, function) in [(0x06_EC10, 0x06), (0x06_5052, 0x08)] {
         let m = crate::oppo::models::model_by_product_id(id).unwrap();
-        assert_eq!(write_off(m, &set_gesture(0x06)), Some(GESTURES_NOT_NAMED));
+        assert_eq!(
+            write_off(m, &set_gesture(function)),
+            Some(GESTURES_NOT_NAMED)
+        );
     }
 }
 
@@ -1513,7 +1585,10 @@ fn the_hearing_profile_is_written_only_where_an_owner_line_names_it() {
             if !m.has(Feature::HearingProfile) {
                 continue;
             }
-            if m.is_unconfirmed() {
+            if typed(m, &r) {
+                // Two public sources (`two_sources`).
+                assert_eq!(off, None, "{}", m.name);
+            } else if m.is_unconfirmed() {
                 assert_eq!(off, Some(NOT_CONFIRMED), "{}", m.name);
             } else if HEARING_NAMED.contains(&m.product_id) {
                 assert_eq!(off, None, "{}", m.name);
@@ -1530,10 +1605,12 @@ fn the_hearing_profile_is_written_only_where_an_owner_line_names_it() {
     named.sort_unstable();
     // Every named row has the switch: none is lost to a row without it.
     assert_eq!(written, named);
-    for id in [0x06_5414, 0x06_2014, 0x06_3414, 0x06_1C12] {
+    // Two whose lines do not name it are in the maker's own list (`official`), and nobody is known to have tried it.
+    for id in [0x06_2014, 0x06_3414] {
         let m = by_id(id);
         let r = Request::SetFeatureSwitch(Feature::HearingProfile, true);
-        assert_eq!(write_off(m, &r), Some(HEARING_NOT_NAMED), "{}", m.name);
+        assert_eq!(write_off(m, &r), None, "{}", m.name);
+        assert!(untried(m, &r), "{}", m.name);
     }
 }
 
@@ -1556,12 +1633,10 @@ fn the_hearing_profile_needs_switch_changes_in_the_bitmap() {
         Some(NO_SWITCH_SET)
     );
     assert_eq!(write_off_on_link(buds3, &on, Some(&caps(&[7]))), None);
-    // A row whose line does not name it stays read only whatever the bitmap says.
-    let buds4 = by_id(0x06_5414);
-    assert_eq!(
-        write_off_on_link(buds4, &on, Some(&caps(&[7]))),
-        Some(HEARING_NOT_NAMED)
-    );
+    // One that only the maker's list opens needs the same.
+    let pro2 = by_id(0x06_2014);
+    assert_eq!(write_off_on_link(pro2, &on, None), Some(CAPS_NOT_READ));
+    assert_eq!(write_off_on_link(pro2, &on, Some(&caps(&[7]))), None);
     // The other switches of the row keep their own gates (in-ear detection: none).
     let in_ear = Request::SetFeatureSwitch(Feature::InEarDetection, true);
     assert_eq!(write_off_on_link(buds3, &in_ear, None), None);
@@ -1602,7 +1677,10 @@ fn dual_connection_is_written_only_where_an_owner_line_names_it() {
             let r = Request::SetFeatureSwitch(Feature::DualConnection, on);
             assert!(write_off(m, &r).is_some(), "{}", m.name);
             let off = write_off_on_link(m, &r, Some(&link));
-            if m.is_unconfirmed() {
+            if typed(m, &r) {
+                // Two public sources (`two_sources`).
+                assert_eq!(off, None, "{}", m.name);
+            } else if m.is_unconfirmed() {
                 assert_eq!(off, Some(NOT_CONFIRMED), "{}", m.name);
             } else if DUAL_NAMED.contains(&m.product_id) {
                 assert_eq!(off, None, "{}", m.name);
@@ -1619,17 +1697,11 @@ fn dual_connection_is_written_only_where_an_owner_line_names_it() {
     named.sort_unstable();
     // Every named row has the switch: none is lost to a row without it.
     assert_eq!(written, named);
-    for id in [
-        0x06_5414, 0x06_2014, 0x06_6010, 0x06_1C12, 0x06_5052, 0x06_7052,
-    ] {
+    for id in [0x06_2014, 0x06_6010, 0x06_1C12, 0x06_7052] {
         let m = by_id(id);
         let r = Request::SetFeatureSwitch(Feature::DualConnection, true);
-        assert_eq!(
-            write_off_on_link(m, &r, Some(&link)),
-            Some(DUAL_NOT_NAMED),
-            "{}",
-            m.name
-        );
+        assert_eq!(write_off_on_link(m, &r, Some(&link)), None, "{}", m.name);
+        assert!(untried(m, &r), "{}: the maker's own list alone", m.name);
     }
 }
 
@@ -1669,11 +1741,12 @@ fn dual_connection_needs_switch_changes_in_the_bitmap() {
             ]
         );
     }
-    let buds4 = by_id(0x06_5414);
+    // Turning it on restarted a real Enco X2 (cnnceart/FlymeEars README.md:147, c10d596): never, whatever the link says.
+    let x2 = by_id(0x06_3C10);
     let on = Request::SetFeatureSwitch(Feature::DualConnection, true);
     assert_eq!(
-        write_off_on_link(buds4, &on, Some(&caps(&[7]))),
-        Some(DUAL_NOT_NAMED)
+        write_off_on_link(x2, &on, Some(&caps(&[7]))),
+        Some(NOT_CONFIRMED)
     );
 }
 

@@ -30,7 +30,7 @@ pub(crate) enum XiaomiChange {
         gesture: GestureArg,
         /// The earbud.
         side: SideArg,
-        /// The action. `none` only for the taps: the sources disagree on it for touch and hold.
+        /// The action. Each gesture of a model takes only those it has.
         action: ActionArg,
     },
 }
@@ -61,6 +61,18 @@ pub(crate) enum PresetArg {
     BoostVolume,
     /// The earbuds' own curve, as set in the Xiaomi app.
     Custom,
+    /// Harman.
+    Harman,
+    /// Harman Master.
+    HarmanMaster,
+    /// Balanced.
+    Balanced,
+    /// Classic.
+    Classic,
+    /// Audiophile.
+    Audiophile,
+    /// Less bass.
+    LessBass,
 }
 
 /// A touch gesture on the command line.
@@ -100,6 +112,10 @@ pub(crate) enum ActionArg {
     VolumeDown,
     /// Nothing.
     None,
+    /// Start the voice assistant.
+    VoiceAssistant,
+    /// Go to the next noise control mode.
+    NoiseControl,
 }
 
 impl XiaomiChange {
@@ -118,6 +134,12 @@ impl XiaomiChange {
                 PresetArg::Treble => EqPreset::Treble,
                 PresetArg::BoostVolume => EqPreset::BoostVolume,
                 PresetArg::Custom => EqPreset::Custom,
+                PresetArg::Harman => EqPreset::Harman,
+                PresetArg::HarmanMaster => EqPreset::HarmanMaster,
+                PresetArg::Balanced => EqPreset::Balanced,
+                PresetArg::Classic => EqPreset::Classic,
+                PresetArg::Audiophile => EqPreset::Audiophile,
+                PresetArg::LessBass => EqPreset::LessBass,
             }),
             Self::LowLatency { state } => XiaomiSetting::LowLatency(state.is_on()),
             Self::Gesture {
@@ -142,6 +164,8 @@ impl XiaomiChange {
                     ActionArg::VolumeUp => GestureAction::VolumeUp,
                     ActionArg::VolumeDown => GestureAction::VolumeDown,
                     ActionArg::None => GestureAction::NoAction,
+                    ActionArg::VoiceAssistant => GestureAction::VoiceAssistant,
+                    ActionArg::NoiseControl => GestureAction::NoiseControl,
                 },
             },
         })

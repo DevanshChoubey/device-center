@@ -10,13 +10,20 @@ sources, is in `docs/research/input/remapping.md`.
 
 ## When something can be changed
 
-Decided by the owner on 2026-12-24, for mice and keyboards. It replaces "one of the two sources must be a real device of that model",
-here and in `docs/research/input/`:
+Decided by the owner on 2026-12-25, for every kind of device: "if we have some official app or official docs then that is also act as
+a source, the only way we need two is when there is nothing official". It replaces "two separate sources" of 2026-12-24, here and in
+`docs/research/input/`. Full text: H2 in `docs/engineering-rules.md`.
 
-- **Two separate sources that say the same are enough.** They must not come from each other. They agree on the command, its
-  bytes and its limits, for that model or for the family that the model demonstrably belongs to. Nobody has to have tried it on that model.
-- One source, or two that disagree: read only, or not shown.
-- **Known not to work, or known to do harm, on a model:** stays closed there, however many sources there are.
+- **One official source is enough:** the maker's own app, its data files, documents, published source code or firmware. A published
+  reading of the maker's app counts when it names the app and the place in it (file, table, class or constant), or is the
+  maker's data file itself. It says that this model has the setting, and the command and its values, for this model or for the
+  protocol the app uses for it.
+- **Two separate sources that say the same, only where nothing official exists.** They must not come from each other. They agree on the
+  command, its bytes and its limits, for that model or for the family that the model demonstrably belongs to.
+- One ordinary source, or two that disagree: read only, or not shown. Two readings of the same app that disagree: closed until settled.
+- **Known not to work, or known to do harm, on a model:** stays closed there, whatever the sources say. A real device beats the official
+  source.
+- Each entry says in the code and here which kind its source is. A test fails for an entry with neither.
 - The device must answer the reading of the same thing in the expected form first. Without that nothing is written.
 - Every change is read back. What was not confirmed is not shown as done.
 - Buttons and keys, and all that is stored in the device: a backup of the whole map comes first, it can be put back, and the
@@ -302,12 +309,22 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
   `LightZone`, so they are left out. A light is only offered on a model that has it: I warns of reports that light 05
   makes a DeathAdder V2 drop off the bus.
 - **Effects** that can be chosen: off (0), static (1, one colour), breathing (2, one colour), spectrum (3). H saw static and
-  spectrum, U breathing; off is in O and S. Wave and reactive are shown and not offered: the V3 Pro does not list wave
-  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S. Two breathing colours and pictures sent by a
+  spectrum, U breathing; off is in O and S. On mice wave and reactive are shown and not offered: the V3 Pro does not list wave
+  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S; keyboards: below. Two breathing colours and pictures sent by a
   program are not described in full, so they are reported as not understood.
 - An effect without colours can be followed by bytes of an earlier one (S,
   `captures/usb/2026-11-08-basilisk-v4-hyperspeed`): they are ignored.
 - The first byte of an effect's answer is 0 whatever profile was asked (S, H), so only the light is compared.
+
+- **Wave and light when pressed on keyboards** (since 2026-12-25): O (d2ef6275 `razerkbd_driver.c` L2510-L2590, L2886-L2950, bytes in `razerchromacommon.c` L531-L544, L639-L652) and RT (6518c4db `docs/protocol.md` L437-L438,
+  `catalog/gen/keyboards.rs`, and `verified.rs` L153-L154 for 025A and 025C) both have them for 42 ids; OpenSnek did both on a real 0257. RT is an ordinary source: it says "from the app" and names no place. Wave is
+  `p 05 04 01 28`, light when pressed `p 05 05 00 02 01 r g b`. RT calls the light 00, as for the other effects. Where one colour was seen on a real one and these two were not, the page and `dcx` name them as not tried. **Not** on 023F, 028F, 0294, 02A1, 02A2, 02A3, 02B3, 02C9, 02CC: the
+  sources have another direction or command, or only one has it. Not on mice: O sends `03:0D` there, RT `0F:02`.
+- **Second layer of buttons (Hypershift)** (since 2026-12-25 on most mice whose buttons are changed): the third byte of `02:0C` and `02:8C` is 1. OM changed it on a Naga V2 HyperSpeed, RT on a Viper V4 Pro (`docs/protocol.md` L353), FN on
+  a Viper V3 Pro, its SE and a Basilisk V3 (`FEATURES.md` L99-L121). RT lists every mouse with it. **Not** on 0067, and not on these Vipers: 008A, 0078, 007A, 007B, 0091, 00A5, 00A6, 00B8, 009E, 009F, 00C0, 00C1: a real Viper Mini answers with the layer that was written last, whichever is asked
+  for, and OM says the same of a Viper V3 Pro (da38edb5 `src/razer/codec.ts` L120-L127), against FN's owner. An answer does not say which layer it is about, so nothing is shown for it
+  either; the copy made before a change still holds what was read, and that layer never goes back. The Viper V3 Pro was open from 0.1.26 and closed on 2026-12-26, because the two reports disagree; the V2 Pro and the
+  Ultimate had only RT's list and their kinship. The V3 Pro SE and the V4 Pro stay open: their owners changed both layers. What opens the others: on a real one, both layers of a button read before and after a change of the second.
 
 ### Profiles
 
@@ -565,8 +582,34 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
 Not offered on any model: low battery threshold (the sources agree since 2026-12-24, but it is on `NEVER_SENT`: the owner is asked), sensitivity of the smart reel and
 strength of the acceleration (35K only), colours per light, wave and reactive.
 
-Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
+Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile storage, erasing all macros (`06:0A`), two more commands of that class
+(`06:04`, `06:0C`), calibration. The numbers are from
 O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
+
+### Macros in the mouse
+
+The owner allowed this on 2026-12-25, for mice only. What each source says, with links: [stored-macros.md](research/stored-macros.md).
+
+- **Asked:** `06:8E` (memory), `06:80` (how many), `06:8B` (which numbers), `06:88` (length), `06:89` (a part).
+- **Sent:** `06:08` (make one) and `06:09` (a part of it), only under a number that was free in the last question before
+  `06:08` (list, count and length agree, also for what the mouse does now, profile 0), and `06:09` only after our `06:08` was answered with "done"; `06:03` (delete), only for a macro that this app
+  made, read back byte for byte just before, which no button of any profile plays. They are refused everywhere else.
+- **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held). Whether the button can have it is
+  asked before the first write. The macro is read once more right before the button is written, also when the button plays it already and nothing is
+  written, and so is the macro of ours that the button plays until then. No part that is sent is all zeros: a mouse that kept nothing would look the same.
+- **One at a time:** the app and `dcx` take turns by a lock file while macros are read or written and while a button of such a mouse changes. Where that file
+  cannot be opened, macros are not written; everything else works as without it.
+- **"Ours"** is only what this mouse gives back whole and equal to a kept copy, number and bytes. A number alone never says so, and neither does a copy: it can be of
+  another mouse of the model. A copy is removed only after the mouse confirmed that the macro was deleted.
+- **A button that is refused:** one that the kept copy of the buttons has stops storing and deleting. One that the copy does not have either is asked for again
+  at the end, first in profile 0.
+- **Cut off:** such a macro is deleted only when every byte that was confirmed reads as ours, and the mouse was not unplugged since: nothing else tells it
+  from another mouse of its model.
+- **Not sent:** anything to a Lancehead (`0059`, `005A`): its buttons do not name a macro as the others do. A mouse that answers "busy" to `06:08` is
+  asked for its answer again for a second, without another `06:08`; when it stays busy it gets nothing more.
+- **Counted:** storing, giving a button a macro, and deleting count as changes of the memory, as every other button change: 1 second apart, at most 100 a day.
+- **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
+  tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
 ## RongYuan (MonsGeek, Akko and others)
 
@@ -627,7 +670,10 @@ a 4211 with firmware 5.01 wrote a driver for it and tried it there (D). What can
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
-Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (only the maker's lists have them);
+**38EE:0001, 0003, 0009, 000A, 0016 and 0046** (since 2026-12-25): from the maker's own list of models, which is official (sharkfin 5402ec28 `app/src-tauri/data/devices.json`, monsgeek-akko-linux b9bce32b
+`data/devices.json`). The keyboard must first answer `8F` with a model that is known. An Akko TAC75 HE shares 0016 and speaks another protocol (`docs/BACKENDS.md` L8-L11 there): it has another usage page and is not opened.
+
+Not listed: the other 3151 ids (only the maker's lists have them, and nobody looked at each);
 3151:4002 and 4003, and 05AC:024F (some of these keyboards answer on the interface that carries the typing, F); 379A:1806
 (a keyboard on its cable for F, a receiver for W).
 
@@ -713,12 +759,12 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 belongs to it is above, and the keyboard proves it before anything is written. The list, model by model, with what was seen on it:
 `docs/research/input/rongyuan-models.md`.
 
-| Setting | New set, 146 models | Old set, 73 models | Sources |
+| Setting | New set, 161 models | Old set, 73 models | Sources |
 |---|---|---|---|
 | Profile | 139 | 47 | F, O, G, M; F, K, Y. How many: the smaller of the numbers in F (`profiles`) and M (`layer`). Both are the maker's, so it is a lower bound, not a proof. A model in one list only: no |
-| Light effects | five, 145 | four, 72 | F, O, G, M; F, K, Y |
-| Brightness | 145 | 72 | the same |
-| Speed | 145 | seen only | new: the same. Old: F and K, Y differ on the scale |
+| Light effects | five, 160 | four, 72 | F, O, G, M; F, K, Y |
+| Brightness | 160 | 72 | the same |
+| Speed | 160 | seen only | new: the same. Old: F and K, Y differ on the scale |
 | Colour | 15 | 17 | where someone saw which byte means one fixed colour, and 594, 2730, 2755, 2782, 2874, 2949, where F and M say the same |
 | Sleep timers | the 101 that work without a cable | no | O, G, M |
 | Debounce | all | 49 | D, O, G, F; F, K. 0 to 10 ms; old set 1 to 10 |
@@ -1048,7 +1094,17 @@ Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every r
   OL found a fourth time and a third bit of the mode in Options+; the paper calls both reserved. So a keyboard with any of them set is not offered, nor one on which a program cannot choose a level
   (versions 1 and 2: MX Keys, MX Mechanical). Everything else goes back as it was read. Automatic is always a way back; "set with its own keys" cannot be written, but ends by itself at the next start. A light
   that is switched off altogether is only read.
-- **Their other keys** (1B04) and 1983 are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
+- **Their other keys** (1B04) and 1983 are not here.
+
+Added 2026-12-25 from Logitech's own papers, which are official and enough (`research/drive-download.zip` of mevdschee/logirgb 210216ec; one file for each feature). Nobody was seen to change them, and it is said:
+
+- **Force of the wheel** (`x2111_smartshift_tunable_torque_v0.pdf`, tables 1 to 3): f0, byte 0 bit 0 says that it can be chosen; f1 gives mode, speed, force; f2 `mode 00 force`, 1 to 100 percent of the most it can. 0 would leave
+  the mode as it is, but an MX Master 4 wants its mode beside the force (S `settings_templates.py` L762-L764), so the mode it has just told goes back. MX Anywhere 3, MX Master 4 and others with 2111.
+- **Light of the keys, on or off** (`x1982_backlight_v2.pdf`, tables 1 and 2): for versions 1 and 2, on which no program can choose a level. f0 gives on, options and what it can; f1 writes on, the same options and FF, "leave the effect".
+  Version 1 has no effect; S sends it the same byte (`hidpp20.py` L1156-L1161). A real MX Keys (version 1) answered `01 05 05 00`, a real MX Mechanical Mini (version 2) `01 05 05 7F` (AprilNEA/OpenLogi de4fc413, `backlight-state.json` of
+  each): reading only. A bit nobody names: not offered.
+- **Performance mode** (`x8090_modestatus_v1.pdf`, tables 1 to 3): f2 says whether a program can change it (bit 1), f0 gives it (byte 0 bit 0), f1 writes `on 00 01 00`, where the third byte names the one bit that changes. **Only version 1**, which
+  a G304 and G305 have (S dumps). Newer mice have version 2 or 3 with other bits in the second byte (OpenMouse da38edb5 `mode-status.ts` L7-L20, the four bytes seen on real ones): those are left alone.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -1071,7 +1127,13 @@ written each have two separate sources (`docs/research/input/logitech.md`, "Stor
 - **Read back whole.** If it is neither the new nor the old one, the old one is stored once more. Then the mouse
   is made to load it, by choosing another switched-on profile and this one again. At least 1 second lies between two writes, and
   at most 100 are made a day.
-- **Never written:** left and right button in both layers, macros, the lights of any other mouse, names, the list of profiles, the factory's profiles.
+- **Macros,** allowed by the owner on 2026-12-25 ([stored-macros.md](research/stored-macros.md)): one in one sector that is empty, in macro format 1 and profile formats
+  1 to 5. It is read back whole before a button points to it. "Delete" empties a sector again, only when it holds byte for byte the macro this app stored and no
+  button of any profile plays it. A profile that is not whole by its checksum, a sector that cannot be read, or a macro that cannot be followed to its end, counts as used. Right before a
+  button is written, the macro of ours that it gets and the one that it plays until then are read back. "Put every original back" into a profile that is damaged never
+  writes the binding of a macro from the copy: such a button is switched off and named. Seen on a real device by
+  others: G502 Hero, G502 Lightspeed; "nobody has tried it" on all others.
+- **Never written:** left and right button in both layers, macros of other programs, the lights of any other mouse, names, the list of profiles, the factory's profiles.
 
 | Part | Seen on a real device | All others |
 |---|---|---|
@@ -1123,7 +1185,8 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | Built on 2026-12-24: automatic and levels, version 3. Not built: the three times, and versions 1 and 2, which have on and off alone |
+| 0x1982 keyboard backlight | Built: automatic and levels (version 3), on and off (versions 1 and 2). Not built: the three times |
+| Profile formats 6 and 8 of 0x8100 | No paper of Logitech's on 0x8100 is published, and two sources on the layout were not found |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 how finely the wheel counts | The kernel sets it |
@@ -1172,14 +1235,15 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | --- | --- | --- | --- | --- |
 | 1838, 183A; 1878, 187A | Aerox 3 Wireless; CS2 Dragon Lore | yes | none | G; Q 87-88 (`d2 15`, `92 95`); D for the Dragon Lore |
 | 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
-| 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed** | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both) |
-| 1874, 1876 | the same, WoW | yes | the same, **changed; nobody was seen to do it** | the row above only |
+| 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed**; sleep, **changed** by the receiver alone | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both); sleep S 7f97b20b `aerox/src/device.rs` 324-327, 389-395 |
+| 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it** | the row above only. The battery is shown because R names this edition for it: `aerox9_wireless_wired.py` L16-L21 (1876) with L137-L143, and `aerox9_wireless_wireless.py` L39 (1874) |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
 | 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
 | 1892 | the same, cable | yes | DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
 | 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, **changed** | L 526-545 and its README (all three, firmware 1.04), W |
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
-| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, **changed** | V |
+| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
+| 184D (cable only) | Prime Mini | has none | report rate, **changed; nobody was seen to do it** | none |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
@@ -1187,7 +1251,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
 **Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
-same family with the same table of commands, and S found the same command handlers in its firmware 1.5.2. Rival 3 Wireless Gen 2 (1872): W
+same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are not asked for. Rival 3 Wireless Gen 2 (1872): W
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
 
@@ -1262,7 +1326,8 @@ A 0 percent without steps is not taken for a level: it is also what an empty ans
 brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
 working memory), the Aerox 9 Wireless (C 43: the report rate was back at 1000 Hz) and the Rival Pro, with their buttons. For the Aerox 3
 R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that would save writes the
-device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
+device's memory and is not sent. **A Rival 3 Gen 2 stores its DPI without it:** a real one came back with it after it was unplugged, and its report rate did not
+(Ven0m0/steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85-L93). Its buttons are in the same part of its memory (F `types.h`, `runtime_cfg_t`), so a change of them can stay, too. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
 (`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
 
 **Not settled: whether these mice store several profiles** (Aerox 9 Wireless, Aerox 3 Wireless Gen 2, Rival Pro). They are asked what their buttons do now, not which profile that is, and there is one copy for each mouse.
@@ -1270,17 +1335,31 @@ No source read here shows several, or a way to choose one on the mouse, so "Put 
 (`KeyBackup::is_other`). The maker's pages could not be opened from here (2026-12-25). What would settle it, for each of the three: the maker's own page or manual on how many profiles the mouse stores and whether one is
 chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by receiver) before and after the maker's app stores a second profile with other buttons and the mouse is switched to it. If there are several, the guard is needed here too.
 
+### Opened with one official source, 2026-12-25
+
+| Model | Setting | Question, change | Official source, and what else |
+| --- | --- | --- | --- |
+| Rival 3 Gen 2 | DPI stages | `B4`; `34 n i`, then five sensor values and five again | its firmware (F `input/decomp.c` L3543-L3606; numbers in `AGENTS.md` L16-L33) and GG's own file `rival-3-v2.lisp` (Q `rival-3-v2.ts` L139-L159). GG and R have the same 84 values, 200 to 8500 |
+| the same | brightness | `A3`; `23 v`, 0 to 100 | F L3655-L3669; R `rival3_gen2.py` L86-L96 |
+| the same | 8 buttons | `AA`; `2A` | F L3391-L3407; Q L198-L291 |
+| Prime Mini | report rate | `AB`; `2B`, 1 to 4 | GG's own file `prime_mini.lisp` (Q `prime-mini.ts` L27-L28, L74-L79); R `prime_mini.py`. Whether its answer starts with the command is not known: without that nothing is offered |
+| Aerox 9 Wireless, receiver | sleep | `E9`; `69`, milliseconds (32 bits, low byte first), 0 is never, to 20 minutes | the firmware 1.2.4 (S 7f97b20b); R `aerox9_wireless_wired.py` L89-L100 |
+
+`crate::sources` lists what counts as official and the place each one names.
+
 ### What stays closed
 
 | Model | What | Why |
 | --- | --- | --- |
 | Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Whether to offer changes that nobody can confirm is the owner's decision |
-| Aerox 9 Wireless | sleep `E9`, `69` | the question is in S only |
+| Aerox 9 Wireless by its cable, and the WoW ones | sleep `E9`, `69` | the firmware that was read is that of the receiver and of the plain one; in the WoW firmware these handlers are others (S 7f97b20b `aerox/README.md` L46) |
+| Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons: not asked, not shown (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree, and a wrong value in the right form would not be noticed. Both read on a real one, compared with GG, and changed, opens them |
 | the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
 | Aerox 3 Wireless Gen 2 | high efficiency, dimming, lights | no two sources on a question and its answer, or no setting here that fits |
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
 | Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
-| Rival 3 Gen 2 | DPI, brightness, debounce, buttons | the questions are in F only, and A says that they do not answer; R and Q disagree on 23 of 84 sensor values |
+| Rival 3 Gen 2 | debounce; colours | no setting here that fits, or they cannot be read back |
+| Rival 5 (183C, 183E) | everything | the page of its interface 0 is not known. A record of its descriptors opens it |
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
@@ -1451,6 +1530,204 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
 | Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
+
+## ATK, VXE and VGN
+
+Vendors `373B` and `3554`; `3554` is shared by many makers. Wireless mice, by their cable or their own receiver. Read 2026-12-26; nothing
+was tried on hardware by us. The rule here is that of the owner of 2026-12-25 (H2 in `docs/engineering-rules.md`): one official source is enough,
+here the maker's web app ATK HUB, as published readings quote it. No app or firmware was downloaded for this; facts only, no code was taken.
+
+| Key | Project | Origin |
+| --- | --- | --- |
+| OM | OpenMouse-Project/mouse-protocol `da38edb5` | reads ATK HUB 3.2.27; `captures/` has recordings of real mice, one of them of ATK HUB itself while it changed an R1 Pro |
+| AC | NasirA1991/atk-control `72a98010` | reads ATK HUB 3.2.37 (`docs/audit/`); its author changed a MAD R+ and an R1 Pro, owners others |
+| AT | cobanov/atkctl `1755d851` | reads ATK Hub 3.2.27, second protocol; replies of an A9 Plus NK recorded |
+| RE | randalthor17/hw-re-docs `22f71ede`, `atk-vxe-r1-nk/PROTOCOL.md` | own work on a VXE R1 NK, written and read back |
+| VX | Konzumik/vxe-ctl `a3aeeb6d`, `ref/PROTOCOL.md` | reads ATK HUB 3.2.35 and names the class and byte |
+| GR | qwerpik/gryzon `6146f2fa` | an A9 Ultimate+, written and read back; the memory in our tests is its |
+| AH | yusgsysh/atk-hub `ce39b0c8` | second protocol, receiver 1216; lists of keys on buttons |
+
+### Which mouse it is
+
+A USB id only says where to look. An interface is taken for one of these only with the listed vendor and product, the listed usage page and usage, and
+report 8 of the right length; and the mouse must answer the question for its two numbers (CID, MID) with the right command, length and, in the
+first protocol, checksum. The 231 pairs that ATK HUB names are in `atk/identities.rs`. One that is not there shows its battery and has no settings.
+The same pair means another mouse in the other protocol; the vendor id plays no part (an R1 SE+, 2,31, was seen behind both, AC).
+
+The ids are in `atk/products.rs`. **Left out:** `373B:12AF` (a receiver in 3.2.27, a mouse in 3.2.37); receivers that are only a number in one project (`373B:111B`, `3554:F400`, `F50B`,
+`F58D` and the fourteen named below); mice of the maker on usage pages FF10, FFA0 and FFB2 (another protocol).
+
+### Where it can be opened
+
+Linux and macOS hand over everything an interface sends, and on nearly all of these mice the keys that their buttons press come through the interface with the
+settings. Windows makes a device of every collection, and only that of the settings is opened there. What the published descriptors show:
+
+| Id | What | On the interface with the settings | Linux | macOS | Read in |
+| --- | --- | --- | --- | --- | --- |
+| 373B:124C | VXE R1 NK, cable | interface 1: FFB1, FF05. Keyboard, mouse and media keys are on another | **opened by the app** | **opened** | OM `captures/vxe-r1-nk/wired.json`; RE, "USB Interfaces" |
+| 373B:1216 | receiver of the second protocol | interface 2: keyboard, media keys, FFB1, FF05 | by the helper | not opened | OM `captures/vxe-r1-nk/receiver.json`; AH `docs/hid.md`; RE |
+| 373B:1115 | A9 Plus NK, cable | interface 1: media keys, FF02 (report 13), FF02 (report 8), FF04 | by the helper | not opened | OM `docs/atk-testing.md` 117-128 and `captures/atk-a9-plus-nk` |
+| 373B:10C9 | its receiver | the same | by the helper | not opened | OM, the same |
+| 373B:1085 | receiver | the settings are collection 5 of interface 1, so four are beside them; which, nobody says | by the helper, if it can name them all | not opened | vxe-battery-tray (a path on Windows) |
+| all others | | **no descriptor published** | the same | not opened | "Check my device" prints the collections, so a report settles it |
+
+The number of the interface of 124C is read from the order of the nodes in OM's recording; RE has the same two collections. If it is wrong the mouse is not
+found: an interface with a keyboard on it is never taken, whatever its number. The rule file has 124C, interface 01, and no other id of this family.
+
+#### Linux: the helper program
+
+`drivers/hid/hidraw.c` (torvalds/linux `a79543c1`, `hidraw_report_event`) gives every open file every report of the interface, without a filter. A rule in
+`udev` would therefore give the keys to every program of the person, so there is none. Between the mouse and the app stands a small program,
+`/usr/libexec/device-center/mouse-helper` (`crates/dc-mouse-helper`), which `pkexec` starts with all rights by a policy file of its own:
+
+- **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
+- **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
+  and nothing else, overwrites every one that is not number 8, and never passes on, stores, counts or logs it. Of number 8 only the answer to the question just sent goes to
+  the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
+- **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
+  not get around it. The makers this program serves are a table in `makers.rs`, with one entry: ATK.
+- **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
+  arguments: `pkexec` writes them into the log of the system.
+- **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every
+  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. Report 8 must have the listed length, and nothing in it, in or out,
+  may be on another page than the maker's own. Otherwise the interface stays closed. This decides on the person's computer about 373B:1085 and all ids without a published
+  descriptor. The device it opened must have the numbers that `sysfs` has for that node of `hidraw`.
+- **What it keeps of its rights:** before it reads a byte it closes every file it inherited, gives away all capabilities (also from the bounding and ambient sets) and the way to get any
+  back (`no_new_privs`), and turns off core dumps. It needs none of them: the interface belongs to `root` with mode 0600, and the program is `root`.
+- **How long:** the interface is open for one question, at most half a second; the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
+- **Where it is not installed** (AppImage, Flatpak, the plain archive, a build of one's own), or not allowed to start, the mouse is shown with that reason. One that ends in the middle
+  of a change means "not confirmed", never "not changed", and the change is not sent again.
+
+**What this does not prevent**
+- Any program of the person at the computer can start the helper too, and read or change these mouse settings. That is the same as for every mouse with a udev rule today. None of them gets the keys.
+
+**Tried (2026-12-26, Ubuntu 24.04 in a container, polkit 124, no mouse):** the policy file and the program with the real `pkexec` and `polkitd`, and a made-up session. It started for the person
+at the computer and answered; it was refused for a session that is not in use, for one over the network and for a user without a session. With an argument it said nothing.
+**Not tried:** a real mouse, a real `hidraw` node, a real desktop session.
+
+#### Why each receiver is a mouse's own
+
+The helper opens no receiver that a keyboard could use too. `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
+(atkctl `Sources/ATKKit/Catalog.swift`), all of vendor 373B: `111A` "Wireless mouse 8k dongle", `1155` "Wireless mouse 8k dongle-L1", `11DC` "NK mouse 8K NANO dongle", `1216` "NK mouse NANO dongle", `124F` "Wireless mouse 8k dongle-L0", `1290` "Wireless mouse 8k dongle-M1", `1291` "Wireless mouse 8k NANO dongle-M1", `12CD` "Wireless mouse 8k NANO dongle-M1", `12D1` "Wireless mouse -8K TOWER dongle", `12EA` "Wireless mouse 8k dongle-G", `12F5` "Wireless mouse 8k dongle-M1", `1302` "Wireless mouse 8k dongle-O", `1315` "Wireless mouse 8k NANO dongle-M1", `1332` "Wireless mouse 8k dongle-G", `133E` "Wireless mouse 8k NANO dongle-A1", `133F` "Wireless mouse -1k dongle", `1346` "Wireless mouse 8k dongle-M1", `1347` "Wireless mouse 8k NANO dongle-M1", `1348` "Wireless mouse 8k NANO dongle-M1", `134B` "Wireless mouse 8k dongle". The others:
+
+| Receiver | Why |
+| --- | --- |
+| `3554:F505` | its name, "VGN Dragonfly 4K Receiver", and an R1 Pro used behind it: `atk-control` `docs/PROTOCOL.md`, "VXE 4K receiver" |
+| `3554:F58A` | "VXE NordicMouse 1K Dongle": `vxe-mouse-battery` `7cc012f`, `PROTOCOL.md`; an R1 Pro recorded behind it: `OpenMouse`, `captures/vxe-r1-pro` |
+| `3554:F58E` | "VXE Mouse 1K Dongle", an R1 SE+ behind it: `OpenMouse` `docs/atk-testing.md` 427-434; `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:101A` | "ATK Mouse 1K Dongle", an A9 Ultra used behind it: `OpenMouse` `docs/atk-testing.md` 39; `atk-a9-driver` `a320060` |
+| `373B:101B` | "ATK Mouse 8K Dongle": `OpenMouse` `docs/atk-testing.md` 52; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1031` | of an F1 Ultimate: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1040` | a MAD R+ used behind it: `atk-control` `docs/PROTOCOL.md` 156; of a MAD R Major+: `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:104D` | of a MAD R: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1085` | "Wireless mouse -1k dongle": `vxe-battery-tray` `19c0c64`, `README.md`; two mice used behind it: `atk-control` `docs/PROTOCOL.md` 284, 294 |
+| `373B:10C9` | "Nearlink Mouse Dongle" and "NK mouse NANO dongle", an A9 Plus NK used behind it: `OpenMouse` `docs/atk-testing.md` 114-128 |
+| `373B:11D9` | "Wireless mouse 8k dongle-L", an A9 Ultimate used behind it: `OpenMouse` `docs/atk-testing.md` 219-240 |
+| `373B:11F4` | an A9 NB Ultra behind it, by its owner's report: `atk-control` `atk_control/devices.py` 211 |
+| `373B:11FE` | a mouse (1,37) used behind it: `atk-control` `docs/PROTOCOL.md` 410; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1278` | an A9 Ultimate+ used behind it: `gryzon` `6146f2fa`, `README.md` 48 |
+
+Until 2026-12-26 the list also had 373B:1159, 115E, 11A7, 11A9, 11C8, 11CD, 11CE, 11D8, 11FD, 1279, 127A, 12CC, 12E9 and 1303. They are only numbers in one table of AC (`RECEIVER_CEILINGS`), without
+a place in the maker's app and without a mouse that was seen behind them, so they are out on every system.
+
+#### macOS: closed
+
+`IOHIDQueue` could be given the elements of report 8 alone. Apple's source (apple-oss-distributions/IOHIDFamily `777ccd96`, `IOHIDElementPrivate.cpp`, `processReport`) shows that a queue
+gets only the elements added to it, but also that an element is queued only when its value changed: the same answer twice would be lost. The option that turns that off, and
+whether the whole report can be had through public functions, are in no document of Apple that was found. So it stays closed. A try on a real Mac has to show:
+
+1. With only the elements of report 8 in the queue, and the device opened without seizing it, pressing a button that types a key gives the app nothing at all: no value, no callback, no count.
+2. Each answer comes whole: all 16 or 63 bytes, in order, also those of a report whose elements are one array.
+3. The same question twice gives two answers with the same bytes.
+4. Whether the Input Monitoring permission is asked for, and that everything else works when it is refused.
+5. That macOS lets the app send report 8 while the system uses the same interface as a keyboard.
+
+An idea, not built: two different questions in turn, such as the battery and the two numbers of the mouse. The command is a byte of each answer, so consecutive answers always differ in that element. That
+does not help with elements that stayed the same, whose old value would have to be read from the element itself; whether that is safe only point 2 shows.
+
+**The battery without opening it.** Newer Linux kernels read it by themselves: `drivers/hid/hid-kysona.c` (in v6.15, not in v6.12) for `3554:F58A` and `F58C`,
+and `hid-pulsar.c` in the master branch also for `3554:F58F` and `373B:1085`. That entry of the system's list is then shown for the mouse, and the helper asks only which mouse it is and whether it is
+there. No other interface with a battery report is published.
+
+### Commands
+
+Report 8. **First protocol**, 16 bytes after the number: command, 0, address (two bytes, high first), length, data; the 17 bytes add up to 55.
+**Second**, 63 bytes: checksum (requests only), 72, target (1 behind a receiver), 0, 0, command, length, data. Sources of every command: `SENT` in `atk/mod.rs`.
+
+| First | Second | What |
+| --- | --- | --- |
+| `03` | `81` | whether the receiver reaches its mouse |
+| `10` | `4A` | CID and MID |
+| `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
+| `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
+| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `15`, `16` **change** | see below |
+
+**Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
+`83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
+address, length and check bytes of each write, and refuses the left and the right button.
+
+### Settings
+
+A change reads the mouse's numbers and settings, writes only what differs and reads again, up to three times; the change is never sent twice.
+
+| Setting | First protocol: place | Second: command | Rests on (first; second) |
+| --- | --- | --- | --- |
+| Polling rate | `00` | `01` | recording of ATK HUB, OM; ATK Hub, AT |
+| DPI stages | `02`, `04`, `0C`; PAW3955 `1B00` | `02` | the same; the same |
+| Colours of the stages | `2C`, two at a time | closed | recording of ATK HUB, OM |
+| Lift-off: Low, Medium, High | `0A` | `03` | the same as the rate; the same |
+| Lift-off: 0.7 to 1.7 mm | `0A`, 1 to 11 | `03`, 0 to 10 | two separate: GR and OM; ATK Hub, AT |
+| Debounce | `A9` | `16` | as the rate |
+| Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) only `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
+| Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
+| Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
+| Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
+| Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
+
+**Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
+**Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
+**Colours:** only of a mouse with the light that shows the stage, and only when every colour has its right check byte. The colour beside one that changes goes back byte for byte.
+**Lift-off on a scale:** the PAW3950 Ultra and the PAW3955 have numbers 1 to 11 for 0.7 to 1.7 mm. AC has two heights for them. Real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an
+A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
+**Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
+beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
+**A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
+
+**Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app
+and `dcx` say that nobody is known to have tried. What an owner tried is not always offered: see "What stays closed".
+
+| Mouse | CID, MID | Changed by its owner | Source |
+| --- | --- | --- | --- |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, light, buttons | AC, OM |
+| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
+| A9 Ultimate+ | 1,53 | everything it offers, keys on buttons too | GR |
+| VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
+| VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
+| VXE R1 SE+ | 2,31 | rate, stages | AC |
+| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
+| VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
+| VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
+| VXE R1 S NK (second) | 2,9 | everything but keys on buttons | AC |
+| VXE R1 SE+ (second) | 2,22 | rate, stages, buttons | AC |
+| A9 Plus 3.0 (second) | 2,34 | everything but straight lines and keys on buttons | AC |
+
+### What stays closed
+
+- **DPI on PAW3311 and PAW3315, first protocol:** the readings differ and no real mouse settles it.
+- **DPI and lift-off of 1,30:** two versions of ATK HUB name another sensor.
+- **PAW3395SE:** AC counts in steps of 50, OM by a list with gaps. A real R1 SE+ settles it for the list (`12`, `25`, `4B` are 800, 1600, 3200).
+- **PAW3955:** AC reads four bytes, OM, VX and GR six at `1B00`. GR's real mouse settles it.
+- **Lift-off on the PAW3395 Ultra, and on the PAW3950 in the second protocol:** one source has two or three heights, another eleven.
+- **Sleep of the A9 Ultimate+ with 1,39:** see "Sleep" above.
+- **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
+- **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
+- **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
+- **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+
+### Not certain
+
+- **Sleep on other mice of the first protocol:** they too can have a time at `BB`. Nobody measured which of the two counts there, and nothing disagrees with ATK HUB, so its place is used.
+- The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
 
 ## VIA (QMK keyboards)
 

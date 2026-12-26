@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use dc_api::desktop::notify::Notice;
-use dc_api::input_devices::{KeyRequest, once_each};
+use dc_api::input_devices::{InputSetting, KeyRequest, once_each};
 use dc_api::scenes::{By, Do, Group, Item, Place, Reach, Run, Scene, places, read_first};
 use dc_api::{ApiError, Setting, WriteOutcome};
 use dc_core::DeviceId;
@@ -26,8 +26,18 @@ pub(super) struct Putting {
     told: bool,
 }
 
+/// Whether one colour sets this too.
+const fn is_light(item: &Item) -> bool {
+    matches!(
+        item,
+        Item::Input(
+            InputSetting::Light(..) | InputSetting::Brightness(..) | InputSetting::KeyLight(_)
+        )
+    )
+}
+
 /// How a change that was asked of a hub stands.
-fn stands<S: PartialEq>(
+pub(super) fn stands<S: PartialEq>(
     ask: &crate::view::input::Ask<'_, S>,
     sent: &S,
 ) -> Option<Result<WriteOutcome, ApiError>> {
@@ -59,6 +69,7 @@ impl AppCore {
         };
         if by == By::Hand {
             self.put_on_by_hand();
+            self.cut_lights();
         }
         self.scenes.run = Some(Run::new(&scene, &self.scene_places(), by));
         self.scenes.ended = None;
@@ -73,6 +84,9 @@ impl AppCore {
     pub(crate) fn changed_by_hand(&mut self, id: DeviceId, item: &Item) {
         if let Some(run) = &mut self.scenes.run {
             run.changed_by_hand(id, item);
+        }
+        if is_light(item) {
+            self.leave_lights_of(id);
         }
     }
 
@@ -100,6 +114,10 @@ impl AppCore {
                 Do::Set(id, item) => {
                     if run.by() == By::Program {
                         self.sent_by_program(id, &item);
+                    }
+                    // The scene is the newer wish: a run that waits for it does not go on with this device.
+                    if is_light(&item) {
+                        self.leave_lights_of(id);
                     }
                     self.send(&mut run, id, item);
                 }
@@ -308,6 +326,18 @@ impl AppCore {
             SceneIntent::Programs(intent) => self.apply_program(intent),
         }
         None
+    }
+
+    /// Opens the page of a new scene with these settings chosen, each as its device says it then.
+    pub(super) fn new_scene_of(&mut self, chosen: &[(DeviceId, Item)]) -> Route {
+        let mut new = draft(Group::Scenes, None);
+        let titles = chosen
+            .iter()
+            .map(|(id, item)| (*id, dc_api::scenes::title(item)));
+        new.chosen.extend(titles);
+        self.scenes.draft = Some(new);
+        self.read_for_draft(Group::Scenes);
+        Route::Scenes(ScenesPage::New)
     }
 
     fn save_draft(&mut self) -> Option<Route> {

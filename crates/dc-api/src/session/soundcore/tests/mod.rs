@@ -34,6 +34,7 @@ mod headphones;
 mod noise_options;
 mod offer;
 mod older_firmware;
+mod opened;
 mod other_model;
 mod reads;
 mod recorded;

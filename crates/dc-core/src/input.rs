@@ -41,10 +41,15 @@ pub enum LiftOff {
     Medium,
     /// The highest.
     High,
+    /// On a sensor with a scale, in tenths of a millimetre.
+    Height(u8),
 }
 
 impl LiftOff {
-    /// All of them, from the lowest.
+    /// The lowest number that is a height in tenths of a millimetre.
+    const LOWEST: u8 = 5;
+
+    /// The heights without a scale, from the lowest.
     pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
 
     /// Its number in [`Limits::Choices`].
@@ -54,13 +59,16 @@ impl LiftOff {
             Self::Low => 0,
             Self::Medium => 1,
             Self::High => 2,
+            Self::Height(tenths) => tenths as u16,
         }
     }
 
     /// The one with this number.
     #[must_use]
     pub fn of_number(number: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|h| h.number() == number)
+        let tenths = || u8::try_from(number).ok().filter(|t| *t >= Self::LOWEST);
+        let named = Self::ALL.into_iter().find(|h| h.number() == number);
+        named.or_else(|| tenths().map(Self::Height))
     }
 }
 
@@ -178,6 +186,17 @@ pub struct Light {
     pub speed: Option<u8>,
 }
 
+/// What is particular about the lights of a device, beside what its offers say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LightTraits {
+    /// It keeps the hue and the saturation of a colour, and not how dark it is: that is its brightness.
+    pub hue_only: bool,
+    /// Effects with a speed or a direction that is not read: when such a one is set again, it can have the usual one.
+    pub partly_read: Vec<LightEffect>,
+    /// The most changes in a day, when each change of a light is stored in the device and counted.
+    pub most_a_day: Option<u8>,
+}
+
 /// A setting, without its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum InputField {
@@ -185,6 +204,8 @@ pub enum InputField {
     Dpi,
     /// The resolutions of the DPI button.
     DpiStages,
+    /// The colour of each stage, which the light of the mouse shows while that stage is used.
+    StageColours,
     /// Which of the stages is used while a button with
     /// [`MouseFunction::DpiShift`](crate::input_keys::MouseFunction::DpiShift) is held, from 0.
     DpiShift,
@@ -210,10 +231,16 @@ pub enum InputField {
     StraightLines,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
+    /// How strongly the wheel holds between its steps, in percent of the most it can.
+    WheelForce,
     /// Which of its numbered stages the wheel is at: how it feels when it turns.
     WheelStage,
     /// How bright the light of an office keyboard is, and who decides.
     KeyLight,
+    /// Whether the light of an office keyboard is on at all. For one whose level cannot be chosen.
+    KeysLit,
+    /// Whether it reacts as fast as it can, which uses more battery, or saves the battery.
+    PerformanceMode,
     /// Whether the wheel scrolls the other way round.
     ScrollReversed,
     /// The same of the wheel for the thumb.
@@ -246,6 +273,8 @@ pub enum InputSetting {
     Dpi(Dpi),
     /// [`InputField::DpiStages`].
     DpiStages(DpiStages),
+    /// [`InputField::StageColours`], one for each stage.
+    StageColours(Vec<Colour>),
     /// [`InputField::DpiShift`].
     DpiShift(u8),
     /// [`InputField::DpiStart`].
@@ -270,10 +299,16 @@ pub enum InputSetting {
     StraightLines(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
+    /// [`InputField::WheelForce`].
+    WheelForce(u8),
     /// [`InputField::WheelStage`], from 1.
     WheelStage(u8),
     /// [`InputField::KeyLight`].
     KeyLight(KeyLight),
+    /// [`InputField::KeysLit`].
+    KeysLit(bool),
+    /// [`InputField::PerformanceMode`].
+    PerformanceMode(bool),
     /// [`InputField::ScrollReversed`].
     ScrollReversed(bool),
     /// [`InputField::ThumbWheelReversed`].
@@ -327,6 +362,9 @@ pub enum Limits {
         step: u16,
         /// The most stages.
         stages: u8,
+        /// The fewest. As many as the most where none can be added or removed.
+        #[serde(default = "one")]
+        fewest: u8,
     },
     /// What a light can do.
     Light {
@@ -354,6 +392,11 @@ pub struct Offer {
     pub kept: bool,
 }
 
+/// For [`Limits::Dpi`] of an older version, which did not say.
+fn one() -> u8 {
+    1
+}
+
 /// For an [`Offer`] of an older version, which did not say.
 fn kept() -> bool {
     true
@@ -371,6 +414,7 @@ impl InputSetting {
         match self {
             Self::Dpi(_) => InputField::Dpi,
             Self::DpiStages(_) => InputField::DpiStages,
+            Self::StageColours(_) => InputField::StageColours,
             Self::DpiShift(_) => InputField::DpiShift,
             Self::DpiStart(_) => InputField::DpiStart,
             Self::LiftOff(_) => InputField::LiftOff,
@@ -385,6 +429,9 @@ impl InputSetting {
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
+            Self::WheelForce(_) => InputField::WheelForce,
+            Self::KeysLit(_) => InputField::KeysLit,
+            Self::PerformanceMode(_) => InputField::PerformanceMode,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
             Self::PointerSpeed(_) => InputField::PointerSpeed,
@@ -421,13 +468,14 @@ impl Offer {
             max,
             step,
             stages,
+            fewest,
         } = &self.limits
         else {
             return false;
         };
         let fits = |v: u16| on_step(v, *min, *max, *step);
         usize::from(active) < all.len()
-            && all.len() <= usize::from(*stages)
+            && (usize::from(*fewest)..=usize::from(*stages)).contains(&all.len())
             && all.iter().all(|d| fits(d.x) && fits(d.y))
     }
 
@@ -443,6 +491,7 @@ impl Offer {
             | InputSetting::DpiShift(v)
             | InputSetting::DpiStart(v)
             | InputSetting::WheelRelease(v)
+            | InputSetting::WheelForce(v)
             | InputSetting::WheelStage(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
@@ -452,13 +501,18 @@ impl Offer {
             | InputSetting::StraightLines(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
+            | InputSetting::KeysLit(_)
+            | InputSetting::PerformanceMode(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
-            // `Fixed`: every height.
+            // `Fixed`: every height without a scale.
             InputSetting::LiftOff(height) => {
-                self.limits == Limits::Fixed || self.number(height.number())
+                (self.limits == Limits::Fixed && LiftOff::ALL.contains(height))
+                    || self.number(height.number())
             }
+            // As many as there are stages, which only the device knows.
+            InputSetting::StageColours(all) => self.limits == Limits::Fixed && !all.is_empty(),
             InputSetting::KeyLight(light) => light.number().is_some_and(|n| self.number(n)),
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
@@ -519,6 +573,7 @@ mod tests {
             max: 30_000,
             step: 50,
             stages: 5,
+            fewest: 1,
         };
         let stages = offer(InputField::DpiStages, limits);
         let of = |n: usize, x: u16, active: u8| {
@@ -532,6 +587,57 @@ mod tests {
         assert!(!stages.takes(&of(6, 1600, 0)));
         assert!(!stages.takes(&of(0, 1600, 0)));
         assert!(!stages.takes(&of(1, 1601, 0)));
+    }
+
+    #[test]
+    fn a_list_of_stages_whose_number_stays_takes_no_other_number() {
+        let limits = Limits::Dpi {
+            min: 100,
+            max: 30_000,
+            step: 50,
+            stages: 4,
+            fewest: 4,
+        };
+        let stages = offer(InputField::DpiStages, limits);
+        let takes = |n: usize| {
+            stages.takes(&InputSetting::DpiStages(DpiStages {
+                stages: vec![Dpi { x: 800, y: 800 }; n],
+                active: 0,
+            }))
+        };
+        assert!(takes(4) && !takes(3) && !takes(5));
+    }
+
+    #[test]
+    fn a_height_is_a_word_or_a_number_and_an_offer_takes_only_its_own() {
+        for height in [
+            LiftOff::Low,
+            LiftOff::High,
+            LiftOff::Height(7),
+            LiftOff::Height(17),
+        ] {
+            assert_eq!(LiftOff::of_number(height.number()), Some(height));
+        }
+        assert_eq!(LiftOff::of_number(3), None);
+        let words = offer(InputField::LiftOff, Limits::Fixed);
+        let scale = offer(
+            InputField::LiftOff,
+            Limits::Range {
+                min: 7,
+                max: 17,
+                step: 1,
+            },
+        );
+        let (low, twelve) = (LiftOff::Low, LiftOff::Height(12));
+        assert!(
+            words.takes(&InputSetting::LiftOff(low))
+                && !words.takes(&InputSetting::LiftOff(twelve))
+        );
+        assert!(
+            scale.takes(&InputSetting::LiftOff(twelve))
+                && !scale.takes(&InputSetting::LiftOff(low))
+        );
+        assert!(!scale.takes(&InputSetting::LiftOff(LiftOff::Height(18))));
     }
 
     #[test]

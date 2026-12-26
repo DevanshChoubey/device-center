@@ -26,17 +26,33 @@ const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 const BUDS_LINK: [SoundcoreModelId; 2] =
     [SoundcoreModelId::Liberty4Nc, SoundcoreModelId::Liberty5Pro];
 
-/// The models 0.1.17 adds; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
+/// The models 0.1.17 adds, recognised only there and read since; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
 const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 
 /// The models that were display only in 0.1.16 and take a setting since.
-const SETTINGS_SINCE_0_1_16: [&str; 3] = ["Liberty 4", "Life Q30 / Q30", "Space One Pro"];
+const SETTINGS_SINCE_0_1_16: [&str; 7] = [
+    "Liberty 4",
+    "Life Q30 / Q30",
+    "Space One Pro",
+    "Liberty 3 Pro",
+    "Liberty 5",
+    "Sport X20",
+    "Space 2",
+];
 
 /// The models that were only recognised in 0.1.16, and are read and take a setting since.
-const SETTINGS_AND_SHOWN_SINCE_0_1_16: [&str; 1] = ["Liberty 4 Pro"];
+const SETTINGS_AND_SHOWN_SINCE_0_1_16: [&str; 5] =
+    ["Liberty 4 Pro", "Life P3", "V20i", "Space One", "Space Q45"];
 
 /// The models that were only recognised in 0.1.16 and are read since.
-const SHOWN_SINCE_0_1_16: [&str; 1] = ["Life Tune"];
+const SHOWN_SINCE_0_1_16: [&str; 6] = [
+    "Life Tune",
+    "Life P2 Mini",
+    "A20i",
+    "P20i / P25i / R50i",
+    "C50i",
+    "Q11i",
+];
 
 /// What this app does with a model, from the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -249,7 +265,7 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
             SENT_IDS.len()
         ),
         format!(
-            "{} models take some settings, each with two sources for that model: the {} (",
+            "{} models take some settings, each with the evidence of rule H2 for that model: the {} (",
             partly.len(),
             list(&partly)
         ),
@@ -277,7 +293,7 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
     let added = section("0.1.17");
     assert!(added.contains("Three more Soundcore devices are recognised"));
     for name in NEW_IN_0_1_17 {
-        assert!(recognised.contains(&name), "{name} is only recognised");
+        assert!(!recognised.contains(&name), "{name} is read since");
         assert!(added.contains(name), "CHANGELOG 0.1.17: {name}");
     }
 
@@ -296,14 +312,15 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         format!("{new} more Soundcore earbuds and headphones"),
         format!(
             "{} are display only",
-            shown.len() + SETTINGS_SINCE_0_1_16.len() - SHOWN_SINCE_0_1_16.len()
+            shown.len() + SETTINGS_SINCE_0_1_16.len()
+                - SHOWN_SINCE_0_1_16.len()
+                - NEW_IN_0_1_17.iter().filter(|n| shown.contains(n)).count()
         ),
         // without the Liberty 5 Pro, which 0.1.15 recognises already
         format!(
             "The other {} are only recognised",
             recognised.len() + SHOWN_SINCE_0_1_16.len() + SETTINGS_AND_SHOWN_SINCE_0_1_16.len()
                 - turned_off()
-                - NEW_IN_0_1_17.len()
         ),
         "Nine of them may never be recognised".to_owned(),
     ] {

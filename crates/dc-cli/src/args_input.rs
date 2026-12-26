@@ -28,6 +28,12 @@ pub(crate) enum InputChange {
         #[arg(long, value_name = "N")]
         active: Option<u8>,
     },
+    /// The colour of each DPI stage, which the light of the mouse shows.
+    StageColours {
+        /// One for each stage, such as `ff0000 00ff00`.
+        #[arg(required = true, value_delimiter = ',', value_parser = colour)]
+        colours: Vec<Colour>,
+    },
     /// The stage that is used while a button that does `dpi-shift` is held.
     DpiShift {
         /// Its number, from 1.
@@ -40,8 +46,9 @@ pub(crate) enum InputChange {
     },
     /// How far above the pad the mouse still follows, in every stage.
     LiftOff {
-        /// The distance.
-        height: LiftArg,
+        /// `low`, `medium` or `high`; on a mouse with a scale, millimetres such as `1.2`.
+        #[arg(value_parser = lift_off)]
+        height: LiftOff,
     },
     /// How often it reports to the computer, in Hz.
     PollingRate {
@@ -103,6 +110,11 @@ pub(crate) enum InputChange {
         #[arg(value_parser = release)]
         speed: u8,
     },
+    /// How strongly the wheel holds between its steps.
+    WheelForce {
+        /// Percent of the most it can, from 1 to 100.
+        percent: u8,
+    },
     /// The stage of a wheel that has numbered ones: how it feels when it turns. How many there are is set in the maker's
     /// app: a higher number may do nothing.
     WheelStage {
@@ -114,6 +126,16 @@ pub(crate) enum InputChange {
         /// `automatic`, or a level: 0 is dark.
         #[arg(value_parser = key_light)]
         light: KeyLight,
+    },
+    /// Whether the light of an office keyboard is on at all, on one whose level cannot be chosen.
+    KeysLit {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether the mouse reacts as fast as it can. That uses more battery; off saves the battery.
+    PerformanceMode {
+        /// On or off.
+        state: Switch,
     },
     /// Whether the wheel scrolls the other way round.
     ScrollReversed {
@@ -195,17 +217,6 @@ impl TimerArg {
             Self::DeepBluetooth => SleepTimer::DeepBluetooth,
         }
     }
-}
-
-/// A lift-off distance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum LiftArg {
-    /// It stops following soonest.
-    Low,
-    /// Between the two.
-    Medium,
-    /// It stops following last.
-    High,
 }
 
 /// How the wheel turns.
@@ -299,6 +310,26 @@ fn seconds(text: &str) -> Result<u16, String> {
         .ok_or_else(|| "give \"never\", seconds, or minutes such as 5m".to_owned())
 }
 
+fn lift_off(text: &str) -> Result<LiftOff, String> {
+    let wrong = || "give low, medium or high, or millimetres such as 1.2".to_owned();
+    match text {
+        "low" => return Ok(LiftOff::Low),
+        "medium" => return Ok(LiftOff::Medium),
+        "high" => return Ok(LiftOff::High),
+        _ => {}
+    }
+    let (whole, tenth) = text.split_once('.').unwrap_or((text, "0"));
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if tenth.len() != 1 || !digits(whole) || !digits(tenth) {
+        return Err(wrong());
+    }
+    let tenths = format!("{whole}{tenth}").parse().ok();
+    match tenths.and_then(LiftOff::of_number) {
+        Some(height @ LiftOff::Height(_)) => Ok(height),
+        _ => Err(wrong()),
+    }
+}
+
 fn release(text: &str) -> Result<u8, String> {
     if text == "never" {
         return Ok(NEVER_FREED);
@@ -315,7 +346,7 @@ fn key_light(text: &str) -> Result<KeyLight, String> {
     level.map_err(|_| "give a level, such as 3, or automatic".to_owned())
 }
 
-fn colour(text: &str) -> Result<Colour, String> {
+pub(crate) fn colour(text: &str) -> Result<Colour, String> {
     let hex = text.strip_prefix('#').unwrap_or(text);
     let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
     let number = u32::from_str_radix(hex, 16).ok().filter(|_| digits);
@@ -349,6 +380,7 @@ fn zone(
         | InputField::Brightness(_)
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -364,10 +396,13 @@ fn zone(
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -395,13 +430,10 @@ impl InputChange {
                 stages: stages.clone(),
                 active: active_stage(*active, stages.len(), has)?,
             }),
+            Self::StageColours { colours } => InputSetting::StageColours(colours.clone()),
             Self::DpiShift { stage } => InputSetting::DpiShift(index(*stage, "stage")?),
             Self::DpiStart { stage } => InputSetting::DpiStart(index(*stage, "stage")?),
-            Self::LiftOff { height } => InputSetting::LiftOff(match height {
-                LiftArg::Low => LiftOff::Low,
-                LiftArg::Medium => LiftOff::Medium,
-                LiftArg::High => LiftOff::High,
-            }),
+            Self::LiftOff { height } => InputSetting::LiftOff(*height),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
@@ -418,6 +450,9 @@ impl InputChange {
             }
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
             Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
+            Self::WheelForce { percent } => InputSetting::WheelForce(*percent),
+            Self::KeysLit { state } => InputSetting::KeysLit(*state == Switch::On),
+            Self::PerformanceMode { state } => InputSetting::PerformanceMode(*state == Switch::On),
             Self::WheelStage { stage } => InputSetting::WheelStage(*stage),
             Self::KeyLight { light } => InputSetting::KeyLight(*light),
             Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
@@ -488,7 +523,7 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
 mod tests {
     use std::collections::BTreeMap;
 
-    use dc_api::input_devices::{Limits, Offer, effect_word, timer_word, wheel_word};
+    use dc_api::input_devices::{LightTraits, Limits, Offer, effect_word, timer_word, wheel_word};
     use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
@@ -509,6 +544,12 @@ mod tests {
         assert_eq!(release("10"), Ok(10));
         for wrong in ["", "255", "256", "-1", "x"] {
             assert!(release(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(lift_off("medium"), Ok(LiftOff::Medium));
+        assert_eq!(lift_off("1.2"), Ok(LiftOff::Height(12)));
+        assert_eq!(lift_off("1"), Ok(LiftOff::Height(10)));
+        for wrong in ["", ".", "1.25", "-1", "0.1", "30", "x", "+1.2", "1.x"] {
+            assert!(lift_off(wrong).is_err(), "{wrong}");
         }
         for wrong in ["", "0", "0m", "m", "2000m", "-5"] {
             assert!(seconds(wrong).is_err(), "{wrong}");
@@ -558,6 +599,9 @@ mod tests {
             values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            light_traits: LightTraits::default(),
+            left_out: None,
         }
     }
 
@@ -606,6 +650,9 @@ mod tests {
             values: BTreeMap::new(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            light_traits: LightTraits::default(),
+            left_out: None,
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

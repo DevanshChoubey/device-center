@@ -1,4 +1,5 @@
-//! The dialogs of the sensitive actions: Forget, and find my earbuds on a Galaxy device.
+//! The dialogs of the sensitive actions: Forget, find my earbuds on a Galaxy device, and two devices at once turned off on
+//! a Bose device.
 //!
 //! The Forget dialog (design/mock/index.html `dialogHtml`, the final branch, :891-894 at ad7aa27;
 //! the Part fact is :893).
@@ -15,6 +16,7 @@ use egui::Context;
 
 use super::{FindIntent, Intent};
 use crate::core::AppCore;
+use crate::input_macros::MacroIntent;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::tokens::Palette;
 use crate::view::device::{display_name, model_label};
@@ -46,8 +48,14 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     if let Some(device) = core.input_devices.put_back_dialog() {
         return put_back(ctx, device, svgs, pal);
     }
+    if let Some((device, stored)) = core.input_devices.delete_dialog() {
+        return delete_macro(ctx, device, &stored.name, svgs, pal);
+    }
     if let Some(device) = core.keep_dialog() {
         return keep(ctx, device, svgs, pal);
+    }
+    if let Some((device, effect)) = core.two_devices_dialog() {
+        return two_devices(ctx, device, effect, svgs, pal);
     }
     let device = core.forget_dialog()?;
     let name = display_name(device);
@@ -109,6 +117,36 @@ fn keep(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) 
     outcome(ctx, &spec, Intent::ConfirmKeep, svgs, pal)
 }
 
+/// "Connect to two devices" of a Bose device, turned off: `effect` names what is disconnected.
+fn two_devices(
+    ctx: &Context,
+    device: &DeviceSnapshot,
+    effect: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = display_name(device);
+    let model = model_label(device);
+    let title = format!("Turn off two devices at once on {name}?");
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", "Connect to two devices"),
+        ("Effect", "Disconnects the other device"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: &title,
+        body: &[(effect, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Turn Off",
+        confirm_kind: BtnKind::Red,
+    };
+    outcome(ctx, &spec, Intent::ConfirmTwoDevices, svgs, pal)
+}
+
 /// The find my earbuds dialog (`gxFindDialog`): the hearing risk is in it, and it is asked every time.
 fn find(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let name = display_name(device);
@@ -154,6 +192,44 @@ fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Op
         confirm_kind: BtnKind::Red,
     };
     outcome(ctx, &spec, Intent::PutKeysBack, svgs, pal)
+}
+
+/// "Delete …?" of a macro in a mouse (design/mock/macros.js `dialog`).
+fn delete_macro(
+    ctx: &Context,
+    device: &Shown,
+    macro_name: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = input::name(device);
+    let title = format!("Delete {macro_name}?");
+    let part = format!("The macro {macro_name}");
+    let model = input::model_line(device);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", part.as_str()),
+        ("Effect", "It is gone from the mouse"),
+        (
+            "Stays as it is",
+            "Every button, the other macros, profiles, settings",
+        ),
+    ];
+    let body = "The macro is deleted from the mouse. Before that, Device Center reads it and every button once more, and \
+                stops if anything is not as it was stored.";
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: &title,
+        body: &[(body, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Delete",
+        confirm_kind: BtnKind::Red,
+    };
+    let delete = Intent::Macro(device.peripheral.id, MacroIntent::Delete);
+    outcome(ctx, &spec, delete, svgs, pal)
 }
 
 fn outcome(

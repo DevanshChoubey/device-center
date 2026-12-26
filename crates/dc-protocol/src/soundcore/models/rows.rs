@@ -51,7 +51,7 @@ use super::{
     Body, Button, Feature, Flag, FlagSlot, Personal, PersonalRange, Press, Series, Side,
     SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported, blank, button,
 };
-use crate::soundcore::eq::{EqFormat, EqLayout};
+use crate::soundcore::eq::{EqFormat, EqLayout, HearingWrite};
 
 const SOUND_MODES: Unported = Unported {
     feature: Feature::SoundModes,
@@ -102,6 +102,7 @@ const HEAD: StateLayout = StateLayout {
     cycle_by_link: false,
     equalizer: None,
     ldac: None,
+    spatial_audio: None,
 };
 
 /// The age and then the personal part of `HearID` with two channels of ten bands, after the equalizer: the curves, the
@@ -119,6 +120,15 @@ const fn age_and_hear_id(at: usize) -> [PersonalRange; 4] {
 /// An equalizer that is shown and not changed.
 const fn shown(at: usize, format: &'static EqFormat) -> (usize, EqLayout) {
     (at, EqLayout::Shown(format))
+}
+
+/// An equalizer whose write carries the hearing test back.
+const fn carrying(
+    at: usize,
+    format: &'static EqFormat,
+    write: &'static HearingWrite,
+) -> (usize, EqLayout) {
+    (at, EqLayout::ShownWithHearing(format, write))
 }
 
 const SINGLE_DOUBLE_LONG: &[Button] = &[

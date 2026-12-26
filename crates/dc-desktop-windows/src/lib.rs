@@ -16,6 +16,7 @@ pub mod hotkey;
 mod matching;
 pub mod output;
 pub mod pipe;
+pub mod typing;
 
 #[cfg(windows)]
 mod bluetooth;

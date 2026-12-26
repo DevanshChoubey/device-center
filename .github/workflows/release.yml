@@ -25,6 +25,7 @@ on:
       - Cargo.toml
       - "**/Cargo.toml"
       - Cargo.lock
+      - .cargo/**
   workflow_dispatch:
 
 permissions:
@@ -131,6 +132,10 @@ jobs:
       # `--features update`, not `dc-app/update`: dc-app is also its own dev-dependency, and cargo
       # then turns the feature on for that one and not for the app.
       - run: cargo build --release --locked --no-default-features --features update --target "$TARGET" -p dc-app -p dc-cli
+      # By itself: built with the app it would get the features that the app wants of the same crates.
+      - name: Build the program for mice whose settings come with their keys (Linux)
+        if: runner.os == 'Linux'
+        run: cargo build --release --locked --target "$TARGET" -p dc-mouse-helper
       - name: Check that the app can update itself
         run: |
           exe=""
@@ -139,6 +144,13 @@ jobs:
             echo "::error::device-center was built without the update check (feature \`update\`)"
             exit 1
           fi
+      # The runner has the Visual C++ libraries, so the smoke test would not miss them; the import
+      # table tells (.cargo/config.toml).
+      - name: Check that the programs start on a clean Windows
+        if: runner.os == 'Windows'
+        run: |
+          "$PYTHON" -B -I scripts/test_check_windows_imports.py
+          "$PYTHON" -B -I scripts/check-windows-imports.py "$BIN_DIR/device-center.exe" "$BIN_DIR/dcx.exe"
       - name: Smoke test (needs no device)
         run: |
           exe=""
@@ -204,7 +216,7 @@ jobs:
       - name: Record the glibc floor
         if: runner.os == 'Linux'
         run: |
-          for bin in device-center dcx; do
+          for bin in device-center dcx mouse-helper; do
             # grep exits 1 when nothing matches; that case is handled below, not guessed.
             floor=$(objdump -T "$BIN_DIR/$bin" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
             if [ -z "$floor" ]; then
@@ -245,7 +257,14 @@ jobs:
           desktop-file-validate /usr/share/applications/device-center.desktop
           /usr/bin/device-center --version
           /usr/bin/dcx --version
+          # The program with all rights is root's alone, takes no argument, and goes with the package.
+          helper=/usr/libexec/device-center/mouse-helper
+          policy=/usr/share/polkit-1/actions/io.github.DevanshChoubey.device-center.mouse-helper.policy
+          [ "$(stat -c '%U:%G %a' "$helper")" = "root:root 755" ]
+          [ "$(stat -c '%U:%G %a' "$policy")" = "root:root 644" ]
+          [ -z "$("$helper" --help 2>&1)" ]
           sudo apt-get remove -y device-center
+          [ ! -e "$helper" ] && [ ! -e "$policy" ] && [ ! -e "${helper%/*}" ]
       - name: Package the .dmg (macOS)
         if: runner.os == 'macOS'
         run: packaging/macos/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage" dist 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

@@ -102,6 +102,8 @@ impl Fake {
             (BRIGHTNESS, 1) => vec![0, self.wheel],
             (REPORT_RATE, 0) => vec![0b1000_1011],
             (REPORT_RATE, 1) => vec![self.rate_ms],
+            // Its force cannot be chosen.
+            (SMART_SHIFT_ENHANCED, 0) => vec![0; 4],
             (SMART_SHIFT, 0) | (SMART_SHIFT_ENHANCED, 1) => vec![self.wheel, 10, 0],
             (COLOR_LED_EFFECTS, 0) => vec![2, 0, 0, 0, 1],
             (COLOR_LED_EFFECTS, 1) => vec![p[0], 0, p[0].saturating_add(1), 4, 0],
@@ -205,6 +207,7 @@ fn the_offers_are_what_the_device_says_it_has() {
     assert_eq!(
         offer(&settings, InputField::Dpi).limits,
         Limits::Dpi {
+            fewest: 1,
             min: 200,
             max: 4000,
             step: 50,
@@ -294,6 +297,7 @@ fn the_extended_features_are_asked_their_own_way() {
     };
     let known = read_of(&mut new());
     let dpi = Limits::Dpi {
+        fewest: 1,
         min: 100,
         max: 20000,
         step: 100,

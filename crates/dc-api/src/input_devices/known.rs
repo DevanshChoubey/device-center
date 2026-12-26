@@ -7,13 +7,13 @@ use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
     Timestamp, WriteState,
 };
-use dc_protocol::input::{self, Family, Found, Plug, Presence};
+use dc_protocol::input::{self, Family, Found, Model, Plug, Presence, macros};
 use dc_transport::input::{HidError, InputBus, SystemDevice};
 
 use super::talk::Heard;
 use super::{
-    Behind, InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS,
-    POLL_OFF, RESCAN, SYSTEM_BATTERY,
+    Behind, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
+    SYSTEM_BATTERY,
 };
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -29,6 +29,18 @@ pub(crate) fn kind_of(kind: input::Kind) -> Kind {
         input::Kind::Mouse => Kind::Mouse,
         input::Kind::Keyboard => Kind::Keyboard,
         input::Kind::Other => Kind::Other,
+    }
+}
+
+/// Whether macros may be asked for: of a mouse only, also where a receiver has keyboards too.
+fn stores_macros(kind: Kind, model: &'static Model, slot: u8) -> bool {
+    kind == Kind::Mouse && macros::read(model, slot, &[]).is_some()
+}
+
+impl InputSnapshot {
+    fn is_a(&mut self, kind: Kind, model: &'static Model) {
+        self.peripheral.kind = kind;
+        self.stores_macros = stores_macros(kind, model, self.slot);
     }
 }
 
@@ -48,6 +60,7 @@ impl Known {
             identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
                 plugged: plugged_id(key, &interface.identity),
+                ids: interface.ids,
                 peripheral: Peripheral {
                     id: peripheral_id(key, Source::InputDevice, &identity),
                     name: Some(interface.name.clone().unwrap_or_else(|| {
@@ -72,8 +85,12 @@ impl Known {
                 by_bluetooth: interface.model.plug == Plug::Bluetooth,
                 only_ours,
                 battery_from_system: self.system_battery,
+                known_lit: false,
                 settings: None,
                 keys: None,
+                stores_macros: stores_macros(kind_of(kind), interface.model, slot),
+                macros: None,
+                macro_stage: None,
             }
         });
         // A driver of the system can begin to see to it after it was first asked.
@@ -146,7 +163,8 @@ impl Known {
             | Family::Logitech
             | Family::SteelSeries
             | Family::Corsair
-            | Family::CorsairNxp => false,
+            | Family::CorsairNxp
+            | Family::Atk => false,
             Family::Via => true,
         };
         // It may come back with other firmware.
@@ -175,8 +193,10 @@ impl Known {
 
     /// Lists the interface itself while nothing was heard of what it carries.
     pub(super) fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
-        // Where the system reads the batteries, only a device that said its name is listed beside them.
-        if self.snapshots.is_empty() && !self.system_battery {
+        // Where the system reads the batteries, only a device that said its name is listed beside them. An ATK receiver has one
+        // mouse, and its page says why it cannot be asked.
+        let one = self.interface.model.family == Family::Atk;
+        if self.snapshots.is_empty() && (one || !self.system_battery) {
             self.slot(0, kind, key);
             self.stand_in = Some(0);
         }
@@ -264,17 +284,19 @@ impl Known {
             if self.system_battery && unknown && device.name.is_none() {
                 continue;
             }
+            let model = self.interface.model;
             let snapshot = self.slot(device.slot, device.kind, key);
             // The stand-in for the receiver may have been of the other kind. A device that did not say keeps
             // what it said before.
             if device.kind != input::Kind::Other {
-                snapshot.peripheral.kind = kind_of(device.kind);
+                snapshot.is_a(kind_of(device.kind), model);
             }
             if let Some(name) = &device.name {
                 if snapshot.peripheral.name.as_deref() != Some(name.as_ref()) {
                     // Another model than the one whose settings were read.
                     snapshot.settings = None;
                     snapshot.keys = None;
+                    snapshot.macros = None;
                     renamed.push(device.slot);
                 }
                 snapshot.peripheral.name = Some(name.as_ref().to_owned());
@@ -297,6 +319,8 @@ impl Known {
     }
 
     pub(super) fn leave(&mut self, state: &InputState, clock: &Clock) {
+        // When it answers again it can be another mouse.
+        self.lose_touch();
         for snapshot in self.snapshots.values_mut() {
             snapshot.leave(state, clock.now());
         }
@@ -389,7 +413,7 @@ impl InputSnapshot {
                 self.peripheral.link = LinkState::Connected { since: now };
             }
             self.set_battery(Reading::Unsupported {
-                reason: NO_ACCESS.to_owned(),
+                reason: self.why_no_access().to_owned(),
             });
             return;
         }

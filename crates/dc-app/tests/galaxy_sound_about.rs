@@ -45,6 +45,20 @@ fn sound(variant: &str) -> Rig {
     Rig::state(&format!("galaxy-sound.dark{variant}"))
 }
 
+/// The Sound page of a model that has no scene of its own, live.
+fn sound_of(fixture: &str) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:01");
+    rig.show(Screen::Sub(SubPage::GalaxySound));
+    rig
+}
+
+/// The Sound page of the Buds3 FE, whose equalizer changes stay turned off (`send_gate.rs`: one
+/// source for that model).
+fn sound_with_presets_off() -> Rig {
+    sound_of("galaxy_mock_buds3fe_derived.txt")
+}
+
 /// A rig on the balance fixture that never confirms, at the Sound page, 14:28:01 (the write is at
 /// t = 1000 ms), with the slider dragged to its end and let go, then at `at`.
 fn balance_written(at: &str) -> Rig {
@@ -72,11 +86,15 @@ fn six_presets_in_mock_order() {
         assert_eq!(rig.selected(p), Some(p == "Dynamic"), "{p}");
         // mock :382 `.modes.six .mode { height: 38px }`
         assert_eq!(rig.rect_of(p).height(), 38.0, "{p}");
-        // galaxy-rf-hotfix: equalizer changes are turned off, so the presets only show the reading.
-        assert!(rig.disabled(p), "{p}");
+        // send_gate.rs: two sources agree on the Buds Pro's equalizer, so it can be changed.
+        assert!(!rig.disabled(p), "{p}");
     }
-    assert!(shows(&rig, EQ_OFF), "{:?}", rig.painted_texts());
-    assert!(rig.has("Galaxy Buds Pro has presets only. There are no band sliders."));
+    assert!(!shows(&rig, EQ_OFF), "{:?}", rig.painted_texts());
+    // Nobody is known to have tried the presets on this model, and the group itself says so.
+    assert!(rig.has(
+        "Galaxy Buds Pro has presets only. There are no band sliders. As far as we know, nobody has tried the equalizer on \
+         this model yet. A change counts only when the earbuds confirm it."
+    ));
     assert!(shows(&rig, "Equalizer"), "the group title");
 }
 
@@ -276,13 +294,15 @@ fn sound_stale_presets_disabled() {
 fn sound_stale_values_say_as_of() {
     let rig = sound(".stale");
     assert!(shows(&rig, "as of 14:29"), "{:?}", rig.painted_texts());
-    // The equalizer's line, the balance's line and the low latency row (G128) each carry it.
+    // The balance's line and the low latency row (G128) each carry it; the presets, which can be
+    // changed on this model, say it in their own line.
     let n = rig
         .painted_texts()
         .iter()
         .filter(|(t, ..)| t.contains("as of 14:29"))
         .count();
-    assert_eq!(n, 3, "{:?}", rig.painted_texts());
+    assert_eq!(n, 2, "{:?}", rig.painted_texts());
+    assert!(shows(&rig, "Preset from 14:29"));
     let live = sound("");
     assert!(!shows(&live, "as of"), "{:?}", live.painted_texts());
 }
@@ -291,7 +311,8 @@ fn sound_stale_values_say_as_of() {
 // the confirmed one is on.
 #[test]
 fn presets_are_drawn_off_and_none_is_pending() {
-    let rig = sound("");
+    let rig = sound_with_presets_off();
+    assert!(shows(&rig, EQ_OFF), "{:?}", rig.painted_texts());
     let (presets, dashes) = drawn(&rig);
     assert_eq!(presets.len(), 6);
     for p in &presets {
@@ -307,7 +328,7 @@ fn presets_are_drawn_off_and_none_is_pending() {
 // command), the preset is not on, and the confirmed one stays on.
 #[test]
 fn a_preset_click_sends_nothing() {
-    let mut rig = sound("");
+    let mut rig = sound_with_presets_off();
     let before = rig.written_chunks().len();
     let id = rig.device().id;
     rig.click("Bass boost");
@@ -473,16 +494,32 @@ fn low_latency_that_was_not_answered_is_a_dash_and_no_switch() {
     assert!(shows(&rig, "The earbuds did not answer"));
 }
 
-// Read-only on the Buds Pro (dc-protocol send_gate.rs: the sources disagree): the value, dc-api's
-// own reason (`GalaxyRefusal::NotSupportedYet`) and no switch.
+// The Buds Pro takes both changes (dc-protocol send_gate.rs: two separate sources for each): one
+// click sends one request, and the confirmed preset stays on until the earbuds answer.
 #[test]
-fn low_latency_of_the_buds_pro_is_a_value_with_its_reason() {
-    let rig = sound("");
+fn the_buds_pro_takes_a_preset_and_low_latency() {
+    let mut rig = sound("");
+    assert_eq!(latency_switch(&rig), Some((false, false, true)));
+    rig.click("Bass boost");
+    rig.advance_ms(10);
+    assert_eq!(sent(&rig, 0x86), 1);
+    assert_eq!(rig.selected("Dynamic"), Some(true));
+    let mut rig = sound("");
+    rig.click("Low latency");
+    rig.advance_ms(10);
+    assert_eq!(sent(&rig, 0x85), 1);
+}
+
+// Read-only on the Buds4 Pro (dc-protocol send_gate.rs: one source): the value, dc-api's own
+// reason (`GalaxyRefusal::NotSupportedYet`) and no switch.
+#[test]
+fn low_latency_of_the_buds4_pro_is_a_value_with_its_reason() {
+    let rig = sound_of("galaxy_mock_buds4pro_derived.txt");
     assert_eq!(latency_switch(&rig), None);
     assert!(shows(&rig, "Low latency"));
     assert!(shows(
         &rig,
-        "Device Center cannot change this setting on Galaxy Buds Pro yet."
+        "Device Center cannot change this setting on Galaxy Buds4 Pro yet."
     ));
 }
 

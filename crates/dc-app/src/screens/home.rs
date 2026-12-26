@@ -114,7 +114,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         &view,
         core.devices(),
         counted,
-        (&settings, update, scenes),
+        (&settings, update, scenes, core.has_lights()),
         svgs,
         pal,
     )
@@ -127,6 +127,15 @@ struct SettingsButton {
     error: Option<String>,
 }
 
+/// What stands around the cards: that button, the line for a newer version, the scenes when there are any, and whether
+/// there are lights for the row of one colour.
+type Around<'a> = (
+    &'a SettingsButton,
+    Option<UpdateLine>,
+    Option<&'a AppCore>,
+    bool,
+);
+
 /// Draws `view`; `devices` gives each card its drawing, and `counted` says whether the count line
 /// is drawn (it is not while no manager has listed anything).
 fn draw(
@@ -134,7 +143,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
-    (settings, update, scenes): (&SettingsButton, Option<UpdateLine>, Option<&AppCore>),
+    (settings, update, scenes, lights): Around<'_>,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -181,6 +190,13 @@ fn draw(
             ),
         };
         intent = intent.or(go);
+        if group_kind == Group::Connected && lights {
+            ui.add_space(UPDATE_LINE_TOP);
+            let width = two_cards(ui.available_width());
+            group_of(ui, width, pal, |ui| {
+                intent = super::one_colour::home_row(ui, svgs, pal).or(intent.take());
+            });
+        }
     }
     intent
 }
@@ -815,7 +831,7 @@ mod tests {
                             &view,
                             &devices,
                             counted,
-                            (&panel, None, None),
+                            (&panel, None, None, false),
                             &mut svgs,
                             &pal,
                         ) {

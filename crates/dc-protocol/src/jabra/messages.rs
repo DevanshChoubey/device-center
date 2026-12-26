@@ -484,6 +484,15 @@ fn version(text: &[u8]) -> Option<String> {
 /// count and that many units: id, flags, level. The flags are not read: no source shows them
 /// change on real earbuds.
 fn battery(rest: &[u8]) -> Option<Battery> {
+    // A headset has no count: bit 7 of the flags says whether there is one (Gadgetbridge JabraEvolve255Support.kt:147, a96c488, a real Evolve2 55;
+    // hush docs/JABRA.md, 6c6eadd).
+    if let [0..=0x7F, holder, _, _] = rest {
+        return Some(Battery {
+            holder: *holder,
+            other: None,
+            case: None,
+        });
+    }
     let [_, holder, _, _, count, units @ ..] = rest else {
         return None;
     };

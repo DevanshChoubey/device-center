@@ -4,12 +4,13 @@
 //! the device then says that it has the value that was asked for (rules A5, H5).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
+use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
@@ -17,7 +18,8 @@ use super::check::{ChangeNote, changes_something};
 use super::known::{not_requested, request};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
-    NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
+    NO_ACCESS_SETTINGS, Offer, SENDS_KEYS_TOO, Shared, VIA_NO_ACCESS, Worker, exchange,
+    why_no_access,
 };
 use crate::session::reading::{fail, observe, observe_as, update};
 use crate::{ApiError, WriteOutcome};
@@ -27,9 +29,9 @@ pub(super) const FRESH: Duration = Duration::from_secs(10);
 
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
-pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+pub(crate) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
 /// A change that ended before anything that changes the device went out.
-pub(super) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
+pub(crate) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
      it may be asleep or out of reach. Try again";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
@@ -78,6 +80,8 @@ impl Dialogs {
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
     settings: Settings,
+    /// For a report ([`Dialog::light_bytes`]).
+    pub(super) light: Option<LightBytes>,
     at: Instant,
 }
 
@@ -96,6 +100,7 @@ pub(super) enum Fault {
 /// How a conversation went.
 struct Heard {
     settings: Settings,
+    light: Option<LightBytes>,
     /// How the device puts the value it was asked for and took ([`Dialog::taken_as`]).
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
@@ -145,7 +150,8 @@ impl Heard {
 /// for settings their model is known to have.
 fn can_have_nothing(family: Family) -> bool {
     match family {
-        Family::Logitech => true,
+        // An ATK receiver can carry a mouse that the maker's list does not name.
+        Family::Logitech | Family::Atk => true,
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
@@ -164,11 +170,14 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::DpiStages
         | InputField::Profile
         | InputField::OnboardProfiles
+        // It can change how often the mouse reports.
+        | InputField::PerformanceMode
         | InputField::Wheel
         | InputField::SmartReel
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::PollingRate
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -179,10 +188,12 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Debounce
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -195,6 +206,7 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::StageColours => "list of the colours of the stages",
         InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
         InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
@@ -205,8 +217,10 @@ fn name_of(field: InputField) -> Text {
         InputField::SmartReel => "smart reel",
         InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "speed that frees the wheel",
+        InputField::WheelForce => "wheel force",
+        InputField::PerformanceMode => "performance mode",
         InputField::WheelStage => "wheel stage",
-        InputField::KeyLight => "light of the keys",
+        InputField::KeyLight | InputField::KeysLit => "light of the keys",
         InputField::ScrollReversed => "scroll direction",
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",
@@ -265,6 +279,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         InputSetting::Light(..)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -280,10 +295,13 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
@@ -343,6 +361,9 @@ impl InputSettings {
             values,
             profile_lights: profile_lights(&said.offers, model),
             not_tried: said.not_tried.clone(),
+            new_effects: said.new_effects.clone(),
+            light_traits: settings::light_traits(model, said),
+            left_out: settings::left_out(model),
         }
     }
 }
@@ -356,6 +377,7 @@ impl InputSnapshot {
         if let Some(keys) = &mut self.keys {
             keys.are_old(now);
         }
+        self.macros_are_old(now);
     }
 
     /// It uses the profile `now`. When that is another one, its other settings are not known before they are read: what
@@ -479,6 +501,7 @@ impl Worker {
         setting: &InputSetting,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -486,6 +509,11 @@ impl Worker {
             allowed(&settings.offers, setting, model)?;
         }
         let slot = desk.awake(known, id)?;
+        // A Logitech mouse stores its settings in one piece with its buttons.
+        let has_macros = known.find(id).is_some_and(|(_, s)| s.stores_macros);
+        let _turn = has_macros
+            .then(|| shared.turn_if_there_is_one())
+            .transpose()?;
         let fresh = |r: &Read| r.at.elapsed() < desk.dialogs.fresh;
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;
@@ -551,6 +579,7 @@ impl Desk<'_> {
         }
         Heard {
             settings: dialog.settings(),
+            light: dialog.light_bytes(),
             taken_as: dialog.taken_as(),
             sent,
             changes,
@@ -599,6 +628,7 @@ impl Desk<'_> {
                     ));
                 }
                 let read = Read {
+                    light: heard.light,
                     settings: heard.settings,
                     at: Instant::now(),
                 };
@@ -809,6 +839,8 @@ fn away(state: &InputState, model: &Model) -> Option<ApiError> {
             // What opens the others does not open this one.
             reason: if model.family == Family::Via {
                 VIA_NO_ACCESS
+            } else if why_no_access(model) == SENDS_KEYS_TOO {
+                SENDS_KEYS_TOO
             } else {
                 NO_ACCESS_SETTINGS
             },

@@ -36,9 +36,7 @@ pub fn system() -> Opener {
 /// No shell is between: an address has signs that mean something to one.
 fn command(address: &str) -> Command {
     if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let program = std::path::Path::new(&root).join("System32\\rundll32.exe");
-        let mut command = Command::new(program);
+        let mut command = Command::new(windows_program("rundll32.exe"));
         command.args(["url.dll,FileProtocolHandler", address]);
         command
     } else {
@@ -50,6 +48,12 @@ fn command(address: &str) -> Command {
         command.arg(address);
         command
     }
+}
+
+/// A program of Windows' own by its full path, so none of that name beside the app or on the path is started.
+pub(crate) fn windows_program(name: &str) -> std::path::PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    std::path::Path::new(&root).join("System32").join(name)
 }
 
 /// Waits until the command is over, at most [`LIMIT`]. One that goes on is left alone, and reaped later.

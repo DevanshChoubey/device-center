@@ -475,6 +475,10 @@ impl<'a> Kit<'a> {
             .min_by_key(|t| t.as_millis());
         let all_old = !self.any(|f| f.has_value && f.old.is_none());
         let (values_only, now) = (self.values_only.take(), self.now);
+        // Nothing can be changed on a page of values only, and not while the link is down.
+        let not_tried = (up && values_only.is_none())
+            .then(|| self.s.settings_not_tried())
+            .flatten();
         for draft in self.groups.iter_mut().flat_map(|g| &mut g.rows) {
             if lock {
                 draft.switch_off();
@@ -494,6 +498,10 @@ impl<'a> Kit<'a> {
         let footnote = match old.filter(|_| all_old) {
             Some(from) => format!("Values from {}. {plain}", day_time(from, now)),
             None => plain,
+        };
+        let footnote = match not_tried {
+            Some(more) => format!("{footnote} {more}"),
+            None => footnote,
         };
         Page::Groups {
             groups: self
