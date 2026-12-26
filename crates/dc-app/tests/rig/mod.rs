@@ -342,7 +342,13 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, false, None)
+        Rig::probed(fixture, opts, backoff_ms, theme, false, None, true)
+    }
+
+    /// As [`Rig::new`], for a test that makes many rigs on several threads and compares no picture: no graphics device is
+    /// opened. The system's Vulkan loader (1.4 of Ubuntu 26.04) can crash when some threads open devices while others close theirs.
+    pub fn without_pictures(fixture: &str, opts: ReplayOptions, theme: ThemeMode) -> Rig {
+        Rig::probed(fixture, opts, None, theme, false, None, false)
     }
 
     #[expect(
@@ -357,6 +363,7 @@ impl Rig {
         theme: ThemeMode,
         watch_forgets: bool,
         second: Option<String>,
+        pictures: bool,
     ) -> Rig {
         let probe = ForgetProbe::default();
         let probe_of_transport = probe.clone();
@@ -378,7 +385,9 @@ impl Rig {
             .with_pixels_per_point(1.0)
             .with_theme(system_theme(theme));
         #[cfg(feature = "snapshots")]
-        let builder = builder.wgpu();
+        let builder = if pictures { builder.wgpu() } else { builder };
+        #[cfg(not(feature = "snapshots"))]
+        let _ = pictures;
         let harness = builder.build_eframe(move |cc| {
             dc_app::theme::fonts::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
@@ -438,7 +447,7 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, true, None)
+        Rig::probed(fixture, opts, backoff_ms, theme, true, None, true)
     }
 
     /// A rig with two paired devices: the fixture's device ("Studio Cans") and a second one made
@@ -458,6 +467,7 @@ impl Rig {
             theme,
             false,
             Some(second),
+            true,
         )
     }
 
@@ -611,6 +621,7 @@ impl Rig {
             plan.theme,
             watch_forgets,
             None,
+            true,
         );
         for step in plan.steps {
             match step {
