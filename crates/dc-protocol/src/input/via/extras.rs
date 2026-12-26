@@ -303,6 +303,8 @@ impl Extras {
                 choice.map(|_| Ask::LayoutOptions)
             }
             Extra::Tap(tap) => kind(tap).map(|k| Ask::Setting(k.id)),
+            // Not of a Vial keyboard.
+            Extra::Key(_) | Extra::Place(_) => None,
         }
     }
 
@@ -342,7 +344,7 @@ impl Extras {
         if next.is_none() {
             let place = |i: &Item| match i.which {
                 Extra::Tap(tap) => KINDS.iter().position(|k| k.tap == tap),
-                Extra::Knob { .. } | Extra::Layout(_) => None,
+                Extra::Knob { .. } | Extra::Layout(_) | Extra::Key(_) | Extra::Place(_) => None,
             };
             self.items.sort_by_key(place);
             return self.finish_reading();
@@ -428,7 +430,7 @@ impl Extras {
                 let choice = self.more.choices.get(usize::from(at));
                 choice.and_then(|c| c.with(before, new)) == Some(self.layout)
             }
-            Extra::Knob { .. } | Extra::Tap(_) => true,
+            Extra::Knob { .. } | Extra::Tap(_) | Extra::Key(_) | Extra::Place(_) => true,
         };
         self.end = Some(if now == new && others {
             End::Confirmed(item)
@@ -452,6 +454,7 @@ impl Extras {
                 let (kind, value) = (kind(tap)?, u16::try_from(new).ok()?);
                 may_set(kind.id, value).then_some(Ask::SetSetting(kind.id, value))
             }
+            Extra::Key(_) | Extra::Place(_) => None,
         }
     }
 }

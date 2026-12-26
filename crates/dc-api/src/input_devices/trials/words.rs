@@ -37,6 +37,15 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             value: "one colour",
             then: "You can now choose a colour on the page of this keyboard.",
         },
+        Trial::SideLight => TrialWords {
+            title: "Light at the sides",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The light at the sides is to go dark if it is bright now, or bright if it is dark now.",
+            question: "Did the light at the sides go dark, or become bright if it was dark?",
+            value: "another brightness of the light at the sides",
+            then: "You can now choose the brightness of the light at the sides on the page of this keyboard.",
+        },
         Trial::LogoBrightness => TrialWords {
             title: "Brightness of the logo",
             unsure: tried(trial).unsure,
@@ -107,6 +116,6 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
             })
         }
         // Not asked for before the trial, and not shown.
-        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
+        Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
     }
 }

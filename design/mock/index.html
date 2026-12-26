@@ -1448,7 +1448,7 @@ function renderInner() {
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = devBar(d);
-      page.innerHTML = KIT.pages[d.id] ? pageKit(d) : d.id === "walk" ? pageWalk(d) : d.id === "oppo" ? pageOppo(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+      page.innerHTML = KIT.pages[d.id] ? TRY.headset(d, pageKit(d)) : d.id === "walk" ? pageWalk(d) : d.id === "oppo" ? pageOppo(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
   WIDE.lay(page);

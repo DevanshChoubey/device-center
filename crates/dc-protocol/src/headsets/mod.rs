@@ -17,6 +17,7 @@ pub mod kernel;
 pub mod models;
 pub mod nova;
 pub mod nova_pro;
+pub mod unread;
 
 /// How full a battery is, in the words of a headset that does not report a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

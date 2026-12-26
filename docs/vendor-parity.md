@@ -66,7 +66,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Wheel in steps or free, how fast a turn frees it, how strongly it holds | medium | yes; `protocol/input/logitech/office.rs` | device | not tried by us |
 | Thumb wheel, scroll direction (not verified) | medium | yes; `protocol/input/logitech/office.rs` | device | the kernel sets the usual scroll direction again when the mouse connects |
 | Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | the duration of the light is known and not built |
-| Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | no; `protocol/input/logitech/never.rs` | device | "change host" is on the never-sent list: the device leaves this computer |
+| Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | yes, to a computer that the device knows, after a question ([try-it.md](try-it.md)) | device | not tried by us |
 | Flow: one mouse for several computers, with the clipboard [LO1] | low | no | app, over the home network | network rule |
 | Copy of the settings in the cloud [LO1, LO2] | low | no | cloud | rule: no accounts; export to a file would do |
 | Battery and its warning | high | yes, for all listed devices, and on Linux also those of the system; `api/alerts.rs`, `desktop/power.rs` | device | |
@@ -568,8 +568,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 |---|---|---|---|---|
 | Any setting | Logitech on a Unifying receiver, Linux | (g) what is typed can pass the interface we would open | a way through the kernel's driver | `input/logitech/mod.rs` |
 | Buttons, gestures | Logitech office mice (`1B04`) | (d); it needs a program that runs all the time | the owner, then piece C above | `input/logitech/never.rs` |
-| Keys kept in the keyboard (`1C00`) | Logitech Craft, K600 TV, K780, K850 | (a) Solaar; and (d) | one key changed with Solaar and read back after switching off | the same |
-| Lights taken over by a program (`8071`) | newer Logitech G | (f), and (d) | the owner: whether a light may be changed that cannot be read back | `input/logitech/never.rs` |
+| Lights taken over by a program (`8071`) | newer Logitech G | (e) and (f): they show only without the device's own profiles, and the device then never sleeps ([try-it.md](try-it.md)) | a G915 whose lights followed with its own profiles left on | `input/logitech/never.rs` |
 | Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout; Logitech's published papers leave `8100` out | a whole profile sector, before and after one change in G HUB | the same |
 | Switching the mouse's own profiles off | Logitech mice that have some | (e) a mouse then refused them; another lost its buttons | nothing | the same |
 | Changing the computer (Easy-Switch) | Logitech | (d) the device leaves this computer | the owner | `input/logitech/never.rs` |

@@ -55,6 +55,12 @@ pub static OFFICIAL: &[Official] = &[
         app: "the firmware of each mouse, as SteelSeries GG ships it",
         place: "the version in firmware_checked of the model",
     },
+    // As above. Only the Nova 7 and 7P of the first firmware are taken from here (`headsets::unread`).
+    Official {
+        starts: "https://github.com/milescoviello/steelmc/blob/7f97b20bdce95308930b836028ea13f3077b7f46/devices/families/headsets.json",
+        app: "the firmware of each headset, as SteelSeries GG ships it",
+        place: "the version in firmware_checked of the model",
+    },
     Official {
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml",
         app: "SteelSeries' own description of the device (docs/v3-backlog.md L303 there)",

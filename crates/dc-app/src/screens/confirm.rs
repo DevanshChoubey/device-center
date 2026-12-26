@@ -11,15 +11,19 @@
 //! device and model from that snapshot only, and a device whose model is not known is
 //! "Unrecognised device".
 
+use dc_api::headsets::HeadsetSnapshot;
 use dc_api::{DeviceSnapshot, FORGET_EFFECT};
 use egui::Context;
 
 use super::{FindIntent, Intent};
 use crate::core::AppCore;
+use crate::headsets::SendIntent;
 use crate::input_macros::MacroIntent;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::tokens::Palette;
 use crate::view::device::{display_name, model_label};
+use crate::view::headset;
+use crate::view::input::extras::{LeaveStep, LeaveWords};
 use crate::view::input::unread::UnreadIntent;
 use crate::view::input::{self, Shown};
 use crate::widgets::button::BtnKind;
@@ -51,6 +55,12 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     }
     if let Some(device) = core.input_devices.keep_dialog() {
         return keep_in_mouse(ctx, device, svgs, pal);
+    }
+    if let Some(headset) = core.headsets.keep_dialog() {
+        return keep_in_headset(ctx, headset, svgs, pal);
+    }
+    if let Some((device, to)) = core.input_devices.leave_dialog() {
+        return switch_computer(ctx, core, device, to, svgs, pal);
     }
     if let Some((device, stored)) = core.input_devices.delete_dialog() {
         return delete_macro(ctx, device, &stored.name, svgs, pal);
@@ -200,29 +210,101 @@ fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Op
 
 /// "Keep what the mouse has now?" (design/mock/try-it.js `dialog`).
 fn keep_in_mouse(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let name = input::name(device);
-    let model = input::model_line(device);
+    let (name, model) = (input::name(device), input::model_line(device));
+    let keep = Intent::Unread(device.peripheral.id, UnreadIntent::Keep);
+    keep_in(ctx, "mouse", (&name, &model), keep, svgs, pal)
+}
+
+/// The same for a headset (design/mock/try-it.js `dialog`).
+fn keep_in_headset(
+    ctx: &Context,
+    headset: &HeadsetSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = headset::name(headset);
+    let keep = Intent::SendHeadset(headset.peripheral.id, SendIntent::Keep);
+    keep_in(
+        ctx,
+        "headset",
+        (&name, headset::MODEL_LINE),
+        keep,
+        svgs,
+        pal,
+    )
+}
+
+fn keep_in(
+    ctx: &Context,
+    it: &str,
+    (name, model): (&str, &str),
+    keep: Intent,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let away = if it == "mouse" {
+        "unplugged"
+    } else {
+        "switched off"
+    };
+    let effect = format!("Kept when it is {away}");
     let facts = [
-        ("Device", name.as_str()),
-        ("Model", model.as_str()),
+        ("Device", name),
+        ("Model", model),
         ("Part", "Everything it is set to now"),
-        ("Effect", "Kept when it is unplugged"),
+        ("Effect", effect.as_str()),
         ("Way back", "Change a value again, then keep it again"),
     ];
-    let body = "The mouse writes everything it has now into its memory: your changes, and also what another program set since it was \
-                plugged in.";
+    let title = format!("Keep what the {it} has now?");
+    let body = format!(
+        "The {it} writes everything it has now into its memory: your changes, and also what another program set since it was \
+         plugged in."
+    );
     let spec = DialogSpec {
         icon: Icon::Warn,
-        icon_color: pal.red_text,
-        title: "Keep what the mouse has now?",
-        body: &[(body, false)],
+        icon_color: pal.orange,
+        title: &title,
+        body: &[(&body, false)],
         facts: &facts,
         cancel: "Cancel",
         confirm: "Keep",
         confirm_kind: BtnKind::Primary,
     };
-    let keep = Intent::Unread(device.peripheral.id, UnreadIntent::Keep);
     outcome(ctx, &spec, keep, svgs, pal)
+}
+
+/// "Switch to computer 2?" (design/mock/try-it.js `dialog`, "nine-host").
+fn switch_computer(
+    ctx: &Context,
+    core: &AppCore,
+    device: &Shown,
+    to: u8,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = input::name(device);
+    let model = input::model_line(device);
+    let here = core.input_devices.place_here(device.peripheral.id);
+    let words = LeaveWords::new(input::word(device), here, to);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", words.part.as_str()),
+        ("Effect", words.effect.as_str()),
+        ("Way back", words.way_back.as_str()),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.orange,
+        title: &words.title,
+        body: &[(&words.body, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Switch",
+        confirm_kind: BtnKind::Primary,
+    };
+    let go = Intent::Leave(device.peripheral.id, LeaveStep::Go(to));
+    outcome(ctx, &spec, go, svgs, pal)
 }
 
 /// "Delete …?" of a macro in a mouse (design/mock/macros.js `dialog`).

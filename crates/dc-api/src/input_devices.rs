@@ -868,6 +868,8 @@ mod tests_extras;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
+mod tests_leaving;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_logitech;

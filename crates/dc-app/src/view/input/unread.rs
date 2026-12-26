@@ -56,9 +56,9 @@ pub enum UnreadLine {
     Failed(String, bool),
 }
 
-/// One thing that can be sent.
+/// One thing that can be sent, as a `T`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadRow {
+pub struct UnreadRow<T = Sending> {
     /// The group it is in.
     pub group: &'static str,
     /// Its title.
@@ -66,7 +66,7 @@ pub struct UnreadRow {
     /// The line under it.
     pub sub: &'static str,
     /// The values, each with its text.
-    pub values: Vec<(String, Sending)>,
+    pub values: Vec<(String, T)>,
     /// The one on its way, by its place.
     pub waits: Option<usize>,
     /// Whether anything can be sent now.
@@ -77,11 +77,11 @@ pub struct UnreadRow {
 
 /// The rows of a device that never says how it is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnreadPage {
+pub struct UnreadPage<T = Sending> {
     /// What this is.
     pub banner: Banner,
     /// The rows, in the order they are drawn.
-    pub rows: Vec<UnreadRow>,
+    pub rows: Vec<UnreadRow<T>>,
     /// The last line.
     pub footnote: String,
 }

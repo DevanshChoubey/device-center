@@ -8,7 +8,7 @@
 //! [`keep`] sends the command that makes a mouse write what it has now into its memory.
 
 use super::guard::{Frame, Sent};
-use super::{Exchange, Family, Model, steelseries};
+use super::{Exchange, Family, Model, logitech, steelseries};
 
 /// What can be sent to a device that never says how it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,12 +50,10 @@ pub enum Delivered {
 pub fn sent(family: Family) -> &'static [Sent] {
     match family {
         Family::SteelSeries => steelseries::unread::SENT,
-        Family::Razer
-        | Family::RongYuan
-        | Family::Logitech
-        | Family::Corsair
-        | Family::CorsairNxp
-        | Family::Via => &[],
+        Family::Logitech => logitech::extras::LEAVES,
+        Family::Razer | Family::RongYuan | Family::Corsair | Family::CorsairNxp | Family::Via => {
+            &[]
+        }
     }
 }
 

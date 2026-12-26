@@ -1,15 +1,16 @@
-//! Finding out on one keyboard which number means one fixed colour. The rules are in [`crate::input::trial`].
+//! What a person can try on their own keyboard: which number means one fixed colour, and whether the light at the sides can be set. The
+//! rules are in [`crate::input::trial`].
 //!
 //! The report of the light holds the effect, the speed, the brightness, the colour and that number, and nothing else. The old
-//! one goes back byte for byte.
+//! one goes back byte for byte. The light at the sides has a report of the same layout: only its brightness is changed.
 
-use dc_core::input::{InputField, InputSetting, LightEffect};
+use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
 
 use super::super::boards::{self, Board, Lights};
 use super::super::parse;
 use super::super::wire::{self, RawLight};
 use super::{Goal, Stage, Talk, getter, new_talk};
-use crate::input::guard::Frame;
+use crate::input::guard::{Frame, Proof, Purpose, Sent};
 use crate::input::trial::{self, Before, Heard, NotSent, Opened, Permit, Send, Trial, ways};
 use crate::input::{Exchange, Family, Model, Plug};
 
@@ -20,10 +21,46 @@ const RED: [u8; 3] = [0xFF, 0, 0];
 const STILL: u8 = 1;
 /// The brightness for a light that is dark: nobody could see the answer.
 const HALF: u8 = 2;
+/// The change of the light at the sides, which nobody was seen to send. The layout and the effects, 0 to 5, are the same in three sources.
+static SET_SIDES: Sent = Sent {
+    command: wire::SET_SIDES as u16,
+    name: "set the light at the sides",
+    purpose: Purpose::Change {
+        read_back: wire::GET_SIDES as u16,
+    },
+    proofs: [
+        Proof {
+            url: "https://github.com/echtzeit-solutions/monsgeek-akko-linux/blob/b9bce32ba9aaeb8e8c4703946f7c5bc980b3deaa/iot_driver_linux/monsgeek-keyboard/src/lib.rs#L484-L502",
+            real: false,
+        },
+        Proof {
+            url: "https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/protocol.py#L256-L282",
+            real: false,
+        },
+    ],
+};
+
+/// The entry of a report that is only tried, for [`Frame::trial`].
+pub(in crate::input) fn listed(bytes: &[u8]) -> Option<&'static Sent> {
+    wire::is_set_sides(bytes).then_some(&SET_SIDES)
+}
+
+/// A change of the light at the sides of a keyboard where the person said that it works.
+pub(super) fn opened_frame(report: Vec<u8>) -> Option<Frame> {
+    Permit::new(Trial::SideLight, report)
+        .frame(Family::RongYuan)
+        .ok()
+}
 
 /// The number for the colours in an old value.
 pub(in crate::input) fn colours_of(old: &[u8]) -> u8 {
     old.get(3).map_or(0, |kind| kind & 0x0F)
+}
+
+/// The old brightness of the light at the sides, as a setting.
+pub(in crate::input) fn brightness(old: &[u8]) -> Option<InputSetting> {
+    let percent = parse::percent(light_of(old)?.brightness)?;
+    Some(InputSetting::Brightness(LightZone::Sides, percent))
 }
 
 /// What can be tried on `board`. Its light must be one that is changed here already: a board that has none, or whose light is
@@ -32,44 +69,50 @@ pub(super) fn of(board: Board, plug: Plug) -> Vec<Trial> {
     let Lights {
         colours, effects, ..
     } = board.may.lights;
-    let open = colours.is_none() && effects.contains(&LightEffect::Static);
-    if open && plug == Plug::Cable {
-        vec![Trial::LightColour]
-    } else {
-        Vec::new()
+    if plug != Plug::Cable {
+        return Vec::new();
     }
+    let colour = colours.is_none() && effects.contains(&LightEffect::Static);
+    let sides = boards::has_sides(board) && !board.may.lights.sides;
+    let all = [(colour, Trial::LightColour), (sides, Trial::SideLight)];
+    all.into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 
 /// What the person found out on the model `id` with this firmware, where it is not known anyway.
-pub(super) fn found(id: u32, firmware: u16, opened: &[Opened]) -> Option<&Opened> {
-    let is_open = boards::board(id).is_some_and(|b| of(b, Plug::Cable) == [Trial::LightColour]);
+fn found(trial: Trial, id: u32, firmware: u16, opened: &[Opened]) -> Option<&Opened> {
+    let is_open = boards::board(id).is_some_and(|b| of(b, Plug::Cable).contains(&trial));
     let ours = |o: &&Opened| {
-        o.trial == Trial::LightColour
+        o.trial == trial
             && (o.model, o.firmware) == (id, firmware)
             && ways(o.trial).contains(&o.way)
     };
     opened.iter().rev().filter(|_| is_open).find(ours)
 }
 
+/// All of them.
+pub(super) fn all_found(id: u32, firmware: u16, opened: &[Opened]) -> Vec<Opened> {
+    let all = [Trial::LightColour, Trial::SideLight].into_iter();
+    let found = all.filter_map(|t| found(t, id, firmware, opened));
+    found.cloned().collect()
+}
+
 /// `board` with what the person found out on it. Nothing changes for another firmware, or where it is known anyway.
 pub(super) fn with_opened(mut board: Board, firmware: u16, opened: &[Opened]) -> Board {
-    if let Some(found) = found(board.id, firmware, opened) {
+    let found = |trial| found(trial, board.id, firmware, opened);
+    let sides = found(Trial::SideLight).is_some();
+    if let Some(found) = found(Trial::LightColour) {
         // For all colours, what the keyboard itself used before. When that was the same number, nothing else was seen.
         let all = if found.was <= 8 { found.was } else { found.way };
         board.may.lights.colours = Some((found.way, all));
     }
+    board.may.lights.sides = sides;
     board
-}
-
-/// What is asked before a trial, the last one first. The light comes last, right before it is changed.
-pub(super) fn questions(board: Board) -> Vec<u8> {
-    let profile = getter(board.commands, InputField::Profile);
-    std::iter::once(wire::GET_LIGHT).chain(profile).collect()
 }
 
 /// How far a trial is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Step {
+    trial: Trial,
     /// What is sent, and for which old value. `None` only looks.
     wanted: Option<(Before, Send)>,
     profile: Option<u8>,
@@ -94,6 +137,18 @@ fn light_of(old: &[u8]) -> Option<RawLight> {
     (old.len() == 7).then(|| wire::raw_light(&[&[wire::GET_LIGHT], old].concat()))?
 }
 
+/// `now` with its brightness turned round: dark, or as bright as it gets.
+fn other_brightness(now: RawLight) -> RawLight {
+    RawLight {
+        brightness: if now.brightness >= HALF {
+            0
+        } else {
+            wire::BRIGHTEST
+        },
+        ..now
+    }
+}
+
 /// `now` as one still colour, with `way` for the number.
 fn with_way(now: RawLight, way: u8) -> RawLight {
     let is_blue = now.effect == STILL && now.rgb == BLUE;
@@ -111,8 +166,9 @@ fn with_way(now: RawLight, way: u8) -> RawLight {
 }
 
 impl Step {
-    fn new(wanted: Option<(Before, Send)>) -> Self {
+    fn new(trial: Trial, wanted: Option<(Before, Send)>) -> Self {
         Self {
+            trial,
             wanted,
             profile: None,
             light: None,
@@ -121,10 +177,34 @@ impl Step {
         }
     }
 
-    /// The answer to one of [`questions`].
+    /// The question for the light it is about.
+    pub(super) fn getter(&self) -> u8 {
+        if self.trial == Trial::SideLight {
+            wire::GET_SIDES
+        } else {
+            wire::GET_LIGHT
+        }
+    }
+
+    /// The report for that light.
+    fn report(&self, light: RawLight) -> Option<Vec<u8>> {
+        if self.trial == Trial::SideLight {
+            wire::set_sides(light)
+        } else {
+            wire::set_light(light)
+        }
+    }
+
+    /// What is asked before a trial, the last one first. The light comes last, right before it is changed.
+    pub(super) fn questions(&self, board: Board) -> Vec<u8> {
+        let profile = getter(board.commands, InputField::Profile);
+        std::iter::once(self.getter()).chain(profile).collect()
+    }
+
+    /// The answer to one of [`Self::questions`].
     pub(super) fn hear(&mut self, board: Board, command: u8, report: Option<&[u8]>) {
         let Some(report) = report else { return };
-        if command == wire::GET_LIGHT {
+        if command == self.getter() {
             self.light = wire::raw_light(report);
             return;
         }
@@ -139,19 +219,20 @@ impl Step {
     fn decide(&mut self, board: Board, firmware: u16) -> Option<Vec<u8>> {
         let (light, profile) = (self.light?, self.profile?);
         let now = Before {
-            trial: Trial::LightColour,
+            trial: self.trial,
             model: board.id,
             firmware,
             profile,
             old: bytes_of(light),
         };
         // One that the guard would not take back is no old value.
-        let can_go_back = wire::set_light(light).is_some();
+        let can_go_back = self.report(light).is_some();
         self.heard.before = can_go_back.then(|| now.clone());
         let (before, what) = self.wanted.clone()?;
         let same_device = (before.model, before.firmware) == (now.model, now.firmware);
         let wanted = match what {
             Send::Back => light_of(&before.old)?,
+            Send::Try(_) if self.trial == Trial::SideLight => other_brightness(light),
             Send::Try(way) => with_way(light, way),
         };
         self.heard.refused = if !same_device {
@@ -170,7 +251,7 @@ impl Step {
             self.heard.has_it = true;
             return None;
         }
-        self.change = wire::set_light(wanted);
+        self.change = self.report(wanted);
         self.change.clone()
     }
 
@@ -187,7 +268,7 @@ impl Step {
     }
 
     pub(super) fn frame(&self) -> Option<Frame> {
-        let permit = Permit::new(Trial::LightColour, self.change.clone()?);
+        let permit = Permit::new(self.trial, self.change.clone()?);
         permit.frame(Family::RongYuan).ok()
     }
 }
@@ -206,10 +287,13 @@ impl Talk {
 
 impl trial::Talk for Talk {
     fn next(&mut self) -> Option<Exchange> {
+        let Goal::Trial(Step { trial, .. }) = self.goal else {
+            return None;
+        };
         // A board on which it is not open gets no further than its proof.
         if self
             .board
-            .is_some_and(|b| of(b, self.line.model.plug).is_empty())
+            .is_some_and(|b| !of(b, self.line.model.plug).contains(&trial))
         {
             return None;
         }
@@ -240,8 +324,12 @@ fn start(model: &'static Model, slot: u8, step: Step) -> Option<Box<dyn trial::T
 }
 
 /// See [`trial::look`].
-pub(in crate::input) fn look(model: &'static Model, slot: u8) -> Option<Box<dyn trial::Talk>> {
-    start(model, slot, Step::new(None))
+pub(in crate::input) fn look(
+    model: &'static Model,
+    slot: u8,
+    trial: Trial,
+) -> Option<Box<dyn trial::Talk>> {
+    start(model, slot, Step::new(trial, None))
 }
 
 /// See [`trial::send`].
@@ -251,7 +339,11 @@ pub(in crate::input) fn send(
     before: &Before,
     what: Send,
 ) -> Option<Box<dyn trial::Talk>> {
-    start(model, slot, Step::new(Some((before.clone(), what))))
+    start(
+        model,
+        slot,
+        Step::new(before.trial, Some((before.clone(), what))),
+    )
 }
 
 #[cfg(test)]

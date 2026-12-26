@@ -100,6 +100,10 @@ pub trait InputService: Send {
     fn ask_extra(&self, _id: DeviceId, _ask: ExtraAsk) -> Answer<WriteOutcome> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
     }
+    /// Sends a device to the computer at this place.
+    fn send_to_computer(&self, _id: DeviceId, _to: u8) -> Answer<()> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
     /// What was sent last to a device that never says how it is set.
     fn last_sent(&self, _id: DeviceId) -> Option<SentNote> {
         None
@@ -256,6 +260,10 @@ impl InputService for Services {
         InputService::ask_extra(&self.devices, id, ask)
     }
 
+    fn send_to_computer(&self, id: DeviceId, to: u8) -> Answer<()> {
+        InputService::send_to_computer(&self.devices, id, to)
+    }
+
     fn last_sent(&self, id: DeviceId) -> Option<SentNote> {
         self.devices.last_sent(id)
     }
@@ -384,6 +392,11 @@ impl InputService for InputDevices {
             ExtraAsk::Set(which, value) => self.set_extra(id, which, value),
             ExtraAsk::Back(which) => self.put_extra_back(id, which),
         };
+        Box::new(move || ticket.poll())
+    }
+
+    fn send_to_computer(&self, id: DeviceId, to: u8) -> Answer<()> {
+        let ticket = InputDevices::send_to_computer(self, id, to);
         Box::new(move || ticket.poll())
     }
 
@@ -828,6 +841,7 @@ impl InputHub {
         self.putting_back = None;
         self.macros.deleting = None;
         self.unread.keeping = None;
+        self.extra.leaving = None;
     }
 
     /// The dialog was confirmed: every key is put back, once.
@@ -1010,7 +1024,7 @@ impl InputHub {
         changed |= self.poll_reads();
         changed |= self.poll_trial();
         changed |= self.poll_unread();
-        changed |= self.poll_extras();
+        changed |= self.poll_extras() | self.poll_leaving();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();

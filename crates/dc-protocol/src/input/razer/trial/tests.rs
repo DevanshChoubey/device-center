@@ -305,7 +305,7 @@ fn what_a_model_has_after_a_trial_is_what_it_had_and_what_was_tried() {
                     Trial::LogoBrightness => Brightness(Logo),
                     Trial::LogoLight => LightOf(Logo),
                     Trial::Profile => InputField::Profile,
-                    Trial::LightColour => panic!("not of this maker"),
+                    Trial::LightColour | Trial::SideLight => panic!("not of this maker"),
                 })
                 .collect();
             let old = plain.fields();

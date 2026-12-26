@@ -196,6 +196,7 @@ impl InputHub {
                 | InputSub::Depth
                 | InputSub::Macros
                 | InputSub::Knobs
+                | InputSub::OwnKeys
                 | InputSub::Try(_),
             )
             | Route::Home
@@ -244,7 +245,14 @@ fn page_for(route: Route) -> MacroPage {
     match route {
         Route::Input(id, InputSub::NewMacro) => MacroPage::New(id),
         Route::Input(id, InputSub::Macros | InputSub::Macro(_)) => MacroPage::Stored(id),
-        Route::Input(_, InputSub::Keys | InputSub::Depth | InputSub::Knobs | InputSub::Try(_))
+        Route::Input(
+            _,
+            InputSub::Keys
+            | InputSub::Depth
+            | InputSub::Knobs
+            | InputSub::OwnKeys
+            | InputSub::Try(_),
+        )
         | Route::Home
         | Route::Batteries
         | Route::Device(_)

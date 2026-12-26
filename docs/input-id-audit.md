@@ -697,6 +697,7 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 85 | not sent | active profile, byte 1 | F (real), K (real) |
 | 86 | debounce, byte 1 | not sent | O (real), F (real) |
 | 87 | main light, bytes 1 to 7 | the same | F (real), K (real) |
+| 88 | light at the sides, as 87; asked only where the maker's list says that there is one | not sent | F (real), M |
 | 89 | options; byte 5 swaps W A S D and the arrows | not sent | M (real), F (real) |
 | 91 | sleep timers, from byte 8 | debounce, byte 2 | O (real), F (real) |
 | 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
@@ -704,6 +705,7 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 05, a change | not sent | profile | F (real), K (real) |
 | 06, a change | debounce | not sent | D (real), O (real) |
 | 07, a change | main light | the same | F (real), K (real) |
+| 08, a change | light at the sides: only in a trial, or where one showed that it works (`docs/try-it.md`) | not sent | M, F, and GKihlstadius/hallboard e44694eb; none real |
 | 09, a change | options | not sent: it overwrites the keys there | D (real), F (firmware) |
 | 11, a change | sleep timers | debounce, byte 2 | new: O (real), M; old: F (real), K |
 
@@ -1178,7 +1180,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | Stored profiles of keyboards | No second source for their layout |
 | Lights in the stored profiles of any other mouse | No two sources say which block is which light |
 | Switching onboard profiles off on a mouse that has its own | Known to do harm (above) |
-| Buttons by 1B04, 1C00, 8110 | 1B04 and 8110 need a program that runs all the time; 1C00 has one source |
+| Buttons by 1B04, 8110 | They need a program that runs all the time. Keys of a keyboard by 1C00 can be changed since 2026-12-26 (`docs/try-it.md`), the buttons of a mouse not: its left click is among them |
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
 | 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
@@ -1189,9 +1191,9 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | 0x1982 keyboard backlight | Built: automatic and levels (version 3), on and off (versions 1 and 2). Not built: the three times |
 | Profile formats 6 and 8 of 0x8100 | No paper of Logitech's on 0x8100 is published, and two sources on the layout were not found |
 | 0x1990 | One source (S) |
-| 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
+| 0x8071 lights | To write, the program takes the lights over, and there is no read-back. Looked at again on 2026-12-26: `docs/try-it.md`, "What stayed closed" |
 | 0x2121 how finely the wheel counts | The kernel sets it |
-| Firmware, reset, change host, key changes, pairing, register writes | Never; on `NEVER_SENT` |
+| Firmware, reset, 1B04, pairing, register writes | Never; on `NEVER_SENT`. Another computer (1814) and keys kept in the keyboard (1C00) came off it on 2026-12-26 (owner; `docs/try-it.md`) |
 
 ## SteelSeries
 

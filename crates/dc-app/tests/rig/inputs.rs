@@ -410,6 +410,9 @@ pub struct State {
     pub extras: Option<Extras>,
     pub extra_asks: Vec<ExtraAsk>,
     pub extra_ends: Option<Result<WriteOutcome, ApiError>>,
+    /// The places the device was sent to, and how that ends.
+    pub left_to: Vec<u8>,
+    pub left_ends: Option<Result<(), ApiError>>,
     pub can_keep: bool,
     pub sent: Vec<Sending>,
     pub send_ends: Option<Result<SentNote, ApiError>>,
@@ -519,6 +522,12 @@ impl InputService for Fake {
         self.0.lock().unwrap().extra_asks.push(ask);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().extra_ends.clone())
+    }
+
+    fn send_to_computer(&self, _id: DeviceId, to: u8) -> Answer<()> {
+        self.0.lock().unwrap().left_to.push(to);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().left_ends.clone())
     }
 
     fn last_sent(&self, _id: DeviceId) -> Option<SentNote> {

@@ -6,7 +6,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
-    Feature, Refusal, Request, encode,
+    Feature, Frame, Refusal, Request, encode,
 };
 use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
@@ -714,6 +714,40 @@ impl Session<'_> {
             Offer::No(reason) => Err(ApiError::Refused { reason }),
             Offer::Change if !valid => Err(ApiError::InvalidValue { what }),
             Offer::Change => Ok(()),
+        }
+    }
+
+    /// Sends `frame`, which nothing confirms, once, to a headset whose dongle does not say that it is off. The time after it is the one that a
+    /// headset takes to keep its settings: it hears nothing meanwhile.
+    pub(super) fn send(
+        &self,
+        s: &mut HeadsetSnapshot,
+        features: &mut Features,
+        frame: &Frame,
+    ) -> Result<(), ApiError> {
+        let mut sent = false;
+        let end = self.open().and_then(|mut talk| {
+            let (battery, _) = talk.status(features, false)?;
+            if battery == Some(Ok(BatteryReport::HeadsetOff)) {
+                return Err(Fault::Off);
+            }
+            talk.link.write(frame)?;
+            sent = true;
+            talk.pause(SAVE_SLICES)
+        });
+        match end {
+            Ok(()) => Ok(()),
+            // It went out. What came of it nobody knows in any case.
+            Err(_) if sent => Ok(()),
+            Err(Fault::Refused) => Err(ApiError::Shutdown),
+            Err(fault) => {
+                self.give_up(s, &fault);
+                Err(if s.state == HeadsetState::NoAccess {
+                    ApiError::Refused { reason: NO_ACCESS }
+                } else {
+                    ApiError::NotConnected
+                })
+            }
         }
     }
 

@@ -15,8 +15,9 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::extras::{
-    ChosenKnob, ExtraAsk, ExtraRow, KEEPS, KNOBS, KnobsPage, PUT_BACK, WHAT_KNOBS_DO, extra_groups,
-    knobs_line, knobs_page,
+    ChosenKnob, ExtraAsk, ExtraRow, KEEPS, KEEPS_KEYS, KNOBS, KnobsPage, LeaveStep, OWN_KEYS,
+    PUT_BACK, SWITCH, WHAT_KEYS_DO, WHAT_KNOBS_DO, extra_groups, knobs_line, knobs_page,
+    own_keys_line,
 };
 use crate::view::input::{self, KeyCell, Shown};
 use crate::widgets::button::{BtnKind, btn};
@@ -42,20 +43,70 @@ impl Page<'_> {
                 }
             });
         }
+        if let Some(line) = own_keys_line(&extras) {
+            group_title(ui, OWN_KEYS, self.pal);
+            group(ui, self.pal, |ui| {
+                let spec = RowSpec {
+                    chevron: true,
+                    ..plain(WHAT_KEYS_DO, Some(&line), None)
+                };
+                if row(ui, svgs, &spec, self.pal).clicked() {
+                    asked = Some(Intent::Go(Route::Input(self.device, InputSub::OwnKeys)));
+                }
+            });
+        }
         for g in extra_groups(&extras, hub.extra_state(self.device)) {
             group_title(ui, g.title, self.pal);
             group(ui, self.pal, |ui| {
                 for r in &g.rows {
-                    let ask = self.extra_row(ui, r, svgs);
-                    asked = ask.map(|a| Intent::Extra(self.device, a)).or(asked.take());
+                    let ask = if let ExtraRow::Place { .. } = r {
+                        self.place(ui, r, svgs)
+                    } else {
+                        let ask = self.extra_row(ui, r, svgs);
+                        ask.map(|a| Intent::Extra(self.device, a))
+                    };
+                    asked = ask.or(asked.take());
                 }
             });
         }
         asked
     }
 
+    /// One of its computers, with the button that asks before the device goes there.
+    fn place(&self, ui: &mut Ui, r: &ExtraRow, svgs: &mut Svgs) -> Option<Intent> {
+        let ExtraRow::Place {
+            title,
+            sub,
+            to,
+            here,
+            enabled,
+            line,
+        } = r
+        else {
+            return None;
+        };
+        let mut clicked = false;
+        let spec = plain(title, Some(sub), here.then_some("In use"));
+        if to.is_some() {
+            row_with(ui, svgs, &spec, self.pal, |ui| {
+                let button = btn(ui, SWITCH, BtnKind::Plain, true, *enabled, self.pal);
+                ui.ctx().accesskit_node_builder(button.id, |node| {
+                    node.set_label(format!("{SWITCH} {title}"));
+                });
+                clicked = button.clicked();
+            });
+        } else {
+            row(ui, svgs, &spec, self.pal);
+        }
+        let _ = write_line::<ExtraAsk>(ui, line, None, self.pal);
+        let ask = to.filter(|_| clicked).map(LeaveStep::Ask)?;
+        Some(Intent::Leave(self.device, ask))
+    }
+
     fn extra_row(&self, ui: &mut Ui, r: &ExtraRow, svgs: &mut Svgs) -> Option<ExtraAsk> {
         match r {
+            // Drawn by itself.
+            ExtraRow::Place { .. } => None,
             ExtraRow::Kit(r) => draw_row(ui, (self.name, self.tone), r, svgs, self.pal),
             ExtraRow::Back {
                 title,
@@ -134,11 +185,12 @@ impl Page<'_> {
     }
 }
 
-/// Draws the page of the knobs.
+/// Draws the page of the knobs, or of the keys that the keyboard keeps by itself (`own`).
 pub fn knobs(
     ui: &mut Ui,
     core: &AppCore,
     device: &Shown,
+    own: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -150,17 +202,17 @@ pub fn knobs(
         let layer = d.get_temp(draw.id.with("knob layer"));
         (layer, d.get_temp(draw.id.with("knob")))
     });
-    let page = (hub.extras(id)).and_then(|e| knobs_page(&e, hub.extra_state(id), open));
+    let page = (hub.extras(id)).and_then(|e| knobs_page(&e, own, hub.extra_state(id), open));
     let Some(page) = page else {
         let note = Banner {
             warn: false,
-            title: "The knobs are not read.".to_owned(),
+            title: format!("The {} are not read.", if own { "keys" } else { "knobs" }),
             text: "Connect the keyboard, then open its page.".to_owned(),
         };
         notice(ui, &note, svgs, pal);
         return None;
     };
-    group_title(ui, WHAT_KNOBS_DO, pal);
+    group_title(ui, if own { WHAT_KEYS_DO } else { WHAT_KNOBS_DO }, pal);
     group(ui, pal, |ui| {
         if page.layers > 1 {
             let labels: Vec<String> = (1..=u16::from(page.layers))
@@ -180,6 +232,6 @@ pub fn knobs(
         group_title(ui, &chosen.name, pal);
         group(ui, pal, |ui| asked = draw.knob(ui, chosen, svgs));
     }
-    footnote_of(ui, KEEPS, pal);
+    footnote_of(ui, if own { KEEPS_KEYS } else { KEEPS }, pal);
     asked.map(|ask| Intent::Extra(id, ask))
 }

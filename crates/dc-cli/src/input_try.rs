@@ -20,6 +20,8 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 pub(crate) enum Which {
     /// Which number means one fixed colour of the light.
     LightColour,
+    /// The brightness of the light at the sides.
+    SideLight,
     /// The brightness of the logo.
     LogoBrightness,
     /// The effect and colour of the logo.
@@ -32,6 +34,7 @@ impl Which {
     fn trial(self) -> Trial {
         match self {
             Self::LightColour => Trial::LightColour,
+            Self::SideLight => Trial::SideLight,
             Self::LogoBrightness => Trial::LogoBrightness,
             Self::LogoLight => Trial::LogoLight,
             Self::Profile => Trial::Profile,
@@ -41,6 +44,7 @@ impl Which {
     fn of(trial: Trial) -> Self {
         match trial {
             Trial::LightColour => Self::LightColour,
+            Trial::SideLight => Self::SideLight,
             Trial::LogoBrightness => Self::LogoBrightness,
             Trial::LogoLight => Self::LogoLight,
             Trial::Profile => Self::Profile,

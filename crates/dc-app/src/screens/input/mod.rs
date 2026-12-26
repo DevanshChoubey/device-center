@@ -14,7 +14,7 @@ pub mod macros;
 mod older;
 mod recorder;
 pub mod trial;
-mod unread;
+pub(crate) mod unread;
 
 use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
@@ -373,6 +373,7 @@ impl Page<'_> {
                         | InputSub::Macro(_)
                         | InputSub::NewMacro
                         | InputSub::Knobs
+                        | InputSub::OwnKeys
                         | InputSub::Try(_) => Icon::Hand,
                     };
                     let spec = RowSpec {

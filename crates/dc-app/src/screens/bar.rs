@@ -85,7 +85,7 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
                 InputSub::Try(_) => crate::view::input::trial::TRY,
                 InputSub::Knobs => crate::view::input::extras::KNOBS,
                 InputSub::Keys if input::part(s) == "button" => "Buttons",
-                InputSub::Keys => "Keys",
+                InputSub::Keys | InputSub::OwnKeys => "Keys",
                 InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {
                     crate::view::input::macros::HEAD
                 }

@@ -191,6 +191,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SendHeadset(id, step)) => {
+            core.headsets.send(id, step);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::WriteHeadset(id, setting)) => {
             core.changed_by_hand(id, &dc_api::scenes::Item::Headset(setting));
             core.headsets.request(id, setting);
@@ -205,6 +210,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         }
         Some(Intent::Extra(id, ask)) => {
             core.input_devices.ask_extra(id, ask);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Leave(id, step)) => {
+            core.input_devices.apply_leave(id, step);
             ui.ctx().request_repaint();
             None
         }
@@ -442,7 +452,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                     InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
                     InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
                     // How it ended is shown also when there is nothing to try any more.
-                    InputSub::Try(_) | InputSub::Knobs => true,
+                    InputSub::Try(_) | InputSub::Knobs | InputSub::OwnKeys => true,
                 })
             });
             match (now, there) {
@@ -798,7 +808,10 @@ fn screen(
             InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
             InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
             InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),
-            InputSub::Knobs => super::input::extras::knobs(ui, core, s, svgs, pal),
+            InputSub::Knobs | InputSub::OwnKeys => {
+                let own = page == InputSub::OwnKeys;
+                super::input::extras::knobs(ui, core, s, own, svgs, pal)
+            }
             InputSub::Try(trial) => super::input::trial::show(ui, core, s, trial, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),

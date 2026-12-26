@@ -89,6 +89,15 @@ const TRY = (() => {
     ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], [sendRow(r, i)])).join("")}
     <p class="footnote">There is no old value to put back, because the mouse does not tell it. As far as we know, nobody has tried these changes on this model yet.</p>`;
 
+  /* A headset with a dongle that never answers: the same rows, and its dial, which it does say. */
+  const HEAD = "hsold", HROWS = [
+    ["Microphone", "Hear your own voice", "Also called sidetone or microphone monitoring", ["Off", "Low", "Medium", "High"]],
+    ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
+  const headPage = was => { const at = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
+    return was.slice(0, at) + note("info", "<b>This headset never says what it is set to.</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.")
+      + HROWS.map(([g, t, s, all]) => fgrp(g, [sendRow([t, s, all, "", ""], 1)])).join("") + was.slice(at, end)
+      + `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`; };
+
   /* ---------- Nine settings ---------- */
   const link = (title, sub, k) => row({ title, sub, link: true, go: k });
   const chips = (title, sub, all, cur) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div><div class="f-pick"><span class="chips">${all.map(v => `<button class="chip" aria-pressed="${v === cur}">${v}</button>`).join("")}</span></div>`;
@@ -160,5 +169,5 @@ const TRY = (() => {
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };
-  return { devices, ids: Object.keys(devices), on: mine, page, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
 })();

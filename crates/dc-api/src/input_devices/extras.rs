@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::backups::Failure;
 use super::keys::refused;
 use super::more::More;
-use super::settings::{Desk, NO_ANSWER};
+use super::settings::{Desk, Fault, NO_ANSWER};
 use super::{InputDevices, Known, Order, Shared, Worker, exchange, whole};
 use crate::{ApiError, Ticket, WriteOutcome};
 
@@ -31,6 +31,7 @@ const OTHER: &str =
     "another Device Center, the app or dcx, changes such a setting now; try again when it is done";
 const NOT_READ: &str = "it was not read yet, so its old value is not known. Read it first";
 const NOT_OFFERED: &str = "it does not take this value";
+const NO_WAY_OUT: &str = "it cannot be sent to another computer from here";
 const NO_ORIGINAL: &str = "nothing was changed here, so there is nothing to put back";
 
 /// One of them, as it is shown.
@@ -181,6 +182,18 @@ impl InputDevices {
         self.wish(id, which, Wish::Original)
     }
 
+    /// Sends a device to the other computer at place `to` ([`Extra::Place`]), when the device says that it knows one there. It is gone from this
+    /// computer then, and does not say whether it arrived. Only for a person who was asked first: no scene and no action may call this.
+    #[must_use]
+    pub fn send_to_computer(&self, id: DeviceId, to: u8) -> Ticket<()> {
+        if !self.shared.changing().insert(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::More(More::Leave { id, to, done }));
+        ticket
+    }
+
     fn wish(&self, id: DeviceId, which: Extra, wish: Wish) -> Ticket<WriteOutcome> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
@@ -200,10 +213,13 @@ impl Worker {
     pub(super) fn read_extras(&mut self, id: DeviceId) -> Result<(), ApiError> {
         let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
-        let talk = extras::read(known.interface.model).ok_or(ApiError::NotSupported {
+        let talk = desk
+            .awake(known, id)
+            .map(|slot| (slot, extras::read(known.interface.model, slot)))?;
+        let (slot, talk) = talk;
+        let talk = talk.ok_or(ApiError::NotSupported {
             reason: "no such settings are known for this model",
         })?;
-        let slot = desk.awake(known, id)?;
         let end = desk.talk_extras(known, slot, talk)?;
         let End::Read(items) = end else {
             shared.extras().devices.remove(&id);
@@ -248,9 +264,9 @@ impl Worker {
             Wish::Original => original.ok_or(refused(NO_ORIGINAL))?,
         };
         let (desk, known) = self.at(id)?;
-        let talk = extras::set(known.interface.model, which, old, new);
-        let talk = talk.ok_or(refused(NOT_OFFERED))?;
         let slot = desk.awake(known, id)?;
+        let talk = extras::set(known.interface.model, slot, which, old, new);
+        let talk = talk.ok_or(refused(NOT_OFFERED))?;
         if original.is_none() {
             originals.push(Original {
                 device: id,
@@ -283,12 +299,38 @@ impl Worker {
                 Ok(WriteOutcome::NotConfirmed)
             }
             End::Refused(why) => Err(refused(why)),
-            End::NotRead(_) | End::Read(_) => Err(refused(super::settings::NOT_SENT)),
+            End::NotRead(_) | End::Read(_) | End::Left => Err(refused(super::settings::NOT_SENT)),
             End::NotConfirmed(_) => {
                 // What it has now nobody knows.
                 shared.extras().devices.remove(&id);
                 Ok(WriteOutcome::NotConfirmed)
             }
+        }
+    }
+}
+
+impl Worker {
+    pub(super) fn leave(&mut self, id: DeviceId, to: u8) -> Result<(), ApiError> {
+        let shared = Arc::clone(&self.shared);
+        shared.no_other_trial_on(id)?;
+        let (desk, known) = self.at(id)?;
+        let slot = desk.awake(known, id)?;
+        let talk = extras::leave(known.interface.model, slot, to);
+        let talk = talk.ok_or(refused(NO_WAY_OUT))?;
+        match desk.talk_extras(known, slot, talk)? {
+            End::Left => {
+                shared.extras().devices.remove(&id);
+                // Nothing it said is current any more.
+                desk.give_up(known, slot, Fault::Away);
+                shared.publish(known);
+                Ok(())
+            }
+            End::Refused(why) => Err(refused(why)),
+            End::Read(_)
+            | End::Confirmed(_)
+            | End::Differs(_)
+            | End::NotRead(_)
+            | End::NotConfirmed(_) => Err(refused(NO_ANSWER)),
         }
     }
 }

@@ -28,6 +28,9 @@ dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it canno
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
+dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
+dcx headset send <id-or-name>     # what can be sent to an Arctis headset that never says what it is set to
+dcx headset send <id-or-name> sidetone low --keep # it cannot be checked; --keep: also after it was switched off
 dcx check <id-or-name>            # "Check my device": which step fails, as a report without names or addresses
 dcx report <id-or-name>           # "Report that it works": writes the text and a link, sends nothing
 dcx record <id-or-name> --out capture.txt

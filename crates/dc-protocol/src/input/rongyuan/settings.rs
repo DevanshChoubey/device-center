@@ -143,6 +143,20 @@ fn firmware(report: &[u8]) -> u16 {
     }
 }
 
+/// The brightness of `zone`, in the five steps every board has.
+fn brightness(zone: LightZone, read_only: Option<String>) -> Offer {
+    Offer {
+        field: InputField::Brightness(zone),
+        limits: Limits::Range {
+            min: 0,
+            max: 100,
+            step: 25,
+        },
+        read_only,
+        kept: true,
+    }
+}
+
 /// The settings `board` has, by this way of connecting it.
 fn offers(board: Board, plug: Plug) -> Vec<Offer> {
     let can = |known: bool| match (known, plug) {
@@ -165,16 +179,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             read_only: can(lit),
             kept: true,
         },
-        Offer {
-            field: InputField::Brightness(LightZone::Keys),
-            limits: Limits::Range {
-                min: 0,
-                max: 100,
-                step: 25,
-            },
-            read_only: can(may.lights.brightness),
-            kept: true,
-        },
+        brightness(LightZone::Keys, can(may.lights.brightness)),
         Offer {
             field: InputField::Profile,
             limits: Limits::Choices((0..u16::from(may.profiles)).collect()),
@@ -182,6 +187,9 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             kept: true,
         },
     ];
+    if may.lights.sides {
+        offers.push(brightness(LightZone::Sides, can(true)));
+    }
     if board.wireless {
         offers.extend(TIMERS.iter().enumerate().map(|(at, timer)| Offer {
             field: InputField::Sleep(*timer),
@@ -232,6 +240,8 @@ fn was_seen(board: Board, field: InputField) -> bool {
             let effects = all.iter().all(|e| seen.lights.effects.contains(e));
             effects && (may.lights.colours.is_none() || seen.lights.colours.is_some())
         }
+        // The person saw it here.
+        InputField::Brightness(LightZone::Sides) => may.lights.sides,
         InputField::Brightness(_) => seen.lights.brightness,
         InputField::Profile => seen.profiles >= may.profiles,
         InputField::Sleep(_) => seen.sleep,
@@ -279,6 +289,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         InputField::Light(LightZone::Keys) | InputField::Brightness(LightZone::Keys) => {
             Some(wire::GET_LIGHT)
         }
+        InputField::Brightness(LightZone::Sides) => new.then_some(wire::GET_SIDES),
         InputField::Profile if new => Some(wire::GET_PROFILE),
         InputField::Profile => Some(wire::GET_PROFILE_OLD),
         InputField::Sleep(_) if new => Some(wire::GET_SLEEP),
@@ -337,7 +348,9 @@ fn proves(commands: Commands, report: &[u8]) -> bool {
 /// byte that carries the check.
 fn can_be_zero(commands: Commands, command: u8) -> bool {
     match (commands, command) {
-        (_, wire::GET_LIGHT | INFO) | (Commands::Old, wire::GET_SLEEP_OLD) => false,
+        (_, wire::GET_LIGHT | wire::GET_SIDES | INFO) | (Commands::Old, wire::GET_SLEEP_OLD) => {
+            false
+        }
         (Commands::New | Commands::Old, _) => true,
     }
 }
@@ -351,8 +364,23 @@ fn unless(so_already: bool, report: Option<Vec<u8>>) -> Result<Option<Vec<u8>>, 
     }
 }
 
+/// The same for the brightness of the light at the sides; nothing else of it changes.
+fn set_sides(old: wire::RawLight, percent: u8) -> Result<Option<Vec<u8>>, ()> {
+    let new = parse::with_brightness(old, percent).ok_or(())?;
+    unless(new == old, wire::set_sides(new))
+}
+
 /// The report that makes `setting` so; `now` is the answer of its getter. `Ok(None)` when it is so already.
 fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    if let InputSetting::Brightness(LightZone::Sides, percent) = setting {
+        let old = wire::raw_light(now).filter(|_| board.may.lights.sides);
+        return set_sides(old.ok_or(())?, *percent);
+    }
+    write_main(board, setting, now)
+}
+
+/// The same for all but the light at the sides.
+fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let light = || wire::raw_light(now).ok_or(());
     let (old, new) = match setting {
         InputSetting::Profile(p) if *p < board.may.profiles => {
@@ -632,7 +660,7 @@ impl Talk {
                     .into_iter()
                     .collect(),
             ),
-            Goal::Trial(_) => Stage::Read(trial::questions(board)),
+            Goal::Trial(step) => Stage::Read(step.questions(board)),
             Goal::Change(setting) => {
                 let same = self.known.as_ref().is_none_or(|known| *known == offers);
                 let takes = same && offers.iter().any(|o| o.takes(setting));
@@ -701,7 +729,7 @@ impl Dialog for Talk {
                     Goal::Change(setting) => {
                         self.board.and_then(|b| getter(b.commands, setting.field()))
                     }
-                    Goal::Trial(_) => Some(wire::GET_LIGHT),
+                    Goal::Trial(step) => Some(step.getter()),
                     Goal::Read | Goal::Profile => None,
                 };
                 self.go_to(command.map_or(Stage::Done, Stage::After));
@@ -719,6 +747,8 @@ impl Dialog for Talk {
         };
         let frame = match &self.goal {
             Goal::Trial(step) if step.is_change(&report) => step.frame()?,
+            // Only a board on which the person found out that it works has this one.
+            Goal::Change(_) if wire::is_set_sides(&report) => trial::opened_frame(report)?,
             Goal::Trial(_) | Goal::Read | Goal::Profile | Goal::Change(_) => {
                 Frame::new(Family::RongYuan, report).ok()?
             }
@@ -753,8 +783,8 @@ impl Dialog for Talk {
 
     fn opened_here(&self) -> Vec<Opened> {
         let id = self.board.map(|b| b.id);
-        let found = id.and_then(|id| trial::found(id, self.firmware, &self.opened));
-        found.cloned().into_iter().collect()
+        let all = id.map(|id| trial::all_found(id, self.firmware, &self.opened));
+        all.unwrap_or_default()
     }
 
     fn light_bytes(&self) -> Option<LightBytes> {

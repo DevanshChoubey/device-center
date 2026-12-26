@@ -30,6 +30,7 @@ commands and on none of `NEVER_SENT`.
 | Setting | Models | What is not certain | Sources | What the person sees |
 |---|---|---|---|---|
 | Colour of the light, `07` | Keyboards with a chip of RongYuan by their cable, where `colours` is not known (`rongyuan/boards.rs`): 4211, 4212 and 2268, on which the sources disagree, and every other model with a known command set for which only the maker's app says it | whether 7 or 8 in the low half of byte 4 is one fixed colour | PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux 1f28144e (7 on the 4211) against dniminenn/sharkfin 5402ec28 (8), as `docs/input-id-audit.md` quotes them | all keys in one colour, blue; red if they are blue already |
+| Brightness of the light at the sides, `08`, read with `88` | 32 keyboards with a chip of RongYuan of the newer set, by their cable, for which the maker's own list says `hasSideLight` (`SIDES` in `rongyuan/boards.rs`) | nobody is known to have seen the light follow | echtzeit-solutions/monsgeek-akko-linux b9bce32b, GKihlstadius/hallboard e44694eb and sharkfin 5402ec28, all from the maker's app; reading it was done on real ones | the light at the sides goes dark, or bright if it was dark. Its effect, colour and speed go back byte for byte with it |
 | Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners; OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
 | Colour of the logo, `0F:02`, light 4 | the same | the same | the same | the logo in blue; red if it is blue already |
 | Profile in use, `05:04` | Naga V2 Pro, 00A7 and 00A8 | whether the mouse takes another profile this way | Bmwascher/razer-naga-companion 7e7f69d8 `RazerProtocol.cs` L319-L325, on a real one: its light followed | the light of the profile changes, and the buttons can do something else. Only when the mouse has a second profile |
@@ -37,6 +38,8 @@ commands and on none of `NEVER_SENT`.
 **Not** on 1151 (known harm: each write makes its light darker) and 2299 (no light), and not through a receiver.
 
 After a yes the colour can be chosen. Without a colour, the light gets the number that the keyboard itself used before the trial.
+
+After a yes the brightness of the sides can be chosen; their effect and colour cannot, because the number for one colour differs from board to board.
 
 The Razer mice say their firmware with `00:81`, which is asked only where something can be tried.
 
@@ -55,6 +58,24 @@ a Send button, and shows no state. What was sent last is a note with its time, i
 
 The source is steelmc 7f97b20b, `devices/families/mice.json`: read from the firmware, with the version of the firmware that was read (`sources.rs`). **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
+
+## Headsets
+
+The Arctis headsets that never say what they are set to (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
+dongle says that the headset is off.
+
+| Models | Hear your own voice | Turn off when not used | Keep |
+|---|---|---|---|
+| Arctis Nova 7 and 7X, first firmware (2202, 2206, 223A, 227A) | `39`, 0 to 3 | `A3`, minutes | `09` |
+| Arctis Nova 7P (220A) | it has none | `A3` | `09` |
+| Arctis 7+ and 7X+ (220E, 2236, 2216) | `39` | `A3` | `09` |
+| Arctis 7P+ (2212) | it has none | `A3` | `09` |
+| Arctis 1 Wireless (12B3, 12B6) | `35`: off, 6, 12, 18 | `53` | `09` |
+| Arctis 7 (1260, 12AD) | the same | `51` | `09` |
+| Arctis Pro Wireless (1290) | `39 AA`: 0, 3, 6, 9 | `3C AA`, in steps of 10 minutes | not offered: only HeadsetControl has the command (`90 AA`) |
+
+The Nova 7 and 7P rest on their firmware (steelmc, `devices/families/headsets.json`); the others on HeadsetControl, whose settings were added by owners of the headsets, and on Linux-Arctis-Manager. For the Arctis 1 and 7 the two
+have another scale for the level (18 and 100): only levels up to 18 are sent. The equalizer, the volume limiter, the microphone level and the lights are not offered.
 
 # Keep in the mouse
 
@@ -76,3 +97,24 @@ written to `extras.json` and is on the disk before anything is sent. The keyboar
 The offered times are narrower than what the keyboard takes: with 0 ms every tap would count as held, and nobody could type any more. **Stays closed:** setting 21 (it can switch keys off), setting 3, the
 reset of all settings (`FE 0C`), unlocking (`FE 05` to `FE 08`), combos and tap dances (`FE 0D`). **Knobs of other VIA keyboards** (`14`, `15`): nobody was seen to use the commands on a real keyboard.
 **Their layout options:** the keyboard does not say what the options are called, so the page could not say what is chosen.
+
+# Keys that a Logitech keyboard keeps
+
+Feature `1C00` (`crates/dc-protocol/src/input/logitech/extras.rs`): the Craft, K600 TV, K780, K850 and every other keyboard that says it has it. One key at a time gets another key, a media key or nothing, and is read back; its own
+function comes back with function 5 for that key alone. The value from before the first change is in `extras.json`. Official source: Logitech's paper, with Solaar beside it, which read a real Craft with three changed keys.
+
+Not offered: the buttons of a mouse with the same feature (its left click is among them); left and right click, Fn and the three keys for the computers on a keyboard; a key that another program gave a wheel, a mouse button or a function
+of the keyboard, because that could not be put back. Never sent: function 6, which resets all keys.
+
+# Another computer
+
+Mice and keyboards that say with `1815` that another computer was connected at a place can be sent there (`1814`, function 1), after a dialog, or with `--yes` in `dcx input leave`. A free place has no button. The device does not answer:
+it is gone, and Device Center shows it as off. No scene and no action can do this (`InputDevices::send_to_computer`). Names of computers are not read. `1815` says "paired" also for a phone or a tablet.
+
+# What stayed closed of the nine settings
+
+| Setting | Why |
+|---|---|
+| RongYuan colour of each key (`0C`, read with `8C`) | The sources do not agree whether the old colours can be read: two say that it works, one got old data, one only an echo (`docs/research/input/rongyuan-settings.md`). Then nothing certain could be saved or put back, and a trial proves nothing where reading is disputed. Each change also writes the memory of the keyboard seven times |
+| Newer lights of Logitech G devices (`8071`) | They show only while the device's own profiles are switched off (`8100` or `8101`), which is known to do harm, and the device then never dims or sleeps (mevdschee/logirgb 210216ec, `research/8071-rgb-effects.md` L526-L545, on a G515 TKL). A G915 and G915 TKL can keep their profiles, but nobody is on record who tried the lights there that way. The effect cannot be read back |
+| Knobs and layout options of a keyboard with VIA alone | See above |

@@ -19,6 +19,8 @@ use super::{Exchange, Family, Model, razer, rongyuan};
 pub enum Trial {
     /// Which number means one fixed colour of the light of a keyboard with a chip of `RongYuan`.
     LightColour,
+    /// The brightness of the light at the sides of such a keyboard.
+    SideLight,
     /// The brightness of the logo of a Basilisk V3 Pro 35K Phantom Green Edition.
     LogoBrightness,
     /// The effect and colour of that logo.
@@ -51,7 +53,13 @@ const fn seen(url: &'static str) -> Proof {
 }
 
 /// Everything that may be tried.
-pub static TRIED: &[&Tried] = &[&LIGHT_COLOUR, &LOGO_BRIGHTNESS, &LOGO_LIGHT, &PROFILE];
+pub static TRIED: &[&Tried] = &[
+    &LIGHT_COLOUR,
+    &SIDE_LIGHT,
+    &LOGO_BRIGHTNESS,
+    &LOGO_LIGHT,
+    &PROFILE,
+];
 
 static LIGHT_COLOUR: Tried = Tried {
     trial: Trial::LightColour,
@@ -69,6 +77,25 @@ static LIGHT_COLOUR: Tried = Tried {
     ],
     unsure: "On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. \
              Which of the two this model uses is not known for certain.",
+};
+
+static SIDE_LIGHT: Tried = Tried {
+    trial: Trial::SideLight,
+    family: Family::RongYuan,
+    command: 0x08,
+    // All three go back to the maker's app; none says that somebody saw the light follow.
+    sources: &[
+        told(
+            "https://github.com/echtzeit-solutions/monsgeek-akko-linux/blob/b9bce32ba9aaeb8e8c4703946f7c5bc980b3deaa/iot_driver_linux/monsgeek-keyboard/src/lib.rs#L484-L502",
+        ),
+        told(
+            "https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/protocol.py#L256-L282",
+        ),
+        told(
+            "https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L404-L409",
+        ),
+    ],
+    unsure: "How the light at the sides is set was read in the maker's program. Nobody is known to have seen it on a real keyboard.",
 };
 
 const MACRAZER: &str = "https://github.com/SorcRR/macrazer/blob/31ff7454f3489a2a3f0cf688d559715559d7a9ab/Sources/MacRazer/RazerDevices.swift#L1080-L1097";
@@ -106,6 +133,7 @@ static PROFILE: Tried = Tried {
 pub fn tried(trial: Trial) -> &'static Tried {
     match trial {
         Trial::LightColour => &LIGHT_COLOUR,
+        Trial::SideLight => &SIDE_LIGHT,
         Trial::LogoBrightness => &LOGO_BRIGHTNESS,
         Trial::LogoLight => &LOGO_LIGHT,
         Trial::Profile => &PROFILE,
@@ -148,6 +176,7 @@ impl Before {
     pub fn setting(&self) -> Option<InputSetting> {
         match self.trial {
             Trial::LightColour => None,
+            Trial::SideLight => rongyuan::settings::trial::brightness(&self.old),
             Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
                 razer::trial::setting(self.trial, &self.old)
             }
@@ -170,7 +199,7 @@ impl Before {
             way,
             was: match self.trial {
                 Trial::LightColour => rongyuan::settings::trial::colours_of(&self.old),
-                Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => 0,
+                Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => 0,
             },
         }
     }
@@ -181,7 +210,7 @@ impl Before {
 pub fn version(trial: Trial, firmware: u16) -> String {
     let [major, minor] = firmware.to_be_bytes();
     match trial {
-        Trial::LightColour => format!("{major:X}.{minor:02X}"),
+        Trial::LightColour | Trial::SideLight => format!("{major:X}.{minor:02X}"),
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => format!("{major}.{minor}"),
     }
 }
@@ -192,7 +221,7 @@ pub fn ways(trial: Trial) -> &'static [u8] {
     match trial {
         Trial::LightColour => &[7, 8],
         // There is only one: the next one, or the other one.
-        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => &[1],
+        Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => &[1],
     }
 }
 
@@ -283,7 +312,9 @@ pub fn look(model: &'static Model, slot: u8, trial: Trial) -> Option<Box<dyn Tal
         return None;
     }
     match trial {
-        Trial::LightColour => rongyuan::settings::trial::look(model, slot),
+        Trial::LightColour | Trial::SideLight => {
+            rongyuan::settings::trial::look(model, slot, trial)
+        }
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::look(model, trial)
         }
@@ -302,7 +333,9 @@ pub fn send(model: &'static Model, slot: u8, before: &Before, what: Send) -> Opt
         return None;
     }
     match before.trial {
-        Trial::LightColour => rongyuan::settings::trial::send(model, slot, before, what),
+        Trial::LightColour | Trial::SideLight => {
+            rongyuan::settings::trial::send(model, slot, before, what)
+        }
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::send(model, before, what)
         }

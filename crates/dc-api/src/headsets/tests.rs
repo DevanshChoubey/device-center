@@ -1102,7 +1102,7 @@ fn stopping_is_prompt() {
 #[test]
 fn a_new_snapshot_offers_what_the_model_has() {
     for m in MODELS {
-        let s = HeadsetSnapshot::new(dc_core::DeviceId::from_bytes([1; 16]), m);
+        let s = HeadsetSnapshot::new(dc_core::DeviceId::from_bytes([1; 16]), m, m.products[0]);
         assert_eq!(
             matches!(s.sidetone, Reading::Unsupported { .. }),
             !m.sidetone.is_change()
@@ -1127,4 +1127,52 @@ fn a_new_snapshot_offers_what_the_model_has() {
             );
         }
     }
+}
+
+/// derived-doc: `docs/headset-id-audit.md`: 2 of 4 steps on battery, then `39 2` (`dc_protocol::headsets::unread`). Synthetic.
+const OLD_NOVA: &str = "dongle 1038 2202\nout 00 b0\nin b0 03 02 03 64 64\n";
+
+#[test]
+fn what_is_sent_to_a_headset_that_never_answers_is_never_a_reading() {
+    let recording = format!(
+        "{OLD_NOVA}out 00 b0\nin b0 03 02 03 64 64\nout 00 39 02\nout 00 b0\nin b0 03 02 03 64 64\nout 00 09\n"
+    );
+    let rig = Rig::new(&recording);
+    let s = rig.one();
+    assert_eq!(s.sends.unwrap().sidetone, [0, 1, 2, 3]);
+    let out = |what| rig.headsets.send_unread(&s.peripheral.id, what).wait();
+    // Nothing was sent yet, so there is nothing to keep; and no other value than the offered ones goes out.
+    assert!(out(HeadsetUnread::Keep).is_err());
+    assert!(out(HeadsetUnread::Sidetone(4)).is_err());
+    assert_eq!(rig.one().last_sent, None);
+    let sent = out(HeadsetUnread::Sidetone(2)).unwrap();
+    let now = rig.one();
+    assert_eq!((now.last_sent, now.can_keep), (Some(sent), true));
+    assert_eq!((&now.sidetone, &now.power_off), (&s.sidetone, &s.power_off));
+    assert!(matches!(now.sidetone, Reading::Unsupported { .. }));
+    let kept = out(HeadsetUnread::Keep).unwrap();
+    let now = rig.one();
+    assert_eq!((now.last_sent, now.can_keep), (Some(kept), false));
+}
+
+#[test]
+fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
+    let off = Rig::new(&format!("{OLD_NOVA}out 00 b0\nin b0 01 02 03 64 64\n"));
+    let id = off.one().peripheral.id;
+    let end = off
+        .headsets
+        .send_unread(&id, HeadsetUnread::PowerOff(30))
+        .wait();
+    assert_eq!(end, Err(ApiError::NotConnected));
+    assert_eq!(
+        (off.one().last_sent, off.one().state),
+        (None, HeadsetState::Off)
+    );
+    let other = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+    let s = other.one();
+    assert_eq!(s.sends, None);
+    let end = other
+        .headsets
+        .send_unread(&s.peripheral.id, HeadsetUnread::PowerOff(30));
+    assert!(end.wait().is_err());
 }

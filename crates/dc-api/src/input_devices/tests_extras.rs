@@ -172,7 +172,7 @@ fn the_old_value_is_on_the_disk_first_and_can_be_put_back_by_the_next_run() {
     service_.read_extras(id).wait().unwrap();
     assert_eq!(service_.extras(id).unwrap().all.len(), 4);
     assert_eq!(keyboard.with(|k| k.writes), 0);
-    let mute = extra_code(KeyChange::Media(MediaKey::Mute)).unwrap();
+    let mute = extra_code(&ExtraTakes::Keys, KeyChange::Media(MediaKey::Mute)).unwrap();
     for (which, new) in [(TERM, 250), (BACKSPACE, 1), (LEFT, mute)] {
         let old = view(&service_, id, which).value.unwrap();
         let end = service_.set_extra(id, which, new).wait();
@@ -246,9 +246,9 @@ fn without_a_place_for_the_old_value_nothing_is_changed_and_unplugged_nothing_is
 #[test]
 fn every_one_has_its_own_name_and_words() {
     let taps = Tap::ALL.map(Extra::Tap);
-    let names: BTreeSet<String> = taps.iter().map(|t| extra_name(*t)).collect();
+    let names: BTreeSet<String> = taps.iter().map(|t| extra_name(*t, "")).collect();
     assert_eq!(names.len(), taps.len());
-    assert_eq!(extra_name(LEFT), "knob-1-left-layer-1");
+    assert_eq!(extra_name(LEFT, ""), "knob-1-left-layer-1");
     let range = ExtraTakes::Range {
         min: 0,
         max: 500,

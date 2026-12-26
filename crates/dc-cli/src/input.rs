@@ -60,6 +60,18 @@ pub(crate) enum InputCommand {
         /// Its new value, or `original`.
         value: Option<String>,
     },
+    /// Send a mouse or keyboard to another computer it knows. It is gone from this one then; the key or button on the device brings it back.
+    /// `dcx input more` lists its computers.
+    Leave {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The number of the computer, from 1.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=3))]
+        computer: u8,
+        /// Switch. Without this, only what would happen is shown.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Send a value to a mouse that never says how it is set. Nobody can check whether it took it, there is no old value to put back,
     /// and `status` does not show it. Without a value: what can be sent.
     Send {
@@ -237,28 +249,39 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             device,
             keep,
             change,
-        } => {
-            let code = set(cli, &devices, device, change.as_ref())?;
-            if *keep && code == 0 {
-                input_send::keep(&devices, device)?;
-            }
-            Ok(code)
-        }
+        } => set_and_keep(cli, &devices, device, change.as_ref(), *keep),
         InputCommand::More {
             device,
             name,
             value,
         } => input_more::run(&devices, device, name.as_deref(), value.as_deref()),
+        InputCommand::Leave {
+            device,
+            computer,
+            yes,
+        } => input_more::leave(&devices, device, *computer, *yes),
         InputCommand::Send {
             device,
             what,
             value,
             keep,
-        } => {
-            let asked = what.zip(*value);
-            input_send::run(&devices, device, asked, *keep)
-        }
+        } => input_send::run(&devices, device, what.zip(*value), *keep),
     }
+}
+
+/// Changes a setting, and has the mouse keep everything once it confirmed that.
+fn set_and_keep(
+    cli: &Cli,
+    devices: &InputDevices,
+    device: &str,
+    change: Option<&InputChange>,
+    keep: bool,
+) -> Result<u8, Failure> {
+    let code = set(cli, devices, device, change)?;
+    if keep && code == 0 {
+        input_send::keep(devices, device)?;
+    }
+    Ok(code)
 }
 
 /// `dcx check` of a mouse or keyboard on USB; `None` when `query` names none, so it is one on Bluetooth.

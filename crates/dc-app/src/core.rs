@@ -1301,6 +1301,7 @@ impl AppCore {
         self.music.cancel();
         self.two_devices = None;
         self.input_devices.keep_changes();
+        self.headsets.cancel();
     }
 
     /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.

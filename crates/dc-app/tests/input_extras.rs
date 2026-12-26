@@ -10,8 +10,8 @@
 
 mod rig;
 
-use dc_api::WriteOutcome;
 use dc_api::input_devices::{Extra, ExtraTakes, ExtraView, Extras, Tap, extra_code, key_change};
+use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
 use dc_app::view::input::extras::ExtraAsk;
 use dc_core::DeviceId;
@@ -22,7 +22,7 @@ const SOONER: Extra = Extra::Tap(Tap::PermissiveHold);
 const TERM: Extra = Extra::Tap(Tap::Term);
 
 fn code(text: &str) -> u32 {
-    extra_code(key_change(text).unwrap()).unwrap()
+    extra_code(&ExtraTakes::Keys, key_change(text).unwrap()).unwrap()
 }
 
 fn knob(layer: u8, right: bool) -> Extra {
@@ -81,6 +81,45 @@ fn page() -> (Rig, Fake, DeviceId) {
     let id = s.peripheral.id;
     let fake = Fake::with(vec![s]);
     fake.0.lock().unwrap().extras = Some(extras());
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    rig.advance_ms(100);
+    (rig, fake, id)
+}
+
+const STORED: ExtraTakes = ExtraTakes::Stored {
+    keys: true,
+    media: true,
+};
+
+fn stored(text: &str) -> u32 {
+    extra_code(&STORED, key_change(text).unwrap()).unwrap()
+}
+
+/// A keyboard of an office: keys that it keeps, and three places for computers.
+fn office() -> Extras {
+    let key = |number, label: &str, value, original| ExtraView {
+        label: label.to_owned(),
+        ..of(Extra::Key(number), STORED, value, original)
+    };
+    let place = |at, value| of(Extra::Place(at), ExtraTakes::Place, value, None);
+    Extras {
+        all: vec![
+            key(0x0A, "Calculator", 0, None),
+            key(0xBF, "Screen capture", stored("f13"), Some(0)),
+            place(0, 2),
+            place(1, 1),
+            place(2, 0),
+        ],
+        read_at: at("14:32"),
+    }
+}
+
+fn office_page() -> (Rig, Fake, DeviceId) {
+    let s = keyboard();
+    let id = s.peripheral.id;
+    let fake = Fake::with(vec![s]);
+    fake.0.lock().unwrap().extras = Some(office());
     let mut rig = page_in(&fake, ThemeMode::Dark);
     rig.resize(1140.0, 2400.0, 1.0);
     rig.advance_ms(100);
@@ -148,6 +187,87 @@ fn the_page_of_the_knobs_lists_each_way_to_turn_them() {
     shows("right", &rig, &["Does now: Page Down"]);
 }
 
+#[test]
+fn the_keys_a_keyboard_keeps_have_a_page_of_their_own() {
+    let (mut rig, fake, id) = office_page();
+    let line = "Kept in the keyboard, also on another computer. 1 changed";
+    shows("page", &rig, &["What its keys do", line]);
+    rig.click("What its keys do");
+    assert_eq!(rig.route(), Route::Input(id, InputSub::OwnKeys));
+    rig.advance_ms(100);
+    let shown = [
+        "Calculator",
+        "Its own function",
+        "Does now: Its own function",
+    ];
+    shows("keys", &rig, &shown);
+    let offered = [
+        "Escape",
+        "Delete",
+        "Insert",
+        "Home",
+        "End",
+        "F13",
+        "F14",
+        "Mute",
+        "Volume down",
+        "Volume up",
+        "Play or pause",
+        "Previous track",
+        "Next track",
+        "Does nothing",
+    ];
+    shows("offered", &rig, &offered);
+    rig.click("Calculator: Escape");
+    let escape = ExtraAsk::Set(Extra::Key(0x0A), stored("esc"));
+    assert_eq!(asks(&fake), [escape]);
+    fake.0.lock().unwrap().extra_ends = Some(Ok(WriteOutcome::Confirmed));
+    rig.advance_ms(200);
+    rig.click("Screen capture: F13, changed");
+    rig.advance_ms(100);
+    let shown = ["Does now: F13", "The original: Its own function."];
+    shows("changed", &rig, &shown);
+    rig.click("Put the original back");
+    assert_eq!(asks(&fake)[1..], [ExtraAsk::Back(Extra::Key(0xBF))]);
+}
+
+#[test]
+fn a_device_goes_to_another_computer_only_after_the_dialog() {
+    let (mut rig, fake, _) = office_page();
+    let shown = [
+        "Other computers",
+        "Computer 1",
+        "In use",
+        "Another one was connected here",
+        "Nothing was connected here",
+    ];
+    shows("page", &rig, &shown);
+    // The only button is that of the place that is taken.
+    rig.click("Switch\u{2026} Computer 2");
+    rig.advance_ms(300);
+    assert!(says(&rig, "Switch to computer 2?"), "{:#?}", painted(&rig));
+    assert!(says(&rig, "The key 1 on the keyboard"));
+    rig.click("Cancel");
+    rig.advance_ms(300);
+    assert!(!says(&rig, "Switch to computer 2?"));
+    let left = |fake: &Fake| fake.0.lock().unwrap().left_to.clone();
+    assert_eq!(left(&fake), Vec::<u8>::new());
+    rig.click("Switch\u{2026} Computer 2");
+    rig.advance_ms(300);
+    rig.click("Switch");
+    assert_eq!(left(&fake), [1]);
+    rig.advance_ms(100);
+    assert!(says(&rig, "Switching\u{2026}"));
+    let reason = "the device did not take it";
+    fake.0.lock().unwrap().left_ends = Some(Err(ApiError::Refused { reason }));
+    rig.advance_ms(200);
+    assert!(
+        says(&rig, "The device did not take it"),
+        "{:#?}",
+        painted(&rig)
+    );
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -156,7 +276,22 @@ fn the_pages_match_their_snapshots() {
     let (mut knobs, _, _) = page();
     knobs.click("What each knob does");
     knobs.advance_ms(100);
-    for (name, height, mut rig) in [("page", 2400.0, more), ("knobs", 760.0, knobs)] {
+    let (office, _, _) = office_page();
+    let (mut keys, _, _) = office_page();
+    keys.click("What its keys do");
+    keys.advance_ms(100);
+    keys.click("Screen capture: F13, changed");
+    keys.advance_ms(100);
+    let (mut ask, _, _) = office_page();
+    ask.click("Switch\u{2026} Computer 2");
+    ask.advance_ms(300);
+    for (name, height, mut rig) in [
+        ("page", 2400.0, more),
+        ("knobs", 760.0, knobs),
+        ("office", 2100.0, office),
+        ("keys", 760.0, keys),
+        ("switch_ask", 1100.0, ask),
+    ] {
         rig.resize(1140.0, height, 1.0);
         rig.snapshot(&format!("input_extras_{name}_dark"));
         results.extend(rig.take_snapshot_results());

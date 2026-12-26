@@ -13,11 +13,13 @@ const fn no(command: u16, name: &'static str, why: &'static str) -> NeverSent {
 }
 
 /// Commands that must never be sent.
+///
+/// 08, the light at the sides, was here until 2026-12-26, when the owner allowed it ("Build all three"). Nobody was seen to use it, so it is
+/// only tried ([`super::settings::trial`]). 0C stays: the sources do not agree whether the old colours can be read.
 pub static NEVER_SENT: &[NeverSent] = &[
     no(0x01, "factory reset (newer boards)", "erases the settings"),
     no(0x02, "factory reset (older boards)", "erases the settings"),
     no(0x03, "set report rate", "changes the device"),
-    no(0x08, "set side lighting", "changes the device"),
     no(0x0B, "set macros", "overwrites stored macros"),
     no(0x0C, "set key colours", "changes the device"),
     no(0x0D, "live light from sound", "not a setting"),

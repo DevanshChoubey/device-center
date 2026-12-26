@@ -125,6 +125,94 @@ impl Keyboard {
     }
 }
 
+const SIDES: InputField = InputField::Brightness(LightZone::Sides);
+
+/// An Attack Shark R85HE, 3123, whose colour is known and whose sides are not.
+fn with_sides(light: [u8; 7]) -> Keyboard {
+    let mut keyboard = Keyboard::new(3123);
+    keyboard.answers.insert(wire::GET_SIDES, light.to_vec());
+    keyboard
+}
+
+#[test]
+fn the_light_at_the_sides_goes_dark_and_back_with_nothing_else_changed() {
+    let old = [2, 4, 3, 7, 9, 8, 7];
+    let mut keyboard = with_sides(old);
+    let look = trial::look(cable(), 0, Trial::SideLight).unwrap();
+    let before = keyboard.talk(look).before.unwrap();
+    assert_eq!((before.old(), before.trial), (&old[..], Trial::SideLight));
+    let shown = Some(InputSetting::Brightness(LightZone::Sides, 75));
+    assert_eq!(before.setting(), shown);
+    assert!(keyboard.is_untouched());
+    let main = keyboard.light().to_vec();
+    assert!(keyboard.send(&before, Send::Try(1)).has_it);
+    assert_eq!(keyboard.changes[0][..8], [8, 2, 4, 0, 7, 9, 8, 7]);
+    assert_eq!(keyboard.light(), main);
+    assert!(keyboard.send(&before, Send::Back).has_it);
+    assert_eq!(keyboard.answers[&wire::GET_SIDES][..7], old);
+    assert_eq!(keyboard.changes.len(), 2);
+    // One that is switched off, or that only a computer can play, could not be seen or not go back.
+    for light in [[0, 0, 3, 7, 1, 1, 1], [6, 0, 3, 7, 1, 1, 1]] {
+        let look = trial::look(cable(), 0, Trial::SideLight).unwrap();
+        assert_eq!(with_sides(light).talk(look).before, None);
+    }
+}
+
+#[test]
+fn a_yes_opens_the_brightness_of_the_sides_and_an_update_closes_it() {
+    let mut keyboard = with_sides([1, 2, 4, 7, 1, 2, 3]);
+    let has = |s: &Settings| s.offers.iter().any(|o| o.field == SIDES);
+    let (closed, trials) = keyboard.read(&[]);
+    assert!(!has(&closed) && trials == [Trial::SideLight]);
+    let look = trial::look(cable(), 0, Trial::SideLight).unwrap();
+    let opened = [keyboard.talk(look).before.unwrap().opened(1)];
+    let (open, trials) = keyboard.read(&opened);
+    assert!(has(&open) && trials.is_empty() && !open.not_tried.contains(&SIDES));
+    let half = InputSetting::Brightness(LightZone::Sides, 50);
+    let change = || settings::change(cable(), 0, &open, &half).unwrap();
+    let (changed, _) = keyboard.settings(change(), &opened);
+    assert_eq!(changed.values, [(SIDES, Ok(half.clone()))]);
+    assert_eq!(
+        keyboard.changes,
+        [wire::set_sides(RawLight {
+            effect: 1,
+            speed: 2,
+            brightness: 2,
+            kind: 7,
+            rgb: [1, 2, 3],
+        })
+        .unwrap()]
+    );
+    // Without the yes, and with another firmware, nothing goes out.
+    keyboard.changes.clear();
+    keyboard.settings(change(), &[]);
+    keyboard.firmware = 0x0502;
+    keyboard.settings(change(), &opened);
+    assert!(keyboard.is_untouched());
+    let (after_update, trials) = keyboard.read(&opened);
+    assert!(!has(&after_update) && trials == [Trial::SideLight]);
+}
+
+#[test]
+fn the_ordinary_way_never_takes_a_change_of_the_sides() {
+    let light = wire::raw_light(&[0, 1, 2, 3, 7, 1, 2, 3]).unwrap();
+    let report = wire::set_sides(light).unwrap();
+    assert!(Frame::new(Family::RongYuan, report.clone()).is_err());
+    let other = Permit::new(Trial::LightColour, report.clone());
+    assert!(other.frame(Family::RongYuan).is_err());
+    assert!(
+        Permit::new(Trial::SideLight, report)
+            .frame(Family::RongYuan)
+            .is_ok()
+    );
+    let longer = [&[8, 1, 2, 9, 7, 1, 2, 3, 0][..], &[0; 55]].concat();
+    assert!(
+        Permit::new(Trial::SideLight, longer)
+            .frame(Family::RongYuan)
+            .is_err()
+    );
+}
+
 fn cable() -> &'static Model {
     find(0x3151, 0x5030).unwrap()
 }
@@ -290,8 +378,14 @@ fn it_is_not_offered_where_the_colour_is_known_or_harm_is() {
     for board in all {
         let trials = of(board, Plug::Cable);
         // 1151 gets darker with each change; 2299 has no light.
-        let never = [1151, 2299].contains(&board.id) || board.may.lights.colours.is_some();
+        let never = [1151, 2299].contains(&board.id);
         assert!(!never || trials.is_empty(), "{}", board.id);
+        let known = board.may.lights.colours.is_some();
+        assert!(
+            !known || !trials.contains(&Trial::LightColour),
+            "{}",
+            board.id
+        );
         assert_eq!(of(board, Plug::Receiver).len(), 0);
     }
     let offered = |id| !of(super::super::super::boards::board(id).unwrap(), Plug::Cable).is_empty();

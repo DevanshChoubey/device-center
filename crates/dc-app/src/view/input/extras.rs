@@ -40,6 +40,107 @@ const FOR_A_KNOB: [&str; 13] = [
     "off",
 ];
 
+/// The same for a key that the keyboard keeps by itself.
+const FOR_A_KEY: [&str; 14] = [
+    "esc",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "f13",
+    "f14",
+    "mute",
+    "volume-down",
+    "volume-up",
+    "play-pause",
+    "previous-track",
+    "next-track",
+    "off",
+];
+/// The group with the way to those keys, and the title of their page.
+pub const OWN_KEYS: &str = "Keys";
+/// The row that leads there.
+pub const WHAT_KEYS_DO: &str = "What its keys do";
+/// The last line of that page.
+pub const KEEPS_KEYS: &str = "The keyboard keeps this itself, also on another computer. Only keys that the keyboard says can be changed are \
+                              listed.";
+/// The group with the computers, and the button that opens the dialog.
+pub const COMPUTERS: &str = "Other computers";
+/// The button.
+pub const SWITCH: &str = "Switch\u{2026}";
+
+/// What the way to another computer asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveStep {
+    /// Open the dialog that asks first.
+    Ask(u8),
+    /// The dialog was confirmed.
+    Go(u8),
+}
+
+/// What the dialog says before a device leaves this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaveWords {
+    /// The question.
+    pub title: String,
+    /// What happens, and how it comes back.
+    pub body: String,
+    /// The whole of it.
+    pub part: String,
+    /// Where it goes.
+    pub effect: String,
+    /// The way back, short.
+    pub way_back: String,
+}
+
+impl LeaveWords {
+    /// For a "keyboard" or a "mouse" (`word`) that is `here` and is to go `to`; both from 0.
+    #[must_use]
+    pub fn new(word: &str, here: Option<u8>, to: u8) -> Self {
+        let place = |at: u8| u16::from(at).saturating_add(1);
+        let to = place(to);
+        let keys = word == "keyboard";
+        let way = match (here.map(place), keys) {
+            (Some(n), true) => format!("press the key for computer {n} on the keyboard"),
+            (None, true) => "press the key for this computer on the keyboard".to_owned(),
+            (Some(n), false) => {
+                format!("press the button on its underside until the light for {n} is on")
+            }
+            (None, false) => {
+                "press the button on its underside until the light for this computer is on"
+                    .to_owned()
+            }
+        };
+        let hands = if keys {
+            "and you can't type here with it"
+        } else {
+            "and you can't point here with it"
+        };
+        Self {
+            title: format!("Switch to computer {to}?"),
+            body: format!(
+                "The {word} leaves this computer at once, {hands}. To bring it back, {way}."
+            ),
+            part: format!("The whole {word}"),
+            effect: format!("Connects to computer {to}"),
+            way_back: match (here.map(place), keys) {
+                (Some(n), true) => format!("The key {n} on the keyboard"),
+                (None, true) => "The key on the keyboard".to_owned(),
+                (_, false) => "The button on its underside".to_owned(),
+            },
+        }
+    }
+}
+
+/// The place of this computer among them, from 0.
+#[must_use]
+pub fn place_here(extras: &Extras) -> Option<u8> {
+    extras.all.iter().find_map(|v| match (v.which, &v.value) {
+        (Extra::Place(at), Ok(2)) => Some(at),
+        _ => None,
+    })
+}
+
 /// What a control asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtraAsk {
@@ -64,6 +165,10 @@ pub struct ExtraState<'a> {
     pub waits: Option<ExtraAsk>,
     /// How the last one ended.
     pub ended: Option<(ExtraAsk, &'a Result<WriteOutcome, ApiError>)>,
+    /// The place it is being sent to.
+    pub leaving: Option<u8>,
+    /// The place it did not go to, and why.
+    pub stayed: Option<(u8, &'a str)>,
     /// Whether the device is on and nothing else is changed on it.
     pub free: bool,
 }
@@ -73,6 +178,21 @@ pub struct ExtraState<'a> {
 pub enum ExtraRow {
     /// A control of the page kit.
     Kit(Row<ExtraAsk>),
+    /// A computer the device can be with.
+    Place {
+        /// "Computer 2".
+        title: String,
+        /// What the device says of it.
+        sub: &'static str,
+        /// Which place this is, from 0, when the device can go there.
+        to: Option<u8>,
+        /// It is this computer.
+        here: bool,
+        /// Whether the button can be clicked.
+        enabled: bool,
+        /// What became of it.
+        line: WriteLine,
+    },
     /// What it was before, with a button.
     Back {
         /// What this is.
@@ -184,7 +304,7 @@ fn control(view: &ExtraView, state: ExtraState<'_>) -> Row<ExtraAsk> {
                 retry,
             })
         }
-        ExtraTakes::Keys => Row::Value(Value {
+        ExtraTakes::Keys | ExtraTakes::Stored { .. } | ExtraTakes::Place => Row::Value(Value {
             title,
             sub,
             value: Some(words(&view.takes, now)),
@@ -212,6 +332,60 @@ fn rows<'a>(views: impl Iterator<Item = &'a ExtraView>, state: ExtraState<'_>) -
     views.flat_map(with_back).collect()
 }
 
+fn is_own_key(view: &ExtraView) -> bool {
+    matches!(view.which, Extra::Key(_))
+}
+
+/// The line under [`WHAT_KEYS_DO`]; `None` for a keyboard that keeps none by itself.
+#[must_use]
+pub fn own_keys_line(extras: &Extras) -> Option<String> {
+    let keys = || extras.all.iter().filter(|v| is_own_key(v));
+    keys().next()?;
+    let changed = match keys().filter(|v| v.is_changed()).count() {
+        0 => "Nothing is changed here".to_owned(),
+        n => format!("{n} changed"),
+    };
+    Some(format!(
+        "Kept in the keyboard, also on another computer. {changed}"
+    ))
+}
+
+/// The computers a device can be with.
+fn places(extras: &Extras, state: ExtraState<'_>) -> Vec<ExtraRow> {
+    let row = |v: &ExtraView| {
+        let Extra::Place(at) = v.which else {
+            return None;
+        };
+        let (sub, there, here) = match v.value {
+            Ok(2) => ("This one", false, true),
+            Ok(1) => ("Another one was connected here", true, false),
+            Ok(_) => ("Nothing was connected here", false, false),
+            Err(_) => (
+                "The device does not say whether one was connected here",
+                false,
+                false,
+            ),
+        };
+        let line = if state.leaving == Some(at) {
+            WriteLine::Waiting("Switching\u{2026}".to_owned())
+        } else {
+            let why = state.stayed.filter(|(to, _)| *to == at);
+            why.map_or(WriteLine::None, |(_, why)| {
+                WriteLine::Refused(sentence(why))
+            })
+        };
+        Some(ExtraRow::Place {
+            title: extra_title(v),
+            sub,
+            to: there.then_some(at),
+            here,
+            enabled: state.free && state.waits.is_none(),
+            line,
+        })
+    };
+    extras.all.iter().filter_map(row).collect()
+}
+
 fn is_knob(view: &ExtraView) -> bool {
     matches!(view.which, Extra::Knob { .. })
 }
@@ -222,7 +396,7 @@ pub fn knobs_line(extras: &Extras) -> Option<String> {
     let knobs = || extras.all.iter().filter(|v| is_knob(v));
     let of = |v: &ExtraView| match v.which {
         Extra::Knob { layer, knob, .. } => Some((layer, knob)),
-        Extra::Layout(_) | Extra::Tap(_) => None,
+        Extra::Layout(_) | Extra::Tap(_) | Extra::Key(_) | Extra::Place(_) => None,
     };
     let (layer, knob) = knobs().filter_map(of).max()?;
     let count = |n: u8, one: &str| {
@@ -252,6 +426,7 @@ pub fn extra_groups(extras: &Extras, state: ExtraState<'_>) -> Vec<ExtraGroup> {
     let all = [
         (LAYOUT, rows(layout, state)),
         (TAPPING, rows(tapping, state)),
+        (COMPUTERS, places(extras, state)),
     ];
     let groups = all.map(|(title, rows)| ExtraGroup { title, rows });
     groups.into_iter().filter(|g| !g.rows.is_empty()).collect()
@@ -311,10 +486,14 @@ pub struct KnobsPage {
 /// A value in words, a key as the page of the keys calls it.
 fn words(takes: &ExtraTakes, value: u32) -> String {
     match takes {
-        ExtraTakes::Keys => action_name(extra_action(value)),
-        ExtraTakes::Switch | ExtraTakes::Range { .. } | ExtraTakes::Choices(_) => {
-            extra_value(takes, value)
-        }
+        ExtraTakes::Stored { .. } if value == 0 => sentence(&extra_value(takes, value))
+            .trim_end_matches('.')
+            .to_owned(),
+        ExtraTakes::Keys | ExtraTakes::Stored { .. } => action_name(extra_action(takes, value)),
+        ExtraTakes::Switch
+        | ExtraTakes::Range { .. }
+        | ExtraTakes::Choices(_)
+        | ExtraTakes::Place => extra_value(takes, value),
     }
 }
 
@@ -330,11 +509,11 @@ fn does(view: &ExtraView) -> String {
 fn chosen(view: &ExtraView, state: ExtraState<'_>) -> ChosenKnob {
     let enabled = state.free && state.waits.is_none() && view.read_only.is_none();
     let option = |text: &&str| {
-        let value = extra_code(key_change(text)?)?;
+        let value = extra_code(&view.takes, key_change(text)?)?;
         let ask = ExtraAsk::Set(view.which, value);
         Some(Opt {
             label: words(&view.takes, value),
-            on: (view.value.as_ref()).is_ok_and(|now| extra_action(*now) == extra_action(value)),
+            on: (view.value.as_ref()).is_ok_and(|now| *now == value),
             pending: state.waits == Some(ask),
             target: ask,
         })
@@ -352,23 +531,29 @@ fn chosen(view: &ExtraView, state: ExtraState<'_>) -> ChosenKnob {
             (None, None) => "Not changed here.".to_owned(),
         },
         back: original.is_some() && enabled,
-        options: FOR_A_KNOB.iter().filter_map(option).collect(),
+        options: if is_own_key(view) {
+            FOR_A_KEY.iter().filter_map(option).collect()
+        } else {
+            FOR_A_KNOB.iter().filter_map(option).collect()
+        },
         enabled,
         line,
         retry,
     }
 }
 
-/// Builds the page. `open` is what was clicked: a layer, and a knob.
+/// Builds the page of the knobs, or of the keys that a keyboard keeps by itself (`own`). `open` is what was clicked: a layer, and a knob.
 #[must_use]
 pub fn knobs_page(
     extras: &Extras,
+    own: bool,
     state: ExtraState<'_>,
     (layer, open): (Option<u8>, Option<Extra>),
 ) -> Option<KnobsPage> {
     let layer_of = |v: &ExtraView| match v.which {
-        Extra::Knob { layer, .. } => Some(layer),
-        Extra::Layout(_) | Extra::Tap(_) => None,
+        Extra::Knob { layer, .. } => (!own).then_some(layer),
+        Extra::Key(_) => own.then_some(0),
+        Extra::Layout(_) | Extra::Tap(_) | Extra::Place(_) => None,
     };
     let last = extras.all.iter().filter_map(layer_of).max()?;
     let layer = layer.filter(|l| *l <= last).unwrap_or(0);

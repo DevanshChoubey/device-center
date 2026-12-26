@@ -140,7 +140,7 @@ impl Keyboard {
     }
 
     fn read(&mut self) -> Vec<Item> {
-        let end = self.run(shared::read(&super::super::MODEL).unwrap());
+        let end = self.run(shared::read(&super::super::MODEL, 0).unwrap());
         let End::Read(items) = end else {
             panic!("not read: {end:?}");
         };
@@ -148,7 +148,7 @@ impl Keyboard {
     }
 
     fn set(&mut self, which: Extra, old: u32, new: u32) -> End {
-        self.run(shared::set(&super::super::MODEL, which, old, new).unwrap())
+        self.run(shared::set(&super::super::MODEL, 0, which, old, new).unwrap())
     }
 
     fn value(&mut self, which: Extra) -> u32 {
@@ -174,7 +174,7 @@ fn everything_it_has_is_read_and_nothing_is_changed() {
     let knob = items.iter().find(|i| i.which == LEFT).unwrap();
     assert_eq!(knob.value, Ok(VOLUME_DOWN.into()));
     assert_eq!(
-        shared::action(VOLUME_DOWN.into()),
+        shared::action(&Takes::Keys, VOLUME_DOWN.into()),
         KeyAction::Media(MediaKey::VolumeDown)
     );
     let layout: Vec<_> = items
@@ -199,7 +199,7 @@ fn everything_it_has_is_read_and_nothing_is_changed() {
         .iter()
         .filter_map(|i| match i.which {
             Extra::Tap(tap) => Some(tap),
-            Extra::Knob { .. } | Extra::Layout(_) => None,
+            Extra::Knob { .. } | Extra::Layout(_) | Extra::Key(_) | Extra::Place(_) => None,
         })
         .collect();
     let shown: Vec<_> = Tap::ALL.into_iter().filter(|t| taps.contains(t)).collect();
@@ -208,7 +208,7 @@ fn everything_it_has_is_read_and_nothing_is_changed() {
 
 #[test]
 fn a_change_is_confirmed_and_goes_back() {
-    let mute = shared::code_of(KeyChange::Media(MediaKey::Mute)).unwrap();
+    let mute = shared::code_of(&Takes::Keys, KeyChange::Media(MediaKey::Mute)).unwrap();
     for (which, old, new) in [
         (LEFT, VOLUME_DOWN.into(), mute),
         (Extra::Layout(0), 1, 0),
@@ -240,7 +240,7 @@ fn the_messages_are_as_the_sources_say() {
         keyboard.set(which, old, new);
         keyboard.changes.remove(0)[..8].to_vec()
     };
-    let mute = shared::code_of(KeyChange::Media(MediaKey::Mute)).unwrap();
+    let mute = shared::code_of(&Takes::Keys, KeyChange::Media(MediaKey::Mute)).unwrap();
     let [high, low] = u16::try_from(mute).unwrap().to_be_bytes();
     assert_eq!(
         sent(LEFT, VOLUME_DOWN.into(), mute),
@@ -302,7 +302,7 @@ fn a_keyboard_with_via_alone_and_one_without_such_settings_say_nothing() {
     let items = plain.read();
     assert!(items.iter().all(|i| !matches!(i.which, Extra::Tap(_))));
     assert_eq!(items.len(), 10);
-    let mut silent = shared::read(&super::super::MODEL).unwrap();
+    let mut silent = shared::read(&super::super::MODEL, 0).unwrap();
     while silent.next().is_some() {
         silent.answer(&[]);
     }

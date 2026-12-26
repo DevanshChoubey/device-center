@@ -7,8 +7,9 @@ use dc_api::input_devices::{Extras, InputState};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::DeviceId;
 
+use super::Shown;
 use super::{Answer, InputHub};
-use crate::view::input::extras::{ExtraAsk, ExtraState};
+use crate::view::input::extras::{ExtraAsk, ExtraState, LeaveStep, place_here};
 
 type Ended = (ExtraAsk, Result<WriteOutcome, ApiError>);
 
@@ -18,6 +19,11 @@ pub(super) struct ExtraDesk {
     read: Option<(DeviceId, Option<Answer<()>>)>,
     asked: Option<(DeviceId, ExtraAsk, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, Ended>,
+    /// The dialog "Switch to computer …?" that is open: which device, and to which place.
+    pub(super) leaving: Option<(DeviceId, u8)>,
+    left: Option<(DeviceId, u8, Answer<()>)>,
+    /// Why one is still here.
+    stayed: BTreeMap<DeviceId, (u8, String)>,
 }
 
 impl InputHub {
@@ -35,8 +41,58 @@ impl InputHub {
         ExtraState {
             waits: asked.filter(|a| a.0 == id).map(|a| a.1),
             ended: self.extra.ended.get(&id).map(|(ask, end)| (*ask, end)),
-            free: on && !self.busy(id),
+            leaving: (self.extra.left.as_ref())
+                .filter(|l| l.0 == id)
+                .map(|l| l.1),
+            stayed: (self.extra.stayed.get(&id)).map(|(to, why)| (*to, why.as_str())),
+            free: on && !self.busy(id) && self.extra.left.is_none(),
         }
+    }
+
+    /// The device of the open dialog, and the place it would go to.
+    #[must_use]
+    pub fn leave_dialog(&self) -> Option<(&Shown, u8)> {
+        let (id, to) = self.extra.leaving?;
+        let free = self.extra_state(id).free;
+        Some((self.get(id).filter(|_| free)?, to))
+    }
+
+    /// The place of this computer, as the device said it.
+    #[must_use]
+    pub fn place_here(&self, id: DeviceId) -> Option<u8> {
+        place_here(&self.extras(id)?)
+    }
+
+    pub(crate) fn apply_leave(&mut self, id: DeviceId, step: LeaveStep) {
+        match step {
+            LeaveStep::Ask(to) => self.extra.leaving = Some((id, to)),
+            LeaveStep::Go(to) => {
+                let open = self.leave_dialog().is_some_and(|(_, at)| at == to);
+                self.extra.stayed.remove(&id);
+                if let Some(service) = self.service.as_ref().filter(|_| open) {
+                    self.extra.left = Some((id, to, service.send_to_computer(id, to)));
+                }
+                self.extra.leaving = None;
+            }
+        }
+    }
+
+    /// Takes the answer of one that was sent away. Returns whether anything changed.
+    pub(super) fn poll_leaving(&mut self) -> bool {
+        let closes = self.extra.leaving.is_some() && self.leave_dialog().is_none();
+        if closes {
+            self.extra.leaving = None;
+        }
+        let end =
+            (self.extra.left.as_ref()).and_then(|(id, to, answer)| Some((*id, *to, answer()?)));
+        let Some((id, to, end)) = end else {
+            return closes;
+        };
+        self.extra.left = None;
+        if let Err(error) = end {
+            self.extra.stayed.insert(id, (to, error.to_string()));
+        }
+        true
     }
 
     pub(crate) fn ask_extra(&mut self, id: DeviceId, ask: ExtraAsk) {

@@ -148,7 +148,7 @@ pub(in crate::input) fn setting(trial: Trial, old: &[u8]) -> Option<InputSetting
             let profile = wire::profile(old).ok()?;
             Some(InputSetting::Profile(profile.saturating_sub(FIRST)))
         }
-        Trial::LightColour => None,
+        Trial::LightColour | Trial::SideLight => None,
     }
 }
 
@@ -195,7 +195,7 @@ fn questions(trial: Trial) -> VecDeque<Question> {
     let all: &[Question] = match trial {
         Trial::LogoBrightness => &[Firmware, Profile, Light, Brightness],
         Trial::LogoLight => &[Firmware, Profile, Brightness, Light],
-        Trial::Profile | Trial::LightColour => &[Firmware, Profiles, Profile],
+        Trial::Profile | Trial::LightColour | Trial::SideLight => &[Firmware, Profiles, Profile],
     };
     all.iter().copied().collect()
 }
@@ -246,7 +246,7 @@ impl Tryout {
         let setting = match self.trial {
             Trial::LogoBrightness => InputSetting::Brightness(Logo, self.brightness?),
             Trial::LogoLight => InputSetting::Light(Logo, self.light?),
-            Trial::Profile | Trial::LightColour => return Some(vec![profile]),
+            Trial::Profile | Trial::LightColour | Trial::SideLight => return Some(vec![profile]),
         };
         Some(self.set(&setting)?.arguments)
     }
@@ -281,7 +281,7 @@ impl Tryout {
                 };
                 self.set(&InputSetting::Light(Logo, light)).ok_or(None)
             }
-            Trial::Profile | Trial::LightColour => {
+            Trial::Profile | Trial::LightColour | Trial::SideLight => {
                 let (all, used) = (self.profiles.as_ref(), self.profile);
                 let (Some(all), Some(used)) = (all, used) else {
                     return Err(None);
@@ -299,7 +299,7 @@ impl Tryout {
         let id = match self.trial {
             Trial::LogoBrightness => wire::SET_BRIGHTNESS,
             Trial::LogoLight => wire::SET_LIGHT,
-            Trial::Profile | Trial::LightColour => wire::SET_PROFILE,
+            Trial::Profile | Trial::LightColour | Trial::SideLight => wire::SET_PROFILE,
         };
         let command = Command::new(id, u8::try_from(old.len()).ok()?, old.to_vec());
         wire::within(&command).then_some(command)
@@ -369,7 +369,7 @@ impl Tryout {
             Stage::Check(_) => match self.trial {
                 Trial::LogoBrightness => Question::Brightness,
                 Trial::LogoLight => Question::Light,
-                Trial::Profile | Trial::LightColour => Question::Profile,
+                Trial::Profile | Trial::LightColour | Trial::SideLight => Question::Profile,
             },
             Stage::Still => Question::Profile,
             Stage::Over => return None,
@@ -419,7 +419,7 @@ impl Tryout {
         let question = match self.trial {
             Trial::LogoBrightness => Question::Brightness,
             Trial::LogoLight => Question::Light,
-            Trial::Profile | Trial::LightColour => Question::Profile,
+            Trial::Profile | Trial::LightColour | Trial::SideLight => Question::Profile,
         };
         let used = self.profile;
         let answered = self.learn(question, outcome);

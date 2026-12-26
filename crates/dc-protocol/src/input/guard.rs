@@ -91,6 +91,28 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a Logitech report to `feature` about the keys a keyboard keeps or its computers. [`Self::logitech`] refuses them.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_extra(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::extra_command(feature, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks the report that sends a Logitech device to another computer, which nothing confirms. The owner allowed it on 2026-12-26,
+    /// after a question to the person and never from a scene or an action.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_leaving(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::leaving_command(feature, &bytes);
+        let mut all = logitech::extras::LEAVES.iter();
+        let listed = command.and_then(|c| all.find(|s| s.command == c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a Logitech report about a sector for macros against what `may` allows: reading one, or writing the one
     /// sector that it was made for. [`Self::logitech`] refuses every sector beyond the profiles.
     ///
@@ -156,7 +178,12 @@ impl Frame {
         bytes: Vec<u8>,
         by: &super::trial::Permit,
     ) -> Result<Self, Refused> {
-        let listed = listed(family, &bytes).filter(|l| by.allows(family, l.command, &bytes));
+        // What is on no list but that of the trials.
+        let tried =
+            || rongyuan::settings::trial::listed(&bytes).filter(|_| family == Family::RongYuan);
+        let never = |c: u16| never_sent(family).iter().any(|n| n.command == c);
+        let listed = listed(family, &bytes).or_else(tried);
+        let listed = listed.filter(|l| by.allows(family, l.command, &bytes) && !never(l.command));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 

@@ -134,10 +134,14 @@ pub enum Intent {
     Write(DeviceId, Setting),
     /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
+    /// Send something to a headset with a dongle that nothing can confirm, or have it keep what it has.
+    SendHeadset(DeviceId, crate::headsets::SendIntent),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
     /// Change one of the settings of a kind of their own of a keyboard, or put its original back.
     Extra(DeviceId, crate::view::input::extras::ExtraAsk),
+    /// Send a mouse or keyboard to another computer, after a dialog.
+    Leave(DeviceId, crate::view::input::extras::LeaveStep),
     /// Send something to a mouse or keyboard that nothing can confirm, or have it keep what it has.
     Unread(DeviceId, crate::view::input::unread::UnreadIntent),
     /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of

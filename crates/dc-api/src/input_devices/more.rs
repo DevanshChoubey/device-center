@@ -19,6 +19,12 @@ pub(super) enum More {
         wish: Wish,
         done: Completer<WriteOutcome>,
     },
+    /// To the computer at this place.
+    Leave {
+        id: DeviceId,
+        to: u8,
+        done: Completer<()>,
+    },
     Send {
         id: DeviceId,
         what: Sending,
@@ -33,6 +39,10 @@ impl More {
         match self {
             Self::ReadExtras { done, .. } => done.complete(Err(error)),
             Self::SetExtra { id, done, .. } => {
+                shared.changing().remove(&id);
+                done.complete(Err(error));
+            }
+            Self::Leave { id, done, .. } => {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
@@ -56,6 +66,11 @@ impl Worker {
             } => {
                 let end = self.set_extra(id, which, wish);
                 // Before the answer, which may bring the next change at once.
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
+            More::Leave { id, to, done } => {
+                let end = self.leave(id, to);
                 self.shared.changing().remove(&id);
                 done.complete(end);
             }

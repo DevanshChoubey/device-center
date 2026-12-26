@@ -40,6 +40,8 @@ pub(super) struct Lights {
     pub(super) effects: &'static [LightEffect],
     /// Whether the brightness may be set.
     pub(super) brightness: bool,
+    /// Whether that of the light at its sides may be: only where the person found out on this keyboard that it works.
+    pub(super) sides: bool,
     /// The bytes for the slowest and the fastest speed.
     pub(super) speeds: Option<(u8, u8)>,
 }
@@ -120,6 +122,20 @@ static OLD: &[(u32, bool)] = &[
     (3296, false), (3368, false), (3369, false), (3656, false),
 ];
 
+/// Boards of the newer set with a light at their sides, by rising id: `hasSideLight` in the maker's own list of models, as
+/// echtzeit-solutions/monsgeek-akko-linux b9bce32b has it (`data/devices.json`). A board without one answers the question for it, too.
+#[rustfmt::skip]
+const SIDES: &[u32] = &[
+    2356, 2721, 2730, 2743, 2845, 2852, 2881, 2924, 2935, 2968, 3013, 3086,
+    3099, 3105, 3123, 3130, 3200, 3221, 3269, 3270, 3357, 3359, 3424, 3452,
+    3460, 3461, 3463, 3640, 3643, 3650, 4010, 4049,
+];
+
+/// Whether this board has a light at its sides whose commands are known ([`super::settings::trial`]).
+pub(super) fn has_sides(board: Board) -> bool {
+    board.commands == Commands::New && SIDES.binary_search(&board.id).is_ok()
+}
+
 /// Models that store a report rate and do not go by it: measured on 2307, a FUN60 Ultra, and the maker's app does
 /// not offer the rate for its class (`OpenFun60` 2da31a06, `docs/PROTOCOL.md` lines 31 and 105 to 126). Showing it
 /// there would show a rate the keyboard does not have.
@@ -152,6 +168,7 @@ fn lights(id: u32) -> Lights {
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
+            sides: false,
         },
         // MonsGeek M1 V5 TMR, see `M1_V5`. What is one fixed colour is not settled: its driver says 7, sharkfin 8.
         4211 | 4212 => Lights {
@@ -159,6 +176,7 @@ fn lights(id: u32) -> Lights {
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
+            sides: false,
         },
         // Attack Shark X85 PRO. rouri404/dorsal 237f5c9, docs/protocol.md lines 45, 55 to 57 and 143. EPOMAKER HE75 V2.
         // masternazz/he75-toolkit a057e15, README.md lines 8 and 38, light.ps1 line 4. YUNZII RT75 PRO. rt75-studio
@@ -170,6 +188,7 @@ fn lights(id: u32) -> Lights {
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
+            sides: false,
         },
         // Attack Shark X820 Ultra. kaiizu/openkey 251ddea, docs/PROTOCOL.md lines 148 to 155 and 371: the brightness.
         3461 => Lights {
@@ -183,6 +202,7 @@ fn lights(id: u32) -> Lights {
             effects: &[Static, Breathing, Wave, Reactive],
             brightness: true,
             speeds: Some((5, 1)),
+            sides: false,
         },
         // Attack Shark K86. mehmetnadir/keyboard-studio 0c940d7f, .claude/docs/feature-parity.md line 10 and
         // Sources/KeyboardKit/RoyuanProtocol.swift line 63.
@@ -208,6 +228,7 @@ fn lights(id: u32) -> Lights {
             effects: &[Static, Breathing, Wave],
             brightness: true,
             speeds: Some((5, 1)),
+            sides: false,
         },
         // Menel Nia87. byakko b5dfb924, docs/lighting-protocol.md and Research/configuration-fault-verification.md
         // lines 306 to 334. It and sharkfin differ on the scale of the speed.
@@ -330,6 +351,7 @@ fn may_change(id: u32, commands: Commands, listed: bool, seen: Changes) -> Chang
             } else {
                 seen.lights.speeds
             },
+            sides: false,
         }
     };
     Changes {
@@ -383,6 +405,10 @@ mod tests {
         }
         assert!(OLD.iter().all(|(id, _)| NEW.iter().all(|n| n.0 != *id)));
         assert!(SEEN.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(SIDES.windows(2).all(|w| w[0] < w[1]));
+        assert!(SIDES.iter().all(|id| board(*id).is_some_and(has_sides)));
+        // The light of these is left alone.
+        assert!(NO_LIGHT.iter().all(|id| !SIDES.contains(id)));
         let twice = |id: u32| NAMES.iter().any(|n| n.0 == id);
         assert!(SEEN.iter().all(|row| !twice(row.0)));
         assert!(all().all(|b| name_of(b.id).is_some()));

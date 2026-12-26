@@ -19,6 +19,7 @@ use super::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 
 pub(super) mod buttons;
 pub(super) mod dialog;
+pub(super) mod extras;
 mod glow;
 mod line;
 pub(super) mod macros;
@@ -32,8 +33,8 @@ mod wire;
 pub use models::MODELS;
 pub(super) use models::has_battery;
 pub use never::NEVER_SENT;
-pub(super) use wire::macro_command;
 pub use wire::{MacroUse, SENT, command_of, command_of_feature};
+pub(super) use wire::{extra_command, leaving_command, macro_command};
 
 use wire::{
     BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,

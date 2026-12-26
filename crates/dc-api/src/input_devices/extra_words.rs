@@ -5,6 +5,9 @@ use super::{Extra, ExtraTakes as Takes, ExtraView, Tap, extra_action, key_action
 const LAYOUT: &str =
     "Which keys are soldered or plugged in. It only tells programs which drawing fits";
 
+/// What a key does that was never given anything else.
+const OWN: &str = "its own function";
+
 fn tap_words(tap: Tap) -> (&'static str, &'static str, &'static str) {
     match tap {
         Tap::Term => (
@@ -80,9 +83,9 @@ fn tap_words(tap: Tap) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// Its name for `dcx`.
+/// Its name for `dcx`. `label` is what the device's own list calls it ([`ExtraView::label`]).
 #[must_use]
-pub fn extra_name(which: Extra) -> String {
+pub fn extra_name(which: Extra, label: &str) -> String {
     let count = |n: u8| u16::from(n).saturating_add(1);
     match which {
         Extra::Knob { layer, knob, right } => {
@@ -91,6 +94,8 @@ pub fn extra_name(which: Extra) -> String {
         }
         Extra::Layout(at) => format!("layout-{}", count(at)),
         Extra::Tap(tap) => tap_words(tap).0.to_owned(),
+        Extra::Key(_) => format!("key-{}", label.to_lowercase().replace(' ', "-")),
+        Extra::Place(at) => format!("computer-{}", count(at)),
     }
 }
 
@@ -102,7 +107,8 @@ pub fn extra_title(view: &ExtraView) -> String {
             let way = if right { "right" } else { "left" };
             format!("Knob {}, turned {way}", u16::from(knob).saturating_add(1))
         }
-        Extra::Layout(_) => view.label.clone(),
+        Extra::Layout(_) | Extra::Key(_) => view.label.clone(),
+        Extra::Place(at) => format!("Computer {}", u16::from(at).saturating_add(1)),
         Extra::Tap(tap) => tap_words(tap).1.to_owned(),
     }
 }
@@ -114,6 +120,8 @@ pub fn extra_sub(which: Extra) -> &'static str {
         Extra::Knob { .. } => "What it does when it is turned this way",
         Extra::Layout(_) => LAYOUT,
         Extra::Tap(tap) => tap_words(tap).2,
+        Extra::Key(_) => "What it does. The keyboard keeps it, also on another computer",
+        Extra::Place(_) => "A computer this device can be with",
     }
 }
 
@@ -129,6 +137,13 @@ pub fn extra_value(takes: &Takes, value: u32) -> String {
             let name = all.iter().find(|c| c.0 == value).map(|c| c.1.clone());
             name.unwrap_or_else(|| value.to_string())
         }
-        Takes::Keys => key_action_word(extra_action(value)),
+        Takes::Stored { .. } if value == 0 => OWN.to_owned(),
+        Takes::Keys | Takes::Stored { .. } => key_action_word(extra_action(takes, value)),
+        Takes::Place => match value {
+            2 => "this one",
+            1 => "another one was connected here",
+            _ => "nothing was connected here",
+        }
+        .to_owned(),
     }
 }
