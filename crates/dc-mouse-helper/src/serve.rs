@@ -8,6 +8,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
 use crate::exchange::{Door, exchange};
+use crate::makers;
 use crate::wire::{Answer, HELLO, Hello, QUESTION, Question, Refusal, answer_bytes};
 
 /// How long it waits.
@@ -50,6 +51,10 @@ pub fn serve(mut from: impl Read + AsFd, mut to: impl Write, door: &dyn Door, li
         say(Err(Refusal::Unknown));
         return;
     };
+    let Some(mouse) = makers::mouse(hello.ids) else {
+        say(Err(Refusal::NotListed));
+        return;
+    };
     // Whether it is there and may be opened at all. Nothing is sent.
     let there = door.check(&hello).map(|()| Vec::new());
     let refused = there.is_err();
@@ -62,7 +67,7 @@ pub fn serve(mut from: impl Read + AsFd, mut to: impl Write, door: &dyn Door, li
         };
         let question = Question::read(&question).map_err(|_| Refusal::Unknown);
         let known = question.is_ok();
-        let answer = question.and_then(|q| exchange(door, &hello, &q, limits.answer));
+        let answer = question.and_then(|q| exchange(door, &hello, mouse, &q, limits.answer));
         if !say(answer) || !known {
             return;
         }

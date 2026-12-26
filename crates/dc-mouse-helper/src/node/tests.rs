@@ -155,10 +155,10 @@ fn a_key_in_the_report_with_the_settings_keeps_the_interface_closed() {
 #[test]
 fn a_descriptor_that_is_cut_off_or_changed_never_opens_more() {
     let good = descriptor(&[(KEYBOARD, None), (MEDIA, None), FIRST_SETTINGS]);
-    let model = find(RECEIVER.0, RECEIVER.1).unwrap();
+    let mouse = makers::mouse(RECEIVER).unwrap();
     let taken = |bytes: &[u8]| {
         descriptor::parse(bytes).is_some_and(|d| {
-            let taken = is_the_listed_one(model, &d);
+            let taken = is_the_listed_one(mouse, &d);
             assert!(!taken || d.collections.iter().any(|c| c.page == 0xFF02));
             taken
         })
@@ -181,8 +181,8 @@ fn a_descriptor_that_is_cut_off_or_changed_never_opens_more() {
 proptest::proptest! {
     #[test]
     fn no_descriptor_makes_it_panic(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..5000)) {
-        let model = find(RECEIVER.0, RECEIVER.1).unwrap();
-        let taken = descriptor::parse(&bytes).is_some_and(|d| is_the_listed_one(model, &d));
+        let mouse = makers::mouse(RECEIVER).unwrap();
+        let taken = descriptor::parse(&bytes).is_some_and(|d| is_the_listed_one(mouse, &d));
         proptest::prop_assert!(!taken);
     }
 }

@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor::{self, Collection, Descriptor};
-use dc_protocol::input::{Channel, Family, Kind, Model, Plug, atk, find, sends_keys_too};
 use rustix::fs::OFlags;
 use rustix::io::Errno;
 
-use crate::exchange::{Door, Node, SETTINGS};
+use crate::exchange::{Door, Node};
+use crate::makers::{self, Mouse};
 use crate::serve::readable;
 use crate::wire::{Hello, Refusal};
 
@@ -44,8 +44,7 @@ impl Usb {
     /// The node of the mouse that `hello` means, by its name in the kernel's own list. Nothing of what the caller said is
     /// in a path.
     fn find(&self, hello: &Hello) -> Result<String, Refusal> {
-        let model = find(hello.ids.0, hello.ids.1).filter(|m| may_be_opened(m));
-        let model = model.ok_or(Refusal::NotListed)?;
+        let mouse = makers::mouse(hello.ids).ok_or(Refusal::NotListed)?;
         let list = fs::read_dir(self.sys.join("class/hidraw")).map_err(|_| Refusal::Unplugged)?;
         let nodes = list
             .flatten()
@@ -53,7 +52,7 @@ impl Usb {
         let mut there = false;
         let mut found = Vec::new();
         for node in nodes.filter(|n| is_node(n)) {
-            match self.look(&node, hello, model) {
+            match self.look(&node, hello, mouse) {
                 Some(true) => found.push(node),
                 Some(false) => there = true,
                 None => {}
@@ -67,8 +66,8 @@ impl Usb {
         }
     }
 
-    /// Whether this node is the interface of `model` that may be opened. `None` when it is of another device.
-    fn look(&self, node: &str, hello: &Hello, model: &Model) -> Option<bool> {
+    /// Whether this node is the interface of `mouse` that may be opened. `None` when it is of another device.
+    fn look(&self, node: &str, hello: &Hello, mouse: Mouse) -> Option<bool> {
         let hid = fs::canonicalize(self.class(node).join("device")).ok()?;
         let interface = hid.parent()?;
         let port = interface.parent()?.file_name()?;
@@ -79,7 +78,7 @@ impl Usb {
         let number = u8::from_str_radix(&number, 16).ok()?;
         let descriptor = fs::read(hid.join("report_descriptor")).ok()?;
         let descriptor = descriptor::parse(&descriptor);
-        Some(model.is_on(number) && descriptor.is_some_and(|d| is_the_listed_one(model, &d)))
+        Some(mouse.model.is_on(number) && descriptor.is_some_and(|d| is_the_listed_one(mouse, &d)))
     }
 
     fn class(&self, node: &str) -> PathBuf {
@@ -87,19 +86,9 @@ impl Usb {
     }
 }
 
-/// Whether `model` is one this program is for: any other the app opens itself, or not at all.
-fn may_be_opened(model: &Model) -> bool {
-    let wired = matches!(model.plug, Plug::Cable | Plug::Receiver);
-    let mouse = model.kind == Kind::Mouse && atk::is_only_for_mice(model);
-    model.family == Family::Atk && mouse && wired && sends_keys_too(model)
-}
-
-/// Whether an interface has the settings of `model`, beside them only what is known to be on such a mouse, and in the report
+/// Whether an interface has the settings of `mouse`, beside them only what is known to be on such a mouse, and in the reports
 /// with the settings nothing but the maker's own: no key, no media or system key, no movement.
-fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
-    let Channel::Interrupt { reports, .. } = model.channel else {
-        return false;
-    };
+fn is_the_listed_one(mouse: Mouse, d: &Descriptor) -> bool {
     let known = |c: &Collection| c.page >= OWN_PAGES || KNOWN.contains(&(c.page, c.usage));
     let has = |(number, length): &(u8, usize)| {
         let mut outputs = d.outputs.iter();
@@ -107,10 +96,10 @@ fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
     };
     d.collections
         .iter()
-        .any(|c| (c.page, c.usage) == model.usage)
+        .any(|c| (c.page, c.usage) == mouse.model.usage)
         && d.collections.iter().all(known)
-        && d.has_only_pages_from(SETTINGS, OWN_PAGES)
-        && reports.iter().all(has)
+        && mouse.numbers().all(|n| d.has_only_pages_from(n, OWN_PAGES))
+        && mouse.takes().iter().all(has)
 }
 
 fn is_node(name: &str) -> bool {

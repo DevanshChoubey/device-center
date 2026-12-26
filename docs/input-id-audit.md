@@ -1584,7 +1584,8 @@ found: an interface with a keyboard on it is never taken, whatever its number. T
 - **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
   and nothing else, overwrites every one that is not number 8, and never passes on, stores, counts or logs it. Of number 8 only the answer to the question just sent goes to
   the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
-- **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`); the guard is in the program too, so asking it directly does not get around it.
+- **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
+  not get around it. The makers this program serves are a table in `makers.rs`, with one entry: ATK.
 - **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
   arguments: `pkexec` writes them into the log of the system.
 - **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every

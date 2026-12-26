@@ -2,15 +2,14 @@
 
 use std::time::{Duration, Instant};
 
+use dc_protocol::input::Frame;
 use dc_protocol::input::guard::Purpose;
-use dc_protocol::input::{Family, Frame, atk};
 
+use crate::makers::Mouse;
 use crate::wire::{Answer, Hello, Question, Refusal};
 
 /// More than any report of these mice, so that none is cut.
 pub const MAX_REPORT: usize = 256;
-/// The number of the report that has settings.
-pub(crate) const SETTINGS: u8 = 8;
 
 /// An open interface. It closes when dropped.
 pub trait Node {
@@ -46,23 +45,27 @@ pub trait Door {
 pub(crate) fn exchange(
     door: &dyn Door,
     hello: &Hello,
+    mouse: Mouse,
     question: &Question,
     limit: Duration,
 ) -> Answer {
     // Before anything is opened.
-    let frame = Frame::new(Family::Atk, question.report().to_vec());
+    if !mouse.fits(question.report()) {
+        return Err(Refusal::NotAllowed);
+    }
+    let frame = Frame::new(mouse.model.family, question.report().to_vec());
     let frame = frame.map_err(|_| Refusal::NotAllowed)?;
     let mut node = door.open(hello)?;
     node.send(frame.bytes())?;
     match frame.command().purpose {
         // What counts is what is read back afterwards, with a question of its own.
         Purpose::Change { .. } => Ok(Vec::new()),
-        Purpose::Ask => answer(&mut *node, frame.bytes(), limit),
+        Purpose::Ask => answer(&mut *node, mouse, frame.bytes(), limit),
     }
 }
 
 /// The report that answers `asked`; empty when none came in time. All others are overwritten, unread but for their number.
-fn answer(node: &mut dyn Node, asked: &[u8], limit: Duration) -> Answer {
+fn answer(node: &mut dyn Node, mouse: Mouse, asked: &[u8], limit: Duration) -> Answer {
     let mut report = [0; MAX_REPORT];
     let end = Instant::now().checked_add(limit);
     let left = || {
@@ -74,10 +77,10 @@ fn answer(node: &mut dyn Node, asked: &[u8], limit: Duration) -> Answer {
     while !left().is_zero() {
         match node.next(&mut report, left()) {
             Ok(Some(length)) => {
-                let ours = report.first() == Some(&SETTINGS);
+                let ours = report.first().is_some_and(|n| mouse.answers_with(*n));
                 let read = report.get(..length).filter(|_| ours);
                 let read = read
-                    .filter(|r| atk::is_answer(asked, r))
+                    .filter(|r| mouse.is_answer(asked, r))
                     .map(<[u8]>::to_vec);
                 wipe(&mut report);
                 if let Some(read) = read {

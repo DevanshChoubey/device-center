@@ -257,6 +257,15 @@ fn what_may_not_be_sent_is_refused_before_anything_is_opened() {
         );
     }
     assert_eq!(mouse.with(|m| (m.opened, m.sent.len())), (0, 0));
+    // Allowed as it is, but for mice of the other protocol: the battery, as a mouse behind 373B:1216 is asked for it.
+    let mut other = vec![8, 0, 0x72, 1, 0, 0, 7];
+    other.resize(64, 0);
+    let sum = other.iter().skip(2).fold(0, |a: u8, b| a.wrapping_add(*b));
+    for check in 0..=u8::MAX {
+        other[1] = sum.wrapping_add(check);
+        assert_eq!(talk.ask(&other), Some(Err(Refusal::NotAllowed)));
+    }
+    assert_eq!(mouse.with(|m| m.opened), 0);
     // It goes on for what may be sent.
     mouse.with(|m| m.says.push_back(sealed(BATTERY, &[80, 0, 0, 0])));
     assert!(matches!(talk.ask(&sealed(BATTERY, &[])), Some(Ok(r)) if r.len() == 17));
@@ -325,6 +334,12 @@ fn a_mouse_that_is_not_there_is_said_and_that_is_all() {
     mouse.with(|m| m.gone = true);
     let mut talk = start(&mouse, QUICK);
     assert_eq!(talk.hello(), Some(Err(Refusal::Unplugged)));
+    assert!(talk.ended());
+    // Ids of no list: refused without a look.
+    let mut talk = start(&mouse, QUICK);
+    let hello = Hello::new((0x3554, 1), "1-4").unwrap();
+    talk.pipe.write_all(&hello.bytes()).unwrap();
+    assert_eq!(talk.answer(), Some(Err(Refusal::NotListed)));
     assert!(talk.ended());
     // Unplugged between two questions.
     mouse.with(|m| m.gone = false);
