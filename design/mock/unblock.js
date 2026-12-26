@@ -21,7 +21,7 @@ const UNB = (() => {
   const HEIGHT = { low: "Low", medium: "Medium", high: "High" };
   /* Its own group, between the buttons and the wheel. */
   const movement = (x, kr, fgrp) => !x.vals.lift ? "" : fgrp("Movement", [
-    ...kr({ type: "choice", key: "lift", title: "Lift-off distance", sub: "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.", value: x.vals.lift,
+    ...x.heights ? ATK.heightRow(x, kr, "Lift-off distance", "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.") : kr({ type: "choice", key: "lift", title: "Lift-off distance", sub: "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.", value: x.vals.lift,
       options: ["low", ...(x.three ? ["medium"] : []), "high"].map(h => [h, HEIGHT[h]]), words: h => HEIGHT[h] }),
     ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight })
   ]);
