@@ -1554,30 +1554,99 @@ report 8 of the right length; and the mouse must answer the question for its two
 first protocol, checksum. The 231 pairs that ATK HUB names are in `atk/identities.rs`. One that is not there shows its battery and has no settings.
 The same pair means another mouse in the other protocol; the vendor id plays no part (an R1 SE+, 2,31, was seen behind both, AC).
 
-The ids are in `atk/products.rs`. **Left out:** `373B:12AF` (a receiver in 3.2.27, a mouse in 3.2.37); receivers `373B:111B`, `3554:F400`, `F50B`,
-`F58D` (one project, no place named); mice of the maker on usage pages FF10, FFA0 and FFB2 (another protocol).
+The ids are in `atk/products.rs`. **Left out:** `373B:12AF` (a receiver in 3.2.27, a mouse in 3.2.37); receivers that are only a number in one project (`373B:111B`, `3554:F400`, `F50B`,
+`F58D` and the fourteen named below); mice of the maker on usage pages FF10, FFA0 and FFB2 (another protocol).
 
 ### Where it can be opened
 
-Linux and macOS hand over everything an interface sends. If keys come through the interface with the settings, it is found and **never opened** there, and
-the app and `dcx` say so in one sentence. Windows makes a device of every collection, and only that of the settings is opened. What the published
-descriptors show:
+Linux and macOS hand over everything an interface sends, and on nearly all of these mice the keys that their buttons press come through the interface with the
+settings. Windows makes a device of every collection, and only that of the settings is opened there. What the published descriptors show:
 
-| Id | What | On the interface with the settings | Linux, macOS | Read in |
-| --- | --- | --- | --- | --- |
-| 373B:124C | VXE R1 NK, cable | interface 1: FFB1, FF05. Keyboard, mouse and media keys are on another | **opened** | OM `captures/vxe-r1-nk/wired.json`; RE, "USB Interfaces" |
-| 373B:1216 | receiver of the second protocol | interface 2: keyboard, media keys, FFB1, FF05 | not opened | OM `captures/vxe-r1-nk/receiver.json`; AH `docs/hid.md`; RE |
-| 373B:1115 | A9 Plus NK, cable | interface 1: media keys, FF02 (report 13), FF02 (report 8), FF04 | not opened | AT `docs/PROTOCOL.md` |
-| 373B:10C9 | its receiver | the same | not opened | AT, the same |
-| 373B:1085 | receiver | the settings are collection 5 of interface 1, so four are beside them; which, nobody says | not opened | vxe-battery-tray (a path on Windows) |
-| all others | | **no descriptor published** | not opened | "Check my device" now prints the collections of the interface, so a report settles it |
+| Id | What | On the interface with the settings | Linux | macOS | Read in |
+| --- | --- | --- | --- | --- | --- |
+| 373B:124C | VXE R1 NK, cable | interface 1: FFB1, FF05. Keyboard, mouse and media keys are on another | **opened by the app** | **opened** | OM `captures/vxe-r1-nk/wired.json`; RE, "USB Interfaces" |
+| 373B:1216 | receiver of the second protocol | interface 2: keyboard, media keys, FFB1, FF05 | by the helper | not opened | OM `captures/vxe-r1-nk/receiver.json`; AH `docs/hid.md`; RE |
+| 373B:1115 | A9 Plus NK, cable | interface 1: media keys, FF02 (report 13), FF02 (report 8), FF04 | by the helper | not opened | OM `docs/atk-testing.md` 117-128 and `captures/atk-a9-plus-nk` |
+| 373B:10C9 | its receiver | the same | by the helper | not opened | OM, the same |
+| 373B:1085 | receiver | the settings are collection 5 of interface 1, so four are beside them; which, nobody says | by the helper, if it can name them all | not opened | vxe-battery-tray (a path on Windows) |
+| all others | | **no descriptor published** | the same | not opened | "Check my device" prints the collections, so a report settles it |
 
 The number of the interface of 124C is read from the order of the nodes in OM's recording; RE has the same two collections. If it is wrong the mouse is not
 found: an interface with a keyboard on it is never taken, whatever its number. The rule file has 124C, interface 01, and no other id of this family.
 
+#### Linux: the helper program
+
+`drivers/hid/hidraw.c` (torvalds/linux `a79543c1`, `hidraw_report_event`) gives every open file every report of the interface, without a filter. A rule in
+`udev` would therefore give the keys to every program of the person, so there is none. Between the mouse and the app stands a small program,
+`/usr/libexec/device-center/mouse-helper` (`crates/dc-mouse-helper`), which `pkexec` starts with all rights by a policy file of its own:
+
+- **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
+- **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
+  and nothing else, overwrites every one that is not number 8, and never passes on, stores, counts or logs it. Of number 8 only the answer to the question just sent goes to
+  the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
+- **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`); the guard is in the program too, so asking it directly does not get around it.
+- **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
+  arguments: `pkexec` writes them into the log of the system.
+- **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every
+  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. Report 8 must have the listed length, and nothing in it, in or out,
+  may be on another page than the maker's own. Otherwise the interface stays closed. This decides on the person's computer about 373B:1085 and all ids without a published
+  descriptor. The device it opened must have the numbers that `sysfs` has for that node of `hidraw`.
+- **What it keeps of its rights:** before it reads a byte it closes every file it inherited, gives away all capabilities (also from the bounding and ambient sets) and the way to get any
+  back (`no_new_privs`), and turns off core dumps. It needs none of them: the interface belongs to `root` with mode 0600, and the program is `root`.
+- **How long:** the interface is open for one question, at most half a second; the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
+- **Where it is not installed** (AppImage, Flatpak, the plain archive, a build of one's own), or not allowed to start, the mouse is shown with that reason. One that ends in the middle
+  of a change means "not confirmed", never "not changed", and the change is not sent again.
+
+**What this does not prevent**
+- Any program of the person at the computer can start the helper too, and read or change these mouse settings. That is the same as for every mouse with a udev rule today. None of them gets the keys.
+
+**Tried (2026-12-26, Ubuntu 24.04 in a container, polkit 124, no mouse):** the policy file and the program with the real `pkexec` and `polkitd`, and a made-up session. It started for the person
+at the computer and answered; it was refused for a session that is not in use, for one over the network and for a user without a session. With an argument it said nothing.
+**Not tried:** a real mouse, a real `hidraw` node, a real desktop session.
+
+#### Why each receiver is a mouse's own
+
+The helper opens no receiver that a keyboard could use too. `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
+(atkctl `Sources/ATKKit/Catalog.swift`), all of vendor 373B: `111A` "Wireless mouse 8k dongle", `1155` "Wireless mouse 8k dongle-L1", `11DC` "NK mouse 8K NANO dongle", `1216` "NK mouse NANO dongle", `124F` "Wireless mouse 8k dongle-L0", `1290` "Wireless mouse 8k dongle-M1", `1291` "Wireless mouse 8k NANO dongle-M1", `12CD` "Wireless mouse 8k NANO dongle-M1", `12D1` "Wireless mouse -8K TOWER dongle", `12EA` "Wireless mouse 8k dongle-G", `12F5` "Wireless mouse 8k dongle-M1", `1302` "Wireless mouse 8k dongle-O", `1315` "Wireless mouse 8k NANO dongle-M1", `1332` "Wireless mouse 8k dongle-G", `133E` "Wireless mouse 8k NANO dongle-A1", `133F` "Wireless mouse -1k dongle", `1346` "Wireless mouse 8k dongle-M1", `1347` "Wireless mouse 8k NANO dongle-M1", `1348` "Wireless mouse 8k NANO dongle-M1", `134B` "Wireless mouse 8k dongle". The others:
+
+| Receiver | Why |
+| --- | --- |
+| `3554:F505` | its name, "VGN Dragonfly 4K Receiver", and an R1 Pro used behind it: `atk-control` `docs/PROTOCOL.md`, "VXE 4K receiver" |
+| `3554:F58A` | "VXE NordicMouse 1K Dongle": `vxe-mouse-battery` `7cc012f`, `PROTOCOL.md`; an R1 Pro recorded behind it: `OpenMouse`, `captures/vxe-r1-pro` |
+| `3554:F58E` | "VXE Mouse 1K Dongle", an R1 SE+ behind it: `OpenMouse` `docs/atk-testing.md` 427-434; `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:101A` | "ATK Mouse 1K Dongle", an A9 Ultra used behind it: `OpenMouse` `docs/atk-testing.md` 39; `atk-a9-driver` `a320060` |
+| `373B:101B` | "ATK Mouse 8K Dongle": `OpenMouse` `docs/atk-testing.md` 52; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1031` | of an F1 Ultimate: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1040` | a MAD R+ used behind it: `atk-control` `docs/PROTOCOL.md` 156; of a MAD R Major+: `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:104D` | of a MAD R: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1085` | "Wireless mouse -1k dongle": `vxe-battery-tray` `19c0c64`, `README.md`; two mice used behind it: `atk-control` `docs/PROTOCOL.md` 284, 294 |
+| `373B:10C9` | "Nearlink Mouse Dongle" and "NK mouse NANO dongle", an A9 Plus NK used behind it: `OpenMouse` `docs/atk-testing.md` 114-128 |
+| `373B:11D9` | "Wireless mouse 8k dongle-L", an A9 Ultimate used behind it: `OpenMouse` `docs/atk-testing.md` 219-240 |
+| `373B:11F4` | an A9 NB Ultra behind it, by its owner's report: `atk-control` `atk_control/devices.py` 211 |
+| `373B:11FE` | a mouse (1,37) used behind it: `atk-control` `docs/PROTOCOL.md` 410; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1278` | an A9 Ultimate+ used behind it: `gryzon` `6146f2fa`, `README.md` 48 |
+
+Until 2026-12-26 the list also had 373B:1159, 115E, 11A7, 11A9, 11C8, 11CD, 11CE, 11D8, 11FD, 1279, 127A, 12CC, 12E9 and 1303. They are only numbers in one table of AC (`RECEIVER_CEILINGS`), without
+a place in the maker's app and without a mouse that was seen behind them, so they are out on every system.
+
+#### macOS: closed
+
+`IOHIDQueue` could be given the elements of report 8 alone. Apple's source (apple-oss-distributions/IOHIDFamily `777ccd96`, `IOHIDElementPrivate.cpp`, `processReport`) shows that a queue
+gets only the elements added to it, but also that an element is queued only when its value changed: the same answer twice would be lost. The option that turns that off, and
+whether the whole report can be had through public functions, are in no document of Apple that was found. So it stays closed. A try on a real Mac has to show:
+
+1. With only the elements of report 8 in the queue, and the device opened without seizing it, pressing a button that types a key gives the app nothing at all: no value, no callback, no count.
+2. Each answer comes whole: all 16 or 63 bytes, in order, also those of a report whose elements are one array.
+3. The same question twice gives two answers with the same bytes.
+4. Whether the Input Monitoring permission is asked for, and that everything else works when it is refused.
+5. That macOS lets the app send report 8 while the system uses the same interface as a keyboard.
+
+An idea, not built: two different questions in turn, such as the battery and the two numbers of the mouse. The command is a byte of each answer, so consecutive answers always differ in that element. That
+does not help with elements that stayed the same, whose old value would have to be read from the element itself; whether that is safe only point 2 shows.
+
 **The battery without opening it.** Newer Linux kernels read it by themselves: `drivers/hid/hid-kysona.c` (in v6.15, not in v6.12) for `3554:F58A` and `F58C`,
-and `hid-pulsar.c` in the master branch also for `3554:F58F` and `373B:1085`. That entry of the system's list is then shown for the mouse. No
-other interface with a battery report is published.
+and `hid-pulsar.c` in the master branch also for `3554:F58F` and `373B:1085`. That entry of the system's list is then shown for the mouse, and the helper asks only which mouse it is and whether it is
+there. No other interface with a battery report is published.
 
 ### Commands
 

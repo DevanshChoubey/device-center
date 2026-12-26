@@ -81,7 +81,7 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel. Mice by receiver: DPI, polling rate, sleep time |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
-| ATK, VXE and VGN mice | 231 | Windows: DPI, polling rate, lift-off, sleep, buttons, by model. Linux and macOS: only the VXE R1 NK by its cable |
+| ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
 | Corsair mice, keyboards | 9 | 2: the DPI steps of the Ironclaw RGB and Nightsword RGB |
 | Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair (not on macOS) | 24 | 16: sidetone or power-off time |
 

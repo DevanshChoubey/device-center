@@ -140,9 +140,9 @@ buttons are there for all four in 0.1.25.
 ## ATK, VXE and VGN
 
 Added 2026-12-26. Which rows a mouse has comes from its sensor and from what ATK HUB, the maker's web app, lists for it; the sources, the numbers of
-each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "ATK, VXE and VGN". By cable and by receiver it is the same, but on
-**Windows only**: on Linux and macOS the settings come together with the keys that the buttons press, and such a mouse is not opened. There the VXE R1 NK
-works by its cable, and newer Linux kernels show the battery of some others by themselves.
+each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "ATK, VXE and VGN". By cable and by receiver it is the same, but the
+system matters. **Windows:** all of it. **Linux:** all of it with the helper program that the `.deb` installs, because the settings come together with the keys that the buttons press; the VXE R1 NK
+by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of this was tried on a real mouse by us.
 
 | Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Lift-off |
 |---|---|---|---|---|---|---|---|---|

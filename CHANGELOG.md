@@ -9,8 +9,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - ATK, VXE and VGN mice, by cable and by receiver: battery, DPI stages and their colours, polling rate, lift-off, debounce, sleep, straight lines, the light
   that shows the stage, and what the buttons do. Which of them a mouse has depends on its model. They come from the maker's own app, or from separate sources that
-  agree; where nobody is known to have tried a change on a model, the app and `dcx` say so. On Windows; on Linux and macOS only the VXE R1 NK by its cable, because the
+  agree; where nobody is known to have tried a change on a model, the app and `dcx` say so. On Windows and Linux; on macOS only the VXE R1 NK by its cable, because the
   others send the keys of their buttons together with their settings. Not checked on a real device.
+- Linux: a small helper program for those mice. The `.deb` installs it, `pkexec` starts it without a password for the person at the computer, and it gives the app the answers of the mouse and
+  never a key. Without it, as in the Flatpak, the page of the mouse says so ([what it does](docs/input-id-audit.md)).
 - `dcx input set <device> lift-off 1.2` and `dcx input set <device> stage-colours ff0000 00ff00`.
 - Where the number of DPI stages cannot change, the buttons to add and remove one are not there.
 

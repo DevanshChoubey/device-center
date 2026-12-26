@@ -143,7 +143,7 @@ search. So on Linux and Macs we compete with little.
 
 ### ATK HUB (ATK, VXE and VGN)
 
-By cable or receiver on Windows; on Linux and macOS only the VXE R1 NK by its cable. Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN".
+By cable or receiver on Windows, and on Linux with the helper program of the `.deb`; on macOS only the VXE R1 NK by its cable. Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN".
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
