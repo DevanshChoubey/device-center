@@ -36,7 +36,8 @@ const INP = (() => {
     inapex: { name: "SteelSeries Apex Pro TKL (2023)", kind: "keyboard", by: "cable", tone: "#3a9fd0", keysOnly: true, zones: {}, effects: [], speeds: 0, vals: { map: "caps=Escape" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
     inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 },
-    ...UNB.devices
+    ...UNB.devices,
+    ...TRY.devices
   };
   Object.assign(DEVICES, POP.devices);   /* popular-mice.js */
   const X = d => DEVICES[d.id];
@@ -394,7 +395,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...POP.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });

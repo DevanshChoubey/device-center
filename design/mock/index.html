@@ -468,6 +468,7 @@ input[type=range]:disabled { opacity: .4; }
 .acn-by { margin: 0; padding: 0 16px 10px; font-size: 12.5px; color: var(--text-2a); } .acn-count { display: flex; align-items: center; gap: 16px; padding: 12px 20px; } .acn-count b { font-size: 34px; font-weight: 300; min-width: 24px; text-align: center; }
 .acn-find { width: 100%; box-sizing: border-box; } .acn-list { max-height: 300px; overflow-y: auto; padding: 6px 8px; } .acn-prog { display: flex; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 10px; background: none; font: inherit; font-weight: 500; text-align: left; cursor: pointer; } .acn-prog[aria-pressed="true"] { background: var(--fill-2); } .acn-entry { font-size: 12.5px; font-weight: 400; margin-left: 6px; } .acn-prog b { color: var(--accent); }
 .acn-rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; } .acn-why { padding: 0 0 6px; }
+.try-no { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 12px; background: var(--card-2, rgba(127,127,127,.18)); } .try-acts { display: inline-flex; gap: 8px; margin-left: 8px; vertical-align: middle; } .try-send { display: flex; align-items: center; gap: 8px; } .try-send .chips { flex: 1; }
 .chk-text { padding: 14px 16px; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .empty { text-align: center; padding: 54px 28px 50px; }
 .empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2a); }
@@ -808,6 +809,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="unblock.js"></script>
 <script src="popular-mice.js"></script>
 <script src="logitech-office.js"></script>
+<!-- "Try it", "Send" and nine settings that came off the closed lists: try-it.js (TRY below). -->
+<script src="try-it.js"></script>
 <script src="inputs.js"></script>
 <!-- Macros stored in the mouse: wraps the hooks of inputs.js. -->
 <script src="macros.js"></script>
@@ -1384,7 +1387,7 @@ function dialogHtml() {
   const ad = addDialog(); if (ad) return ad;
   if (!S.dialog) return "";
   const d = view(S.dialog.dev);
-  if (d.input) return INP.dialog(d);
+  if (d.input) return TRY.asks(S.dialog.kind) ? TRY.dialog() : INP.dialog(d);
   if (S.dialog.kind === "gfind") return gxFindDialog(d);
   if (S.dialog.kind === "ofind") return oxFindDialog(d);
   if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
@@ -1427,7 +1430,7 @@ function renderInner() {
   document.getElementById("page").style.removeProperty("--tone");
   document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
-  if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
+  if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = TRY.home() + pageHome(); }
   else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
   else if (ONE.open()) { bar.innerHTML = homeBar(); page.innerHTML = ONE.page(); }
@@ -1439,7 +1442,7 @@ function renderInner() {
     if (S.dev === "gbp" && !gbpListed()) { S.view = "home"; return render(); }
     const d = view(S.dev);
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
-    if (d.input) { bar.innerHTML = S.sub ? INP.bar(d) : devBar(d); page.innerHTML = S.sub ? INP.sub(d) : INP.page(d); }
+    if (d.input) { bar.innerHTML = S.sub ? TRY.open() ? TRY.bar(d) : INP.bar(d) : devBar(d); page.innerHTML = S.sub ? TRY.open() ? TRY.sub(d) : INP.sub(d) : TRY.page(d, INP.page(d)); }
     else if (S.sub) {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
@@ -2871,7 +2874,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

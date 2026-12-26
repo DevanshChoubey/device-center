@@ -1908,3 +1908,25 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 - **Put back** sends what was read before the first colour, and says from when that is. A second colour does not change it. What a device had is kept on disk until
   the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
 - "‹ Home" is at the top left; one column in every width.
+
+## Try it, Send and nine settings (waits for approval, 2026-12-26)
+
+Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "Try it", "Send: a device that never answers" and "Nine settings". Values are made up.
+
+| What | Scenes |
+|---|---|
+| Try it: the row on the page of the device, below its settings | `try-row` |
+| Before it starts: what is not certain, the four steps; no old value, so nothing is sent | `try-start`, `try-none` |
+| Sending and asking; "Did it work?" with the seconds left; putting back | `try-sending`, `try-ask`, `try-back` |
+| How it ended: no, no answer in time, not taken, the other number, yes, the report is saved | `try-no`, `try-late`, `try-nottaken`, `try-other`, `try-yes`, `try-saved` |
+| The old value could not be put back | `try-stuck` |
+| Open on this device, and closed again | `try-open`, `try-closed` |
+| After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
+| Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
+| Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
+
+- **Try it:** only a click on "Yes, keep it" keeps the value. No, no answer, leaving the page and closing the app put the old one back.
+- **"The old value is back"** is said only after the device was asked again and named it.
+- **A trial that was cut off** stays on Home until the device has its old value again, or the person chooses "Leave it as it is".
+- **Send:** a value is marked only while it is chosen and being sent. Afterwards the page says when it was sent, and marks none.
+- **Keep in the mouse** and **another computer** ask first, and name the way back.

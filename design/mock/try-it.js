@@ -1,0 +1,164 @@
+/* "Try it", "Send" and the settings that came off the closed lists. Asked for by the owner on 2026-12-26 ("Build all three").
+   Loaded after inputs.js, whose rows, groups and device pages it uses; it is called only while a scene of this file is open, so every
+   approved scene is as before. Values are made up. Notes: NOTES.md, "Try it, Send and nine settings".
+   S.f.try: "row" | "start" | "none" | "sending" | "ask" | "back" | "no" | "late" | "yes" | "nottaken" | "stuck" | "other" | "crash" | "crashback" | "crashstuck" | "open" | "close"
+   S.f.send: "" | "chosen" | "wait" | "sent" | "failed"        S.f.nine: which part of the third list a page shows. */
+const TRY = (() => {
+  const KEYS = "trykeys", MOUSE = "trysend", VIAL = "ninevial", SIDE = "nineside", SAVE = "ninesave", OFF = "nineoffice", GLIGHT = "ninelights";
+  const kb = { kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", zones: {}, effects: [], speeds: 0 };
+  const FULL = ["static", "breathing", "spectrum", "wave", "reactive"];
+  const devices = {
+    [KEYS]: { ...kb, name: "MonsGeek M1 V5 TMR", zones: { keys: ["breathing", "none", 2] }, effects: FULL, speeds: 4,
+      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "-", depth: "-" } },
+    [MOUSE]: { name: "SteelSeries Aerox 3 Wireless", kind: "mouse", by: "receiver", tone: "#ff6a3d", pct: 65, zones: {}, effects: [], speeds: 0,
+      dpi: { min: 100, max: 18000, step: 100, stages: 5 }, vals: { dpi: "800", stages: "800@0", poll: "1000", sleep: "300", map: "-" } },
+    [VIAL]: { ...kb, name: "Hobby Board", tone: "#5b8def", layers: 4, zones: {}, vals: { map: "k1=F5", layout: "0", tap: "200", permissive: "off" } },
+    [SIDE]: { ...kb, name: "MonsGeek FUN60 Ultra", zones: { keys: ["static", "ff9500", 2], sides: ["static", "2f6bff", 2] }, effects: FULL, speeds: 4,
+      vals: { "bri.keys": "75", "bri.sides": "75", sleep: "600" } },
+    [SAVE]: { name: "SteelSeries Rival 3 Gen 2", kind: "mouse", by: "cable", tone: "#ff6a3d", dpi: { min: 200, max: 8500, step: 100, stages: 5 }, zones: {}, effects: [], speeds: 0,
+      vals: { dpi: "1600", stages: "800,1600,3200@1", poll: "500", sleep: "300", map: "-" } },
+    [OFF]: { name: "Logitech MX Keys S", kind: "keyboard", by: "receiver", tone: "#3a9fd0", pct: 75, office: true, zones: {}, effects: [], speeds: 0, vals: { fn: "off", keylight: "automatic" } },
+    [GLIGHT]: { ...kb, name: "Logitech G PRO X TKL", tone: "#5b8def", zones: {}, vals: { sleep: "600" } }
+  };
+  const at = () => FX() && S.f && S.f.try, nine = () => FX() && S.f && S.f.nine, send = () => FX() && S.f ? S.f.send : undefined;
+  const go = (k, label, cls) => `<button class="btn ${cls || ""}" data-fx="try:${k.includes(":") ? k : ":" + k}">${label}</button>`;
+  const busy = t => `<div class="group"><div class="status-line" role="status"><span class="spin-s"></span><span>${t}</span></div></div>`;
+  const note = (k, t) => `<div class="banner ${k}" role="status">${k === "warn" ? I.warn : I.info}<span class="grow">${t}</span></div>`;
+  const acts = b => `<div class="chk-actions">${b.join("")}</div>`;
+
+  /* ---------- Try it: the page ---------- */
+  const T = { title: "Colour of the light", old: "breathing, speed 2 of 4", now: "one colour, blue" };
+  const head = `<div class="home-head chk-head"><h1>Try it: colour of the light</h1></div>`;
+  const REPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: MonsGeek M1 V5 TMR (3151:5030, model 4211)\nFirmware: 5.01\nSetting: colour of the light\nNot certain: the sources disagree on the number for one colour, 7 or 8\n\nBefore: 87 02 02 03 08 FF 95 00\nSent: 07 01 02 03 07 00 00 FF\nAnswered: 87 01 02 03 07 00 00 FF\nThe person said: yes, after 9 s\nPut back: no, it was kept`;
+  const REPORT_NO = REPORT.replace("yes, it worked", "no, it did not work").replace("yes, after 9 s", "no, after 12 s").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
+  const REPORT_NOT = REPORT.replace("yes, it worked", "the keyboard did not take it").replace("Answered: 87 01 02 03 07 00 00 FF", "Answered: 87 02 02 03 08 FF 95 00").replace("The person said: yes, after 9 s", "The person was not asked").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
+  const report = t => `<div class="group-title">Report</div><div class="group"><div class="chk-text">${t}</div></div>
+    <p class="footnote">It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to us, this setting can be opened for everybody with this model.</p>`;
+  const files = first => [go("saved", "Save report", first ? "primary" : ""), go("copied", "Copy report")];
+  const backTo = `<button class="btn" data-go="dev:${KEYS}">Back to the keyboard</button>`;
+  const step = (n, t, s) => `<div class="row noicon"><span class="try-no" aria-hidden="true">${n}</span><span class="row-main"><span class="row-title">${t}</span><span class="row-sub">${s}</span></span></div>`;
+  const start = none => `${head}<p class="chk-lead">You can find out on your own keyboard whether Device Center can set this. No harm from it is known on this keyboard or one like it.</p>
+    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">One program says that the number 7 means one colour on this keyboard, another says 8. The wrong one gives changing colours instead.</span></span></div>`])}
+    ${fgrp("What will happen", [step(1, "The old value is saved", none ? "" : `The keyboard says: ${T.old}. That is kept on this computer.`).replace(none ? '<span class="row-sub"></span>' : "\0", ""),
+      step(2, "One change is sent", `The keys are to shine in ${T.now}.`),
+      step(3, "The keyboard is asked whether it has it", "If not, the old value goes back at once."),
+      step(4, "You say whether it worked", "You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.")])}
+    ${none ? `${note("warn", "<b>It can't be tried now.</b> The keyboard did not say what its light does, so there would be nothing to put back. Nothing was sent.")}${acts([go("start", "Ask it again"), backTo])}`
+      : acts([go("sending:ask:", "Try it", "primary"), `<button class="btn" data-go="dev:${KEYS}">Cancel</button>`])}
+    <p class="footnote">If the cable or the computer fails in the middle, Device Center offers to put the old value back the next time it starts.</p>`;
+  const ask = () => `${head}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Do all keys shine in one colour, blue?</span><span class="row-sub">The keyboard says that it has the new value. Only you can see whether it does what it should.</span></span></div>`,
+      `<div class="status-line" role="timer"><span>The old value goes back in 21 seconds.</span></div>`])}
+    ${acts([go("yes", "Yes, keep it", "primary"), go("back:no:", "No, put it back")])}
+    <p class="footnote">Not sure? Choose No. You can try it again.</p>`;
+  const pages = {
+    start: () => start(false), none: () => start(true),
+    sending: () => `${head}${busy("Saving the old value, sending the change and asking the keyboard…")}<p class="footnote">Leave the cable in.</p>`,
+    ask,
+    back: () => `${head}${busy("Putting the old value back…")}<p class="footnote">Leave the cable in.</p>`,
+    no: () => `${head}${note("info", `<b>The old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NO)}`,
+    late: () => `${head}${note("info", `<b>No answer in 30 seconds, so the old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("start", "Try it again", "primary"), backTo])}`,
+    nottaken: () => `${head}${note("warn", `<b>The keyboard did not take the change.</b> It was asked again and has its old value: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NOT)}`,
+    yes: () => `${head}${note("info", "<b>It works, and it stays.</b> You can now choose a colour on the page of this keyboard. This is for your keyboard with the firmware it has now, 5.01: after an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${KEYS}">Back to the keyboard</button>`, ...files(false)])}${report(REPORT)}`,
+    saved: () => pages.yes().replace(`<div class="group-title">Report`, `<div class="chk-note">Saved in your Downloads folder as device-center-try-2026-12-26.txt.</div><div class="group-title">Report`),
+    stuck: () => `${head}${note("warn", `<b>The old value is not back yet.</b> The keyboard does not answer. It may still have the value that was tried: ${T.now}. Plug it in again, then put the old value back.`)}${acts([go("back:no:", "Put it back", "primary"), ...files(false)])}
+      <p class="footnote">The old value is kept on this computer until the keyboard says that it has it again. It was: ${T.old}.</p>`,
+    other: () => start(false).replace("One program says that the number 7 means one colour on this keyboard, another says 8. The wrong one gives changing colours instead.", "You tried 7, and it did not work. Now 8 is sent, which another program says.")
+  };
+  /* A trial that was cut off: on Home and on the page of the device, until it is settled. */
+  const crash = () => ({
+    crash: note("warn", `<b>A trial on MonsGeek M1 V5 TMR was not finished.</b> Its light may still have the value that was tried. Put the old value back? <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}${go("row", "Leave it as it is", "small")}</span>`),
+    crashback: note("info", `<b>Putting the old value back…</b> MonsGeek M1 V5 TMR, colour of the light.`),
+    crashstuck: note("warn", `<b>The old value of MonsGeek M1 V5 TMR can't be put back now.</b> The keyboard is not connected. Connect it, then try again. <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}</span>`)
+  })[at()] || "";
+  /* On the page of the device. */
+  const tryRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Two programs disagree on how to set it on this model. Find out on your keyboard: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`;
+  const openRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Opened by you on 26 December, for this keyboard with firmware 5.01.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`;
+  const closed = `<div class="status-line" role="status">Closed again. The keyboard keeps the colour it has.</div>`;
+
+  /* ---------- Send: a device that never says how it is set ---------- */
+  const ROWS = [["Polling rate", "How often the mouse reports to the computer, in times a second", ["125", "250", "500", "1000"], "500", "500 a second"],
+    ["Sleep when not used", "Minutes until it sleeps", ["1", "5", "10", "20"], "", ""],
+    ["Dims its lights", "Seconds without use until they get dark", ["Never", "30", "60", "300"], "", ""]];
+  const sendRow = ([title, sub, all, pick, say], i) => { const st = i ? "" : send(), on = st === "chosen" || st === "wait";
+    const line = !st || st === "chosen" ? "" : st === "wait" ? fwait(`Sending ${say}…`)
+      : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${say}. The mouse does not say whether it took it.</div>`
+      : `<div class="status-line err" role="status">Could not be sent: the receiver is unplugged. ${fbtn("Try again", "send:wait:sent:")}</div>`;
+    return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div>
+      <div class="f-pick try-send"><span class="chips">${all.map(v => `<button class="chip" aria-label="${title}: ${v}" aria-pressed="${on && v === pick}" ${st === "wait" ? "disabled" : ""} data-fx="send::chosen">${v}</button>`).join("")}</span><button class="btn small primary" aria-label="Send ${title}" ${st === "chosen" && !i ? "" : "disabled"} data-fx="send:wait:sent:">Send</button></div>${line}`; };
+  const sendPage = () => `${note("info", "<b>This mouse never says how it is set.</b> Choose a value and send it. Device Center can't check whether the mouse took it, and shows no value as the one it has.")}
+    ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], [sendRow(r, i)])).join("")}
+    <p class="footnote">There is no old value to put back, because the mouse does not tell it. As far as we know, nobody has tried these changes on this model yet.</p>`;
+
+  /* ---------- Nine settings ---------- */
+  const link = (title, sub, k) => row({ title, sub, link: true, go: k });
+  const chips = (title, sub, all, cur) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div><div class="f-pick"><span class="chips">${all.map(v => `<button class="chip" aria-pressed="${v === cur}">${v}</button>`).join("")}</span></div>`;
+  const back = (t, on) => fr("Put the original back", t, `<button class="btn small" ${on ? "" : "disabled"}>Put it back</button>`);
+  const slide = (title, sub, v, u, min, max) => fr(title, sub, `<span class="row-value">${v} ${u}</span>`) + `<div class="slider-row"><input type="range" min="${min}" max="${max}" value="${v}" aria-label="${title}" aria-valuetext="${v} ${u}"></div>`;
+  const PALETTE = { ff3b30: "Red", ff9500: "Orange", "34d058": "Green", "2f6bff": "Blue", ffffff: "White" };
+  const extra = {
+    [VIAL]: () => fgrp("Knobs", [link("What each knob does", "2 knobs, in 4 layers. Nothing is changed here", "sub:nine-knob")])
+      + fgrp("Layout", [chips("Backspace", "Which keys are soldered or plugged in. It only tells programs which drawing fits.", ["One key", "Two keys"], "One key"), back("It was: one key.", false)])
+      + fgrp("Tapping and holding", [slide("Tap or hold", "A key held longer than this counts as held", 200, "ms", 100, 500), fr("Hold sooner", "A key counts as held when another one is pressed and let go meanwhile", fsw(false, "", "Hold sooner")), back("It was 175 ms.", true)]),
+    [SAVE]: () => fgrp("Keep in the mouse", [fr("Keep these changes", "This mouse forgets them when it is unplugged. Everything it has now is kept, also what another program set.", nine() === "saved" ? "" : `<button class="btn small" data-act="nine-save">Keep…</button>`),
+      nine() === "saved" ? `<div class="status-line" role="status">Sent at 14:32. The mouse does not say whether it kept them: unplug it once and look.</div>` : ""]),
+    [OFF]: () => fgrp("Keys", [link("What its keys do", "Kept in the keyboard, also on another computer. 1 changed", "sub:nine-office")])
+      + fgrp("Other computers", [fr("Computer 1", "This one", `<span class="row-value">In use</span>`), fr("Computer 2", "Another one was connected here", `<button class="btn small" data-act="nine-host">Switch…</button>`), fr("Computer 3", "Nothing was connected here", "")]),
+    [GLIGHT]: () => fgrp("Lighting", [chips("Effect", "While this is on, Device Center has the lights and the effect that the keyboard stores waits.", ["Its own", "Off", "One colour", "Breathing"], "Its own")], "Its own gives the lights back to the keyboard. They go back by themselves when Device Center closes.")
+  };
+  const board = (sel, cell) => `<div class="in-board" role="group" aria-label="The keyboard">${["1234567890", "QWERTYUIOP", "ASDFGHJKL;", "ZXCVBNM,./"].map(r => `<div>${[...r].map(k => `<button class="in-key" style="flex:1 1 0;${cell(k)}" aria-pressed="${k === sel}" aria-label="${k}"><span>${k}</span></button>`).join("")}</div>`).join("")}</div>`;
+  const subs = {
+    "nine-colours": () => `<div class="group-title">Colour of each key</div><div class="group"><div class="in-draw">${board("W", k => `box-shadow: inset 0 -5px 0 #${"WASD".includes(k) ? "ff3b30" : "2f6bff"}`)}</div><div class="in-legend"><i></i>4 changed<span>Choose a key in the drawing.</span></div></div>
+      ${fgrp("W", [fr("Has now: red", "The original is blue.", `<button class="btn small in-back">Put the original back</button>`), `<div class="in-colours" role="group" aria-label="Colour">${Object.entries(PALETTE).map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${n === "Red"}"></button>`).join("")}<button class="btn small">Other colour…</button></div>`])}
+      <div class="group"><div class="in-foot"><span>Not sent yet: 4 keys. The keyboard gets all of them at once, and each time counts for its memory.</span><button class="btn small">Cancel</button><button class="btn small primary">Save</button></div></div>
+      <p class="footnote">Seen while the effect is "Colour of each key". The keyboard keeps this itself, also on another computer.</p>`,
+    "nine-knob": () => `<div class="group-title">What each knob does</div><div class="group"><div class="in-cats"><span class="seg g wrap" role="group" aria-label="Layer">${[1, 2, 3, 4].map(n => `<button class="${n === 1 ? "on" : ""}" aria-pressed="${n === 1}">Layer ${n}</button>`).join("")}</span></div>
+      <div class="in-list" role="group" aria-label="The knobs">${[["Knob 1, turned left", "Volume down"], ["Knob 1, turned right", "Volume up"], ["Knob 2, turned left", "Page Up"], ["Knob 2, turned right", "Page Down"]].map(([n, w], i) => `<button aria-pressed="${!i}"><i>${i + 1}</i><span>${n}<small>${w}</small></span></button>`).join("")}</div></div>
+      ${fgrp("Knob 1, turned left", [fr("Does now: Volume down", "Not changed here.", `<button class="btn small in-back" disabled>Put the original back</button>`), `<div class="f-pick"><span class="chips">${["Mute", "Volume down", "Volume up", "Play or pause", "Previous track", "Next track"].map(v => `<button class="chip" aria-pressed="${v === "Volume down"}">${v}</button>`).join("")}</span></div>`])}
+      <p class="footnote">The keyboard keeps this itself, also on another computer.</p>`,
+    "nine-office": () => `<div class="group-title">What its keys do</div><div class="group"><div class="in-list" role="group" aria-label="The keys">${[["Calculator", "Opens the calculator"], ["Screen capture", "F13 · changed"], ["Lock", "Locks the computer"]].map(([n, w], i) => `<button aria-pressed="${i === 1}"><i>${i + 1}</i><span>${n}<small class="${i === 1 ? "changed" : ""}">${w}</small></span></button>`).join("")}</div></div>
+      ${fgrp("Screen capture", [fr("Does now: F13", "The original is its own function.", `<button class="btn small in-back">Put the original back</button>`), `<div class="f-pick"><span class="chips">${["Escape", "Delete", "Insert", "Home", "End", "F13", "F14"].map(v => `<button class="chip" aria-pressed="${v === "F13"}">${v}</button>`).join("")}</span></div>`])}
+      <p class="footnote">The keyboard keeps this itself, also on another computer. Only keys that the keyboard says can be changed are listed.</p>`
+  };
+  const TITLES = { "nine-colours": "Colours", "nine-knob": "Knobs", "nine-office": "Keys" };
+  const facts = l => `<div class="facts">${l.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
+  const ask2 = (t, p, f, b) => `<div class="scrim"><div class="dialog" role="dialog" aria-label="${t}"><div class="dialog-icon">${I.warn}</div><h2>${t}</h2><p>${p}</p>${facts(f)}<div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1" ${b[1] ? `data-fx="${b[1]}"` : ""}>${b[0]}</button></div></div></div>`;
+  const dialog = () => S.dialog.kind === "nine-host" ? ask2("Switch to computer 2?", "The keyboard leaves this computer at once, and you can't type here with it. To bring it back, press the key for computer 1 on the keyboard.", [["Device", "Logitech MX Keys S"], ["Part", "The whole keyboard"], ["Effect", "Connects to computer 2"], ["Way back", "The key 1 on the keyboard, or Device Center on the other computer"]], ["Switch", ""])
+    : ask2("Keep what the mouse has now?", "The mouse writes everything it has now into its memory: your changes, and also what another program set since it was plugged in.", [["Device", "SteelSeries Rival 3 Gen 2"], ["Part", "DPI, polling rate, lights and buttons"], ["Effect", "Kept when it is unplugged"], ["Way back", "Change a value again, then keep it again"]], ["Keep", "nine::saved"]);
+
+  /* ---------- Hooks ---------- */
+  const mine = () => !!at() || send() !== undefined || !!nine();
+  const page = (d, was) => {
+    if (!mine()) return was;
+    const cut = was.lastIndexOf('<p class="footnote">'), put = h => cut < 0 ? was + h : was.slice(0, cut) + h + was.slice(cut);
+    if (d.id === MOUSE) return was.replace(/<div class="banner[\s\S]*$/, "").replace(/<div class="group-title">[\s\S]*$/, "") + sendPage();
+    if (d.id === VIAL) return was.slice(0, was.indexOf('<div class="group-title">')) + fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true })]) + extra[VIAL]() + `<p class="footnote">Every setting shows what the keyboard last confirmed.</p>`;
+    if (d.id === KEYS) { const k = at(), top = was.indexOf('<div class="group-title">'), w = crash() ? was.slice(0, top) + crash() + was.slice(top) : was, c = w.lastIndexOf('<p class="footnote">');
+      return w.slice(0, c) + fgrp(k === "open" ? "Opened by you" : "Not certain on this model", k === "open" ? [openRow] : [k === "close" ? closed : "", tryRow]) + w.slice(c); }
+    if (d.id === SIDE) return put(fgrp("Colours", [link("Colour of each key", "4 changed", "sub:nine-colours")]));
+    return extra[d.id] ? put(extra[d.id]()) : was;
+  };
+  const open = () => S.sub === "try" && !!at() || !!subs[S.sub];
+  const sub = () => subs[S.sub] ? subs[S.sub]() : (pages[at()] || pages.start)();
+  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${TITLES[S.sub] || "Try it"}</span>`;
+  document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-sub=try]")) S.sub = "try"; }, true);
+  const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
+  const t = k => sc(KEYS, { try: k }, { sub: "try" }), n = (dev, f, o) => sc(dev, { nine: "1", ...f }, o);
+  const scenes = {
+    "Try it": {
+      "try-row": ["The row on the page of the keyboard", sc(KEYS, { try: "row", [KEYS + ".light.keys"]: "breathing/none/2" })], "try-start": ["Before it starts", t("start")], "try-none": ["No old value: nothing is tried", t("none")], "try-sending": ["Sending and asking", t("sending")],
+      "try-ask": ["Did it work?", t("ask")], "try-back": ["Putting it back", t("back")], "try-no": ["No: the old value is back", t("no")], "try-late": ["No answer in 30 seconds", t("late")], "try-other": ["The other number", t("other")],
+      "try-nottaken": ["The keyboard did not take it", t("nottaken")], "try-stuck": ["The old value is not back yet", t("stuck")], "try-yes": ["Yes: open on this keyboard", t("yes")], "try-saved": ["The report is saved", t("saved")],
+      "try-open": ["The setting is open", sc(KEYS, { try: "open", [KEYS + ".light.keys"]: "static/2f6bff/2" })], "try-closed": ["Closed again", sc(KEYS, { try: "close" })],
+      "try-crash": ["After a crash: Home", sc(KEYS, { try: "crash" }, { view: "home" })], "try-crash-page": ["After a crash: the page of the keyboard", sc(KEYS, { try: "crash" })],
+      "try-crash-back": ["After a crash: putting it back", sc(KEYS, { try: "crashback" }, { view: "home" })], "try-crash-stuck": ["After a crash: not connected", sc(KEYS, { try: "crashstuck", "in.state": "unplugged" }, { view: "home" })] },
+    "Send: a device that never answers": {
+      "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },
+    "Nine settings": {
+      "nine-vial": ["Knobs, layout, tapping and holding", n(VIAL)], "nine-knob": ["What each knob does", n(VIAL, {}, { sub: "nine-knob" })],
+      "nine-side": ["The light at the sides", n(SIDE, { "in.zone": "sides" })], "nine-colours": ["Colour of each key", n(SIDE, {}, { sub: "nine-colours" })],
+      "nine-save": ["Keep in the mouse", n(SAVE)], "nine-save-ask": ["Keep: before it is sent", n(SAVE, {}, { dialog: "nine-save" })], "nine-saved": ["Keep: sent", n(SAVE, { nine: "saved" })],
+      "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
+      "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
+  };
+  return { devices, ids: Object.keys(devices), on: mine, page, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+})();
