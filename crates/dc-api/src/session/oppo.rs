@@ -505,6 +505,7 @@ impl Session {
                 }
                 self.read_all().await
             }
+            SessionCommand::Allow(_) => Ok(()),
             SessionCommand::Close => Err(Stop::Closed),
         }
     }
@@ -578,6 +579,7 @@ impl Session {
                 self.deferred.push_back(Held { command, deadline });
                 Ok(())
             }
+            Some(SessionCommand::Allow(_)) => Ok(()),
             // Not dropped: it runs when the session is idle again.
             Some(SessionCommand::Refresh) => {
                 self.refresh_due = true;
@@ -953,7 +955,7 @@ impl Session {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
                 }
-                SessionCommand::Refresh | SessionCommand::Close => {}
+                SessionCommand::Refresh | SessionCommand::Allow(_) | SessionCommand::Close => {}
             }
         }
     }

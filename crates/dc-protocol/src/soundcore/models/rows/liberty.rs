@@ -54,6 +54,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -128,6 +129,7 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
     ],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -176,6 +178,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -232,6 +235,7 @@ pub(in super::super) const LIBERTY_4_PRO: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: Timing {
         tx_gap_ms: 350,
         ..TIMING
@@ -285,6 +289,7 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
     ],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 

@@ -74,6 +74,11 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Only [`super::unread::encode`] calls this, with bytes that it checked.
+    pub(super) fn unread(bytes: Vec<u8>) -> Self {
+        Self { bytes }
+    }
+
     /// The report id (0 when the interface numbers none) and the bytes, zero-padded to `length`, the
     /// length the interface declares for this report. `None` if the bytes do not fit.
     #[must_use]
@@ -1538,6 +1543,14 @@ fn centurion_command(message: &[u8], feature: Option<Feature>) -> Option<(u32, &
         }
         _ => None,
     }
+}
+
+/// The name of this command when it is never sent to the family.
+pub(super) fn denied(family: Family, command: u32) -> Option<&'static str> {
+    let mut never = NEVER_SENT.iter();
+    never
+        .find(|n| n.families.contains(&family) && n.command == command)
+        .map(|n| n.name)
 }
 
 /// The last look at the finished bytes.

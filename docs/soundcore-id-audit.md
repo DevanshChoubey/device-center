@@ -555,7 +555,7 @@ Stays closed, and why:
 | R60i NC | the modes a touch goes through | r60i-control alone: OpenSCQ30's module for it has no such write |
 | Space One | an own equalizer curve | OpenSCQ30 alone |
 | Liberty 4 | equalizer | the maker's app sends the longer body there too (`Cmm2CmdData.p1`); not built |
-| P31i | any change | OpenSCQ30 alone; the R60i NC is a sister model and no source for it |
+| P31i | any change | OpenSCQ30 alone; the R60i NC is a sister model and no source for it. The noise control mode of the P31i and the P40i can be tried (`docs/try-it.md`) |
 | P40i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30 | any change | OpenSCQ30 alone |
 | Life Tune | any change | Gadgetbridge sends three bytes of noise control, OpenSCQ30 four |
 

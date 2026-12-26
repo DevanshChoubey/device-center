@@ -77,6 +77,87 @@ fn allowed(bytes: &[u8]) -> bool {
     guard::allowed(Family::Via, &message(bytes))
 }
 
+/// Command, argument and one more byte of every message that is one, but for those with a test of their own.
+const ALLOWED: [[u8; 3]; 76] = [
+    [0x01, 0, 0],
+    [0x02, 0x02, 0],
+    // The layout options, the knobs and the times for tapping of a Vial keyboard: opened by the owner on 2026-12-26.
+    [0x03, 0x02, 0],
+    [0x03, 0x02, 1],
+    [0x03, 0x02, 2],
+    [0x03, 0x02, 3],
+    [0x03, 0x02, 4],
+    [0x03, 0x02, 5],
+    [0x07, 0x01, 1],
+    [0x07, 0x01, 2],
+    [0x07, 0x02, 1],
+    [0x07, 0x02, 2],
+    [0x07, 0x02, 3],
+    [0x07, 0x02, 4],
+    [0x07, 0x03, 1],
+    [0x07, 0x03, 2],
+    [0x07, 0x03, 3],
+    [0x07, 0x03, 4],
+    [0x07, 0x05, 1],
+    [0x07, 0x05, 2],
+    [0x07, 0x05, 3],
+    [0x08, 0x01, 1],
+    [0x08, 0x01, 2],
+    [0x08, 0x02, 1],
+    [0x08, 0x02, 2],
+    [0x08, 0x02, 3],
+    [0x08, 0x02, 4],
+    [0x08, 0x03, 1],
+    [0x08, 0x03, 2],
+    [0x08, 0x03, 3],
+    [0x08, 0x03, 4],
+    [0x08, 0x05, 1],
+    [0x08, 0x05, 2],
+    [0x08, 0x05, 3],
+    [0x08, 0x80, 0],
+    [0x08, 0x81, 0],
+    [0x08, 0x82, 0],
+    [0x08, 0x83, 0],
+    [0x09, 0, 0],
+    [0x09, 0x01, 0],
+    [0x09, 0x02, 0],
+    [0x09, 0x03, 0],
+    [0x09, 0x05, 0],
+    [0x11, 0, 0],
+    [0xFE, 0, 0],
+    [0xFE, 1, 0],
+    [0xFE, 2, 0],
+    [0xFE, 2, 1],
+    [0xFE, 2, 2],
+    [0xFE, 2, 3],
+    [0xFE, 2, 4],
+    [0xFE, 2, 5],
+    [0xFE, 3, 0],
+    [0xFE, 3, 1],
+    [0xFE, 3, 2],
+    [0xFE, 3, 3],
+    [0xFE, 3, 4],
+    [0xFE, 3, 5],
+    [0xFE, 4, 0],
+    [0xFE, 4, 1],
+    [0xFE, 4, 2],
+    [0xFE, 4, 3],
+    [0xFE, 4, 4],
+    [0xFE, 4, 5],
+    [0xFE, 9, 0],
+    [0xFE, 9, 1],
+    [0xFE, 9, 2],
+    [0xFE, 9, 3],
+    [0xFE, 9, 4],
+    [0xFE, 9, 5],
+    [0xFE, 10, 2],
+    [0xFE, 10, 4],
+    [0xFE, 10, 5],
+    [0xFE, 11, 2],
+    [0xFE, 11, 4],
+    [0xFE, 11, 5],
+];
+
 #[test]
 fn only_the_listed_messages_become_a_frame() {
     let mut allowed_ones = Vec::new();
@@ -92,57 +173,7 @@ fn only_the_listed_messages_become_a_frame() {
             }
         }
     }
-    assert_eq!(
-        allowed_ones,
-        [
-            [0x01, 0, 0],
-            [0x02, 0x02, 0],
-            [0x07, 0x01, 1],
-            [0x07, 0x01, 2],
-            [0x07, 0x02, 1],
-            [0x07, 0x02, 2],
-            [0x07, 0x02, 3],
-            [0x07, 0x02, 4],
-            [0x07, 0x03, 1],
-            [0x07, 0x03, 2],
-            [0x07, 0x03, 3],
-            [0x07, 0x03, 4],
-            [0x07, 0x05, 1],
-            [0x07, 0x05, 2],
-            [0x07, 0x05, 3],
-            [0x08, 0x01, 1],
-            [0x08, 0x01, 2],
-            [0x08, 0x02, 1],
-            [0x08, 0x02, 2],
-            [0x08, 0x02, 3],
-            [0x08, 0x02, 4],
-            [0x08, 0x03, 1],
-            [0x08, 0x03, 2],
-            [0x08, 0x03, 3],
-            [0x08, 0x03, 4],
-            [0x08, 0x05, 1],
-            [0x08, 0x05, 2],
-            [0x08, 0x05, 3],
-            [0x08, 0x80, 0],
-            [0x08, 0x81, 0],
-            [0x08, 0x82, 0],
-            [0x08, 0x83, 0],
-            [0x09, 0, 0],
-            [0x09, 0x01, 0],
-            [0x09, 0x02, 0],
-            [0x09, 0x03, 0],
-            [0x09, 0x05, 0],
-            [0x11, 0, 0],
-            [0xFE, 0, 0],
-            [0xFE, 1, 0],
-            [0xFE, 2, 0],
-            [0xFE, 2, 1],
-            [0xFE, 2, 2],
-            [0xFE, 2, 3],
-            [0xFE, 2, 4],
-            [0xFE, 2, 5],
-        ]
-    );
+    assert_eq!(allowed_ones, ALLOWED);
     let mut longer = message(&[1]);
     longer[32] = 1;
     assert!(!guard::allowed(Family::Via, &longer));
@@ -190,11 +221,10 @@ fn a_change_has_only_its_own_bytes() {
 
 #[test]
 fn what_erases_or_unlocks_is_never_a_frame() {
-    // Which keys are held, layout options and indication, the resets of the map, the memory and the macros, the
+    // Which keys are held, indication, the resets of the map, the memory and the macros, the
     // bootloader, the macros, the whole map, the knobs, the firmware update of one maker. Those of Vial are below.
-    let never: [&[u8]; 13] = [
+    let never: [&[u8]; 12] = [
         &[2, 3],
-        &[3, 2],
         &[3, 5],
         &[6],
         &[0x0A],
@@ -213,15 +243,22 @@ fn what_erases_or_unlocks_is_never_a_frame() {
             assert!(!allowed(&[start, &[0, next, 4, 0]].concat()));
         }
     }
-    // Vial: its knobs, its lock, its settings.
-    for command in 3..=u8::MAX {
+    // Vial: its lock, the reset of its settings, and more functions of its keys. The owner opened the knobs (3, 4) and the times for
+    // tapping (9 to 11) on 2026-12-26; of the settings only those that are known (`extras.rs`).
+    let opened = [3, 4, 9, 0x0A, 0x0B];
+    for command in (3..=u8::MAX).filter(|c| !opened.contains(c)) {
         for next in 0..=u8::MAX {
             assert!(!allowed(&[0xFE, command, next]));
         }
     }
+    let known = [2, 4, 5, 6, 7, 18, 19, 20, 22, 23, 24, 25, 26, 27];
+    for id in (0..=u8::MAX).filter(|id| !known.contains(id)) {
+        assert!(!allowed(&[0xFE, 0x0A, id]) && !allowed(&[0xFE, 0x0B, id, 0, 1]));
+    }
     // A key that starts the firmware update or erases the memory when it is pressed.
     for code in [[0x7C, 0], [0x7C, 3], [0x5C, 0], [0x5C, 0xDF]] {
         assert!(!allowed(&[5, 0, 0, 0, code[0], code[1]]));
+        assert!(!allowed(&[0xFE, 4, 0, 0, 0, code[0], code[1]]));
     }
     // What a maker made of its own, and the sound. The light below, the LED matrix and the light before version 11 left
     // this list on 2026-12-24, when the coordinator opened them on the owner's general request, where two sources agree.

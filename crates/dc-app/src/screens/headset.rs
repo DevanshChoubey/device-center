@@ -3,15 +3,18 @@
 //! Disconnect, Forget or About.
 
 use dc_api::headsets::HeadsetSnapshot;
-use egui::Ui;
+use egui::{Id, Ui};
 
 use super::Intent;
+use super::headphones::footnote_of;
 use super::hero::{Hero, hero_card};
+use super::input::unread::Sends;
 use super::kit::draw_page;
 use crate::core::AppCore;
+use crate::headsets::SendIntent;
 use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
-use crate::view::headset;
+use crate::view::headset::{self, KEEP_SUB, KEEP_TITLE};
 use crate::view::home::recognised;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -56,6 +59,23 @@ pub fn show(
             BannerKind::Info
         };
         banner(ui, kind, &note.title, &note.text, svgs, pal);
+    }
+    let state = core.headsets.send_state(id);
+    if let Some(page) = headset::unread_page(headset, state, &now) {
+        let draw = Sends {
+            id: Id::new(("headset", id)),
+            tone,
+            pal,
+        };
+        let sent = draw.rows(ui, &page, svgs).map(SendIntent::Send);
+        if let Some(dial) = headset::dial(headset, core.headsets.ask(id)) {
+            draw_page(ui, id, (name, tone), &dial, svgs, pal);
+        }
+        let keeps = headset::keep_row(headset, state, &now)
+            .is_some_and(|(can, line)| draw.keep(ui, KEEP_TITLE, KEEP_SUB, (can, &line), svgs));
+        footnote_of(ui, &page.footnote, pal);
+        let sent = sent.or(keeps.then_some(SendIntent::AskKeep));
+        return sent.map(|step| Intent::SendHeadset(id, step));
     }
     let page = headset::page(headset, core.headsets.ask(id), &now);
     draw_page(ui, id, (name, tone), &page, svgs, pal)

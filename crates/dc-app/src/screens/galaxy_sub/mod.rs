@@ -81,7 +81,8 @@ pub fn show(
         | SubPage::SoundCorrection
         | SubPage::SoundPresets
         | SubPage::SonyTouch
-        | SubPage::OppoTouch => None,
+        | SubPage::OppoTouch
+        | SubPage::TryIt => None,
     };
     open.or(intent)
 }

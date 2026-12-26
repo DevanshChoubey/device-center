@@ -4,6 +4,7 @@
 //! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
+pub mod extras;
 mod keys;
 pub mod macros;
 mod names;
@@ -11,6 +12,8 @@ mod page;
 mod rows;
 #[cfg(test)]
 mod tests;
+pub mod trial;
+pub mod unread;
 
 pub use keys::{
     ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
@@ -40,7 +43,7 @@ use dc_core::{
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
-use super::headset::Banner;
+pub use super::headset::Banner;
 use super::home::{Card, Standing, Via, tone};
 use super::kit::sentence;
 use super::nav::{NavItem, NavSub, ring};

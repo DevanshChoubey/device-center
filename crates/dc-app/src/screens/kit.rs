@@ -59,6 +59,10 @@ pub fn show(
 ) -> Option<Intent> {
     let (at, tz) = core.now();
     let page = crate::view::brands::page(device, &core.writes, &Now { at, tz })?;
+    let page = match core.buds_trials.trials(device.id).opened {
+        Some(opened) => crate::view::buds_trial::beside(page, &opened),
+        None => page,
+    };
     draw(ui, core, device, &page, svgs, pal)
 }
 

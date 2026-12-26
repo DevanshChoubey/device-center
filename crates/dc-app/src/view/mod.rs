@@ -8,6 +8,7 @@
 pub mod add;
 pub mod batteries;
 pub mod brands;
+pub mod buds_trial;
 pub mod connection;
 pub mod device;
 pub mod galaxy;

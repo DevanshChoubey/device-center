@@ -5,6 +5,7 @@
 
 pub mod airpods;
 pub mod bose;
+pub mod buds_trial;
 pub mod cambridge;
 pub mod edifier;
 pub mod gaia;

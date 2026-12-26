@@ -12,6 +12,7 @@ use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
+use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
@@ -41,6 +42,12 @@ enum Order {
         id: DeviceId,
         setting: HeadsetSetting,
         done: Completer<WriteOutcome>,
+    },
+    /// To a headset that cannot confirm it.
+    Send {
+        id: DeviceId,
+        what: HeadsetUnread,
+        done: Completer<HeadsetSent>,
     },
 }
 
@@ -227,11 +234,30 @@ impl Headsets {
         ticket
     }
 
+    /// Sends something to a headset that never says what it is set to ([`HeadsetSnapshot::sends`]), once. The ticket is answered once it went
+    /// out while the dongle said that the headset is on. Nobody can say whether the headset took it.
+    #[must_use]
+    pub fn send_unread(&self, id: &DeviceId, what: HeadsetUnread) -> Ticket<HeadsetSent> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Send {
+            id: *id,
+            what,
+            done,
+        });
+        ticket
+    }
+
     /// Queues an order. One that does not fit any more is answered at once.
     fn order(&self, order: Order) {
         let Some(orders) = &self.orders else { return };
-        if let Err(TrySendError::Full(Order::Set { done, .. })) = orders.try_send(order) {
-            done.complete(Err(ApiError::TooManyRequests));
+        match orders.try_send(order) {
+            Err(TrySendError::Full(Order::Set { done, .. })) => {
+                done.complete(Err(ApiError::TooManyRequests));
+            }
+            Err(TrySendError::Full(Order::Send { done, .. })) => {
+                done.complete(Err(ApiError::TooManyRequests));
+            }
+            Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
         }
     }
 }
@@ -303,6 +329,9 @@ impl Worker {
                     Ok(Order::Set { id, setting, done }) => {
                         done.complete(self.set(id, setting));
                     }
+                    Ok(Order::Send { id, what, done }) => {
+                        done.complete(self.send(id, what));
+                    }
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -325,7 +354,7 @@ impl Worker {
             let id = peripheral_id(&self.key, Source::HeadsetDongle, &dongle.identity);
             here.push(id);
             let known = self.known.entry(id).or_insert_with(|| Known {
-                snapshot: HeadsetSnapshot::new(id, dongle.model),
+                snapshot: HeadsetSnapshot::new(id, dongle.model, dongle.product),
                 dongle: dongle.clone(),
                 features: Features::default(),
                 held: None,
@@ -351,6 +380,7 @@ impl Worker {
             if known.plugged && !here.contains(id) {
                 known.plugged = false;
                 known.held = None;
+                known.snapshot.forget_sent();
                 known.snapshot.is_gone(HeadsetState::Unplugged, now);
                 self.shared.publish(&known.snapshot);
             }
@@ -429,6 +459,28 @@ impl Worker {
             }
             self.shared.publish(&known.snapshot);
         }
+    }
+
+    fn send(&mut self, id: DeviceId, what: HeadsetUnread) -> Result<HeadsetSent, ApiError> {
+        let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
+        let (model, product) = (known.dongle.model, known.dongle.product);
+        let frame = unread::frame(model, product, what, known.snapshot.can_keep)?;
+        if !known.plugged || !self.open {
+            return Err(ApiError::NotConnected);
+        }
+        let session = Session {
+            bus: &*self.bus,
+            dongle: &known.dongle,
+            clock: &self.clock,
+            stop: &self.shared.stop,
+        };
+        let result = session.send(&mut known.snapshot, &mut known.features, &frame);
+        let at = self.clock.now();
+        if result.is_ok() {
+            known.snapshot.was_sent(what, at);
+        }
+        self.shared.publish(&known.snapshot);
+        result.map(|()| HeadsetSent { what, at })
     }
 
     fn set(&mut self, id: DeviceId, setting: HeadsetSetting) -> Result<WriteOutcome, ApiError> {

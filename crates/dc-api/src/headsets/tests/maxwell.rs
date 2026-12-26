@@ -85,7 +85,7 @@ fn a_maxwell_is_read_in_full() {
     assert_eq!(s.extras.len(), 1);
     assert_eq!(s.extras[0].offer.what, Extra::NoiseFilter);
     assert_eq!(s.extras[0].reading, read(WriteState::Confirmed(2), 0));
-    assert!(!s.not_tried);
+    assert_eq!(s.tried, Tried::ByOthers);
     let said = s.settings_not_tried().unwrap();
     assert!(said.starts_with("Others have changed"), "{said}");
     assert!(rig.recorded.finished());

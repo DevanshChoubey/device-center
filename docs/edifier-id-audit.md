@@ -180,8 +180,8 @@ New commands, sent only to a model listed with them:
 | Atom Max | V2 plain, GATT | battery, version, noise control group `10` | `10 01` and `10 05` only (its capture L83, L90); it infers the others |
 | 花再 Evo Pro | V2 XOR | batteries, version, noise control group `1B` | modes 1 to 6 (HyperEars L113-L150, edifier-fit900nb L150) |
 | FitBuds Turbo | V2 plain | batteries, noise control group `1B`, game mode | modes 1 to 6 (HyperEars L152-L168, edifier-fit900nb L150) |
-| NeoBuds Evo | V2 XOR | batteries, version, noise control group `1F`, game mode, equalizer | modes 1 to 6 (NeoBuds-Connect L70-L90, edifier-fit900nb L151) |
-| W200BT Plus | V1 | battery, version, equalizer | nothing: one source |
+| NeoBuds Evo | V2 XOR | batteries, version, noise control group `1F`, game mode, equalizer | modes 1 to 6 (NeoBuds-Connect L70-L90, edifier-fit900nb L151). Since 2026-12-26 equalizer presets 0 to 2 and game mode: **official**, NeoBuds-Connect L144-L145 names Edifier's app 8.5.6 with class and address (`guard::FROM_THE_APP`). Nobody is known to have tried them, and the app says so. Preset 3 is a person's own curve: read only |
+| W200BT Plus | V1 | battery, version, equalizer | nothing: one source. The presets can be tried (`docs/try-it.md`) |
 | FitClip Ultra | V2 XOR | batteries, game mode | nothing. Noise control is never asked for: the earbuds drop the link at `CC` (EncoDeck `EdifierProfiles.cs` L86) |
 | NeoBuds Pro 3 | V2 XOR | batteries | nothing: they report noise control group `20`, which nobody explains |
 
@@ -199,7 +199,7 @@ question (`08`, `D5`) with the value asked for; the answer to the change makes t
 serial service. Headphones may stay silent during a voice prompt; a quick second change can then be "not confirmed".
 
 **Left out, and what is missing.** LDAC changes (they interrupt the audio; one capture, no confirmation). The
-equalizer of the W830NB (only value 0 is on record), NeoBuds Evo and FitBuds Turbo, and the sound mode of these two (one source each). Custom
+equalizer of the W830NB (only value 0 is on record) and the FitBuds Turbo, and the sound mode of the latter (one source each). Custom
 equalizer curves, touch controls, the ambient level.
 
 ## Never sent

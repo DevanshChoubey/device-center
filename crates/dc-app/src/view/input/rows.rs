@@ -1,5 +1,6 @@
 //! The rows the page kit does not have: resolutions, DPI stages and lights; and every setting in words.
 
+use super::trial::TrialRow;
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
     LightZone, NEVER_FREED, WheelMode, key_light_words, lift_word,
@@ -35,6 +36,17 @@ pub enum InputRow {
         sub: String,
         /// The page.
         page: InputSub,
+    },
+    /// A row with a button: something to try, or what a trial opened.
+    Button {
+        /// The title.
+        title: String,
+        /// The line under it.
+        sub: String,
+        /// The button.
+        label: &'static str,
+        /// What it does.
+        does: TrialRow,
     },
     /// Only the line about a write of the rows above.
     Line {

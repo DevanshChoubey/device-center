@@ -55,6 +55,18 @@ pub enum InputPage {
     },
 }
 
+impl InputPage {
+    /// The footnote under the last group.
+    #[must_use]
+    pub fn footnote(&self) -> Option<&str> {
+        match self {
+            Self::Groups { footnote, .. } => Some(footnote),
+            Self::Profile { rest, .. } => rest.footnote(),
+            Self::Notice(_) | Self::Loading { .. } | Self::Nothing => None,
+        }
+    }
+}
+
 /// How the reading of what the keys do stands.
 #[derive(Debug, Clone, Copy)]
 pub enum KeysRead<'a> {

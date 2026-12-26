@@ -5,8 +5,9 @@
 //! comes from the snapshot: `Unsupported` with dc-api's reason where a setting is not offered.
 
 use dc_api::headsets::{
-    Asked, Balance, Extra, ExtraReading, HeadsetSetting, HeadsetSnapshot, HeadsetState,
-    LEVEL_WHILE_CHARGING, Values,
+    Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Values, headset_levels,
+    headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
@@ -16,6 +17,7 @@ use egui::Color32;
 use super::device::{BatteryView, FreshKind, FreshLine, Level, level, read_error_note};
 use super::galaxy::WriteLine;
 use super::home::{Card, Standing, Via, tone};
+use super::input::unread::{UnreadLine, UnreadPage, UnreadRow};
 use super::kit::{
     Choice, Face, Group, ModeStrip, Opt, Page, Range, Row, SETTINGS_GROUP, Skeleton, Slider,
     Switch, VALUE_SKELETON, Value, read_error_words, sentence,
@@ -26,13 +28,14 @@ use super::notices::{
     self, About, Alert, AlertKind, AlertSub, Attention, Event, Key, Notice, is_well, severity,
     stand,
 };
-use super::time::{Now, at_phrase, day_time};
+use super::time::{Now, at_phrase, clock_time, day_time};
 use crate::paint::svg::Art;
 use crate::route::Route;
 use crate::theme::tokens::ToneFamily;
 
 /// The line under the name.
-const MODEL_LINE: &str = "Headset with a USB dongle";
+/// The line under the name of a headset.
+pub const MODEL_LINE: &str = "Headset with a USB dongle";
 /// The same of a pair of earbuds.
 const EARBUDS_LINE: &str = "Earbuds with a USB dongle";
 /// Before the footnote of earbuds: what the level of the case is.
@@ -482,6 +485,136 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
             None => note,
         }),
     }
+}
+
+// ---- What can only be sent
+
+/// The title of the group that keeps.
+pub const KEEP_TITLE: &str = "Keep in the headset";
+
+/// The rows of a headset that never says what it is set to (design/mock/try-it.js, `send-*`, approved 2026-12-26 by the coordinator, under
+/// the owner's delegation); `None` for every other one, and for one that cannot be opened.
+#[must_use]
+pub fn unread_page(
+    s: &HeadsetSnapshot,
+    state: SendState<'_>,
+    now: &Now,
+) -> Option<UnreadPage<HeadsetUnread>> {
+    let offers = s.sends.filter(|_| s.state != HeadsetState::NoAccess)?;
+    let enabled = s.state == HeadsetState::On && state.waits.is_none();
+    let row = |group, title, sub, values: Vec<(String, HeadsetUnread)>, ours| UnreadRow {
+        group,
+        title,
+        sub,
+        waits: values.iter().position(|v| Some(v.1) == state.waits),
+        values,
+        enabled,
+        line: send_line(offers, state, ours, now),
+    };
+    let levels = headset_levels(offers).into_iter();
+    let levels: Vec<_> = levels.map(|(name, what)| (name.to_owned(), what)).collect();
+    let times = offers.power_off.iter().map(|m| {
+        let name = if *m == 0 { minutes(0) } else { m.to_string() };
+        (name, HeadsetUnread::PowerOff(*m))
+    });
+    let sidetone: fn(HeadsetUnread) -> bool = |w| matches!(w, HeadsetUnread::Sidetone(_));
+    let power: fn(HeadsetUnread) -> bool = |w| matches!(w, HeadsetUnread::PowerOff(_));
+    let mut rows = Vec::new();
+    if !levels.is_empty() {
+        rows.push(row("Microphone", SIDETONE, SIDETONE_SUB, levels, sidetone));
+    }
+    rows.push(row(
+        "Power",
+        POWER_OFF,
+        POWER_OFF_SUB,
+        times.collect(),
+        power,
+    ));
+    Some(UnreadPage {
+        banner: Banner {
+            warn: false,
+            title: "This headset never says what it is set to.".to_owned(),
+            text: "Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has."
+                .to_owned(),
+        },
+        rows,
+        footnote: "There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on."
+            .to_owned(),
+    })
+}
+
+/// What was asked of such a headset here.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SendState<'a> {
+    /// What is on its way.
+    pub waits: Option<HeadsetUnread>,
+    /// What could not be sent, and why.
+    pub failed: Option<(HeadsetUnread, &'a ApiError)>,
+    /// What was sent last.
+    pub last: Option<HeadsetSent>,
+}
+
+fn send_line(
+    offers: &HeadsetOffers,
+    state: SendState<'_>,
+    ours: fn(HeadsetUnread) -> bool,
+    now: &Now,
+) -> UnreadLine {
+    let words = |what| headset_unread_line(offers, what);
+    if let Some(what) = state.waits.filter(|w| ours(*w)) {
+        return UnreadLine::Waits(format!("Sending {}\u{2026}", words(what)));
+    }
+    if let Some((_, why)) = state.failed.filter(|(what, _)| ours(*what)) {
+        return UnreadLine::Failed(sentence(&why.to_string()), true);
+    }
+    let Some(sent) = state.last.filter(|sent| ours(sent.what)) else {
+        return UnreadLine::None;
+    };
+    let time = clock_time(sent.at, &now.tz);
+    UnreadLine::Sent(if sent.what == HeadsetUnread::Keep {
+        format!("Sent at {time}. The headset does not say whether it kept them.")
+    } else {
+        let what = words(sent.what);
+        format!("Sent at {time}: {what}. The headset does not say whether it took it.")
+    })
+}
+
+/// Whether the headset can be told to keep what it has now, and the line about it; `None` where there is nothing to keep.
+#[must_use]
+pub fn keep_row(
+    s: &HeadsetSnapshot,
+    state: SendState<'_>,
+    now: &Now,
+) -> Option<(bool, UnreadLine)> {
+    let offers = s.sends?;
+    let line = send_line(offers, state, |w| w == HeadsetUnread::Keep, now);
+    let can = s.can_keep && s.state == HeadsetState::On && state.waits.is_none();
+    (s.can_keep || line != UnreadLine::None).then_some((can, line))
+}
+
+/// The line under "Keep these changes".
+pub const KEEP_SUB: &str = "This headset can forget them when it is switched off. Everything it has now is kept, also what another program set.";
+
+/// Only its own dial, for a headset whose settings are not read.
+#[must_use]
+pub fn dial(s: &HeadsetSnapshot, ask: Ask<'_>) -> Option<Page<HeadsetSetting>> {
+    if refusal(&s.balance).is_some() {
+        return None;
+    }
+    let rows = Rows {
+        s,
+        ask,
+        name: name(s),
+        enabled: false,
+    };
+    Some(Page::Groups {
+        groups: vec![Group {
+            title: "Game and chat".to_owned(),
+            rows: vec![rows.balance(true)],
+            note: None,
+        }],
+        footnote: None,
+    })
 }
 
 /// The footnote: what the values are, or why nothing can be changed.

@@ -33,6 +33,7 @@ use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
+use crate::view::input::trial::TrialIntent;
 use crate::view::time::Now;
 use crate::view::tray_batteries::TrayList;
 use crate::writes::Writes;
@@ -177,6 +178,8 @@ pub struct AppCore {
     pub headsets: HeadsetHub,
     /// The mice and keyboards on USB.
     pub input_devices: InputHub,
+    /// What can be tried on earbuds and headphones.
+    pub buds_trials: crate::buds_trials::BudsHub,
     /// "Check my device": the check of the open page.
     pub checks: Checks,
     /// Our own named sets of settings.
@@ -275,6 +278,7 @@ impl AppCore {
             // The app starts it (`run`); a test gives its own.
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
+            buds_trials: crate::buds_trials::BudsHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
             one_colour: OneColour::default(),
@@ -487,6 +491,8 @@ impl AppCore {
         changed |= self.headsets.tick();
         let system = self.batteries.others(&self.devices, &[], &[]);
         changed |= self.input_devices.tick(&system);
+        let listed = self.devices.iter().map(|d| d.id);
+        changed |= self.buds_trials.poll(self.manager.as_ref(), listed);
         self.follow_notices();
         let input_due = self.show_input();
         let booting = self.booting() || self.closing.is_some();
@@ -555,6 +561,7 @@ impl AppCore {
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
             Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            // The settings were read on the page before it, and are read again by the trial.
             Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
                 if seen =>
             {
@@ -1299,6 +1306,7 @@ impl AppCore {
         self.music.cancel();
         self.two_devices = None;
         self.input_devices.keep_changes();
+        self.headsets.cancel();
     }
 
     /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.
@@ -1357,6 +1365,14 @@ impl AppCore {
                 self.add.leave();
             }
             if matches!(self.route, Route::Check(_)) {
+                self.checks.leave();
+            }
+            if matches!(self.route, Route::Input(_, InputSub::Try(_))) {
+                self.input_devices.leave_trial_page();
+                self.checks.leave();
+            }
+            if matches!(self.route, Route::Sub(_, SubPage::TryIt)) {
+                self.buds_trials.leave_page();
                 self.checks.leave();
             }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
@@ -1425,6 +1441,72 @@ impl AppCore {
     pub(crate) fn save_check(&mut self) {
         let day = crate::view::time::day(self.clock.now(), &self.tz);
         self.checks.save(&day);
+    }
+
+    /// Does a step of "Try it": the page to go to, and a text to copy.
+    pub(crate) fn apply_trial(&mut self, step: TrialIntent) -> (Option<Route>, Option<String>) {
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, self.input_devices.trial_report());
+            }
+            TrialIntent::Save => {
+                self.save_trial(self.input_devices.trial_report());
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.input_devices.apply_trial(step);
+            }
+        }
+        (None, None)
+    }
+
+    fn save_trial(&mut self, report: Option<String>) {
+        if let Some(text) = report {
+            let day = crate::view::time::day(self.clock.now(), &self.tz);
+            let name = dc_api::input_devices::trial_file_name(&day);
+            self.checks.save_text(text, name);
+        }
+    }
+
+    /// Does a step of "Try it" on earbuds: the page to go to, and a text to copy.
+    pub(crate) fn apply_buds_trial(
+        &mut self,
+        step: TrialIntent,
+    ) -> (Option<Route>, Option<String>) {
+        let report = |core: &Self| core.buds_trials.view().and_then(|v| v.report.clone());
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, report(self));
+            }
+            TrialIntent::Save => {
+                let report = report(self);
+                self.save_trial(report);
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.buds_trials.apply(self.manager.as_ref(), step);
+            }
+        }
+        (None, None)
+    }
+
+    /// Changes a setting that a trial opened on earbuds.
+    pub(crate) fn set_opened(&mut self, id: DeviceId, value: dc_api::buds_trials::BudsValue) {
+        self.buds_trials.set(self.manager.as_ref(), id, value);
     }
 
     /// What the pages call device `id`.

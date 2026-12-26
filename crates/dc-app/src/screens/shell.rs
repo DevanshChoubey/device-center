@@ -191,6 +191,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SendHeadset(id, step)) => {
+            core.headsets.send(id, step);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::WriteHeadset(id, setting)) => {
             core.changed_by_hand(id, &dc_api::scenes::Item::Headset(setting));
             core.headsets.request(id, setting);
@@ -200,6 +205,21 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         Some(Intent::WriteInput(id, setting)) => {
             core.changed_by_hand(id, &dc_api::scenes::Item::Input(setting.clone()));
             core.input_devices.request(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Extra(id, ask)) => {
+            core.input_devices.ask_extra(id, ask);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Leave(id, step)) => {
+            core.input_devices.apply_leave(id, step);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Unread(id, step)) => {
+            core.input_devices.apply_unread(id, step);
             ui.ctx().request_repaint();
             None
         }
@@ -346,6 +366,27 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_action(step)
         }
+        Some(Intent::Trial(step)) => {
+            ui.ctx().request_repaint();
+            let (route, copied) = core.apply_trial(step);
+            if let Some(text) = copied {
+                ui.ctx().copy_text(text);
+            }
+            route
+        }
+        Some(Intent::BudsTrial(step)) => {
+            ui.ctx().request_repaint();
+            let (route, copied) = core.apply_buds_trial(step);
+            if let Some(text) = copied {
+                ui.ctx().copy_text(text);
+            }
+            route
+        }
+        Some(Intent::SetOpened(id, value)) => {
+            ui.ctx().request_repaint();
+            core.set_opened(id, value);
+            None
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -423,6 +464,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                     InputSub::Depth => input::has_depths(s, read),
                     InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
                     InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
+                    // How it ended is shown also when there is nothing to try any more.
+                    InputSub::Try(_) | InputSub::Knobs | InputSub::OwnKeys => true,
                 })
             });
             match (now, there) {
@@ -516,6 +559,12 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         // computer's, the same for every family, and so is the codec.
         SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
         SubPage::About | SubPage::Microphone | SubPage::Connection => false,
+        // One whose trial is over, or was closed again, has the page too.
+        SubPage::TryIt => {
+            is_galaxy(device)
+                || (core.buds_trials.trials(id).can.is_none()
+                    && core.buds_trials.view_of(id).is_none())
+        }
     };
     if mismatched {
         core.go(Route::Device(id));
@@ -778,6 +827,11 @@ fn screen(
             InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
             InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
             InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),
+            InputSub::Knobs | InputSub::OwnKeys => {
+                let own = page == InputSub::OwnKeys;
+                super::input::extras::knobs(ui, core, s, own, svgs, pal)
+            }
+            InputSub::Try(trial) => super::input::trial::show(ui, core, s, trial, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),
@@ -819,7 +873,8 @@ fn sub_screen(
         | SubPage::SoundCorrection
         | SubPage::SoundPresets
         | SubPage::SonyTouch
-        | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::OppoTouch
+        | SubPage::TryIt => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 

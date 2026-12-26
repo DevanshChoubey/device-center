@@ -22,6 +22,16 @@ dcx set <id-or-name> voice-notifications on       # or off
 dcx watch <id-or-name>            # a line per change, until Ctrl-C
 dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
+dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
+dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
+dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
+dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
+dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
+dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
+dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
+dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
+dcx headset send <id-or-name>     # what can be sent to an Arctis headset that never says what it is set to
+dcx headset send <id-or-name> sidetone low --keep # it cannot be checked; --keep: also after it was switched off
 dcx check <id-or-name>            # "Check my device": which step fails, as a report without names or addresses
 dcx report <id-or-name>           # "Report that it works": writes the text and a link, sends nothing
 dcx record <id-or-name> --out capture.txt

@@ -54,7 +54,7 @@ use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
 use dc_protocol::soundcore::messages::{
     Message, Request, SoundModes, SoundcoreHost, State, decode,
 };
-use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::soundcore::models::{SoundcoreModel, row};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -502,8 +502,18 @@ impl Session {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh => self.init().await,
+            SessionCommand::Allow(tried) => self.allow(tried).await,
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Uses the other row of the model, if it has one.
+    async fn allow(&mut self, tried: bool) -> Result<(), Stop> {
+        if let Some(model) = row(self.model.id, tried) {
+            self.model = model;
+            self.init().await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
@@ -545,7 +555,7 @@ impl Session {
                 let _ = reply.send(Err(ApiError::TooManyRequests));
                 Ok(())
             }
-            Some(command @ SessionCommand::Set(..)) => {
+            Some(command @ (SessionCommand::Set(..) | SessionCommand::Allow(_))) => {
                 self.deferred.push_back(command);
                 Ok(())
             }
@@ -898,7 +908,7 @@ impl Session {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
                 }
-                SessionCommand::Refresh | SessionCommand::Close => {}
+                SessionCommand::Refresh | SessionCommand::Allow(_) | SessionCommand::Close => {}
             }
         }
     }

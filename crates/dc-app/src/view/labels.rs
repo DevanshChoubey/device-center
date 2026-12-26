@@ -28,6 +28,7 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::SonyTouch => crate::view::sony_touch::TITLE,
         // design/mock/index.html `SUB_TITLE["o-touch"]`, G142.
         SubPage::OppoTouch => crate::view::oppo::touch::TITLE,
+        SubPage::TryIt => crate::view::input::trial::TRY,
     }
 }
 

@@ -87,6 +87,14 @@ pub(crate) enum Command {
         #[command(subcommand)]
         change: Change,
     },
+    /// Try, on your own earbuds or headphones, a setting that only one source shows for the model. The old value is saved first and goes
+    /// back unless you say that it worked. Without a command it lists what can be tried and what is open.
+    Try {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<crate::buds_try::BudsTry>,
+    },
     /// Connect a paired device to this computer.
     Connect {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.

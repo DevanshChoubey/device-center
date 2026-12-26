@@ -18,6 +18,9 @@ impl AppCore {
             || self.finds.dialog().is_some()
             || self.input_devices.put_back_dialog().is_some()
             || self.input_devices.delete_dialog().is_some()
+            || self.input_devices.keep_dialog().is_some()
+            || self.input_devices.leave_dialog().is_some()
+            || self.headsets.keep_dialog().is_some()
             || self.keep_dialog().is_some()
             || self.two_devices_dialog().is_some()
     }

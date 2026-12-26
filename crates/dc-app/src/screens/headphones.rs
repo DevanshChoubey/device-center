@@ -95,10 +95,13 @@ pub fn show(
         }
         // A brand whose settings the page kit draws (`view::brands`).
         if crate::view::brands::has_page(device) {
+            let put_right = super::buds_trial::banner(ui, core, Some(device), svgs, pal);
             let write = super::kit::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
+            let tried = super::buds_trial::on_page(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
-            return open.or(write).or(go).or(forget);
+            let asked = open.or(put_right).or(write).or(tried);
+            return asked.or(go).or(forget);
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
@@ -297,7 +300,7 @@ fn more(
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
                 // Never in these lists: `screens::soundfix::more_row` draws that row below.
                 // The Sound page has the presets' row.
-                SubPage::SoundCorrection | SubPage::SoundPresets => continue,
+                SubPage::SoundCorrection | SubPage::SoundPresets | SubPage::TryIt => continue,
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -319,7 +322,8 @@ fn more(
                 | SubPage::SoundCorrection
                 | SubPage::SoundPresets
                 | SubPage::SonyTouch
-                | SubPage::OppoTouch => more_row.sub.as_deref(),
+                | SubPage::OppoTouch
+                | SubPage::TryIt => more_row.sub.as_deref(),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),

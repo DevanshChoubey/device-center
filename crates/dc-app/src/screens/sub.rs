@@ -90,7 +90,7 @@ pub fn show(
             SubPage::OppoTouch => crate::view::oppo::touch::has_page(device),
             SubPage::About => crate::view::oppo::has_page(device),
             // This computer's, whatever the app knows of the device's settings.
-            SubPage::SoundCorrection => true,
+            SubPage::SoundCorrection | SubPage::TryIt => true,
             SubPage::Sound
             | SubPage::Controls
             | SubPage::Battery
@@ -158,6 +158,7 @@ pub fn show(
             }
             SubPage::SonyTouch => crate::screens::sony_touch::show(ui, core, device, svgs, pal),
             SubPage::OppoTouch => crate::screens::oppo::touch::show(ui, core, device, svgs, pal),
+            SubPage::TryIt => crate::screens::buds_trial::show(ui, core, device, svgs, pal),
         };
         open.or(intent)
     })

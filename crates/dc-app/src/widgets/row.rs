@@ -153,11 +153,14 @@ fn row_core(
     } else {
         WidgetType::Label
     };
-    response.widget_info(|| WidgetInfo::labeled(kind, act != Some(false), spec.title));
+    // A row of one line (the mock's `.row` with a `.row-sub` alone) is called what the line says.
+    let bare = spec.title.is_empty();
+    let name = spec.sub.filter(|_| bare).unwrap_or(spec.title);
+    response.widget_info(|| WidgetInfo::labeled(kind, act != Some(false), name));
     if clickable {
         response.clone().on_hover_cursor(CursorIcon::PointingHand);
     }
-    if let Some(sub) = spec.sub {
+    if let Some(sub) = spec.sub.filter(|_| !bare) {
         // The second line is read aloud with the title.
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_description(sub));
@@ -204,7 +207,12 @@ fn row_core(
         (Some(g), _) => Some(g.size().y),
         (None, _) => None,
     };
-    let text_height = title.size().y + sub_height.map_or(0.0, |h| ROW_SUB_MARGIN_TOP + h);
+    let over = if bare {
+        0.0
+    } else {
+        title.size().y + ROW_SUB_MARGIN_TOP
+    };
+    let text_height = sub_height.map_or(title.size().y, |h| over + h);
 
     // The height this row wants; when it is not the one just allocated, draw again at it.
     let wanted = (text_height.max(used.height()) + 2.0 * ROW_PAD_Y).max(ROW_MIN_HEIGHT);
@@ -223,7 +231,7 @@ fn row_core(
         icon_chip(ui, svgs, icon, color, pos2(inner.left(), middle));
     }
     let top = middle - text_height / 2.0;
-    let sub_top = top + title.size().y + ROW_SUB_MARGIN_TOP;
+    let sub_top = top + over;
     if let Some(RowLoading::Sub(width)) = loading {
         let size = vec2(width, SUB_BLOCK.0);
         let block = Rect::from_min_size(

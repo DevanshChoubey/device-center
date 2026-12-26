@@ -465,7 +465,8 @@ fn more(
                 | crate::route::SubPage::Battery
                 | crate::route::SubPage::SonyTouch
                 | crate::route::SubPage::SoundPresets
-                | crate::route::SubPage::OppoTouch => (Icon::About, ABOUT_COLOR),
+                | crate::route::SubPage::OppoTouch
+                | crate::route::SubPage::TryIt => (Icon::About, ABOUT_COLOR),
             };
             // The Microphone and Connection rows' lines are the sound system's, read now.
             let codec_sub;
@@ -487,7 +488,8 @@ fn more(
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery
                 | crate::route::SubPage::SonyTouch
-                | crate::route::SubPage::OppoTouch => &r.sub,
+                | crate::route::SubPage::OppoTouch
+                | crate::route::SubPage::TryIt => &r.sub,
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),

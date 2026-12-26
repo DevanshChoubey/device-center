@@ -741,7 +741,7 @@ fn a_cloud_three_wireless_waits_for_the_word_of_the_headset_and_not_of_its_dongl
     assert_eq!(s.battery(), Some(&battery(percent(85), Some(true), 0)));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(10), 0));
-    assert!(!s.not_tried);
+    assert_eq!(s.tried, Tried::Seen);
     // Same file L129: `66 02 14` is what the headset sends when it took 20 minutes.
     let timer = "out 66 02 14\nin 66 02 14 00\nout 66 85\nin 66 85 14\n";
     assert_eq!(
@@ -809,7 +809,7 @@ fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
     ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
-    assert_eq!((s.sidetone_max, s.not_tried), (10, false));
+    assert_eq!((s.sidetone_max, s.tried), (10, Tried::Seen));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
     let change = format!(
@@ -934,7 +934,7 @@ fn a_nova_3_wireless_answers_as_a_nova_5() {
     ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
-    assert_eq!((s.sidetone_max, s.not_tried), (10, true));
+    assert_eq!((s.sidetone_max, s.tried), (10, Tried::ByNobody));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(4), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
 }
@@ -1102,7 +1102,7 @@ fn stopping_is_prompt() {
 #[test]
 fn a_new_snapshot_offers_what_the_model_has() {
     for m in MODELS {
-        let s = HeadsetSnapshot::new(dc_core::DeviceId::from_bytes([1; 16]), m);
+        let s = HeadsetSnapshot::new(dc_core::DeviceId::from_bytes([1; 16]), m, m.products[0]);
         assert_eq!(
             matches!(s.sidetone, Reading::Unsupported { .. }),
             !m.sidetone.is_change()
@@ -1126,6 +1126,54 @@ fn a_new_snapshot_offers_what_the_model_has() {
             );
         }
     }
+}
+
+/// derived-doc: `docs/headset-id-audit.md`: 2 of 4 steps on battery, then `39 2` (`dc_protocol::headsets::unread`). Synthetic.
+const SEVEN_PLUS: &str = "dongle 1038 220e\nout 00 b0\nin b0 03 02 03 64 64\n";
+
+#[test]
+fn what_is_sent_to_a_headset_that_never_answers_is_never_a_reading() {
+    let recording = format!(
+        "{SEVEN_PLUS}out 00 b0\nin b0 03 02 03 64 64\nout 00 39 02\nout 00 b0\nin b0 03 02 03 64 64\nout 00 09\n"
+    );
+    let rig = Rig::new(&recording);
+    let s = rig.one();
+    assert_eq!(s.sends.unwrap().sidetone, [0, 1, 2, 3]);
+    let out = |what| rig.headsets.send_unread(&s.peripheral.id, what).wait();
+    // Nothing was sent yet, so there is nothing to keep; and no other value than the offered ones goes out.
+    assert!(out(HeadsetUnread::Keep).is_err());
+    assert!(out(HeadsetUnread::Sidetone(4)).is_err());
+    assert_eq!(rig.one().last_sent, None);
+    let sent = out(HeadsetUnread::Sidetone(2)).unwrap();
+    let now = rig.one();
+    assert_eq!((now.last_sent, now.can_keep), (Some(sent), true));
+    assert_eq!((&now.sidetone, &now.power_off), (&s.sidetone, &s.power_off));
+    assert!(matches!(now.sidetone, Reading::Unsupported { .. }));
+    let kept = out(HeadsetUnread::Keep).unwrap();
+    let now = rig.one();
+    assert_eq!((now.last_sent, now.can_keep), (Some(kept), false));
+}
+
+#[test]
+fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
+    let off = Rig::new(&format!("{SEVEN_PLUS}out 00 b0\nin b0 01 02 03 64 64\n"));
+    let id = off.one().peripheral.id;
+    let end = off
+        .headsets
+        .send_unread(&id, HeadsetUnread::PowerOff(30))
+        .wait();
+    assert_eq!(end, Err(ApiError::NotConnected));
+    assert_eq!(
+        (off.one().last_sent, off.one().state),
+        (None, HeadsetState::Off)
+    );
+    let other = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+    let s = other.one();
+    assert_eq!(s.sends, None);
+    let end = other
+        .headsets
+        .send_unread(&s.peripheral.id, HeadsetUnread::PowerOff(30));
+    assert!(end.wait().is_err());
 }
 
 mod astro;

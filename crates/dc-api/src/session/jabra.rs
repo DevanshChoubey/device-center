@@ -29,7 +29,7 @@ use dc_protocol::jabra::messages::{
     Answer, Battery, EarbudLink, Event, Request, Side, Switch, Value, answer, event, is_equalizer,
     is_noise, is_switch,
 };
-use dc_protocol::jabra::models::JabraModel;
+use dc_protocol::jabra::models::{JabraModel, row};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -183,6 +183,7 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
                     Some(SessionCommand::Refresh) => self.refresh(),
+                    Some(SessionCommand::Allow(tried)) => self.allow(tried),
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer(),
@@ -273,6 +274,14 @@ impl Session {
                 self.ask_settings();
             }
             Identity::Asked | Identity::Other => self.ask(Request::ProductId),
+        }
+    }
+
+    /// Uses the other row of the model, if it has one.
+    fn allow(&mut self, tried: bool) {
+        if let Some(model) = row(self.model.name, tried) {
+            self.model = model;
+            self.refresh();
         }
     }
 

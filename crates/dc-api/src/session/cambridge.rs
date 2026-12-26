@@ -123,6 +123,7 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply).await?,
                     Some(SessionCommand::Refresh) => self.refresh().await?,
+                    Some(SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer().await?,

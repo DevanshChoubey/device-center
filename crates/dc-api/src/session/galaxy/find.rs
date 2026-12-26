@@ -356,6 +356,7 @@ impl Session {
                 }
                 other @ (SessionCommand::Set(..)
                 | SessionCommand::Refresh
+                | SessionCommand::Allow(_)
                 | SessionCommand::Close) => {
                     self.deferred.push_back(other);
                 }

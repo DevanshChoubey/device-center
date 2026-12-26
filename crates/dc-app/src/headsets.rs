@@ -8,11 +8,13 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
-use dc_api::headsets::{HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets};
+use dc_api::headsets::{
+    HeadsetSent, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets,
+};
 use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
 use dc_core::{Clock, DeviceId};
 
-use crate::view::headset::Ask;
+use crate::view::headset::{Ask, SendState};
 
 /// How a change ended.
 type Answer = Result<WriteOutcome, ApiError>;
@@ -25,6 +27,21 @@ pub struct HeadsetHub {
     list: Vec<HeadsetSnapshot>,
     asked: BTreeMap<DeviceId, (HeadsetSetting, Ticket<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (HeadsetSetting, Answer)>,
+    sending: BTreeMap<DeviceId, (HeadsetUnread, Ticket<HeadsetSent>)>,
+    not_sent: BTreeMap<DeviceId, (HeadsetUnread, ApiError)>,
+    /// The headset whose dialog "Keep what the headset has now?" is open.
+    keeping: Option<DeviceId>,
+}
+
+/// What a click asks of a headset that never says what it is set to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendIntent {
+    /// Send this once.
+    Send(HeadsetUnread),
+    /// Open the dialog that asks before it keeps what it has.
+    AskKeep,
+    /// The dialog was confirmed.
+    Keep,
 }
 
 impl HeadsetHub {
@@ -108,7 +125,9 @@ impl HeadsetHub {
     /// Whether a change waits for a headset: its page turns a spinner then.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        !self.asked.is_empty() || self.list.iter().any(HeadsetSnapshot::waits)
+        !self.asked.is_empty()
+            || !self.sending.is_empty()
+            || self.list.iter().any(HeadsetSnapshot::waits)
     }
 
     /// The page of a device was opened. One that is asked seldom is asked again.
@@ -135,6 +154,74 @@ impl HeadsetHub {
         }
     }
 
+    /// What was sent to this headset here, or could not be.
+    #[must_use]
+    pub fn send_state(&self, id: DeviceId) -> SendState<'_> {
+        SendState {
+            waits: self.sending.get(&id).map(|s| s.0),
+            failed: self.not_sent.get(&id).map(|(what, why)| (*what, why)),
+            last: self.get(id).and_then(|s| s.last_sent),
+        }
+    }
+
+    /// The headset of the open dialog, while it can keep what it has.
+    #[must_use]
+    pub fn keep_dialog(&self) -> Option<&HeadsetSnapshot> {
+        let s = self.get(self.keeping?)?;
+        (s.can_keep && s.state == HeadsetState::On).then_some(s)
+    }
+
+    /// Closes the dialog. Nothing is sent.
+    pub(crate) fn cancel(&mut self) {
+        self.keeping = None;
+    }
+
+    pub(crate) fn send(&mut self, id: DeviceId, step: SendIntent) {
+        match step {
+            SendIntent::Send(what) => self.send_now(id, what),
+            SendIntent::AskKeep => self.keeping = Some(id),
+            SendIntent::Keep => {
+                if self.keep_dialog().is_some() {
+                    self.send_now(id, HeadsetUnread::Keep);
+                }
+                self.keeping = None;
+            }
+        }
+    }
+
+    fn send_now(&mut self, id: DeviceId, what: HeadsetUnread) {
+        if self.sending.contains_key(&id) {
+            return;
+        }
+        self.not_sent.remove(&id);
+        if let Some(service) = &self.service {
+            let ticket = service.send_unread(&id, what);
+            self.sending.insert(id, (what, ticket));
+        } else {
+            self.not_sent.insert(id, (what, ApiError::NotConnected));
+        }
+    }
+
+    /// Takes the answers about what was sent; whether there were any.
+    fn take_sent(&mut self) -> bool {
+        let before = self.sending.len();
+        let not_sent = &mut self.not_sent;
+        self.sending.retain(|id, (what, ticket)| {
+            let Some(end) = ticket.poll() else {
+                return true;
+            };
+            if let Err(error) = end {
+                not_sent.insert(*id, (*what, error));
+            }
+            false
+        });
+        let closes = self.keeping.is_some() && self.keep_dialog().is_none();
+        if closes {
+            self.keeping = None;
+        }
+        closes || self.sending.len() != before
+    }
+
     /// Takes in what happened since the last call; whether there is anything new to draw.
     pub(crate) fn tick(&mut self) -> bool {
         match self.starting.as_ref().map(Receiver::try_recv) {
@@ -150,7 +237,7 @@ impl HeadsetHub {
             .iter()
             .filter_map(|(id, (setting, ticket))| Some((*id, *setting, ticket.poll()?)))
             .collect();
-        let mut changed = !answered.is_empty();
+        let mut changed = !answered.is_empty() | self.take_sent();
         for (id, setting, answer) in answered {
             self.asked.remove(&id);
             self.ended.insert(id, (setting, answer));

@@ -38,6 +38,7 @@ pub(in super::super) const LIFE_P2_MINI: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -102,6 +103,7 @@ pub(in super::super) const LIFE_P3: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 

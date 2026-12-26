@@ -13,7 +13,7 @@ use super::wire::{
     read, short,
 };
 use super::{CONNECT_FAILED, READS, RESOURCE_ERROR, UNKNOWN_DEVICE, framed};
-use crate::input::guard::{Frame, Purpose};
+use crate::input::guard::{Frame, Purpose, Refused};
 use crate::input::{Exchange, Model, Plug};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -198,13 +198,40 @@ impl Line {
         question: Question,
         may: Option<&MacroUse>,
     ) -> Option<Exchange> {
+        self.send_if(question, |feature, report| match may {
+            Some(may) => Frame::logitech_macro(report, may),
+            None => Frame::logitech(feature, report),
+        })
+    }
+
+    /// The same; also what is about the keys a keyboard keeps, and its computers.
+    pub(super) fn send_extra(&mut self, question: Question) -> Option<Exchange> {
+        self.send_if(question, |feature, report| {
+            Frame::logitech(feature, report.clone())
+                .or_else(|_| Frame::logitech_extra(feature, report))
+        })
+    }
+
+    /// The same; also the way to another computer.
+    pub(super) fn send_leaving(&mut self, question: Question) -> Option<Exchange> {
+        self.send_if(question, |feature, report| {
+            Frame::logitech(feature, report.clone())
+                .or_else(|_| Frame::logitech_extra(feature, report.clone()))
+                .or_else(|_| Frame::logitech_leaving(feature, report))
+        })
+    }
+
+    fn send_if(
+        &mut self,
+        question: Question,
+        check: impl FnOnce(u16, Vec<u8>) -> Result<Frame, Refused>,
+    ) -> Option<Exchange> {
         let report = framed(self.model, self.report(&question)?);
-        let frame = match may {
-            Some(may) => Frame::logitech_macro(report.clone(), may),
-            None => Frame::logitech(question.feature, report.clone()),
+        let frame = check(question.feature, report.clone()).ok()?;
+        self.changes = match frame.command().purpose {
+            Purpose::Ask => false,
+            Purpose::Change { .. } | Purpose::Unread => true,
         };
-        let frame = frame.ok()?;
-        self.changes = matches!(frame.command().purpose, Purpose::Change { .. });
         self.changed |= self.changes;
         self.asking = Some((question, report));
         Some(Exchange {

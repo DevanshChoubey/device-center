@@ -43,6 +43,9 @@ pub(crate) enum SessionCommand {
     Set(Setting, oneshot::Sender<Result<WriteOutcome, ApiError>>),
     /// Read the device state again.
     Refresh,
+    /// Use the row of a trial for this model (`true`), or the one everybody has (`false`), and read the settings again. Only the
+    /// sessions of models in `dc_protocol::buds_trial` have two rows; the others leave everything as it is.
+    Allow(bool),
     /// Close the link and end the session.
     Close,
 }

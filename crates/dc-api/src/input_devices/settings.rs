@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
+use dc_protocol::input::trial::{Opened, Trial};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
@@ -100,6 +101,10 @@ pub(super) enum Fault {
 struct Heard {
     settings: Settings,
     light: Option<LightBytes>,
+    /// What a person may try on it.
+    trials: Vec<Trial>,
+    /// What is open on it since a trial.
+    opened: Vec<Opened>,
     /// How the device puts the value it was asked for and took ([`Dialog::taken_as`]).
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
@@ -498,6 +503,9 @@ impl Worker {
         let outcome = self.set_noted(id, setting, &mut note);
         note.ended(&outcome);
         self.changes.insert(id, note);
+        if outcome == Ok(WriteOutcome::Confirmed) {
+            self.shared.was_changed(id);
+        }
         outcome
     }
 
@@ -508,6 +516,7 @@ impl Worker {
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let shared = Arc::clone(&self.shared);
+        shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -560,6 +569,7 @@ impl Desk<'_> {
 
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
+        dialog.open(&self.shared.opened());
         let mut sent = false;
         let mut changes = 0usize;
         let mut error = None;
@@ -586,6 +596,8 @@ impl Desk<'_> {
         Heard {
             settings: dialog.settings(),
             light: dialog.light_bytes(),
+            trials: dialog.trials(),
+            opened: dialog.opened_here(),
             taken_as: dialog.taken_as(),
             sent,
             changes,
@@ -624,6 +636,8 @@ impl Desk<'_> {
         let result = match usable {
             Ok(()) => {
                 if let Some(snapshot) = known.snapshots.get_mut(&slot) {
+                    self.shared
+                        .can_try(snapshot.peripheral.id, heard.trials, heard.opened);
                     let old = snapshot.settings.take();
                     let now = self.clock.now();
                     snapshot.settings = Some(InputSettings::take_in(
@@ -692,6 +706,11 @@ impl Desk<'_> {
                     .unwrap_or(ApiError::NotConnected)
             }
         }
+    }
+
+    /// The device could not be reached.
+    pub(super) fn lost(&self, known: &mut Known, slot: u8, error: HidError) -> ApiError {
+        self.give_up(known, slot, Fault::Hid(error))
     }
 
     /// Makes one change, which the device in `slot` offers by what it said a moment ago.

@@ -12,8 +12,8 @@ use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timesta
 use dc_protocol::headsets::guard::maxwell::PRESETS;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
-pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Values};
-use dc_protocol::headsets::models::{Family, Model, Offer, Tried};
+pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tried, Values};
+use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
@@ -28,8 +28,10 @@ use crate::session::reading::update;
 
 mod service;
 mod session;
+mod unread;
 
 pub use service::Headsets;
+pub use unread::{HeadsetOffers, HeadsetSent, HeadsetUnread, headset_levels, headset_unread_line};
 
 /// What to do when the system does not let this user open a dongle.
 #[cfg(windows)]
@@ -168,16 +170,20 @@ pub struct HeadsetSnapshot {
     pub volume_limiter: Reading<bool>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
-    /// Nobody was seen to change a setting on this very model.
-    pub not_tried: bool,
-    /// Others changed its settings on a real one, and nobody has yet with this app.
-    pub tried_by_others: bool,
+    /// Who changed its settings on a real one.
+    pub tried: Tried,
     /// How often it is asked.
     pub asked: Asked,
     /// What its base cannot do.
     pub base: Base,
     /// What to do when the system does not let this user open its dongle.
     pub no_access: &'static str,
+    /// What can be sent to a headset that never says what it is set to; `None` for every other one.
+    pub sends: Option<&'static HeadsetOffers>,
+    /// What was sent last while its dongle is plugged in. It is not what the headset has.
+    pub last_sent: Option<HeadsetSent>,
+    /// Whether it can be told to keep what it has now: only after something was sent.
+    pub can_keep: bool,
 }
 
 /// What must be said of the base of a headset.
@@ -315,7 +321,7 @@ fn unsupported<T>(reason: &str) -> Reading<T> {
 }
 
 impl HeadsetSnapshot {
-    fn new(id: dc_core::DeviceId, model: &Model) -> Self {
+    fn new(id: dc_core::DeviceId, model: &Model, product: u16) -> Self {
         Self {
             peripheral: Peripheral {
                 id,
@@ -362,8 +368,7 @@ impl HeadsetSnapshot {
             } else {
                 unsupported(NO_BALANCE)
             },
-            not_tried: model.tried == Tried::ByNobody,
-            tried_by_others: model.tried == Tried::ByOthers,
+            tried: model.tried,
             asked: if model.family == Family::RazerListening {
                 Asked::Once
             } else if model.family == Family::RazerRemote {
@@ -378,6 +383,9 @@ impl HeadsetSnapshot {
                 (true, false) => Base::ForgetsAndCannotTell,
             },
             no_access: no_access(model),
+            sends: unread::offers(product),
+            last_sent: None,
+            can_keep: false,
         }
     }
 
@@ -422,10 +430,10 @@ impl HeadsetSnapshot {
     /// That nobody has tried its changes, or nobody with this app, where that is so.
     #[must_use]
     pub fn settings_not_tried(&self) -> Option<String> {
-        if self.tried_by_others {
+        if self.tried == Tried::ByOthers {
             return Some(TRIED_BY_OTHERS.to_owned());
         }
-        self.not_tried.then(|| {
+        (self.tried == Tried::ByNobody).then(|| {
             format!(
                 "{NOT_TRIED_START} these changes on this model yet. A change counts only when the headset \
                  confirms it."

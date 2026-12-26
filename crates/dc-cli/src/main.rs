@@ -32,6 +32,7 @@ mod args_soundcore;
 mod args_vivo;
 mod args_xiaomi;
 mod batteries;
+mod buds_try;
 mod check;
 mod connect;
 mod find;
@@ -40,6 +41,9 @@ mod headset;
 mod input;
 mod input_keys;
 mod input_macros;
+mod input_more;
+mod input_send;
+mod input_try;
 mod lights_all;
 mod music;
 mod oppo;
@@ -220,6 +224,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Set { .. } if let Some(device) = find_start => find::start(&app, device),
         Command::Set { .. } if let Some(device) = galaxy_start => find::galaxy::start(&app, device),
         Command::Set { device, change } => set(&app, device, change),
+        Command::Try { device, command } => buds_try::run(&app, device, command.as_ref()),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
         Command::Check { device } => check::check(&app, device),
@@ -269,6 +274,7 @@ fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
         Command::List
         | Command::Status { .. }
         | Command::Set { .. }
+        | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }
@@ -337,6 +343,7 @@ fn has_json(command: &Command) -> bool {
         Command::Action { .. }
         | Command::Scene { .. }
         | Command::Set { .. }
+        | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }

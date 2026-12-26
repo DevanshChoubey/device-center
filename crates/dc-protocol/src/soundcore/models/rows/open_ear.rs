@@ -59,6 +59,7 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -109,6 +110,7 @@ pub(in super::super) const V20I: SoundcoreModel = SoundcoreModel {
     }],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -148,5 +150,6 @@ pub(in super::super) const C50I: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };

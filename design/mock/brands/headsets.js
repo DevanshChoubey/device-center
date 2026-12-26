@@ -159,7 +159,7 @@ KIT.brand({
     "headset-unplugged": ["Dongle unplugged", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "unplugged" } }],
     "headset-noaccess": ["No access to the dongle", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "noaccess" } }],
     "headset-noaccess-battery": ["No access, battery from Linux", { dev: "hsvoid", f: { "kit.dongle": "noaccess" } }],
-    "headset-steps": ["Nova 7, first firmware: read only", { dev: "hsold" }],
+    "headset-steps": ["Nova 7, first firmware: values can only be sent", { dev: "hsold" }],
     "headset-logitech": ["Logitech G733: battery in words", { dev: "hslogi" }],
     "headset-logitech-low": ["Logitech G733: battery low", { dev: "hslogilow" }],
     "headset-logitech-charging": ["Logitech G733: charging, no level", { dev: "hslogicharging" }],

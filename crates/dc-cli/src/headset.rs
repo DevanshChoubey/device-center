@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use dc_api::headsets::{
-    Balance, Extra, ExtraOffer, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, Values,
+    Balance, Extra, ExtraOffer, HeadsetOffers, HeadsetSetting, HeadsetSnapshot, HeadsetState,
+    HeadsetUnread, Headsets, Values, headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
@@ -32,6 +33,29 @@ pub(crate) enum HeadsetCommand {
         #[command(subcommand)]
         change: HeadsetChange,
     },
+    /// Send a value to a headset that never says what it is set to. Nobody can check whether it took it, there is no old value to put back,
+    /// and `status` does not show it. Without a value: what can be sent.
+    Send {
+        /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
+        headset: String,
+        /// What to set.
+        #[arg(requires = "value")]
+        what: Option<SendWhat>,
+        /// off, low, medium or high; for the timer never or minutes.
+        value: Option<String>,
+        /// Then have it keep everything it has now, also what another program set. It does not say whether it did.
+        #[arg(long, requires = "what")]
+        keep: bool,
+    },
+}
+
+/// What can be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SendWhat {
+    /// How loud you hear your own voice.
+    Sidetone,
+    /// When the headset switches itself off.
+    PowerOff,
 }
 
 /// A headset setting to change. What a model does not have is refused with the reason.
@@ -207,6 +231,12 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             }
         }
         HeadsetCommand::Set { headset, change } => set(&headsets, headset, change),
+        HeadsetCommand::Send {
+            headset,
+            what,
+            value,
+            keep,
+        } => send(&headsets, headset, what.zip(value.as_deref()), *keep),
     }
 }
 
@@ -350,6 +380,82 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
         )),
         Err(e) => Err(Failure::new(1, sentence(&e.to_string()))),
     }
+}
+
+/// The values of `what` with their words.
+fn sent_values(offers: &HeadsetOffers, what: SendWhat) -> Vec<(String, HeadsetUnread)> {
+    match what {
+        SendWhat::Sidetone => (headset_levels(offers).into_iter())
+            .map(|(name, level)| (name.to_lowercase(), level))
+            .collect(),
+        SendWhat::PowerOff => (offers.power_off.iter())
+            .map(|m| {
+                let word = if *m == 0 {
+                    "never".to_owned()
+                } else {
+                    m.to_string()
+                };
+                (word, HeadsetUnread::PowerOff(*m))
+            })
+            .collect(),
+    }
+}
+
+fn words_of(values: &[(String, HeadsetUnread)]) -> String {
+    let words: Vec<&str> = values.iter().map(|v| v.0.as_str()).collect();
+    words.join(", ")
+}
+
+/// `dcx headset send`. What was sent is never called what the headset has.
+fn send(
+    headsets: &Headsets,
+    query: &str,
+    asked: Option<(SendWhat, &str)>,
+    keep: bool,
+) -> Result<u8, Failure> {
+    let s = find(headsets, query)?;
+    let Some(offers) = s.sends else {
+        let text = "Nothing is sent to this headset without a check. `dcx headset status` shows its settings.";
+        return Err(Failure::new(1, text));
+    };
+    let Some((what, value)) = asked else {
+        say(
+            "This headset never says what it is set to, so nobody can check what is sent, and there is no old value to put back.",
+        )?;
+        for (name, what) in [
+            ("sidetone", SendWhat::Sidetone),
+            ("power-off", SendWhat::PowerOff),
+        ] {
+            let values = sent_values(offers, what);
+            if !values.is_empty() {
+                say(&format!("{name}: {}", words_of(&values)))?;
+            }
+        }
+        return Ok(0);
+    };
+    let values = sent_values(offers, what);
+    let chosen = values.iter().find(|v| v.0.eq_ignore_ascii_case(value));
+    let Some((_, chosen)) = chosen else {
+        let text = if values.is_empty() {
+            "This headset has no sidetone.".to_owned()
+        } else {
+            format!("It does not take \"{value}\". Give {}.", words_of(&values))
+        };
+        return Err(Failure::new(USAGE, text));
+    };
+    let failed = |e: ApiError| Failure::new(1, sentence(&e.to_string()));
+    let id = &s.peripheral.id;
+    let sent = headsets.send_unread(id, *chosen).wait().map_err(failed)?;
+    let line = headset_unread_line(offers, sent.what);
+    say(&format!(
+        "Sent: {line}. The headset does not say whether it took it."
+    ))?;
+    if keep {
+        let kept = headsets.send_unread(id, HeadsetUnread::Keep).wait();
+        kept.map_err(failed)?;
+        say("Sent: keep what it has now. The headset does not say whether it did.")?;
+    }
+    Ok(0)
 }
 
 fn sentence(text: &str) -> String {

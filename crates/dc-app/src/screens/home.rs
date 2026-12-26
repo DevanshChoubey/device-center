@@ -109,7 +109,9 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         .status()
         .and_then(crate::view::updates::home_line);
     let scenes = (!core.scenes.library().scenes.is_empty()).then_some(core);
-    draw(
+    let put_right = super::input::trial::banner(ui, core, None, svgs, pal)
+        .or(super::buds_trial::banner(ui, core, None, svgs, pal));
+    let asked = draw(
         ui,
         &view,
         core.devices(),
@@ -117,7 +119,8 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         (&settings, update, scenes, core.has_lights()),
         svgs,
         pal,
-    )
+    );
+    put_right.or(asked)
 }
 
 /// What Home needs to know about "Open Bluetooth settings" (P0-3): whether this system has a panel

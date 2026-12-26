@@ -190,7 +190,15 @@ impl InputHub {
                 };
                 gone.then_some((id, InputSub::Macros))
             }
-            Route::Input(_, InputSub::Keys | InputSub::Depth | InputSub::Macros)
+            Route::Input(
+                _,
+                InputSub::Keys
+                | InputSub::Depth
+                | InputSub::Macros
+                | InputSub::Knobs
+                | InputSub::OwnKeys
+                | InputSub::Try(_),
+            )
             | Route::Home
             | Route::Batteries
             | Route::Device(_)
@@ -206,21 +214,7 @@ impl InputHub {
         if !making || to.is_some() {
             self.macros.leave();
         }
-        self.macros.page = match route {
-            Route::Input(id, InputSub::NewMacro) => MacroPage::New(id),
-            Route::Input(id, InputSub::Macros | InputSub::Macro(_)) => MacroPage::Stored(id),
-            Route::Input(_, InputSub::Keys | InputSub::Depth)
-            | Route::Home
-            | Route::Batteries
-            | Route::Device(_)
-            | Route::Sub(..)
-            | Route::Settings
-            | Route::Check(_)
-            | Route::Scenes(_)
-            | Route::OneColour
-            | Route::Actions(_)
-            | Route::AddDevice => MacroPage::None,
-        };
+        self.macros.page = page_for(route);
         let of = match route {
             Route::Input(id, _) => Some(id),
             Route::Home
@@ -243,5 +237,31 @@ impl InputHub {
             self.macros.ended = None;
         }
         to.map(|(id, sub)| Route::Input(id, sub))
+    }
+}
+
+/// Which page about macros this is.
+fn page_for(route: Route) -> MacroPage {
+    match route {
+        Route::Input(id, InputSub::NewMacro) => MacroPage::New(id),
+        Route::Input(id, InputSub::Macros | InputSub::Macro(_)) => MacroPage::Stored(id),
+        Route::Input(
+            _,
+            InputSub::Keys
+            | InputSub::Depth
+            | InputSub::Knobs
+            | InputSub::OwnKeys
+            | InputSub::Try(_),
+        )
+        | Route::Home
+        | Route::Batteries
+        | Route::Device(_)
+        | Route::Sub(..)
+        | Route::Settings
+        | Route::Check(_)
+        | Route::Scenes(_)
+        | Route::OneColour
+        | Route::Actions(_)
+        | Route::AddDevice => MacroPage::None,
     }
 }

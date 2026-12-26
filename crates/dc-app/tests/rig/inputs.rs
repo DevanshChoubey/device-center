@@ -12,18 +12,19 @@ use std::sync::{Arc, Mutex};
 
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
-    Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
+    Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
     LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
     MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
-    WheelMode,
+    Sending, SentNote, TrialView, Trials, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, WriteOutcome};
-use dc_app::input_devices::{Answer, InputHub, InputService};
+use dc_app::input_devices::{Answer, InputHub, InputService, TrialAsk};
 use dc_app::route::Route;
+use dc_app::view::input::extras::ExtraAsk;
 use dc_core::input::SleepTimer;
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
@@ -405,6 +406,20 @@ pub struct State {
     pub macro_read_ends: Option<Result<(), ApiError>>,
     pub macro_asks: Vec<AskedMacro>,
     pub macro_ends: Option<Result<MacroEnd, ApiError>>,
+    pub trials: Trials,
+    pub last_sent: Option<SentNote>,
+    pub extras: Option<Extras>,
+    pub extra_asks: Vec<ExtraAsk>,
+    pub extra_ends: Option<Result<WriteOutcome, ApiError>>,
+    /// The places the device was sent to, and how that ends.
+    pub left_to: Vec<u8>,
+    pub left_ends: Option<Result<(), ApiError>>,
+    pub can_keep: bool,
+    pub sent: Vec<Sending>,
+    pub send_ends: Option<Result<SentNote, ApiError>>,
+    pub trial: Option<TrialView>,
+    pub trial_asks: Vec<TrialAsk>,
+    pub trial_ends: Option<Result<(), ApiError>>,
 }
 
 /// What the app asked of the macros of a mouse.
@@ -490,6 +505,54 @@ impl InputService for Fake {
     fn check(&self, _id: DeviceId) -> Answer<dc_api::check::Report> {
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().check_ends.clone())
+    }
+
+    fn trials(&self, _id: DeviceId) -> Trials {
+        self.0.lock().unwrap().trials.clone()
+    }
+
+    fn extras(&self, _id: DeviceId) -> Option<Extras> {
+        self.0.lock().unwrap().extras.clone()
+    }
+
+    fn read_extras(&self, _id: DeviceId) -> Answer<()> {
+        Box::new(|| Some(Ok(())))
+    }
+
+    fn ask_extra(&self, _id: DeviceId, ask: ExtraAsk) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().extra_asks.push(ask);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().extra_ends.clone())
+    }
+
+    fn send_to_computer(&self, _id: DeviceId, to: u8) -> Answer<()> {
+        self.0.lock().unwrap().left_to.push(to);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().left_ends.clone())
+    }
+
+    fn last_sent(&self, _id: DeviceId) -> Option<SentNote> {
+        self.0.lock().unwrap().last_sent
+    }
+
+    fn can_keep(&self, _id: DeviceId) -> bool {
+        self.0.lock().unwrap().can_keep
+    }
+
+    fn send_unread(&self, _id: DeviceId, what: Sending) -> Answer<SentNote> {
+        self.0.lock().unwrap().sent.push(what);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().send_ends.clone())
+    }
+
+    fn trial(&self) -> Option<TrialView> {
+        self.0.lock().unwrap().trial.clone()
+    }
+
+    fn ask_trial(&self, asked: TrialAsk) -> Answer<()> {
+        self.0.lock().unwrap().trial_asks.push(asked);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().trial_ends.clone())
     }
 }
 

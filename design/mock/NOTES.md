@@ -1934,6 +1934,31 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
   the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
 - "‹ Home" is at the top left; one column in every width.
 
+## Try it, Send and nine settings (approved 2026-12-26 by the coordinator, under the owner's delegation)
+
+Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "Try it", "Send: a device that never answers" and "Nine settings". Values are made up.
+
+| What | Scenes |
+|---|---|
+| Try it: the row on the page of the device, below its settings | `try-row` |
+| Before it starts: what is not certain, the four steps; no old value, so nothing is sent | `try-start`, `try-none` |
+| Sending and asking; "Did it work?" with the seconds left; putting back | `try-sending`, `try-ask`, `try-back` |
+| How it ended: no, no answer in time, not taken, the other number, yes, the report is saved | `try-no`, `try-late`, `try-nottaken`, `try-other`, `try-yes`, `try-saved` |
+| The old value could not be put back | `try-stuck` |
+| Open on this device, and closed again | `try-open`, `try-closed` |
+| After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
+| Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Jabra Elite 7 Active) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
+| Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
+| Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
+
+- **"Did it work?"** has no main button, and nothing has the focus: the device that is tried can be the keyboard, so Enter or Space alone never keep a value.
+- **Try it:** only a click on "Yes, keep it", or moving the focus to it and pressing it, keeps the value. No, no answer, leaving the page and closing the app put the old one back.
+- **"The old value is back"** is said only after the device was asked again and named it.
+- **A setting that was opened on earbuds** is on the page once: the row that only shows it goes, and so does the line that settings for this model are not supported yet (coordinator, 2026-12-26).
+- **A trial that was cut off** stays on Home until the device has its old value again, or the person chooses "Leave it as it is".
+- **Send:** a value is marked only while it is chosen and being sent. Afterwards the page says when it was sent, and marks none.
+- **Keep in the mouse** and **another computer** ask first, and name the way back.
+
 ## ATK, VXE and VGN mice (approved 2026-12-26 by the coordinator, under the owner's delegation)
 
 `atk-mice.js` (`ATK` in `inputs.js`), eleven scenes "Mice and keyboards: ATK, VXE and VGN". Two new rows, both in the style of the DPI rows that exist, a

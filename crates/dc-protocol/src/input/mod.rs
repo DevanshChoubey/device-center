@@ -14,6 +14,7 @@ use crate::headsets::descriptor::Descriptor;
 
 pub mod atk;
 pub mod corsair;
+pub mod extras;
 pub mod guard;
 pub mod keys;
 pub mod logitech;
@@ -23,6 +24,8 @@ pub mod razer;
 pub mod rongyuan;
 pub mod settings;
 pub mod steelseries;
+pub mod trial;
+pub mod unread;
 pub mod via;
 
 pub use guard::Frame;
