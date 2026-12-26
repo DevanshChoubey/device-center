@@ -680,8 +680,9 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
 - **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
 
 States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-nord3pro-link`
-(both switches), `-nord3pro-link-wait`, `-nord3pro-link-phone` (3D audio left to the phone), `-t500` (noise control read
-only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
+(both switches), `-nord3pro-link-wait`, `-nord3pro-link-phone` (3D audio left to the phone), `-t500` (what only the
+maker's list opens: the footnote says that nobody is known to have tried it, and that a change of dual connection may cut the link for a moment;
+approved 2026-12-26 by the coordinator, under the owner's delegation), `-t500-link` (the same, before the link is read), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
 (gestures only), `-battery` (nothing to set), `-t01-nc`.
 
 **New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the

@@ -2139,9 +2139,11 @@ const OP_MODELS = {
   nord3pro: { model: "OnePlus Nord Buds 3 Pro", brand: "OnePlus", eq: ["Balanced", "Preset 4", "Bass"],
     sound: [LINK_3D, ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_GAME, LINK_DUAL] },
-  t500: { model: "Realme Buds T500", brand: "Realme", noise: ["Noise cancelling", RO_NOT_CONFIRMED], eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
-    sound: [["ro", "Spatial audio", "Off", RO_NOT_CONFIRMED], ["ro", "Dynamic bass", "Off", RO_DYN]],
-    controls: [LINK_GAME, ["ro", "Dual connection", "On", RO_NOT_CONFIRMED]] },
+  /* Its noise control, dual connection and spatial audio are open since 2026-12-25 by the maker's own list, noise cancelling without levels. Approved
+     2026-12-26 by the coordinator, under the owner's delegation. */
+  t500: { model: "Realme Buds T500", brand: "Realme", noLevels: true, eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+    sound: [["op.spatial", "Spatial audio"], ["ro", "Dynamic bass", "Off", RO_DYN]],
+    controls: [LINK_GAME, LINK_DUAL], untried: ["noise control", "dual connection", "spatial audio"] },
   air5pro: { model: "OPPO Enco Air5 Pro", brand: "OPPO", eq: ["\u2014", b => `Device Center does not know this model's presets yet, so it does not read them. You can change them in the ${b} app.`],
     eqRow: true, sound: [LINK_3D, ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
     controls: [["ro", "In-ear detection", "On", RO_NOT_CONFIRMED], LINK_DUAL] },
@@ -2189,15 +2191,15 @@ function pageOppoMore(d0, m0) {
   const eqRows = m.eq === false ? [] : m.eqRow ? [opRO("EQ preset", m.eq[0], m.eq[1](m.brand))] : [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${m.eq.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${x === eq.now}" ${x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
     fmsg("op.eq", m.eq[0], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   /* The strip: the Nord Buds 4's, with Adaptive after Noise Cancelling where the model has it. */
-  const v = fval("op.nc", OP_DEF["op.nc"]), now = v.now, fam = opFam(now), waitFam = opFam(v.wait);
+  const v = fval("op.nc", m.noLevels ? "nc-any" : OP_DEF["op.nc"]), now = v.now, fam = opFam(now), waitFam = opFam(v.wait);
   const segs = [["off", I.off, "Off"], ["transparency", I.ambient, "Transparency"], ["nc", I.nc, "Noise Cancelling"], ...(m.adaptive ? [["adaptive", I.adaptive, "Adaptive"]] : [])];
   const strip = segs.map(([k, icon, label]) => {
-    const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
+    const target = k === "nc" ? (fam === "nc" ? now : m.noLevels ? "nc-any" : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
     return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${lock ? "disabled" : on ? "" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
   }).join("");
   const words = x => x === "adaptive" ? "Adaptive" : x === "nc-any" ? "Noise cancelling" : OP_NC[x];
   const status = v.wait ? `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span></div>` : v.bad ? `<div class="mode-status err">${d.name} did not confirm ${words(v.bad)}. Still on ${words(v.now)}. ${fbtn("Try again", fto("op.nc", v.now, v.bad))}</div>` : `<div class="mode-status">${words(now)} · confirmed by the device</div>`;
-  const showLv = fam === "nc" || waitFam === "nc";
+  const showLv = !m.noLevels && (fam === "nc" || waitFam === "nc");
   const levels = showLv ? `<div class="row noicon side"><span class="row-main"><span class="row-title">Noise cancelling level</span>${now === "nc-any" ? `<span class="row-sub">The earbuds have not said which level is on, so none is marked.</span>` : ""}</span></div><div class="f-pick"><span class="chips">${OP_LEVELS.map(([k, l]) => `<button class="chip ${v.wait === k ? "pending" : ""}" aria-pressed="${k === now}" ${k === now ? "" : `data-fx="${fto("op.nc", v.now, k)}"`} ${lock ? "disabled" : ""}>${l}</button>`).join("")}</span></div>` : "";
   const noise = m.noise === false ? "" : m.noise ? fgrp("Noise control", [opRO("Noise control", m.noise[0], m.noise[1](m.brand))]) : `<div class="group-title">Noise control</div><div class="group"><div class="modes" style="--n:${segs.length}">${strip}</div>${status}${levels}</div>`;
   if (m.noiseSet) {
@@ -2205,7 +2207,7 @@ function pageOppoMore(d0, m0) {
       return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${noise}
       ${opSections(d, m.eq ? eqRows : [], [val("Spatial audio", "Off")], [val("In-ear detection", "On"), val("Game mode", "Off"), val("Dual connection", "On")], `Only ${m.eq ? "noise control and the EQ preset are" : "noise control is"} confirmed on the ${short}, so Device Center shows the other settings and does not change them. Change them in the ${m.brand} app.`, true)}${tail}`;
   }
-  const NOTE = "Every setting shows what the earbuds last confirmed.", soundRows = [...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)], controlRows = m.controls.flatMap(tog);
+  const NOTE = `Every setting shows what the earbuds last confirmed.${m.untried ? ` ${opUntried(m.untried)}` : ""}`, soundRows = [...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)], controlRows = m.controls.flatMap(tog);
   return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${noise}
     ${opSections(d, eqRows, soundRows, controlRows, NOTE, m.controls.length === 1 && m.controls[0][1] === "Game mode")}${m.battery ? `<p class="footnote">Device Center reads only the battery and the firmware version of these earbuds.</p>` : ""}
     ${tail}`;
@@ -2798,7 +2800,7 @@ const SCENES = {
     ["nord3pro-preset-wait", "Preset 4 waiting", { "op.model": "nord3pro", "op.eq": "Balanced>Preset 4" }], ["nord3pro-level", "Noise cancelling, level not known", { "op.model": "nord3pro", "op.nc": "nc-any" }],
     ["nord3pro-link", "Game mode and 3D audio: the earbuds said how they switch them", { "op.model": "nord3pro", "op.link": "on" }], ["nord3pro-link-wait", "Game mode waiting", { "op.model": "nord3pro", "op.link": "on", "op.game": "off>on" }],
     ["nord3pro-link-phone", "3D audio left to the phone", { "op.model": "nord3pro", "op.link": "phone" }],
-    ["t500", "Noise control read only", { "op.model": "t500" }], ["air5pro", "Equalizer not known yet", { "op.model": "air5pro" }], ["t01", "No noise control, equalizer read only", { "op.model": "t01" }],
+    ["t500", "Open by the maker's list, nobody tried it", { "op.model": "t500", "op.link": "on" }], ["t500-link", "The same, before the earbuds have said how they switch", { "op.model": "t500" }], ["air5pro", "Equalizer not known yet", { "op.model": "air5pro" }], ["t01", "No noise control, equalizer read only", { "op.model": "t01" }],
     ["t110", "One setting", { "op.model": "t110" }], ["encobuds", "Gestures only", { "op.model": "encobuds", "ox.on": "1", ox: "gestures" }], ["battery", "Nothing but the battery", { "op.model": "air3neo" }], ["t01-nc", "Not connected", { "op.model": "t01", "conn.oppo": "down" }]]
     .map(([id, l, f]) => [`oppo-${id}`, [l, { ...OP, f }]])),
   "OnePlus, OPPO and Realme: hearing profile, custom EQ, devices (G142)": OXS("", [
