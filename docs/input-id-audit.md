@@ -1586,19 +1586,22 @@ found: an interface with a keyboard on it is never taken, whatever its number. T
 
 - **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
 - **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
-  and nothing else, overwrites every one that is not number 8, and never passes on, stores, counts or logs it. Of number 8 only the answer to the question just sent goes to
-  the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
+  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
+  the app. With a mouse that speaks in feature reports it asks for no input report at all. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
 - **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
-  not get around it. The makers this program serves are a table in `makers.rs`, with one entry: ATK.
-- **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
+  not get around it. The makers this program serves are a table in `makers.rs`, with two entries: ATK (with VXE and VGN) and MCHOSE ("MCHOSE" below).
+- **Which calls:** `write` and `read` of `hidraw`, and for feature reports `HIDIOCSFEATURE` and `HIDIOCGFEATURE` from `dc-transport-linux`. That crate has these two calls and nothing else, and brings only `rustix`, which
+  the program has anyway. Which kind it is, the list of models says, not the one who asks.
+- **What it is asked:** blocks of fixed length over a pipe; the first byte is the version, and another one is refused. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
   arguments: `pkexec` writes them into the log of the system.
 - **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every
-  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. Report 8 must have the listed length, and nothing in it, in or out,
+  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. The report with the settings must have the listed length, and nothing in it, in, out or feature,
   may be on another page than the maker's own. Otherwise the interface stays closed. This decides on the person's computer about 373B:1085 and all ids without a published
   descriptor. The device it opened must have the numbers that `sysfs` has for that node of `hidraw`.
 - **What it keeps of its rights:** before it reads a byte it closes every file it inherited, gives away all capabilities (also from the bounding and ambient sets) and the way to get any
   back (`no_new_privs`), and turns off core dumps. It needs none of them: the interface belongs to `root` with mode 0600, and the program is `root`.
-- **How long:** the interface is open for one question, at most half a second; the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
+- **How long:** the interface is open for one question: up to half a second, 1.2 seconds for the V3 mice of MCHOSE, and in feature reports half a second and the fixed time that the mouse needs. A call for a
+  feature report that the kernel holds longer (up to five seconds for a USB device that hangs) cannot be ended; what comes of it is then dropped, and the app does not wait for it. Then the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
 - **Where it is not installed** (AppImage, Flatpak, the plain archive, a build of one's own), or not allowed to start, the mouse is shown with that reason. One that ends in the middle
   of a change means "not confirmed", never "not changed", and the change is not sent again.
 
@@ -1732,6 +1735,172 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 - **Sleep on other mice of the first protocol:** they too can have a time at `BB`. Nobody measured which of the two counts there, and nothing disagrees with ATK HUB, so its place is used.
 - The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
+
+## MCHOSE
+
+Mice only. Added 2026-12-26 from published sources; **nothing here was tried by us**. MCHOSE has four protocols; which one a mouse speaks is in
+`crates/dc-protocol/src/input/mchose/models.rs` (`Model::variant`). The commands and never-sent list are in `mchose/mod.rs`, with a link beside each. The
+maker's web app is M HUB (`mchose.com.cn`), for the G3 its page `/gmouse`, and for the first A5 a Windows program. We did not open or download any of them.
+
+### Sources
+
+| Short | What it is | Kind |
+|---|---|---|
+| T | [michalzembron/MCHOSE-Tray](https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md): M HUB `main-*.js`, `readMap$1`, `setMap$1`, `mouseDiffConfig$1`; each command marked as tried on an A7 V2 Ultra or not | official reading, with a real mouse |
+| B | [Bagareal/myL7PRO](https://github.com/Bagareal/myL7PRO/blob/3e825fd85e3e933c938569eb5e17d2cb54d16af5/PROTOCOL.md): M HUB `main-B_prkphY.js`, and recordings of what it sent to an L7 Pro | official reading and recording |
+| A | [alexfrih/mchose-linux](https://github.com/alexfrih/mchose-linux/blob/9d6ee2034274c0233801974e2395352674749746/PROTOCOL.md): M HUB `purify.es-Dc-oxOSy.js` (`X3`, `Rat`), `/gmouse` `page.pretty.js`; an L7 Pro and a G3 V2 | official reading, with real mice |
+| O | [OpenMouse-Project/mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/mchose-protocol.md): M HUB `purify.es-DfJclCKp.js`, build 0cac79355; recordings on an L7 Pro+; an A7 V2 Ultra+, L7 Ultra, L7 Ultra+, A7 Ultra and A7 V3 Ultra+ | official reading, recording, real mice |
+| H | [HifumiDaisuki01/MchoseBatteryTray](https://github.com/HifumiDaisuki01/MchoseBatteryTray/blob/1e20f9b6910bf1e0743d3d20d9688b87e8c992a4/PROTOCOL.md): M HUB `purify.es-CjCZz1i7.js` with its SHA-256; the list of models, and the order of the bits | official reading |
+| W | [Wangpinglan/mchose-linux](https://github.com/Wangpinglan/mchose-linux/blob/5f5ad5fad8f74d001578ce5d9caf304d9622a266/PROTOCOL.md): the Windows program 2.0.6.6, with class names; an A5 Pro | official reading, with a real mouse |
+| K | [aipno/mchose-linux](https://github.com/aipno/mchose-linux/blob/6711102e7ef0ffa5784e4d563a247228f98af591/docs/PROTOCOL.md): a K7 Ultra | real mouse |
+| V | [brayanspagnol/OpenMHub](https://github.com/brayanspagnol/OpenMHub/blob/537db3da4e83f07447b684e4cf657f83d4d18a17/app/renderer/drivers/realtek.js): an A5 V3, limits from `mouseDiffConfig` | official reading, with a real mouse |
+| L | [LORQAQ/mchose-tray](https://github.com/LORQAQ/mchose-tray/blob/a40465a130ed9b33f61ae1283c6cdbb08b7267c7/docs/PROTOCOL.md): an A7 Pro | real mouse |
+| N | [Fri-eren/MouseNest](https://github.com/Fri-eren/MouseNest/blob/8b18673680bf75b0d6be66605537de64c71add88/docs/MCHOSE_PROTOCOL_NOTES.md): a list of ids "from the web driver", without a place | ordinary |
+| R | [hadoooooouken/M-RustHub](https://github.com/hadoooooouken/M-RustHub/blob/af046a5e94bd7a8bc1897c24fc2b1609f703a496/docs/protocol_buttons.md): a G3 V2 | real mouse |
+
+A project that ports another one is not counted as separate from it.
+
+### Models
+
+`T` in the last column: somebody is known to have changed all of that on a real one. The app and `dcx` name what nobody is known to have tried.
+
+| Protocol | Mouse, by cable | Settings | Known to be tried |
+|---|---|---|---|
+| 1 | L7 Pro `5253:00B0` | DPI, rate, height, sleep, delay, straight lines, motion sync, ripple control, buttons | T (B, A) |
+| 1 | L7 Pro+ `3837:4015` | the same | DPI, rate, height, delay, motion sync (O) |
+| 1 | L7 Ultra `5253:00B1`, L7 Ultra+ `3837:4016` | the same | DPI; on the Ultra+ also rate and height (O) |
+| 1 | A7 V2 Ultra `3837:4019` | the same | T but for the buttons (T) |
+| 1 | A7 V2 Ultra+ `3837:4021` | the same | T (O) |
+| 1 | A7 V2 Pro `3837:4018`, A7 V2 Pro+ `3837:4023` | the same; the Pro+ without the height | the height of the Pro (O) |
+| 1 | A7 Ultra `5253:0011`, `5253:1011` | the same | rate (O) |
+| 1 | K7 Ultra `3837:4150` | the same | all but the three switches and buttons (K) |
+| 1 | A7 Pro `5253:0010` | without the height | DPI (L) |
+| 1 | A5 V3 `3837:4022` | without the height | DPI, rate, sleep, delay, buttons (V) |
+| 1 | M7 `5253:0020`, A7 `5253:0070`, L7 `5253:00C0` | without the height; DPI only shown | nobody |
+| 1 | M7 Pro `5253:0030`, M7 Ultra `5253:0031`, AX5 V2 `5253:00A1` and `3837:4010`, A5 V2 Ultra `3837:1101`, A7X Ultra `3837:4011`, A7 Ultra (RE) `3837:4110` | battery only | – |
+| 2 | G3 V2 `3837:418C` | DPI, rate, sleep, delay, straight lines, wheel direction | T (A) |
+| 2 | A7e `3837:4012`, A7e Pro `3837:4013` | battery only | – |
+| 3 | `3837:4026` to `402A`, `4030` to `4038` (A5 V3 Pro, A5 V3 Ultra+, K7 V2 Pro+, K7 V2 Ultra+, G3 V3, V7, A7 V3, Pro, Pro+, Ultra+, R7 Ultra, K5 Pro, K5 Ultra) | DPI, rate, sleep, delay, straight lines, motion sync, ripple control; the height of the K7 V2 Pro+, A7 V3 Pro and A7 V3 Pro+ | nobody |
+| 3 | `3837:403A` to `4040` (A7 V3-X, K7 V2 Pro, K7 V2 Ultra, A7 V3 Ultra, V7 Pro, A7 V3 Magnetic, K5 V2) | battery only | – |
+| 4 | A5 Pro `2023:F017`, A5 Pro Max `F019`, AX5 Pro `F026`, AX5 Pro Max `F022` | rate, height, sleep, delay, straight lines; DPI of the A5 Pro Max, of the others only shown | rate of the A5 Pro (W); the A5 Pro Max was used with a program that sets DPI and rate (O) |
+
+Receivers: protocol 1 `5253:1020` (8K), `5253:1021` (1K), `3837:1001`, `1009`, `100A` (1K), `100B` (8K), `100C`; protocol 2 `3837:4245`; protocol 3
+`3837:1014`, `1016`, `1018` (8K), `101C`, `101D`; protocol 4 `2023:F013` (1K), `F015` (4K), `F024`. In protocols 1 and 4 the mouse behind one says which it
+is. In protocol 3 it does not: an A7 V3 Ultra+ and a K7 V2 Ultra+ both gave the number of the A5 V3 Ultra+. There only what every one of them has can be
+changed, and the DPI is shown.
+
+### Recognising one
+
+Vendor and product, interface 2, the maker's collection (FF01:0001, for protocol 2 FF01:0010, for protocol 4 FFFF:0000), its reports with their lengths, and
+then an answer in the expected form. `5253` is an id of the maker of the chip, and `2023` is not only for mice, so none is taken by its vendor alone.
+
+**The interface with the keys** is another one wherever a source says it: interface 1 on an L7 Pro (A), an A7 Pro (L), a K7 Ultra (K) and a G3 V2 (R), and
+interface 2 has only the maker's collections there and on a K7 V2 Ultra+. **No id is known that shares it with keys.** For the other models no source
+shows the interfaces. So the descriptor is looked at each time before the mouse is opened, and on Linux and macOS an interface that has anything beside the
+maker's collections is not opened. Windows gives each collection by itself, and only the maker's are opened there.
+
+On Linux a rule gives access before anybody can look, and to every program of the person. So **only an id of which a source shows interface 2 has a udev rule**
+(`WITHOUT_KEYS` in `mchose/models.rs`, with a test):
+
+| Id | What shows it |
+|---|---|
+| `5253:1020`, the 8K receiver of the L7, M7, A7 | A, with an L7 Pro: three interfaces, the third with FF01 and FF0B |
+| `5253:1021`, the 1K receiver | L, with an A7 Pro: a table of all three |
+| `3837:1001`, the receiver of a K7 Ultra | K: the two collections of interface 2 |
+| `3837:418C`, `3837:4245`, a G3 V2 and its receiver | R: what is on each of the three |
+| `2023:F015`, the 4K receiver of an A5 | W: the whole descriptor; interface 2 by [Klegus/mchose-macos](https://github.com/Klegus/mchose-macos/blob/7fd17a6664c59053de75facee3ee2fce7d631eea/README.md#L138) |
+
+**No rule**, because no source shows whether keys come along: `5253:0010`, `0011`, `1011`, `0020`, `0030`, `0031`, `0070`, `00A1`, `00B0`, `00B1`, `00C0`;
+`3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `101C`, `101D`, `1101`, `4010` to `4013`, `4015`, `4016`, `4018`, `4019`, `4021` to `4023`, `4026` to
+`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. All but `4012`, `4013`, `101C` and `101D` are asked by the helper program (below). Of `3837:1018` a source names some reports of interface 2
+without saying that these are all, and of `3837:100B` one names the collections of the whole mouse but not their interfaces. Of the others the app and `dcx` say on Linux why they
+are not opened, and "Check my device" writes what the interface holds. **One such report without `0001:` or `000c:` in it is enough to add the id to the list.**
+
+### Linux: which of them the helper program asks
+
+The program of "Linux: the helper program" above has an entry for these mice (`crates/dc-mouse-helper/src/makers.rs`): protocol 3 in output and input reports, protocols 1 and 4 in feature reports.
+
+- **Cables:** every one in the lists above without a rule but the A7e and A7e Pro. M HUB (H), and for the first A5 and AX5 the maker's own table (W), have them as mice.
+- **Receivers:** `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `2023:F013` and `F024`; `RECEIVERS` in `mchose/models.rs` has the reason of each. **Not `101C` and `101D`:** of those there is only
+  the number in M HUB's list of receivers, with no mouse. No source shows a keyboard behind any of them, and none says that there can be none.
+- **Beside the settings** may be a mouse, a keyboard, system keys and media keys. A report with the number of the settings and any of those in it, in, out or feature, keeps the interface closed. The first A5 and AX5
+  have reports without a number, so nothing at all can be beside theirs.
+- **Not asked:** the A7e and A7e Pro (`3837:4012`, `4013`). Their answers are input reports without a number, so a key could not be told from an answer.
+
+**Protocol 3.** An answer is report `4D` with 63 bytes, version 1, a checksum that is there and right, the error byte 0, the command of the question and the length that belongs to it; for the DPI also the profile that
+was asked about. What the mouse says by itself has the command `0600` (A) and is overwritten like a key. An A7 V3 Ultra+ gave all the answers used here in 1 to 3 ms by cable, and its receiver takes 1.001 seconds to say, with
+the one byte `FF`, that the mouse is out of reach (O, `src/drivers/mchose/v3-hid.ts` 78-90). So the helper waits up to 1.2 seconds for these mice, and the app shows such a mouse as asleep or out of reach.
+
+**Protocols 1 and 4** have no checksum. The helper sets the question as a feature report, waits (90 ms; 35 ms for protocol 4), fetches the report with the same number and length once, and closes the interface. For a change
+it sets the report and closes; nothing has to be fetched for the mouse to take it. It never asks for an input report there, so keys that are typed meanwhile stay in the kernel and go when the interface is closed. What an answer rests on:
+
+| | Protocol 1 | Protocol 4 |
+|---|---|---|
+| Number and whole length | as the question | 64 bytes, as the question |
+| Told from the question | something other than zeros follows the command | the first byte is `A1`; in every question it is 0 |
+| Of this question | the command repeated | page and command repeated, for the DPI also the profile |
+| What it holds | battery: one of the vendor ids `3837` and `5253`; configuration: a count of stages, stages, rates and a resolution that there can be | read by the app, which takes no value that there cannot be |
+
+**An answer from before to the same question** looks the same, and O saw a mouse of protocol 1 give an old one when it was asked too early. It cannot make a change look done that was not: the answer
+before the change is the last old one there is, so it either has another value, and the app asks again, or the mouse had the wanted value already. A battery level can be the one of the question before, a minute old.
+
+### Commands
+
+Protocol 1 inverts every byte behind the report's number. Each change is followed by reading the configuration, up to five times, because the mouse can need
+up to two seconds (O).
+
+| Command | What | Sources |
+|---|---|---|
+| `11 06` | battery, link, which mouse | T, B, A, O, H, K |
+| `12 67` | the configuration, 63 bytes | T, B, A, O, K |
+| `12 40` | DPI, up to six stages, the two directions apart | T, B, O (recorded) |
+| `11 41` | rate; 0 for the link that stays as it is | T, B, O (recorded) |
+| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off); the height goes along each time, all other fields stay 0 | T, B, O (recorded) |
+| `11 43` | delay, 0 to 20 ms | T, B, O (recorded) |
+| `11 0A` | sleep, 0 to 100 minutes | T, B, O |
+| `12 52` | one button; the left (0) and the right one (2) are refused | B (recorded), O |
+| `55 30`, `55 ED`, `55 0E`, `55 0F` | G3: battery, link, read and write the settings, which have no buttons in them | A, R |
+| `0900`, `0002`, `0003` | V3: battery, settings, DPI | A, O, H |
+| `0102`, `0103` | V3: write the settings and the DPI. The count and the stage have other places than when they are read | A, O |
+| page 0: `81`, `83`, `85`, `87`, `88`; page 1: `80`, `81`, `82`, `84`, `88` | first A5: firmware with the number of the mouse, battery, profile, sleep, delay; rate, DPI, stage, straight lines, height | W, O |
+| page 0: `07`, `08`; page 1: `00`, `01`, `02`, `04`, `08` | the changes of the same | W, O |
+
+**The battery is a percentage in every one of them**: the maker's app shows the byte as it is, and one outside 1 to 100 is "not known".
+
+### Where the sources differ, and what was done
+
+- **The link of a mouse in protocol 1.** O reads bit 4 for the A7 V2. H shows from the maker's parser that it is bit 3, and a K7 Ultra, an L7 Pro+ and an
+  A7 V2 Ultra+ behave like that. Bit 3 is used. A receiver repeats an old level for a mouse it does not reach, so this decides whether a level is shown.
+- **The heights of an L7 Pro.** A counts from 0, the recording of B from 1. The recording holds, and O has the same for the L7 Pro+ and the A7 V2 Pro. Of the A7 V2
+  Pro+ O says 0, so its height is closed.
+- **`3837:100A`.** O calls it the id on Bluetooth, T, H and V a receiver of 1000 Hz. In both cases it gets no more than 1000 Hz.
+- **`55 ED`.** A, R and two more read 1 as "the mouse is there", V the other way round. Tried on real ones by A and R. If it were wrong, the app would show a
+  mouse as off, not an old level.
+- **The sleep time and DPI of the first A5.** `Klegus/mchose-macos` reads other bytes from the same program. An A5 Pro (W) gave 900 seconds, which is the 15 minutes
+  of the maker's table; that reading is used.
+
+### What stays closed
+
+- **The left and the right button**, everywhere. So also the buttons of the G3 V2 (`55 09`) and of V3 (`0101`): one command writes all of them. On the G3 V2 it
+  makes the mouse drop off for a moment, too (R).
+- **`12 57`**, which writes the whole configuration of protocol 1: it has the left and right button in it, and T has it among the commands not to send.
+- **G3 V2, height**: A counts from 1, R from 0. **Settings by its receiver**: A saw that the receiver kept them and the mouse did not get them, V writes them.
+- **V3, height** of the models with two heights (A counts from 1, O from 0) and with five, for which the app has no row; of `4026`, because other models give
+  that number. Two different delays for the left and right button are only shown as "not reported".
+- **G3 V2 Pro**: `4042` in one list, `4242` in another. **G3 A and G7**: `A8A5:2255` and `A8A4:2255` are ids of the chip's maker YJX, and more than one model has
+  them, so a mouse of another brand would be called MCHOSE.
+- **Motion sync and ripple control of the first A5**: W does not have them, and Klegus and O, which read the same program, ask for them with different commands (`09` and `89`). Of the G3 V2
+  A says that only the Pro has them.
+- **The sensor's angle, performance modes, profiles**: the app has no rows for them (profiles: not built). **Macros**: not built; a
+  button that plays one stays as it is.
+- **Lights**: an A7 V2 Ultra+ answers the question for them with zeros, and M HUB shows none for the L7 Pro. The charging dock MagDock (`3837:1012`) has some
+  and is no mouse. The colours of the DPI stages of the first A5 are known (W) and not built.
+- **Bluetooth**: no source shows the maker's collection there.
+
+### Never sent
+
+Reset (`11 0B`, `0105`, page 0 `C0`, page 1 `0D`), the profile switches, game mode, macros, names, the button commands above, and anything on FF0B, which is for the
+firmware. Mice whose firmware is being replaced (`2023:F012`, `F016`, `F018`, `F021`, `F023`, `F025`) are not in the list of models.
 
 ## VIA (QMK keyboards)
 

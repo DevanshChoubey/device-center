@@ -1,7 +1,9 @@
 //! Which mice this program is for. One entry for each maker; nothing here comes from who asks.
 
+use std::time::Duration;
+
 use dc_protocol::headsets::descriptor::Collection;
-use dc_protocol::input::{Channel, Family, Kind, Model, Plug, atk, find, sends_keys_too};
+use dc_protocol::input::{Channel, Family, Kind, Model, Plug, atk, find, mchose, through_helper};
 
 /// Usage pages from here on are the makers' own.
 pub(crate) const OWN_PAGES: u16 = 0xFF00;
@@ -17,13 +19,18 @@ struct Maker {
     receivers: &'static [(u16, u16, &'static str)],
     /// What may be on the interface beside pages of the maker's own.
     beside: &'static [(u16, u16)],
-    /// The reports it answers with: number, and length without it.
+    /// The input reports it answers with: number, and length without it. In feature reports the answer has the number and
+    /// length of the question.
     answers: &'static [(u8, usize)],
+    /// How much longer than [`crate::Limits::answer`] such a report is waited for.
+    longer: Duration,
+    /// Whether a report is of the protocol of this very model.
+    speaks: fn(&Model, &[u8]) -> bool,
     /// Whether a report (the second) answers what was asked (the first).
     is_answer: fn(&[u8], &[u8]) -> bool,
 }
 
-static MAKERS: [Maker; 1] = [
+static MAKERS: [Maker; 2] = [
     // ATK, VXE and VGN: `docs/input-id-audit.md`, "Linux: the helper program".
     Maker {
         family: Family::Atk,
@@ -32,7 +39,24 @@ static MAKERS: [Maker; 1] = [
         // The mouse, a keyboard, the system keys and the media keys.
         beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
         answers: &[(8, 16), (8, 63)],
+        longer: Duration::ZERO,
+        // Their two protocols have reports of different lengths.
+        speaks: |_, _| true,
         is_answer: atk::is_answer,
+    },
+    // MCHOSE, of its four protocols three: `docs/input-id-audit.md`, "MCHOSE". One is in output and input reports, two are in
+    // feature reports.
+    Maker {
+        family: Family::Mchose,
+        cables: "M HUB lists each as a mouse by its cable: the readings of its lists at the top of `mchose/models.rs`",
+        receivers: mchose::RECEIVERS,
+        // No source shows what is there; the same as on other mice, and nothing else.
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(0x4D, 63)],
+        // The receiver of a V3 mouse needs 1.001 seconds to say that the mouse is out of reach.
+        longer: Duration::from_millis(700),
+        speaks: mchose::speaks,
+        is_answer: mchose::is_answer,
     },
 ];
 
@@ -56,34 +80,27 @@ impl Maker {
 pub(crate) struct Mouse {
     pub(crate) model: &'static Model,
     maker: &'static Maker,
-    /// The reports it takes.
-    takes: &'static [(u8, usize)],
 }
 
 /// The mouse with these USB ids. `None` for any other device, and for a mouse that the app opens itself.
 pub(crate) fn mouse(ids: (u16, u16)) -> Option<Mouse> {
     let model = find(ids.0, ids.1)?;
     let maker = MAKERS.iter().find(|m| m.family == model.family)?;
-    let Channel::Interrupt { reports, .. } = model.channel else {
-        return None;
-    };
+    let one_way = !matches!(model.channel, Channel::Both { .. });
     let mouse = model.kind == Kind::Mouse && maker.why_a_mouse(model).is_some();
-    (mouse && sends_keys_too(model)).then_some(Mouse {
-        model,
-        maker,
-        takes: reports,
-    })
+    (mouse && one_way && through_helper(model)).then_some(Mouse { model, maker })
 }
 
 impl Mouse {
-    /// The reports it takes: number, and length without it.
-    pub(crate) fn takes(self) -> &'static [(u8, usize)] {
-        self.takes
+    /// Whether `report` is of a number and length that this mouse takes, and of its protocol. Whether it may be sent is for
+    /// the guard.
+    pub(crate) fn fits(self, report: &[u8]) -> bool {
+        self.model.channel.kind_of(report).is_some() && (self.maker.speaks)(self.model, report)
     }
 
-    /// Whether `report` is of a number and length that this mouse takes. Whether it may be sent is for the guard.
-    pub(crate) fn fits(self, report: &[u8]) -> bool {
-        is_one_of(self.takes, report)
+    /// How long an input report that answers is waited for, where most need `usual`.
+    pub(crate) fn patience(self, usual: Duration) -> Duration {
+        usual.saturating_add(self.maker.longer)
     }
 
     /// Whether a collection may be on its interface: one of the maker's own, or a named one.
@@ -93,7 +110,13 @@ impl Mouse {
 
     /// The number of each report that has settings, out or in.
     pub(crate) fn numbers(self) -> impl Iterator<Item = u8> {
-        self.takes.iter().chain(self.maker.answers).map(|r| r.0)
+        let (takes, answers): (&[_], &[_]) = match self.model.channel {
+            Channel::Interrupt { reports, .. } => (reports, self.maker.answers),
+            Channel::Numbered(reports) => (reports, &[]),
+            // The reports of such an interface have no number.
+            Channel::Feature(_) | Channel::Both { .. } => (&[(0, 0)], &[]),
+        };
+        takes.iter().chain(answers).map(|r| r.0)
     }
 
     /// Whether a report with this number can be an answer. Any other is not looked at.
@@ -104,6 +127,11 @@ impl Mouse {
     /// Whether `report` answers `asked`.
     pub(crate) fn is_answer(self, asked: &[u8], report: &[u8]) -> bool {
         is_one_of(self.maker.answers, report) && (self.maker.is_answer)(asked, report)
+    }
+
+    /// The same of a feature report.
+    pub(crate) fn answers_feature(self, asked: &[u8], report: &[u8]) -> bool {
+        report.len() == asked.len() && (self.maker.is_answer)(asked, report)
     }
 }
 
@@ -127,6 +155,8 @@ mod tests {
             }
             let same = |m: &&Maker| m.family == maker.family;
             assert_eq!(MAKERS.iter().filter(same).count(), 1);
+            let most = crate::Limits::default().answer + maker.longer;
+            assert!(most <= crate::LONGEST);
             assert!(maker.beside.iter().all(|c| c.0 < OWN_PAGES));
             let all = || dc_protocol::input::models().filter(|m| m.family == maker.family);
             assert!(all().any(|m| mouse((m.vendor, m.product)).is_some()));
@@ -147,6 +177,12 @@ mod tests {
             ..*known
         };
         assert_eq!(why(&unknown), None);
+        // Of MCHOSE's the two of which there is only a number.
+        for (product, known) in [(0x1018, true), (0x101C, false), (0x101D, false)] {
+            let model = find(0x3837, product).unwrap();
+            assert_eq!(MAKERS[1].why_a_mouse(model).is_some(), known);
+            assert_eq!(mouse((0x3837, product)).is_some(), known);
+        }
         let bluetooth = Model {
             plug: Plug::Bluetooth,
             ..*known

@@ -17,8 +17,8 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    colour_word, effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word,
-    zone_word,
+    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -105,6 +105,8 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
         | InputSetting::StraightLines(v)
+        | InputSetting::MotionSync(v)
+        | InputSetting::RippleControl(v)
         | InputSetting::ScrollReversed(v)
         | InputSetting::KeysLit(v)
         | InputSetting::PerformanceMode(v)
@@ -175,6 +177,8 @@ fn name(field: InputField) -> String {
         | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -356,7 +360,7 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     match &snapshot.state {
         InputState::Unplugged => {}
         InputState::NoAccess if let Some(why) = snapshot.left_alone() => {
-            let what = if cfg!(target_os = "linux") {
+            let what = if cfg!(target_os = "linux") && why != KEYS_NOT_KNOWN {
                 "the helper program is not installed, or was not allowed to start"
             } else {
                 "this app leaves it alone"
@@ -415,7 +419,7 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
 }
 
 /// Below step 2: what the interface with the settings of a device we leave alone holds beside them. One without keys could
-/// be opened (`docs/input-id-audit.md`, "ATK, VXE and VGN").
+/// be opened, or get its rule (`docs/input-id-audit.md`, "ATK, VXE and VGN" and "MCHOSE").
 fn what_is_on(page: &mut Page, layout: &Layout) {
     let all = layout.collections.iter();
     let all: Vec<String> = all.map(|(p, u)| format!("{p:04x}:{u:04x}")).collect();

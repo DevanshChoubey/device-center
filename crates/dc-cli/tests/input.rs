@@ -291,6 +291,45 @@ fn lift_off_and_straight_lines_have_their_words() {
     assert!(err.contains("low, high"), "{err}");
 }
 
+// The two switches of the sensor of an MCHOSE mouse; the settings are made up, as above.
+#[test]
+fn the_switches_of_a_sensor_are_shown_and_changed() {
+    let offer = |field| Offer {
+        field,
+        limits: Limits::Fixed,
+        read_only: None,
+        kept: true,
+    };
+    let offers = [InputField::MotionSync, InputField::RippleControl].map(offer);
+    let said = |sync| {
+        let values = [
+            is(InputSetting::MotionSync(sync)),
+            is(InputSetting::RippleControl(false)),
+        ];
+        line(&serde_json::to_vec(&(&offers, values)).unwrap())
+    };
+    let read = format!("{START}{ASK}{}", said(true));
+    let (code, out, _) = dcx(&read, &["status", NAME]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Motion sync") && out.contains("Ripple control"),
+        "{out}"
+    );
+    let (_, out, _) = dcx(&read, &["status", NAME, "--json"]);
+    let all = &json(&out)["device"]["settings"];
+    for (i, word, on) in [(0, "motion-sync", true), (1, "ripple-control", false)] {
+        assert_eq!(all[i]["setting"], word);
+        assert_eq!(all[i]["reading"]["value"], on);
+    }
+    let change = format!("{read}{ASK}{ASK}{}", said(false));
+    let (code, out, _) = dcx(&change, &["set", NAME, "motion-sync", "off"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"));
+    // The mouse says the old value: it did not take it.
+    let change = format!("{read}{ASK}{ASK}{}", said(true));
+    let (code, _, _) = dcx(&change, &["set", NAME, "motion-sync", "off"]);
+    assert_ne!(code, 0);
+}
+
 #[test]
 fn what_the_device_does_not_take_is_answered_with_what_it_takes() {
     // Nothing is in the recording after the settings, so a change would fail.
@@ -358,6 +397,13 @@ fn a_device_that_cannot_be_asked_says_why() {
             err.contains(dc_api::input_devices::NO_ACCESS_SETTINGS),
             "{err}"
         );
+    }
+    #[cfg(not(windows))]
+    for args in [&["list"][..], &["status", "MCHOSE A7e"]] {
+        let (code, _, err) = dcx("device 3837 4012\ndenied\n", args);
+        assert_eq!(code, 1);
+        let why = dc_api::input_devices::KEYS_NOT_KNOWN;
+        assert!(err.contains(why) && !err.contains("rule file"), "{err}");
     }
     let (code, _, err) = dcx("hello\n", &["list"]);
     assert_eq!(

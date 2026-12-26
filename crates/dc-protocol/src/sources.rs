@@ -68,6 +68,51 @@ pub static OFFICIAL: &[Official] = &[
         app: "Edifier's app 8.5.6",
         place: "the class and the address in classes4.dex that it names for each command",
     },
+    Official {
+        starts: "https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md",
+        app: "MCHOSE M HUB (mchose.com.cn), main-*.js",
+        place: "readMap$1, setMap$1, mouseAllReadParser and mouseDiffConfig$1",
+    },
+    Official {
+        starts: "https://github.com/Bagareal/myL7PRO/blob/3e825fd85e3e933c938569eb5e17d2cb54d16af5/PROTOCOL.md",
+        app: "MCHOSE M HUB (mchose.com.cn), main-B_prkphY.js, and what it sent to an L7 Pro",
+        place: "mouseDiffConfig$1, readCommand and setCommand",
+    },
+    Official {
+        starts: "https://github.com/alexfrih/mchose-linux/blob/9d6ee2034274c0233801974e2395352674749746/PROTOCOL.md",
+        app: "MCHOSE M HUB (mchose.com.cn) and its page for the G3 (/gmouse)",
+        place: "purify.es-Dc-oxOSy.js: X3, Rat and the parsers; page.pretty.js: the protocol class",
+    },
+    Official {
+        starts: "https://github.com/alexfrih/mchose-linux/blob/9d6ee2034274c0233801974e2395352674749746/src/g3.rs",
+        app: "MCHOSE M HUB's page for the G3 (mchose.com.cn/gmouse)",
+        place: "page.pretty.js: the protocol class; the configuration of the G3 V2",
+    },
+    Official {
+        starts: "https://github.com/alexfrih/mchose-linux/blob/9d6ee2034274c0233801974e2395352674749746/src/v3.rs",
+        app: "MCHOSE M HUB (mchose.com.cn), app-chunk.js",
+        place: "the table dR",
+    },
+    Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/mchose-protocol.md",
+        app: "MCHOSE M HUB (mchose.com.cn), purify.es-DfJclCKp.js, build 0cac79355",
+        place: "its table of commands and its tables of models",
+    },
+    Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/mchose-a5-gen1.md",
+        app: "MCHOSE's Windows program for the first A5",
+        place: "xvi_models.xlsx, its table of models",
+    },
+    Official {
+        starts: "https://github.com/Wangpinglan/mchose-linux/blob/5f5ad5fad8f74d001578ce5d9caf304d9622a266/PROTOCOL.md",
+        app: "MCHOSE's Windows program A5_AX5_Pro_ProMax_Drive_Ver2066.exe",
+        place: "the classes m4E88s4JvMgGlnhjWi, DevicePageViewModelV2 and HomePageViewModel, and Config/xvi_models.xlsx",
+    },
+    Official {
+        starts: "https://github.com/brayanspagnol/OpenMHub/blob/537db3da4e83f07447b684e4cf657f83d4d18a17/app/renderer/drivers/realtek.js",
+        app: "MCHOSE M HUB (mchose.com.cn)",
+        place: "mouseDiffConfig, the entry of the A5 V3",
+    },
 ];
 
 /// The day the sources of mice, keyboards and gaming headsets were last read.

@@ -56,6 +56,15 @@ struct State {
     gone: bool,
     /// The buffer it was given still had something in it.
     left: bool,
+    /// The feature reports it was given, and those it gives, one for each time one is fetched. Without one it gives back what
+    /// it was given last.
+    set: Vec<Vec<u8>>,
+    gives: VecDeque<Vec<u8>>,
+    fetched: usize,
+    /// How long each call for a feature report takes.
+    slow: Duration,
+    /// It says nothing before this.
+    late: Option<Instant>,
 }
 
 #[derive(Clone, Default)]
@@ -97,6 +106,29 @@ impl Drop for Open {
 }
 
 impl Node for Open {
+    fn set_feature(&mut self, report: &[u8]) -> Result<(), Refusal> {
+        let slow = self.0.with(|m| {
+            m.set.push(report.to_vec());
+            m.slow
+        });
+        std::thread::sleep(slow);
+        Ok(())
+    }
+
+    fn get_feature(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+        let (gives, slow) = self.0.with(|m| {
+            m.fetched += 1;
+            m.left |= report.iter().skip(1).any(|b| *b != 0);
+            let last = m.set.last().cloned().unwrap_or_default();
+            assert_eq!((report.len(), report[0]), (last.len(), last[0]));
+            (m.gives.pop_front().unwrap_or(last), m.slow)
+        });
+        std::thread::sleep(slow);
+        let length = gives.len().min(report.len());
+        report[..length].copy_from_slice(&gives[..length]);
+        Ok(gives.len())
+    }
+
     fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
         self.0.with(|m| m.sent.push(report.to_vec()));
         Ok(())
@@ -104,6 +136,13 @@ impl Node for Open {
 
     fn next(&mut self, into: &mut [u8], limit: Duration) -> Result<Option<usize>, Refusal> {
         assert_eq!(into.len(), MAX_REPORT, "no report is cut");
+        if let Some(late) = self.0.with(|m| m.late) {
+            let left = late.saturating_duration_since(Instant::now());
+            std::thread::sleep(left.min(limit));
+            if left > limit {
+                return Ok(None);
+            }
+        }
         let next = self.0.with(|m| {
             m.reads += 1;
             m.left |= into.iter().any(|b| *b != 0);
@@ -157,7 +196,11 @@ impl Talk {
     }
 
     fn hello(&mut self) -> Option<Answer> {
-        let hello = Hello::new((0x373B, 0x101B), "1-4").unwrap();
+        self.hello_to((0x373B, 0x101B))
+    }
+
+    fn hello_to(&mut self, ids: (u16, u16)) -> Option<Answer> {
+        let hello = Hello::new(ids, "1-4").unwrap();
         self.pipe.write_all(&hello.bytes()).unwrap();
         self.answer()
     }
@@ -207,6 +250,355 @@ fn between_keys_only_the_answer_comes_out() {
     assert_eq!(talk.said, expected);
     assert!(!mouse.with(|m| m.left), "each report is overwritten");
     assert_eq!(mouse.with(|m| (m.opened, m.open)), (1, 0));
+}
+
+/// The receiver of a V3 mouse of MCHOSE.
+const V3: (u16, u16) = (0x3837, 0x1018);
+
+/// A report of its protocol: number 4D, version, checksum there, length, command, two zeros, the data and its checksum.
+fn framed(command: u16, data: &[u8]) -> Vec<u8> {
+    let [low, high] = command.to_le_bytes();
+    let length = u8::try_from(data.len()).unwrap();
+    let mut out = vec![0x4D, 1, 1, length, low, high, 0, 0];
+    out.extend(data);
+    out.push(out.iter().skip(2).fold(0, |a, b| a ^ b));
+    out.resize(64, 0);
+    out
+}
+
+/// What a K7 V2 Ultra+ said of itself behind 3837:1014: `mitsimi/mchose-tray` `f76a748b`, `PROTOCOL.md` 24.
+const K7: [u8; 16] = [
+    0x37, 0x38, 0x26, 0x40, 4, 0, 0, 0, 0, 0x10, 2, 0, 0x53, 0, 8, 0xE4,
+];
+
+// The same for the mice of the other maker. What such a mouse says by itself has the command 0600.
+#[test]
+fn between_keys_and_news_only_the_answer_of_an_mchose_mouse_comes_out() {
+    let mouse = Mouse::default();
+    let right = framed(0x0900, &K7);
+    assert_eq!(right[24], 0xD8);
+    mouse.with(|m| {
+        m.says.extend(TYPED.map(<[u8]>::to_vec));
+        m.says.push_back(framed(0x0600, &K7));
+        m.says.push_back(framed(0x0002, &[0; 19]));
+        m.says.push_back(framed(0x0900, &K7[..9]));
+        m.says.push_back(right[..40].to_vec());
+        // A wrong level, no checksum, another version, and one that says that something went wrong.
+        for (at, byte) in [(20, 0x54), (2, 0), (1, 2), (6, 1)] {
+            let mut wrong = right.clone();
+            wrong[at] = byte;
+            m.says.push_back(wrong);
+        }
+        m.says.push_back(right.clone());
+        m.says.extend(TYPED.map(<[u8]>::to_vec));
+    });
+    let mut talk = start(&mouse, QUICK);
+    assert_eq!(talk.hello_to(V3), Some(Ok(Vec::new())));
+    assert_eq!(talk.ask(&framed(0x0900, &[])), Some(Ok(right)));
+    assert!(!mouse.with(|m| m.left), "each report is overwritten");
+    assert_eq!(mouse.with(|m| (m.opened, m.open, m.says.len())), (1, 0, 8));
+    // The resolutions of the profile that was asked about, and of no other.
+    let mut table = [0; 17];
+    table[..5].copy_from_slice(&[1, 0, 2, 0, 0]);
+    let other = framed(0x0003, &table);
+    table[0] = 0;
+    let wanted = framed(0x0003, &table);
+    mouse.with(|m| m.says = [other, wanted.clone()].into());
+    assert_eq!(talk.ask(&framed(0x0003, &[0, 0])), Some(Ok(wanted)));
+}
+
+// `OpenMouse` `da38edb5`, `src/drivers/mchose/v3-hid.ts` 80-90: a receiver that does not reach its mouse says so after 1.001 s.
+#[test]
+fn a_mouse_that_is_out_of_reach_is_waited_for_and_no_other_is_waited_for_longer() {
+    let away = framed(0x0900, &[0xFF]);
+    for (ids, asked, says, expected) in [
+        (V3, framed(0x0900, &[]), away.clone(), away),
+        (
+            (0x373B, 0x101B),
+            sealed(BATTERY, &[]),
+            sealed(BATTERY, &[80, 0, 0, 0]),
+            Vec::new(),
+        ),
+    ] {
+        let mouse = Mouse::default();
+        mouse.with(|m| {
+            m.late = Some(Instant::now() + Duration::from_millis(1001));
+            m.says.push_back(says);
+        });
+        let limits = Limits {
+            idle: Duration::from_secs(3),
+            ..Limits::default()
+        };
+        let mut talk = start(&mouse, limits);
+        assert_eq!(talk.hello_to(ids), Some(Ok(Vec::new())));
+        let began = Instant::now();
+        assert_eq!(talk.ask(&asked), Some(Ok(expected)));
+        assert!(began.elapsed() < dc_mouse_helper::LONGEST + Duration::from_millis(300));
+    }
+    // Only to the question for the battery.
+    let mouse = Mouse::default();
+    mouse.with(|m| m.says.push_back(framed(0x0002, &[0xFF])));
+    let mut talk = start(&mouse, QUICK);
+    assert_eq!(talk.hello_to(V3), Some(Ok(Vec::new())));
+    assert_eq!(talk.ask(&framed(0x0002, &[])), Some(Ok(Vec::new())));
+}
+
+/// An A7 V2 Ultra by its cable, and an A5 Pro by its cable: they speak in feature reports.
+const HUB: (u16, u16) = (0x3837, 0x4019);
+const A5: (u16, u16) = (0x2023, 0xF017);
+
+/// With time to spare: these mice are never waited for in vain.
+const CALM: Limits = Limits {
+    answer: Duration::from_millis(400),
+    idle: Duration::from_secs(2),
+    whole: Duration::from_secs(20),
+};
+
+/// A report of the first: the number, then the command and what follows, every byte inverted.
+fn inverted(number: u8, plain: &[u8]) -> Vec<u8> {
+    let length = if number == 0x11 { 21 } else { 65 };
+    let mut out = vec![number];
+    out.extend(plain.iter().map(|b| !b));
+    out.resize(length, 0xFF);
+    out
+}
+
+/// What it says of its battery: vendor, product, firmware, on a cable, 80 %, not charging.
+const POWER: [u8; 12] = [6, 0x37, 0x38, 0x19, 0x40, 1, 2, 3, 4, 8, 80, 0];
+
+/// A report of the second as it is sent: page, number, how many bytes it is about, and those.
+fn first_a5(start: [u8; 3], length: u8, (page, number): (u8, u8), data: &[u8]) -> Vec<u8> {
+    let mut out = start.to_vec();
+    out.extend([length, page, number]);
+    out.extend(data);
+    out.resize(64, 0);
+    out
+}
+
+/// The same as the system wants it: with the number 0.
+fn unnumbered(report: &[u8]) -> Vec<u8> {
+    [&[0], report].concat()
+}
+
+/// A mouse that types all the time, with keys that nobody fetched.
+fn typing() -> Mouse {
+    let mouse = Mouse::default();
+    mouse.with(|m| {
+        m.chatters = true;
+        m.says.extend(TYPED.map(<[u8]>::to_vec));
+    });
+    mouse
+}
+
+#[test]
+fn a_mouse_with_feature_reports_answers_and_its_keys_are_never_asked_for() {
+    let mouse = typing();
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(HUB), Some(Ok(Vec::new())));
+    let (asked, said) = (inverted(0x11, &[6]), inverted(0x11, &POWER));
+    mouse.with(|m| m.gives.push_back(said.clone()));
+    let began = Instant::now();
+    assert_eq!(talk.ask(&asked), Some(Ok(said)));
+    assert!(
+        began.elapsed() >= Duration::from_millis(90),
+        "it needs that"
+    );
+    // The sleep time to 3 minutes: it is set, and nothing is fetched.
+    let change = inverted(0x11, &[0x0A, 1, 3]);
+    assert_eq!(talk.ask(&change), Some(Ok(Vec::new())));
+    mouse.with(|m| {
+        assert_eq!(m.set, [asked, change]);
+        assert_eq!((m.fetched, m.opened, m.open), (1, 2, 0));
+    });
+
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(A5), Some(Ok(Vec::new())));
+    let asked = first_a5([0, 0, 2], 2, (0, 0x83), &[]);
+    let said = first_a5([0xA1, 0, 2], 2, (0, 0x83), &[0, 73]);
+    mouse.with(|m| {
+        m.set.clear();
+        m.gives.push_back(unnumbered(&said));
+    });
+    assert_eq!(talk.ask(&asked), Some(Ok(said)));
+    mouse.with(|m| {
+        assert_eq!(m.set, [unnumbered(&asked)]);
+        // Neither way of the other kind of mouse was used, in all of this.
+        assert_eq!(
+            (m.reads, m.sent.len(), m.says.len(), m.left),
+            (0, 0, 8, false)
+        );
+    });
+}
+
+#[test]
+fn a_feature_report_that_does_not_answer_is_dropped() {
+    let mouse = typing();
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(HUB), Some(Ok(Vec::new())));
+    let asked = inverted(0x11, &[6]);
+    let right = inverted(0x11, &POWER);
+    let changed = |at: usize, to: u8| {
+        let mut wrong = right.clone();
+        wrong[at] = to;
+        wrong
+    };
+    for wrong in [
+        // The question itself, one with its command and nothing else, and the answers to other questions.
+        asked.clone(),
+        [&[0x11, !6][..], &[0; 19]].concat(),
+        inverted(0x11, &[3, 1, 0x53, 0x52, 0x20, 0x10, 1]),
+        changed(1, !4),
+        // Another number, another maker's id, one byte less and one more.
+        changed(0, 0x12),
+        changed(2, !0x38),
+        right[..20].to_vec(),
+        [&right[..], &[0xFF]].concat(),
+        Vec::new(),
+    ] {
+        mouse.with(|m| m.gives = [wrong.clone()].into());
+        assert_eq!(talk.ask(&asked), Some(Ok(Vec::new())), "{wrong:x?}");
+    }
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(A5), Some(Ok(Vec::new())));
+    // The resolutions of the first profile.
+    let table = [1, 2, 3, 0x20, 3, 0x20, 6, 0x40, 6, 0x40];
+    let asked = first_a5([0, 0, 2], 10, (1, 0x81), &[1, 6]);
+    let right = first_a5([0xA1, 0, 2], 10, (1, 0x81), &table);
+    let mut other = right.clone();
+    other[6] = 2;
+    for wrong in [
+        asked.clone(),
+        first_a5([0, 0, 2], 10, (1, 0x81), &table),
+        first_a5([0xA1, 0, 2], 2, (1, 0x82), &[1, 2]),
+        first_a5([0xA1, 0, 2], 2, (0, 0x81), &[1, 2]),
+        other,
+    ] {
+        mouse.with(|m| m.gives = [unnumbered(&wrong)].into());
+        assert_eq!(talk.ask(&asked), Some(Ok(Vec::new())), "{wrong:x?}");
+    }
+    let mut numbered = unnumbered(&right);
+    numbered[0] = 1;
+    mouse.with(|m| m.gives = [numbered, unnumbered(&right)].into());
+    assert_eq!(talk.ask(&asked), Some(Ok(Vec::new())));
+    assert_eq!(talk.ask(&asked), Some(Ok(right)));
+    assert_eq!(
+        mouse.with(|m| (m.reads, m.sent.len(), m.left)),
+        (0, 0, false)
+    );
+}
+
+#[test]
+fn a_feature_report_that_comes_too_late_is_not_taken_and_not_waited_for() {
+    let mouse = typing();
+    let (asked, said) = (inverted(0x11, &[6]), inverted(0x11, &POWER));
+    // The limit is 400 ms. Setting takes longer: nothing is fetched. Both together do: it is dropped.
+    for (slow, fetched) in [(500, 0), (250, 1)] {
+        mouse.with(|m| {
+            m.slow = Duration::from_millis(slow);
+            m.fetched = 0;
+            m.gives = [said.clone()].into();
+        });
+        let mut talk = start(&mouse, CALM);
+        assert_eq!(talk.hello_to(HUB), Some(Ok(Vec::new())));
+        assert_eq!(talk.ask(&asked), Some(Ok(Vec::new())), "{slow}");
+        assert_eq!(mouse.with(|m| (m.fetched, m.open)), (fetched, 0));
+    }
+}
+
+#[test]
+fn what_these_mice_must_never_get_is_refused_before_anything_is_opened() {
+    let mouse = Mouse::default();
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(HUB), Some(Ok(Vec::new())));
+    let block = [&[0x57][..], &[1; 63]].concat();
+    for wrong in [
+        // Reset, another profile, the whole configuration, the left and right button.
+        inverted(0x11, &[0x0B, 0, 0xAA]),
+        inverted(0x11, &[0x58, 1]),
+        inverted(0x12, &block),
+        inverted(0x12, &[0x52, 0, 0, 9, 0xFF, 0xFF, 0xFF]),
+        inverted(0x12, &[0x52, 2, 0, 0, 0, 0, 0]),
+        // The interface for the firmware, and reports that are too short.
+        vec![0x2A; 61],
+        inverted(0x11, &[6])[..20].to_vec(),
+        // Of the first A5 and of a V3 mouse: right, and not for this one.
+        first_a5([0, 0, 2], 2, (0, 0x83), &[]),
+        framed(0x0900, &[]),
+    ] {
+        assert_eq!(
+            talk.ask(&wrong),
+            Some(Err(Refusal::NotAllowed)),
+            "{wrong:x?}"
+        );
+    }
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(A5), Some(Ok(Vec::new())));
+    for wrong in [
+        // Reset, the reset of a profile, another profile, a button.
+        first_a5([0, 0, 2], 2, (0, 0xC0), &[0xC0, 1]),
+        first_a5([0, 0, 2], 1, (1, 0x0D), &[1]),
+        first_a5([0, 0, 2], 1, (0, 5), &[2]),
+        first_a5([0, 0, 2], 5, (3, 0), &[1, 1, 0, 0, 0]),
+        // As long as its own reports, and of a V3 mouse.
+        framed(0x0900, &[]),
+        inverted(0x11, &[6]),
+    ] {
+        assert_eq!(
+            talk.ask(&wrong),
+            Some(Err(Refusal::NotAllowed)),
+            "{wrong:x?}"
+        );
+    }
+    assert_eq!(mouse.with(|m| (m.opened, m.set.len())), (0, 0));
+}
+
+#[test]
+fn a_report_of_one_maker_is_not_sent_to_a_mouse_of_the_other() {
+    let mouse = Mouse::default();
+    let (atk, mchose) = (sealed(BATTERY, &[]), framed(0x0900, &[]));
+    assert!(Frame::new(Family::Atk, atk.clone()).is_ok());
+    assert!(Frame::new(Family::Mchose, mchose.clone()).is_ok());
+    // What a G3 V2 is asked for its battery, and an L7.
+    let mut g3 = vec![0, 0x55, 0x30, 0xA5, 0x0B, 0x2E, 1, 1, 1];
+    g3.resize(65, 0);
+    let mut l7 = vec![0x11, !0x06];
+    l7.resize(21, 0xFF);
+    for report in [&g3, &l7] {
+        assert!(Frame::new(Family::Mchose, report.clone()).is_ok());
+    }
+    for (ids, wrong) in [
+        ((0x373B, 0x101B), vec![mchose.clone()]),
+        ((0x373B, 0x1216), vec![mchose]),
+        (V3, vec![atk, g3, l7]),
+    ] {
+        let mut talk = start(&mouse, CALM);
+        assert_eq!(talk.hello_to(ids), Some(Ok(Vec::new())));
+        for report in wrong {
+            assert_eq!(talk.ask(&report), Some(Err(Refusal::NotAllowed)));
+        }
+    }
+    assert_eq!(mouse.with(|m| (m.opened, m.sent.len())), (0, 0));
+}
+
+#[test]
+fn what_an_mchose_mouse_must_never_get_is_refused_and_a_change_is_not_answered() {
+    let mouse = Mouse::default();
+    mouse.with(|m| m.chatters = true);
+    let mut talk = start(&mouse, CALM);
+    assert_eq!(talk.hello_to(V3), Some(Ok(Vec::new())));
+    // The buttons with the left and right one, reset, another profile, one stage, the firmware's version.
+    for command in [0x0101, 0x0105, 0x0906, 0x0104, 0x0901] {
+        let said = talk.ask(&framed(command, &[0]));
+        assert_eq!(said, Some(Err(Refusal::NotAllowed)), "{command:04x}");
+    }
+    assert_eq!(mouse.with(|m| m.opened), 0);
+    // The settings: `OpenMouse` `da38edb5`, `docs/mchose-protocol.md` 748.
+    let mut settings = [0; 19];
+    settings[..9].copy_from_slice(&[0, 0x41, 0x41, 3, 0, 0x41, 0, 8, 8]);
+    let change = framed(0x0102, &settings);
+    assert_eq!(talk.ask(&change), Some(Ok(Vec::new())));
+    let seen = mouse.with(|m| (m.sent.clone(), m.reads, m.open));
+    assert_eq!(seen, (vec![change], 0, 0));
 }
 
 #[test]
@@ -456,5 +848,33 @@ proptest::proptest! {
         proptest::prop_assert_eq!(said.len() % ANSWER, 0);
         proptest::prop_assert!(said.len() <= 8 * ANSWER);
         proptest::prop_assert_eq!(mouse.with(|m| (m.opened, m.sent.len())), (0, 0));
+    }
+
+    // Whatever a mouse with feature reports gives, only an answer to the question comes out, and no key is asked for.
+    #[test]
+    fn whatever_a_feature_report_holds_only_an_answer_comes_out(
+        hub in proptest::bool::ANY,
+        starts_right in proptest::bool::ANY,
+        bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..70),
+    ) {
+        let (ids, asked) = if hub {
+            (HUB, inverted(0x11, &[6]))
+        } else {
+            (A5, first_a5([0, 0, 2], 2, (0, 0x83), &[]))
+        };
+        let mut gives = bytes;
+        if starts_right {
+            let head: &[u8] = if hub { &[0x11, !6] } else { &[0, 0xA1, 0, 2, 2, 0, 0x83] };
+            gives.resize(if hub { 21 } else { 65 }, 0);
+            gives[..head.len()].copy_from_slice(head);
+        }
+        let mouse = typing();
+        mouse.with(|m| m.gives.push_back(gives.clone()));
+        let mut talk = start(&mouse, CALM);
+        talk.hello_to(ids);
+        let said = talk.ask(&asked).unwrap().unwrap();
+        let given = if hub { &gives[..] } else { gives.get(1..).unwrap_or_default() };
+        proptest::prop_assert!(said.is_empty() || (said == given && starts_right));
+        proptest::prop_assert_eq!(mouse.with(|m| (m.reads, m.sent.len())), (0, 0));
     }
 }

@@ -219,6 +219,8 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::OnboardProfiles(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::LayoutOptions(_) => return None,
     }
     Some(new)
@@ -628,6 +630,8 @@ impl Talk {
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::OnboardProfiles
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
         }
     }

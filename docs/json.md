@@ -285,6 +285,8 @@ Each of the `settings` has:
 | `debounce` | Milliseconds | the same |
 | `lift-off` | How high the mouse can be lifted before it stops: `low`, `medium` or `high`; on a mouse with a scale a number, in millimetres | `one_of`; or `min`, `max`, `step` |
 | `straight-lines` | `true` or `false`: the mouse straightens what you move | `one_of` |
+| `motion-sync` | `true` or `false`: the sensor reads in step with the reports to the computer | `one_of` |
+| `ripple-control` | `true` or `false`: the mouse smooths small trembling at a high DPI | `one_of` |
 | `profile` | Its number, from 1 | the same |
 | `brightness` | Percent | the same |
 | `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |

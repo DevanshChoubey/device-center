@@ -19,6 +19,7 @@ pub mod guard;
 pub mod keys;
 pub mod logitech;
 pub mod macros;
+pub mod mchose;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -59,6 +60,8 @@ pub enum Family {
     Via,
     /// ATK, VXE and VGN wireless mice ([`atk`]).
     Atk,
+    /// MCHOSE mice ([`mchose`]).
+    Mchose,
 }
 
 /// How it is connected.
@@ -96,6 +99,9 @@ pub enum Channel {
         /// it must differ from `feature`: that is how the two are told apart.
         output: usize,
     },
+    /// Numbered feature reports: number, and length without it. A [`Frame`] and an answer start with the number. The
+    /// answer is read with the number of the report that was last sent.
+    Numbered(&'static [(u8, usize)]),
 }
 
 /// The kinds of report that are sent.
@@ -115,6 +121,7 @@ impl Channel {
             bytes.first() == Some(&number) && Some(bytes.len()) == length.checked_add(1)
         };
         let (feature, output) = match self {
+            Self::Numbered(reports) => (reports.iter().any(|r| output(r.0, r.1)), false),
             Self::Feature(length) => (bytes.len() == length, false),
             Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
             Self::Both {
@@ -243,6 +250,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(corsair::MODELS)
         .chain(corsair::nxp::MODELS)
         .chain(atk::MODELS)
+        .chain(mchose::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -264,7 +272,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Corsair
             | Family::CorsairNxp
             | Family::Via
-            | Family::Atk,
+            | Family::Atk
+            | Family::Mchose,
             _,
         ) => None,
     }
@@ -278,7 +287,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair | Family::Atk => true,
+        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
     }
 }
 
@@ -296,7 +305,42 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
 pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
+        Family::Mchose => mchose::keys_not_known(model),
         Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
+/// Whether on Linux the helper program asks `model`, because it [`sends_keys_too`]. It speaks feature reports, and
+/// output and input reports with a number, and takes no receiver of which nothing shows that it is a mouse's own.
+#[must_use]
+pub fn through_helper(model: &Model) -> bool {
+    match model.family {
+        Family::Atk => atk::is_shared(model),
+        Family::Mchose => mchose::through_helper(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
+/// Of one that [`sends_keys_too`]: whether that is only not known. Then its descriptor says it, on a system that shows it
+/// before the interface is opened.
+#[must_use]
+pub fn keys_not_known(model: &Model) -> bool {
+    match model.family {
+        Family::Mchose => mchose::keys_not_known(model),
+        Family::Atk
+        | Family::Razer
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
@@ -318,7 +362,8 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => ask(model),
+        | Family::Via
+        | Family::Mchose => ask(model),
     }
 }
 
@@ -334,7 +379,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Atk => None,
+        | Family::Atk
+        | Family::Mchose => None,
     }
 }
 
@@ -350,6 +396,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
         Family::Atk => Box::new(atk::Battery::new(model)),
+        Family::Mchose => Box::new(mchose::Battery::new(model)),
     }
 }
 

@@ -24,7 +24,7 @@ Before a pull request, read [CONTRIBUTING.md](../CONTRIBUTING.md). A build witho
 | `dc-protocol` | Pure protocol code: bytes in, messages out, no I/O |
 | `dc-transport` | The one seam to the OS Bluetooth stack, plus recorded-fixture replay |
 | `dc-api` | The interface front ends use: sessions, supervision, events |
-| `dc-mouse-helper` | Linux: the small program with all rights that asks the mice whose settings come with their keys ([why](input-id-audit.md)) |
+| `dc-mouse-helper` | Linux: the small program with all rights that asks the mice (ATK, VXE, VGN, MCHOSE) whose settings come, or may come, with their keys ([why](input-id-audit.md)) |
 | `dc-cli` | The `dcx` command line |
 | `dc-app` | The desktop app (egui) |
 

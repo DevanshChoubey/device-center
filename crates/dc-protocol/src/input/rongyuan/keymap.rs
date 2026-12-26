@@ -176,7 +176,8 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::ApexProTkl2023
         | Layout::Via { .. }
         | Layout::Logitech { .. }
-        | Layout::Atk { .. } => None,
+        | Layout::Atk { .. }
+        | Layout::Mchose(_) => None,
     }
 }
 

@@ -121,6 +121,8 @@ fn label(field: InputField) -> String {
         InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
         InputField::SmartReel => "Smart reel".to_owned(),
         InputField::StraightLines => "Straight lines".to_owned(),
+        InputField::MotionSync => "Motion sync".to_owned(),
+        InputField::RippleControl => "Ripple control".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
         InputField::WheelForce => "Wheel force".to_owned(),
@@ -174,6 +176,8 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::DpiStages
         | InputField::StageColours
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -224,6 +228,8 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::MotionSync(on)
+        | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::PerformanceMode(on)
@@ -314,6 +320,8 @@ fn takes(offer: &Offer) -> String {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::StraightLines
+                | InputField::MotionSync
+                | InputField::RippleControl
                 | InputField::ArrowSwap
                 | InputField::OnboardProfiles
                 | InputField::Layers
