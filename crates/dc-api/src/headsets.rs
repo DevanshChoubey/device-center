@@ -172,8 +172,19 @@ pub struct HeadsetSnapshot {
     pub not_tried: bool,
     /// Others changed its settings on a real one, and nobody has yet with this app.
     pub tried_by_others: bool,
+    /// How often it is asked.
+    pub asked: Asked,
     /// What to do when the system does not let this user open its dongle.
     pub no_access: &'static str,
+}
+
+/// How often a headset is asked for what it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// Once a minute while it is on.
+    EveryMinute,
+    /// Once when it is switched on. Then it tells its battery by itself: asking often breaks its radio link.
+    Once,
 }
 
 /// A further setting of a headset, and what it is set to.
@@ -336,6 +347,11 @@ impl HeadsetSnapshot {
             },
             not_tried: model.tried == Tried::ByNobody,
             tried_by_others: model.tried == Tried::ByOthers,
+            asked: if model.family == Family::RazerListening {
+                Asked::Once
+            } else {
+                Asked::EveryMinute
+            },
             no_access: no_access(model),
         }
     }

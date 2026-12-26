@@ -107,7 +107,17 @@ KIT.brand({
         { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Flat"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
         { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
         { title: "Light on the dongle", rows: [{ type: "choice", key: "light", title: "Shows", value: "1", options: [["0", "Nothing"], ["1", "Connection"], ["2", "Battery"], ["3", "Warnings"]] }] },
-        { title: "Power", rows: [HEADSET.timer("15", ["0", "15", "30", "45", "60"])] }] }) }
+        { title: "Power", rows: [HEADSET.timer("15", ["0", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv3pro", name: "Razer BlackShark V3 Pro", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(70),
+      page: (d, f) => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is asked once when it is switched on, and then tells its battery by itself, because asking often breaks its radio link."), groups: [
+        { title: "Noise control", rows: [{ ...HEADSET.inzone.noise(), value: "ambient" },
+          { type: "slider", key: "noiselevel", title: "Noise control level", value: 3, min: 1, max: 4, words: v => `${v} of 4`, locked: f("noise") === "off" ? "Only while noise control is on" : "" }] },
+        { title: "Microphone", rows: [HEADSET.own(4, 15)] },
+        { title: "Game and chat", rows: [HEADSET.mix(10, 20, 1)] },
+        { title: "Calls", rows: [{ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "1", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }] },
+        { title: "Buttons", rows: [{ type: "choice", key: "fnkey", title: "Function key", value: "0", options: [["0", "Game and chat"], ["1", "Sidetone"], ["2", "Footsteps"], ["3", "Bluetooth volume"]] }] },
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "15", "30", "45", "60"])] }] }) }
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
@@ -142,6 +152,7 @@ KIT.brand({
     "headset-inzone-buds": ["INZONE Buds: three batteries", { dev: "hsinbuds" }],
     "headset-inzone-h5": ["INZONE H5: battery only", { dev: "hsh5" }],
     "headset-razer": ["BlackShark V2 HyperSpeed", { dev: "hsv2hs" }],
+    "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
     "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
     "headset-hyperx-unsaid": ["Cloud III S that does not answer for its sidetone", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]

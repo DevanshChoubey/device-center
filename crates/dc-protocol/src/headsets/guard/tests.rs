@@ -115,7 +115,7 @@ fn hyperx_frames() -> [Taken; 5] {
 }
 
 /// The Maxwells, the INZONE and the Razer headsets: they have a guard of their own.
-const OTHER_FRAMES: [(u16, u16); 10] = [
+const OTHER_FRAMES: [(u16, u16); 12] = [
     (0x3329, 0x4B19),
     (0x3329, 0x4B18),
     (0x3329, 0x4B28),
@@ -126,6 +126,8 @@ const OTHER_FRAMES: [(u16, u16); 10] = [
     (0x1532, 0x0565),
     (0x1532, 0x0574),
     (0x1532, 0x0568),
+    (0x1532, 0x0577),
+    (0x1532, 0x057A),
 ];
 
 // Typed out from docs/headset-id-audit.md, "Frames", so that a change to the lists cannot move with the
@@ -464,9 +466,10 @@ fn linux_opens_only_what_a_source_lists() {
         let expected = match m.products {
             // Nor does one list all of the interface of an INZONE H5 or a Kraken V4 Pro, or say which one a Barracuda X Chroma has.
             [0x4B18 | 0x0EBF | 0x0568 | 0x0574] => LinuxRule::Without,
+            // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.
             // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
             // L26-L34.
-            [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2] => LinuxRule::Interface(5),
+            [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2 | 0x0577 | 0x057A] => LinuxRule::Interface(5),
             // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
             [0x0565] => LinuxRule::Interface(3),
             _ => LinuxRule::Whole,

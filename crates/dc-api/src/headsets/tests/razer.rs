@@ -254,3 +254,138 @@ fn a_kraken_has_a_battery_and_presets_and_says_ff_without_a_headset() {
     assert_eq!(s.state, HeadsetState::Off);
     assert!(rig.recorded.finished());
 }
+
+const V3: &str = "dongle 1532 057a\n";
+
+impl Script {
+    /// The frames that wake a V3: not a question, so they have no number.
+    fn wake(mut self) -> Self {
+        for (target, number) in [(0, 2), (0, 0x2A), (0x80, 0x2A)] {
+            self.line("out", vec![2, 0, 0x60, 0, 0, 0, 4, 0, 0, target, number], 0);
+        }
+        self
+    }
+
+    /// What a V3 has, asked once.
+    fn v3(self, level: u8) -> Self {
+        self.says(0x80, 0x21, level)
+            .says(0x80, 0x2A, 0)
+            .v3_settings()
+    }
+
+    fn v3_settings(self) -> Self {
+        self.says(0x80, 0x19, 6)
+            .says(0x80, 0x2C, 15)
+            .says(0x80, 0x5D, 1)
+            .says(0x80, 0x6A, 0)
+    }
+}
+
+// openrazer pull request 2794, 3d48ab3, `driver/razerkraken_driver.c` L1642-L1688, L1749-L1752, L1857-L1870, L2448-L2470
+// (derived-upstream): asking for the battery often broke the radio link of a real one.
+#[test]
+fn a_v3_is_asked_once_and_then_only_listened_to() {
+    let rig = Rig::new(&Script::at(0).wake().v3(68).on(V3));
+    let s = rig.one();
+    assert_eq!(s.asked, Asked::Once);
+    assert_eq!(s.battery(), Some(&battery(percent(68), Some(false), 0)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(6), 0));
+    assert_eq!(values(&s), [Some(1), Some(0)]);
+    assert!(rig.recorded.finished());
+    // Any question would be an error of the recording, also when the person asks for a refresh.
+    let s = rig.again(V3);
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&battery(percent(68), Some(false), 0)));
+    let s = rig.again(
+        &Script::at(0)
+            .back(2, 0x21, 2, &[66])
+            .back(2, 0x2A, 2, &[1])
+            .on(V3),
+    );
+    assert_eq!(s.battery(), Some(&battery(percent(66), Some(true), 2000)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(6), 0));
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn a_v3_that_comes_back_is_asked_again() {
+    let rig = Rig::new(&Script::at(0).wake().v3(68).on(V3));
+    let s = rig.again(&Script::at(0).back(2, 0x20, 2, &[0]).on(V3));
+    assert_eq!(s.state, HeadsetState::Off);
+    assert_eq!(
+        s.battery(),
+        Some(&battery(percent(68), Some(false), 0).make_stale(at(1000)))
+    );
+    let s = rig.again(&Script::at(2000).back(2, 0x20, 2, &[1]).v3(90).on(V3));
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&battery(percent(90), Some(false), 2000)));
+    assert!(rig.recorded.finished());
+}
+
+// One reader says that a V3 always answers `FF` and only tells its level by itself: then it is not known yet, never 0.
+#[test]
+fn a_v3_that_is_not_ready_has_no_level_until_it_tells_one() {
+    let rig = Rig::new(&Script::at(0).wake().v3(0xFF).on(V3));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&Reading::Error(ReadError::NotReported)));
+    let s = rig.again(&Script::at(0).back(2, 0x21, 2, &[41]).on(V3));
+    assert_eq!(s.battery(), Some(&battery(percent(41), None, 1000)));
+}
+
+#[test]
+fn a_change_of_a_v3_does_not_ask_for_its_battery() {
+    let rig = Rig::new(&Script::at(0).wake().v3(68).on(V3));
+    let change = Script::at(0)
+        .says(0x80, 0x2C, 15)
+        .takes(0x80, 0xAC, 30)
+        .says(0x80, 0x2C, 30);
+    assert_eq!(
+        rig.set(&change.on(V3), HeadsetSetting::PowerOff(30)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn an_unplugged_v3_is_said_to_be_so_and_asked_again_when_it_is_back() {
+    let rig = Rig::new(&Script::at(0).wake().v3(68).on(V3));
+    let s = rig.again(&format!("{V3}unplug\n"));
+    assert_eq!(s.state, HeadsetState::Unplugged);
+}
+
+// Noise control of a V3 Pro is one block of two bytes.
+#[test]
+fn a_v3_pro_keeps_the_level_when_the_mode_changes() {
+    let pro = "dongle 1532 0577\n";
+    let first = Script::at(0)
+        .wake()
+        .out(0x80, 0x21, &[0])
+        .back(2, 0x21, 1, &[70])
+        .says(0x80, 0x2A, 0)
+        .says(0x80, 0x19, 0)
+        .says(0x80, 0x2C, 0)
+        .out(0x80, 0x12, &[])
+        .back(2, 0x12, 1, &[1, 3])
+        .out(0x80, 0x12, &[])
+        .back(2, 0x12, 1, &[1, 3])
+        .says(0x80, 0x5C, 10)
+        .says(0x80, 0x5D, 0)
+        .says(0x80, 0x6A, 0);
+    let rig = Rig::new(&first.on(pro));
+    assert_eq!(
+        values(&rig.one()),
+        [Some(1), Some(3), Some(10), Some(0), Some(0)]
+    );
+    let noise = |s: Script, v: &[u8]| s.out(0x80, 0x12, &[]).back(2, 0x12, 1, v);
+    let change = noise(noise(Script::at(0), &[1, 3]), &[1, 3])
+        .out(0x80, 0x92, &[0x50, 3])
+        .back(2, 0x92, 1, &[]);
+    let change = noise(change, &[0x50, 3]);
+    let setting = HeadsetSetting::Extra(Extra::NoiseControl, 0x50);
+    assert_eq!(
+        rig.set(&change.on(pro), setting),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+}

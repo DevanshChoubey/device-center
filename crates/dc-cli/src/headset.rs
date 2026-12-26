@@ -95,6 +95,21 @@ pub(crate) enum HeadsetChange {
         /// `on` or `off`.
         state: String,
     },
+    /// How strong noise cancelling or ambient sound is.
+    NoiseLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// What the game does while a call over Bluetooth is on.
+    CallSound {
+        /// `mixed`, `lower` or `muted`.
+        sound: String,
+    },
+    /// What the function key does, in the words `status` shows.
+    FunctionKey {
+        /// Such as `sidetone`.
+        does: String,
+    },
     /// What the light of the dongle shows, in the words `status` shows.
     DongleLight {
         /// Such as `nothing` or `battery`.
@@ -246,6 +261,9 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
             }
         },
         HeadsetChange::BlockCalls { state } => extra_setting(&s, Extra::BlockCalls, state)?,
+        HeadsetChange::NoiseLevel { level } => extra_setting(&s, Extra::NoiseLevel, level)?,
+        HeadsetChange::CallSound { sound } => extra_setting(&s, Extra::CallSound, sound)?,
+        HeadsetChange::FunctionKey { does } => extra_setting(&s, Extra::FunctionKey, does)?,
         HeadsetChange::DongleLight { shows } => extra_setting(&s, Extra::DongleLight, shows)?,
         HeadsetChange::NoiseFilter { level } => extra_setting(&s, Extra::NoiseFilter, level)?,
         HeadsetChange::NoiseControl { mode } => extra_setting(&s, Extra::NoiseControl, mode)?,

@@ -43,6 +43,9 @@ pub enum Family {
     InzoneBuds,
     /// Razer's newer frame, on usage page FF14.
     Razer,
+    /// The same on a `BlackShark` V3: asked once, and then it is listened to, because asking for its battery often breaks its
+    /// radio link.
+    RazerListening,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -89,6 +92,12 @@ pub enum Extra {
     BlockCalls,
     /// What the light of the dongle shows.
     DongleLight,
+    /// How strong noise cancelling or ambient sound is, of a headset with one level for both.
+    NoiseLevel,
+    /// What the game does while a call over Bluetooth is on.
+    CallSound,
+    /// What the function key does.
+    FunctionKey,
 }
 
 impl Extra {
@@ -107,6 +116,9 @@ impl Extra {
             Self::Preset => "Equalizer",
             Self::BlockCalls => "Block Bluetooth calls",
             Self::DongleLight => "Light on the dongle",
+            Self::NoiseLevel => "Noise control level",
+            Self::CallSound => "Game sound during a call",
+            Self::FunctionKey => "Function key",
         }
     }
 }
@@ -670,6 +682,8 @@ pub static MODELS: &[Model] = &[
     super::razer::HYPERSPEED,
     super::razer::CHROMA,
     super::razer::KRAKEN,
+    super::razer::V3_PRO,
+    super::razer::V3,
 ];
 
 impl Model {

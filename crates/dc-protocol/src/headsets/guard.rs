@@ -1242,7 +1242,11 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
         // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`].
-        Family::AudezeMaxwell | Family::Inzone | Family::InzoneBuds | Family::Razer => None,
+        Family::AudezeMaxwell
+        | Family::Inzone
+        | Family::InzoneBuds
+        | Family::Razer
+        | Family::RazerListening => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging

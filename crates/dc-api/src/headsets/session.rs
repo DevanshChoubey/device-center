@@ -27,6 +27,7 @@ use crate::{ApiError, WriteOutcome};
 mod inzone;
 mod maxwell;
 mod razer;
+mod razer_listening;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -294,7 +295,7 @@ impl Talk<'_> {
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_sidetone();
         }
-        if self.model.family == Family::Razer {
+        if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
             return self.razer_sidetone();
         }
         if self.model.family == Family::HidPp {
@@ -349,7 +350,8 @@ impl Talk<'_> {
                 | Family::AudezeMaxwell
                 | Family::Inzone
                 | Family::InzoneBuds
-                | Family::Razer => nova::sidetone(family, max, r),
+                | Family::Razer
+                | Family::RazerListening => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -360,7 +362,7 @@ impl Talk<'_> {
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_extra(what);
         }
-        if self.model.family == Family::Razer {
+        if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
             return self.razer_extra(what);
         }
         if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
@@ -374,7 +376,7 @@ impl Talk<'_> {
         match self.model.family {
             Family::AudezeMaxwell => self.maxwell_power_off(),
             Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
-            Family::Razer => self.razer_power_off(),
+            Family::Razer | Family::RazerListening => self.razer_power_off(),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -467,7 +469,7 @@ impl Talk<'_> {
             Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
             // The three of the Buds are read by [`Talk::buds_battery`].
             Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
-            Family::Razer => self.razer_battery().map(|b| (Some(b), None)),
+            Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
                     self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
@@ -581,6 +583,16 @@ fn first(parameters: &[u8]) -> Result<u8, Fault> {
     parameters.first().copied().ok_or(Fault::NoReply)
 }
 
+/// The request that makes a change.
+fn request_of(setting: HeadsetSetting) -> Result<Request, Fault> {
+    Ok(match setting {
+        HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
+        HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
+        // Only a Maxwell has presets here, and it was dealt with above.
+        HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
+    })
+}
+
 /// A level with the answer to the question whether it is charging. Without that answer the level still
 /// stands; charging is then not known.
 fn with_charging(
@@ -601,15 +613,19 @@ impl Session<'_> {
     }
 
     fn open(&self) -> Result<Talk<'_>, Fault> {
-        Ok(Talk {
-            link: self.bus.open(self.dongle)?,
+        Ok(self.talk(self.bus.open(self.dongle)?))
+    }
+
+    fn talk(&self, link: Box<dyn HidLink>) -> Talk<'_> {
+        Talk {
+            link,
             model: self.dongle.model,
             stop: self.stop,
             sent: false,
             // Not the same ones each time: an answer that came too late must not fit a later question.
             tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
             noise: None,
-        })
+        }
     }
 
     /// Reads everything the headset has.
@@ -947,7 +963,7 @@ impl Talk<'_> {
         match self.model.family {
             Family::AudezeMaxwell => self.maxwell_change(setting),
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
-            Family::Razer => self.razer_change(setting),
+            Family::Razer | Family::RazerListening => self.razer_change(setting),
             Family::NovaPercent
             | Family::NovaSteps
             | Family::NovaFive
@@ -972,12 +988,7 @@ impl Talk<'_> {
         features: &mut Features,
         setting: HeadsetSetting,
     ) -> Result<u8, Fault> {
-        let request = match setting {
-            HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
-            HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
-            // Only a Maxwell has presets here, and it was dealt with above.
-            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
-        };
+        let request = request_of(setting)?;
         match self.model.family {
             Family::HidPp => self.change_hidpp(features, setting, request)?,
             Family::Centurion => {
@@ -1052,7 +1063,8 @@ impl Talk<'_> {
             | Family::AudezeMaxwell
             | Family::Inzone
             | Family::InzoneBuds
-            | Family::Razer => {
+            | Family::Razer
+            | Family::RazerListening => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

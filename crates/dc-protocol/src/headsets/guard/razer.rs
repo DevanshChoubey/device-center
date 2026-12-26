@@ -39,6 +39,21 @@ pub const SLEEP: u8 = 0x2C;
 /// What the light of the receiver shows.
 pub const LIGHT: u8 = 0x66;
 
+/// Noise control: the mode and the level.
+pub const NOISE: u8 = 0x12;
+/// The balance of game and chat.
+pub const BALANCE: u8 = 0x5C;
+/// What the game does during a call.
+pub const CALL_SOUND: u8 = 0x5D;
+/// What the function key does.
+pub const FUNCTION_KEY: u8 = 0x6A;
+/// The first of the three frames that wake a `BlackShark` V3.
+const WAKE: u8 = 0x02;
+/// The modes of noise control: off, noise cancelling, ambient sound.
+pub const NOISE_MODES: [u8; 3] = [0x00, 0x01, 0x50];
+/// Its strongest level.
+pub const NOISE_LEVELS: u8 = 4;
+
 /// The loudest sidetone.
 pub const SIDETONE_MAX: u8 = 15;
 /// The power-off times, in minutes; 0 is never.
@@ -50,7 +65,16 @@ pub struct Ask {
     /// What it is about: the number that reads it.
     pub id: u8,
     /// The value to write; `None` to read.
-    pub set: Option<u8>,
+    pub set: Option<Value>,
+}
+
+/// What is written: one byte, or both of noise control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    /// One value.
+    One(u8),
+    /// The mode and the level of noise control.
+    Noise(u8, u8),
 }
 
 impl Ask {
@@ -65,7 +89,16 @@ impl Ask {
     pub const fn write(id: u8, value: u8) -> Self {
         Self {
             id,
-            set: Some(value),
+            set: Some(Value::One(value)),
+        }
+    }
+
+    /// A change of noise control, which is one block: its mode and its level.
+    #[must_use]
+    pub const fn noise(mode: u8, level: u8) -> Self {
+        Self {
+            id: NOISE,
+            set: Some(Value::Noise(mode, level)),
         }
     }
 
@@ -89,8 +122,10 @@ pub struct Sent {
     pub receiver: bool,
     /// What it is.
     pub name: &'static str,
-    /// The values that may be written; empty when it is only read.
+    /// The values that may be written; empty when it is only read, and for noise control, which has two.
     pub values: &'static [u8],
+    /// What a question carries: nothing, or for the battery of a `BlackShark` V3 Pro one 0.
+    pub asked_with: &'static [u8],
     /// What it rests on.
     pub basis: Basis,
 }
@@ -162,6 +197,7 @@ const fn sent(id: u8, name: &'static str, values: &'static [u8], basis: Basis) -
         receiver: false,
         name,
         values,
+        asked_with: &[],
         basis,
     }
 }
@@ -317,8 +353,174 @@ static KRAKEN: &[Sent] = &[
     ),
 ];
 
+/// openrazer pull request 2794 (GPL-2.0-or-later, facts only): captures of Razer Synapse 4 with a real V3 and V3 Pro.
+macro_rules! synapse {
+    ($id:expr, $name:literal, $file:literal) => {
+        Basis::Official {
+            app: "Razer Synapse 4",
+            place: "USB captures with a BlackShark V3 and V3 Pro",
+            read_in: at!(
+                "openrazer/openrazer",
+                "3d48ab3d1101f9b65f824ac2d2376d78449427c3",
+                $file,
+                $id,
+                $name
+            ),
+        }
+    };
+}
+/// The same work, seen on a real one and not in a capture.
+macro_rules! openrazer {
+    ($id:expr, $name:literal, $file:literal) => {
+        Basis::Seen(at!(
+            "openrazer/openrazer",
+            "3d48ab3d1101f9b65f824ac2d2376d78449427c3",
+            $file,
+            $id,
+            $name
+        ))
+    };
+}
+const BALANCES: &[u8] = &[
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+];
+const V3_CHARGING: Sent = sent(
+    CHARGING,
+    "charging",
+    &[],
+    synapse!(
+        CHARGING,
+        "charging",
+        "driver/razerkraken_driver.c#L2448-L2451"
+    ),
+);
+const V3_SIDETONE: Sent = sent(
+    SIDETONE,
+    "sidetone level",
+    LEVELS,
+    synapse!(
+        SIDETONE,
+        "sidetone",
+        "driver/razerkraken_driver.c#L1968-L1990"
+    ),
+);
+const V3_SLEEP: Sent = sent(
+    SLEEP,
+    "power-off timer",
+    MINUTES,
+    synapse!(
+        SLEEP,
+        "idle time",
+        "driver/razerkraken_driver.c#L2562-L2571"
+    ),
+);
+const V3_CALL: Sent = sent(
+    CALL_SOUND,
+    "game sound during a call",
+    &[0, 1, 2],
+    synapse!(
+        CALL_SOUND,
+        "sound in a call",
+        "driver/razerkraken_driver.c#L2139-L2161"
+    ),
+);
+const V3_KEY: Sent = sent(
+    FUNCTION_KEY,
+    "function key",
+    &[0, 1, 2, 3],
+    openrazer!(
+        FUNCTION_KEY,
+        "function key",
+        "driver/razerkraken_driver.h#L59-L90"
+    ),
+);
+/// Two of the frames that wake it: without them it drops questions.
+const V3_WAKE: Sent = of_receiver(sent(
+    WAKE,
+    "wake",
+    &[],
+    synapse!(WAKE, "wake", "driver/razerkraken_driver.c#L1642-L1688"),
+));
+const V3_WAKE_CHARGING: Sent = of_receiver(sent(
+    CHARGING,
+    "wake",
+    &[],
+    synapse!(CHARGING, "wake", "driver/razerkraken_driver.c#L1642-L1688"),
+));
+
+/// The `BlackShark` V3 Pro, 1532:0577.
+static V3_PRO: &[Sent] = &[
+    Sent {
+        asked_with: &[0],
+        ..sent(
+            BATTERY,
+            "battery",
+            &[],
+            synapse!(
+                BATTERY,
+                "battery",
+                "driver/razerkraken_driver.c#L1705-L1719"
+            ),
+        )
+    },
+    V3_CHARGING,
+    V3_SIDETONE,
+    V3_SLEEP,
+    sent(
+        NOISE,
+        "noise control",
+        &[],
+        synapse!(
+            NOISE,
+            "noise control",
+            "driver/razerkraken_driver.c#L2034-L2070"
+        ),
+    ),
+    sent(
+        BALANCE,
+        "balance of game and chat",
+        BALANCES,
+        synapse!(
+            BALANCE,
+            "game and chat",
+            "driver/razerkraken_driver.c#L2108-L2131"
+        ),
+    ),
+    V3_CALL,
+    V3_KEY,
+    V3_WAKE,
+    V3_WAKE_CHARGING,
+];
+
+/// The `BlackShark` V3, 1532:057A. How its balance is written is not proven.
+static V3: &[Sent] = &[
+    sent(
+        BATTERY,
+        "battery",
+        &[],
+        openrazer!(
+            BATTERY,
+            "battery",
+            "driver/razerkraken_driver.c#L1865-L1867"
+        ),
+    ),
+    V3_CHARGING,
+    V3_SIDETONE,
+    V3_SLEEP,
+    V3_CALL,
+    V3_KEY,
+    V3_WAKE,
+    V3_WAKE_CHARGING,
+];
+
 /// Every number we send, by the product id of the receiver.
-pub static LISTS: &[(u16, &[Sent])] = &[(0x0565, HYPERSPEED), (0x0574, CHROMA), (0x0568, KRAKEN)];
+pub static LISTS: &[(u16, &[Sent])] = &[
+    (0x0565, HYPERSPEED),
+    (0x0574, CHROMA),
+    (0x0568, KRAKEN),
+    (0x0577, V3_PRO),
+    (0x057A, V3),
+];
 
 /// A number that must never be sent.
 #[derive(Debug, Clone, Copy)]
@@ -363,9 +565,15 @@ pub fn has(model: &Model, id: u8) -> bool {
 }
 
 /// Makes the whole report for `ask`.
-fn build(receiver: bool, ask: Ask, counter: u8) -> Vec<u8> {
+fn build(receiver: bool, ask: Ask, asked_with: &[u8], counter: u8) -> Vec<u8> {
     let target = if receiver { RECEIVER } else { HEADSET };
-    let values = u8::from(ask.set.is_some());
+    let values = match ask.set {
+        Some(Value::One(value)) => vec![value],
+        Some(Value::Noise(mode, level)) => vec![mode, level],
+        None => asked_with.to_vec(),
+    };
+    // Two at most.
+    let count = u8::try_from(values.len()).unwrap_or(0);
     let head = [
         REPORT,
         0,
@@ -373,16 +581,16 @@ fn build(receiver: bool, ask: Ask, counter: u8) -> Vec<u8> {
         0,
         0,
         0,
-        values.saturating_add(4),
+        count.saturating_add(4),
         0,
         0,
         target,
         ask.number(),
         0,
-        values,
+        count,
     ];
     let mut out = head.to_vec();
-    out.extend(ask.set);
+    out.extend(values);
     out.resize(LENGTH.saturating_sub(2), 0);
     out.push(xor(&out));
     out.push(0);
@@ -437,8 +645,12 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
         .filter(|_| [RECEIVER, HEADSET].contains(target))
         .ok_or(Refusal::NotListed(id))?;
     let fits = match values {
-        [] => number & WRITE == 0,
-        [value] => number & WRITE != 0 && sent.values.contains(value),
+        asked if number & WRITE == 0 => asked == sent.asked_with,
+        [value] => sent.values.contains(value),
+        // A level of 0 is only that of a headset with noise control off.
+        [mode, level] if sent.id == NOISE => {
+            NOISE_MODES.contains(mode) && *level <= NOISE_LEVELS && (*mode == 0 || *level > 0)
+        }
         _ => false,
     };
     fits.then_some(()).ok_or(Refusal::Value(id))
@@ -449,7 +661,7 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
 /// # Errors
 /// [`Refusal`] for another model, or what is not on the list of this one.
 pub fn encode(model: &Model, ask: Ask, counter: u8) -> Result<Frame, Refusal> {
-    if model.family != Family::Razer {
+    if !matches!(model.family, Family::Razer | Family::RazerListening) {
         return Err(Refusal::NotOnModel("it is not such a Razer headset"));
     }
     let number = u32::from(ask.number());
@@ -457,9 +669,28 @@ pub fn encode(model: &Model, ask: Ask, counter: u8) -> Result<Frame, Refusal> {
         .iter()
         .find(|s| s.id == ask.id)
         .ok_or(Refusal::NotListed(number))?;
-    let bytes = build(sent.receiver, ask, counter);
+    let bytes = build(sent.receiver, ask, sent.asked_with, counter);
     check(model, &bytes)?;
     Ok(Frame { bytes })
+}
+
+/// The three frames that a `BlackShark` V3 needs before the first question.
+///
+/// # Errors
+/// [`Refusal`] for another model.
+pub fn wake(model: &Model) -> Result<[Frame; 3], Refusal> {
+    if model.family != Family::RazerListening {
+        return Err(Refusal::NotOnModel("this model needs no waking"));
+    }
+    let make = |receiver, id| {
+        let bytes = build(receiver, Ask::read(id), &[], 0);
+        check(model, &bytes).map(|()| Frame { bytes })
+    };
+    Ok([
+        make(true, WAKE)?,
+        make(true, CHARGING)?,
+        make(false, CHARGING)?,
+    ])
 }
 
 #[cfg(test)]

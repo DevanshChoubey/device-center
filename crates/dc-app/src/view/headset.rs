@@ -5,7 +5,7 @@
 //! comes from the snapshot: `Unsupported` with dc-api's reason where a setting is not offered.
 
 use dc_api::headsets::{
-    Balance, Extra, ExtraReading, HeadsetSetting, HeadsetSnapshot, HeadsetState,
+    Asked, Balance, Extra, ExtraReading, HeadsetSetting, HeadsetSnapshot, HeadsetState,
     LEVEL_WHILE_CHARGING, Values,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
@@ -39,8 +39,10 @@ const EARBUDS_LINE: &str = "Earbuds with a USB dongle";
 const CASE_NOTE: &str = "The level of the case is from when an earbud was last put in.";
 /// Why the level and the voices of ambient sound cannot be changed now.
 const ONLY_AMBIENT: &str = "Only while ambient sound is on.";
-/// The mode of [`Extra::NoiseControl`] that is ambient sound.
-const AMBIENT_MODE: u8 = 2;
+/// The same of a level for both.
+const ONLY_WITH_NOISE: &str = "Only while noise control is on.";
+/// The mode of [`Extra::NoiseControl`] that is ambient sound: of an INZONE headset and of a `BlackShark` V3 Pro.
+const AMBIENT_MODES: [u8; 2] = [2, 0x50];
 const SIDETONE: &str = "Hear your own voice";
 const SIDETONE_SUB: &str = "Also called sidetone or microphone monitoring";
 const BALANCE: &str = "Balance";
@@ -54,6 +56,10 @@ const POWER_OFF_SUB: &str = "Minutes until an unused headset switches itself off
 const SAID_ON_CHANGE: &str = "the headset says it only after a change";
 const CONFIRMED: &str =
     "Every setting shows what the headset last confirmed. It is read once a minute.";
+/// The same of a headset that is asked once.
+const CONFIRMED_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked once when it is \
+                              switched on, and then tells its battery by itself, because asking often breaks its \
+                              radio link.";
 const BATTERY_ONLY: &str = "Device Center only reads the battery of this model.";
 const UNTIL_IT_ANSWERS: &str = "Changes are off until the headset answers.";
 /// A setting that was never read.
@@ -427,6 +433,9 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
     };
     let note = match fixed {
         Some(reason) if !unread => reason,
+        Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::Once => {
+            CONFIRMED_ONCE.to_owned()
+        }
         Some(_) | None => state_note(&s.state).to_owned(),
     };
     let note = if s.is_earbuds() {
@@ -504,10 +513,15 @@ impl Rows<'_> {
                 Some(BATTERY_ONLY.to_owned()),
             );
         }
-        let noise: Vec<_> = [Extra::NoiseControl, Extra::AmbientLevel, Extra::VoiceFocus]
-            .into_iter()
-            .filter_map(|what| self.extra(what))
-            .collect();
+        let noise: Vec<_> = [
+            Extra::NoiseControl,
+            Extra::NoiseLevel,
+            Extra::AmbientLevel,
+            Extra::VoiceFocus,
+        ]
+        .into_iter()
+        .filter_map(|what| self.extra(what))
+        .collect();
         if !noise.is_empty() {
             groups.push(group("Noise control", noise));
         }
@@ -530,6 +544,8 @@ impl Rows<'_> {
         for (title, what) in [
             ("Sound", Extra::Preset),
             ("Calls", Extra::BlockCalls),
+            ("Calls", Extra::CallSound),
+            ("Buttons", Extra::FunctionKey),
             ("Light on the dongle", Extra::DongleLight),
         ] {
             if let Some(row) = self.extra(what) {
@@ -646,7 +662,9 @@ impl Rows<'_> {
         let words = |v| offer.words(v);
         let to = |v| HeadsetSetting::Extra(what, v);
         let locked = self.is_locked(what);
-        let sub = if locked {
+        let sub = if locked && what == Extra::NoiseLevel {
+            Some(ONLY_WITH_NOISE)
+        } else if locked {
             Some(ONLY_AMBIENT)
         } else {
             extra_sub(what)
@@ -716,7 +734,23 @@ impl Rows<'_> {
             .find(|e| e.offer.what == Extra::NoiseControl)
             .and_then(|e| e.reading.value())
             .map(|v| *v.shown());
-        matches!(what, Extra::AmbientLevel | Extra::VoiceFocus) && mode != Some(AMBIENT_MODE)
+        match what {
+            Extra::AmbientLevel | Extra::VoiceFocus => {
+                !mode.is_some_and(|m| AMBIENT_MODES.contains(&m))
+            }
+            Extra::NoiseLevel => mode.is_none_or(|m| m == 0),
+            Extra::NoiseFilter
+            | Extra::NoiseControl
+            | Extra::Balance
+            | Extra::StartNoise
+            | Extra::StartBluetooth
+            | Extra::VoicePrompts
+            | Extra::Preset
+            | Extra::BlockCalls
+            | Extra::DongleLight
+            | Extra::CallSound
+            | Extra::FunctionKey => false,
+        }
     }
 
     /// Noise control as the strip of the earbud pages.
@@ -740,7 +774,7 @@ impl Rows<'_> {
                 let on = stand.shown == Some(value);
                 let (mode, face) = match value {
                     0 => Face::Off,
-                    AMBIENT_MODE => Face::Transparency,
+                    _ if AMBIENT_MODES.contains(&value) => Face::Transparency,
                     _ => Face::NoiseCancelling,
                 }
                 .drawn();
@@ -947,7 +981,10 @@ const fn extra_title(what: Extra) -> &'static str {
         | Extra::Balance
         | Extra::VoicePrompts
         | Extra::Preset
-        | Extra::BlockCalls => what.title(),
+        | Extra::BlockCalls
+        | Extra::NoiseLevel
+        | Extra::CallSound
+        | Extra::FunctionKey => what.title(),
     }
 }
 
@@ -964,7 +1001,10 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::StartNoise
         | Extra::StartBluetooth
         | Extra::VoicePrompts
-        | Extra::DongleLight => None,
+        | Extra::DongleLight
+        | Extra::NoiseLevel
+        | Extra::FunctionKey => None,
+        Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),
     }
 }
 

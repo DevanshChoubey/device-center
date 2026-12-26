@@ -57,10 +57,10 @@ fn each_model_takes_only_its_own_list() {
 fn what_must_not_be_sent_is_refused_by_the_bytes() {
     let m = model(0x0565);
     for number in [0x1E, 0x5F] {
-        let bytes = build(false, Ask::write(number, 1), 0);
+        let bytes = build(false, Ask::write(number, 1), &[], 0);
         assert!(matches!(check(m, &bytes), Err(Refusal::NeverSent(_))));
     }
-    let good = build(false, Ask::read(BATTERY), 0);
+    let good = build(false, Ask::read(BATTERY), &[], 0);
     assert!(check(m, &good).is_ok());
     // The service channel's reports, a wrong sum, bytes after the values, another target, a wrong length.
     for (at, value) in [(0, 6), (0, 7), (62, 0), (20, 1), (9, 0), (9, 0x40), (6, 5)] {
@@ -70,6 +70,32 @@ fn what_must_not_be_sent_is_refused_by_the_bytes() {
         let end = xor(&bad[..62]);
         bad[62] = end;
         assert!(at == 62 || check(m, &bad).is_err(), "{at} {value}");
+    }
+}
+
+// openrazer pull request 2794, 3d48ab3, `driver/razerkraken_driver.c` L1642-L1719, L2034-L2070 (derived-upstream).
+#[test]
+fn a_v3_pro_is_woken_and_asked_with_a_zero() {
+    let m = model(0x0577);
+    let battery = encode(m, Ask::read(BATTERY), 0).unwrap();
+    assert_eq!(battery.bytes()[6..14], [5, 0, 0, 0x80, 0x21, 0, 1, 0]);
+    let v3 = encode(model(0x057A), Ask::read(BATTERY), 0).unwrap();
+    assert_eq!(v3.bytes()[6..14], [4, 0, 0, 0x80, 0x21, 0, 0, 0]);
+    let woken = wake(m).unwrap().map(|f| (f.bytes()[9], f.bytes()[10]));
+    assert_eq!(woken, [(0, 2), (0, 0x2A), (0x80, 0x2A)]);
+    assert!(wake(model(0x0565)).is_err());
+    let noise = encode(m, Ask::noise(0x50, 3), 0).unwrap();
+    assert_eq!(noise.bytes()[10..15], [0x92, 0, 2, 0x50, 3]);
+    for bad in [Ask::noise(0x50, 0), Ask::noise(1, 5), Ask::noise(2, 1)] {
+        assert!(encode(m, bad, 0).is_err(), "{bad:?}");
+    }
+    // A V3 has no noise control, and how its balance is written is not proven.
+    for ask in [
+        Ask::noise(1, 1),
+        Ask::read(BALANCE),
+        Ask::write(BALANCE, 10),
+    ] {
+        assert!(encode(model(0x057A), ask, 0).is_err(), "{ask:?}");
     }
 }
 
@@ -85,7 +111,7 @@ fn every_number_rests_on_a_source_and_every_model_has_a_list() {
             assert!(s.values.is_empty() || NEVER_SENT.iter().all(|n| n.number != write));
         }
     }
-    for m in MODELS.iter().filter(|m| m.family == Family::Razer) {
+    for m in MODELS.iter().filter(|m| m.vendor == 0x1532) {
         for product in m.products {
             assert!(LISTS.iter().any(|(p, _)| p == product), "{}", m.name);
         }

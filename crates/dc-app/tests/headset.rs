@@ -1130,6 +1130,7 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_inzone_buds", buds),
         ("headset_maxwell2", second),
         ("headset_razer", blackshark()),
+        ("headset_razer_v3", v3_pro()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
@@ -1183,4 +1184,36 @@ fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
     let shown = painted(&rig).join(" ");
     assert!(shown.contains("does not say what it is set to"), "{shown}");
     assert!(!shown.contains("only reads the battery"), "{shown}");
+}
+
+/// A `BlackShark` V3 Pro as in design/mock/brands/headsets.js, `headset-razer-v3`.
+fn v3_pro() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0577"), percent(70), false);
+    s.sidetone = read(WriteState::Confirmed(4));
+    s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
+    let rig = tall(v3_pro(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    for text in [
+        "Ambient sound \u{b7} confirmed by the device",
+        "Noise control level",
+        "3 of 4",
+        "Game sound during a call",
+        "Function key",
+        "asking often breaks its radio link",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+    assert!(!shown.contains("once a minute"), "{shown}");
+    let mut off = v3_pro();
+    off.extras[0].reading = read(WriteState::Confirmed(0));
+    let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");
+    assert!(shown.contains("Only while noise control is on."), "{shown}");
 }

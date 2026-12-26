@@ -83,6 +83,52 @@ pub(super) const KRAKEN: Model = Model {
     ..HYPERSPEED
 };
 
+/// `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045: interface 5; also media keys, telephone buttons and the chip
+/// maker's service channel, and no keyboard.
+pub(super) const V3_PRO: Model = Model {
+    products: &[0x0577],
+    name: "BlackShark V3 Pro",
+    family: Family::RazerListening,
+    interface: Some(5),
+    linux_rule: LinuxRule::Interface(5),
+    extras: &[
+        ExtraOffer {
+            what: Extra::NoiseControl,
+            values: Values::Named(&[(0, "Off"), (1, "Noise cancelling"), (0x50, "Ambient sound")]),
+        },
+        ExtraOffer {
+            what: Extra::NoiseLevel,
+            values: Values::Level { min: 1, max: 4 },
+        },
+        ExtraOffer {
+            what: Extra::Balance,
+            values: Values::Balance { max: 20, step: 1 },
+        },
+        CALL_SOUND,
+        FUNCTION_KEY,
+    ],
+    ..HYPERSPEED
+};
+pub(super) const V3: Model = Model {
+    products: &[0x057A],
+    name: "BlackShark V3",
+    extras: &[CALL_SOUND, FUNCTION_KEY],
+    ..V3_PRO
+};
+const CALL_SOUND: ExtraOffer = ExtraOffer {
+    what: Extra::CallSound,
+    values: Values::Named(&[(0, "Mixed"), (1, "Lower"), (2, "Muted")]),
+};
+const FUNCTION_KEY: ExtraOffer = ExtraOffer {
+    what: Extra::FunctionKey,
+    values: Values::Named(&[
+        (0, "Game and chat"),
+        (1, "Sidetone"),
+        (2, "Footsteps"),
+        (3, "Bluetooth volume"),
+    ]),
+};
+
 /// What a report says to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply<'a> {
@@ -92,6 +138,41 @@ pub enum Reply<'a> {
     Refused,
     /// Another report: an answer to another program, or one nobody asked for.
     Other,
+}
+
+/// Whether the sum of `report` is right. The number of the report is left out of an answer's sum; one reader also takes the form
+/// of a question (`bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L56-L59).
+fn is_whole(report: &[u8]) -> bool {
+    let end = LENGTH.saturating_sub(2);
+    let sum = report.get(end).copied();
+    let summed = |from: usize| report.get(from..end).map(xor);
+    sum.is_some() && (summed(1) == sum || summed(0) == sum)
+}
+
+/// What a report says that nobody asked for: the number and its first value.
+#[must_use]
+pub fn news(report: &[u8]) -> Option<(u8, u8)> {
+    let [
+        REPORT,
+        0x02,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        0x80,
+        _,
+        number,
+        0x02,
+        1..=0xFF,
+        value,
+        ..,
+    ] = report
+    else {
+        return None;
+    };
+    is_whole(report).then_some((*number, *value))
 }
 
 /// What `report` says to `ask`, sent with `counter`.
@@ -116,13 +197,7 @@ pub fn reply(ask: Ask, counter: u8, report: &[u8]) -> Reply<'_> {
     else {
         return Reply::Other;
     };
-    let end = LENGTH.saturating_sub(2);
-    let sum = report.get(end).copied();
-    // The number of the report is left out of an answer's sum; one reader also takes the form of a question
-    // (`bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L56-L59).
-    let summed = |from: usize| report.get(from..end).map(xor);
-    let right = sum.is_some() && (summed(1) == sum || summed(0) == sum);
-    if !right || *number != ask.number() || count & 0x1F != counter & 0x1F {
+    if !is_whole(report) || *number != ask.number() || count & 0x1F != counter & 0x1F {
         return Reply::Other;
     }
     match (*state, *kind) {
@@ -177,6 +252,8 @@ mod tests {
         // Another program's, one nobody asked for, another number, a wrong sum.
         assert_eq!(reply(ask, 5, &report(2, 6, 0x21, 1, &[68])), Reply::Other);
         assert_eq!(reply(ask, 5, &report(2, 5, 0x21, 2, &[68])), Reply::Other);
+        assert_eq!(news(&report(2, 5, 0x21, 2, &[68])), Some((0x21, 68)));
+        assert_eq!(news(&report(2, 5, 0x21, 1, &[68])), None);
         assert_eq!(reply(ask, 5, &report(2, 5, 0x2A, 1, &[1])), Reply::Other);
         let mut bad = report(2, 5, 0x21, 1, &[68]);
         bad[13] = 86;
@@ -187,7 +264,7 @@ mod tests {
         // Rule B2: no report from a device may panic a parser.
         #[test]
         fn no_report_panics(bytes in proptest::collection::vec(any::<u8>(), 0..80), n in any::<u8>()) {
-            let _ = reply(Ask::read(BATTERY), n, &bytes);
+            let _ = (reply(Ask::read(BATTERY), n, &bytes), news(&bytes));
             let _ = reply(Ask::read(BATTERY), n, &report(2, n & 0x1F, 0x21, 1, &bytes[..bytes.len().min(40)]));
         }
     }

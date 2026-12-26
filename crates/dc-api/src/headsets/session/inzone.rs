@@ -92,9 +92,13 @@ impl Talk<'_> {
 
     pub(super) fn inzone_extra(&mut self, what: Extra) -> Result<u8, Fault> {
         match what {
-            Extra::NoiseFilter | Extra::Preset | Extra::BlockCalls | Extra::DongleLight => {
-                Err(Fault::Missing)
-            }
+            Extra::NoiseFilter
+            | Extra::Preset
+            | Extra::BlockCalls
+            | Extra::DongleLight
+            | Extra::NoiseLevel
+            | Extra::CallSound
+            | Extra::FunctionKey => Err(Fault::Missing),
             Extra::NoiseControl => self.sony_noise().map(|n| n.mode),
             Extra::AmbientLevel => self.sony_noise().map(|n| n.level),
             Extra::VoiceFocus => self.sony_noise().map(|n| u8::from(n.voices)),
@@ -141,7 +145,13 @@ impl Talk<'_> {
     /// What changes one further setting. Noise control is one block: it is read, and only the one thing in it is changed.
     fn sony_ask(&mut self, what: Extra, v: u8) -> Result<Ask, Fault> {
         Ok(match what {
-            Extra::NoiseFilter | Extra::Preset | Extra::BlockCalls | Extra::DongleLight => {
+            Extra::NoiseFilter
+            | Extra::Preset
+            | Extra::BlockCalls
+            | Extra::DongleLight
+            | Extra::NoiseLevel
+            | Extra::CallSound
+            | Extra::FunctionKey => {
                 return Err(Fault::Missing);
             }
             Extra::NoiseControl => Ask::SetNoise(Noise {

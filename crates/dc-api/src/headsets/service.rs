@@ -8,7 +8,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, WriteState};
-use dc_transport::hid::{Dongle, HidBus, system_hid};
+use dc_protocol::headsets::models::Family;
+use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
@@ -241,6 +242,8 @@ struct Known {
     dongle: Dongle,
     snapshot: HeadsetSnapshot,
     features: Features,
+    /// The open dongle of a headset that is listened to.
+    held: Option<Box<dyn HidLink>>,
     plugged: bool,
     next: Option<Instant>,
 }
@@ -311,6 +314,7 @@ impl Worker {
                 snapshot: HeadsetSnapshot::new(id, dongle.model),
                 dongle: dongle.clone(),
                 features: Features::default(),
+                held: None,
                 plugged: false,
                 next: None,
             });
@@ -324,6 +328,7 @@ impl Worker {
             if !known.plugged || known.dongle != dongle {
                 known.dongle = dongle;
                 known.features = Features::default();
+                known.held = None;
                 known.plugged = true;
                 known.next = None;
             }
@@ -331,6 +336,7 @@ impl Worker {
         for (id, known) in &mut self.known {
             if known.plugged && !here.contains(id) {
                 known.plugged = false;
+                known.held = None;
                 known.snapshot.is_gone(HeadsetState::Unplugged, now);
                 self.shared.publish(&known.snapshot);
             }
@@ -348,6 +354,16 @@ impl Worker {
                 let level = self.bus.system_battery(&known.dongle);
                 known.snapshot.not_opened(level, self.clock.now());
                 known.next = None;
+                known.held = None;
+            } else if known.dongle.model.family == Family::RazerListening {
+                // Each look only listens, but for the first, so it costs the headset nothing.
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .listen(&mut known.snapshot, &mut known.held);
             } else if all || known.next.is_none_or(|next| next <= now) {
                 Session {
                     bus: &*self.bus,
