@@ -206,3 +206,16 @@ in 07 0a 80 05 5b 06 00 01 09 00 00 00 {says}
     assert_ne!(code, 0);
     assert!(err.contains("Give 1 to 10."), "{err}");
 }
+
+#[test]
+fn a_setting_of_another_headset_is_refused_in_words() {
+    for (name, value) in [
+        ("balance", "even"),
+        ("noise-control", "off"),
+        ("voice-prompts", "on"),
+    ] {
+        let (code, _, err) = dcx(NOVA, &["set", NAME, name, value]);
+        assert_ne!(code, 0);
+        assert!(err.contains("does not have this setting"), "{name}: {err}");
+    }
+}

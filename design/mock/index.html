@@ -1296,9 +1296,11 @@ function pageSettings() {
 /* =================================================================================
    Render
    ================================================================================= */
+/* Of earbuds with a dongle never the case: its level is from when an earbud was last put in. */
+const ringParts = d => d.dongle ? d.parts.filter(p => p.key !== "c") : d.parts;
 function navRing(d) {
   // Battery ring around the device chip: lowest known part; dashed when nothing is reported; grey when not live.
-  const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+  const known = ringParts(d).filter(x => x.pct != null).map(x => x.pct);
   const live = isLiveish(d) || d.link === "unsupported";
   if (reading(d)) return `<span class="sk sk-ring" aria-hidden="true"></span>`;
   const r = 18.5, c = 2 * Math.PI * r;
@@ -1311,7 +1313,7 @@ function navRing(d) {
 function navHtml() {
   const item = (d) => {
     const live = isLiveish(d) || d.link === "unsupported";
-    const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+    const known = ringParts(d).filter(x => x.pct != null).map(x => x.pct);
     const word = d.parts.map(p => p.word).find(Boolean), pct = known.length ? `<b>${Math.min(...known)}%</b>` : word ? `<b>${word}</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");

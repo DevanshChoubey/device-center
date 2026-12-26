@@ -5,7 +5,9 @@
 //! of messages `05 kind length body`. Sources: `docs/headset-id-audit.md`, "Audeze Maxwell".
 
 use super::guard::maxwell::{Ask, MINUTES, SIDETONE_MAX};
-use super::models::{Extra, ExtraOffer, Family, LinuxRule, Model, ONE_SOURCE, Offer, Tried};
+use super::models::{
+    Extra, ExtraOffer, Family, LinuxRule, Model, ONE_SOURCE, Offer, Tried, Values,
+};
 use super::{Charge, Invalid};
 
 /// The input report that carries the replies.
@@ -20,7 +22,7 @@ const RESULT: u8 = 0x5D;
 /// The noise filter of the microphone (audezeforlinux e158a4e, `docs/PROTOCOL.md` L136; audezectl f6dc2c5 L203).
 const FILTER: ExtraOffer = ExtraOffer {
     what: Extra::NoiseFilter,
-    values: &[(0, "Off"), (1, "Low"), (2, "High")],
+    values: Values::Named(&[(0, "Off"), (1, "Low"), (2, "High")]),
 };
 
 const fn maxwell(products: &'static [u16], name: &'static str) -> Model {

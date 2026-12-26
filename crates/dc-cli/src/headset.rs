@@ -4,10 +4,12 @@
 use std::sync::Arc;
 
 use clap::Subcommand;
-use dc_api::headsets::{Balance, Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets};
+use dc_api::headsets::{
+    Balance, Extra, ExtraOffer, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, Values,
+};
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{Clock, Reading};
+use dc_core::{Clock, Part, Reading};
 
 use crate::args::Cli;
 use crate::select::MIN_PREFIX;
@@ -52,6 +54,41 @@ pub(crate) enum HeadsetChange {
     NoiseFilter {
         /// Such as `off`, `low` or `high`.
         level: String,
+    },
+    /// Noise cancelling, ambient sound or off, in the words `status` shows.
+    NoiseControl {
+        /// `off`, `noise-cancelling` or `ambient-sound`.
+        mode: String,
+    },
+    /// How much ambient sound comes through.
+    AmbientLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// Whether voices come through more than other ambient sound.
+    VoiceFocus {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// The balance of game and chat.
+    Balance {
+        /// `even`, or steps towards one, such as `game+2` or `chat+2`.
+        place: String,
+    },
+    /// Noise control when the headset is switched on.
+    StartNoise {
+        /// `off`, `noise-cancelling`, `ambient-sound` or `as-it-was`.
+        mode: String,
+    },
+    /// Bluetooth when the headset is switched on.
+    StartBluetooth {
+        /// `off`, `on` or `as-it-was`.
+        state: String,
+    },
+    /// Spoken messages of the headset.
+    VoicePrompts {
+        /// `on` or `off`.
+        state: String,
     },
     /// The equalizer preset, by the number `status` shows.
     Equalizer {
@@ -188,6 +225,13 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
         HeadsetChange::PowerOff { minutes } => HeadsetSetting::PowerOff(*minutes),
         HeadsetChange::Equalizer { preset } => HeadsetSetting::Equalizer(*preset),
         HeadsetChange::NoiseFilter { level } => extra_setting(&s, Extra::NoiseFilter, level)?,
+        HeadsetChange::NoiseControl { mode } => extra_setting(&s, Extra::NoiseControl, mode)?,
+        HeadsetChange::AmbientLevel { level } => extra_setting(&s, Extra::AmbientLevel, level)?,
+        HeadsetChange::VoiceFocus { state } => extra_setting(&s, Extra::VoiceFocus, state)?,
+        HeadsetChange::Balance { place } => extra_setting(&s, Extra::Balance, place)?,
+        HeadsetChange::StartNoise { mode } => extra_setting(&s, Extra::StartNoise, mode)?,
+        HeadsetChange::StartBluetooth { state } => extra_setting(&s, Extra::StartBluetooth, state)?,
+        HeadsetChange::VoicePrompts { state } => extra_setting(&s, Extra::VoicePrompts, state)?,
     };
     match headsets.set(&s.peripheral.id, setting).wait() {
         Ok(WriteOutcome::Confirmed) => {
@@ -270,7 +314,8 @@ fn state(state: &HeadsetState) -> &'static str {
 
 /// The lines of a status block.
 fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
-    let mut lines = vec![("Battery", battery(s)), ("Sidetone", sidetone(s))];
+    let mut lines = batteries(s);
+    lines.push(("Sidetone", sidetone(s)));
     if s.sidetone_max > 1 {
         lines.push(("", format!("off or 1 to {}", s.sidetone_max)));
     }
@@ -305,18 +350,39 @@ fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
     lines
 }
 
+/// A line for each battery.
+fn batteries(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
+    if !s.is_earbuds() {
+        return vec![("Battery", battery(s))];
+    }
+    let label = |part| match part {
+        Part::Left => "Battery, left",
+        Part::Right => "Battery, right",
+        // As of when an earbud was last put in.
+        Part::Case => "Battery, case (old)",
+        Part::Single => "Battery",
+    };
+    let parts = &s.peripheral.batteries;
+    parts
+        .iter()
+        .map(|b| (label(b.part), battery_text(&b.reading)))
+        .collect()
+}
+
 fn battery(s: &HeadsetSnapshot) -> String {
-    s.battery().map_or_else(String::new, |b| {
-        render::reading(b, |PeripheralBattery { charge, charging }| {
-            let level = match charge {
-                Charge::Percent(p) => format!("{}%", p.get()),
-                Charge::Level(level) => word(*level).to_owned(),
-            };
-            match charging {
-                Some(true) => format!("{level}, charging"),
-                Some(false) | None => level,
-            }
-        })
+    s.battery().map_or_else(String::new, battery_text)
+}
+
+fn battery_text(reading: &Reading<PeripheralBattery>) -> String {
+    render::reading(reading, |PeripheralBattery { charge, charging }| {
+        let level = match charge {
+            Charge::Percent(p) => format!("{}%", p.get()),
+            Charge::Level(level) => word(*level).to_owned(),
+        };
+        match charging {
+            Some(true) => format!("{level}, charging"),
+            Some(false) | None => level,
+        }
     })
 }
 
@@ -369,24 +435,30 @@ fn extra(s: &HeadsetSnapshot, what: Extra) -> String {
         .find(|e| e.offer.what == what)
         .map_or_else(String::new, |e| {
             render::reading(&e.reading, |w| {
-                render::write_state(w, |v| {
-                    e.offer
-                        .name(*v)
-                        .map_or_else(|| format!("value {v}"), str::to_lowercase)
-                })
+                render::write_state(w, |v| e.offer.words(*v).to_lowercase())
             })
         })
 }
 
+/// A value of a further setting as it is typed.
+fn typed(offer: &ExtraOffer, value: u8) -> String {
+    match offer.values {
+        Values::Level { .. } => value.to_string(),
+        Values::Balance { .. } => offer.words(value).to_lowercase().replace(' ', ""),
+        Values::Named(_) | Values::Switch => offer.words(value).to_lowercase().replace(' ', "-"),
+    }
+}
+
 /// The words a further setting takes.
 fn extra_values(s: &HeadsetSnapshot, what: Extra) -> String {
-    s.extras
-        .iter()
-        .filter(|e| e.offer.what == what)
-        .flat_map(|e| e.offer.values)
-        .map(|(_, name)| name.to_lowercase())
-        .collect::<Vec<_>>()
-        .join(", ")
+    let Some(e) = s.extras.iter().find(|e| e.offer.what == what) else {
+        return String::new();
+    };
+    if let Values::Level { min, max } = e.offer.values {
+        return format!("{min} to {max}");
+    }
+    let all: Vec<String> = e.offer.all().iter().map(|v| typed(&e.offer, *v)).collect();
+    all.join(", ")
 }
 
 /// The change a word asks for. A headset without the setting is asked for it all the same, and says why not.
@@ -395,10 +467,10 @@ fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<Headset
         return Ok(HeadsetSetting::Extra(what, 0));
     };
     e.offer
-        .values
-        .iter()
-        .find(|(_, name)| name.eq_ignore_ascii_case(word))
-        .map(|(value, _)| HeadsetSetting::Extra(what, *value))
+        .all()
+        .into_iter()
+        .find(|value| typed(&e.offer, *value).eq_ignore_ascii_case(word))
+        .map(|value| HeadsetSetting::Extra(what, value))
         .ok_or_else(|| Failure::new(USAGE, format!("Give {}.", extra_values(s, what))))
 }
 

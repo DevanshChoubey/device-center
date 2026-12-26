@@ -87,7 +87,7 @@ KIT.brand({
           { type: "choice", key: "startbt", title: "Bluetooth", value: "2", options: [["0", "Off"], ["1", "On"], ["2", "As it was"]] }] },
         { title: "Voice prompts", rows: [HEADSET.inzone.prompts()] },
         { title: "Power", rows: [HEADSET.timer("30", HEADSET.inzone.timer)] }] }) },
-    { id: "hsinbuds", name: "Sony INZONE Buds", model: "Headset with a USB dongle", brand: "Sony", cls: "earbuds", dongle: true, tone: "#7a6ff0",
+    { id: "hsinbuds", name: "Sony INZONE Buds", model: "Earbuds with a USB dongle", brand: "Sony", cls: "earbuds", dongle: true, tone: "#7a6ff0",
       parts: [{ key: "l", label: "Left", pct: 82 }, { key: "r", label: "Right", pct: 79 }, { key: "c", label: "Case", pct: 55 }],
       page: (d, f) => ({ note: `The level of the case is from when an earbud was last put in. ${HEADSET.untried}`, groups: [
         { title: "Noise control", rows: [HEADSET.inzone.noise(), HEADSET.inzone.level(f), HEADSET.inzone.voices(f)] },

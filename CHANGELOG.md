@@ -24,6 +24,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Audeze Maxwell 2: battery, hearing your own voice, and the equalizer preset. On Linux its dongle can only be opened while the headset is on; otherwise the page says that the headset seems to be off. Not checked on a real device.
 - The noise filter of the microphone of both Maxwells, also as `dcx headset set <headset> noise-filter high`.
 - `dcx headset set <headset> equalizer 3`.
+- Sony INZONE H9 II and INZONE Buds, over their USB receiver: battery (of the Buds both earbuds and the case), noise control with the level of ambient sound, hearing your own voice, the balance of game and chat, voice prompts and
+  the time until they switch themselves off; on the H9 II also what noise control and Bluetooth do when it is switched on. Of the INZONE H5 the battery; on Linux you must give yourself access to its receiver. Others have changed these
+  settings on real ones, but nobody has yet with Device Center; the app and `dcx` say so. Not checked on a real device.
+- `dcx headset set` knows `noise-control`, `ambient-level`, `voice-focus`, `balance`, `start-noise`, `start-bluetooth` and `voice-prompts`.
 - "Needs attention" also lists an equalizer preset that a headset did not confirm.
 - Where the number of DPI stages cannot change, the buttons to add and remove one are not there.
 

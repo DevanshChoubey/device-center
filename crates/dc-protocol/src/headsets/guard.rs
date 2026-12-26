@@ -10,6 +10,7 @@ use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
+pub mod inzone;
 pub mod maxwell;
 
 /// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
@@ -1239,8 +1240,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::NovaPro => nova_pro(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
-        // Its own frames and list: [`maxwell::encode`].
-        Family::AudezeMaxwell => None,
+        // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`].
+        Family::AudezeMaxwell | Family::Inzone | Family::InzoneBuds => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging

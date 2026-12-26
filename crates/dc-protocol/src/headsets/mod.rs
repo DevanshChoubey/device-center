@@ -1,4 +1,4 @@
-//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX` and Audeze.
+//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX`, Audeze and Sony.
 //!
 //! These are not Bluetooth devices. The computer talks to the dongle in HID reports, so this module
 //! has its own recognition ([`models`]: USB ids, interface and usage page) and its own guard
@@ -13,6 +13,7 @@ pub mod descriptor;
 pub mod guard;
 pub mod hidpp;
 pub mod hyperx;
+pub mod inzone;
 pub mod kernel;
 pub mod maxwell;
 pub mod models;

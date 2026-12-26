@@ -1018,3 +1018,87 @@ fn a_maxwell_2_that_seems_off_asks_nobody_to_mend_the_access() {
     );
     assert!(!shown.contains(".rules"), "{shown}");
 }
+
+/// An H9 II as in design/mock/brands/headsets.js, `headset-inzone-h9`, with this noise control.
+fn h9(noise: Reading<WriteState<u8>>) -> HeadsetSnapshot {
+    let mut s = charged(model("054c 0fa8"), percent(74), false);
+    s.sidetone = read(WriteState::Confirmed(3));
+    s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s.extras[0].reading = noise;
+    s
+}
+
+#[test]
+fn an_inzone_h9_has_the_rows_of_its_mock() {
+    let rig = tall(h9(read(WriteState::Confirmed(1))), ThemeMode::Dark);
+    shows(
+        "headset-inzone-h9",
+        &rig,
+        &[
+            "Headset with a USB dongle",
+            "Noise cancelling \u{b7} confirmed by the device",
+            "Ambient sound level",
+            "10 of 20",
+            "Only while ambient sound is on.",
+            "Focus on voices",
+            "3 of 10",
+            "Left is more game, right is more chat",
+            "Even",
+            "When it is switched on",
+        ],
+    );
+    let rig = tall(h9(read(WriteState::Confirmed(2))), ThemeMode::Dark);
+    let shown = painted(&rig);
+    assert!(!shown.iter().any(|t| t == "Only while ambient sound is on."));
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "Lets voices through more than other sounds")
+    );
+}
+
+#[test]
+fn an_inzone_h9_says_what_waits_and_what_was_not_confirmed() {
+    let rig = tall(h9(pending(1, 2)), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("to confirm Ambient sound\u{2026}"),
+        "{shown}"
+    );
+    let mut s = h9(read(WriteState::Confirmed(1)));
+    s.extras[3].reading = failed(50, 70);
+    let shown = painted(&tall(s, ThemeMode::Dark)).join(" ");
+    assert!(
+        shown.contains("did not confirm the change. Still Even."),
+        "{shown}"
+    );
+}
+
+// design/mock/brands/headsets.js, `headset-inzone-buds`; the coordinator, 2026-12-26: the lower earbud, never the case.
+#[test]
+fn inzone_buds_show_three_batteries_and_the_lower_earbud_everywhere_else() {
+    let mut s = model("054c 0ec2");
+    for (part, level) in s.peripheral.batteries.iter_mut().zip([82, 79, 9]) {
+        part.reading = read(PeripheralBattery {
+            charge: percent(level),
+            charging: None,
+        });
+    }
+    let mut rig = tall(s.clone(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    for text in [
+        "Earbuds with a USB dongle",
+        "Left",
+        "Right",
+        "Case",
+        "The level of the case is from when an earbud was last put in.",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+    assert!(shown.contains("79%"), "{shown}");
+    rig.open_notices();
+    assert!(!painted(&rig).join(" ").contains("battery is low"));
+}

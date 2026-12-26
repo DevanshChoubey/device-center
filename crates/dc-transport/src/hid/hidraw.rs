@@ -93,10 +93,9 @@ pub(crate) fn usb_ids(uevent: &str) -> Option<(u16, u16)> {
 /// The length of the report we send, when the descriptor has the listed collection and report.
 fn listed_report(model: &Model, bytes: &[u8]) -> Option<usize> {
     let d = descriptor::parse(bytes)?;
-    let (page, usage) = model.usage;
     d.collections
         .iter()
-        .any(|c| (c.page, c.usage) == (page, usage))
+        .any(|c| model.is_on(c.page, c.usage))
         .then_some(())?;
     d.outputs
         .iter()

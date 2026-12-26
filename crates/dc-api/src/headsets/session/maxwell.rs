@@ -191,7 +191,10 @@ impl Talk<'_> {
                 self.race(Ask::SetPreset(number))?;
                 self.maxwell_preset()
             }
-            HeadsetSetting::Extra(Extra::NoiseFilter, level) => {
+            HeadsetSetting::Extra(what, level) => {
+                if what != Extra::NoiseFilter {
+                    return Err(Fault::Missing);
+                }
                 self.race(Ask::SetNoiseFilter(level))?;
                 self.maxwell_filter()
             }

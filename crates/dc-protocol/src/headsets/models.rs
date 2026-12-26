@@ -37,6 +37,10 @@ pub enum Family {
     CloudAlpha,
     /// Audeze Maxwell: Airoha's RACE in HID reports, its replies asked for.
     AudezeMaxwell,
+    /// Sony INZONE over HID: packets with a number each.
+    Inzone,
+    /// Sony INZONE Buds: the same, with three batteries and one byte for the timer.
+    InzoneBuds,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -63,6 +67,20 @@ impl Offer {
 pub enum Extra {
     /// How much of the sounds around you the microphone leaves out.
     NoiseFilter,
+    /// Noise cancelling, ambient sound or neither.
+    NoiseControl,
+    /// How much ambient sound comes through.
+    AmbientLevel,
+    /// Voices come through more than other ambient sound.
+    VoiceFocus,
+    /// The balance of game and chat, where the headset takes a change.
+    Balance,
+    /// Noise control when the headset is switched on.
+    StartNoise,
+    /// Bluetooth when the headset is switched on.
+    StartBluetooth,
+    /// Spoken messages of the headset.
+    VoicePrompts,
 }
 
 impl Extra {
@@ -71,27 +89,88 @@ impl Extra {
     pub const fn title(self) -> &'static str {
         match self {
             Self::NoiseFilter => "Noise filter",
+            Self::NoiseControl => "Noise control",
+            Self::AmbientLevel => "Ambient sound level",
+            Self::VoiceFocus => "Focus on voices",
+            Self::Balance => "Balance",
+            Self::StartNoise => "Noise control when switched on",
+            Self::StartBluetooth => "Bluetooth when switched on",
+            Self::VoicePrompts => "Voice prompts",
         }
     }
 }
 
-/// An [`Extra`] of a model, and the values it takes, each with its name.
+/// The values an [`Extra`] takes on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Values {
+    /// These, each with its name.
+    Named(&'static [(u8, &'static str)]),
+    /// 0 is off and 1 is on.
+    Switch,
+    /// Every level of a range.
+    Level {
+        /// The lowest.
+        min: u8,
+        /// The highest.
+        max: u8,
+    },
+    /// 0 is all game and `max` all chat, in steps.
+    Balance {
+        /// All chat; half of it is even.
+        max: u8,
+        /// One step.
+        step: u8,
+    },
+}
+
+/// An [`Extra`] of a model, and the values it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtraOffer {
     /// Which one.
     pub what: Extra,
     /// Its values.
-    pub values: &'static [(u8, &'static str)],
+    pub values: Values,
 }
 
 impl ExtraOffer {
-    /// The name of a value; `None` for one that is not on the list.
+    /// Whether it takes a value.
     #[must_use]
-    pub fn name(&self, value: u8) -> Option<&'static str> {
-        self.values
-            .iter()
-            .find(|(v, _)| *v == value)
-            .map(|(_, name)| *name)
+    pub fn takes(&self, value: u8) -> bool {
+        match self.values {
+            Values::Named(all) => all.iter().any(|(v, _)| *v == value),
+            Values::Switch => value <= 1,
+            Values::Level { min, max } => (min..=max).contains(&value),
+            Values::Balance { max, step } => value <= max && value.checked_rem(step) == Some(0),
+        }
+    }
+
+    /// Every value it takes, in order.
+    #[must_use]
+    pub fn all(&self) -> Vec<u8> {
+        (0..=u8::MAX).filter(|v| self.takes(*v)).collect()
+    }
+
+    /// A value in words, also one that it does not take but the headset has.
+    #[must_use]
+    pub fn words(&self, value: u8) -> String {
+        match self.values {
+            Values::Named(all) => all
+                .iter()
+                .find(|(v, _)| *v == value)
+                .map_or_else(|| format!("Value {value}"), |(_, name)| (*name).to_owned()),
+            Values::Switch if value == 0 => "Off".to_owned(),
+            Values::Switch => "On".to_owned(),
+            Values::Level { max, .. } => format!("{value} of {max}"),
+            Values::Balance { max, step } => {
+                let even = max.checked_div(2).unwrap_or(0);
+                let steps = value.abs_diff(even).checked_div(step).unwrap_or(0);
+                match value.cmp(&even) {
+                    std::cmp::Ordering::Equal => "Even".to_owned(),
+                    std::cmp::Ordering::Less => format!("Game +{steps}"),
+                    std::cmp::Ordering::Greater => format!("Chat +{steps}"),
+                }
+            }
+        }
     }
 }
 
@@ -142,7 +221,7 @@ pub struct Model {
     /// The USB interface that is opened. No other is. `None` where its number changes: then the collection and the
     /// report alone tell it.
     pub interface: Option<u8>,
-    /// The usage page and usage a top-level collection of that interface must have.
+    /// The usage page and usage a top-level collection of that interface must have; usage 0 is any of the page.
     pub usage: (u16, u16),
     /// The output report that interface must take.
     pub report: u8,
@@ -187,7 +266,7 @@ const NO_READ_BACK: &str = "this headset does not say what it is set to, so a ch
 /// Only one independent source for a command.
 pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
-const UNKNOWN: &str = "how to change it on this model is not known";
+pub(super) const NOT_KNOWN: &str = "how to change it on this model is not known";
 /// The sources contradict each other.
 const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
                         does not try";
@@ -516,7 +595,7 @@ pub static MODELS: &[Model] = &[
         report: 0xC9,
         sidetone: Offer::No(DISAGREE),
         sidetone_max: 0,
-        power_off: Offer::No(UNKNOWN),
+        power_off: Offer::No(NOT_KNOWN),
         power_off_choices: &[],
         balance: false,
         curves: None,
@@ -574,7 +653,18 @@ pub static MODELS: &[Model] = &[
     super::maxwell::XBOX_DONGLE,
     super::maxwell::SECOND_XBOX_DONGLE,
     super::maxwell::SECOND_PS_DONGLE,
+    super::inzone::H9_II,
+    super::inzone::BUDS,
+    super::inzone::H5,
 ];
+
+impl Model {
+    /// Whether a collection with this page and usage is the listed one.
+    #[must_use]
+    pub const fn is_on(&self, page: u16, usage: u16) -> bool {
+        self.usage.0 == page && (self.usage.1 == 0 || self.usage.1 == usage)
+    }
+}
 
 /// The model of a dongle.
 #[must_use]

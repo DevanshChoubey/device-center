@@ -1201,7 +1201,7 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - **Balance** can be a slider where the headset takes a change: "Left is more game, right is more chat", with "Even", "Game +2", "Chat +2" (steps from the middle).
 - **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
 - **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
-- **INZONE Buds** have three batteries. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
+- **INZONE Buds** are "Earbuds with a USB dongle" and have three batteries. In the sidebar, on Home and for the warning of a low battery the lower earbud counts, never the case. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
 - **A Maxwell 2 on Linux whose headset is off** (`headset-maxwell2-seems-off`): only its other interface is there, which stays closed on purpose. "The headset seems to be off." with "Switch it on. Device Center
   can only open its dongle while the headset is on.", never how to mend the access; "Seems off" in the short line.
 - The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "As far as we know, nobody has tried these changes on this

@@ -17,7 +17,7 @@ fn listed(all: &[HidCollection]) -> Vec<(Dongle, HidCollection)> {
         .filter_map(|c| {
             let model = find(c.ids.vendor, c.ids.product)?;
             let fits = model.interface.is_none_or(|i| i == c.ids.interface)
-                && (c.caps.page, c.caps.usage) == model.usage
+                && model.is_on(c.caps.page, c.caps.usage)
                 && c.caps.is_the_makers_own()
                 && c.caps.takes_output(model.report);
             let dongle = Dongle {

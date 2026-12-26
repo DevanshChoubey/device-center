@@ -114,6 +114,17 @@ fn hyperx_frames() -> [Taken; 5] {
     ]
 }
 
+/// The Maxwells and the INZONE headsets: they have a guard of their own.
+const OTHER_FRAMES: [(u16, u16); 7] = [
+    (0x3329, 0x4B19),
+    (0x3329, 0x4B18),
+    (0x3329, 0x4B28),
+    (0x3329, 0x4B29),
+    (0x054C, 0x0FA8),
+    (0x054C, 0x0EC2),
+    (0x054C, 0x0EBF),
+];
+
 // Typed out from docs/headset-id-audit.md, "Frames", so that a change to the lists cannot move with the
 // test. derived-upstream: the files and commits in `SENT`.
 #[test]
@@ -187,13 +198,13 @@ fn each_model_takes_exactly_these_frames() {
         ((0x046D, 0x0AC4), logitech_timer.clone()),
         ((0x046D, 0x0ABA), logitech_timer),
         ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
-        // Its frames are not made of these requests: `guard/maxwell/tests.rs`.
-        ((0x3329, 0x4B19), vec![]),
-        ((0x3329, 0x4B18), vec![]),
-        ((0x3329, 0x4B28), vec![]),
-        ((0x3329, 0x4B29), vec![]),
     ];
-    let expected: Vec<_> = expected.into_iter().chain(hyperx_frames()).collect();
+    let expected: Vec<_> = expected
+        .into_iter()
+        .chain(hyperx_frames())
+        // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`.
+        .chain(OTHER_FRAMES.map(|ids| (ids, vec![])))
+        .collect();
     assert_eq!(expected.len(), MODELS.len());
     for ((vendor, product), frames) in expected {
         let m = model(vendor, product);
@@ -444,11 +455,14 @@ fn frames_are_padded_to_what_the_interface_declares() {
 // No source shows that nothing typed passes the interface of the first one's Xbox dongle. For its other dongle, audezectl
 // f6dc2c5 does (`docs/PROTOCOL.md` L59-L62); for interface 5 of a Maxwell 2, audezeforlinux e158a4e (`docs/DEVICE.md` L26-L51).
 #[test]
-fn a_maxwell_is_only_open_where_a_source_lists_its_interface() {
+fn linux_opens_only_what_a_source_lists() {
     for m in MODELS {
         let expected = match m.products {
-            [0x4B18] => LinuxRule::Without,
-            [0x4B28 | 0x4B29] => LinuxRule::Interface(5),
+            // Nor does one list all of the interface of an INZONE H5.
+            [0x4B18 | 0x0EBF] => LinuxRule::Without,
+            // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
+            // L26-L34.
+            [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2] => LinuxRule::Interface(5),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);

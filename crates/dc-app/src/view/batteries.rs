@@ -450,7 +450,20 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
             }
         })
         .collect();
-    let (kind, icon) = kind_of(p.kind);
+    let mut charges = charges;
+    if p.source == Source::HeadsetDongle {
+        // The level of the case is from when an earbud was last put in: it warns of nothing.
+        for (charge, battery) in charges.iter_mut().zip(&p.batteries) {
+            if battery.part == Part::Case && matches!(charge.tone, Tone::Low | Tone::Mid) {
+                charge.tone = Tone::Plain;
+            }
+        }
+    }
+    let (kind, icon) = if several && p.source == Source::HeadsetDongle {
+        ("Earbuds", Icon::Earbuds)
+    } else {
+        kind_of(p.kind)
+    };
     let mut bits = vec![kind.to_owned()];
     match p.source {
         Source::System => {}

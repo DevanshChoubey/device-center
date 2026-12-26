@@ -4,8 +4,8 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Twenty-six models are read. Since 2026-12-26 sidetone can be changed on seventeen, the power-off timer on seventeen, the equalizer preset and the noise filter of the microphone on two, the Audeze Maxwell and Maxwell 2. The game and chat
-balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
+**Result.** Twenty-nine models are read. Since 2026-12-26 sidetone can be changed on nineteen, the power-off timer on nineteen, noise control on two, the equalizer preset and the noise filter of the microphone on two, the Audeze Maxwell and Maxwell 2. The game and chat
+balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
 read there only from usage pages FF00 and up, and its page is 01C0.
@@ -104,9 +104,41 @@ reading of Audeze HQ 1.2.48, on a real `4B28`), AC, and HC `580e62d` `audeze_max
 - **Sidetone:** the level alone leaves a Maxwell 2 silent, so here the switch is written after it.
 - **Closed:** the timer (AL reads it, and its code refuses to write it); the limiter and the gains (a Maxwell 2 says `80` for all three); the balance; the models with noise cancelling (`4BA8`, `4BA9`): only their ids are known.
 
-## Looked for and left out on 2026-12-26
+## Sony INZONE
 
-Razer Barracuda, BlackShark and Kraken; Astro A20, A30 and A50; Sony INZONE H5, H7, H9, H9 II and Buds. **None of these is recognised.** What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
+The H9 II (`054C:0FA8`), the Buds (`054C:0EC2`) and the H5 (`054C:0EBF`, battery only), by their USB receiver with its switch on "PC"; on the other place it has other ids and no control channel. Facts collected on 2026-12-26 in
+[sources.md](research/headsets/sources.md) by another session; the session that built this read that file, not the projects.
+
+- **OI** penguinwokrs/openinzone `4dccfde` (`docs/PROTOCOL.md`): a published reading of Sony's INZONE Hub (`INZONEHub.dll`) by class. **Official.** Tried on real Buds and a first H9.
+- **IS** slauzinho/inzone-settings `3806a2a` (`PROTOCOL.md`): every change of ours written, read back and put back on a real H9 II (L164-L175), with its device logs.
+- **LH** patyhank/linzone-hub `d12fe23`: a second reading of the same program. TomoriLab/inzone-linux `0ab38fa` and marcinjakubowski/zoneout `49ebedb`: real ones, the same numbers. HeyOkay/HaloBattery `ee15d11`: a real H5.
+
+| What | Number | Values |
+| :--- | :--- | :--- |
+| is the headset there (asked of the receiver) | `01` | 1 yes; 0 and 2 no |
+| battery | `04` | state (0 on battery, 1 charging) and percent, `FF` is off; the Buds: state and percent of left, right and case |
+| sidetone | `23` | 0 to 10, then `FF` |
+| balance of game and chat | `22` | 0 all game, 50 even, 100 all chat; in steps of 10 |
+| noise control | `41` | mode (0 off, 1 noise cancelling, 2 ambient), ambient level 1 to 20, `FF`, voices 0 or 1 |
+| noise control when switched on (H9 II) | `43` | 0 off, 1 noise cancelling, 2 ambient, 3 as it was |
+| Bluetooth when switched on (H9 II) | `63` | 0 off, 1 on, 2 as it was |
+| power-off timer | `81` | H9 II: 0, 5, 10, 15, 30, 60 or 180 minutes, twice; Buds: 0 or 15, once |
+| voice prompts | `84` | 0 or 1 |
+
+- **Frame:** report 2, `02 n 01 00 FC L 96 C3 address number kind tid tid values sum`; the answer `04 FF L 00 96 C3 ...`. Every question has a number of its own (`tid`), because INZONE Hub shares the channel.
+- **What confirms a change:** never the answer to it, which only repeats it. After 0.3 s the value is read again (IS L164-L175: a quarter of a second, or the old one comes back).
+- **Noise control is one block.** It is read, one thing in it is changed, and all of it is written. If it does not look as expected, nothing is written.
+- **The Buds** never say whether they charge, and the level of the case is from when an earbud was last put in (OI L488). So the one number and the warning of a low battery are of the lower earbud.
+- **Both earbuds in the case:** the receiver does not answer. The app says "does not answer", not "off".
+- **Linux** opens interface 5 of the H9 II and the Buds. On it are also media keys, telephone buttons (H9 II) and the chip maker's service channel (page FF13, which can erase the firmware); no keyboard (IS L38-L47, OI L26-L34). Our guard sends nothing
+  to that channel, but the rule opens the whole interface. Nobody lists what is on the interface of an **H5**, so it has no rule.
+- **Never sent:** `A0` firmware update, `02` serial numbers, `05` and `8B` (not understood), `21` the volume of the headset.
+- **Left out:** microphone mute, the language of the voice, the cycle of the noise button, the settings of an H5 (one source, guessed ranges). The equalizer and surround sound are made on the computer, not in the headset.
+- **The first H9 and the H7** (`054C:0E53`) are controlled over a serial port, not HID, and are not recognised.
+
+## Not built yet on 2026-12-26
+
+Razer Barracuda, BlackShark and Kraken; Astro A50. **None of these is recognised yet.** Astro A20 and A30 have no good source. What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
 
 ## Models
 
@@ -139,6 +171,9 @@ Razer Barracuda, BlackShark and Kraken; Astro A20, A30 and A50; Sony INZONE H5, 
 | Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author made each change and read it back; sidetone and presets also by ear |
 | Audeze Maxwell, Xbox dongle | 3329:4B18 | read, % | **change**, not tried | **change**, not tried | – | its battery was read; no change was tried |
 | Audeze Maxwell 2, Xbox dongle | 3329:4B28 | read, % | **change**, 0 to 31 | not offered: nobody changed it on a real one | – | AL: preset, noise filter and sidetone changed |
+| Sony INZONE H9 II | 054C:0FA8 | read, % | **change**, 0 to 10 | **change**, never or 5 to 180 minutes | **change** | IS: every change |
+| Sony INZONE Buds | 054C:0EC2 | read, %, left, right and case | **change**, 0 to 10 | **change**, never or 15 minutes | **change** | OI: every change |
+| Sony INZONE H5 | 054C:0EBF | read, % | not offered: one source | not offered: no source | – | HaloBattery: its battery |
 | Audeze Maxwell 2, PlayStation dongle | 3329:4B29 | read, % | **change**, not tried | not offered, same | – | none |
 
 Known disagreements, and what we do:
@@ -167,6 +202,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
+| Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
 | HyperX Cloud III Wireless | 3 | FF13:0001 | 66 | H, headset-firmware-re |
@@ -292,7 +328,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), and of a Maxwell 2 only to interface 5; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, and of a Maxwell 2, an INZONE H9 II and the INZONE Buds only to interface 5; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

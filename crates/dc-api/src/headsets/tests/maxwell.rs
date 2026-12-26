@@ -96,7 +96,10 @@ fn a_maxwell_is_read_in_full() {
 fn the_xbox_dongle_says_that_its_changes_are_untried() {
     let rig = Rig::new(&format!("dongle 3329 4b18\n{}", all_read()));
     let said = rig.one().settings_not_tried().unwrap();
-    assert!(said.starts_with("As far as we know, nobody has tried"), "{said}");
+    assert!(
+        said.starts_with("As far as we know, nobody has tried"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -281,8 +284,12 @@ fn nothing_is_written_to_a_headset_that_does_not_answer() {
 
 #[test]
 fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
-    let read =
-        battery_is(50) + &sidetone(1, 5) + &parameter(1, &QUARTER) + &key(0, 11) + &key(0x28, 0x80) + &key(0x24, 2);
+    let read = battery_is(50)
+        + &sidetone(1, 5)
+        + &parameter(1, &QUARTER)
+        + &key(0, 11)
+        + &key(0x28, 0x80)
+        + &key(0x24, 2);
     let rig = Rig::new(&format!("{DONGLE}{read}"));
     let s = rig.one();
     assert!(matches!(

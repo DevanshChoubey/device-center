@@ -121,7 +121,7 @@ pub(super) fn in_range(item: &Item) -> bool {
         Item::Headset(HeadsetSetting::Extra(what, value)) => HEADSETS
             .iter()
             .filter_map(|m| m.extra(*what))
-            .any(|offer| offer.name(*value).is_some()),
+            .any(|offer| offer.takes(*value)),
         Item::Input(setting) => input(setting),
         Item::Key {
             does: KeyChange::Function(MouseFunction::DpiHeld(dpi)),

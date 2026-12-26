@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Refusal, Request, encode,
@@ -23,6 +24,7 @@ use super::{
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
 
+mod inzone;
 mod maxwell;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
@@ -97,6 +99,10 @@ struct Talk<'a> {
     stop: &'a AtomicBool,
     /// A change was sent: from here on the headset may have taken it.
     sent: bool,
+    /// The number of the last question, for a headset that gives its answers the same.
+    tid: u16,
+    /// Noise control as it was read, until something is changed.
+    noise: Option<Noise>,
 }
 
 impl Talk<'_> {
@@ -284,6 +290,9 @@ impl Talk<'_> {
         if self.model.family == Family::AudezeMaxwell {
             return self.maxwell_sidetone();
         }
+        if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
+            return self.inzone_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -333,26 +342,30 @@ impl Talk<'_> {
                 | Family::Centurion
                 | Family::CorsairVoid
                 | Family::CloudAlpha
-                | Family::AudezeMaxwell => nova::sidetone(family, max, r),
+                | Family::AudezeMaxwell
+                | Family::Inzone
+                | Family::InzoneBuds => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
     }
 
-    /// A further setting. Only a Maxwell has one here.
+    /// A further setting.
     fn extra(&mut self, what: Extra) -> Result<u8, Fault> {
-        if self.model.family != Family::AudezeMaxwell {
-            return Err(Fault::Missing);
+        if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
+            return self.inzone_extra(what);
         }
-        match what {
-            Extra::NoiseFilter => self.maxwell_filter(),
+        if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
+            return self.maxwell_filter();
         }
+        Err(Fault::Missing)
     }
 
     /// The current power-off timer, in minutes.
     fn power_off(&mut self, features: &Features) -> Result<u8, Fault> {
         match self.model.family {
             Family::AudezeMaxwell => self.maxwell_power_off(),
+            Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -443,6 +456,8 @@ impl Talk<'_> {
             }
             Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
             Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
+            // The three of the Buds are read by [`Talk::buds_battery`].
+            Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
                     self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
@@ -581,6 +596,9 @@ impl Session<'_> {
             model: self.dongle.model,
             stop: self.stop,
             sent: false,
+            // Not the same ones each time: an answer that came too late must not fit a later question.
+            tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
+            noise: None,
         })
     }
 
@@ -615,16 +633,26 @@ impl Session<'_> {
         features: &mut Features,
         system: Option<BatteryReport>,
     ) -> Result<(), Fault> {
-        let (battery, balance) = talk.status(features, system.is_some())?;
-        // The dongle's word that the headset is off wins over a level the system still has.
-        if battery == Some(Ok(BatteryReport::HeadsetOff)) {
-            return Err(Fault::Off);
-        }
+        let balance = if self.dongle.model.family == Family::InzoneBuds {
+            let parts = talk.buds_battery()?;
+            let now = self.now();
+            s.is_on(now);
+            s.set_batteries(parts.map(|part| battery_reading(part, now)));
+            None
+        } else {
+            let (battery, balance) = talk.status(features, system.is_some())?;
+            // The dongle's word that the headset is off wins over a level the system still has.
+            if battery == Some(Ok(BatteryReport::HeadsetOff)) {
+                return Err(Fault::Off);
+            }
+            let now = self.now();
+            s.is_on(now);
+            if let Some(report) = system.map(Ok).or(battery) {
+                s.set_battery(battery_reading(report, now));
+            }
+            balance
+        };
         let now = self.now();
-        s.is_on(now);
-        if let Some(report) = system.map(Ok).or(battery) {
-            s.set_battery(battery_reading(report, now));
-        }
         if self.dongle.model.balance {
             s.balance = balance.map_or(Reading::Error(ReadError::NotReported), |value| {
                 Reading::Value {
@@ -760,7 +788,7 @@ impl Session<'_> {
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
             HeadsetSetting::Extra(what, value) => match model.extra(what) {
-                Some(offer) => (Offer::Change, offer.name(value).is_some(), what.title()),
+                Some(offer) => (Offer::Change, offer.takes(value), what.title()),
                 None => (Offer::No(super::NO_EXTRA), false, what.title()),
             },
             HeadsetSetting::Equalizer(number) => {
@@ -906,9 +934,33 @@ impl Talk<'_> {
 
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
-        if self.model.family == Family::AudezeMaxwell {
-            return self.maxwell_change(setting);
+        match self.model.family {
+            Family::AudezeMaxwell => self.maxwell_change(setting),
+            Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisOne
+            | Family::ArctisSeven
+            | Family::ArctisPro
+            | Family::ArctisNine
+            | Family::NovaPro
+            | Family::HidPp
+            | Family::Centurion
+            | Family::CorsairVoid
+            | Family::CloudTwo
+            | Family::CloudThreeS
+            | Family::CloudThree
+            | Family::CloudAlpha => self.change_by_request(features, setting),
         }
+    }
+
+    /// The same for the headsets that are asked in [`Request`]s.
+    fn change_by_request(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+    ) -> Result<u8, Fault> {
         let request = match setting {
             HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
             HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
@@ -986,7 +1038,9 @@ impl Talk<'_> {
             | Family::ArctisSeven
             | Family::ArctisPro
             // Dealt with above.
-            | Family::AudezeMaxwell => {
+            | Family::AudezeMaxwell
+            | Family::Inzone
+            | Family::InzoneBuds => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

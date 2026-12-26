@@ -65,8 +65,14 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="03f0", ATTRS{idProduct
 # its interface.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b19", TAG+="uaccess"
 
-# Audeze Maxwell 2: only interface 5, which is there while the headset is on. Two steps, because udev matches all ATTRS
-# of one rule on one parent device: the number is on the USB interface, the ids are on the USB device above it.
+# Of the rest only interface 5. Two steps, because udev matches all ATTRS of one rule on one parent device: the number is on
+# the USB interface, the ids are on the USB device above it.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="05", ENV{DEVICE_CENTER_USB_INTERFACE}="05"
+
+# Audeze Maxwell 2: it is there while the headset is on.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b28", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b29", TAG+="uaccess"
+
+# Sony INZONE H9 II and Buds. Not here: the H5, 0ebf. No source lists what else passes its interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0fa8", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ec2", TAG+="uaccess"

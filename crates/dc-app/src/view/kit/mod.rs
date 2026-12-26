@@ -158,7 +158,7 @@ pub enum Face {
 }
 
 impl Face {
-    fn drawn(self) -> (ListeningMode, StripFace) {
+    pub(in crate::view) fn drawn(self) -> (ListeningMode, StripFace) {
         match self {
             Face::Off => (ListeningMode::Off, StripFace::Kept),
             Face::Transparency => (ListeningMode::Ambient, StripFace::Kept),

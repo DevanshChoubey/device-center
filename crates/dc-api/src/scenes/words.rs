@@ -68,8 +68,8 @@ pub fn value(item: &Item) -> String {
         Item::Headset(HeadsetSetting::Extra(what, value)) => HEADSETS
             .iter()
             .filter_map(|m| m.extra(*what))
-            .find_map(|offer| offer.name(*value))
-            .map_or_else(|| value.to_string(), str::to_owned),
+            .find(|offer| offer.takes(*value))
+            .map_or_else(|| value.to_string(), |offer| offer.words(*value)),
         Item::Input(setting) => input(setting).1,
         Item::Key { does, .. } => key(*does),
     }

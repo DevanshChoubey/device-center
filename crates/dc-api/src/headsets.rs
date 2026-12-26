@@ -12,7 +12,7 @@ use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timesta
 use dc_protocol::headsets::guard::maxwell::PRESETS;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
-pub use dc_protocol::headsets::models::{Extra, ExtraOffer};
+pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Values};
 use dc_protocol::headsets::models::{Family, Model, Offer, Tried};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
@@ -258,6 +258,15 @@ const fn no_access(_model: &Model) -> &'static str {
     NO_ACCESS
 }
 
+/// The batteries of `model`.
+const fn parts_of(model: &Model) -> &'static [Part] {
+    if matches!(model.family, Family::InzoneBuds) {
+        &[Part::Left, Part::Right, Part::Case]
+    } else {
+        &[Part::Single]
+    }
+}
+
 /// The name a headset is listed under.
 fn name_of(model: &Model) -> String {
     format!("{} {}", model.maker, model.name)
@@ -286,10 +295,13 @@ impl HeadsetSnapshot {
                 kind: Kind::Headset,
                 source: Source::HeadsetDongle,
                 link: LinkState::NotConnected { last_seen: None },
-                batteries: vec![PartReading {
-                    part: Part::Single,
-                    reading: Reading::Error(ReadError::NotReadYet),
-                }],
+                batteries: parts_of(model)
+                    .iter()
+                    .map(|part| PartReading {
+                        part: *part,
+                        reading: Reading::Error(ReadError::NotReadYet),
+                    })
+                    .collect(),
             },
             system_entries: Vec::new(),
             state: HeadsetState::NotReadYet,
@@ -356,10 +368,32 @@ impl HeadsetSnapshot {
         })
     }
 
-    /// Its battery.
+    /// Its battery. Of earbuds the lower one that is known: never the case, whose level is from when an earbud was last
+    /// put in.
     #[must_use]
     pub fn battery(&self) -> Option<&Reading<PeripheralBattery>> {
-        self.peripheral.batteries.first().map(|b| &b.reading)
+        let level = |reading: &Reading<PeripheralBattery>| match reading.value().map(|b| b.charge) {
+            Some(Charge::Percent(p)) => p.get(),
+            Some(Charge::Level(_)) | None => u8::MAX,
+        };
+        self.peripheral
+            .batteries
+            .iter()
+            .filter(|b| b.part != Part::Case)
+            .map(|b| &b.reading)
+            .min_by_key(|reading| level(reading))
+    }
+
+    /// Whether it is a pair of earbuds with a battery each.
+    #[must_use]
+    pub fn is_earbuds(&self) -> bool {
+        self.peripheral.batteries.len() > 1
+    }
+
+    fn set_batteries(&mut self, readings: [Reading<PeripheralBattery>; 3]) {
+        for (battery, reading) in self.peripheral.batteries.iter_mut().zip(readings) {
+            battery.reading = reading;
+        }
     }
 
     fn set_battery(&mut self, reading: Reading<PeripheralBattery>) {
