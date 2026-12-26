@@ -393,15 +393,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_nothing::lines(nothing);
     }
     if let Some(soundcore) = &s.soundcore {
-        if s.settings == dc_api::SettingsSupport::NotSupported {
-            // Nothing is known of this model's settings: one line, not a list of guesses.
-            let why = reading(&soundcore.ambient, |_| String::new());
-            return vec![("Settings".to_owned(), why)];
-        }
-        let mut lines = crate::render_soundcore::lines(soundcore);
-        let untried = dc_api::soundcore::SoundcoreOffer::of(s).and_then(|o| o.not_tried());
-        lines.extend(untried.map(|text| ("Note".to_owned(), text)));
-        return lines;
+        return soundcore_lines(s, soundcore);
     }
     if let Some(oppo) = &s.oppo {
         if s.settings == dc_api::SettingsSupport::NotSupported {
@@ -463,6 +455,22 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return lines;
     }
     sony_lines(s)
+}
+
+/// The settings of a Soundcore device.
+fn soundcore_lines(
+    s: &DeviceSnapshot,
+    soundcore: &dc_api::soundcore::SoundcoreReadings,
+) -> Vec<(String, String)> {
+    if s.settings == dc_api::SettingsSupport::NotSupported {
+        // Nothing is known of this model's settings: one line, not a list of guesses.
+        let why = reading(&soundcore.ambient, |_| String::new());
+        return vec![("Settings".to_owned(), why)];
+    }
+    let mut lines = crate::render_soundcore::lines(soundcore);
+    let untried = dc_api::soundcore::SoundcoreOffer::of(s).and_then(|o| o.not_tried());
+    lines.extend(untried.map(|text| ("Note".to_owned(), text)));
+    lines
 }
 
 /// The settings of a Sony device, after its noise control and equalizer.
