@@ -10,13 +10,20 @@ sources, is in `docs/research/input/remapping.md`.
 
 ## When something can be changed
 
-Decided by the owner on 2026-12-24, for mice and keyboards. It replaces "one of the two sources must be a real device of that model",
-here and in `docs/research/input/`:
+Decided by the owner on 2026-12-25, for every kind of device: "if we have some official app or official docs then that is also act as
+a source, the only way we need two is when there is nothing official". It replaces "two separate sources" of 2026-12-24, here and in
+`docs/research/input/`. Full text: H2 in `docs/engineering-rules.md`.
 
-- **Two separate sources that say the same are enough.** They must not come from each other. They agree on the command, its
-  bytes and its limits, for that model or for the family that the model demonstrably belongs to. Nobody has to have tried it on that model.
-- One source, or two that disagree: read only, or not shown.
-- **Known not to work, or known to do harm, on a model:** stays closed there, however many sources there are.
+- **One official source is enough:** the maker's own app, its data files, documents, published source code or firmware. A published
+  reading of the maker's app counts when it names the app and the place in it (file, table, class or constant), or is the
+  maker's data file itself. It says that this model has the setting, and the command and its values, for this model or for the
+  protocol the app uses for it.
+- **Two separate sources that say the same, only where nothing official exists.** They must not come from each other. They agree on the
+  command, its bytes and its limits, for that model or for the family that the model demonstrably belongs to.
+- One ordinary source, or two that disagree: read only, or not shown. Two readings of the same app that disagree: closed until settled.
+- **Known not to work, or known to do harm, on a model:** stays closed there, whatever the sources say. A real device beats the official
+  source.
+- Each entry says in the code and here which kind its source is. A test fails for an entry with neither.
 - The device must answer the reading of the same thing in the expected form first. Without that nothing is written.
 - Every change is read back. What was not confirmed is not shown as done.
 - Buttons and keys, and all that is stored in the device: a backup of the whole map comes first, it can be put back, and the
