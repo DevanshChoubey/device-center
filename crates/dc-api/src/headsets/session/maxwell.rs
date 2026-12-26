@@ -14,7 +14,7 @@ use super::{Battery, Fault, HeadsetSetting, Talk};
 const WAIT: Duration = Duration::from_millis(50);
 const READS: u32 = 25;
 /// Reports that can still be waiting from before: after a reset the dongle may repeat a whole queue of old ones
-/// (audezectl f6dc2c5 `docs/PROTOCOL.md` L141, `crates/core/src/device.rs` L167).
+/// (audezectl f6dc2c5 `docs/PROTOCOL.md` L141, `crates/core/src/device.rs` L169).
 const STALE: u32 = 64;
 /// The pause between writing sidetone's level and its switch: the two without one crashed a real
 /// Maxwell's firmware (`HeadsetControl` 88630ad).
