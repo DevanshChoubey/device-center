@@ -143,23 +143,24 @@ each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "AT
 **Windows only**: on Linux and macOS the settings come together with the keys that the buttons press, and such a mouse is not opened. There the VXE R1 NK
 works by its cable, and newer Linux kernels show the battery of some others by themselves.
 
-| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage | Sleep, debounce, straight lines | Lift-off |
+| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Lift-off |
 |---|---|---|---|---|---|---|---|---|
 | VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes |
 | VXE R1 Pro Max | yes | yes | yes | yes\* | yes\* | yes [1] | yes | yes |
 | VXE R1 SE+ (2,31) | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* |
 | VXE R1 NK, second protocol | yes | yes | yes | yes | keys yes, media read | no | yes | yes |
 | ATK X1 Pro Max | yes | yes | yes | yes\* | yes\* | yes\* | yes | yes |
-| ATK A9 Ultimate+ | yes | yes | yes | yes | yes | – | yes | no [2] |
-| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | no [2] |
+| ATK A9 Ultimate+ (1,53) | yes | yes | yes | yes | yes | – | yes [6] | yes, 0.7 to 1.7 mm |
+| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | yes, 0.7 to 1.7 mm [3] |
 | Dragonfly F1 Pro and the rest of the list, first protocol | yes | yes\* [4] | yes\* | yes\* | yes\* | yes\*, where ATK HUB lists one | yes\* | yes\*, or no [2] |
 | the rest of the list, second protocol | yes | yes\* [5] | yes\* | yes\* | keys yes\*, media read | no | yes\* | yes\*, or no [2] |
 
 1. Not shown while the mouse says "breathing" and "off" at once.
-2. Its sensor has eleven heights, and the app has three words for them.
+2. A PAW3395 Ultra, or a PAW3950 in the second protocol: the sources disagree on its heights.
 3. The mouse forgets it when it is switched off; the app says so.
 4. Not with a PAW3311 or PAW3315.
-5. The number of stages stays as it is.
+5. The number of stages stays as it is, and there is no button to change it.
+6. The time after which its radio sleeps, 10 seconds to 4 minutes. The A9 Ultimate+ with the numbers 1,39 shows no sleep time.
 
 ## What the makers' programs do beyond this
 

@@ -274,13 +274,14 @@ Each of the `settings` has:
 | `setting` | `value` | `takes` |
 | --- | --- | --- |
 | `dpi` | `x`, `y` | `min`, `max`, `step`, `stages` (1) |
-| `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
+| `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have), `fewest_stages` (the same number where none can be added or removed) |
+| `stage-colours` | The colour of each stage, a list such as `"#ff8000"` | `colours`: `true` |
 | `dpi-shift`, `dpi-start` | The number of a stage, from 1: the one used while a button with `dpi-shift` is held, and the one the mouse begins with | `one_of` |
 | `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
 | `sleep-after` | Seconds; 0 is never | the same |
 | `sleep` | Seconds, for one `timer`; 0 is never | the same |
 | `debounce` | Milliseconds | the same |
-| `lift-off` | How high the mouse can be lifted before it stops: `low`, `medium` or `high` | `one_of` |
+| `lift-off` | How high the mouse can be lifted before it stops: `low`, `medium` or `high`; on a mouse with a scale a number, in millimetres | `one_of`; or `min`, `max`, `step` |
 | `straight-lines` | `true` or `false`: the mouse straightens what you move | `one_of` |
 | `profile` | Its number, from 1 | the same |
 | `brightness` | Percent | the same |

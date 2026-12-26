@@ -1557,16 +1557,23 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | --- | --- | --- | --- |
 | Polling rate | `00` | `01` | recording of ATK HUB, OM; ATK Hub, AT |
 | DPI stages | `02`, `04`, `0C`; PAW3955 `1B00` | `02` | the same; the same |
-| Lift-off | `0A` | `03` | the same; the same |
-| Debounce | `A9` | `16` | the same; the same |
-| Sleep | `AD`, and `B7` where `B5` is on | `15` | the same; the same |
+| Colours of the stages | `2C`, two at a time | closed | recording of ATK HUB, OM |
+| Lift-off: Low, Medium, High | `0A` | `03` | the same as the rate; the same |
+| Lift-off: 0.7 to 1.7 mm | `0A`, 1 to 11 | `03`, 0 to 10 | two separate: GR and OM; ATK Hub, AT |
+| Debounce | `A9` | `16` | as the rate |
+| Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) also `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
 | Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
 | Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
 
 **Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
-**Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number.
+**Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
+**Colours:** only of a mouse with the light that shows the stage, and only when every colour has its right check byte. The colour beside one that changes goes back byte for byte.
+**Lift-off on a scale:** the PAW3950 Ultra and the PAW3955 have numbers 1 to 11 for 0.7 to 1.7 mm. AC has two heights for them. Real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an
+A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
+**Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
+beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes both. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
 **A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
 
 **Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app
@@ -1574,12 +1581,12 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 | Mouse | CID, MID | Changed by its owner | Source |
 | --- | --- | --- | --- |
-| A9 Ultimate | 1,3 | rate, stages, straight lines, light, buttons | AC |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, light, buttons | AC, OM |
 | A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
-| A9 Ultimate+ | 1,53 | everything but the light, keys on buttons too | GR |
+| A9 Ultimate+ | 1,53 | everything it offers, keys on buttons too | GR |
 | VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
-| VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM; AC |
-| VXE R1 SE+ | 2,31 | rate, stages | OM `docs/atk-testing.md` |
+| VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
+| VXE R1 SE+ | 2,31 | rate, stages | AC |
 | X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
 | VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
 | VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
@@ -1593,16 +1600,16 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **DPI and lift-off of 1,30:** two versions of ATK HUB name another sensor.
 - **PAW3395SE:** AC counts in steps of 50, OM by a list with gaps. A real R1 SE+ settles it for the list (`12`, `25`, `4B` are 800, 1600, 3200).
 - **PAW3955:** AC reads four bytes, OM, VX and GR six at `1B00`. GR's real mouse settles it.
-- **Lift-off on the PAW3395 Ultra, PAW3950 Ultra and PAW3955:** eleven heights, 0.7 to 1.7 mm. The app has three words, and the usual height could not be put back.
+- **Lift-off on the PAW3395 Ultra, and on the PAW3950 in the second protocol:** one source has two or three heights, another eleven.
+- **Sleep of the A9 Ultimate+ with 1,39:** see "Sleep" above.
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
-- **Colours of the stages:** there is no row for them. They are kept as they are.
+- **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
 - **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
 
 ### Not certain
 
-- **Sleep:** ATK HUB writes `AD` and, when the sensor's own sleep is on, `B7`. GR says that on its A9 Ultimate+ the radio sleeps by another byte, `BB`, which ATK
-  HUB does not show. We do what ATK HUB does.
+- **Sleep on other mice of the first protocol:** they too can have a time at `BB`. Nobody measured which of the two counts there, and nothing disagrees with ATK HUB, so its place is used.
 - The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
 
 ## VIA (QMK keyboards)

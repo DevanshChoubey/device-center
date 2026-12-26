@@ -1899,3 +1899,5 @@ list of stages without two of its buttons. Nothing else on the page moves, and n
   its colour. Only for a mouse whose stages have a light that the app can change.
 - **Stages whose number stays:** where nobody was seen to add or remove one, there is no "Add a stage" and no bin, the button says "Change…", and the line says that the number stays. This is not the
   profile that always has five (`in-mouse-profile-stages`), which keeps its greyed buttons with the reason.
+
+**Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).
