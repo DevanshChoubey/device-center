@@ -247,8 +247,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, HearThrough [JA2] | high | partly: Elite 8 Active and Elite 10; `protocol/jabra/models.rs` | device | 29 models have a name and nothing else: no recording |
-| Equalizer: five bands and presets [JA2] | high | partly: presets on those two; `protocol/jabra/messages.rs` | device | own bands not built |
+| Noise cancelling, HearThrough [JA2] | high | partly: five models; `protocol/jabra/models.rs` | device | 27 models have a name and nothing else: no recording |
+| Equalizer: five bands and presets [JA2] | high | partly: presets on the Elite 8 Active, Elite 10 and Elite 85t; `protocol/jabra/messages.rs` | device | own bands not built |
 | Buttons (MyControls) [JA3] | medium | no; `api/jabra.rs` | device | not built |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
@@ -272,10 +272,10 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling and its levels [SC2] | high | partly: six models change it, nine show, 26 have only a name; `protocol/soundcore/models/rows.rs` | device | no recording of 25 models; a new protocol on the Liberty 5 Pro |
-| Equalizer: 22 presets, own [SC3] | high | partly: four models; `protocol/soundcore/eq.rs` | device | refused on the Space A40 where a hearing test is stored |
+| Noise cancelling and its levels [SC2] | high | partly: 15 models change it, 13 have only a name; `protocol/soundcore/guard/lists.rs` | device | no recording of 12 models; a new protocol on the Liberty 5 Pro |
+| Equalizer: 22 presets, own [SC3] | high | partly: ten models; `protocol/soundcore/eq.rs` | device | refused on the Space A40 where a hearing test is stored |
 | HearID hearing test [SC1] | low | no; `protocol/soundcore/guard/lists.rs` | app, then device | left out: hearing |
-| Controls [SC2] | medium | partly: three models; `protocol/soundcore/messages/buttons.rs` | device | the same |
+| Controls [SC2] | medium | partly: eight models; `protocol/soundcore/messages/buttons.rs` | device | the same |
 | Dual Connections [SC2] | high | read only; `api/soundcore.rs` | device | the owner's decision of 2026-11-30 |
 | Gaming mode, surround sound, power-off time [SC2] | low | partly; `api/soundcore.rs` | device | per model |
 | Volume limit [SC4: a heading] | low | read only; `api/soundcore.rs` | device | protects the hearing: the owner's decision |

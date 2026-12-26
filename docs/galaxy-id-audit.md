@@ -35,7 +35,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `AMBIENT_CUSTOM` | 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 130 | send | yes |
 | `ANC_LEVEL` | 0x83 | `NOISE_REDUCTION_LEVEL` / 0x83 | `NOISE_REDUCTION_LEVEL` / 131 | send | yes |
 | `AMBIENT_LEVEL` | 0x84 | `AMBIENT_VOLUME` / 0x84 | `AMBIENT_VOLUME` / 132 | send, parse | yes |
-| `LOW_LATENCY` | 0x85 | `AMBIENT_VOICE_FOCUS` / 0x85 (`LegacyMsgIds`, the 2019 Buds only) | `ADJUST_SOUND_SYNC` / 133 ("prior: AMBIENT_VOICE_FOCUS") | send (eight models, never the 2019 Buds) | yes (two non-BudsLink sources); see "0x85" |
+| `LOW_LATENCY` | 0x85 | `AMBIENT_VOICE_FOCUS` / 0x85 (`LegacyMsgIds`, the 2019 Buds only) | `ADJUST_SOUND_SYNC` / 133 ("prior: AMBIENT_VOICE_FOCUS") | send (ten models, never the 2019 Buds) | yes (two non-BudsLink sources); see "0x85" |
 | `MANAGER_INFO` | 0x88 | `MANAGER_INFO` / 0x88 | `MANAGER_INFO` / 136 | send | yes |
 | `SIDETONE` | 0x8B | `SET_SIDETONE` / 0x8B | `SET_SIDETONE` / 139 | send | yes |
 | `STEREO_BALANCE` | 0x8F | `SET_HEARING_ENHANCEMENTS` / 0x8F | `SET_HEARING_ENHANCEMENTS` / 143 | send | yes (id and upstream name); our label "stereo balance" is BudsLink's use of it, see Notes |
@@ -49,7 +49,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
 | `CRADLE_SERIAL` (scrub) | 0xCD | `CRADLE_SERIAL` / 0xCD | `CRADLE_SERIAL_NUMBER` / 205 | mask | yes |
-| `EQUALIZER` | 0x86 | (0x56, wrong) | `EQUALIZER` / 134 | send (eight models only, see "0x86") | GalaxyBudsClient and two captures; BudsLink is not a source |
+| `EQUALIZER` | 0x86 | (0x56, wrong) | `EQUALIZER` / 134 | send (eleven models only, see "0x86") | GalaxyBudsClient and two captures; BudsLink is not a source |
 | `EQUALIZER` (removed 2026-12-01) | **0x56** | `EQUALIZER` / 0x56 | **`RFTESTMODE` / 86** (also `HiddenCmds` `TWU_AT_CMD_ID_RF_TEST`); `EQUALIZER` is **134 (0x86)** | was send | **NO** |
 
 Ids our code does not use but lists in the scrubber's `KNOWN_IDS` are all in the table. `0x56` was
@@ -64,6 +64,7 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
   Update 2026-12-21: that sentence still binds the Buds Pro, where the write stays refused. 0x86 is
   sent to eight other models that have their own evidence (section "0x86" below). 0x56 stays
   forbidden everywhere.
+  Update 2026-12-25: the Buds Pro, Buds Live and Buds+ take it too, so it is eleven models now (the same section).
 - No other id we send or parse disagrees. No parse-only mismatch.
 - This audit does not check payloads, only ids. Payload layouts are BudsLink's and
   stay `derived-upstream` until a device confirms them (`docs/devices.md`).

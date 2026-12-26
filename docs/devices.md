@@ -27,7 +27,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-1000XM4C | 🟡 | 🟡 | 🟡 | | | the app and `dcx` change noise control, the ten bands, DSEE and automatic power off, and show the rest ([sony-id-audit.md](sony-id-audit.md)) |
 | Headphones | Sony | WH-1000XM5 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM6 | 🟡 | 🟡 | 🟡 | | | |
-| Headphones | Sony | WH-CH520 | 🟡 | 🟡 | 🟡 | | | equalizer and DSEE; it has no noise control |
+| Headphones | Sony | WH-CH520 | 🟡 | 🟡 | 🟡 | | | the app and `dcx` change the equalizer and DSEE; it has no noise control |
 | Headphones | Sony | WH-CH720N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-XB900N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-XB910N | 🟡 | 🟡 | 🟡 | | | |
@@ -311,7 +311,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Huawei | FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeArc | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset and low latency in the app (G144) and `dcx` (low latency: from the maker's own app, nobody that we know of has tried it) |
 | Headphones/Earbuds | Huawei | FreeBuds 3, 3i, Pro, Studio, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Huawei | FreeLace ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Huawei | FreeLace | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to it ([huawei-id-audit.md](huawei-id-audit.md)) |
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
@@ -327,7 +327,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (newer firmware), Arctis Nova 5 and 5X | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer; on the Nova 7 and 7X we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis 1 Wireless, Arctis 7, Arctis Pro Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova Pro Wireless, Arctis Nova 3P and 3X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone and power-off timer; we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | SteelSeries | Arctis 9 | — | 🟡 | — | | | not tested on hardware by us; Linux and Windows; sidetone and power-off timer, no battery level; nobody tried them with the headset switched on ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis 9 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; sidetone and power-off timer, no battery level; nobody tried them with the headset switched on ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis 7P+ and 7X+, Arctis Nova 7P | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |

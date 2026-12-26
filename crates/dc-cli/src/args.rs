@@ -397,7 +397,7 @@ pub(crate) enum Change {
     },
     /// Settings of Sennheiser headphones and earbuds.
     #[command(
-        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Sport, Accentum, Accentum Plus, HDB 630)"
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 3 and 4, Sport, Accentum, Accentum Plus and True Wireless, HDB 630)"
     )]
     Sennheiser {
         /// The setting to change.
