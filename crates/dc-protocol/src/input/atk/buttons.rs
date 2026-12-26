@@ -11,7 +11,7 @@
 //! The left and the right button are read and never written; the guard refuses it. A button that plays a macro can get
 //! something else: its macro stays in the mouse, and with its record it plays it again.
 //!
-//! Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN", and [`super::basis`].
+//! Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN", and `basis.rs`.
 
 use std::collections::VecDeque;
 

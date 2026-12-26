@@ -1,7 +1,7 @@
 //! Reading and changing the settings of a mouse the maker's app lists. For any other, none is offered.
 //!
 //! A change reads everything first, writes only what differs, and reads everything again. A mouse can still say the old
-//! value for a moment, so it is asked up to [`ROUNDS`] times; the change itself is never sent twice.
+//! value for a moment, so it is asked up to `ROUNDS` times; the change itself is never sent twice.
 
 use std::collections::{BTreeMap, VecDeque};
 

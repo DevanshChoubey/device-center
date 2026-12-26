@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use dc_mouse_helper::wire::{ANSWER, Answer, Hello, QUESTION, Question, Refusal, read_answer};
 use dc_mouse_helper::{Door, Limits, MAX_REPORT, Node, serve};
+use dc_protocol::input::{Family, Frame};
 
 /// What is typed: "secret" as key reports of number 1, and media keys of number 3.
 const TYPED: [&[u8]; 8] = [
@@ -265,6 +266,11 @@ fn what_may_not_be_sent_is_refused_before_anything_is_opened() {
         other[1] = sum.wrapping_add(check);
         assert_eq!(talk.ask(&other), Some(Err(Refusal::NotAllowed)));
     }
+    // Allowed for a device of another family: a keyboard with VIA is asked for its version so.
+    let mut via = vec![0; 33];
+    via[1] = 1;
+    assert!(Frame::new(Family::Via, via.clone()).is_ok());
+    assert_eq!(talk.ask(&via), Some(Err(Refusal::NotAllowed)));
     assert_eq!(mouse.with(|m| m.opened), 0);
     // It goes on for what may be sent.
     mouse.with(|m| m.says.push_back(sealed(BATTERY, &[80, 0, 0, 0])));

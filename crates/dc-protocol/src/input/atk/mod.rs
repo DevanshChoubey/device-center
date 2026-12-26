@@ -185,13 +185,6 @@ pub fn is_shared(model: &Model) -> bool {
     model.family == Family::Atk && (model.vendor, model.product) != ALONE
 }
 
-/// Whether nothing but a mouse is behind `model`: it is one, or a receiver of which [`RECEIVERS`] says why.
-#[must_use]
-pub fn is_only_for_mice(model: &Model) -> bool {
-    let listed = |r: &(u16, u16, &str)| (r.0, r.1) == (model.vendor, model.product);
-    model.family == Family::Atk && (model.plug == Plug::Cable || RECEIVERS.iter().any(listed))
-}
-
 /// The interface of `model` that a Linux rule gives access to: only the one that [`is_shared`] is not said of.
 #[must_use]
 pub fn linux_interface(model: &Model) -> Option<u8> {
@@ -331,7 +324,7 @@ const fn changes(protocol: u8, command: u8, read_back: u8, name: &'static str) -
     }
 }
 
-/// Every command we send. What a change rests on for each setting: [`basis`].
+/// Every command we send. What a change rests on for each setting: `basis.rs`.
 pub static SENT: &[Sent] = &[
     asks(V1, ONLINE, "whether the receiver reaches its mouse"),
     asks(V1, BATTERY_V1, "battery"),

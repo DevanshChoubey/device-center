@@ -6,10 +6,10 @@
 //!
 //! - `pkexec` starts it with all rights for the person who sits at the computer, by its own policy file
 //!   (`packaging/linux`), without a password. It is no service and keeps nothing.
-//! - Before it reads anything it closes what it inherited and gives away every capability, for good ([`confine`]).
+//! - Before it reads anything it closes what it inherited and gives away every capability, for good (`confine.rs`).
 //! - It takes no path, no argument and no setting from outside: only [`wire`], with fixed lengths. It looks for the mouse
 //!   itself, and only one of the lists of `dc-protocol` counts, of a maker that has an entry in `makers.rs`.
-//! - A report goes out only when the guard takes it ([`dc_protocol::input::Frame`]): what is never sent, is not sent here.
+//! - A report goes out only when the guard takes it (`dc_protocol::input::Frame`): what is never sent, is not sent here.
 //! - The interface is open for one question and closed after it; after a change it is closed at once and nothing is read.
 //! - Keys that the mouse's buttons press in that moment reach this program. Every report but those with settings (number 8
 //!   of an ATK mouse) is overwritten and dropped, unread but for its number, and never passed on, counted or written

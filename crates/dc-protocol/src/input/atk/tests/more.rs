@@ -169,13 +169,6 @@ fn each_receiver_says_why_it_is_a_mouses_own() {
             m.product
         );
         assert!(named.next().is_none(), "{:04X} twice", m.product);
-        assert!(is_only_for_mice(m));
-        // One that nothing is said of is not taken for one.
-        let unknown = Model {
-            product: 0x1159,
-            ..*m
-        };
-        assert!(!is_only_for_mice(&unknown));
     }
     assert_eq!(RECEIVERS.len(), receivers().count());
 }

@@ -1,28 +1,55 @@
 //! Which mice this program is for. One entry for each maker; nothing here comes from who asks.
 
+use dc_protocol::headsets::descriptor::Collection;
 use dc_protocol::input::{Channel, Family, Kind, Model, Plug, atk, find, sends_keys_too};
 
-/// What this program must know of the mice of one maker. Their ids, interfaces, collections and the reports they take are in the
-/// list of the family in `dc-protocol`, and what may be sent to them is for the guard of the family.
+/// Usage pages from here on are the makers' own.
+pub(crate) const OWN_PAGES: u16 = 0xFF00;
+
+/// What this program must know of the mice of one maker. Its family has the rest in `dc-protocol`: the ids, interfaces,
+/// collections and the reports that each mouse takes ([`Model`]), and the guard that says what may be sent
+/// ([`dc_protocol::input::Frame`]).
 struct Maker {
     family: Family,
-    /// Whether nothing but a mouse is behind a model: no receiver that a keyboard can use.
-    only_for_mice: fn(&Model) -> bool,
-    /// Whether a report (the second) answers what was asked (the first).
-    is_answer: fn(&[u8], &[u8]) -> bool,
+    /// What shows that each id of the family that is no receiver is a mouse by its cable.
+    cables: &'static str,
+    /// Each receiver, and what shows that no keyboard can use it. One that is not here is not opened.
+    receivers: &'static [(u16, u16, &'static str)],
+    /// What may be on the interface beside pages of the maker's own.
+    beside: &'static [(u16, u16)],
     /// The reports it answers with: number, and length without it.
     answers: &'static [(u8, usize)],
+    /// Whether a report (the second) answers what was asked (the first).
+    is_answer: fn(&[u8], &[u8]) -> bool,
 }
 
 static MAKERS: [Maker; 1] = [
     // ATK, VXE and VGN: `docs/input-id-audit.md`, "Linux: the helper program".
     Maker {
         family: Family::Atk,
-        only_for_mice: atk::is_only_for_mice,
-        is_answer: atk::is_answer,
+        cables: "ATK HUB lists each as a mouse by its cable: the readings of its lists at the top of `atk/products.rs`",
+        receivers: atk::RECEIVERS,
+        // The mouse, a keyboard, the system keys and the media keys.
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
         answers: &[(8, 16), (8, 63)],
+        is_answer: atk::is_answer,
     },
 ];
+
+impl Maker {
+    /// What shows that nothing but a mouse is behind `model`. `None` when nothing does.
+    fn why_a_mouse(&self, model: &Model) -> Option<&'static str> {
+        let ids = (model.vendor, model.product);
+        match model.plug {
+            Plug::Cable => Some(self.cables),
+            Plug::Receiver => {
+                let mut all = self.receivers.iter();
+                all.find(|r| (r.0, r.1) == ids).map(|r| r.2)
+            }
+            Plug::Bluetooth => None,
+        }
+    }
+}
 
 /// A mouse of the lists that this program may open.
 #[derive(Clone, Copy)]
@@ -40,9 +67,8 @@ pub(crate) fn mouse(ids: (u16, u16)) -> Option<Mouse> {
     let Channel::Interrupt { reports, .. } = model.channel else {
         return None;
     };
-    let wired = matches!(model.plug, Plug::Cable | Plug::Receiver);
-    let mouse = model.kind == Kind::Mouse && (maker.only_for_mice)(model);
-    (wired && mouse && sends_keys_too(model)).then_some(Mouse {
+    let mouse = model.kind == Kind::Mouse && maker.why_a_mouse(model).is_some();
+    (mouse && sends_keys_too(model)).then_some(Mouse {
         model,
         maker,
         takes: reports,
@@ -58,6 +84,11 @@ impl Mouse {
     /// Whether `report` is of a number and length that this mouse takes. Whether it may be sent is for the guard.
     pub(crate) fn fits(self, report: &[u8]) -> bool {
         is_one_of(self.takes, report)
+    }
+
+    /// Whether a collection may be on its interface: one of the maker's own, or a named one.
+    pub(crate) fn may_have(self, c: Collection) -> bool {
+        c.page >= OWN_PAGES || self.maker.beside.contains(&(c.page, c.usage))
     }
 
     /// The number of each report that has settings, out or in.
@@ -96,9 +127,31 @@ mod tests {
             }
             let same = |m: &&Maker| m.family == maker.family;
             assert_eq!(MAKERS.iter().filter(same).count(), 1);
-            let mut all = dc_protocol::input::models().filter(|m| m.family == maker.family);
-            assert!(all.any(|m| mouse((m.vendor, m.product)).is_some()));
+            assert!(maker.beside.iter().all(|c| c.0 < OWN_PAGES));
+            let all = || dc_protocol::input::models().filter(|m| m.family == maker.family);
+            assert!(all().any(|m| mouse((m.vendor, m.product)).is_some()));
+            for m in all().filter(|m| mouse((m.vendor, m.product)).is_some()) {
+                let why = maker.why_a_mouse(m).unwrap();
+                assert!(why.contains('`') && why.len() > 30, "{:04X}", m.product);
+            }
         }
+    }
+
+    #[test]
+    fn a_receiver_of_which_nothing_is_said_is_no_mouse_and_neither_is_bluetooth() {
+        let known = find(0x373B, 0x101B).unwrap();
+        let why = |m: &Model| MAKERS[0].why_a_mouse(m);
+        assert!(why(known).is_some());
+        let unknown = Model {
+            product: 0x1159,
+            ..*known
+        };
+        assert_eq!(why(&unknown), None);
+        let bluetooth = Model {
+            plug: Plug::Bluetooth,
+            ..*known
+        };
+        assert_eq!(why(&bluetooth), None);
     }
 
     #[test]
