@@ -190,6 +190,8 @@ fn ended(error: HidError) -> HidError {
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        // Whatever comes of this one, the answer of the question before is not its answer.
+        self.answer.clear();
         let question = Question::new(frame.bytes()).map_err(|_| HidError::NotTheListedInterface)?;
         // Only between two questions. One that was sent is never sent again: nobody knows how far it came.
         if self.since.elapsed() > OLD || self.heard.elapsed() > IDLE {
@@ -227,6 +229,10 @@ mod tests {
 
     /// A program in place of `pkexec`: what it does is in `script`, and the first argument it gets is ours.
     fn pretend(script: &str) -> (tempfile::TempDir, Result<Running, HidError>) {
+        // One at a time: a program that is started while the script is written would have it open, and Linux runs no file that is
+        // open for writing.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let (pkexec, program) = (dir.path().join("pkexec"), dir.path().join("helper"));
         std::fs::write(&pkexec, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -293,6 +299,25 @@ mod tests {
         // The next conversation starts a new one.
         assert!(helper.open((0x373B, 0x101B), "1-4").is_ok());
         assert_eq!(starts.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_answer_of_before_is_never_that_of_a_question_that_failed() {
+        // It answers the first question with one byte, and ends at the second.
+        let one = "printf '\\000\\001\\010'; head -c 63 /dev/zero";
+        let script = format!("head -c 37 >&2; {NOTHING}; head -c 65 >&2; {one}; head -c 65 >&2");
+        let (start, _starts) = counted(script);
+        let mut link = Helper::started_by(start)
+            .open((0x373B, 0x101B), "1-4")
+            .unwrap();
+        let mut asked = vec![8, 4];
+        asked.resize(16, 0);
+        asked.push(0x49);
+        let asked = Frame::new(dc_protocol::input::Family::Atk, asked).unwrap();
+        // Nobody fetches the first answer.
+        assert_eq!(link.send(&asked), Ok(()));
+        assert!(link.send(&asked).is_err());
+        assert_eq!(link.fetch(), Ok(Vec::new()));
     }
 
     #[test]
