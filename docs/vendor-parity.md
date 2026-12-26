@@ -141,6 +141,21 @@ search. So on Linux and Macs we compete with little.
 | Pictures for the small screen (not verified) | low | no; `protocol/input/rongyuan/never.rs` | device | can leave the screen without firmware |
 | Firmware updates [AK3] | low | no; `protocol/input/rongyuan/never.rs` | device, file from cloud | left out on purpose |
 
+### ATK HUB (ATK, VXE and VGN)
+
+By cable or receiver on Windows; on Linux and macOS only the VXE R1 NK by its cable. Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| DPI stages | high | yes, but for PAW3311 and PAW3315 in the first protocol; `protocol/input/atk/dpi.rs` | device | the sources disagree on those two; not tried by us |
+| Polling rate, debounce, sleep, straight lines | high | yes; `protocol/input/atk/settings.rs` | device | not tried by us |
+| Lift-off | medium | partly: two or three heights; `protocol/input/atk/settings/view.rs` | device | sensors with eleven heights need another row |
+| Buttons and keys on them | high | yes, not left and right; `protocol/input/atk/buttons.rs` | device | media keys of the second protocol have one source |
+| Light that shows the DPI stage, and its colours | medium | partly: effect, brightness and speed in the first protocol | device | no row for the colours; the second protocol's is not certain |
+| Motion Sync, ripple control, rotation, sensor mode | medium | no | device | no row in the app |
+| Profiles, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
+| Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
 ### VIA
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

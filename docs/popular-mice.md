@@ -136,6 +136,31 @@ buttons are there for all four in 0.1.25.
 - **Lights** have no brightness, period or power-saving light here. On a G502 X Plus the makers' own animation ends with the first change and comes back with "Put every original back".
 - **The lift-off distance** is one for all DPI stages. When they differ, or another program set another number, it is not shown.
 
+## ATK, VXE and VGN
+
+Added 2026-12-26. Which rows a mouse has comes from its sensor and from what ATK HUB, the maker's web app, lists for it; the sources, the numbers of
+each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "ATK, VXE and VGN". By cable and by receiver it is the same, but on
+**Windows only**: on Linux and macOS the settings come together with the keys that the buttons press, and such a mouse is not opened. There the VXE R1 NK
+works by its cable, and newer Linux kernels show the battery of some others by themselves.
+
+| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage | Sleep, debounce, straight lines | Lift-off |
+|---|---|---|---|---|---|---|---|---|
+| VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes |
+| VXE R1 Pro Max | yes | yes | yes | yes\* | yes\* | yes [1] | yes | yes |
+| VXE R1 SE+ (2,31) | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* |
+| VXE R1 NK, second protocol | yes | yes | yes | yes | keys yes, media read | no | yes | yes |
+| ATK X1 Pro Max | yes | yes | yes | yes\* | yes\* | yes\* | yes | yes |
+| ATK A9 Ultimate+ | yes | yes | yes | yes | yes | – | yes | no [2] |
+| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | no [2] |
+| Dragonfly F1 Pro and the rest of the list, first protocol | yes | yes\* [4] | yes\* | yes\* | yes\* | yes\*, where ATK HUB lists one | yes\* | yes\*, or no [2] |
+| the rest of the list, second protocol | yes | yes\* [5] | yes\* | yes\* | keys yes\*, media read | no | yes\* | yes\*, or no [2] |
+
+1. Not shown while the mouse says "breathing" and "off" at once.
+2. Its sensor has eleven heights, and the app has three words for them.
+3. The mouse forgets it when it is switched off; the app says so.
+4. Not with a PAW3311 or PAW3315.
+5. The number of stages stays as it is.
+
 ## What the makers' programs do beyond this
 
 G HUB's list is from GH's inventory, which cites Logitech's own manual and support pages for each line

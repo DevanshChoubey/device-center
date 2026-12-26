@@ -1484,6 +1484,127 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
 | Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
+## ATK, VXE and VGN
+
+Vendors `373B` and `3554`; `3554` is shared by many makers. Wireless mice, by their cable or their own receiver. Read 2026-12-26; nothing
+was tried on hardware by us. The rule here is that of the owner of 2026-12-25 (H2 in `docs/engineering-rules.md`): one official source is enough,
+here the maker's web app ATK HUB, as published readings quote it. No app or firmware was downloaded for this; facts only, no code was taken.
+
+| Key | Project | Origin |
+| --- | --- | --- |
+| OM | OpenMouse-Project/mouse-protocol `da38edb5` | reads ATK HUB 3.2.27; `captures/` has recordings of real mice, one of them of ATK HUB itself while it changed an R1 Pro |
+| AC | NasirA1991/atk-control `72a98010` | reads ATK HUB 3.2.37 (`docs/audit/`); its author changed a MAD R+ and an R1 Pro, owners others |
+| AT | cobanov/atkctl `1755d851` | reads ATK Hub 3.2.27, second protocol; replies of an A9 Plus NK recorded |
+| RE | randalthor17/hw-re-docs `22f71ede`, `atk-vxe-r1-nk/PROTOCOL.md` | own work on a VXE R1 NK, written and read back |
+| VX | Konzumik/vxe-ctl `a3aeeb6d`, `ref/PROTOCOL.md` | reads ATK HUB 3.2.35 and names the class and byte |
+| GR | qwerpik/gryzon `6146f2fa` | an A9 Ultimate+, written and read back; the memory in our tests is its |
+| AH | yusgsysh/atk-hub `ce39b0c8` | second protocol, receiver 1216; lists of keys on buttons |
+
+### Which mouse it is
+
+A USB id only says where to look. An interface is taken for one of these only with the listed vendor and product, the listed usage page and usage, and
+report 8 of the right length; and the mouse must answer the question for its two numbers (CID, MID) with the right command, length and, in the
+first protocol, checksum. The 231 pairs that ATK HUB names are in `atk/identities.rs`. One that is not there shows its battery and has no settings.
+The same pair means another mouse in the other protocol; the vendor id plays no part (an R1 SE+, 2,31, was seen behind both, AC).
+
+The ids are in `atk/products.rs`. **Left out:** `373B:12AF` (a receiver in 3.2.27, a mouse in 3.2.37); receivers `373B:111B`, `3554:F400`, `F50B`,
+`F58D` (one project, no place named); mice of the maker on usage pages FF10, FFA0 and FFB2 (another protocol).
+
+### Where it can be opened
+
+Linux and macOS hand over everything an interface sends. If keys come through the interface with the settings, it is found and **never opened** there, and
+the app and `dcx` say so in one sentence. Windows makes a device of every collection, and only that of the settings is opened. What the published
+descriptors show:
+
+| Id | What | On the interface with the settings | Linux, macOS | Read in |
+| --- | --- | --- | --- | --- |
+| 373B:124C | VXE R1 NK, cable | interface 1: FFB1, FF05. Keyboard, mouse and media keys are on another | **opened** | OM `captures/vxe-r1-nk/wired.json`; RE, "USB Interfaces" |
+| 373B:1216 | receiver of the second protocol | interface 2: keyboard, media keys, FFB1, FF05 | not opened | OM `captures/vxe-r1-nk/receiver.json`; AH `docs/hid.md`; RE |
+| 373B:1115 | A9 Plus NK, cable | interface 1: media keys, FF02 (report 13), FF02 (report 8), FF04 | not opened | AT `docs/PROTOCOL.md` |
+| 373B:10C9 | its receiver | the same | not opened | AT, the same |
+| 373B:1085 | receiver | the settings are collection 5 of interface 1, so four are beside them; which, nobody says | not opened | vxe-battery-tray (a path on Windows) |
+| all others | | **no descriptor published** | not opened | "Check my device" now prints the collections of the interface, so a report settles it |
+
+The number of the interface of 124C is read from the order of the nodes in OM's recording; RE has the same two collections. If it is wrong the mouse is not
+found: an interface with a keyboard on it is never taken, whatever its number. The rule file has 124C, interface 01, and no other id of this family.
+
+**The battery without opening it.** Newer Linux kernels read it by themselves: `drivers/hid/hid-kysona.c` (in v6.15, not in v6.12) for `3554:F58A` and `F58C`,
+and `hid-pulsar.c` in the master branch also for `3554:F58F` and `373B:1085`. That entry of the system's list is then shown for the mouse. No
+other interface with a battery report is published.
+
+### Commands
+
+Report 8. **First protocol**, 16 bytes after the number: command, 0, address (two bytes, high first), length, data; the 17 bytes add up to 55.
+**Second**, 63 bytes: checksum (requests only), 72, target (1 behind a receiver), 0, 0, command, length, data. Sources of every command: `SENT` in `atk/mod.rs`.
+
+| First | Second | What |
+| --- | --- | --- |
+| `03` | `81` | whether the receiver reaches its mouse |
+| `10` | `4A` | CID and MID |
+| `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
+| `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
+| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `15`, `16` **change** | see below |
+
+**Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
+`83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
+address, length and check bytes of each write, and refuses the left and the right button.
+
+### Settings
+
+A change reads the mouse's numbers and settings, writes only what differs and reads again, up to three times; the change is never sent twice.
+
+| Setting | First protocol: place | Second: command | Rests on (first; second) |
+| --- | --- | --- | --- |
+| Polling rate | `00` | `01` | recording of ATK HUB, OM; ATK Hub, AT |
+| DPI stages | `02`, `04`, `0C`; PAW3955 `1B00` | `02` | the same; the same |
+| Lift-off | `0A` | `03` | the same; the same |
+| Debounce | `A9` | `16` | the same; the same |
+| Sleep | `AD`, and `B7` where `B5` is on | `15` | the same; the same |
+| Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
+| Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
+| Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
+| Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
+
+**Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
+**Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number.
+**A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
+
+**Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app
+and `dcx` say that nobody is known to have tried. What an owner tried is not always offered: see "What stays closed".
+
+| Mouse | CID, MID | Changed by its owner | Source |
+| --- | --- | --- | --- |
+| A9 Ultimate | 1,3 | rate, stages, straight lines, light, buttons | AC |
+| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
+| A9 Ultimate+ | 1,53 | everything but the light, keys on buttons too | GR |
+| VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
+| VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM; AC |
+| VXE R1 SE+ | 2,31 | rate, stages | OM `docs/atk-testing.md` |
+| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
+| VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
+| VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
+| VXE R1 S NK (second) | 2,9 | everything but keys on buttons | AC |
+| VXE R1 SE+ (second) | 2,22 | rate, stages, buttons | AC |
+| A9 Plus 3.0 (second) | 2,34 | everything but straight lines and keys on buttons | AC |
+
+### What stays closed
+
+- **DPI on PAW3311 and PAW3315, first protocol:** the readings differ and no real mouse settles it.
+- **DPI and lift-off of 1,30:** two versions of ATK HUB name another sensor.
+- **PAW3395SE:** AC counts in steps of 50, OM by a list with gaps. A real R1 SE+ settles it for the list (`12`, `25`, `4B` are 800, 1600, 3200).
+- **PAW3955:** AC reads four bytes, OM, VX and GR six at `1B00`. GR's real mouse settles it.
+- **Lift-off on the PAW3395 Ultra, PAW3950 Ultra and PAW3955:** eleven heights, 0.7 to 1.7 mm. The app has three words, and the usual height could not be put back.
+- **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
+- **Colours of the stages:** there is no row for them. They are kept as they are.
+- **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
+- **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+
+### Not certain
+
+- **Sleep:** ATK HUB writes `AD` and, when the sensor's own sleep is on, `B7`. GR says that on its A9 Ultimate+ the radio sleeps by another byte, `BB`, which ATK
+  HUB does not show. We do what ATK HUB does.
+- The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
