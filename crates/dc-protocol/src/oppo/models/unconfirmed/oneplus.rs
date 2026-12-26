@@ -13,6 +13,7 @@ use super::super::Feature::{
 use super::super::NOISE_NORD4;
 use super::super::OppoEqPreset::{Balanced, Bass, Bold, Vocal};
 use super::super::added::NOISE_FLAT;
+use super::super::named;
 use super::{NOISE_LIGHT_DEEP_SMART, NOISE_NORD4_NO_MID, OppoModel, row};
 
 /// The models, in the order of the source's list (PN-OPPO-156 to PN-OPPO-169). The Buds and Buds Z
@@ -50,7 +51,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Nord Buds",
         true,
         &[],
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS_BOLD,
         &[GameMode],
     ),
     // PN-OPPO-161.
@@ -60,7 +61,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds N",
         true,
         &[],
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS_BOLD,
         &[GameMode],
     ),
     // PN-OPPO-162.
@@ -70,7 +71,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Nord Buds CE",
         true,
         &[],
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS_GENTLE,
         &[GameMode],
     ),
     // PN-OPPO-163.
@@ -80,7 +81,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds Pro 2（轻享版）",
         true,
         &NOISE_NORD4,
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS_BOLD,
         &[
             InEarDetection,
             DualConnection,
@@ -96,7 +97,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds V",
         true,
         &[],
-        &[(Balanced, 0x00), (Bass, 0x02)],
+        &named::BOLD_1,
         &[GameMode],
     ),
     // PN-OPPO-165.
@@ -116,7 +117,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Open Buds",
         true,
         &[],
-        &[(Bass, 0x03)],
+        &named::OPEN,
         &[],
     ),
     // PN-OPPO-167.
@@ -126,7 +127,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds 3V",
         true,
         &[],
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS,
         &[DualConnection, SpatialAudio],
     ),
     // PN-OPPO-168.
@@ -136,7 +137,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds Ace 3",
         true,
         &NOISE_NORD4,
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,
@@ -152,7 +153,7 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Flow Buds",
         true,
         &NOISE_NORD4_NO_MID,
-        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02)],
+        &named::BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,

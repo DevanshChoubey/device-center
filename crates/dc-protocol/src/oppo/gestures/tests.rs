@@ -299,8 +299,10 @@ fn row_of(product_id: u32, entry: &str, flags: &str) -> GestureRow {
 
 #[test]
 fn rows_match_the_source() {
-    assert_eq!(table::GESTURE_ROWS.len(), SOURCE.len());
-    for (row, (id, entry, flags)) in table::GESTURE_ROWS.iter().zip(SOURCE) {
+    // One row is from public sources (`the_t100s_row_is_from_public_sources`).
+    let from_source = || table::GESTURE_ROWS.iter().filter(|r| r.product_id != T100);
+    assert_eq!(from_source().count(), SOURCE.len());
+    for (row, (id, entry, flags)) in from_source().zip(SOURCE) {
         assert_eq!(*row, row_of(id, entry, flags), "{id:06x}");
         let model = model_by_product_id(id).unwrap();
         assert_eq!(model.gestures(), Some(row));
@@ -309,7 +311,30 @@ fn rows_match_the_source() {
     }
     let mut ids: Vec<u32> = table::GESTURE_ROWS.iter().map(|r| r.product_id).collect();
     ids.dedup();
-    assert_eq!(ids.len(), SOURCE.len());
+    assert_eq!(ids.len(), SOURCE.len() + 1);
+}
+
+/// The realme Buds T100 (its second id, `061412`, is the row's).
+const T100: u32 = 0x06_0020;
+
+// derived-upstream: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L11959-L12199: `double`
+// and `triple` of each bud play/pause, next, previous, volume up, volume down, assistant and none, and one
+// `hold` for both buds. Gadgetbridge's `RealmeBudsT100Coordinator` (Galaxy1108/gadgetbridge-webhook
+// 05de261, L49-L72) lists the same seven for the two taps.
+#[test]
+fn the_t100s_row_is_from_public_sources() {
+    let row = model_by_product_id(0x06_1412).unwrap().gestures().unwrap();
+    assert_eq!(row.product_id, T100);
+    for gesture in [Gesture::DoubleTap, Gesture::TripleTap] {
+        let mut offered: Vec<u8> = row
+            .offered(gesture)
+            .into_iter()
+            .map(|a| a.byte(false))
+            .collect();
+        offered.sort_unstable();
+        assert_eq!(offered, [0, 1, 3, 5, 6, 11, 12]);
+    }
+    assert!(!row.has(Gesture::SingleTap) && !row.has(Gesture::LongPress));
 }
 
 // derived-private: PN-OPPO-248, PN-OPPO-251, PN-OPPO-362 to PN-OPPO-367: the one-button neckbands and the Buds Air
@@ -321,7 +346,7 @@ fn rows_not_ported_are_models_without_a_row() {
         assert!(model.gestures_not_ported() && model.gestures().is_none());
     }
     let without = all_models().filter(|m| m.gestures().is_none()).count();
-    assert_eq!(without, all_models().count() - SOURCE.len());
+    assert_eq!(without, all_models().count() - SOURCE.len() - 1);
 }
 
 // derived-private: PN-OPPO-250 (the mask bits and their order), PN-OPPO-293 (OnePlus Buds 3: single

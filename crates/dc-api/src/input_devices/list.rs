@@ -146,7 +146,7 @@ fn other_way(input: &InputSnapshot, other: &InputSnapshot) -> bool {
     // Of two that are gone, the receiver's is kept, then the one by Bluetooth.
     let rank = |i: &InputSnapshot| (i.by_cable, i.by_bluetooth);
     !input.connected_like(other)
-        && same_device(&input.peripheral, &other.peripheral)
+        && same_entry(&input.peripheral, &other.peripheral)
         && ((input.state != InputState::On && other.state == InputState::On)
             || (gone(input) && !gone(other))
             || (gone(input) && gone(other) && rank(input) > rank(other)))
@@ -203,7 +203,7 @@ fn twin(
     // One that was unplugged claims nothing while another of its name is there.
     let rivals = inputs.iter().filter(|i| {
         i.peripheral.id != ours.id
-            && same_device(&i.peripheral, ours)
+            && same_entry(&i.peripheral, ours)
             && (plugged(i) || !plugged(input))
     });
     if rivals.count() > 0 {
@@ -212,7 +212,7 @@ fn twin(
     let mut twins = others
         .iter()
         .enumerate()
-        .filter(|(_, o)| o.source == Source::System && same_device(o, ours))
+        .filter(|(_, o)| o.source == Source::System && same_entry(o, ours))
         .filter(|(_, o)| claims.values().all(|id| *id != o.id));
     match (twins.next(), twins.next()) {
         (Some((at, _)), None) => Some(at),
@@ -221,15 +221,20 @@ fn twin(
 }
 
 /// Whether two entries have one name and can be of one kind.
-fn same_device(a: &Peripheral, b: &Peripheral) -> bool {
+fn same_entry(a: &Peripheral, b: &Peripheral) -> bool {
+    matches!((&a.name, &b.name), (Some(x), Some(y)) if same_device((a.kind, x), (b.kind, y)))
+}
+
+/// The same by kind and name.
+pub(crate) fn same_device(a: (Kind, &str), b: (Kind, &str)) -> bool {
     // The kernel joins the maker and the product of a USB device, which often starts with the maker again.
     let words = |name: &str| {
         let mut words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
         words.dedup();
         words
     };
-    let kind = a.kind == b.kind || a.kind == Kind::Other || b.kind == Kind::Other;
-    kind && matches!((&a.name, &b.name), (Some(a), Some(b)) if words(a) == words(b))
+    let kind = a.0 == b.0 || a.0 == Kind::Other || b.0 == Kind::Other;
+    kind && words(a.1) == words(b.1)
 }
 
 fn system_knows_more(input: &InputSnapshot, system: &Peripheral) -> bool {

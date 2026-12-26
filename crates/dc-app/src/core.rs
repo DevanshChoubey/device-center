@@ -14,6 +14,7 @@ use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
+use crate::actions::ActionsPage;
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
@@ -25,8 +26,9 @@ use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
 use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
+use crate::one_colour::OneColour;
 use crate::prefs::{Appearance, Prefs, Settings};
-use crate::route::{Route, SubPage};
+use crate::route::{InputSub, Route, SubPage};
 use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
@@ -47,13 +49,16 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
+pub mod actions;
 mod batteries;
 mod find;
 mod music;
 mod notices;
+mod one_colour;
 mod programs;
 mod scenes;
 mod sound_presets;
+mod two_devices;
 
 use batteries::Batteries;
 pub use sound_presets::{PresetIntent, SoundPresets};
@@ -176,6 +181,10 @@ pub struct AppCore {
     pub checks: Checks,
     /// Our own named sets of settings.
     pub scenes: SceneHub,
+    /// One colour on all mice and keyboards.
+    pub one_colour: OneColour,
+    /// What a mouse button or a key can do.
+    pub actions: crate::actions::ActionHub,
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
     programs: programs::Programs,
@@ -192,6 +201,8 @@ pub struct AppCore {
     forget_dialog: Option<(DeviceId, Confirmation)>,
     /// Keep music quality: its open question, and whether apps have a microphone.
     music: music::Music,
+    /// The open question before "Connect to two devices" is turned off.
+    two_devices: Option<two_devices::Asked>,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
@@ -266,6 +277,8 @@ impl AppCore {
             input_devices: InputHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
+            one_colour: OneColour::default(),
+            actions: crate::actions::ActionHub::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
             // No folder here: a test gives its own, the app the real one.
@@ -275,6 +288,7 @@ impl AppCore {
             link_requests: LinkRequests::new(),
             forget_dialog: None,
             music: music::Music::default(),
+            two_devices: None,
             links: BTreeMap::new(),
             real_links: BTreeMap::new(),
             scroll_reset: false,
@@ -484,12 +498,18 @@ impl AppCore {
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
             | self.tick_programs()
+            // Before the scenes: one can ask the same device next, and then its answer is gone.
+            | self.tick_one_colour()
+            | self.tick_actions()
             | self.tick_scenes(&writes)
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = self.one_colour_due() {
+            repaint_after = repaint_after.min(due);
         }
         if let Some(due) = self.programs_due_in() {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));
@@ -534,7 +554,12 @@ impl AppCore {
             && idle.is_none_or(|left| !left.is_zero());
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
-            Route::Input(id, _) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
+                if seen =>
+            {
+                Some((id, Part::Macros))
+            }
             Route::Device(_)
             | Route::Home
             | Route::Batteries
@@ -542,6 +567,8 @@ impl AppCore {
             | Route::Input(..)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
+            | Route::Actions(_)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -595,6 +622,8 @@ impl AppCore {
                 &mut self.desktop.actions,
             );
             menu::with_scenes(&mut items, scenes, clickable, &mut self.desktop.actions);
+            let playing = self.actions.done().map(|d| d.name.as_str());
+            menu::with_stop(&mut items, playing, &mut self.desktop.actions);
             self.add_calls_to_tray(&mut items, now);
             let face = TrayFace {
                 items,
@@ -627,10 +656,6 @@ impl AppCore {
         }
         self.kept_last.set(last);
         self.desktop.restore_keys(prefs.keys);
-        self.desktop.restore_chosen(prefs.chosen);
-        if let Some(chosen) = self.desktop.take_chosen() {
-            self.settings.update(|p| p.chosen = chosen);
-        }
         if let Some(keys) = self.desktop.take_keys_to_save() {
             self.settings.update(|p| p.keys = keys);
         }
@@ -770,6 +795,7 @@ impl AppCore {
                 self.request_link(id, connect);
             }
             Click::KeepMusic(id) => self.keep_from_tray(id),
+            Click::StopAction => self.stop_action(),
             Click::Scene(number) => {
                 if let Some(name) = self.scenes.numbered(number) {
                     let by = dc_api::scenes::By::Hand;
@@ -929,6 +955,8 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -956,6 +984,8 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -983,6 +1013,8 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1212,8 +1244,13 @@ impl AppCore {
     /// Asks the device to change `setting` (what a screen's `Intent::Write` asks for). One
     /// request per call; refused here, with nothing sent, while the device has one outstanding
     /// (see [`Writes::request`]). Returns whether it was sent. Nothing is shown as applied: the
-    /// device's snapshot says when it is pending, confirmed or not confirmed.
+    /// device's snapshot says when it is pending, confirmed or not confirmed. A change that is asked
+    /// about first ([`AppCore::two_devices_dialog`]) only opens the question.
     pub(crate) fn request_write(&mut self, id: DeviceId, setting: Setting) -> bool {
+        !self.asks_before(id, setting) && self.write_now(id, setting)
+    }
+
+    fn write_now(&mut self, id: DeviceId, setting: Setting) -> bool {
         self.changed_by_hand(id, &dc_api::scenes::Item::Bluetooth(setting));
         self.send_write(id, setting)
     }
@@ -1260,6 +1297,7 @@ impl AppCore {
         self.forget_dialog = None;
         self.finds.cancel();
         self.music.cancel();
+        self.two_devices = None;
         self.input_devices.keep_changes();
     }
 
@@ -1268,6 +1306,7 @@ impl AppCore {
         if self.forget_dialog.is_some() && self.forget_dialog().is_none() {
             self.forget_dialog = None;
         }
+        self.close_two_devices();
     }
 
     /// Confirms the open Forget dialog: sends exactly one forget with the confirmation the dialog
@@ -1323,12 +1362,25 @@ impl AppCore {
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
             }
+            let of_actions = |r: &Route| matches!(r, Route::Actions(_));
+            if of_actions(&self.route) && !of_actions(&route) {
+                self.actions.leave_pages();
+            }
+            if route == Route::Actions(ActionsPage::List) {
+                self.actions.look_at_leave();
+            }
             self.scenes.deleting = false;
             self.scenes.adding = None;
+            if self.route == Route::OneColour {
+                self.leave_lights();
+            }
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }
             self.route = route;
+            if route == Route::OneColour {
+                self.open_lights();
+            }
             // Nobody sees a recording of keys on another page, and it would take the next shortcut pressed.
             self.cancel_record();
             // G123 (c): the address is hidden again once its page is left.

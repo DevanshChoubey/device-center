@@ -16,7 +16,7 @@
 //! - A state of another length than the ported layout is `Unsupported` with the length.
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
-use dc_protocol::soundcore::eq::{EqError, Equalizer};
+use dc_protocol::soundcore::eq::{EqError, EqState, Equalizer};
 use dc_protocol::soundcore::guard::carried_off;
 use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
@@ -26,7 +26,7 @@ use dc_protocol::soundcore::models::{
     Body, Feature, FirmwareRange, Flag, SoundcoreModel, SoundcoreModelId,
 };
 
-use super::write::{EQUALIZER_ONE_EARBUD, HEARING_TEST, NO_CHANNEL};
+use super::write::{HEAR_ID_ON, HEARING_TEST, NO_CHANNEL, hearing_off};
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
 use crate::soundcore::{
@@ -250,13 +250,12 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
 /// Why a write built on this state would be refused whatever its value is. The session refuses it for the
 /// same facts (`write.rs`: the guard's `carried_off`, `equalizer`); this says so before anyone asks.
 fn reported_off(model: &SoundcoreModel, state: &State) -> ReportedOff {
-    let both = matches!(state.earbud_link, Some((_, 1)));
     let equalizer = match &state.equalizer {
-        Some(Equalizer::ShownWithHearing(..)) if !both => Some(EQUALIZER_ONE_EARBUD),
         Some(Equalizer::ShownWithHearing(_, hearing)) => {
-            (!hearing.is_untested()).then_some(HEARING_TEST)
+            hearing_off(state).or((!hearing.is_untested()).then_some(HEARING_TEST))
         }
         Some(Equalizer::Block(block)) => block.eq.iter().all(Option::is_none).then_some(NO_CHANNEL),
+        Some(Equalizer::Shown(Ok(EqState::HearId { .. }))) => Some(HEAR_ID_ON),
         Some(Equalizer::Shown(_)) | None => None,
     };
     ReportedOff {

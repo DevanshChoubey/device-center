@@ -132,10 +132,14 @@ fn row_core(
 ) -> Response {
     let width = ui.available_width();
     let id = ui.next_auto_id();
-    let height_key = id.with("dc-row-height");
-    let height: f32 = ui
-        .data(|d| d.get_temp(height_key))
-        .unwrap_or(ROW_MIN_HEIGHT);
+    // By what it says: another row at this place, such as one after a row that was taken out, has its own height. One that
+    // was taller would not shrink, as its right side fills the height it is given.
+    let height_key = id.with(("dc-row-height", spec.title, spec.sub));
+    // For the same reason it begins low again at another width: its text can take fewer lines there.
+    let known: Option<(f32, f32)> = ui.data(|d| d.get_temp(height_key));
+    let height = known
+        .filter(|(of, _)| (of - width).abs() < 0.5)
+        .map_or(ROW_MIN_HEIGHT, |(_, height)| height);
     let clickable = spec.chevron || act == Some(true);
     let sense = if clickable {
         Sense::click()
@@ -205,7 +209,7 @@ fn row_core(
     // The height this row wants; when it is not the one just allocated, draw again at it.
     let wanted = (text_height.max(used.height()) + 2.0 * ROW_PAD_Y).max(ROW_MIN_HEIGHT);
     if (wanted - height).abs() > 0.5 {
-        ui.data_mut(|d| d.insert_temp(height_key, wanted));
+        ui.data_mut(|d| d.insert_temp(height_key, (width, wanted)));
         ui.ctx().request_discard("a row changed height");
     }
 

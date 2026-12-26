@@ -1,12 +1,11 @@
 //! The scenes on disk: one file in the app's data folder, which only this user can read.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read as _, Write as _};
+use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::file::{FileError, Kind, MAX_BYTES, parse};
 use super::library::Library;
+use crate::disk;
 
 /// Its name in the data folder.
 pub const FILE: &str = "scenes.json";
@@ -28,18 +27,9 @@ impl From<std::io::Error> for StoreError {
     }
 }
 
-/// Reads `path`, but never more than a file of ours can have, and only a regular file: opening a pipe would wait.
 fn read(path: &Path) -> Result<Vec<u8>, StoreError> {
     crate::ui_guard::may_block("scenes::read");
-    if !fs::metadata(path)?.is_file() {
-        return Err(FileError::NotOurs.into());
-    }
-    let limit = u64::try_from(MAX_BYTES).unwrap_or(u64::MAX);
-    let mut bytes = Vec::new();
-    File::open(path)?
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok(bytes)
+    disk::read(path, MAX_BYTES)?.ok_or(StoreError::File(FileError::NotOurs))
 }
 
 /// The scenes this computer keeps in `dir`; none when there is no file yet.
@@ -59,35 +49,8 @@ pub fn load(dir: &Path) -> Result<Library, StoreError> {
 /// # Errors
 /// [`StoreError::Io`].
 pub fn save(dir: &Path, library: &Library) -> Result<(), StoreError> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     crate::ui_guard::may_block("scenes::save");
-    fs::create_dir_all(dir)?;
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let temp = dir.join(format!("{FILE}.{}.{number}.tmp", std::process::id()));
-    let written = write_new(&temp, &library.to_text(Kind::Local), true)
-        .and_then(|()| fs::rename(&temp, dir.join(FILE)));
-    written.inspect_err(|_| {
-        let _ = fs::remove_file(&temp);
-    })?;
-    Ok(())
-}
-
-fn write_new(path: &Path, text: &str, over: bool) -> std::io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true);
-    if over {
-        options.create(true).truncate(true);
-    } else {
-        options.create_new(true);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()
+    Ok(disk::replace(dir, FILE, &library.to_text(Kind::Local))?)
 }
 
 /// Writes the file for others to `path`, never over one that is there.
@@ -96,7 +59,7 @@ fn write_new(path: &Path, text: &str, over: bool) -> std::io::Result<()> {
 /// [`StoreError::Io`]; [`ErrorKind::AlreadyExists`] when there is a file.
 pub fn export(path: &Path, library: &Library) -> Result<(), StoreError> {
     crate::ui_guard::may_block("scenes::export");
-    Ok(write_new(path, &library.to_text(Kind::ForOthers), false)?)
+    Ok(disk::write_new(path, &library.to_text(Kind::ForOthers))?)
 }
 
 /// Writes the file for others into `folder`, under a name with the day in it, and never over another one. Its name.
@@ -104,19 +67,14 @@ pub fn export(path: &Path, library: &Library) -> Result<(), StoreError> {
 /// # Errors
 /// [`StoreError::Io`].
 pub fn export_into(folder: &Path, day: &str, library: &Library) -> Result<String, StoreError> {
-    for number in 1..100_u32 {
-        let name = if number == 1 {
-            format!("device-center-scenes-{day}.json")
-        } else {
-            format!("device-center-scenes-{day}-{number}.json")
-        };
-        match export(&folder.join(&name), library) {
-            Ok(()) => return Ok(name),
-            Err(StoreError::Io(ErrorKind::AlreadyExists)) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(StoreError::Io(ErrorKind::AlreadyExists))
+    crate::ui_guard::may_block("scenes::export");
+    let text = library.to_text(Kind::ForOthers);
+    Ok(disk::write_with_day(
+        folder,
+        "device-center-scenes",
+        day,
+        &text,
+    )?)
 }
 
 /// Reads and checks a file somebody made.

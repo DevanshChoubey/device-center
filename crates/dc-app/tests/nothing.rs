@@ -71,9 +71,9 @@ fn nothing_device_has_its_settings() {
         })
     );
     assert_eq!(rig.selected("Noise cancelling level: Low"), Some(true));
-    // Number 3 is one of the two presets whose numbers the sources swap.
-    assert!(rig.has("EQ preset: unrecognised value (0x03). No option is selected."));
-    assert!(rig.disabled("EQ preset: Balanced"));
+    // Number 3 (`guard::OFF_PRESETS`).
+    assert_eq!(rig.selected("EQ preset: More bass"), Some(true));
+    assert!(!rig.disabled("EQ preset: Balanced"));
     assert!(rig.switch_on("Enhanced bass"));
     assert_eq!(rig.sliders().len(), 1, "the bass level");
     assert!(!rig.switch_on("Low latency"));

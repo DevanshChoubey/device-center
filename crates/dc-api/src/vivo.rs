@@ -14,7 +14,10 @@ pub use dc_protocol::vivo::models::{
     Body, Generation, Maker, Tested, VIVO_MODELS, VivoModel, model_by_name,
 };
 
+use dc_protocol::vivo::guard::WRITES;
+
 use crate::DeviceSnapshot;
+use crate::input_devices::NOT_TRIED_START;
 use crate::scan::Support;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
@@ -79,6 +82,36 @@ pub fn presets(model: &VivoModel) -> &'static [EqPreset] {
     model.tested.map_or(&[], |t| t.presets)
 }
 
+/// That nobody has tried some changes on this model, and where they come from; `None` where a project
+/// ran each of them on a real pair.
+#[must_use]
+pub fn settings_not_tried(model: &VivoModel) -> Option<String> {
+    let names: Vec<&str> = WRITES
+        .iter()
+        .filter(|w| w.model == model.name)
+        .filter_map(|w| w.untried)
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "{NOT_TRIED_START} these changes on this model yet: {}. They come from the maker's own app. \
+             A change counts only when the earbuds confirm it.",
+            names.join(", ")
+        )
+    })
+}
+
+/// Why the equalizer preset cannot be changed while the earbuds report `current`, or `None`: on a model
+/// nobody tried it on, a preset this app could not choose again is not replaced.
+#[must_use]
+pub fn equalizer_refused(model: &VivoModel, current: EqPreset) -> Option<&'static str> {
+    let untried = WRITES
+        .iter()
+        .any(|w| w.model == model.name && w.command == 0x0118 && w.untried.is_some());
+    (untried && !presets(model).contains(&current)).then_some(
+        "the earbuds use a value device-center could not set again, so it does not replace it",
+    )
+}
+
 /// Why the noise control mode cannot be changed while the earbuds report these, or `None`. A change
 /// of the mode carries both back, and one this app does not know is never sent.
 #[must_use]
@@ -138,7 +171,7 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static VivoModel> {
 pub(crate) fn nothing_sent(model: Option<&VivoModel>) -> &'static str {
     match model.map(|m| m.tested) {
         None => "device-center does not know this vivo or iQOO model, so it sends nothing to it",
-        // No public project has tried the model on real earbuds.
+        // Nothing followable tells the frame version its requests need (docs/vivo-id-audit.md).
         Some(None) => "not confirmed on this model yet, so Device Center reads nothing from it",
         Some(Some(_)) => {
             "the system does not list the control service of these earbuds, so device-center cannot \

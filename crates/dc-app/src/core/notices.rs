@@ -19,6 +19,7 @@ impl AppCore {
         attention(&self.devices, &now)
             .with_headsets(self.headsets.list(), |id| self.headsets.ask(id), &now)
             .with_inputs(self.input_devices.each(), &now)
+            .with_macros(self.input_devices.each(), self.input_devices.missed_macro())
     }
 
     /// The notices that are not cleared, in the order they are listed in.

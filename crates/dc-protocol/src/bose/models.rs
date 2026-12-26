@@ -267,9 +267,6 @@ const SIDETONE: SidetoneValues = SidetoneValues {
 };
 const AUTO_OFF: &[u8] = &[0, 5, 20, 40, 60, 180];
 
-/// The times seen on the `QuietComfort` Ultra Headphones: 5 read, 60 and never written.
-const AUTO_OFF_SEEN: &[u8] = &[0, 5, 60];
-
 const EQ: EqCaps = EqCaps {
     bands: 3,
     range: 8,
@@ -336,6 +333,16 @@ const CINEMA: ModePreset = ModePreset {
 const MODES_4: AudioModeCaps = AudioModeCaps {
     presets: &[QUIET, AWARE],
     total_modes: 4,
+    spatial: false,
+    ..MODES
+};
+
+/// The second generation of the `QuietComfort` Headphones: the three modes two owners switched to; the
+/// noise cancelling level cannot be read, and the user's own modes are not offered.
+const MODES_QC_2: AudioModeCaps = AudioModeCaps {
+    presets: &[QUIET, AWARE, IMMERSION],
+    total_modes: 11,
+    show_cnc: false,
     spatial: false,
     ..MODES
 };
@@ -470,7 +477,9 @@ pub static BOSE_MODELS: [BoseModel; 21] = [
             auto_pause: true,
             dual_connection: true,
             voice_prompt: true,
-            auto_power_off: Some(AUTO_OFF_SEEN),
+            // Read 2026-12-25: airvzxf/audiovek e8ec809 `docs/protocol.md` L440-452 (its own: 5, 20, 40, 180 and
+            // never) and the vendor's list (earshot 2da98aa `docs/bose-models.md` L307).
+            auto_power_off: Some(AUTO_OFF),
             ..NONE
         },
     },
@@ -527,7 +536,13 @@ pub static BOSE_MODELS: [BoseModel; 21] = [
         product_id: 0x4083,
         class: DeviceClass::Headphones,
         parts: SINGLE,
-        caps: NONE,
+        // Read 2026-12-25: airvzxf/audiovek e8ec809 `docs/protocol.md` L1860-1870 (firmware 10.12.14) and
+        // aaronsb/bosectl pull request 37 (another owner's, firmware 8.3.0; `catalog.py` L52, 67386bf). Its
+        // multipoint and voice prompt changes are ignored; its equalizer and self voice have one source.
+        caps: BoseCaps {
+            audio_modes: Some(MODES_QC_2),
+            ..NONE
+        },
     },
     BoseModel {
         id: BoseModelId::QcEarbuds,

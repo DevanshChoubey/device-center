@@ -3,6 +3,7 @@
 use crate::report;
 use std::path::PathBuf;
 
+use crate::action::ActionCommand;
 use crate::args_airpods::AirpodsChange;
 use crate::args_bose::BoseChange;
 use crate::args_cambridge::CambridgeChange;
@@ -28,7 +29,7 @@ use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, NcCycle, PowerOffTime, Speak2ChatSensitivity,
-    Speak2ChatTimeout, TouchFunction,
+    Speak2ChatTimeout, TenBandPreset, TouchFunction,
 };
 
 /// dcx: your Bluetooth headphones from the command line (device-center).
@@ -48,7 +49,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input` and `update check` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input`, `action` and `update check` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -178,6 +179,12 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SoundfixCommand,
     },
+    /// Actions: what a mouse button or a key does while Device Center runs. They are made in the app.
+    Action {
+        /// What to do.
+        #[command(subcommand)]
+        command: ActionCommand,
+    },
     /// Scenes: named sets of settings for one or more devices of any maker, made in the app.
     Scene {
         #[command(subcommand)]
@@ -271,7 +278,12 @@ pub(crate) enum Change {
         )]
         bands: Vec<i8>,
     },
-    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6), each -6 to 6, as your own preset.
+    /// Select a preset of a ten-band equalizer (Sony WH-1000XM6, WF-1000XM6).
+    EqTenPreset {
+        /// The preset.
+        preset: TenPresetArg,
+    },
+    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6, WF-1000XM6, WH-1000XM4C), each -6 to 6, as your own preset.
     EqTenBands {
         /// Ten gains, -6 to 6, for 31, 63, 125, 250, 500 Hz and 1, 2, 4, 8, 16 kHz.
         #[arg(
@@ -377,9 +389,7 @@ pub(crate) enum Change {
         change: CambridgeChange,
     },
     /// Settings of Xiaomi and Redmi earbuds.
-    #[command(
-        about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play, 6 Pro, 8 Lite, 8 Pro and OpenWear Pro)"
-    )]
+    #[command(about = "Settings of Xiaomi and Redmi earbuds (22 models; each takes some of them)")]
     Xiaomi {
         /// The setting to change.
         #[command(subcommand)]
@@ -387,7 +397,7 @@ pub(crate) enum Change {
     },
     /// Settings of Sennheiser headphones and earbuds.
     #[command(
-        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Accentum, HDB 630)"
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 3 and 4, Sport, Accentum, Accentum Plus and True Wireless, HDB 630)"
     )]
     Sennheiser {
         /// The setting to change.
@@ -426,7 +436,7 @@ pub(crate) enum Change {
     },
     /// Settings of Huawei and Honor earbuds.
     #[command(
-        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC and Pro 2 to Pro 5, FreeClip 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
     )]
     Huawei {
         /// The setting to change.
@@ -434,7 +444,9 @@ pub(crate) enum Change {
         change: HuaweiChange,
     },
     /// Settings of Jabra earbuds.
-    #[command(about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10)")]
+    #[command(
+        about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10; noise control also on the Elite Active 75t, Elite 85t and Evolve2 55, the equalizer also on the Elite 85t)"
+    )]
     Jabra {
         /// The setting to change.
         #[command(subcommand)]
@@ -610,6 +622,33 @@ impl OnOff {
         match self {
             Self::On => true,
             Self::Off => false,
+        }
+    }
+}
+
+/// A preset of a ten-band equalizer on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TenPresetArg {
+    /// Flat.
+    Off,
+    /// Heavy.
+    Heavy,
+    /// Clear.
+    Clear,
+    /// Hard.
+    Hard,
+    /// Soft.
+    Soft,
+}
+
+impl TenPresetArg {
+    pub(crate) fn preset(self) -> TenBandPreset {
+        match self {
+            Self::Off => TenBandPreset::Off,
+            Self::Heavy => TenBandPreset::Heavy,
+            Self::Clear => TenBandPreset::Clear,
+            Self::Hard => TenBandPreset::Hard,
+            Self::Soft => TenBandPreset::Soft,
         }
     }
 }

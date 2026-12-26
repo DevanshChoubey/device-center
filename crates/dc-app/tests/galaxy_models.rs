@@ -552,8 +552,30 @@ fn a_buds4_cycle_change_waits_for_the_earbuds() {
     assert_eq!(cycle.retry, Some(GalaxySetting::NoiseCycle(want)));
 }
 
-// The Buds3 Pro reports Adaptive in its cycle and takes no change of it (send_gate.rs: the sources
-// give its write another layout). The row names the modes (G127).
+// The Buds3 Pro reports Adaptive in its cycle, and since 2026-12-25 it takes the change as the Buds4 family (send_gate.rs
+// `writes_new_cycle`): four modes, at least two a side.
+#[test]
+fn the_buds3_pro_cycle_takes_adaptive() {
+    let rig = base();
+    let shown = NoiseCycle {
+        left: set(false, true, true, false),
+        right: set(false, false, true, true),
+    };
+    let device = cycling(&rig, "Galaxy Buds3 Pro", WriteState::Confirmed(shown));
+    let cycle = controls::page(&device, &Writes::new()).cycle;
+    assert_eq!(cycle.note, controls::CYCLE_NOTE_TWO);
+    assert_eq!(cycle.kept(Side::Left), Some(controls::TWO_MODES));
+    assert_eq!(
+        cycle.toggle(Side::Left, CycleMode::Adaptive),
+        Ok(Some(GalaxySetting::NoiseCycle(NoiseCycle {
+            left: set(false, true, true, true),
+            right: set(false, false, true, true),
+        })))
+    );
+}
+
+// A model that reports Adaptive in its cycle and takes no change of it (the Buds3 FE: send_gate.rs, one source for its
+// write; until 2026-12-25 this test was about the Buds3 Pro). The row names the modes (G127).
 #[test]
 fn a_cycle_with_adaptive_that_cannot_change_is_only_told() {
     let rig = base();
@@ -561,7 +583,7 @@ fn a_cycle_with_adaptive_that_cannot_change_is_only_told() {
         left: set(false, true, true, false),
         right: set(false, false, true, true),
     };
-    let device = cycling(&rig, "Galaxy Buds3 Pro", WriteState::Confirmed(shown));
+    let device = cycling(&rig, "Galaxy Buds3 FE", WriteState::Confirmed(shown));
     let cycle = controls::page(&device, &Writes::new()).cycle;
     assert_eq!(
         cycle.body,
@@ -659,7 +681,7 @@ fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
     }
 }
 
-// The presets take a click on the eight models dc-protocol lets write 0x86 (docs/galaxy-id-audit.md,
+// The presets take a click on the eleven models dc-protocol lets write 0x86 (docs/galaxy-id-audit.md,
 // "0x86") and are a read-only strip with dc-api's reason on the others.
 // provenance: derived-doc: design/mock/index.html `gxEq` (G130) and scene `galaxy-eq-readonly`.
 #[test]
@@ -676,9 +698,9 @@ fn the_equalizer_is_usable_where_the_model_takes_it_and_its_line_is_true_for_the
         ("Galaxy Buds4", true),
         ("Galaxy Buds4 Pro", true),
         ("Galaxy Buds", false),
-        ("Galaxy Buds+", false),
-        ("Galaxy Buds Live", false),
-        ("Galaxy Buds Pro", false),
+        ("Galaxy Buds+", true),
+        ("Galaxy Buds Live", true),
+        ("Galaxy Buds Pro", true),
         ("Galaxy Buds FE", true),
         ("Galaxy Buds3", true),
         ("Galaxy Buds3 FE", false),
@@ -696,8 +718,7 @@ fn the_equalizer_is_usable_where_the_model_takes_it_and_its_line_is_true_for_the
     }
 }
 
-// The Buds3 Pro takes the mode (a real one acknowledged it: docs/galaxy-id-audit.md, "Adaptive") and
-// not the cycle with it.
+// The Buds3 Pro takes the mode (a real one acknowledged it: docs/galaxy-id-audit.md, "Adaptive").
 #[test]
 fn the_buds3_pro_has_the_adaptive_segment() {
     let rig = base();
@@ -770,8 +791,8 @@ fn the_buds2_ambient_slider_ends_at_two_and_its_extra_loud_level_is_told() {
     );
 }
 
-// Low latency: a switch on the seven models both sources list it for, the value and dc-api's reason
-// where they disagree, nothing on the first Buds (docs/galaxy-id-audit.md, "0x85"; G128).
+// Low latency: a switch on the models two sources list it for, the value and dc-api's reason
+// where they do not, nothing on the first Buds (docs/galaxy-id-audit.md, "0x85"; G128).
 #[test]
 fn low_latency_follows_the_gate() {
     use dc_app::view::galaxy::sound::low_latency;
@@ -784,24 +805,21 @@ fn low_latency_follows_the_gate() {
     for model in [
         "Galaxy Buds+",
         "Galaxy Buds Live",
+        "Galaxy Buds Pro",
         "Galaxy Buds2",
         "Galaxy Buds2 Pro",
         "Galaxy Buds3",
         "Galaxy Buds3 Pro",
         "Galaxy Buds3 FE",
         "Galaxy Buds Core",
+        "Galaxy Buds FE",
     ] {
         let m = shown(model).expect("the Games group");
         assert!(m.row.enabled, "{model}");
         assert_eq!(m.read_only, None, "{model}");
         assert_eq!(m.line.line, WriteLine::None, "{model}");
     }
-    for model in [
-        "Galaxy Buds Pro",
-        "Galaxy Buds FE",
-        "Galaxy Buds4",
-        "Galaxy Buds4 Pro",
-    ] {
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         let m = shown(model).expect("the Games group");
         assert_eq!(m.row.state, Some(false), "{model}: the value is shown");
         assert!(!m.row.enabled, "{model}");

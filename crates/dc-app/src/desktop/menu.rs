@@ -53,6 +53,8 @@ pub enum TrayAction {
     Scenes,
     /// Puts on the scene with this number.
     Scene(u32),
+    /// Stops the action that is being done.
+    StopAction,
 }
 
 /// Numbers the actions. A number is never given to another action, so a click on a menu drawn
@@ -149,6 +151,19 @@ pub fn with_scenes(
         action: actions.id(TrayAction::Scene(number)),
         enabled: clickable,
     }));
+    over_the_app(items, group);
+}
+
+/// Puts "Stop Sign-off" over the last group (design/mock/actions.js `menu`), while that action is being done.
+pub fn with_stop(items: &mut Vec<TrayItem>, playing: Option<&str>, actions: &mut Actions) {
+    if let Some(name) = playing {
+        let stop = action(&format!("Stop {name}"), TrayAction::StopAction, actions);
+        over_the_app(items, vec![stop]);
+    }
+}
+
+/// Puts a group over the lines of the app itself, which are the last.
+fn over_the_app(items: &mut Vec<TrayItem>, mut group: Vec<TrayItem>) {
     group.push(TrayItem::Separator);
     let last = items.iter().rposition(|i| *i == TrayItem::Separator);
     let at = last.map_or(0, |i| i.saturating_add(1));
@@ -288,6 +303,8 @@ pub enum Click {
     Quit,
     /// Put on the scene with this number.
     Scene(u32),
+    /// Stop the action that is being done.
+    StopAction,
     /// Ask the device for this change.
     Write(DeviceId, Setting),
     /// Ask the OS to connect (`true`) or disconnect the device.
@@ -318,6 +335,7 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Batteries, None) => Some(Click::Batteries),
         (TrayAction::Battery(d), None) => Some(Click::Battery(d)),
         (TrayAction::Scene(number), None) => Some(Click::Scene(number)),
+        (TrayAction::StopAction, None) => Some(Click::StopAction),
         (TrayAction::Device(d), None) => device(d).map(|_| Click::Device(d)),
         (TrayAction::Disconnect(d), None) => device(d)
             .filter(|s| is_up(s) && !(facts.link_request)(d).is_some_and(LinkRequest::waiting))
@@ -356,6 +374,7 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Battery(_)
             | TrayAction::Batteries
             | TrayAction::Scenes
+            | TrayAction::StopAction
             | TrayAction::Scene(_),
             Some(_),
         )

@@ -13,6 +13,7 @@ use super::super::Feature::{
     DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio, VocalEnhancement,
     WindNoise,
 };
+use super::super::oneplus::NOISE_LIGHT_DEEP;
 use super::super::realme::NOISE_LEVELS_NO_AUTO;
 use super::super::{NOISE_LEVELS, NOISE_NO_LEVELS, PRESETS_REALME};
 use super::{OppoModel, row};
@@ -70,8 +71,18 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             DynamicBass,
         ],
     ),
-    // PN-OPPO-222.
-    row(0x06_0812, Realme, "Buds Air 3", true, &[], &[], &[]),
+    // PN-OPPO-222. Its settings, derived-upstream: `Omega-Destroyer/PairFree` 629c134
+    // `data/oneplus/realme.json` L10825-L10889, the maker's data (strong 3, light 2, off 0, transparency
+    // 1; switches 4, 8, 11, 17, 26 and game mode); `guard::TWO_SOURCES` for what is changed.
+    row(
+        0x06_0812,
+        Realme,
+        "Buds Air 3",
+        true,
+        &NOISE_LIGHT_DEEP,
+        &[],
+        &[InEarDetection, DualConnection, GameMode, WindNoise],
+    ),
     // PN-OPPO-223.
     row(0x06_0C12, Realme, "Buds Q2s", true, &[], &[], &[]),
     // PN-OPPO-224.

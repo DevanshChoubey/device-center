@@ -256,6 +256,7 @@ battery: `dcx input` lists it, `dcx batteries` does not. A battery that the syst
 | `by` | `cable`, `receiver` or `bluetooth` |
 | `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
+| `left_out` | A sentence on what a sister model has and is neither asked nor shown on this one. Left out when there is nothing |
 
 Each of the `settings` has:
 
@@ -267,7 +268,8 @@ Each of the `settings` has:
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
-| `not_tried` | `true` when two separate sources say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `not_tried` | `true` when the maker's own source or two separate ones say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `effects_not_tried` | Of a `light` that somebody changed on this model: the effects we know of nobody who chose. Left out when there is none |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
 
@@ -289,6 +291,9 @@ Each of the `settings` has:
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `wheel-force` | How strongly the wheel holds between its steps, in percent of the most it can | `min`, `max` and `step` |
+| `keys-lit` | `true` or `false`: whether the light of an office keyboard is on at all, on one whose level cannot be chosen | `one_of` |
+| `performance-mode` | `true`: the mouse reacts as fast as it can and uses more battery. `false`: it saves the battery | `one_of` |
 | `key-light` | `"automatic"`, or a level: 0 is dark. Only read: `{"by_hand": 5}`, set with the keyboard's own keys, and `"switched-off"`, by another program | `one_of` |
 | `wheel-stage` | The number of the wheel's stage, from 1. What each feels like is set in the maker's app | `one_of` |
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
@@ -307,6 +312,18 @@ Each of the `settings` has:
 
 ### Keys
 
+- `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
+  `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
+  back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
+  run. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
+  `changed_elsewhere` (only for `put-back`), `outcome` (`null` when nothing was tried, else `confirmed`, `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`,
+  `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was sent something did not confirm it, or when
+  `put-back --yes` left one as it is, and 1 when all is well but `error` is set.
+  `put-back` leaves out a device whose lights something else changed since, also with `--yes`, until `--changed-elsewhere <device>` names it. A light that shows
+  something that cannot be set again is only changed when `--no-way-back <device>` names its device. What was kept at another port or by another connection can be of
+  a device that is here: `text` says so, and `--same-device <device>` with `put-back` says that it is the same one.
+- `dcx input lights-all forget --json` names what would be given up: `{"format": 1, "asked": "forget", "forgotten": false, "devices": [...]}`, each with `id`,
+  `name` and `had`. Only with `--yes` it is given up, for good; nothing is sent to a device.
 - `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
 - `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
@@ -329,6 +346,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `functions` | What a button can do to the mouse itself: the words below that this mouse takes. With one of `dpi-400` and `dpi-800` it takes any DPI from 100 to 6400. Left out when there are none |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `not_tried`, `depths_not_tried`, `rapid_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed, rapid trigger), and we know of nobody who tried it on this model. Left out otherwise |
+| `layer_unsure` | `true` when the second layer of a mouse is neither shown nor changed, because some mice of its kind answer for the first one when they are asked about it. Left out otherwise |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `has_copy` | Whether there is a copy of this profile to put back |
 | `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
@@ -357,6 +375,42 @@ starts with `Layer 2, `. The actions are:
 }
 ```
 
+### Macros
+
+Macros that a Logitech or Razer mouse stores and plays by itself. Nobody here has tried it on a device.
+
+- `dcx input macros <device> --json` prints `{"format": 1, "device": {...}}`, with `macros` in the device.
+- `dcx input macros <device> store <button> <step>... --json` stores one and gives it to the button; `give <button> <macro>` gives a
+  button one that is there; `delete <macro> --yes` deletes one that was stored from here;
+  `hide <macro>` only takes one from the list that is not in the mouse any more, and sends nothing; it is shown again when it turns up. They print `outcome` and `device`.
+
+| `outcome` | Meaning | Exit code |
+| --- | --- | --- |
+| `confirmed` | The mouse gave the macro back unchanged, and confirmed the button; or the macro is gone, or its entry is hidden | 0 |
+| `not-kept` | The mouse stayed busy, or gave something else back. No button was changed, and what is there may still take a place | 3 |
+| `cut-off` | The mouse could not be asked any more. No button was changed, and a part of the macro may be there | 3 |
+| `button-not-confirmed` | The macro is stored. The mouse did not confirm the button | 3 |
+| `button-refused` | The macro is stored. The button was not changed; `reason` says why | 3 |
+
+| Field of `macros` | Meaning |
+| --- | --- |
+| `reading` | [A reading](#a-reading). `unsupported` when the mouse has no memory for them. When something is only not certain now, the command fails with the reason |
+| `not_tried` | `true` when we know of nobody who stored a macro on this model, or one with modifiers or clicks. Left out otherwise |
+
+The `value` of the reading has `most` and `free`, how many macros there can be and how many more; `unread`, whether a place could not be
+read, which then counts as used; `others`, how many are from other programs; and `stored`, those from here. Each of them has:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | What names it here. The mouse has neither |
+| `steps`, `plays` | How many steps it has, and `{"times": 2}` or `"while-held"`. What it presses is not in the output: only `show <macro>` prints it, without `--json` |
+| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place; `gone` when it is not in this mouse any more; `unsure` when it could not be read now; `damaged` when its place in the mouse is damaged |
+| `on` | The buttons that play it, each with `profile` and `position`. Profile 0 is what the mouse does now without having stored it |
+| `can_delete` | Whether `delete` can be asked for. The mouse is read again before it is done |
+
+Before anything is sent, `dcx` and the app keep a copy of the macro in the folder `macro-copies` of the app's data folder, which only this user can read.
+Only what is byte for byte such a copy is ever deleted.
+
 ## Scenes
 
 `dcx --json scene list` prints one object:
@@ -379,6 +433,36 @@ computer; a device whose model is not known is left out.
 A file is taken whole or not at all: at most 512 KB, at most 50 sets of a kind, no field this version does not know, no
 value out of range, and only settings a scene may hold (nothing that rings, resets, unpairs or updates a device).
 Importing never sends anything to a device.
+
+## Actions
+
+`dcx --json action list` prints what a button can do. A text and what a program is started with are only counted:
+
+```json
+{"format":1,"actions":[
+  {"name":"Open Files","on":true,"key":"f16","does":"installed","program":"Files","entry":"org.gnome.Nautilus.desktop"},
+  {"name":"Sign-off","on":true,"key":null,"does":"text","letters":44}
+]}
+```
+
+| Member | What it is |
+|---|---|
+| `on` | Whether its button does it. One from a file is off until the person turns it on in the app |
+| `key` | The key its button sends, or `null` when no button was given it |
+| `does` | `installed` (`program`, `entry`), `program` (`program`, `arguments`: how many), `file`, `web`, `text` (`letters`), `keys` (`keys`, `times`) or `scene` (`scene`) |
+
+`dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
+↵ marks a new line, `[Tab]` a tab, `[special space]` a blank that is not the usual one, and `[joins]` and `[keeps apart]` signs between letters that
+nobody sees.
+The last line says it when a terminal would run a command, because Enter, Ctrl + M or Ctrl + J is pressed.
+
+`dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:
+
+```json
+{"format":1,"name":"Sign-off","result":"typed","text":"Typed. All 44 letters were handed to your system."}
+```
+
+`result` is `started`, `typed`, `stopped`, `failed` or `busy` (another action is being done). An action that puts a scene on prints what `dcx scene use` prints.
 
 ## Readings
 
@@ -434,7 +518,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | Name | Value |
 | --- | --- |
 | `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
-| `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass`, `bold`, `ultimate-sound`, `hd-clarity`, `thundering-bass`, `dynaudio` |
+| `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass`, `bold`, `ultimate-sound`, `hd-clarity`, `thundering-bass`, `dynaudio`, `bass-boost`, `natural-inspiration`, `classic`, `dynamic-bass`, `clear`, `vibrant`, `crisp-highs`, `dynaudio-original`, `dynaudio-high-res`, `default`, `dynaudio-simple-clear`, `dynaudio-warm-soft`, `gentle`, `reno-dawn`, `reno-sunrise-glow`, `reno-purple-galaxy`, `galactic-monologue` |
 | `bass_level` | Number, below zero for less bass |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer`, `hearing_profile` | On or off (`hearing_profile`: whether the earbuds apply the hearing record they hold; added 2026-12-17) |
 | `custom_equalizer` | Read only (added 2026-12-17). The custom presets the earbuds keep, in their order: a list of `{"id": n, "name": "…", "selected": true or false, "min": n, "max": n, "bands": [{"hz": n, "gain": n}, …]}`. Gains are the earbuds' own steps between `min` and `max`, not dB. `unsupported` with a reason where the link's capabilities do not list it or were not read |
@@ -534,10 +618,10 @@ A reading the model lacks is `unsupported` with the reason.
 | Name | Value |
 | --- | --- |
 | `noise_control` | `off`, `hear-through`, `noise-cancelling` |
-| `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active only |
+| `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active and Elite 10 |
 | `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
 | `in_ear_detection` | On or off (Elite 8 Active only) |
-| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active only) |
+| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active and Elite 10) |
 | `reduce_wind` | On or off (Elite 8 Active only) |
 
 ### Nothing and CMF

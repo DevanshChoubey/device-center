@@ -1,0 +1,37 @@
+pkgbase = device-center-bin
+	pkgdesc = Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line
+	pkgver = 0.1.26
+	pkgrel = 1
+	url = https://github.com/DevanshChoubey/device-center
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-or-later
+	depends = bluez
+	depends = gcc-libs
+	depends = glibc
+	depends = hicolor-icon-theme
+	depends = libglvnd
+	depends = libx11
+	depends = libxcursor
+	depends = libxi
+	depends = libxkbcommon
+	depends = libxkbcommon-x11
+	depends = wayland
+	optdepends = vulkan-driver: draw the window with Vulkan
+	optdepends = vulkan-icd-loader: needed by the Vulkan driver
+	optdepends = opengl-driver: draw the window with OpenGL
+	optdepends = pipewire: default output, headset microphone, codec and sound correction
+	optdepends = wireplumber: change the headset microphone and codec
+	optdepends = upower: batteries of other devices
+	optdepends = xdg-desktop-portal: global shortcuts
+	optdepends = xdg-utils: open links in the browser
+	provides = device-center=0.1.26
+	conflicts = device-center
+	options = !strip
+	options = !debug
+	source_x86_64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.26/device-center_0.1.26_amd64.deb
+	sha256sums_x86_64 = b7b10a60a90fe362cb3bf433e6cfb7774e0e4b162b2fb492a4bd58430c0afa4a
+	source_aarch64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.26/device-center_0.1.26_arm64.deb
+	sha256sums_aarch64 = 6194e1a685c323763a6c350e8271f68450f014b6f30d6f07390543750fddba72
+
+pkgname = device-center-bin

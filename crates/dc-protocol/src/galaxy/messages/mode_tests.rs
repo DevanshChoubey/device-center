@@ -358,10 +358,12 @@ fn stereo_balance_per_model() {
 fn one_earbud_sidetone_and_double_tap_per_model() {
     // One earbud: BudsLink and GalaxyBudsClient agree, except Samsung's own Buds2 app (listed
     // for revisions 3 and 4 only) and the Buds3 (BudsLink has none).
-    for id in [M::BudsPro, M::Buds2Pro, M::BudsFe, M::Buds3Pro, M::Buds4Pro] {
+    for id in [M::BudsPro, M::Buds2Pro, M::BudsFe, M::Buds4Pro] {
         expect(id, Request::SetOneEarbud(true), Sent(0x6F, &[1]));
     }
-    for id in [M::Buds2, M::Buds3] {
+    // The Buds3 Pro since 2026-12-26: one byte in Samsung's own plugin (openbuds PROTOCOL.md L186), three on a real one (Pinna
+    // BudsModel.swift L64).
+    for id in [M::Buds2, M::Buds3, M::Buds3Pro] {
         expect(id, Request::SetOneEarbud(true), NotPorted);
     }
     expect(M::BudsLive, Request::SetOneEarbud(true), NotOnModel);
@@ -390,8 +392,9 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
 // lists `AdjustSoundSync` (Model/Specifications/*DeviceSpec.cs, 9896f5e; one boolean byte in
 // AdvancedPageViewModel.cs:104-105) and Samsung's own app writes 133 with 1 or 0 (PairFree
 // docs/samsung/PROTOCOL.md:410-422, 0ebba78). The Core: Samsung's app, and a real one acknowledged it
-// (Mr-L3gne/buds-studio a0ef0a2, docs/PROTOCOLO.md L489). Only Samsung's app has it for the Pro and FE, and
-// only GalaxyBudsClient for the Buds4 family.
+// (Mr-L3gne/buds-studio a0ef0a2, docs/PROTOCOLO.md L489). The Pro, since 2026-12-25: Samsung's app, and Gadgetbridge
+// (a0948ee, GalaxyBudsProtocol.java L416-L419, devicesettings_galaxy_buds_pro.xml). The FE, since
+// 2026-12-26: Samsung's app alone (`send_gate::LOW_LATENCY_BASIS`). Only GalaxyBudsClient has it for the Buds4 family.
 #[test]
 fn low_latency_per_model() {
     for id in [
@@ -403,11 +406,13 @@ fn low_latency_per_model() {
         M::Buds3Pro,
         M::Buds3Fe,
         M::BudsCore,
+        M::BudsPro,
+        M::BudsFe,
     ] {
         expect(id, Request::SetLowLatency(true), Sent(0x85, &[1]));
         expect(id, Request::SetLowLatency(false), Sent(0x85, &[0]));
     }
-    for id in [M::BudsPro, M::BudsFe, M::Buds4, M::Buds4Pro] {
+    for id in [M::Buds4, M::Buds4Pro] {
         expect(id, Request::SetLowLatency(true), NotPorted);
         expect(id, Request::SetLowLatency(false), NotPorted);
     }
@@ -423,6 +428,23 @@ fn low_latency_per_model() {
         encode(Framing::Standard, &frame).unwrap(),
         hex("fd 04 00 85 01 4c f4 dd")
     );
+}
+
+#[test]
+fn an_opened_noise_cycle_names_its_sources() {
+    for (id, basis) in &super::send_gate::CYCLE_BASIS {
+        assert_eq!(basis.lacks(0x79), None, "{id:?}");
+    }
+}
+
+// The owner's rule of 2026-12-25 (docs/engineering-rules.md, H2): what rests on one official source names it.
+#[test]
+fn a_low_latency_that_samsungs_app_alone_has_names_the_app() {
+    for (id, basis) in &super::send_gate::LOW_LATENCY_BASIS {
+        assert_eq!(basis.lacks(0x85), None, "{id:?}");
+        assert!(super::not_tried(*id).contains(&"low latency"), "{id:?}");
+        expect(*id, Request::SetLowLatency(true), Sent(0x85, &[1]));
+    }
 }
 
 // provenance: derived-doc, GalaxyBudsClient AcknowledgementDecoder.cs:28 (one value byte after the
@@ -526,6 +548,13 @@ fn touch_lock_per_model() {
     }
 }
 
+// provenance: derived-doc: three bytes a side, left first, each side noise cancelling, ambient sound, off:
+// GalaxyBudsClient TouchAndHoldNoiseControlsEncoder.cs L29-L46 (b5906c4); Gadgetbridge GalaxyBudsProtocol.java
+// L451-L464, L526-L535 (a0948ee), for the Pro, Buds2 and Buds2 Pro. On real ones, read back from byte 21 after it:
+// furkanisikay/BudsSwitch Settings.cs L202-L203, L264-L265 and docs/PROTOCOL.md L133 (4e6f679), a Buds2 Pro, another
+// value on each side; memoliertorerr/MacBuds docs/PROTOCOL.md L408, L461, L483-L491 (f0df28a), a Buds2. The Core:
+// Mr-L3gne/buds-studio docs/PROTOCOLO.md L252-L257 (a0ef0a2), from Samsung's app, tried on a real one. Until 2026-12-25 a
+// cycle with off or noise cancelling alone was refused, as BudsLink (a7fce99) alone has the reverse.
 #[test]
 fn noise_cycle_per_model() {
     let side = |off, ambient, anc| CycleSet {
@@ -535,24 +564,31 @@ fn noise_cycle_per_model() {
         adaptive: false,
     };
     let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
-    // Off and noise cancelling, and all three, read the same in both byte orders.
     let anc_off = side(true, false, true);
     let all = side(true, true, true);
-    // Ambient with one of them reads differently: BudsLink [off, ambient, anc], PairFree
-    // [anc, ambient, off].
     let ambient_off = side(true, true, false);
     let anc_ambient = side(false, true, true);
-    // The Buds Pro was sent every cycle until 2026-12-22. Its order is as open as the others':
-    // GalaxyBudsClient 9896f5e TouchAndHoldNoiseControlsEncoder.cs:47-53 and Gadgetbridge a0948ee
-    // GalaxyBudsProtocol.java:526-535 (which offers it for the Buds Pro) put noise cancelling first,
-    // BudsLink a7fce99 galaxyBudsSocket.js:794-813 off.
     for id in [M::BudsPro, M::Buds2, M::Buds2Pro, M::BudsCore] {
         expect(id, cycle(anc_off, anc_off), Sent(0x79, &[1, 0, 1, 1, 0, 1]));
         expect(id, cycle(all, anc_off), Sent(0x79, &[1, 1, 1, 1, 0, 1]));
-        expect(id, cycle(ambient_off, anc_off), NotPorted);
-        expect(id, cycle(anc_off, anc_ambient), NotPorted);
-        // An empty side is refused first.
+        expect(
+            id,
+            cycle(ambient_off, anc_ambient),
+            Sent(0x79, &[0, 1, 1, 1, 1, 0]),
+        );
+        expect(
+            id,
+            cycle(anc_ambient, ambient_off),
+            Sent(0x79, &[1, 1, 0, 0, 1, 1]),
+        );
+        // An empty side, and off or noise cancelling alone, which no source sends.
         expect(id, cycle(side(false, false, false), anc_off), OutOfRange(0));
+        expect(id, cycle(side(true, false, false), anc_off), NotPorted);
+        expect(id, cycle(anc_off, side(false, false, true)), NotPorted);
+        // The acknowledgement names the six bytes.
+        let sent = cycle(ambient_off, anc_ambient);
+        assert!(sent.acknowledged_by(model(id), 0x79, &[0, 1, 1, 1, 1, 0]));
+        assert!(!sent.acknowledged_by(model(id), 0x79, &[1, 1, 0, 0, 1, 1]));
     }
     // The old layout has no byte for adaptive.
     let adaptive_anc = CycleSet {
@@ -563,7 +599,7 @@ fn noise_cycle_per_model() {
         expect(id, cycle(anc_off, adaptive_anc), NotOnModel);
     }
     // A newer layout, or a disputed one.
-    for id in [M::BudsFe, M::Buds3, M::Buds3Pro, M::Buds3Fe] {
+    for id in [M::BudsFe, M::Buds3, M::Buds3Fe] {
         expect(id, cycle(anc_off, anc_off), NotPorted);
         expect(id, cycle(anc_off, adaptive_anc), NotPorted);
     }
@@ -576,9 +612,11 @@ fn noise_cycle_per_model() {
 // noise cancelling: GalaxyBudsClient TouchAndHoldNoiseControlsEncoder.cs:16-22 and Constants.cs:380-411
 // (9896f5e), PairFree PROTOCOL.md:302-303 (0ebba78, from Samsung's plugin); [9, 12] is the case of
 // PairFree's SamsungBuds4Test.kt:131-134. Both models were refused here until 2026-12-21, when
-// BudsLink's legacy form for the Buds4 was the only write source read against PairFree.
+// BudsLink's legacy form for the Buds4 was the only write source read against PairFree. The Buds3 Pro since 2026-12-25:
+// GalaxyBudsClient writes the two bytes for it too now (TouchAndHoldNoiseControlsEncoder.cs L18-L24, b5906c4), and Samsung's
+// own app for that model has the same bits (shu-vro/openbuds re/vendors/samsung/PROTOCOL.md L187, 80cc97a).
 #[test]
-fn the_buds4_family_takes_the_newer_noise_cycle() {
+fn the_buds4_family_and_the_buds3_pro_take_the_newer_noise_cycle() {
     let side = |off, ambient, anc, adaptive| CycleSet {
         off,
         ambient,
@@ -591,7 +629,7 @@ fn the_buds4_family_takes_the_newer_noise_cycle() {
     let anc_adaptive = side(false, false, true, true);
     let ambient_off = side(true, true, false, false);
     let all = side(true, true, true, true);
-    for id in [M::Buds4, M::Buds4Pro] {
+    for id in [M::Buds4, M::Buds4Pro, M::Buds3Pro] {
         expect(id, cycle(anc_ambient, anc_off), Sent(0x79, &[9, 12]));
         expect(id, cycle(anc_ambient, anc_adaptive), Sent(0x79, &[9, 10]));
         expect(id, cycle(ambient_off, all), Sent(0x79, &[5, 15]));
@@ -615,8 +653,7 @@ fn the_buds4_family_takes_the_newer_noise_cycle() {
 }
 
 // The Buds Pro keeps every behaviour it had for the settings above (the check covers the other
-// twelve models), except the noise cycles whose byte order is open: they were sent off first here
-// until 2026-12-22 and are refused now, see `noise_cycle_per_model`.
+// twelve models). Its noise cycles are in `noise_cycle_per_model`.
 #[test]
 fn the_buds_pro_still_encodes_what_it_did() {
     let pro = M::BudsPro;
@@ -626,22 +663,4 @@ fn the_buds_pro_still_encodes_what_it_did() {
     expect(pro, Request::SetOneEarbud(true), Sent(0x6F, &[1]));
     expect(pro, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
     expect(pro, Request::SetDetectConversations(true), Sent(0x7A, &[1]));
-    expect(
-        pro,
-        Request::SetNoiseCycle(NoiseCycle {
-            left: CycleSet {
-                off: false,
-                ambient: true,
-                anc: true,
-                adaptive: false,
-            },
-            right: CycleSet {
-                off: true,
-                ambient: true,
-                anc: false,
-                adaptive: false,
-            },
-        }),
-        NotPorted,
-    );
 }

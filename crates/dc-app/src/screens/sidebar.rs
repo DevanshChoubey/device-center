@@ -336,7 +336,7 @@ fn page_badge(ui: &mut Ui, rect: Rect, (count, what): (usize, &str), pal: &Palet
 pub(super) fn in_settings(route: Route) -> bool {
     matches!(
         route,
-        Route::Settings | Route::Check(None) | Route::Scenes(_)
+        Route::Settings | Route::Check(None) | Route::Scenes(_) | Route::Actions(_)
     )
 }
 

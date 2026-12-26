@@ -6,7 +6,7 @@
 use dc_core::{Freshness, Reading, Timestamp};
 use dc_protocol::bose::guard::{cnc_switch_off, read_off, write_off};
 use dc_protocol::bose::messages::{Language, VoicePrompts, function as f};
-use dc_protocol::bose::models::{BOSE_MODELS, BoseModel};
+use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId};
 
 use crate::DeviceSnapshot;
 use crate::bose_snapshot::{AudioMode, BoseSetting, Has, audio_mode};
@@ -194,6 +194,43 @@ pub fn bose_support(s: &DeviceSnapshot, feature: BoseFeature) -> BoseSupport {
     model_of(s).map_or(BoseSupport::Absent, |model| support(model, feature))
 }
 
+/// What a front end says before it turns "two devices at once" off.
+const TWO_OFF: &str = "It disconnects the other device, and that can be this computer.";
+/// The same on the headphones where it happened.
+// derived-doc: Jaisalrathi1829/Void-Controller ed40f91 `docs/protocol-notes.md` L983 (a real 4075), read 2026-12-25.
+const TWO_OFF_4075: &str = "It disconnects the other device, and that can be this computer: with one owner's pair of \
+    this model, the computer that had asked was cut off after the headphones answered.";
+
+/// What to tell and ask the person before `setting` is sent to `s`: the effect of turning "two devices at once"
+/// off, a sensitive action (rule A4). `None` for every other change, and where the model does not take this one, so
+/// that nobody is asked about a change that is refused anyway.
+#[must_use]
+pub fn bose_asks_first(s: &DeviceSnapshot, setting: BoseSetting) -> Option<&'static str> {
+    match setting {
+        BoseSetting::Multipoint(false) => {}
+        BoseSetting::Multipoint(true)
+        | BoseSetting::Anr(_)
+        | BoseSetting::NoiseCancelling { .. }
+        | BoseSetting::AudioMode(_)
+        | BoseSetting::Eq(_)
+        | BoseSetting::Spatial(_)
+        | BoseSetting::Sidetone(_)
+        | BoseSetting::AutoAnswer(_)
+        | BoseSetting::AutoPause(_)
+        | BoseSetting::AutoTransparency(_)
+        | BoseSetting::VoicePrompts { .. }
+        | BoseSetting::AutoPowerOff(_) => return None,
+    }
+    let model = model_of(s)?;
+    (support(model, BoseFeature::Multipoint) == BoseSupport::Changeable).then_some(
+        if model.id == BoseModelId::QcHeadphones {
+            TWO_OFF_4075
+        } else {
+            TWO_OFF
+        },
+    )
+}
+
 /// Whether the model reports whether its earbuds are in the ear. On one that does not, nothing is
 /// known about it, so a front end draws no such row.
 #[must_use]
@@ -291,6 +328,36 @@ mod tests {
     use super::*;
     use crate::bose_snapshot::bose_unreadable;
 
+    // The coordinator's ruling of 2026-12-25 (rule A4): asked on every model that takes the change, before it is sent;
+    // on the 4075 with what happened to an owner. provenance: derived-doc, at `TWO_OFF_4075`.
+    #[test]
+    fn turning_two_devices_off_is_asked_first_on_every_model_that_takes_it() {
+        let mut asked = Vec::new();
+        for model in &BOSE_MODELS {
+            let s = snapshot(model.name);
+            assert_eq!(bose_asks_first(&s, BoseSetting::Multipoint(true)), None);
+            assert_eq!(bose_asks_first(&s, BoseSetting::AutoAnswer(false)), None);
+            let effect = bose_asks_first(&s, BoseSetting::Multipoint(false));
+            let takes = bose_support(&s, BoseFeature::Multipoint) == BoseSupport::Changeable;
+            assert_eq!(effect.is_some(), takes, "{}", model.name);
+            let Some(effect) = effect else { continue };
+            assert!(effect.contains("disconnects the other device, and that can be this computer"));
+            assert_eq!(
+                effect.contains(
+                    "the computer that had asked was cut off after the headphones answered"
+                ),
+                model.product_id == 0x4075,
+                "{}",
+                model.name
+            );
+            asked.push(model.product_id);
+        }
+        assert!(
+            asked.contains(&0x4039) && asked.contains(&0x4075),
+            "{asked:x?}"
+        );
+    }
+
     fn snapshot(name: &str) -> DeviceSnapshot {
         let model = BOSE_MODELS.iter().find(|m| m.name == name).unwrap();
         let mut s = DeviceSnapshot::not_connected(
@@ -345,6 +412,7 @@ mod tests {
             [
                 F::AudioMode,
                 F::Eq,
+                F::Spatial,
                 F::Multipoint,
                 F::Sidetone,
                 F::AutoAnswer,
@@ -366,7 +434,7 @@ mod tests {
         );
         assert_eq!(
             changeable("QuietComfort Ultra Earbuds (2nd Gen)"),
-            [F::AudioMode]
+            [F::AudioMode, F::Eq]
         );
         assert_eq!(
             changeable("Noise Cancelling Headphones 700"),
@@ -374,10 +442,14 @@ mod tests {
                 F::NoiseCancelling,
                 F::NoiseCancellingSwitch,
                 F::Eq,
-                F::Sidetone
+                F::Sidetone,
+                F::AutoPowerOff
             ]
         );
-        assert_eq!(changeable("QuietComfort 45"), [F::AudioMode, F::Sidetone]);
+        assert_eq!(
+            changeable("QuietComfort 45"),
+            [F::AudioMode, F::Eq, F::Multipoint, F::Sidetone]
+        );
         assert_eq!(
             changeable("QuietComfort Headphones"),
             [F::AudioMode, F::Eq, F::Multipoint, F::Sidetone]
@@ -387,9 +459,13 @@ mod tests {
             [F::NoiseCancelling, F::AudioMode]
         );
         assert_eq!(changeable("Ultra Open Earbuds"), [F::AudioMode, F::Eq]);
+        // Since 2026-12-25; the sources are at the rows of `dc_protocol::bose::models`.
+        assert_eq!(
+            changeable("QuietComfort Headphones (2nd Gen)"),
+            [F::AudioMode]
+        );
         for name in [
             "QuietComfort Earbuds II",
-            "QuietComfort Headphones (2nd Gen)",
             "Sport Earbuds",
             "Sport Open Earbuds",
             "Ultra Open Earbuds (2nd Gen)",

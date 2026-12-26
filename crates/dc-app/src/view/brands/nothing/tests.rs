@@ -17,7 +17,7 @@ use crate::view::labels::ModeStatus;
 const NAME: &str = "Pocket Buds";
 const EAR: u16 = 0xB171;
 const EAR_2: u16 = 0xB155;
-const EAR_OPEN: u16 = 0xB174;
+const HEADPHONE_A: u16 = 0xB190;
 const BUDS_NEO: u16 = 0xB193;
 const HEADPHONE_1: u16 = 0xB170;
 const BUDS_PRO_2: u16 = 0xB172;
@@ -245,9 +245,13 @@ fn the_nothing_ear_has_its_settings() {
         Some(nothing(NothingSetting::NoiseControl(NothingNoise::AncLow)))
     );
     let eq = choice(&s, "EQ preset").unwrap();
-    assert_eq!(labels(&eq), ["Balanced", "More treble", "Custom"]);
-    assert!(rows(&s).contains(&Row::Reason(
-        "Voice and More bass are turned off for this model until they are checked on a real device."
+    assert_eq!(
+        labels(&eq),
+        ["Balanced", "Voice", "More treble", "More bass", "Custom"]
+    );
+    // The CMF Buds Neo has the two presets whose number is disputed (`guard::OFF_PRESETS`).
+    assert!(rows(&device(BUDS_NEO)).contains(&Row::Reason(
+        "Dirac and Custom are turned off for this model until they are checked on a real device."
             .to_owned()
     )));
     let personal = value(&s, "Personalised noise cancelling").unwrap();
@@ -451,13 +455,14 @@ fn what_is_turned_off_or_only_read_says_why() {
         noise.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
-    // Scene `nothing-gestures`: the CMF Buds Pro 2.
-    let latency = value(&device(BUDS_PRO_2), "Low latency").unwrap();
-    assert_eq!(latency.value.as_deref(), Some("Off"));
+    // A CMF Buds 2 Plus: its own curve. (The Buds Pro 2's low latency stood here until 2026-12-25: `guard::RESTS_ON`.)
+    let curve = value(&device(0xB184), "Custom EQ").unwrap();
+    assert!(curve.value.is_some());
     assert_eq!(
-        latency.sub.as_deref(),
+        curve.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
+    assert!(switch(&device(BUDS_PRO_2), "Low latency").is_some());
 }
 
 // Scene `nothing-cmf2a`.
@@ -585,8 +590,12 @@ fn gestures_are_chosen_or_shown() {
         ["Button: single press: Channel hop. No option is selected."]
     );
 
-    // Ear (2): read only, with the reason once.
-    let ear_2 = device(EAR_2);
+    // Read only, with the reason once. No model is left where it is so (the Ear (2) was one until 2026-12-25).
+    let ear_2 = with(EAR_2, |n| {
+        n.choices.gestures.clear();
+        let reason = "not confirmed on this model yet, so Device Center only shows it";
+        n.read_only.push((NothingFeature::Gestures, reason));
+    });
     assert_eq!(
         value(&ear_2, "Left: double press")
             .unwrap()
@@ -620,17 +629,26 @@ fn paired_devices_are_listed_with_what_is_known() {
     );
 }
 
-// Scene `nothing-open`: nothing is changed, so the footnote says why once. Low latency and gestures of this model
-// can be changed since 2026-12-24; here the earbuds have not told them, and the equalizer is only read.
+// Scene `nothing-open`: nothing is changed, so the footnote says why once. No model is left where everything is only read
+// (the Ear (open) was one until 2026-12-24, its presets until 2026-12-25), so this one has told only its preset, which is.
 #[test]
 fn a_model_that_is_only_read_says_so_once() {
-    let s = with(EAR_OPEN, |n| {
-        n.low_latency = Reading::Unsupported {
+    fn untold<T>(reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
             reason: "not told".to_owned(),
         };
-        n.gestures = Reading::Unsupported {
-            reason: "not told".to_owned(),
-        };
+    }
+    let s = with(HEADPHONE_A, |n| {
+        untold(&mut n.noise_control);
+        untold(&mut n.personalized_anc);
+        untold(&mut n.enhanced_bass);
+        untold(&mut n.low_latency);
+        untold(&mut n.in_ear_detection);
+        untold(&mut n.spatial_audio);
+        untold(&mut n.multipoint);
+        untold(&mut n.custom_eq);
+        untold(&mut n.gestures);
+        untold(&mut n.paired_devices);
     });
     let (groups, footnote) = groups(&s);
     assert_eq!(
@@ -646,10 +664,31 @@ fn a_model_that_is_only_read_says_so_once() {
     }
 }
 
-// Scene `nothing-clip`: a model that is only recognised.
+// Scene `nothing-clip`: a model that is only recognised. No model is left of which nothing is known (the Clip Pro was one until
+// 2026-12-25), so here one says it of every reading.
 #[test]
 fn a_model_with_no_checked_command_says_so() {
-    let (groups, footnote) = groups(&device(CLIP_PRO));
+    fn unknown<T>(reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
+            reason: "the settings of this model are not confirmed yet, so Device Center does not show them"
+                .to_owned(),
+        };
+    }
+    let s = with(CLIP_PRO, |n| {
+        unknown(&mut n.noise_control);
+        unknown(&mut n.personalized_anc);
+        unknown(&mut n.eq_preset);
+        unknown(&mut n.enhanced_bass);
+        unknown(&mut n.low_latency);
+        unknown(&mut n.in_ear_detection);
+        unknown(&mut n.spatial_audio);
+        unknown(&mut n.multipoint);
+        unknown(&mut n.custom_eq);
+        unknown(&mut n.gestures);
+        unknown(&mut n.paired_devices);
+        n.turned_off.clear();
+    });
+    let (groups, footnote) = groups(&s);
     assert_eq!(groups, []);
     assert_eq!(
         footnote.as_deref(),

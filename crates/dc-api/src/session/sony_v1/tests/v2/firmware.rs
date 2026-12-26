@@ -10,7 +10,7 @@ use crate::sony::refuses_listening;
 
 const MODEL: &str = "WF-C700N";
 
-fn session(model: &'static ModelEntry) -> (Session, watch::Receiver<DeviceSnapshot>) {
+pub(super) fn session(model: &'static ModelEntry) -> (Session, watch::Receiver<DeviceSnapshot>) {
     let (_to_session, rx) = mpsc::channel(1);
     let (tx, _from_session) = mpsc::channel(1);
     let mut snapshot = DeviceSnapshot::not_connected(

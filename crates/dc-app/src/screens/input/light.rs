@@ -12,9 +12,10 @@ use crate::paint::svg::Svgs;
 use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::ROW_PAD_X;
 use crate::theme::text::{ROW_SUB, ROW_TITLE};
+use crate::theme::tokens::Palette;
 use crate::view::input::{COLOURS, ColourRow, Swatch, ZoneLights, colour_name, hex};
 use crate::widgets::button::{BtnKind, btn};
-use crate::widgets::chips::outline;
+use crate::widgets::chips::{ChipSpec, chip_here, outline};
 use crate::widgets::entry::entry;
 use crate::widgets::group::not_a_row;
 use crate::widgets::row::row;
@@ -197,28 +198,64 @@ impl Page<'_> {
             &plain("Colour", r.sub.as_deref(), Some(value)),
             self.pal,
         );
-        let mut draft: Option<Colour> = ui.data(|d| d.get_temp(self.own_colour(r.zone)));
-        let (picked, toggled) = self.swatches(ui, r);
+        let picker = Picker {
+            tone: self.tone,
+            pal: self.pal,
+            now: r.light.colour,
+            waits: r.waits,
+            off: None,
+            enabled: r.enabled,
+        };
+        match picker.show(ui, self.own_colour(r.zone))? {
+            Picked::Colour(colour) => r.write(colour),
+            Picked::Off => None,
+        }
+    }
+}
+
+/// The swatches, "Other colour…" and the card in which a colour is made: of one light, and of all devices.
+pub(in crate::screens) struct Picker<'a> {
+    pub(in crate::screens) tone: Color32,
+    pub(in crate::screens) pal: &'a Palette,
+    /// The colour that is marked.
+    pub(in crate::screens) now: Option<Colour>,
+    /// The one a change that waits asks for.
+    pub(in crate::screens) waits: Option<Colour>,
+    /// A chip for no light at all, and whether it is marked.
+    pub(in crate::screens) off: Option<bool>,
+    pub(in crate::screens) enabled: bool,
+}
+
+/// What was picked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::screens) enum Picked {
+    Colour(Colour),
+    Off,
+}
+
+impl Picker<'_> {
+    /// Draws all of it. `key` is where the colour that is being made is kept between frames.
+    pub(in crate::screens) fn show(&self, ui: &mut Ui, key: Id) -> Option<Picked> {
+        let mut draft: Option<Colour> = ui.data(|d| d.get_temp(key));
+        let (mut picked, toggled) = self.swatches(ui);
         if toggled {
             draft = match draft {
                 Some(_) => None,
-                None => Some(r.light.colour.unwrap_or(Colour {
+                None => Some(self.now.unwrap_or(Colour {
                     r: 255,
                     g: 255,
                     b: 255,
                 })),
             };
         }
-        let mut write = picked.and_then(|c| r.write(c));
         if let Some(colour) = draft {
-            let (next, used) = self.own(ui, colour, r.enabled);
+            let (next, used) = self.own(ui, colour, self.enabled);
             draft = Some(next);
             if used {
-                write = r.write(next);
+                picked = Some(Picked::Colour(next));
                 draft = None;
             }
         }
-        let key = self.own_colour(r.zone);
         ui.data_mut(|d| match draft {
             Some(colour) => {
                 d.insert_temp(key, colour);
@@ -227,11 +264,11 @@ impl Page<'_> {
                 d.remove::<Colour>(key);
             }
         });
-        write
+        picked
     }
 
     /// `.in-colours`: the colour clicked, and whether "Other colour…" was.
-    fn swatches(&self, ui: &mut Ui, r: &ColourRow) -> (Option<Colour>, bool) {
+    fn swatches(&self, ui: &mut Ui) -> (Option<Picked>, bool) {
         let side = ROW_PAD_X + 2.0;
         let width = ui.available_width();
         let mut inner = ui.new_child(
@@ -245,22 +282,42 @@ impl Page<'_> {
         inner.spacing_mut().item_spacing = vec2(SWATCH_GAP, SWATCH_GAP);
         let mut picked = None;
         for (colour, name) in COLOURS {
-            let on = r.light.colour == Some(colour);
-            if self.swatch(&mut inner, (colour, name), on, r) {
-                picked = Some(colour);
+            let on = self.now == Some(colour);
+            if self.swatch(&mut inner, (colour, name), on) {
+                picked = Some(Picked::Colour(colour));
+            }
+        }
+        if let Some(on) = self.off {
+            let spec = ChipSpec {
+                label: "Off",
+                on,
+                pending: false,
+                enabled: self.enabled,
+                dot: None,
+            };
+            if chip_here(&mut inner, &spec, self.tone, self.pal).clicked() {
+                picked = Some(Picked::Off);
             }
         }
         let label = "Other colour\u{2026}";
-        let toggled = btn(&mut inner, label, BtnKind::Plain, true, r.enabled, self.pal).clicked();
+        let toggled = btn(
+            &mut inner,
+            label,
+            BtnKind::Plain,
+            true,
+            self.enabled,
+            self.pal,
+        )
+        .clicked();
         // One line: nine colours and the button fit in the narrowest window.
         ui.allocate_exact_size(vec2(width, SWATCH + 14.0), Sense::hover());
         not_a_row(ui);
         (picked, toggled)
     }
 
-    fn swatch(&self, ui: &mut Ui, (colour, name): (Colour, &str), on: bool, r: &ColourRow) -> bool {
+    fn swatch(&self, ui: &mut Ui, (colour, name): (Colour, &str), on: bool) -> bool {
         let pal = self.pal;
-        let sense = if r.enabled {
+        let sense = if self.enabled {
             Sense::click()
         } else {
             Sense::hover()
@@ -268,11 +325,11 @@ impl Page<'_> {
         let (rect, response) = ui.allocate_exact_size(square(SWATCH), sense);
         let label = format!("Colour: {name}");
         response.widget_info(|| {
-            WidgetInfo::selected(WidgetType::Checkbox, r.enabled, on, label.clone())
+            WidgetInfo::selected(WidgetType::Checkbox, self.enabled, on, label.clone())
         });
         focus::register(&response, SWATCH / 2.0);
-        let waits = r.waits == Some(colour);
-        let opacity = if r.enabled || waits {
+        let waits = self.waits == Some(colour);
+        let opacity = if self.enabled || waits {
             1.0
         } else {
             DISABLED_OPACITY

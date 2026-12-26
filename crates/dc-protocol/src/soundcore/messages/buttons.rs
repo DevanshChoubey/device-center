@@ -72,6 +72,20 @@ impl ButtonFormat {
         by_link: true,
         gap: Some((4, 4)),
     };
+    /// The A20i and the P20i.
+    pub const A20I: Self = Self {
+        on: OnByte::Ignored,
+        ids: ActionIds::Common,
+        by_link: true,
+        gap: None,
+    };
+    /// The Life P3. The "on" byte is for both cases together, so the action for one earbud alone is not read.
+    pub const LIFE_P3: Self = Self {
+        on: OnByte::Used,
+        ids: ActionIds::Common,
+        by_link: false,
+        gap: None,
+    };
     /// One byte a gesture: the newer models.
     pub const ONE_BYTE: Self = Self {
         on: OnByte::Absent,

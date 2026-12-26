@@ -275,6 +275,12 @@ pub(super) fn hue_and_saturation(Colour { r, g, b }: Colour) -> Option<[u8; 2]> 
     Some([u8::try_from(hue).ok()?, u8::try_from(saturation).ok()?])
 }
 
+/// The colour the light shows for `wanted`, at full brightness. `None` for black.
+pub(in crate::input) fn nearest(wanted: Colour) -> Option<Colour> {
+    let [hue, saturation] = hue_and_saturation(wanted)?;
+    Some(colour(hue, saturation))
+}
+
 /// The colour of a hue and a saturation, both of 255, at full brightness.
 pub(super) fn colour(hue: u8, saturation: u8) -> Colour {
     let six = u16::from(hue).saturating_mul(6);

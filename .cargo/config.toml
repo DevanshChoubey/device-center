@@ -1,0 +1,6 @@
+# Windows: the C runtime is linked into the programs. Without this they need VCRUNTIME140.dll, which
+# a clean Windows does not have, and do not start (as 0.1.26 did).
+# A RUSTFLAGS variable replaces this setting, so no build we publish may set one;
+# scripts/check-windows-imports.py checks the finished programs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

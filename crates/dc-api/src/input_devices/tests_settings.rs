@@ -72,7 +72,9 @@ fn says(values: &[Value]) -> String {
 /// The same, with the settings nobody has tried to change on this model.
 fn says_untried(values: &[Value], not_tried: &[InputField]) -> String {
     let mut line = "in".to_owned();
-    for byte in serde_json::to_vec(&(offers(), values, not_tried)).unwrap() {
+    for byte in
+        serde_json::to_vec(&(offers(), values, not_tried, Vec::<LightEffect>::new())).unwrap()
+    {
         write!(line, " {byte:02x}").unwrap();
     }
     line + "\n"
@@ -820,6 +822,51 @@ fn a_change_nobody_has_tried_on_this_model_says_so() {
         "As far as we know, nobody has tried these changes on this model yet. A change counts only when the mouse \
          confirms it."
     );
+}
+
+#[test]
+fn an_effect_nobody_has_tried_is_named_where_the_light_was_changed() {
+    let light = InputField::Light(LightZone::Keys);
+    let offered = |field| Offer {
+        field,
+        limits: Limits::Fixed,
+        read_only: None,
+        kept: true,
+    };
+    let told = |not_tried: &[InputField], effects: &[LightEffect]| {
+        let said = (
+            [offered(light), offered(InputField::PollingRate)],
+            [is(InputSetting::PollingRate(1000))],
+            not_tried,
+            effects,
+        );
+        let mut line = "in".to_owned();
+        for byte in serde_json::to_vec(&said).unwrap() {
+            write!(line, " {byte:02x}").unwrap();
+        }
+        let r = rig(&(ASK.to_owned() + &line + "\n"));
+        r.read().unwrap();
+        r.mouse()
+    };
+    let new = [LightEffect::Wave, LightEffect::Reactive];
+    let one = told(&[], &new);
+    assert_eq!(
+        one.settings_not_tried().unwrap(),
+        "As far as we know, nobody has tried these changes on this model yet: light as a wave, light when a key is \
+         pressed. A change counts only when the mouse confirms it."
+    );
+    // The whole light is named already.
+    let whole = told(&[light], &new).settings_not_tried().unwrap();
+    assert!(whole.contains("yet: lights."), "{whole}");
+    assert_eq!(told(&[], &[]).settings_not_tried(), None);
+    let text = json::device(&one);
+    let text: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let light = &text["device"]["settings"][0];
+    assert_eq!(
+        light["effects_not_tried"],
+        serde_json::json!(["wave", "reactive"])
+    );
+    assert_eq!(light.get("not_tried"), None);
 }
 
 // derived-upstream: mouseforge 049f45a0, docs/PROTOCOL.md 23: the report rate of an Aerox 9 Wireless starts its sensor

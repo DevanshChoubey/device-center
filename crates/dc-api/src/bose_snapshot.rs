@@ -402,7 +402,8 @@ mod tests {
         assert_eq!(b.in_ear, Vec::new());
         assert_eq!(b.anr, want());
         assert_eq!(b.noise_cancelling, want());
-        assert_eq!(b.audio_mode, want());
+        // The one setting of these headphones since 2026-12-25.
+        assert_eq!(b.audio_mode, Reading::Error(ReadError::NotConnected));
         assert_eq!(b.eq, want());
         assert_eq!(b.spatial, want());
         assert_eq!(b.multipoint, want());
@@ -481,7 +482,8 @@ mod tests {
         let off = |id: BoseModelId, setting| bose_change_off(model_by_id(id).name, setting);
         assert!(off(BoseModelId::QcUltraHeadphones, level).is_some());
         assert_eq!(off(BoseModelId::Nc700, level), None);
-        assert!(off(BoseModelId::Qc45, BoseSetting::Multipoint(true)).is_some());
+        assert!(off(BoseModelId::QcEarbuds, BoseSetting::Multipoint(true)).is_some());
+        assert_eq!(off(BoseModelId::Qc45, BoseSetting::Multipoint(true)), None);
         assert_eq!(
             off(BoseModelId::QcHeadphones, BoseSetting::Multipoint(true)),
             None

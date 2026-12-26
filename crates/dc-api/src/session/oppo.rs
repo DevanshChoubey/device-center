@@ -69,8 +69,8 @@ use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
 use dc_protocol::oppo::models::{
-    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_full_name, model_by_product_id,
-    speaker_by_product_id,
+    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_answer, model_by_full_name,
+    model_by_product_id, speaker_by_product_id,
 };
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -897,12 +897,13 @@ impl Session {
     fn product_id(&mut self, id: u32) {
         self.initialised = true;
         self.product_due = None;
+        let answered = model_by_answer(id, self.state.borrow().name.as_deref());
         if let Some(taken_for) = self.by_name.take()
-            && model_by_product_id(id) != Some(taken_for)
+            && answered != Some(taken_for)
         {
             self.not_what_the_name_says();
         }
-        if let Some(model) = model_by_product_id(id) {
+        if let Some(model) = answered {
             self.identity = Identity::Known;
             self.model = Some(model);
             self.state.send_modify(|s| identify(s, model));

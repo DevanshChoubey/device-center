@@ -5,6 +5,7 @@ use dc_core::DeviceId;
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::shell::{device, float_panel};
+use crate::actions::ActionsPage;
 use crate::core::AppCore;
 use crate::paint::glass::GlassSpec;
 use crate::paint::svg::{Icon, Svgs};
@@ -41,6 +42,8 @@ pub(super) enum Bar {
         name: String,
         title: String,
     },
+    /// A page under the macros of a mouse: Home, and the page it was opened on.
+    Under { to: Route, name: &'static str },
     /// Two back capsules, Home first: "Check my device" is a page of a device or of Settings.
     Both { to: Route, name: String },
 }
@@ -58,18 +61,32 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
         Route::Home => Bar::Empty,
         // Every page but Home has the way back (the owner, 2026-12-23).
-        Route::Batteries | Route::Settings | Route::AddDevice | Route::Scenes(ScenesPage::List) => {
-            to_home(None)
-        }
+        Route::Batteries
+        | Route::Settings
+        | Route::AddDevice
+        | Route::OneColour
+        | Route::Scenes(ScenesPage::List) => to_home(None),
         Route::Device(id) => {
             let name = core.name_of(id);
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
+        }
+        Route::Input(id, page @ (InputSub::Macro(_) | InputSub::NewMacro)) => {
+            let to = super::shell::back_of(core, Route::Input(id, page));
+            let name = if to == Route::Input(id, InputSub::Keys) {
+                "Buttons"
+            } else {
+                crate::view::input::macros::HEAD
+            };
+            Bar::Under { to, name }
         }
         Route::Input(id, page) => core.input_devices.get(id).map_or(Bar::Empty, |s| {
             let title = match page {
                 InputSub::Depth => "Key depth",
                 InputSub::Keys if input::part(s) == "button" => "Buttons",
                 InputSub::Keys => "Keys",
+                InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {
+                    crate::view::input::macros::HEAD
+                }
             };
             Bar::Input {
                 id,
@@ -89,7 +106,11 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             to: Route::Scenes(ScenesPage::List),
             name: super::scenes::HEAD.to_owned(),
         },
-        Route::Check(None) => Bar::Both {
+        Route::Actions(ActionsPage::One | ActionsPage::Edit | ActionsPage::Import) => Bar::Both {
+            to: Route::Actions(ActionsPage::List),
+            name: super::actions::HEAD.to_owned(),
+        },
+        Route::Check(None) | Route::Actions(ActionsPage::List) => Bar::Both {
             to: Route::Settings,
             name: super::settings::HEAD.to_owned(),
         },
@@ -114,6 +135,13 @@ pub(super) fn main_bar(
     let centre = rect.center().y;
     match bar {
         Bar::Empty => None,
+        Bar::Under { to, name } => {
+            let both = Bar::Both {
+                to: *to,
+                name: (*name).to_owned(),
+            };
+            main_bar(ui, rect, &both, svgs, pal)
+        }
         Bar::Both { to, name } => {
             let left = pos2(rect.left(), centre);
             let (width, home) = back_capsule(ui, left, HOME, back_width(ui, HOME), svgs, pal);

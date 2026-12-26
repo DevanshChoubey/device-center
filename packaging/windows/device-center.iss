@@ -54,6 +54,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Source: "{#SourceDir}\device-center.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\dcx.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "device-center.ico"; DestDir: "{app}"; Flags: ignoreversion
+; The picture of the app's notifications (crates/dc-desktop/src/notify/app_id.rs).
+Source: "..\icon\png\device-center-64.png"; DestDir: "{app}"; DestName: "device-center.png"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#SourceDir}\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "{#SourceDir}\SOURCE"; DestDir: "{app}"; DestName: "SOURCE.txt"; Flags: ignoreversion
@@ -66,6 +68,10 @@ Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversi
 [Icons]
 Name: "{group}\Device Center"; Filename: "{app}\device-center.exe"; IconFilename: "{app}\device-center.ico"
 Name: "{autodesktop}\Device Center"; Filename: "{app}\device-center.exe"; IconFilename: "{app}\device-center.ico"; Tasks: desktopicon
+
+[Registry]
+; The app writes this key, with the name its notifications show; uninstalling removes it.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\DevanshChoubey.DeviceCenter"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\device-center.exe"; Description: "Start Device Center"; Flags: nowait postinstall skipifsilent

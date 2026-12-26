@@ -372,8 +372,9 @@ fn request_bytes() {
             "55 60 01 11 f0 01 00 0d 01 58 b3",
         ),
         (
+            // Two bytes, as `guard::ONE_BYTE` says where they are not one; the check by hand (CRC-16/MODBUS).
             Request::SetSpatial(true),
-            "55 60 01 52 f0 01 00 0d 01 56 40",
+            "55 60 01 52 f0 02 00 0d 01 00 84 3e",
         ),
         (Request::SetDual(false), "55 60 01 1a f0 01 00 0d 00 98 08"),
     ];

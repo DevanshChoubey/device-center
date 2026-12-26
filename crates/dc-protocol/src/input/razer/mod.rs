@@ -23,6 +23,8 @@ mod offers;
 mod settings;
 pub mod wired;
 
+pub(super) use buttons::macros;
+pub use buttons::macros::MacroUse;
 pub use lists::{NEVER_SENT, SENT};
 
 /// Razer's USB vendor id.
@@ -87,6 +89,11 @@ fn question(id: u16) -> Command {
     Command::new(id, 2, Vec::new())
 }
 
+/// Whether a light of the model with this USB product id can be changed.
+pub(super) fn is_lit(product: u16) -> bool {
+    has::of(product).is_some_and(offers::Has::is_lit)
+}
+
 /// The change of a light that the mouse with this product id takes by the number 0 ([`super::guard::Frame::razer_light`]).
 pub(super) fn light_of(product: u16, bytes: &[u8]) -> Option<u16> {
     has::of(product).filter(|h| h.by_zero)?;
@@ -100,6 +107,11 @@ pub(super) fn long_sleep_of(product: u16, bytes: &[u8]) -> Option<u16> {
     settings::command_by_long_sleep(bytes)
 }
 
+/// The write about a macro that `bytes` are, when `by` allows exactly them ([`super::guard::Frame::razer_macro`]).
+pub(super) fn macro_command(bytes: &[u8], by: &MacroUse) -> Option<u16> {
+    by.allows(bytes)
+}
+
 /// The command of `bytes`, when it is exactly a report we build, with every value inside its limits.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
@@ -110,6 +122,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     battery
         .or_else(|| settings::command_of(bytes))
         .or_else(|| buttons::command_of(bytes))
+        .or_else(|| macros::asks(bytes))
         .filter(|_| transaction != 0)
 }
 

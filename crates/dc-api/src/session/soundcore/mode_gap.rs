@@ -3,7 +3,9 @@
 //! The P30i / R50i NC takes the type of noise cancelling while noise cancelling is on, the level and the kind of place only
 //! with the type they belong to, and wind noise reduction in noise cancelling and transparency (`OpenSCQ30`
 //! `a3959/structures/sound_modes.rs:21-43`, b9d2bab). The recording of the vendor's app changes each of them in
-//! these modes alone (`captures/a3959_01.65.txt` in `dc-protocol`). For the other models no option is held back here.
+//! these modes alone (`captures/a3959_01.65.txt` in `dc-protocol`). `HeadphoneCatalyst` found that a Space One refuses a type outside noise
+//! cancelling and a level outside its type (`SoundcoreDriver.swift:109-110`, 943c229). The recorded and the measured writes of the other models here
+//! ([`HOLD_BACK`]) are in these modes too. For any other model no option is held back.
 
 use dc_core::{Reading, WriteState};
 use dc_protocol::soundcore::messages::{AmbientMode, NcMode};
@@ -11,6 +13,16 @@ use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModel, Soundcore
 
 use crate::DeviceSnapshot;
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
+
+/// The models whose options wait for their mode.
+const HOLD_BACK: [SoundcoreModelId; 6] = [
+    SoundcoreModelId::P30i,
+    SoundcoreModelId::SpaceOne,
+    SoundcoreModelId::R60iNc,
+    SoundcoreModelId::Liberty3Pro,
+    SoundcoreModelId::LifeP3,
+    SoundcoreModelId::LifeQ30,
+];
 
 const NEEDS_CANCELLING: &str = "turn on Noise Cancelling to change this";
 const NEEDS_CANCELLING_MANUAL: &str =
@@ -38,7 +50,7 @@ pub(super) fn option_off(
     r: &SoundcoreReadings,
     setting: SoundcoreSetting,
 ) -> Option<&'static str> {
-    if model.id != SoundcoreModelId::P30i {
+    if !HOLD_BACK.contains(&model.id) {
         return None;
     }
     let mode = confirmed(&r.ambient)?;

@@ -213,7 +213,7 @@ async fn nord4_pro_bass_preset_sends_its_own_id() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn nord4_game_mode_and_bass_switch_are_not_written() {
+async fn nord4_game_mode_and_high_res_are_not_written() {
     let (h, outcome, _) = write(
         &Script::nord4(),
         OppoSetting::Switch(Feature::GameMode, true),
@@ -229,13 +229,14 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
     );
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    // The Nord Buds 4 has no high-res audio; the Pro's is closed as on every model.
     let (h, outcome, _) = write(
-        &Script::nord4(),
-        OppoSetting::Switch(Feature::DynamicBass, false),
+        &Script::nord4_pro(),
+        OppoSetting::Switch(Feature::HighRes, false),
     )
     .await;
     assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("drops the connection")),
         "{outcome:?}"
     );
     h.at(3000).await;

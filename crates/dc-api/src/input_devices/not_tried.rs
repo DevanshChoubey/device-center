@@ -1,11 +1,15 @@
 //! The sentences about changes that two separate sources describe and that nobody was seen to make on this model, the same
 //! in the app and in `dcx`.
 
-use super::{InputField, InputSettings, InputSnapshot, LightZone, SleepTimer};
+use super::{InputField, InputSettings, InputSnapshot, LightEffect, LightZone, SleepTimer};
 use crate::peripherals::Kind;
 
 /// How each of these sentences starts.
 pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
+
+/// Said in the app and by `dcx`.
+const LAYER_UNSURE: &str = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked about \
+                            layer 2.";
 
 impl InputSnapshot {
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.
@@ -16,13 +20,17 @@ impl InputSnapshot {
         let (new, seen): (Vec<_>, Vec<_>) = can
             .map(|o| o.field)
             .partition(|f| settings.not_tried.contains(f));
-        if new.is_empty() {
+        // A light that nobody changed at all is named already.
+        let lit = |f: &InputField| matches!(f, InputField::Light(_));
+        let effects = settings.new_effects.iter().filter(|_| seen.iter().any(lit));
+        let effects: Vec<String> = effects.map(|e| effect(*e)).collect();
+        if new.is_empty() && effects.is_empty() {
             return None;
         }
         let which = if seen.is_empty() {
             String::new()
         } else {
-            format!(": {}", names(settings, &new).join(", "))
+            format!(": {}", [names(settings, &new), effects].concat().join(", "))
         };
         Some(self.told(&format!("these changes on this model yet{which}")))
     }
@@ -48,6 +56,13 @@ impl InputSnapshot {
             .then(|| self.told("to change layer 2 of this model yet"))
     }
 
+    /// Why the second layer of this mouse is neither shown nor changed, when that is for what others saw.
+    #[must_use]
+    pub fn layer_unsure(&self) -> Option<&'static str> {
+        let keys = self.keys.as_ref()?;
+        keys.layer_unsure.then_some(LAYER_UNSURE)
+    }
+
     /// The same for turning a key off and for media keys, when only another key was seen to be put on one.
     #[must_use]
     pub fn media_not_tried(&self) -> Option<String> {
@@ -71,6 +86,20 @@ impl InputSnapshot {
         let keys = self.keys.as_ref()?;
         (keys.limits.is_some() && keys.rapid_not_tried)
             .then(|| self.told("to change rapid trigger of this model yet"))
+    }
+
+    /// The same for storing a macro; on a model where that was seen, for what nobody was seen to put in one.
+    #[must_use]
+    pub fn macros_not_tried(&self) -> Option<String> {
+        let macros = self.macros.as_ref()?.value()?;
+        let what = match (macros.not_tried, macros.combos_not_tried) {
+            (true, _) => "to store a macro on this model yet",
+            (false, true) => "a macro with Ctrl, Shift, Alt, Win or a click on this model yet",
+            (false, false) => return None,
+        };
+        Some(format!(
+            "{NOT_TRIED_START} {what}. It counts only when the mouse gives the macro back unchanged."
+        ))
     }
 
     /// One sentence for both, for a page that has both.
@@ -99,6 +128,20 @@ impl InputSnapshot {
             | Kind::Other => "device",
         };
         format!("{NOT_TRIED_START} {what}. A change counts only when the {it} confirms it.")
+    }
+}
+
+/// An effect, in words that fit beside the names of settings.
+fn effect(effect: LightEffect) -> String {
+    match effect {
+        LightEffect::Wave => "light as a wave".to_owned(),
+        LightEffect::Reactive => "light when a key is pressed".to_owned(),
+        LightEffect::Off
+        | LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Other
+        | LightEffect::Unknown(_) => format!("light {}", super::effect_word(effect)),
     }
 }
 
@@ -148,6 +191,9 @@ fn name(field: InputField) -> String {
         InputField::SmartReel => "smart reel",
         InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "when the wheel turns freely",
+        InputField::WheelForce => "wheel force",
+        InputField::KeysLit => "switching the light of the keys on and off",
+        InputField::PerformanceMode => "performance mode",
         InputField::WheelStage => "wheel stage",
         InputField::KeyLight => "light of the keys",
         InputField::ScrollReversed => "scroll direction",

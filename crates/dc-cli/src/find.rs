@@ -7,7 +7,7 @@
 
 pub(crate) mod galaxy;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use dc_api::oppo::{FindAction, OppoSetting, find_refusal, model};
 use dc_api::{

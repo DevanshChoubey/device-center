@@ -102,6 +102,11 @@ const fn doc_read(
     }
 }
 
+/// The same row on Command 2.
+const fn on_command2(row: SentCommand) -> SentCommand {
+    SentCommand { kind: C2, ..row }
+}
+
 const fn off(
     dialect: Dialect,
     kind: MessageType,
@@ -152,9 +157,6 @@ const VOICE1: &str = "SonyProtocolImplV1.getVoiceNotifications/setVoiceNotificat
 /// Shown for an equalizer type other than the preset one, which is not read either: no second source
 /// confirms its command.
 const EQ_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
-/// Shown for the noise-control write of type `0x16`: what one byte of the command does is not known.
-/// Its state is read.
-const NC_BYTE_OFF: &str = "not confirmed on this model yet, so Device Center only shows it";
 /// Shown for the ambient-sound on/off type, which is not read either: no second source confirms its
 /// command.
 const NC_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
@@ -746,7 +748,34 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "Sony-Sound-Studio discovery.rs L2439-2453, confirmed on a WH-1000XM6, firmware 3.1.5 (docs/research/v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058 and HeadphonesV2.cpp L411-428 (6d6296ad) send the same layout; built for the WH-1000XM6 only (SonyCaps::adaptive_ambient_writes); BudsLink sonySocketV2.js L413-450",
         [0x68, 0x19],
     ),
+    // Only on the WH-1000XM4C (`SonyCaps::dual_single_writes`).
+    doc_read(
+        "2026-12-25",
+        "PTV2T1.NCASM_SET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995 sonySocketV2.js L435-456, which sends the reported byte back)",
+        "68 16 01 effect nc/asm single/dual voice level",
+        "https://github.com/PawDD/SonyBridge/blob/a8a3ed216629cbec7259fed882f4566ca8f4df83/docs/WH-1000XM4C.md#L13",
+        "PawDD/SonyBridge docs/WH-1000XM4C.md L13, L31 (02 is noise cancelling), L59 (changed, read back and restored on a real one, firmware 1.1.2), Headphones.cpp L1291-1296",
+        [0x68, 0x16],
+    ),
     // ---- protocol v2, Command 2 ----
+    // The two rows below reach a device only on models with `SonyCaps::voice_guidance` whose T2 list
+    // names 0x41 or 0x42.
+    on_command2(doc_read(
+        "2026-12-25",
+        "PTV2T2.VOICE_GUIDANCE_GET_PARAM (BudsLink's sub-id is 0x03)",
+        "46 01, answered 47 01 off language",
+        "https://github.com/andreabedini/overheard/blob/91b42ca704ab4ef070e442156f0f81210e5156cd/docs/protocol/05-system-controls-voice-safelistening.md#L270",
+        "Gadgetbridge SonyProtocolImplV2.java L470-486 (a0948ee1); overheard on a real WF-C700N; enxy0/omarchy-sony-xm5 34ef5c3 docs/protocol.md L1004, L1347 on a real WH-1000XM5 and WF-1000XM5",
+        [0x46, 0x01],
+    )),
+    on_command2(doc_read(
+        "2026-12-25",
+        "PTV2T2.VOICE_GUIDANCE_SET_PARAM (BudsLink's sub-id is 0x03)",
+        "48 01 on=0x00 off=0x01, notified 49 01",
+        "https://github.com/andreabedini/overheard/blob/91b42ca704ab4ef070e442156f0f81210e5156cd/docs/protocol/05-system-controls-voice-safelistening.md#L270",
+        "Gadgetbridge SonyProtocolImplV2.java L478-486 (a0948ee1); mos9527 HeadphonesV2.cpp L914-923 (5e02de2); Fanxingkeming/sony-headphones-control 5ab5e60 docs/linkbuds-capabilities.md L174-182 (a capture of the vendor app on a LinkBuds S: three bytes); real WF-C700N, WH-1000XM5, WF-1000XM5 and WF-1000XM6 (docs/sony-id-audit.md)",
+        [0x48, 0x01],
+    )),
     doc(
         V2,
         C2,
@@ -891,15 +920,6 @@ pub const DISABLED_COMMANDS: &[DisabledCommand] = &[
         "PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)",
         "mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read",
         NC_OFF,
-    ),
-    off(
-        V2,
-        C1,
-        0x68,
-        0x16,
-        "PTV2T1.NCASM_SET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995)",
-        "mos9527 ProtocolV2T1.hpp L6066 (6d6296a) has the layout `68 16 01 on mode nc voice level` and names the `nc` byte's values, but does not send it; the fork sends back the byte the device last reported and says it is not decoded",
-        NC_BYTE_OFF,
     ),
     off(
         V2,

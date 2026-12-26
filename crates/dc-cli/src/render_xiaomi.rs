@@ -79,6 +79,8 @@ fn action(a: GestureAction) -> String {
         GestureAction::VolumeUp => "volume up".to_owned(),
         GestureAction::VolumeDown => "volume down".to_owned(),
         GestureAction::NoAction => "none".to_owned(),
+        GestureAction::VoiceAssistant => "voice assistant".to_owned(),
+        GestureAction::NoiseControl => "noise control".to_owned(),
         GestureAction::Unknown(raw) => unrecognised(raw),
     }
 }
@@ -100,6 +102,12 @@ fn eq_preset(p: EqPreset) -> String {
         EqPreset::Treble => "Treble".to_owned(),
         EqPreset::BoostVolume => "Boost volume".to_owned(),
         EqPreset::Custom => "Custom".to_owned(),
+        EqPreset::Harman => "Harman".to_owned(),
+        EqPreset::HarmanMaster => "Harman Master".to_owned(),
+        EqPreset::Balanced => "Balanced".to_owned(),
+        EqPreset::Classic => "Classic".to_owned(),
+        EqPreset::Audiophile => "Audiophile".to_owned(),
+        EqPreset::LessBass => "Less bass".to_owned(),
         EqPreset::Unknown(raw) => unrecognised(raw),
     }
 }

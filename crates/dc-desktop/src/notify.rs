@@ -2,7 +2,7 @@
 //!
 //! - Linux: `org.freedesktop.Notifications` on the session bus (`DbusNotifier`). A desktop with no
 //!   such service is told apart from one that refused ([`DesktopError::NoService`]).
-//! - Windows: a toast, through `notify-rust` (`ToastNotifier`).
+//! - Windows: a toast, through `notify-rust` (`ToastNotifier`), under the app's own name ([`app_id`]).
 //! - macOS: `display notification`, run by `osascript` (`ScriptNotifier`). `notify-rust`'s macOS
 //!   backend compiles Objective-C, which the Linux-hosted macOS check cannot build (rule D10), and
 //!   the system's own API needs `unsafe` code.
@@ -11,6 +11,8 @@
 //! G112): the system accepts the notice and may show nothing.
 
 use crate::DesktopError;
+
+pub mod app_id;
 
 /// One notification: a bold first line and the line under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,28 +116,55 @@ impl Notifier for ScriptNotifier {
 
 #[cfg(windows)]
 mod windows {
+    use std::path::PathBuf;
+
+    use super::app_id::{self, WinAppIdKey};
     use super::{Notice, Notifier};
     use crate::DesktopError;
 
-    /// The app's name, as the toast shows it.
-    const APP_NAME: &str = "Device Center";
-
     /// Windows toasts through `notify-rust`. Blocking: call it from the desktop thread.
     #[derive(Debug, Clone, Default)]
-    pub struct ToastNotifier;
+    pub struct ToastNotifier {
+        icon: Option<PathBuf>,
+    }
+
+    impl ToastNotifier {
+        /// Toasts with the picture `icon`, if there is one.
+        #[must_use]
+        pub fn new(icon: Option<PathBuf>) -> Self {
+            Self { icon }
+        }
+
+        /// The app's id once Windows knows it; `None` when it could not be told, for a toast under another name is
+        /// better than none.
+        fn id(&self) -> Option<&'static str> {
+            match app_id::register(&WinAppIdKey, self.icon.as_deref()) {
+                Ok(()) => Some(app_id::APP_ID),
+                Err(error) => {
+                    tracing::warn!(%error, "notifications cannot use the app's own name");
+                    None
+                }
+            }
+        }
+    }
 
     impl Notifier for ToastNotifier {
         fn probe(&self) -> Result<(), DesktopError> {
+            // Now, so Windows knows the name long before the first toast.
+            let _ = self.id();
             // Windows 10 and later always have the toast service; whether this app's toasts are
             // turned off cannot be read (gap G112).
             Ok(())
         }
 
         fn notify(&self, notice: &Notice) -> Result<(), DesktopError> {
-            notify_rust::Notification::new()
-                .appname(APP_NAME)
-                .summary(&notice.summary)
-                .body(&notice.body)
+            let mut toast = notify_rust::Notification::new();
+            toast.summary(&notice.summary).body(&notice.body);
+            // Without one, `notify-rust` 4.19 sends it in PowerShell's name.
+            if let Some(id) = self.id() {
+                toast.app_id(id);
+            }
+            toast
                 .show()
                 .map(drop)
                 .map_err(|e| DesktopError::Refused(e.to_string()))

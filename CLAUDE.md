@@ -20,8 +20,13 @@ screen is built before its mock is approved, and every screen matches the mock p
   OS, date), `derived-upstream` (BudsLink file + commit) or `derived-doc` (spec URL + date). Never
   copy our own output.
 - **Wire safety:** every protocol has a production allowlist and denylist enforced at encode; every
-  id we send needs a second source besides BudsLink, or an observed capture; a new write stays
-  disabled until verified on hardware or dual-sourced.
+  id we send needs a source besides BudsLink (official, a second one, or a capture). A change is offered on a
+  model when one official source says that this model has the setting, with the command and its values: the maker's own app, data
+  files, documents, published source or firmware, or a published reading of them that names the app and the place in it. Only
+  where nothing official exists, two separate sources must agree (owner, 2026-12-25, for every kind of device). Evidence from a
+  real device beats the official source; readings that disagree: closed. Each entry names its source in the code, and a
+  test fails without it. Never-sent lists stay closed without a new yes from the owner. Where nobody is known to have tried
+  a change on the model, the app and `dcx` say so. Full text: H2.
 - **Never delete, ignore or loosen a test to get green.** Bug fixes start with a failing test.
 - Library crates: no `unwrap`/`expect`/`panic!`/`todo!`, no `unsafe` (except the named platform
   FFI crates), `thiserror` errors, documented public items. Headless crates never depend on UI

@@ -421,8 +421,7 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
         "no mode can be chosen here"
     );
     let sentence = "Settings for this model aren't supported yet; what it reports is shown.";
-    buds.model = Some("QuietComfort Headphones (2nd Gen)");
-    buds.class = Some(DeviceClass::Headphones);
+    buds.model = Some("Sport Open Earbuds");
     buds.bose = Some(nothing());
     assert_eq!(layout(&buds), owned(&[("Readings", &["Firmware"])]));
     assert_eq!(groups(&buds).1.as_deref(), Some(sentence));
@@ -518,7 +517,8 @@ fn the_ultra_headphones_have_every_group_of_the_mock() {
         .filter(|r| matches!(r, Row::Value(_)))
         .map(|r| title(r).to_owned())
         .collect();
-    assert_eq!(values, ["Noise cancelling level", "Spatial audio"]);
+    // Spatial audio can be changed since 2026-12-25 (dc-protocol `bose::guard::tests`).
+    assert_eq!(values, ["Noise cancelling level"]);
     assert_eq!(
         switch(&s, "Auto answer").sub.as_deref(),
         Some("Answers calls while you wear the headphones")
@@ -529,7 +529,11 @@ fn the_ultra_headphones_have_every_group_of_the_mock() {
     );
     let off = choice(&s, "Auto power off");
     let labels: Vec<_> = off.options.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels, ["Never", "5 min", "1 hour"]);
+    // Every time the vendor's app has, since 2026-12-25 (docs/bose-id-audit.md, "Opened on 2026-12-25").
+    assert_eq!(
+        labels,
+        ["Never", "5 min", "20 min", "40 min", "1 hour", "3 hours"]
+    );
 }
 
 // provenance: derived-doc: scenes `bose-nc700` and `bose-nc700-off`; bosectl NOTES.md :53-125

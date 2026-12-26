@@ -39,7 +39,7 @@ pub struct Sent {
     pub name: &'static str,
     /// Which of the two.
     pub purpose: Purpose,
-    /// Two independent sources, at least one of them from a real device.
+    /// Two independent sources. One of them is official ([`crate::sources`]), or at least one is from a real device.
     pub proofs: [Proof; 2],
 }
 
@@ -88,6 +88,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a Logitech report about a sector for macros against what `may` allows: reading one, or writing the one
+    /// sector that it was made for. [`Self::logitech`] refuses every sector beyond the profiles.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_macro(bytes: Vec<u8>, may: &logitech::MacroUse) -> Result<Self, Refused> {
+        let command = logitech::macro_command(&bytes, may);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a change of the one light of a Razer mouse that takes it by the number 0. [`Self::new`] refuses that number, for
     /// every other device and as a question.
     ///
@@ -105,6 +116,29 @@ impl Frame {
     /// [`Refused`] for another keyboard, or when it is no such change.
     pub fn razer_sleep(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = razer::long_sleep_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout.
+    /// [`Self::new`] refuses both, for every device.
+    ///
+    /// # Errors
+    /// [`Refused`] for another device, or when it is no such change.
+    pub fn steelseries_own(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = steelseries::own_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::SteelSeries, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a write about a macro of a Razer mouse against what allows it: a new macro under a free number, a button that
+    /// plays a macro of ours, or deleting one of ours that nothing plays. The owner allowed these on 2026-12-25, and only
+    /// these. [`Self::new`] refuses all of them.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` was not made for exactly these bytes.
+    pub fn razer_macro(bytes: Vec<u8>, by: &razer::MacroUse) -> Result<Self, Refused> {
+        let command = razer::macro_command(&bytes, by);
         let listed = command.and_then(|c| on_list(Family::Razer, c));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
@@ -183,6 +217,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::{basis, official};
 
     const FAMILIES: [Family; 8] = [
         Family::Razer,
@@ -200,17 +235,23 @@ mod tests {
     const WITHOUT_A_REAL_KEYBOARD: [u16; 3] = [0x0705, 0x0805, 0x0905];
 
     #[test]
-    fn every_command_has_two_sources_and_one_of_a_real_device() {
+    fn every_command_has_an_official_source_or_two_with_a_real_device() {
         for family in FAMILIES {
             for s in sent(family) {
                 let owner = |url: &str| url.split('/').nth(3).map(str::to_owned);
                 let real = s.proofs.iter().any(|p| p.real);
                 let without = family == Family::Via && WITHOUT_A_REAL_KEYBOARD.contains(&s.command);
+                // One official source is enough (the owner, 2026-12-25).
+                let official = s.proofs.iter().any(|p| official(p.url).is_some());
                 // And one of those that is seen on a real keyboard later leaves that list.
-                assert!(real != without, "{}", s.name);
-                // One official reading is enough (H2): `mchose::basis` says which, and the family's test checks it.
-                if !(family == Family::Mchose && mchose::one_reading(s.command)) {
-                    assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
+                assert!(official || real != without, "{}", s.name);
+                let two = owner(s.proofs[0].url) != owner(s.proofs[1].url);
+                assert!(official || two, "{}", s.name);
+                // The shared type says the same. Of two ordinary links some lead to an issue, which has no commit.
+                let urls = s.proofs.map(|p| p.url);
+                if official || urls.iter().all(|u| u.contains("/blob/")) {
+                    let lacks = basis(s.command, s.name, urls).lacks(s.command);
+                    assert_eq!(lacks, None, "{}", s.name);
                 }
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];

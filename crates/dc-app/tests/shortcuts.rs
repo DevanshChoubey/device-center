@@ -25,6 +25,7 @@ fn keys(text: &str) -> Keys {
 fn two_set() -> Bound {
     Bound {
         style: Style::Own,
+        action_keys: std::collections::BTreeSet::new(),
         triggers: [
             (Action::NextMode, Trigger::Keys(keys("ctrl+alt+n"))),
             (Action::Connect, Trigger::Keys(keys("ctrl+alt+h"))),
@@ -42,7 +43,9 @@ fn sets(remote: &dc_api::desktop::fake::Remote) -> Vec<ShortcutRequest> {
         .filter_map(|c| match c {
             Command::Shortcuts(r @ ShortcutRequest::Set { .. }) => Some(r),
             Command::Shortcuts(
-                ShortcutRequest::Choose { .. } | ShortcutRequest::Restore { .. },
+                ShortcutRequest::Choose { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Restore { .. },
             )
             | Command::Notify(_)
             | Command::ShowTray(_)
@@ -63,7 +66,11 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
         .into_iter()
         .filter_map(|c| match c {
             Command::Shortcuts(ShortcutRequest::Choose { request }) => Some(request),
-            Command::Shortcuts(ShortcutRequest::Set { .. } | ShortcutRequest::Restore { .. })
+            Command::Shortcuts(
+                ShortcutRequest::Set { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Restore { .. },
+            )
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -83,7 +90,11 @@ fn restores(remote: &dc_api::desktop::fake::Remote) -> Vec<Vec<Action>> {
     commands
         .filter_map(|c| match c {
             Command::Shortcuts(ShortcutRequest::Restore { actions, .. }) => Some(actions),
-            Command::Shortcuts(ShortcutRequest::Set { .. } | ShortcutRequest::Choose { .. })
+            Command::Shortcuts(
+                ShortcutRequest::Set { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Choose { .. },
+            )
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -101,6 +112,7 @@ fn restores(remote: &dc_api::desktop::fake::Remote) -> Vec<Vec<Action>> {
 fn chosen(may_forget: bool) -> Bound {
     Bound {
         style: Style::Desktop,
+        action_keys: std::collections::BTreeSet::new(),
         triggers: [
             (Action::NextMode, Trigger::Desktop("Ctrl+Alt+N".to_owned())),
             (Action::Mute, Trigger::Desktop("Ctrl+Alt+M".to_owned())),

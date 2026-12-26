@@ -90,6 +90,16 @@ pub static MODELS: &[Model] = &[
     // docs/input-id-audit.md.
     cable(0x38EE, 0x0005, "MonsGeek or Akko"),
     cable(0x38EE, 0x0040, "MonsGeek or Akko"),
+    // Official, from the maker's list of models alone: sharkfin 5402ec28, `app/src-tauri/data/devices.json`, and
+    // monsgeek-akko-linux b9bce32b, `data/devices.json`. What is plugged in must still answer 8F with a model that is known.
+    // An Akko TAC75 HE shares 0016 and speaks another protocol (monsgeek-akko-linux, `docs/BACKENDS.md` L8-L11): it has FF60 where
+    // ours needs FFFF, so it is not opened.
+    cable(0x38EE, 0x0001, "MonsGeek or Akko"),
+    cable(0x38EE, 0x0003, "MonsGeek or Akko"),
+    cable(0x38EE, 0x0009, "MonsGeek or Akko"),
+    cable(0x38EE, 0x000A, "MonsGeek or Akko"),
+    cable(0x38EE, 0x0016, "MonsGeek or Akko"),
+    cable(0x38EE, 0x0046, "MonsGeek or Akko"),
     cable(0x3151, 0x4010, "RongYuan"),
     cable(0x3151, 0x4015, "RongYuan"),
     cable(0x3151, 0x4018, "RongYuan"),

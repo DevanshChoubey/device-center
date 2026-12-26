@@ -467,6 +467,7 @@ impl Dialog for Talk {
             } else {
                 changeable.map(|o| o.field).collect()
             },
+            new_effects: Vec::new(),
             stored: None,
         }
     }

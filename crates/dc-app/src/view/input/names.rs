@@ -12,6 +12,10 @@ pub enum Kind {
     Mouse,
     /// What the mouse does to itself (design/mock/popular-mice.js).
     Own,
+    /// What the app does itself (design/mock/actions.js).
+    Actions,
+    /// What the mouse stores and plays by itself (design/mock/macros.js).
+    Macros,
     /// Sound and playback.
     Media,
     /// Keys that type nothing.
@@ -27,6 +31,7 @@ pub enum Kind {
 /// The kinds a mouse button takes, in the page's order.
 pub(super) const OF_A_BUTTON: &[Kind] = &[
     Kind::Mouse,
+    Kind::Actions,
     Kind::Media,
     Kind::Special,
     Kind::Letters,
@@ -37,6 +42,7 @@ pub(super) const OF_A_BUTTON: &[Kind] = &[
 pub(super) const OF_ITS_OWN_BUTTON: &[Kind] = &[
     Kind::Mouse,
     Kind::Own,
+    Kind::Actions,
     Kind::Media,
     Kind::Special,
     Kind::Letters,
@@ -49,6 +55,7 @@ pub(super) const OF_A_KEY: &[Kind] = &[
     Kind::Letters,
     Kind::FKeys,
     Kind::Media,
+    Kind::Actions,
     Kind::Nothing,
 ];
 
@@ -105,7 +112,9 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mouse => "Mouse",
+            Self::Macros => "Macros",
             Self::Own => "DPI and more",
+            Self::Actions => "Actions",
             Self::Media => "Media",
             Self::Special => "Special keys",
             Self::Letters => "Letters, digits",
@@ -132,6 +141,8 @@ impl Kind {
             ]
             .map(KeyChange::Mouse)
             .to_vec(),
+            // They are the person's, and the page of the button has them. A macro is given in its own way: it is read back first.
+            Self::Actions | Self::Macros => Vec::new(),
             Self::Own => functions.iter().copied().map(KeyChange::Function).collect(),
             Self::Media => [
                 MediaKey::Mute,
@@ -233,7 +244,9 @@ fn usage_name(usage: u8) -> String {
     name.to_owned()
 }
 
-fn stroke_name(key: KeyStroke) -> String {
+/// A key with what is held, in words: "Left Shift + F16".
+#[must_use]
+pub fn stroke_name(key: KeyStroke) -> String {
     let held = MODIFIERS
         .iter()
         .filter(|(bit, _)| key.modifiers() & bit != 0);
@@ -242,6 +255,19 @@ fn stroke_name(key: KeyStroke) -> String {
         parts.push(usage_name(key.usage()));
     }
     parts.join(" + ")
+}
+
+/// The keys that are held together, one chip each. The keys of the left side are what a person means by "Ctrl".
+pub(super) fn chips(key: KeyStroke) -> Vec<String> {
+    let held = MODIFIERS
+        .iter()
+        .filter(|(bit, _)| key.modifiers() & bit != 0);
+    let short = |(_, name): &(u8, &str)| name.trim_start_matches("Left ").to_owned();
+    let mut chips: Vec<String> = held.map(short).collect();
+    if key.usage() != 0 {
+        chips.push(usage_name(key.usage()));
+    }
+    chips
 }
 
 /// What the function that leads to the second layer is called.

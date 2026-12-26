@@ -90,7 +90,10 @@ fn sound_holds_the_custom_presets_and_the_hearing_profile() {
         ])
     );
     let notes: Vec<_> = all.iter().map(|s| s.note.as_deref()).collect();
-    assert_eq!(notes, [None, Some(CONFIRMED_NOTE), None]);
+    // The Nord Buds 4's dynamic bass: the maker's own list, tried by nobody we know of.
+    let new = "As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.";
+    let note = format!("{CONFIRMED_NOTE} {new}");
+    assert_eq!(notes, [None, Some(note.as_str()), None]);
 }
 
 #[test]

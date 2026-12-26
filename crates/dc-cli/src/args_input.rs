@@ -103,6 +103,11 @@ pub(crate) enum InputChange {
         #[arg(value_parser = release)]
         speed: u8,
     },
+    /// How strongly the wheel holds between its steps.
+    WheelForce {
+        /// Percent of the most it can, from 1 to 100.
+        percent: u8,
+    },
     /// The stage of a wheel that has numbered ones: how it feels when it turns. How many there are is set in the maker's
     /// app: a higher number may do nothing.
     WheelStage {
@@ -114,6 +119,16 @@ pub(crate) enum InputChange {
         /// `automatic`, or a level: 0 is dark.
         #[arg(value_parser = key_light)]
         light: KeyLight,
+    },
+    /// Whether the light of an office keyboard is on at all, on one whose level cannot be chosen.
+    KeysLit {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether the mouse reacts as fast as it can. That uses more battery; off saves the battery.
+    PerformanceMode {
+        /// On or off.
+        state: Switch,
     },
     /// Whether the wheel scrolls the other way round.
     ScrollReversed {
@@ -315,7 +330,7 @@ fn key_light(text: &str) -> Result<KeyLight, String> {
     level.map_err(|_| "give a level, such as 3, or automatic".to_owned())
 }
 
-fn colour(text: &str) -> Result<Colour, String> {
+pub(crate) fn colour(text: &str) -> Result<Colour, String> {
     let hex = text.strip_prefix('#').unwrap_or(text);
     let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
     let number = u32::from_str_radix(hex, 16).ok().filter(|_| digits);
@@ -364,10 +379,13 @@ fn zone(
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -418,6 +436,9 @@ impl InputChange {
             }
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
             Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
+            Self::WheelForce { percent } => InputSetting::WheelForce(*percent),
+            Self::KeysLit { state } => InputSetting::KeysLit(*state == Switch::On),
+            Self::PerformanceMode { state } => InputSetting::PerformanceMode(*state == Switch::On),
             Self::WheelStage { stage } => InputSetting::WheelStage(*stage),
             Self::KeyLight { light } => InputSetting::KeyLight(*light),
             Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
@@ -488,7 +509,7 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
 mod tests {
     use std::collections::BTreeMap;
 
-    use dc_api::input_devices::{Limits, Offer, effect_word, timer_word, wheel_word};
+    use dc_api::input_devices::{LightTraits, Limits, Offer, effect_word, timer_word, wheel_word};
     use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
@@ -558,6 +579,9 @@ mod tests {
             values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            light_traits: LightTraits::default(),
+            left_out: None,
         }
     }
 
@@ -606,6 +630,9 @@ mod tests {
             values: BTreeMap::new(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            light_traits: LightTraits::default(),
+            left_out: None,
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

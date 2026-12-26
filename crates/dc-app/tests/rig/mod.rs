@@ -342,7 +342,13 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, false, None)
+        Rig::probed(fixture, opts, backoff_ms, theme, false, None, true)
+    }
+
+    /// As [`Rig::new`], for a test that makes many rigs on several threads and compares no picture: no graphics device is
+    /// opened. The system's Vulkan loader (1.4 of Ubuntu 26.04) can crash when some threads open devices while others close theirs.
+    pub fn without_pictures(fixture: &str, opts: ReplayOptions, theme: ThemeMode) -> Rig {
+        Rig::probed(fixture, opts, None, theme, false, None, false)
     }
 
     #[expect(
@@ -357,6 +363,7 @@ impl Rig {
         theme: ThemeMode,
         watch_forgets: bool,
         second: Option<String>,
+        pictures: bool,
     ) -> Rig {
         let probe = ForgetProbe::default();
         let probe_of_transport = probe.clone();
@@ -378,7 +385,9 @@ impl Rig {
             .with_pixels_per_point(1.0)
             .with_theme(system_theme(theme));
         #[cfg(feature = "snapshots")]
-        let builder = builder.wgpu();
+        let builder = if pictures { builder.wgpu() } else { builder };
+        #[cfg(not(feature = "snapshots"))]
+        let _ = pictures;
         let harness = builder.build_eframe(move |cc| {
             dc_app::theme::fonts::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
@@ -438,7 +447,7 @@ impl Rig {
         backoff_ms: Option<Vec<u64>>,
         theme: ThemeMode,
     ) -> Rig {
-        Rig::probed(fixture, opts, backoff_ms, theme, true, None)
+        Rig::probed(fixture, opts, backoff_ms, theme, true, None, true)
     }
 
     /// A rig with two paired devices: the fixture's device ("Studio Cans") and a second one made
@@ -458,6 +467,7 @@ impl Rig {
             theme,
             false,
             Some(second),
+            true,
         )
     }
 
@@ -611,6 +621,7 @@ impl Rig {
             plan.theme,
             watch_forgets,
             None,
+            true,
         );
         for step in plan.steps {
             match step {
@@ -700,6 +711,13 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Clicks the switch of this name: its row has the same.
+    pub fn click_switch(&mut self, name: &str) {
+        let role = egui::accesskit::Role::CheckBox;
+        self.harness.get_by_role_and_label(role, name).click();
+        self.settle();
+    }
+
     /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
     ///
     /// # Panics
@@ -715,6 +733,29 @@ impl Rig {
             .unwrap_or_else(|| panic!("no button is named {name:?}"))
             .click();
         self.settle_spinning();
+    }
+
+    /// The whole label of the first button that starts with `name`: a button in a drawing says what it does after its name.
+    ///
+    /// # Panics
+    /// When there is none.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a button that is not there must stop the test"
+    )]
+    pub fn button_starting(&self, name: &str) -> String {
+        self.harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .find(|label| label.starts_with(name))
+            .unwrap_or_else(|| panic!("no button starts with {name:?}"))
+    }
+
+    /// The line under the first row with this title, whatever kind of row it is.
+    pub fn sub_of_row(&self, title: &str) -> Option<String> {
+        self.harness
+            .query_all_by_label(title)
+            .find_map(|n| n.accesskit_node().description())
     }
 
     /// The top edge of the widget with this label.
@@ -778,6 +819,13 @@ impl Rig {
     /// Presses `key` with `modifiers` held, then draws frames until the app is idle.
     pub fn press_keys(&mut self, modifiers: egui::Modifiers, key: egui::Key) {
         self.harness.key_press_modifiers(modifiers, key);
+        self.settle_spinning();
+    }
+
+    /// Says that the window has the keyboard, or that another one has it.
+    pub fn window_focus(&mut self, has: bool) {
+        self.harness.input_mut().focused = has;
+        self.harness.event(egui::Event::WindowFocused(has));
         self.settle_spinning();
     }
 

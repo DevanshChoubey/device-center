@@ -726,6 +726,7 @@ impl Keys {
             media_not_tried: false,
             firmware: None,
             layer_not_tried: false,
+            layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
             offers: keys().map(offer).collect(),

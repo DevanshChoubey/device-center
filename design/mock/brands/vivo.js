@@ -28,7 +28,9 @@
           { title: "Sound", rows: [eq(EQ5), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] },
           wear()] }) },
       { id: B, name: "Loft Buds", model: "vivo TWS Air3 Pro", brand: "vivo", cls: "earbuds", tone: "#ff8a3d", parts: parts(83, 82, 95), about: {},
-        page: () => ({ groups: [{ title: "Noise control", rows: [strip()] }, { title: "Sound", rows: [eq(EQ3)] }] }) },
+        /* Two more presets, game mode and in-ear detection: approved 2026-12-26 by the coordinator, under the owner's delegation. */
+        page: () => ({ groups: [{ title: "Noise control", rows: [strip()] }, { title: "Sound", rows: [eq(EQ5), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] }, wear()],
+          note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: in-ear detection. They come from the maker's own app. A change counts only when the earbuds confirm it." }) },
       { id: C, name: "Studio Buds", model: "vivo TWS 5 Hi-Fi", brand: "vivo", cls: "earbuds", tone: "#7c5cff", parts: parts(57, 91, 40), about: { firmware: "2.0.7" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [

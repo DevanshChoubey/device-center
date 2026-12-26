@@ -333,6 +333,8 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || Switch::ALL.iter().any(|s| waiting(h.switch(*s)))
         || waiting(&h.transparency_level)
         || waiting(&h.auto_power_off)
+        || waiting(&h.sidetone)
+        || waiting(&h.sound_mode)
         || waiting(&h.equalizer)
         || waiting(&h.paired_devices))
 }
@@ -472,6 +474,8 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || Switch::ALL.iter().any(|s| pending(h.switch(*s)))
             || pending(&h.transparency_level)
             || pending(&h.auto_power_off)
+            || pending(&h.sidetone)
+            || pending(&h.sound_mode)
             || pending(&h.equalizer)
     })
 }
@@ -784,6 +788,8 @@ mod tests {
             comfort_call: no(),
             bass_boost: no(),
             auto_power_off: no(),
+            sidetone: no(),
+            sound_mode: no(),
             equalizer: no(),
             paired_devices: no(),
         };
