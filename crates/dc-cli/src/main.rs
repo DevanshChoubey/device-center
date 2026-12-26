@@ -39,6 +39,8 @@ mod follow;
 mod headset;
 mod input;
 mod input_keys;
+mod input_macros;
+mod lights_all;
 mod music;
 mod oppo;
 mod pair;

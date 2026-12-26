@@ -770,7 +770,8 @@ Liberty 4 and the Life Q30 / Q30, do items
 ## Mice and keyboards on USB
 
 Device Center lists the mice and keyboards that are on USB, by their own wireless receiver or by cable, and Logitech office devices on Bluetooth. Of the models it
-knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read.
+knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read. The one exception is a new macro: between "Record" and "Stop recording" the window
+hears the keys you press in it.
 
 - **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
   changed. A setting can be changed only where two independent sources agree on how, and the
@@ -779,6 +780,9 @@ knows it reads the battery and the settings, and it changes a setting when you d
 - **Razer buttons and keys:** 83 mouse ids and 15 keyboard ids of our list, by cable or receiver. The DeathAdder V4 Pro and the Naga Trinity show their buttons
   and cannot change them: they accept a change and do not use it. Which models, and why the others cannot, is in
   [remapping.md](research/input/remapping.md).
+- **Macros in the mouse:** a Logitech or Razer mouse with a memory for them can store a few keys and play them by itself, also without Device Center. Nobody here has
+  tried it on a device. Others were seen to do it on a G502 Hero, a G502 Lightspeed, a Basilisk V3 and a Naga V2 Pro; every other model says "nobody has tried it".
+  A macro goes only into a free place, is read back whole, and only then gets its button. Macros of other programs are never changed or deleted.
 - **Logitech office mice and keyboards on Bluetooth** (MX Master, MX Anywhere, MX Keys, Lift, Ergo, Signature and others; [the list](input-id-audit.md#on-bluetooth)):
   battery and settings on Linux and Windows, without a receiver and, on Linux, without a rule file. Bluetooth Low Energy only, so not a K380. Not on macOS yet.
   Not tried on a device by us: every setting says so.

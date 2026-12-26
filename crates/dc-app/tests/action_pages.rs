@@ -831,3 +831,131 @@ fn a_file_that_is_a_program_is_said_to_be_one_wherever_it_is_shown() {
 #[cfg(feature = "snapshots")]
 #[path = "action_pages/pictures.rs"]
 mod pictures;
+
+// ---- A button with an action and a macro that the mouse stores (`mc-button-action`, `ac-button-macro`).
+
+/// The mouse with two macros: `on` the thumb button, which then plays it, and one that presses `usage`.
+fn with_macros(mut mouse: InputSnapshot, on: bool, usage: u8) -> InputSnapshot {
+    use dc_api::input_devices::{
+        InputMacros, Macro, MacroId, MacroPlay, MacroPress, MacroStep, MacroThere, MacroUse,
+        OtherAction, StoredMacro,
+    };
+    let press = MacroPress::Key(KeyStroke::new(0, usage).unwrap());
+    let steps = vec![MacroStep { press, wait_ms: 50 }];
+    let made_of = Macro::new(steps, MacroPlay::Times(1)).unwrap();
+    let used = MacroUse {
+        profile: 1,
+        position: THUMB,
+    };
+    let stored = StoredMacro {
+        id: MacroId::try_from(format!("{:016x}", 1)).unwrap(),
+        name: "Rapid fire".to_owned(),
+        made_of,
+        there: MacroThere::Whole,
+        on: on.then_some(used).into_iter().collect(),
+        can_delete: !on,
+        can_hide: false,
+        stays: None,
+    };
+    mouse.stores_macros = true;
+    mouse.macros = Some(rig::inputs::read(InputMacros::made_up(
+        (99, 100),
+        0,
+        vec![stored],
+    )));
+    let map = &mut mouse.keys.as_mut().unwrap().map;
+    let Reading::Value { value, .. } = map else {
+        panic!("a map")
+    };
+    if on {
+        let thumb = value.keys.iter_mut().find(|k| k.position == THUMB);
+        thumb.unwrap().action = KeyAction::Other(OtherAction::Macro);
+    }
+    mouse
+}
+
+const NO_MACRO_NOW: &str = "It does the action Open Files now. A macro takes its place; the action stays in Device Center.";
+const NO_ACTION_NOW: &str =
+    "It plays the macro Rapid fire now. An action takes its place; the macro stays in the mouse.";
+
+fn kinds(theme: ThemeMode, on: bool, usage: u8) -> Scene {
+    let mut scene = Scene::with(library(), with_macros(mouse(), on, usage), theme);
+    scene.fake.0.lock().unwrap().macro_read_ends = Some(Ok(()));
+    scene.rig.resize(1140.0, 1400.0, 1.0);
+    scene.on_button();
+    scene
+}
+
+#[test]
+fn a_macro_in_place_of_an_action_is_told_before_it_is_given() {
+    let mut scene = kinds(ThemeMode::Dark, false, 4);
+    assert!(scene.rig.has("Does now: the action Open Files"));
+    assert!(scene.rig.has("Done by Device Center, while it runs"));
+    assert!(!scene.rig.has(NO_ACTION_NOW));
+    scene.rig.click("Macros");
+    let stored = "Stored in the mouse, works without Device Center";
+    assert!(scene.rig.has(stored) && scene.rig.has(NO_MACRO_NOW));
+    assert_eq!(scene.fake.0.lock().unwrap().macro_asks, []);
+    scene.rig.click("Thumb button: the macro Rapid fire");
+    assert_eq!(scene.fake.0.lock().unwrap().macro_asks.len(), 1);
+    // The page of a new one says the same.
+    let mut scene = kinds(ThemeMode::Dark, false, 4);
+    scene.rig.click("Macros");
+    scene.rig.click("Thumb button: New macro\u{2026}");
+    let says = |t: &str| scene.rig.painted_texts().iter().any(|p| p.0.contains(t));
+    assert!(says(
+        "Does now: the action Open Files. The macro takes its place"
+    ));
+}
+
+#[test]
+fn an_action_in_place_of_a_macro_is_told_before_it_is_given() {
+    let mut scene = kinds(ThemeMode::Dark, true, 4);
+    assert!(scene.rig.has("Does now: the macro Rapid fire"));
+    assert!(!scene.rig.has(NO_MACRO_NOW));
+    scene.rig.click("Actions");
+    assert!(scene.rig.has("Done by Device Center, while it runs"));
+    assert!(scene.rig.has(NO_ACTION_NOW));
+    assert_eq!(scene.fake.0.lock().unwrap().key_sets, []);
+    scene.rig.click("Thumb button: the action Open Files");
+    scene.rig.advance_ms(300);
+    let sets = scene.fake.0.lock().unwrap().key_sets.clone();
+    assert_eq!(sets.len(), 1);
+}
+
+/// F16 (6B) is the key of "Open Files": only then does one press do two things.
+#[test]
+fn a_macro_that_presses_the_key_of_an_action_says_that_both_happen() {
+    let both = "It also does the action Open Files";
+    assert!(kinds(ThemeMode::Dark, true, 0x6B).rig.has(both));
+    assert!(!kinds(ThemeMode::Dark, true, 4).rig.has(both));
+}
+
+#[test]
+fn neither_main_button_has_actions_or_macros() {
+    let mut scene = kinds(ThemeMode::Dark, false, 4);
+    for button in ["Left button", "Right button"] {
+        let button = scene.rig.button_starting(button);
+        scene.rig.click_first(&button);
+        assert!(!scene.rig.has("Actions") && !scene.rig.has("Macros"));
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn pictures_of_a_button_with_both() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, on, usage, kind) in [
+            ("action_macros", false, 4, "Macros"),
+            ("macro_actions", true, 4, "Actions"),
+            ("macro_and_action", true, 0x6B, "Macros"),
+        ] {
+            let mut scene = kinds(mode, on, usage);
+            scene.rig.click(kind);
+            scene.rig.resize(1140.0, 1180.0, 1.0);
+            scene.rig.snapshot(&format!("button_both_{name}_{theme}"));
+            results.extend(scene.rig.take_snapshot_results());
+        }
+    }
+}

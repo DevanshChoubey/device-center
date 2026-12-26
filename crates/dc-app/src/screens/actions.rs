@@ -31,7 +31,7 @@ pub mod button;
 pub mod import;
 pub mod make;
 mod play;
-mod record;
+pub(crate) mod record;
 
 /// The page's head, and the row's title in Settings.
 pub const HEAD: &str = "Actions";
@@ -744,7 +744,7 @@ fn where_it_is(
 }
 
 /// The key of an action in words: "Shift F16".
-pub(super) fn key_words(key: actions::ActionKey) -> String {
+pub(crate) fn key_words(key: actions::ActionKey) -> String {
     key.stroke()
         .map_or_else(|| key.to_text(), crate::view::input::stroke_words)
 }

@@ -78,6 +78,12 @@ fn offer(field: InputField, limits: Limits) -> Offer {
     }
 }
 
+/// Whether `name`, with or without its maker's, is one of [`LIT`].
+pub(super) fn is_lit(name: &str) -> bool {
+    let name = name.strip_prefix("Logitech ").unwrap_or(name);
+    LIT.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// What a keyboard says of the light of its keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Lit {
@@ -299,7 +305,7 @@ impl Talk {
     /// Whether somebody was seen to change the light of this keyboard, through a receiver.
     pub(super) fn light_was_seen(&self) -> bool {
         let name = self.line.name_of(Kind::Keyboard).ok().flatten();
-        name.is_some_and(|name| LIT.iter().any(|n| n.eq_ignore_ascii_case(&name)))
+        name.is_some_and(|name| is_lit(&name))
     }
 
     fn key_light(&self, out: &mut Settings) -> Walk<()> {

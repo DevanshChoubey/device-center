@@ -1,11 +1,11 @@
 //! The keys a person presses in this window while "Recording" is shown (mock `ac-record`). Nothing outside the window is
-//! heard: these are the window's own events.
+//! heard: these are the window's own events. The recorder of the macros that a mouse stores has its key numbers from here.
 
 use dc_api::input_devices::KeyStroke;
 use egui::{Event, Key, Modifiers};
 
-const CTRL: u8 = 0x01;
-const SHIFT: u8 = 0x02;
+pub(crate) const CTRL: u8 = 0x01;
+pub(crate) const SHIFT: u8 = 0x02;
 const ALT: u8 = 0x04;
 const COMMAND: u8 = 0x08;
 
@@ -63,7 +63,8 @@ fn stroke(event: &Event) -> Heard {
     }
 }
 
-fn held(modifiers: Modifiers) -> u8 {
+/// What is held, as `KeyStroke` counts it.
+pub(crate) fn held(modifiers: Modifiers) -> u8 {
     [
         (modifiers.ctrl, CTRL),
         (modifiers.shift, SHIFT),
@@ -211,14 +212,19 @@ const PRINTED: [(Key, u8); 4] = [
 ];
 
 /// The key's number on the keyboard page (07); `None` for one that cannot be played.
-fn usage(key: Key) -> Option<u8> {
+pub(crate) fn usage(key: Key) -> Option<u8> {
+    let printed = PRINTED.into_iter().find(|(k, _)| *k == key);
+    place(key).or(printed.map(|(_, usage)| usage))
+}
+
+/// The number of a key that the system names by its place.
+pub(crate) fn place(key: Key) -> Option<u8> {
     let runs = RUNS.into_iter().chain([MORE]);
     let mut found = runs.filter_map(|(first, keys)| {
         let at = keys.iter().position(|k| *k == key)?;
         first.checked_add(u8::try_from(at).ok()?)
     });
-    let printed = PRINTED.into_iter().find(|(k, _)| *k == key);
-    found.next().or(printed.map(|(_, usage)| usage))
+    found.next()
 }
 
 #[cfg(test)]

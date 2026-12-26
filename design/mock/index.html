@@ -459,6 +459,9 @@ input[type=range]:disabled { opacity: .4; }
 .chk-note { margin: 10px 6px 0; font-size: 12.5px; color: var(--text-2a); }
 .chk-note.err { color: var(--red-text); }
 .scn-dim { color: var(--text-2a); } .scn-err { color: var(--red-text) !important; }
+.one-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--sw); border: 1px solid var(--text-3); flex-shrink: 0; } .one-dot.none { background: linear-gradient(135deg, transparent 46%, var(--text-3a) 46% 54%, transparent 54%); }
+.one-mark { font-size: 12px; font-weight: 600; color: var(--text-2a); white-space: nowrap; } .one-mark.ok { color: var(--green-text, var(--text)); } .one-mark.bad { color: var(--red-text); } .one-mark.warn { color: var(--orange-text); }
+.mac-step { display: inline-flex; align-items: center; gap: 6px; } .mac-step .row-value { min-width: 46px; text-align: center; } .mac-grow { flex: 1 1 0; } .mac-rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; } .chk-actions .btn:disabled { opacity: .4; cursor: default; } .f-text { padding: 0 16px 12px; font-size: 13px; color: var(--text-2a, var(--text-2)); }
 .scn-name { font: inherit; width: 260px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--sep); background: var(--fill); color: var(--text); }
 .chk-actions .btn:disabled, .acn-step .btn:disabled { opacity: .4; cursor: default; } .acn-in { width: 330px; } .acn-grow { flex: 1 1 0; } .acn-step { display: inline-flex; align-items: center; gap: 6px; } .acn-step .row-value { min-width: 46px; text-align: center; }
 .acn-area { padding: 14px 16px 4px; } .acn-text { display: block; box-sizing: border-box; width: 100%; resize: vertical; font: inherit; line-height: 1.5; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--sep); background: var(--fill); color: var(--text); }
@@ -806,10 +809,14 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="popular-mice.js"></script>
 <script src="logitech-office.js"></script>
 <script src="inputs.js"></script>
+<!-- Macros stored in the mouse: wraps the hooks of inputs.js. -->
+<script src="macros.js"></script>
 <!-- Check my device: the row and its page (CHK below). -->
 <script src="check.js"></script>
 <!-- Scenes: our own named sets of settings (SCN below). -->
 <script src="profiles.js"></script>
+<!-- One colour on all devices: the row on Home and its page (ONE below). -->
+<script src="one-colour.js"></script>
 <!-- Actions: what a mouse button or a key can do (ACN below). -->
 <script src="actions.js"></script>
 <!-- Report that it works: wraps the hooks of check.js. -->
@@ -1069,7 +1076,7 @@ function pageHome() {
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
     ${updHome()}${SCN.home()}
-    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
+    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>${ONE.home()}` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
 
@@ -1423,6 +1430,7 @@ function renderInner() {
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
   else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
+  else if (ONE.open()) { bar.innerHTML = homeBar(); page.innerHTML = ONE.page(); }
   else if (SCN.open()) { bar.innerHTML = SCN.bar(); page.innerHTML = SCN.page(); }
   else if (ACN.open()) { bar.innerHTML = ACN.bar(); page.innerHTML = ACN.page(); }
   else if (CHK.open()) { const d = S.view === "device" ? view(S.dev) : null; bar.innerHTML = CHK.bar(d); page.innerHTML = CHK.page(d ? d.name : "Trail Buds"); }
@@ -2844,7 +2852,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ACN.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
@@ -2870,6 +2878,7 @@ document.addEventListener("click", e => {
   if (!t) return;
   if (t.dataset.bell) return bellAct(t);
   S.notices = false;
+  if (t.dataset.one) S.view = "onecolour";
   if (t.dataset.fx) { if (t.dataset.close) S.dialog = null; return fxRun(t.dataset.fx); }
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);

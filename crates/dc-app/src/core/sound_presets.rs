@@ -339,6 +339,7 @@ impl AppCore {
             | Route::Check(_)
             | Route::Settings
             | Route::AddDevice
+            | Route::OneColour
             | Route::Scenes(_)
             | Route::Actions(_) => None,
         });

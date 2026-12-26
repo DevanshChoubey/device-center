@@ -43,12 +43,12 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Polling rate | medium | yes, the same mice; `protocol/input/logitech/stored.rs` | device | hardly tried |
 | Simple button changes: key, mouse button, media key [GH1] | high | partly: mice with profiles in memory; not left and right; `protocol/input/logitech/buttons.rs` | device | DPI, profile and tilt cannot be chosen as an action (`dc-core/src/input_keys.rs`) |
 | Another profile for each game or program, by itself [GH1, GH3] | high | no; `api/desktop/press.rs` has the only actions there are | app | not built |
-| Macros, text blocks, opening programs [GH1] | medium | yes, while the app runs, on every device whose keys can be changed; `desktop/typing.rs`, `api/actions/`, `docs/actions.md` | app; a simple macro also device `?` | not tried with a real mouse; no endless repeat, no mouse clicks in a sequence; stored macros have no second source here |
+| Macros, text blocks, opening programs [GH1] | medium | yes. While the app runs, on every device whose keys can be changed: `desktop/typing.rs`, `api/actions/`, `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/logitech/macros.rs` | app; a simple macro also device | not tried with a real mouse; no mouse clicks in an action; endless repeat only in a macro of the mouse |
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | no; `protocol/input/logitech/buttons.rs` | device or app `?` | not built |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
 | Headset: equalizer | medium | no; `protocol/headsets/guard.rs` | device or app `?` | no source checked by us; G HUB's side not verified |
-| Headset: sidetone, power-off time | low | yes: sidetone on five models, the time on two; `protocol/headsets/models.rs` | device | G HUB's side not verified |
+| Headset: sidetone, power-off time | low | yes: both on six models; `protocol/headsets/models.rs` | device | G HUB's side not verified |
 | Microphone effects (Blue VO!CE): noise reduction, gate, equalizer [GH4] | medium | no; `desktop/mic.rs` only mutes | app | not built; a sound engine of its own |
 | Store a profile in the mouse [GH5] | medium | partly: the profile in use is changed; no new one is made; `protocol/input/logitech/sector.rs` | device | writing the list of profiles is not allowed |
 | Share profiles, take over others' [GH1, GH3] | low | no | cloud | network rule; export to a file would do |
@@ -80,7 +80,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
 | Hypershift, a second set of buttons [RZ1] | medium | no; `protocol/input/razer/buttons.rs` | device or app `?` | not built; the mouse has the layer, we keep it as it is |
-| Macros, recorded [RZ3] | medium | yes, keys only and while the app runs; `docs/actions.md` | app, some in the device `?` | no mouse clicks or moves; stored macros: `protocol/input/razer/lists.rs` (never sent) |
+| Macros, recorded [RZ3] | medium | yes. While the app runs, keys only: `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/razer/buttons/macros.rs` | app, some in the device | not tried with a real mouse; no mouse moves; not stored in keyboards |
 | Lights: off, one colour, breathing, all colours | high | yes; `protocol/input/razer/lighting.rs` | device | wave and reactive are shown and not offered: one source |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
@@ -100,7 +100,7 @@ search. So on Linux and Macs we compete with little.
 | Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
 | Macros [SS1, SS3] | medium | no | app `?` | not built |
 | Another set of settings for each program [SS3] | medium | no | app | not built |
-| Lights, on all devices together (PrismSync) [SS2] | medium | no: brightness only, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
+| Lights, on all devices together (PrismSync) [SS2] | medium | partly: one colour or off on the devices of all makers (`api/one_colour`), but these have only brightness here, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
 | Lights that follow a game (GameSense) [SS2] | low | no | app | not built |
 | Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | no; `protocol/input/steelseries/mod.rs` | device | the changes have no question that reads them back |
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
@@ -128,7 +128,7 @@ search. So on Linux and Macs we compete with little.
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Changing keys [AK1] | high | yes on more than 150 models, by cable, where the keyboard's own map agrees with ours; `protocol/input/rongyuan/keymap.rs` | device | never tried by us; the Fn layer is not changed |
-| Light effects, brightness, speed, colour [AK1] | high | yes on nearly all of 219 models, a free colour on 32; `protocol/input/rongyuan/boards.rs` | device | which byte means "one colour" differs per board |
+| Light effects, brightness, speed, colour [AK1] | high | yes on nearly all of 234 boards (169 names), a free colour on 32; `protocol/input/rongyuan/boards.rs` | device | which byte means "one colour" differs per board |
 | A colour for each key [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | on the never-sent list |
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
 | Press depth [AK1] | high on magnetic keyboards | yes on about 120 models; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
@@ -183,14 +183,14 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, Ambient, Adaptive [SA1] | high | yes; Adaptive on Buds3 Pro, Buds4, Buds4 Pro; `protocol/galaxy/messages/noise.rs` | device | one model tried |
-| Equalizer [SA4] | high | partly: presets on five models, off on eight; `protocol/galaxy/messages/send_gate.rs` | device | off after the wrong command was once sent; no second source for each model |
+| Equalizer [SA4] | high | partly: presets on eight models, off on five; `protocol/galaxy/messages/send_gate.rs` | device | off after the wrong command was once sent; no second source for each model |
 | Touch controls [SA4] | medium | partly: not on Buds3, Buds3 FE, Buds4, Buds4 Pro; `protocol/galaxy/messages/send_gate.rs` | device | the sources disagree |
 | Voice Detect [SA1] | medium | yes where the model has it, not on the Buds3 FE; `api/galaxy_snapshot.rs` | device | hardly tried |
 | Siren Detect, Adaptive Equalizer [SA1] | medium | no; `api/galaxy_snapshot.rs` | device | not built |
 | 360 Audio [SA6] | medium | no; `api/galaxy_snapshot.rs` | phone | needs the phone's part |
 | Fit test [SA2] | low | no | device and app | not built |
 | Ring the earbuds; map [SA3] | low | partly: ring on five models; `api/session/galaxy/find.rs` | device; map: cloud | the start that is known also rings earbuds in the ear |
-| Gaming mode (low latency) | low | yes on seven models; `api/galaxy_snapshot.rs` | device | one source for the others |
+| Gaming mode (low latency) | low | yes on eight models; `api/galaxy_snapshot.rs` | device | one source for the others |
 | Change over to the device that plays; translation [SA6: translation] | medium | no | cloud and phone | Samsung account |
 
 Samsung has a small Windows app with battery, noise control, equalizer and touch [SA4, SA5]. Which models it takes today is not verified.
@@ -337,7 +337,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 | 2 | Another profile for each program, by itself | G HUB, Options+, Synapse, GG, iCUE | L (M without Wayland) | our own profiles; knowing the program in front; choosing a stored profile and not writing the memory each time |
 | 3 | Macros that the device stores (macros, text and opening a program are there while the app runs, `docs/actions.md`), DPI and profile buttons | the same, Akko, VIA | L (S for DPI and profile buttons where the device has them) | a copy before stored macros are overwritten |
 | 4 | Corsair: change anything at all | iCUE | L | the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
-| 5 | Lights: more effects, a colour for each key, all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | M for one colour everywhere; L for the rest | a colour command for whole devices first; for live effects a rule for lights that cannot be read back |
+| 5 | Lights: more effects, a colour for each key, effects on all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | L | one colour or off on all devices is built (`api/one_colour`, 2026-12-25), with the commands each page has; for live effects a rule for lights that cannot be read back |
 | 6 | Headphone equalizer that works everywhere: eight Galaxy models, Soundcore, JBL, Jabra, Sennheiser, OPPO own bands | most headphone apps | M per brand; L for our own on Windows and macOS | recordings; or our sound correction, which today is Linux only |
 | 7 | Rapid Trigger, SOCD, DKS on magnetic keyboards | Akko, GG, Synapse, iCUE | M for Akko and MonsGeek; L for the others | Akko and MonsGeek: Rapid Trigger has its sources and can be built; for SOCD and DKS a real keyboard must show what they do. The others: two sources first |
 | 8 | Two devices at once: on and off, choose, forget | Sony, Bose, Sennheiser, Soundcore, Nothing | M | a rule for a change that ends our own link: ask first, reconnect, read, then say it worked |
@@ -354,7 +354,7 @@ the DPI and profile actions on mice that have them, where two sources agree.
 | **A. Our own profiles** | a named set of settings for one or more devices, put on by hand, by shortcut or by B. "Office": noise cancelling on, white light, DPI 1000 | the settings of `api/snapshot.rs` and `dc-core/src/input.rs`, which already confirm each change | 2; also Jabra's Moments and most of Sennheiser's Sound Zones |
 | **B. The program in front** | puts on a profile when a program comes to the front | A | 2 |
 | **C. Actions and macros** (built but for gestures and taking buttons over, `docs/actions.md`) | a button types text, opens a program, plays a macro, does a gesture | the shortcuts of `desktop/shortcuts.rs`; taking buttons over per brand | 1, 3 |
-| **D. Lights together** | one colour, or off, on every device; later live effects | `InputSetting::Light` in `dc-core/src/input.rs` | 5 |
+| **D. Lights together** | one colour, or off, on every device: built 2026-12-25; later live effects | `api/one_colour`, `InputSetting::Light` in `dc-core/src/input.rs` | 5 |
 | **E. Export and import** | one file with profiles, keys and equalizer; also for a new computer | `api/input_devices/backups.rs`, `desktop/soundfix/store.rs` | the cloud copies of Options+ and Synapse, without a cloud |
 | **F. Equalizer in the computer** | the same equalizer for every headphone, whatever its maker | `desktop/soundfix.rs` | 6, a part of 10 |
 | **G. Mice and keyboards over Bluetooth** | settings of devices without a receiver | `dc-transport/src/input/` | 1 |
@@ -427,6 +427,10 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
 | 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | nothing: built on 2026-12-25, for the PRO X 2 with sidetone and power-off timer. The Arctis 9 is not settled |
+
+**Open point, one colour on all devices (2026-12-25):** a VIA keyboard that shows an effect our lists have no name for cannot be put back to it: the number is offered only while
+the keyboard has it. So it starts turned off on that page, and Off dims it instead. Sending back the number that the keyboard itself reported is not in this release (the
+coordinator): nobody checked such a value, and the device's own page does not send it.
 
 **The new second source (line 7).** A Vial keyboard changes a knob with `FE 04`, layer, knob, direction, key (two bytes, high first), and reads it with `FE 03`, layer, knob; the answer is
 the key for turning left, then the one for turning right. The numbers and the order agree in two projects:
@@ -575,7 +579,7 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Low battery threshold | Razer | (b) share of 255 or percent | in Synapse choose 15 % and 30 %, recorded: `07 01` | `input/razer/lists.rs` |
 | Lift-off, calibration | Razer | (e) a wrong value spoils the tracking | nothing for now | the same |
 | Second set of buttons (Hypershift) | Razer | (a) for writing it | one button of the second layer changed on a Basilisk V3 Pro and read back: **the owner has this mouse** | `input/razer/buttons.rs` |
-| Macros, new and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
+| New and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
 | Wave, reactive | Razer | (a) for reactive; the V3 Pro does not list wave | Synapse choosing each once on a model that has it (`0F 02`) | `input/razer/lighting.rs` |
 | Live effects, a colour for each key | Razer | (b) and (f) | Synapse's custom effect, recorded, on one keyboard | the same |
 | Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
