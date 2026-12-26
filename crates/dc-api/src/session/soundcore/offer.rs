@@ -8,7 +8,9 @@
 //! action for one earbud alone, the noise control mode it is in) is.
 
 use dc_core::{Brand, Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::eq::{EQ_BLOCK_LENGTH, EqBlock, EqState, HearingBytes, PRESETS};
+use dc_protocol::soundcore::eq::{
+    EQ_BLOCK_LENGTH, EqBlock, EqLayout, EqState, HearingBytes, PRESETS,
+};
 use dc_protocol::soundcore::guard::{MODE_FIELDS, mode_only, not_tried, nothing_sent, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, NcMode, SOUND_MODES_LENGTH, SoundModes,
@@ -180,10 +182,14 @@ impl SoundcoreOffer {
     /// # Errors
     /// The error the session answers with, before a byte is sent.
     pub fn takes(&self, setting: SoundcoreSetting) -> Result<(), ApiError> {
+        let hearing = match self.model.layout.equalizer {
+            Some((_, EqLayout::ShownWithHearing(_, write))) => Some(write),
+            Some((_, EqLayout::Block | EqLayout::Shown(_))) | None => None,
+        };
         let carry = Carry {
             sound_modes: self.sound_modes.as_ref(),
             equalizer: self.equalizer.as_ref(),
-            hearing: Some((HearingBytes::untested(), true)),
+            hearing: hearing.map(|write| (HearingBytes::untested(write), None)),
             cycle: Some(0),
         };
         request_for(setting, &self.readings, carry, self.model).map(drop)

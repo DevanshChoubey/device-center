@@ -259,8 +259,25 @@ pub static SENT: &[Sent] = &[
             ),
         ],
     },
-    // The form of the first Elite 8 Active is older than this setting; that of its successor has it. That is no second
-    // source for this model, so it is only read.
+    // The settings form of the vendor's app has another address for this one (08); on a real pair the app itself wrote it to 04, which decides
+    // (`docs/jabra-id-audit.md`, "Frames").
+    Sent {
+        kind: Kind::Write,
+        command: CONFIG,
+        setting: WEAR,
+        what: "change in-ear detection",
+        sources: [
+            elite8!("In-ear detection, write 13 92 VV", 0x13, 0x92, "272-280"),
+            vendor_form!(
+                "Head_detection",
+                0x13,
+                0x92,
+                "81",
+                "the vendor's app, Elite 8 Active"
+            ),
+        ],
+    },
+    // The form of the first Elite 8 Active is older than this setting; that of its successor has it. The app wrote it to a real first one.
     Sent {
         kind: Kind::Read,
         command: CONFIG,
@@ -268,6 +285,22 @@ pub static SENT: &[Sent] = &[
         what: "ask whether wind noise is reduced",
         sources: [
             elite8!("Reduce wind, read 13 ef 00", 0x13, 0xEF, "259-264"),
+            vendor_form!(
+                "wind_noise_reduction",
+                0x13,
+                0xEF,
+                "209",
+                "the vendor's app, Elite 8 Active Gen 2"
+            ),
+        ],
+    },
+    Sent {
+        kind: Kind::Write,
+        command: CONFIG,
+        setting: WIND,
+        what: "change whether wind noise is reduced",
+        sources: [
+            elite8!("Reduce wind, write 13 ef 00 VV", 0x13, 0xEF, "259-264"),
             vendor_form!(
                 "wind_noise_reduction",
                 0x13,
@@ -425,7 +458,8 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
             [NOISE, MODE, 1 | 2 | 4]
             | [NOISE, LEVEL, 0..=4]
             | [CURVE_ON, 1]
-            | [AUTO_PAUSE, 0, 0 | 1],
+            | [AUTO_PAUSE | WIND, 0, 0 | 1]
+            | [WEAR, 0 | 1],
         ) => true,
         (Kind::Write, DEVICE, [EVENTS, mask @ ..]) => mask == EVENT_MASK,
         // Only the curves of the presets: another gain was never checked on real earbuds here.
@@ -498,6 +532,8 @@ mod tests {
                 (Kind::Read, 0x13, vec![0xBE, 0x02]),
                 (Kind::Read, 0x13, vec![0xEF, 0x00]),
                 (Kind::Write, 0x13, vec![0x7E, 0x01]),
+                (Kind::Write, 0x13, vec![0x92, 0x00]),
+                (Kind::Write, 0x13, vec![0x92, 0x01]),
             ]
         );
     }
@@ -533,19 +569,18 @@ mod tests {
         assert!(write(CONFIG, &[0x8E, 1]).is_err());
         assert!(write(CONFIG, &[0x8E, 0, 0]).is_ok());
         assert!(write(CONFIG, &[0x8E, 0, 1]).is_ok());
-        // the wind and in-ear detection are only read
+        // wind has that byte too, and in-ear detection has none
+        for payload in [&[0xEF, 0, 0][..], &[0xEF, 0, 1], &[0x92, 0], &[0x92, 1]] {
+            assert!(write(CONFIG, payload).is_ok(), "{payload:02x?}");
+        }
         for payload in [
-            &[0xEF, 0, 0][..],
-            &[0xEF, 0, 1],
-            &[0x92, 0],
-            &[0x92, 1],
+            &[0xEF, 0, 2][..],
+            &[0xEF, 1, 1],
+            &[0xEF, 1],
+            &[0x92, 2],
             &[0x92, 0, 1],
         ] {
-            let setting = payload[0];
-            assert_eq!(
-                write(CONFIG, payload),
-                Err(Refusal::NotListed(CONFIG, setting))
-            );
+            assert!(write(CONFIG, payload).is_err(), "{payload:02x?}");
         }
         // auto-answer, auto-mute, sidetone and the sleep timer are on no list
         for setting in [0x91, 0x8F, 0x7C, 0x90] {

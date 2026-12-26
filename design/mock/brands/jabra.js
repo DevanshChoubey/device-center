@@ -8,8 +8,7 @@ const JABRA = {
   eq: () => ({ type: "choice", key: "eq", title: "EQ preset", sub: "Choosing one also turns the equalizer on", value: fv("kit.model") === "custom" ? "custom" : "neutral",
     options: [["neutral", "Neutral"], ["bass", "Bass boost"], ["smooth", "Smooth"], ["speech", "Speech"], ["treble", "Treble boost"], ["energize", "Energize"]],
     words: v => ({ custom: "custom curve", neutral: "Neutral", bass: "Bass boost", smooth: "Smooth", speech: "Speech", treble: "Treble boost", energize: "Energize" })[v] }),
-  WIND: "device-center only reads this setting: one source alone shows it changed on this model",
-  WEAR: "device-center only reads this setting: the sources disagree on where a change of it is sent",
+  pause: () => ({ type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }),
   EQ_NOTE: "The earbuds do not say whether their equalizer is on."
 };
 KIT.brand({
@@ -17,16 +16,17 @@ KIT.brand({
   devices: [
     { id: "jabra", name: "Peak Buds", model: "Jabra Elite 8 Active", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
-        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", value: "on", readOnly: JABRA.WIND }] },
+        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", sub: "Less wind noise outdoors", value: "on" }] },
         { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
         { title: "Controls", rows: [
-          { type: "switch", key: "inear", title: "In-ear detection", value: "on", readOnly: JABRA.WEAR },
-          { type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }] }] }) },
+          { type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" },
+          JABRA.pause()] }] }) },
     { id: "jabra10", name: "Office Buds", model: "Jabra Elite 10", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
-        { title: "Noise control", rows: [JABRA.modes("hear")] },
-        { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE }] }) },
-    { id: "jabra75", name: "Track Buds", model: "Jabra Elite Active 75t", brand: "Jabra", tone: "#8e8e93", about: { firmware: "2.0.0" },
+        { title: "Noise control", rows: [JABRA.modes("hear"), JABRA.level()] },
+        { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
+        { title: "Controls", rows: [JABRA.pause()] }] }) },
+    { id: "jabra75", name: "Track Buds", model: "Jabra Elite 7 Active", brand: "Jabra", tone: "#8e8e93", about: { firmware: "2.0.0" },
       parts: [{ key: "l", label: "Left", pct: null }, { key: "r", label: "Right", pct: null }, { key: "case", label: "Case", pct: 100 }],
       page: () => ({ readOnly: "Device Center only reads this model. Change these in the Jabra Sound+ app.", groups: [
         { title: "Noise control", rows: [{ type: "value", key: "nc", title: "Noise control", value: "Noise Cancelling" }] },
@@ -54,8 +54,8 @@ KIT.brand({
     "jabra-noanswer": ["No answer", { dev: "jabra", f: { "kit.state": "noanswer" } }],
     "jabra-busy": ["Another app holds the channel", { dev: "jabra", f: { "kit.state": "busy" } }],
     "jabra-lost": ["Connection lost", { dev: "jabra", f: { "kit.link": "stale" } }],
-    "jabra-10": ["Elite 10: no level", { dev: "jabra10" }],
-    "jabra-read": ["Elite Active 75t: only read", { dev: "jabra75" }],
+    "jabra-10": ["Elite 10", { dev: "jabra10" }],
+    "jabra-read": ["Elite 7 Active: only read", { dev: "jabra75" }],
     "jabra-name": ["Known by name only", { dev: "jabraname" }],
     "jabra-other": ["Another product than the name says", { dev: "jabraother", f: { "model.read": "none:the device calls itself Jabra Elite 8 Active but answers product id 11846, which is not that model's, so nothing more is sent to it" } }]
   }

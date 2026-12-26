@@ -590,8 +590,8 @@ async fn what_the_recordings_do_not_have_is_refused() {
     let not_for_a_tap = "not confirmed on this model yet, so Device Center does not set it";
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
-    let hearing_test = "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
-                        their equalizer: that could damage a hearing profile";
+    let hearing_test = "this device reports HearID data, and it is not known how to send that back, so this app does not change its \
+                        equalizer: that could damage a hearing profile";
     let disputed = "not confirmed on this model yet, so Device Center does not set it";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),

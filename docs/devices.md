@@ -290,9 +290,10 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx`; in-ear detection and wind noise shown only |
-| Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
-| Earbuds | Jabra | Elite Active 75t, Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G146) and `dcx`; case battery, firmware and equalizer shown only |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx`; case battery and firmware shown |
+| Earbuds | Jabra | Elite Active 75t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G146) and `dcx`; case battery, firmware and equalizer shown only |
 | Headphones | Jabra | Evolve2 55 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling on and off in the app (G146) and `dcx`; battery and firmware shown |
 | Earbuds | Jabra | Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
 | Headphones/Earbuds | Jabra | the other 27 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
@@ -309,9 +310,10 @@ Ported but not yet tried on hardware is **Untested**.
 | Gaming headset (USB dongle) | HyperX | Cloud Alpha Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only (Windows: its usage page is not one of the maker's own, so it is not opened); battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts and automatic power off in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
-| Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
-| Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
-| Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset, balance and voice prompts in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control, balance and voice prompts in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
+| Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; noise control, balance and voice prompts in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Tune Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset, balance and voice prompts in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
 | Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them); the others shown in both and not changed |

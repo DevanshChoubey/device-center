@@ -5,8 +5,10 @@
 //! The vendor UUIDs are from `OpenSCQ30`'s device simulator, and the states are of real ones (`captures/d1202_01.83.txt`,
 //! `d1202c_04.89.txt`, `d1301_01.88.txt`; `docs/soundcore-id-audit.md`, "Vendor UUIDs of the D series").
 
-use super::{Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, flag, shown};
-use crate::soundcore::eq::EqFormat;
+use super::{
+    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, carrying, flag, shown,
+};
+use crate::soundcore::eq::{EqFormat, HearingWrite};
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, button,
@@ -62,6 +64,15 @@ pub(in super::super) const R60I_NC: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore R60i NC",
     series: Series::NoLetter,
     code: [0x20, 0x2c],
+    layout: StateLayout {
+        equalizer: Some(carrying(
+            38,
+            &EqFormat::MAYBE_HEAR_ID,
+            &HearingWrite::R60I_NC,
+        )),
+        spatial_audio: Some(137),
+        ..P31I.layout
+    },
     ..P31I
 };
 

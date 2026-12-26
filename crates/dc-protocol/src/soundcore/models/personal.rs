@@ -4,7 +4,7 @@
 use super::{Body, SoundcoreModel, StateLayout};
 use std::ops::Range;
 
-use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout, HearingBytes, TEST_IN_BLOCK};
+use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout, HearingBytes};
 
 /// Some bytes of a state that say something about the user, and what a recording has in their place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,11 +66,12 @@ impl SoundcoreModel {
             l.limit_volume.map(|at| (at, 3)),
             l.ambient_cycle.map(|at| (at, 1)),
             l.ldac.map(|at| (at, 1)),
+            l.spatial_audio.map(|at| (at, 1)),
         ];
         let equalizer = l.equalizer.into_iter().flat_map(|(start, layout)| {
             let read: Vec<_> = match layout {
                 EqLayout::Block => EQ_READ.to_vec(),
-                EqLayout::Shown(format) | EqLayout::ShownWithHearing(format) => {
+                EqLayout::Shown(format) | EqLayout::ShownWithHearing(format, _) => {
                     format.read().collect()
                 }
             };
@@ -118,13 +119,14 @@ impl SoundcoreModel {
     /// bytes: they are the same for everyone without a test, and the write is only built on them.
     #[must_use]
     pub(in crate::soundcore) fn untested(&self, body: &[u8]) -> Option<Range<usize>> {
-        let Some((start, EqLayout::ShownWithHearing(_))) = self.layout.equalizer else {
+        let Some((start, EqLayout::ShownWithHearing(_, write))) = self.layout.equalizer else {
             return None;
         };
-        HearingBytes::decode(body.get(start..)?)?
+        HearingBytes::decode(write, body.get(start..)?)?
             .is_untested()
             .then(|| {
-                start.saturating_add(TEST_IN_BLOCK.start)..start.saturating_add(TEST_IN_BLOCK.end)
+                let test = write.in_block();
+                start.saturating_add(test.start)..start.saturating_add(test.end)
             })
     }
 

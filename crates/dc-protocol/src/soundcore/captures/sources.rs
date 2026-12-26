@@ -2,7 +2,7 @@
 //! for this test (2026-12-25). `OpenSCQ30` is commit b9d2bab; the other source of each is in `guard::MODEL_SENDS` and `guard::MODE_FIELDS`.
 //! Nothing here is our own output: a body is copied from a frame a source has, or put together by hand from its list of bytes.
 
-use super::super::eq::{EqChange, EqFormat, EqPreset};
+use super::super::eq::{EqChange, EqError, EqFormat, EqPreset, HearingBytes, HearingWrite};
 use super::super::guard::Refusal;
 use super::super::messages::{
     AmbientMode, GestureAction as A, MessageError, NcMode, Request, SoundModes,
@@ -411,6 +411,204 @@ fn the_touch_controls_of_the_others() {
                     "{label}"
                 );
             }
+        }
+    }
+}
+
+/// The equalizer write a state allows: the body, or why there is none.
+fn carried(id: M, state: &[u8], change: EqChange) -> Result<Vec<u8>, EqError> {
+    let (at, layout) = row(id).layout.equalizer.unwrap();
+    let hearing = layout.decode(&state[at..]).unwrap().hearing().unwrap();
+    let request = Request::SetEqualizerWithHearing { change, hearing };
+    match request.frame(row(id)) {
+        Ok(frame) => {
+            assert_eq!(frame.command, 0x0387);
+            Ok(frame.body)
+        }
+        Err(MessageError::Equalizer(error)) => Err(error),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+fn captured(text: &str) -> Vec<u8> {
+    let line = text.lines().find(|l| l.starts_with("< 0101 ")).unwrap();
+    hex(&line[7..].replace(' ', ""))
+}
+
+const fn preset(preset: EqPreset) -> EqChange {
+    EqChange::Preset(preset)
+}
+
+// observed, second hand: SoundcoreNext core/data/a3954-eq-presets.json, c1bf3e6: two bodies of the vendor's app to a Liberty 4 Pro, firmware 04.29. The
+// recorded state (captures/a3954_04.29.txt) has 0 where the app wrote `ff`: its bytes go back as they were read, which the owner of that project
+// did on the same earbuds (.scratch/a3954-settings/issues/04-live-acceptance.md:49-51 and 05-review.md:105-110).
+#[test]
+fn the_equalizer_of_the_liberty_4_pro() {
+    let zero = captured(include_str!("a3954_04.29.txt"));
+    let mut written = zero.clone();
+    for (at, len) in [(68, 9), (78, 9), (93, 9), (103, 9)] {
+        written[at..at + len].fill(0xff);
+    }
+    for (change, body) in [
+        (
+            EqPreset::Rock,
+            "11000000968c6e6e8296a0aa7800968c6e6e8296a0aa7800ffff00ffffffffffffffffff00ffffffffffffffffff000000000000ffffffffffffffffff00ffffffffffffffffff0096008c006e006e0082009600a000aa007800000096008c006e006e0082009600a000aa00780000000000",
+        ),
+        (
+            EqPreset::SoundcoreSignature,
+            "000000007878787878787878780078787878787878787800ffff00ffffffffffffffffff00ffffffffffffffffff000000000000ffffffffffffffffff00ffffffffffffffffff00780078007800780078007800780078007800000078007800780078007800780078007800780000000000",
+        ),
+    ] {
+        let mut body = hex(body);
+        assert_eq!(
+            carried(M::Liberty4Pro, &written, preset(change)),
+            Ok(body.clone())
+        );
+        body[27..72].fill(0);
+        assert_eq!(carried(M::Liberty4Pro, &zero, preset(change)), Ok(body));
+    }
+}
+
+/// A Space One Pro, firmware 04.39, before a write (SoundcoreNext core/data/a3062-eq-custom.json, c1bf3e6; its serial number is zeros there).
+const SPACE_ONE_PRO: &str = "05ff30342e3339303030303030303030303030303030300000787878787878787878001e0000ffffffffffffffffffff0000000000ffffffffffffffffffff000004040f0302510101000532010000010101005a0001010002000000000000";
+
+// observed, second hand: the same file: the body the headphones took, and the state after it. In OpenSCQ30 (a3062/packets/outbound.rs:24-60) an own curve ends in
+// 120 and not in 0; the real one decides.
+#[test]
+fn the_equalizer_of_the_space_one_pro() {
+    let own = EqChange::Custom([3, -3, 6, 0, -6, 2, 0, -2]);
+    let before = hex(SPACE_ONE_PRO);
+    let body = carried(M::SpaceOnePro, &before, own).unwrap();
+    assert_eq!(
+        body,
+        hex(
+            "fefe0000965ab4783c8c78647800000000ffffffffffffffffffff0000000000ffffffffffffffffffff965ab4783c8c7864780000"
+        )
+    );
+    let mut after = before;
+    after[23..25].copy_from_slice(&body[..2]);
+    after[25..35].copy_from_slice(&body[4..14]);
+    assert_eq!(
+        after,
+        hex(
+            "05ff30342e333930303030303030303030303030303030fefe965ab4783c8c786478001e0000ffffffffffffffffffff0000000000ffffffffffffffffffff000004040f0302510101000532010000010101005a0001010002000000000000"
+        )
+    );
+}
+
+/// The state of a Space One without a hearing test: the recorded one (captures/a3035_06.90.txt) with the bytes that a recording blanks as OpenSCQ30's
+/// tests have them (a3035.rs, b9d2bab).
+fn space_one() -> Vec<u8> {
+    let mut state = captured(include_str!("a3035_06.90.txt"));
+    state[36] = 0xff;
+    for at in [38, 53] {
+        state[at..at + 9].fill(0xff);
+        state[at + 9] = 0;
+    }
+    state
+}
+
+// derived-upstream: HeadphoneCatalyst Sources/SoundcoreDriver.swift:141-152, 943c229 (presets chosen on a real Space One, firmware 05.94), and OpenSCQ30
+// a3035/packets/outbound.rs:24-88, b9d2bab. The compressed bands are those of the recorded writes of the other models.
+#[test]
+fn the_equalizer_of_the_space_one() {
+    let body = carried(M::SpaceOne, &space_one(), preset(EqPreset::BassBooster)).unwrap();
+    let start =
+        hex("7e7e0000a0968278787878787800ffff00ffffffffffffffffff000000000000ffffffffffffffffff00");
+    assert_eq!(body[..42], start);
+    let curve = <[u8; 10]>::try_from(&start[4..14]).unwrap();
+    assert_eq!(body[42..52], EqFormat::body(0, &curve)[12..]);
+    assert_eq!(body[52..], [0]);
+    let own = Request::SetEqualizerWithHearing {
+        change: EqChange::Custom([0; 8]),
+        hearing: HearingBytes::untested(&HearingWrite::SPACE_ONE),
+    };
+    assert!(own.frame(row(M::SpaceOne)).is_err());
+}
+
+// observed, second hand: r60i-control docs/protocol.md:423-444 and :479, 2719f54 (set on a real R60i NC, `ff` in the hearing test sent back as `ff`); OpenSCQ30
+// d1202/packets/outbound.rs:19-99, b9d2bab. The recorded state has `ff` in byte 60, which the write would make 0 (:259-261): refused.
+#[test]
+fn the_equalizer_of_the_r60i_nc() {
+    let recorded = captured(include_str!("d1202c_04.89.txt"));
+    let acoustic = preset(EqPreset::Acoustic);
+    assert_eq!(
+        carried(M::R60iNc, &recorded, acoustic),
+        Err(EqError::HearingTest)
+    );
+    let mut state = recorded;
+    state[60] = 0;
+    for (at, byte) in [(82, 0xff), (86, 0xff)] {
+        state[at] = byte;
+    }
+    let curve = hex("a0828c8ca0a0a08c7800");
+    let spaced: Vec<u8> = curve.iter().flat_map(|b| [*b, 0]).collect();
+    let want = [
+        &[1, 0, 0, 0][..],
+        &curve,
+        &curve,
+        &[0, 0],
+        &state[61..107],
+        &spaced,
+        &spaced,
+        &[0, 0],
+    ]
+    .concat();
+    assert_eq!(want.len(), 114);
+    assert_eq!(carried(M::R60iNc, &state, acoustic), Ok(want));
+}
+
+// our rule (docs/soundcore-id-audit.md, "The equalizer that carries HearID"): between two writes on one state nothing differs but the preset and the bands, every
+// HearID byte goes back as read, and a state with another byte there is not written to.
+#[test]
+fn nothing_but_the_bands_differs_and_no_hearing_test_is_written_over() {
+    let mut r60i = captured(include_str!("d1202c_04.89.txt"));
+    r60i[60] = 0;
+    for (id, state, channels) in [
+        (M::Liberty4Pro, captured(include_str!("a3954_04.29.txt")), 2),
+        (M::R60iNc, r60i, 2),
+        (M::SpaceOnePro, hex(SPACE_ONE_PRO), 1),
+        (M::SpaceOne, space_one(), 1),
+    ] {
+        let (at, _) = row(id).layout.equalizer.unwrap();
+        // from the byte before the switch to the genre
+        let test = at + if channels == 2 { 22 } else { 13 };
+        let genre = test + 7 + 20 * channels;
+        let one = carried(id, &state, preset(EqPreset::Pop)).unwrap();
+        let other = carried(id, &state, preset(EqPreset::Jazz)).unwrap();
+        let first = 4 + 10 * channels;
+        let last = first + 2 + 6 + 20 * channels;
+        assert_eq!(one[2..4], state[genre..genre + 2], "{id:?}");
+        assert_eq!(one[first + 2..last], state[test + 1..genre], "{id:?}");
+        assert_eq!(one[first..last], other[first..last], "{id:?}");
+        for changed in test..genre + 2 {
+            let mut state = state.clone();
+            state[changed] ^= 0x01;
+            assert_eq!(
+                carried(id, &state, preset(EqPreset::Pop)),
+                Err(EqError::HearingTest),
+                "{id:?} {changed}"
+            );
+        }
+    }
+}
+
+// derived-upstream, of the vendor's app 6.4.0: OpenSCQ30 a3953/structures.rs:14-46 (A3953CmdService.G1) and a3953.rs:30-84 (CmmBtCmdService.t2,
+// BaseControllerSelectVM.sendClickTypeCmd; each press run on a real Liberty 4, 2026-09-14), b9d2bab. The block is that of captures/a3953_03.23.txt.
+#[test]
+fn wind_noise_and_the_touch_controls_of_the_liberty_4() {
+    let reported = [2, 0x30, 0, 0, 1, 1];
+    let set = |on| modes(M::Liberty4, &reported, |m| m.wind_noise = Some(on));
+    assert_eq!(set(false), [2, 0x30, 0, 0, 0, 1]);
+    for (press, id) in [(Press::Single, 2), (Press::Double, 0), (Press::Triple, 5)] {
+        for side in [Side::Left, Side::Right] {
+            let request = Request::SetGesture {
+                button: Button { press, side },
+                action: A::NoiseControl,
+                current_raw: 0x36,
+            };
+            let side = u8::from(side == Side::Right);
+            assert_eq!(sent(M::Liberty4, &request), (0x0481, vec![side, id, 0x34]));
         }
     }
 }

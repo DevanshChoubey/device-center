@@ -466,17 +466,16 @@ const MODE_ALONE: &str =
     "the noise control mode is the only setting of this model that this app changes yet";
 
 /// The models of which two sources agree on the noise control mode and on nothing else that is written, with the block of a recorded state
-/// (`captures/a3953_03.23.txt`, `a3040_06.34.txt`, `d1402_02.59.txt`).
-fn mode_alone() -> [(&'static SoundcoreModel, Vec<u8>); 3] {
+/// (`captures/a3040_06.34.txt`, `d1402_02.59.txt`).
+fn mode_alone() -> [(&'static SoundcoreModel, Vec<u8>); 2] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [
-        (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
         (row(SoundcoreModelId::SpaceQ45), vec![0, 0x50, 1, 0, 0, 5]),
         (row(SoundcoreModelId::Space2), vec![0, 0x5f, 0xff, 0, 0, 1]),
     ]
 }
 
-// Rules H2 and H3: two sources agree on the mode of these three and on no other change, so the mode is all they take, and every other command says so.
+// Rules H2 and H3: two sources agree on the mode of these two and on no other change, so the mode is all they take, and every other command says so.
 #[test]
 fn a_model_with_two_sources_for_the_mode_takes_the_mode_alone() {
     let reason = MODE_ALONE;
@@ -499,6 +498,7 @@ fn a_model_with_two_sources_for_the_mode_takes_the_mode_alone() {
         assert_mode_is_taken(model, &block);
     }
     for id in [
+        SoundcoreModelId::Liberty4,
         SoundcoreModelId::Liberty4Nc,
         SoundcoreModelId::SpaceA40,
         SoundcoreModelId::P30i,
@@ -547,8 +547,8 @@ const PARTS: [Parts; 11] = [
     (
         SoundcoreModelId::Liberty4,
         &[2, 0x30, 0, 0, 1, 1],
-        &[],
         &[F::WindNoise],
+        &[],
     ),
     (
         SoundcoreModelId::LifeQ30,
@@ -896,6 +896,58 @@ fn a_silence_check_needs_the_host_list() {
 
 // Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
 // one source, and is listed once.
+#[test]
+fn every_entry_says_what_kind_of_source_it_has() {
+    let fields = MODE_FIELDS
+        .iter()
+        .flat_map(|m| m.fields.iter().map(|f| (m.model, 0x0681, f.second, f.kind)));
+    let sends = MODEL_SENDS.iter().flat_map(|m| {
+        let list = match m.sends {
+            Sends::Only(list) => list,
+            Sends::EveryListedId => &[],
+        };
+        list.iter().map(|s| (m.model, s.id, s.second, s.kind))
+    });
+    let mut official = Vec::new();
+    for (model, id, second, kind) in sends.chain(fields) {
+        let label = format!("{model:?} {id:#06x}");
+        assert!(second.agrees_id(id), "{label}");
+        let recorded = matches!(second, Source::Observed { .. });
+        match kind {
+            SourceKind::Official { app, place } => {
+                assert!(
+                    app.starts_with("Soundcore ") && !place.is_empty(),
+                    "{label}"
+                );
+                assert!(!recorded, "{label}");
+                official.push((model, id));
+            }
+            SourceKind::Seen => {}
+            SourceKind::Separate => {
+                let Source::Command { url, .. } = second else {
+                    panic!("{label}: no line");
+                };
+                // the first is OpenSCQ30's or PairFree's; the second is another project
+                assert!(!recorded && !url.contains("Oppzippy"), "{label}");
+            }
+        }
+        if let Source::Command { url, date, .. } = second {
+            assert!(url.contains("/blob/") && url.contains("#L"), "{label}");
+            assert!(date.starts_with("2026-12-"), "{label}");
+        }
+    }
+    official.sort_unstable_by_key(|(m, id)| (format!("{m:?}"), *id));
+    official.dedup();
+    assert_eq!(
+        official,
+        [
+            (SoundcoreModelId::Liberty4, 0x0481),
+            (SoundcoreModelId::Liberty4, 0x0681),
+            (SoundcoreModelId::LifeQ30, 0x0681),
+        ]
+    );
+}
+
 #[test]
 fn every_model_entry_has_two_sources() {
     for (i, m) in MODEL_SENDS.iter().enumerate() {

@@ -318,6 +318,8 @@ pub struct StateLayout {
     /// The LDAC on/off byte, for a model that reports LDAC in its state rather than answering
     /// `01 7f`.
     pub ldac: Option<usize>,
+    /// Whether spatial audio is on, on a model whose equalizer write turns it off.
+    pub spatial_audio: Option<usize>,
 }
 
 /// When the session may send, as upstream does it.
@@ -631,6 +633,7 @@ const LAYOUT: StateLayout = StateLayout {
     cycle_by_link: false,
     equalizer: Some((37, EqLayout::Block)),
     ldac: None,
+    spatial_audio: None,
 };
 
 const BUTTON_ORDER: &[Button] = &[

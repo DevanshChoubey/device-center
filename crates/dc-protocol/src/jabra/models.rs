@@ -322,8 +322,36 @@ macro_rules! hush {
     };
 }
 
+/// The maker's app switching a setting of a real Elite 8 Active, firmware 4.6.0, each read back (Kindleshard's notes, L3-L10 for the app).
+macro_rules! recorded {
+    ($screen:literal, $id:literal, $line:literal) => {
+        Basis::Official {
+            app: "Jabra Sound+ 5.21.0",
+            place: concat!("its ", $screen, " switch, recorded with a real Elite 8 Active"),
+            read_in: at(
+                $screen,
+                $id,
+                concat!(
+                    "https://github.com/Kindleshard/unofficial-jabra-elite-8-active/blob/cb19218d1bf535a738b22f8545177d3b2dba8793/jabra-protocol-notes.md#L",
+                    $line
+                ),
+            ),
+        }
+    };
+}
+
 /// What each change rests on that is not in the guard's own list of sources for the Elite 8 Active and the Elite 10.
 pub static BASES: &[SettingBasis] = &[
+    SettingBasis {
+        product: 11847,
+        setting: 0x92,
+        basis: recorded!("In-ear detection", 0x1392, "272-280"),
+    },
+    SettingBasis {
+        product: 11847,
+        setting: 0xEF,
+        basis: recorded!("Reduce wind", 0x13EF, "255-264"),
+    },
     // hush set the level of a real one and read it back: 0 to 4, 0 is the most (L33-L46). PairFree has the command and the values from the
     // maker's app. The mode has the sources of the guard's list.
     SettingBasis {
@@ -474,7 +502,7 @@ mod tests {
         );
     }
 
-    // Rule H2, per model and setting: each change has something official, or two separate sources. The mode of the Elite 10 and everything of the
+    // Rule H2, per model and setting: each change has something official, or two separate sources. The mode of the Elite 10 and the rest of the
     // Elite 8 Active are in the guard's own list.
     #[test]
     fn every_change_of_a_model_has_a_basis() {
@@ -487,7 +515,10 @@ mod tests {
                     want.extend(equalizer.then_some(0x7D));
                 }
                 Access::Settings { .. } if m.name == "Jabra Elite 10" => want.extend([0xBE, 0x8E]),
-                Access::Settings { .. } => assert_eq!(m.name, "Jabra Elite 8 Active"),
+                Access::Settings { .. } => {
+                    assert_eq!(m.name, "Jabra Elite 8 Active");
+                    want.extend([0x92, 0xEF]);
+                }
             }
             let listed: Vec<_> = BASES
                 .iter()

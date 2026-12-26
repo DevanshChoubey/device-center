@@ -3,10 +3,9 @@
 Every frame the JBL port sends or reads, checked against independent sources. Written 2026-12-21. The lists are in
 `crates/dc-protocol/src/jbl/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests check it.
 
-**Result.** Four models are supported over their own control link: the Live 770NC, the Tune Flex 2 and the Wave Buds 2 with
-settings, the TUNE BUDS read only. Seven reads and six kinds of change are sent, each with two independent sources for every model
-that gets it, at least one of them a capture or a read-back from that model. Every other JBL model keeps the generic Google
-Fast Pair support. Nothing here has been tried on a real device by us.
+**Result.** Five models are supported over their own control link: the Live 770NC, the Tune Flex 2, the Wave Buds 2, the TUNE BUDS and the Tune Buds 2, all with
+settings. Seven reads and six kinds of change are sent. Each change of a model has two owners' programs or captures, or the maker's app with the place in it (`BASES` in `jbl/models.rs`; a test
+fails without either). Every other JBL model keeps the generic Google Fast Pair support. Nothing here has been tried on a real device by us.
 
 ## Sources
 
@@ -23,10 +22,12 @@ copied from any of them. All were read on 2026-12-20, the last two rows on 2026-
 | Omega-Destroyer/PairFree | `0ebba78` | GPL-3.0-or-later | A reading of JBL's app (`docs/jbl/PROTOCOL.md`) and users' device reports (`data/jbl/reports`) |
 | NeoHBz/JBLProtocol4 | `e7a5a50` | MIT | Another protocol, of the Tune 780NC; it only shows that the model is not one of these |
 | ncr/omarchy-headphones | `a342576` | MIT | Another owner's Wave Buds 2: a capture of 2026-09-17 (`docs/captures/jbl-wave-buds-2.txt`), used here for the four modes |
+| gijogadds/JBL-Headphones | `797cb5a` | MIT | **Official** for what a model has: files of JBL Headphones 5.38.2, one per model (`data/models/*.json`, `data/product_feature.json`, `data/product_list.json`), and a reading of the app that names its classes (`REA.md`). Owners report the Tune Buds 2: modes, equalizer, balance (`docs/model-compatibility.md:118`). Read 2026-12-25 |
+| HellzYeahh/earshot | `2da98aa` | MIT | **Official** for the commands: a reading of JBL Headphones 5.37.10 that names the class of each command and the control class of each product id (`docs/research/research_notes/Top brand headset protocols/jbl.md` L88-L135, L322-L360). Its driver derives from jbl-control and is not used. Read 2026-12-25 |
+| Gadgetbridge (mirror pschmitt/Gadgetbridge), `JblTwsSupport.java` | `a96c488` | AGPL-3.0 | The Tune Buds 2 and the Tune Flex 2: the same modes, level, balance and voice prompts. Read 2026-12-25 |
 | emperorbug46/JblTray | `5ccf929` | MIT | The name of a Tune Flex 2 (`src/Startup.cs:35-49`), no frames |
 
-HellzYeahh/earshot is derived from jbl-control and c8dhjp4tyv-bit/jbl-wave-buds2-firmware-research has no licence that we found:
-neither is a source here. PairFree's noise control table names duskyme's work, so on the Tune Flex 2 the two count as one; there the
+c8dhjp4tyv-bit/jbl-wave-buds2-firmware-research has no licence that we found and is no source here. PairFree's noise control table names duskyme's work, so on the Tune Flex 2 the two count as one; there the
 second source is OpenHeadphones.
 
 ## Evidence by model
@@ -34,9 +35,10 @@ second source is OpenHeadphones.
 | Bluetooth name (exact) | Product id | Read | Changed | Not offered, and why |
 | :--- | :--- | :--- | :--- | :--- |
 | JBL Live 770NC | `20CE` | battery, firmware, noise control, equalizer, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off | the four modes, the six presets, spatial sound, low-volume equalizer (jblcli and jbl-ctl); balance, VoiceAware, voice prompts, automatic power off (jbl-ctl and PairFree) | equalizer off: jbl-ctl alone. Noise cancelling level: no source on this model |
-| JBL Tune Flex 2 | `210E` | batteries, firmware, noise control, its level, equalizer | the four modes, the level 1 to 7, the six presets (duskyme and OpenHeadphones) | equalizer off: the two send different payloads. Spatial sound and SafeSound: no change was ever read back |
-| JBL Wave Buds 2 | `2100` | batteries, firmware, noise control | the four modes (omarchy-headphones' capture, each reported back; jbl-control `README.md:33` on hardware). Off is `10 01 00 02 00 03 00` in both (capture L65, `bin/jbl/protocol.py:138`) and not the `13` of the others, which no source shows on this model | Equalizer: the answer in the log is cut off, and jbl-control sends a calibration of -1 where the others send 0; a user's report (`2100_2.9.0_0.24.2.txt`) shows a stored curve with -1. The level: the earbuds left the question unanswered in the log |
-| JBL TUNE BUDS | `20B9` | batteries, firmware, noise control (one user's report, `20B9_6.1.0.txt`) | nothing | every change: no source ever changed anything on this model |
+| JBL Tune Flex 2 | `210E` | batteries, firmware, noise control, its level, equalizer, voice prompts, balance | the four modes, the level 1 to 7, the six presets (duskyme and OpenHeadphones); voice prompts and balance (official: `jbl_tune_flex_2.json`, and Gadgetbridge has both) | equalizer off: the two send different payloads. Spatial sound, VoiceAware and automatic power off: this family has another command for them (`06` with a number), which this app does not build, and the readings differ on VoiceAware |
+| JBL Wave Buds 2 | `2100` | batteries, firmware, noise control, voice prompts, balance | the four modes (omarchy-headphones' capture, each reported back; jbl-control `README.md:33` on hardware). Off is `10 01 00 02 00 03 00` in both (capture L65, `bin/jbl/protocol.py:138`) and not the `13` of the others, which no source shows on this model. Voice prompts and balance (official: `jbl_wave_buds_2.json`; jbl-control switched the prompts on a real one) | VoiceAware: jbl-control sends another last byte. Equalizer: the answer in the log is cut off, and jbl-control sends a calibration of -1 where the others send 0; a user's report (`2100_2.9.0_0.24.2.txt`) shows a stored curve with -1. The level: the earbuds left the question unanswered in the log |
+| JBL TUNE BUDS | `20B9` | batteries, firmware, noise control (one user's report, `20B9_6.1.0.txt`), voice prompts, balance | the four modes, voice prompts, balance (official: `jbl_tune_buds.json`, class `u3.bes.TuneBudsControl`). **Nobody is known to have tried a change** | equalizer: the app has other curves for this model (`jbl_tune_buds_tws.json`), which nobody published. VoiceAware and automatic power off: the readings give two forms |
+| JBL Tune Buds 2 | `210C` | batteries, firmware, noise control, its level, equalizer, voice prompts, balance | the four modes, the level, the six presets, voice prompts, balance (official: `jbl_tune_buds_2.json` and `product_feature.json:57-61`, class `u3.protocol3.TuneBuds2Control`) | as the Tune Flex 2 |
 
 Not supported, and never sent anything of this protocol: the models on Airoha chips (Live Buds 3, Tour Pro 3, Wave Beam 2), those of
 "protocol 4" (Tune 780NC, Endurance Peak 4), other models of this protocol without a report of their own (Tune 720BT), and the Chinese
@@ -44,7 +46,7 @@ Live 770NC (`20CF`).
 
 ## Not supported
 
-A name that is not one of the four in the table is not recognised as JBL here (one `-LE` at its end is left out, see "Recognition"). JBL sells several protocols under similar
+A name that is not one of the five in the table is not recognised as JBL here (one `-LE` at its end is left out, see "Recognition"). JBL sells several protocols under similar
 names, so nothing is guessed from "JBL" alone. Such a device is read over Fast Pair if it lists that service, as before.
 
 ## Recognition
@@ -140,11 +142,17 @@ usage statistics (PairFree section 8; jblcli blocks the first two as well, jbl-c
 and one user reported that it does not work on the TUNE BUDS), `34` voice assistant (restarts the device), `80` and `81` audio and
 video mode (drops the link). It builds nothing that is not on its allowlist.
 
-## Looked at again under the rule of two sources (2026-12-25)
+## Opened under the rule of 2026-12-25
 
-- **TUNE BUDS: still read only.** Every project that has a change for them read it in JBL's app, which is one source.
-- **Off for the equalizer** of the Live 770NC and the Tune Flex 2: as before, one source, or two that differ.
-- **Tune Buds 2 (`210C`), which this app does not have:** Gadgetbridge (mirror `a96c488`, AGPL-3.0) and gijogadds/JBL-Headphones (`797cb5a`) both name it. It could join with a mock and its own check; it was not in this work.
+One official source is enough (H2 in `engineering-rules.md`). The files of the maker's app say which settings a model has, and two readings name the commands:
+
+- **The device decides.** A setting is offered only once the earbuds answered its question in the form we know; each change is read back.
+- **The presets.** `REA.md` has other numbers for two of them than the app's own file next to it (`data/presets/standard_preset_eq.json`). The file, and jblcli's capture, are ours.
+- **What nobody is known to have tried** is said under the page and in `dcx`: every change of the TUNE BUDS, the balance of the Wave Buds 2, the voice prompts and the balance of the Tune Flex 2, and the
+  level and the voice prompts of the Tune Buds 2.
+- **Off for the equalizer** of the Live 770NC and the Tune Flex 2 stays closed: one source, or two that differ.
+- **Other models of this protocol** are in the same files (Tune Beam 2, Vibe Buds 2, Vibe Flex 2, Wave Flex 2, Tune Beam, Tune Flex, Live Pro 2, Live 670NC and more). None is added here: each needs its own check
+  and the coordinator's word.
 
 ## Left out
 

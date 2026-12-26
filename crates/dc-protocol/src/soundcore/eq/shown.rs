@@ -8,7 +8,7 @@
 
 use super::{
     Channel, EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqChange, EqError, EqPreset, EqState,
-    HearIdKind, HearingBytes, PRESET_CUSTOM, band_byte, drc_channel,
+    HearIdKind, HearingBytes, HearingWrite, PRESET_CUSTOM, band_byte, drc_channel,
 };
 
 /// Where the `HearID` bytes are, from the start of the equalizer.
@@ -255,8 +255,8 @@ pub enum EqLayout {
     Block,
     /// Read field by field. A write needs nothing of it.
     Shown(&'static EqFormat),
-    /// Read field by field, with the `HearID` bytes kept because a write carries them back: the Space A40.
-    ShownWithHearing(&'static EqFormat),
+    /// Read field by field, with the `HearID` bytes kept because a write carries them back.
+    ShownWithHearing(&'static EqFormat, &'static HearingWrite),
 }
 
 /// The equalizer of a state.
@@ -277,9 +277,9 @@ impl EqLayout {
         match self {
             Self::Block => EqBlock::decode(bytes).map(Equalizer::Block),
             Self::Shown(format) => format.decode(bytes).map(Equalizer::Shown),
-            Self::ShownWithHearing(format) => Some(Equalizer::ShownWithHearing(
+            Self::ShownWithHearing(format, write) => Some(Equalizer::ShownWithHearing(
                 format.decode(bytes)?,
-                HearingBytes::decode(bytes)?,
+                HearingBytes::decode(write, bytes)?,
             )),
         }
     }

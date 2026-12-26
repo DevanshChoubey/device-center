@@ -4,9 +4,9 @@
 
 use super::{
     Body, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank,
-    flag, recognised, shown,
+    carrying, flag, recognised, shown,
 };
-use crate::soundcore::eq::EqFormat;
+use crate::soundcore::eq::{EqFormat, HearingWrite};
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -215,7 +215,12 @@ pub(in super::super) const LIBERTY_4_PRO: SoundcoreModel = SoundcoreModel {
         ldac: Some(141),
         sound_modes: Some((125, &ModesFormat::LIBERTY_4_PRO)),
         buttons: Some((116, &ButtonFormat::ONE_BYTE)),
-        equalizer: Some(shown(44, &EqFormat::TWO_CHANNELS)),
+        equalizer: Some(carrying(
+            44,
+            &EqFormat::TWO_CHANNELS,
+            &HearingWrite::LIBERTY_4_PRO,
+        )),
+        spatial_audio: Some(148),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],

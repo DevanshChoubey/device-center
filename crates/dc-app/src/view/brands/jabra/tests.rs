@@ -198,43 +198,10 @@ fn an_elite_8_active_has_every_setting() {
     let to = |switch, on| Some(set(JabraSetting::Switch(switch, on)));
     assert_eq!(
         switches,
-        [("Pause when taken out", to(Switch::AutoPause, true))]
-    );
-}
-
-// `jabra`: these two have a value and the reason, and no control.
-#[test]
-fn an_elite_8_active_shows_two_settings_without_a_control() {
-    let (g, _) = groups(&device(ELITE_8, all()));
-    let read: Vec<_> = g
-        .iter()
-        .flat_map(|g| &g.rows)
-        .filter_map(|r| match r {
-            Row::Value(v) => Some((v.title.as_str(), v.value.as_deref(), v.sub.as_deref())),
-            Row::ModeStrip(_)
-            | Row::Choice(_)
-            | Row::Slider(_)
-            | Row::Switch(_)
-            | Row::Reason(_) => None,
-        })
-        .collect();
-    assert_eq!(
-        read,
         [
-            (
-                "Reduce wind",
-                Some("On"),
-                Some(
-                    "Device Center only reads this setting: one source alone shows it changed on this model."
-                )
-            ),
-            (
-                "In-ear detection",
-                Some("On"),
-                Some(
-                    "Device Center only reads this setting: the sources disagree on where a change of it is sent."
-                )
-            ),
+            ("Reduce wind", to(Switch::ReduceWind, false)),
+            ("In-ear detection", to(Switch::InEarDetection, false)),
+            ("Pause when taken out", to(Switch::AutoPause, true))
         ]
     );
 }

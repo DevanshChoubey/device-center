@@ -383,7 +383,7 @@ fn hearing_test_data_keeps_the_equalizer_of_a_space_a40() {
     let (now, why) = shown(&groups, "Equalizer");
     assert!(now.is_some(), "what plays is still shown");
     let why = why.expect("a reason");
-    assert!(why.starts_with("These earbuds report HearID data"), "{why}");
+    assert!(why.starts_with("This device reports HearID data"), "{why}");
     assert!(!targets(&groups).iter().any(|t| matches!(
         t,
         Setting::Soundcore(SoundcoreSetting::EqPreset(_) | SoundcoreSetting::EqCustom(_))
@@ -465,10 +465,7 @@ fn a_q20i_takes_rock() {
 // guard.rs MODE_ONLY: one control, the rest values, and the reason once, at the end of the page.
 #[test]
 fn a_model_that_takes_the_mode_only_says_so_once() {
-    for (which, confirmed) in [
-        (LIBERTY_4, CONFIRMED_NOTE),
-        (SPACE_2, CONFIRMED_NOTE_HEADPHONES),
-    ] {
+    for (which, confirmed) in [(SPACE_2, CONFIRMED_NOTE_HEADPHONES)] {
         let (groups, footnote) = drawn(&device(which));
         assert!(
             targets(&groups)

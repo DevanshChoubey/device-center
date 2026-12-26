@@ -93,25 +93,19 @@ impl JabraFeature {
     }
 }
 
-const NO_FRAMES: &str = "device-center knows this Jabra model by name only: no source shows what \
-                         a real one answers over Bluetooth, so nothing is sent to it";
+const NO_FRAMES: &str = "device-center knows this Jabra model by name only: it is not known what it \
+                         answers over Bluetooth, so nothing is sent to it";
 const OTHER_PROTOCOL: &str = "device-center knows this Jabra model by name only: it speaks another \
-                              protocol, which no source shows on a real one, so nothing is sent \
-                              to it";
-const CHANGE_NOT_SEEN: &str = "device-center only reads this model: no two sources agree on a \
-                               change for it";
+                              protocol, which is not known well enough, so nothing is sent to it";
+const CHANGE_NOT_SEEN: &str =
+    "device-center only reads this model: it is not known how it takes a change";
 const EQ_NOT_SEEN: &str =
-    "device-center only reads this setting: no two sources agree on a change of it for this model";
-const EQ_NOT_READ: &str = "no two sources show the equalizer of this model";
+    "device-center only reads this setting: it is not known how this model takes a change of it";
+const EQ_NOT_READ: &str = "it is not known how this model reports its equalizer";
 /// Why a noise mode of a model is not set.
-pub(crate) const MODE_NOT_SEEN: &str = "no two sources have this noise mode for this model";
-const LEVEL_NOT_SEEN: &str =
-    "no source shows the HearThrough level of this model changed on a real one";
-const SWITCH_NOT_SEEN: &str = "no source shows this setting of this model changed on a real one";
-const WEAR_DISPUTED: &str = "device-center only reads this setting: the sources disagree on where a \
-                             change of it is sent";
-const WIND_ONE_SOURCE: &str =
-    "device-center only reads this setting: one source alone shows it changed on this model";
+pub(crate) const MODE_NOT_SEEN: &str = "it is not known whether this model has this noise mode";
+const LEVEL_NOT_SEEN: &str = "it is not known how this model takes a HearThrough level";
+const SWITCH_NOT_SEEN: &str = "it is not known how this model takes this setting";
 const SIDE_NOT_SEEN: &str = "this model reports the level of the earbud that holds the link, and \
                              device-center cannot tell which of the two that is";
 
@@ -147,12 +141,10 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
             JabraFeature::Switch(switch) if !reads(switches, switch) => Some(SWITCH_NOT_SEEN),
-            JabraFeature::Switch(Switch::InEarDetection) => Some(WEAR_DISPUTED),
-            JabraFeature::Switch(Switch::ReduceWind) => Some(WIND_ONE_SOURCE),
             JabraFeature::NoiseMode
             | JabraFeature::HearThroughLevel
             | JabraFeature::Equalizer
-            | JabraFeature::Switch(Switch::AutoPause) => None,
+            | JabraFeature::Switch(_) => None,
         },
     }
 }
@@ -374,10 +366,7 @@ mod tests {
             ]
             .map(|f| change_refused(named(name), f).is_none())
         };
-        assert_eq!(
-            open("Jabra Elite 8 Active"),
-            [true, true, true, false, true, false]
-        );
+        assert_eq!(open("Jabra Elite 8 Active"), [true; 6]);
         assert_eq!(
             open("Jabra Elite 10"),
             [true, true, true, false, true, false]

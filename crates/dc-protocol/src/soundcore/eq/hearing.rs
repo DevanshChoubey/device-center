@@ -1,55 +1,150 @@
 // derived-upstream (facts only, no code): the order of the state and of the write is that of OpenSCQ30, lib/src/devices/soundcore/
 // a3936/packets/state_update_packet.rs:97-100, common/structures/custom_hear_id.rs:81-120 and
-// common/packet/outbound/set_equalizer_and_custom_hear_id.rs:60-113, commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
+// common/packet/outbound/set_equalizer_and_custom_hear_id.rs:60-113; for the other models a3062, a3035, a3954 and d1202 packets/outbound.rs,
+// commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
 // observed, second hand: the values are those of the vendor's app in PairFree, data/soundcore/reports/A3936_06.43.txt, commit
-// 0ebba7871fb916dfbd3cf61c94c54fe7cfde4951, GPL-3.0.
+// 0ebba7871fb916dfbd3cf61c94c54fe7cfde4951, GPL-3.0 (Space A40), and of the real devices in the sources each constant names.
 
-//! The equalizer write of the Space A40 (`03 87`, 92 bytes), which carries the hearing test (`HearID`) back.
+//! The equalizer write that carries the hearing test (`HearID`) back (`03 87`): the Space A40, Liberty 4 Pro, R60i NC, Space One and Space One Pro.
 //!
-//! The recording has seven of these writes, all to earbuds without a hearing test. The write has a byte for the
-//! gender, which no state reports: it is `ff` in all seven, and nothing shows what the vendor's app puts there for a user with
-//! a test (`OpenSCQ30` sends 0 to every one). So the body is built only for earbuds that report exactly what those of
-//! the recording did. With anything else there the write is refused, and nobody's hearing profile is written over.
+//! The write has two bytes before `HearID` that no state reports in full (on the Space A40 the gender and the age), and nothing shows what the
+//! vendor's app puts there for a user with a test. So the body is built only for devices that report exactly what those of the
+//! sources did: `HearID` off, no curves, no time and no genre. With anything else the write is refused, and nobody's hearing profile is
+//! written over. Every `HearID` byte goes back as it was read.
 
 use std::fmt;
 
-use super::{EQ_BLOCK_LENGTH, EqChange, EqError, EqFormat, drc_channel};
+use super::{EqChange, EqError, EqFormat, drc_channel};
 
-/// Length of the body: one byte less than the Liberty 4 NC's, which has one more at the end.
-const BODY_LENGTH: usize = 92;
-/// Where the bytes start in the equalizer block of the state: after the preset and the two channels.
-const START: usize = 22;
-/// The age, the switch, the two curves, their time, the type and the two custom curves.
-const TEST_LENGTH: usize = 47;
-/// The gender in every recorded write. The state has no byte for it.
-const GENDER: u8 = 0xFF;
+/// The longest run of `HearID` bytes: the switch, two curves, the time, the type, two custom curves and the genre.
+const MOST: usize = 48;
+/// The time, the type and the genre, with the switch.
+const FIXED: usize = 8;
+/// The bytes of a curve.
+const CURVE: usize = 10;
 
-/// A curve that is not there: `ff` nine times and a 0, as the earbuds report it and the vendor's app sends it.
-const ABSENT: [u8; 10] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0];
+/// A curve that is not there: `ff` nine times and a 0, as earbuds report it and the vendor's app sends it.
+const ABSENT: [u8; CURVE] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0];
+/// The same on a Space One Pro and an R60i NC.
+const ALL_FF: [u8; CURVE] = [0xff; CURVE];
+/// The same on a Liberty 4 Pro.
+const ALL_ZERO: [u8; CURVE] = [0; CURVE];
 
-/// What the earbuds of the recording report: no age, `HearID` off, no curves, no time, type 0 and genre 0.
-const UNTESTED: HearingBytes = HearingBytes {
-    age: 0xFF,
-    switch: 0,
-    curves: [ABSENT; 2],
-    time: [0; 4],
-    kind: 0,
-    custom: [ABSENT; 2],
-    genre: [0; 2],
-};
+/// The copy of the curve at the end of the body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CurveCopy {
+    /// After compression.
+    Compressed,
+    /// The curve itself.
+    Same,
+    /// The curve itself, with a 0 after each band.
+    Spaced,
+}
+
+/// How a model's write carries `HearID`, and what a device without a hearing test reports.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HearingWrite {
+    /// The ids and the bands.
+    format: &'static EqFormat,
+    /// The two bytes before the switch.
+    before: [u8; 2],
+    /// What the state may have in the byte before the switch. Another value would be changed by the write.
+    reported: &'static [u8],
+    /// The curves that say there is no test.
+    curves: &'static [[u8; CURVE]],
+    /// The times that say so.
+    times: &'static [[u8; 4]],
+    /// The types that say so.
+    kinds: &'static [u8],
+    /// The last band of an own curve, which is not shown. That of a preset is 0.
+    last_of_own: u8,
+    copy: CurveCopy,
+    /// The zeros at the end.
+    zeros: usize,
+}
+
+impl HearingWrite {
+    /// The Space A40: 92 bytes. The recording has seven of these writes, all to earbuds without a hearing test, with `ff` for the gender.
+    pub const SPACE_A40: Self = Self {
+        format: &EqFormat::TWO_CHANNELS,
+        before: [0xFF, 0xFF],
+        reported: &[0xFF],
+        curves: &[ABSENT],
+        times: &[[0; 4]],
+        kinds: &[0],
+        last_of_own: 120,
+        copy: CurveCopy::Compressed,
+        zeros: 0,
+    };
+    /// The Liberty 4 Pro: 114 bytes. Two writes of the vendor's app are recorded (`SoundcoreNext` `core/data/a3954-eq-presets.json`, c1bf3e6), and
+    /// its owner set two presets and an own curve from a state with 0 in every `HearID` byte (`a3954-settings/issues/04` and `05`).
+    pub const LIBERTY_4_PRO: Self = Self {
+        reported: &[0, 0xFF],
+        curves: &[ALL_ZERO, ABSENT],
+        copy: CurveCopy::Spaced,
+        zeros: 2,
+        ..Self::SPACE_A40
+    };
+    /// The R60i NC: 114 bytes. `r60i-control` `docs/protocol.md:423-444` and `:479` (2719f54) set presets and an own curve on a real one. It reported `ff`
+    /// before the switch and 0 after the write (`:259-261`), so a state with `ff` there is not written to: no source has a write that keeps it.
+    pub const R60I_NC: Self = Self {
+        format: &EqFormat::MAYBE_HEAR_ID,
+        before: [0, 0],
+        reported: &[0],
+        curves: &[ABSENT, ALL_FF],
+        times: &[[0; 4], [0xFF, 0, 0, 0]],
+        kinds: &[0, 0xFF],
+        ..Self::LIBERTY_4_PRO
+    };
+    /// The Space One Pro: 53 bytes. `SoundcoreNext` `core/data/a3062-eq-custom.json` and `a3062-eq-presets.json` have the state before and after a write to
+    /// a real one: nothing but the preset and the bands differs. An own curve ends in 0 there; `OpenSCQ30` has 120, and the real one decides.
+    pub const SPACE_ONE_PRO: Self = Self {
+        format: &EqFormat::ONE_CHANNEL_HEAR_ID,
+        before: [0, 0],
+        reported: &[0],
+        curves: &[ALL_FF, ABSENT],
+        last_of_own: 0,
+        copy: CurveCopy::Same,
+        zeros: 1,
+        ..Self::SPACE_A40
+    };
+    /// The Space One: 53 bytes. `HeadphoneCatalyst` `Sources/SoundcoreDriver.swift:141-152` (943c229), whose author chose presets on a real one.
+    pub const SPACE_ONE: Self = Self {
+        format: &EqFormat::ONE_CHANNEL_HEAR_ID,
+        zeros: 1,
+        ..Self::SPACE_A40
+    };
+
+    /// Where the switch is, from the preset.
+    const fn switch(&self) -> usize {
+        match self.format.hear_id {
+            Some(at) => at.switch,
+            None => 0,
+        }
+    }
+
+    /// The `HearID` bytes from the switch to the genre.
+    const fn length(&self) -> usize {
+        FIXED.saturating_add(self.format.channels.saturating_mul(CURVE).saturating_mul(2))
+    }
+
+    /// The bytes of `HearID` and the one before it in an equalizer block, but for the genre.
+    pub(in crate::soundcore) const fn in_block(&self) -> std::ops::Range<usize> {
+        let switch = self.switch();
+        switch.saturating_sub(1)..switch.saturating_add(self.length()).saturating_sub(2)
+    }
+}
 
 /// The `HearID` bytes of a state, as reported: a write puts them back.
 ///
 /// `Debug` prints only whether there is a hearing test: the bytes are its result.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct HearingBytes {
+    write: &'static HearingWrite,
+    /// The byte before the switch.
     age: u8,
-    switch: u8,
-    curves: [[u8; 10]; 2],
-    time: [u8; 4],
-    kind: u8,
-    custom: [[u8; 10]; 2],
-    genre: [u8; 2],
+    /// From the switch to the genre; 0 after the model's length.
+    bytes: [u8; MOST],
 }
 
 impl fmt::Debug for HearingBytes {
@@ -68,88 +163,161 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
 }
 
 impl HearingBytes {
-    /// The bytes of earbuds without a hearing test, which are the only ones a write is built on.
+    /// The bytes of a device without a hearing test, which are the only ones a write is built on.
     #[must_use]
-    pub const fn untested() -> Self {
-        UNTESTED
+    pub fn untested(write: &'static HearingWrite) -> Self {
+        let mut out = vec![0];
+        let absent = write.curves.first().unwrap_or(&ABSENT);
+        out.extend((0..write.format.channels).flat_map(|_| *absent));
+        out.extend([0; 5]);
+        out.extend((0..write.format.channels).flat_map(|_| *absent));
+        let mut bytes = [0; MOST];
+        for (to, from) in bytes.iter_mut().zip(out) {
+            *to = from;
+        }
+        Self {
+            write,
+            age: write.reported.first().copied().unwrap_or_default(),
+            bytes,
+        }
     }
 
     /// Reads them from the equalizer block of a state, which starts at the preset. `None` if `block` is too short.
     #[must_use]
-    pub fn decode(block: &[u8]) -> Option<Self> {
-        let mut rest = block.get(START..EQ_BLOCK_LENGTH)?;
-        let test = Self::take_test(&mut rest)?;
+    pub fn decode(write: &'static HearingWrite, block: &[u8]) -> Option<Self> {
+        let switch = write.switch();
+        let read = block.get(switch..switch.checked_add(write.length())?)?;
+        let mut bytes = [0; MOST];
+        bytes.get_mut(..read.len())?.copy_from_slice(read);
         Some(Self {
-            genre: take(&mut rest)?,
-            ..test
+            write,
+            age: *block.get(switch.checked_sub(1)?)?,
+            bytes,
         })
     }
 
-    /// All but the genre, in the order that the state and the write share.
-    fn take_test(rest: &mut &[u8]) -> Option<Self> {
-        let [age, switch] = take(rest)?;
-        let curves = [take(rest)?, take(rest)?];
-        let time = take(rest)?;
-        let [kind] = take(rest)?;
-        let custom = [take(rest)?, take(rest)?];
-        Some(Self {
-            age,
+    /// Whether they were read for a model with this write.
+    #[must_use]
+    pub fn is_for(&self, write: &HearingWrite) -> bool {
+        self.write == write
+    }
+
+    /// The switch, the curves, the time, the type, the custom curves and the genre.
+    fn parts(&self) -> Option<Parts<'_>> {
+        let curves = self.write.format.channels.checked_mul(CURVE)?;
+        let mut rest = self.bytes.get(..self.write.length())?;
+        let [switch] = take(&mut rest)?;
+        let (first, mut rest) = rest.split_at_checked(curves)?;
+        let time = take(&mut rest)?;
+        let [kind] = take(&mut rest)?;
+        let (custom, mut rest) = rest.split_at_checked(curves)?;
+        let genre = take(&mut rest)?;
+        Some(Parts {
             switch,
-            curves,
+            first,
             time,
             kind,
             custom,
-            genre: [0; 2],
+            genre,
         })
     }
 
-    /// Whether these are the bytes of the recorded earbuds, which have no hearing test.
+    /// Whether these are the bytes of a device of the sources, which had no hearing test.
     #[must_use]
     pub fn is_untested(&self) -> bool {
-        *self == UNTESTED
+        let w = self.write;
+        self.parts().is_some_and(|p| {
+            let absent = |c: &[u8]| w.curves.iter().any(|known| known == c);
+            p.switch == 0
+                && w.reported.contains(&self.age)
+                && w.times.contains(&p.time)
+                && w.kinds.contains(&p.kind)
+                && p.genre == [0; 2]
+                && p.first
+                    .chunks(CURVE)
+                    .chain(p.custom.chunks(CURVE))
+                    .all(absent)
+        })
     }
 
-    /// The body of the set command (`03 87`) for `change`: the preset, the genre, the curve for each earbud, the gender, the
-    /// hearing test as reported, and the curve after compression for each earbud.
+    /// The body of the set command (`03 87`) for `change`: the preset, the genre, the curve for each earbud, two bytes, the
+    /// hearing test as reported, and the curve for each earbud again, in the form of the model.
     ///
     /// # Errors
-    /// [`EqError::HearingTest`] when the earbuds report anything but what those of the recording do,
+    /// [`EqError::HearingTest`] when the device reports anything but what those of the sources do,
     /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
     pub fn set_body(&self, change: EqChange) -> Result<Vec<u8>, EqError> {
-        if !self.is_untested() {
-            return Err(EqError::HearingTest);
+        let w = self.write;
+        let parts = self
+            .parts()
+            .filter(|_| self.is_untested())
+            .ok_or(EqError::HearingTest)?;
+        let (id, mut channel) = w.format.id_and_channel(change)?;
+        if let (EqChange::Custom(_), Some(last)) = (change, channel.last_mut()) {
+            *last = w.last_of_own;
         }
-        let (id, channel) = EqFormat::TWO_CHANNELS.id_and_channel(change)?;
-        let compressed = drc_channel(&channel);
-        let mut out = Vec::with_capacity(BODY_LENGTH);
-        out.extend_from_slice(&id.to_le_bytes());
-        out.extend_from_slice(&self.genre);
-        out.extend_from_slice(&channel);
-        out.extend_from_slice(&channel);
-        out.extend_from_slice(&[GENDER, self.age, self.switch]);
-        out.extend(self.curves.iter().flatten());
-        out.extend_from_slice(&self.time);
-        out.push(self.kind);
-        out.extend(self.custom.iter().flatten());
-        out.extend_from_slice(&compressed);
-        out.extend_from_slice(&compressed);
+        let both = |curve: Vec<u8>| curve.repeat(w.format.channels);
+        let mut out = id.to_le_bytes().to_vec();
+        out.extend(parts.genre);
+        out.extend(both(channel.to_vec()));
+        out.extend(w.before);
+        out.push(parts.switch);
+        out.extend(parts.first);
+        out.extend(parts.time);
+        out.push(parts.kind);
+        out.extend(parts.custom);
+        out.extend(both(match w.copy {
+            CurveCopy::Compressed => drc_channel(&channel).to_vec(),
+            CurveCopy::Same => channel.to_vec(),
+            CurveCopy::Spaced => channel.iter().flat_map(|band| [*band, 0]).collect(),
+        }));
+        out.extend(std::iter::repeat_n(0, w.zeros));
         Ok(out)
     }
 }
 
-/// Whether `body` is a write of this kind with no hearing test in it, so that it holds nothing personal.
-pub(in crate::soundcore) fn untested_write(body: &[u8]) -> bool {
-    let read = || {
-        let mut rest = body.get(2..)?;
-        let genre = take(&mut rest)?;
-        // the two curves
-        let _: [u8; 20] = take(&mut rest)?;
-        let [gender] = take(&mut rest)?;
-        let test = HearingBytes::take_test(&mut rest)?;
-        Some((gender, HearingBytes { genre, ..test }))
-    };
-    body.len() == BODY_LENGTH && read() == Some((GENDER, UNTESTED))
+struct Parts<'a> {
+    switch: u8,
+    first: &'a [u8],
+    time: [u8; 4],
+    kind: u8,
+    custom: &'a [u8],
+    genre: [u8; 2],
 }
 
-/// Where the hearing test is in an equalizer block that has none, but for the genre.
-pub(in crate::soundcore) const TEST_IN_BLOCK: std::ops::Range<usize> = START..START + TEST_LENGTH;
+/// The writes of [`HearingWrite`]s have three lengths. Whether `body` is one of them with no hearing test in it, so that it holds nothing
+/// personal.
+pub(in crate::soundcore) fn untested_write(body: &[u8]) -> bool {
+    [
+        &HearingWrite::SPACE_A40,
+        &HearingWrite::LIBERTY_4_PRO,
+        &HearingWrite::R60I_NC,
+        &HearingWrite::SPACE_ONE_PRO,
+        &HearingWrite::SPACE_ONE,
+    ]
+    .into_iter()
+    .any(|w| is_untested_write(w, body).unwrap_or(false))
+}
+
+fn is_untested_write(w: &'static HearingWrite, body: &[u8]) -> Option<bool> {
+    let curves = w.format.channels.checked_mul(CURVE)?;
+    let copies = match w.copy {
+        CurveCopy::Compressed | CurveCopy::Same => curves,
+        CurveCopy::Spaced => curves.checked_mul(2)?,
+    };
+    // the preset and the genre, the curves, the two bytes
+    let test = curves.checked_add(6)?;
+    let end = test.checked_add(w.length().checked_sub(2)?)?;
+    if body.len() != end.checked_add(copies)?.checked_add(w.zeros)? {
+        return Some(false);
+    }
+    let mut bytes = [0; MOST];
+    let read = [body.get(test..end)?, body.get(2..4)?].concat();
+    bytes.get_mut(..read.len())?.copy_from_slice(&read);
+    let sent = HearingBytes {
+        write: w,
+        age: *w.reported.first()?,
+        bytes,
+    };
+    Some(body.get(test.checked_sub(2)?..test)? == w.before && sent.is_untested())
+}

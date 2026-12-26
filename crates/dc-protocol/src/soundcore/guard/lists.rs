@@ -12,7 +12,7 @@
 
 use super::{
     Carried, FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffActions,
-    OffFlag, OffModel, OffNcMode, OffPowerOff, OffPreset, Sends, SentId,
+    OffFlag, OffModel, OffNcMode, OffOwnCurve, OffPowerOff, OffPreset, Sends, SentId, SourceKind,
 };
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::messages::{GestureAction, ModeField, NcMode, SoundcoreAutoPowerOff};
@@ -44,6 +44,7 @@ const fn state_request(first: &'static str, capture: &'static str) -> ModelSend 
         id: 0x0101,
         first,
         second: Source::Observed { capture },
+        kind: SourceKind::Seen,
     }
 }
 
@@ -53,6 +54,7 @@ const fn recorded(id: u16, first: &'static str, capture: &'static str) -> ModelS
         id,
         first,
         second: Source::Observed { capture },
+        kind: SourceKind::Seen,
     }
 }
 
@@ -67,6 +69,21 @@ const fn read_at_line(
         id,
         first,
         second: at_line(id, name, url),
+        kind: SourceKind::Separate,
+    }
+}
+
+/// The same for a line that reads the maker's app and names the place in it.
+const fn official(
+    id: u16,
+    first: &'static str,
+    name: &'static str,
+    url: &'static str,
+    kind: SourceKind,
+) -> ModelSend {
+    ModelSend {
+        kind,
+        ..read_at_line(id, first, name, url)
     }
 }
 
@@ -386,7 +403,21 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 id: 0x0681,
                 first: "OpenSCQ30 a3953/structures.rs:14-46 (A3953CmdService.G1 of the vendor's app 6.4.0), b9d2bab",
                 second: A3953_WRITE,
+                kind: SourceKind::Official {
+                    app: "Soundcore 6.4.0 and 3.3.0",
+                    place: "A3953CmdService, the noise control write",
+                },
             },
+            official(
+                0x0481,
+                "OpenSCQ30 a3953.rs:30-39, b9d2bab: CmmBtCmdService.t2 and BaseControllerSelectVM.sendClickTypeCmd of the vendor's app 6.4.0",
+                "BUTTON_CONFIGURATION_SETTINGS, each press run on a real Liberty 4, 2026-09-14",
+                "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953.rs#L30-L84",
+                SourceKind::Official {
+                    app: "Soundcore 6.4.0",
+                    place: "CmmBtCmdService.t2, called by BaseControllerSelectVM.sendClickTypeCmd",
+                },
+            ),
         ]),
     },
     ModelSends {
@@ -508,6 +539,7 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 id: 0x0681,
                 first: "PairFree docs/soundcore/PROTOCOL.md:711-712 (A3954CmdService.M0 of the vendor's app 5.0.35), 629c134",
                 second: A3954_WRITE,
+                kind: SourceKind::Seen,
             },
             read_at_line(
                 0x1082,
@@ -527,6 +559,12 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 "wearing detection, 01 81, set and read back on an A3954",
                 "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/a3954-settings/issues/04-live-acceptance.md#L57",
             ),
+            read_at_line(
+                0x0387,
+                "OpenSCQ30 a3954/packets/outbound.rs:24-108, b9d2bab",
+                "two 03 87 of the vendor's app to a Liberty 4 Pro, firmware 04.29",
+                "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/core/data/a3954-eq-presets.json#L1-L40",
+            ),
         ]),
     },
     ModelSends {
@@ -540,6 +578,10 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 id: 0x0681,
                 first: "OpenSCQ30 a3028.rs:25 and common/packet/outbound/set_sound_modes.rs:9, b9d2bab",
                 second: A3028_WRITE,
+                kind: SourceKind::Official {
+                    app: "Soundcore 2.9.9",
+                    place: "its own 06 81 frames, sent over Bluetooth",
+                },
             },
             read_at_line(
                 0x0281,
@@ -586,12 +628,19 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 id: 0x0681,
                 first: "OpenSCQ30 a3062.rs:39 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
                 second: A3062_WRITE,
+                kind: SourceKind::Seen,
             },
             read_at_line(
                 0x0186,
                 "OpenSCQ30 a3062.rs:51-53 and common/packet/outbound/set_auto_power_off.rs, b9d2bab",
                 "auto power off, 01 86, moved and restored on an A3062",
                 "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/windows-complete/issues/05-live-acceptance.md#L111-L118",
+            ),
+            read_at_line(
+                0x0387,
+                "OpenSCQ30 a3062/packets/outbound.rs:24-60, b9d2bab",
+                "03 87, set on a real one, with the state before and after",
+                "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/core/data/a3062-eq-custom.json#L1-L40",
             ),
         ]),
     },
@@ -687,6 +736,12 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 "modePacket, 06 81, confirmed on an A3035",
                 "https://github.com/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/Sources/SoundcoreDriver.swift#L1-L129",
             ),
+            read_at_line(
+                0x0387,
+                "OpenSCQ30 a3035/packets/outbound.rs:24-88, b9d2bab",
+                "eqPacket, 03 87, presets chosen on a real one",
+                "https://github.com/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/Sources/SoundcoreDriver.swift#L141-L152",
+            ),
         ]),
     },
     ModelSends {
@@ -752,6 +807,12 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 "OpenSCQ30 d1202.rs:72 and common/packet/outbound.rs:50, b9d2bab",
                 "10 82, set and read back on a real one",
                 "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L483",
+            ),
+            read_at_line(
+                0x0387,
+                "OpenSCQ30 d1202/packets/outbound.rs:19-99, b9d2bab",
+                "03 87, 114 bytes, set on a real one and read back",
+                "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L423-L444",
             ),
         ]),
     },
@@ -872,6 +933,7 @@ const fn field(field: ModeField, first: &'static str, capture: &'static str) -> 
         field,
         first,
         second: Source::Observed { capture },
+        kind: SourceKind::Seen,
     }
 }
 
@@ -933,11 +995,26 @@ pub const MODE_FIELDS: &[ModeFields] = &[
     // as they are in OpenSCQ30; PairFree names them and gives no limit.
     ModeFields {
         model: SoundcoreModelId::Liberty4,
-        fields: &[FieldSend {
-            field: ModeField::Ambient,
-            first: "OpenSCQ30 a3953/structures.rs:39, and a3953.rs:287 (states of one device in each mode), b9d2bab",
-            second: A3953_WRITE,
-        }],
+        fields: &[
+            FieldSend {
+                field: ModeField::Ambient,
+                first: "OpenSCQ30 a3953/structures.rs:39, and a3953.rs:287 (states of one device in each mode), b9d2bab",
+                second: A3953_WRITE,
+                kind: SourceKind::Official {
+                    app: "Soundcore 6.4.0 and 3.3.0",
+                    place: "A3953CmdService, the noise control write",
+                },
+            },
+            FieldSend {
+                field: ModeField::WindNoise,
+                first: "OpenSCQ30 a3953/structures.rs:14-46 (A3953CmdService.G1 of the vendor's app 6.4.0), b9d2bab",
+                second: A3953_WRITE,
+                kind: SourceKind::Official {
+                    app: "Soundcore 6.4.0 and 3.3.0",
+                    place: "A3953CmdService, the noise control write",
+                },
+            },
+        ],
         carried: &[
             Carried {
                 at: 1,
@@ -958,6 +1035,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 field: ModeField::Ambient,
                 first: "PairFree docs/soundcore/PROTOCOL.md:709-717, 629c134",
                 second: A3954_WRITE,
+                kind: SourceKind::Seen,
             },
             FieldSend {
                 field: ModeField::WindNoise,
@@ -967,6 +1045,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "wind noise suppression, 06 81, set and read back on an A3954",
                     "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/a3954-settings/issues/04-live-acceptance.md#L42-L48",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -998,6 +1077,10 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 field: ModeField::Ambient,
                 first: "OpenSCQ30 common/structures/sound_modes.rs:51-65, b9d2bab",
                 second: A3028_WRITE,
+                kind: SourceKind::Official {
+                    app: "Soundcore 2.9.9",
+                    place: "its own 06 81 frames, sent over Bluetooth",
+                },
             },
             FieldSend {
                 field: ModeField::NcMode,
@@ -1007,6 +1090,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "ANC, 06 81: transport 0, outdoor 1, indoor 2",
                     "https://github.com/DamienStaebler/SoundcoreDesktop/blob/afbcb0c1585dd132e20c5410030c30ef5b3047b1/SoundcoreAPI.py#L106-L125",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -1032,6 +1116,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             field: ModeField::Ambient,
             first: "OpenSCQ30 a3062/structures.rs:42-53, b9d2bab",
             second: A3062_WRITE,
+            kind: SourceKind::Seen,
         }],
         carried: &[
             Carried {
@@ -1074,6 +1159,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 "06 81, the seven bytes of the state with another mode",
                 "https://github.com/ncr/omarchy-headphones/blob/beb14a25716bac4aa62151943801deb31547f534/docs/captures/soundcore-liberty-5.txt#L46-L69",
             ),
+            kind: SourceKind::Separate,
         }],
         carried: &[
             Carried {
@@ -1119,6 +1205,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 "SetSoundModes, 06 81, on a real one",
                 "https://github.com/ncr/omarchy-headphones/blob/beb14a25716bac4aa62151943801deb31547f534/PROTOCOL.md#L1747-L1761",
             ),
+            kind: SourceKind::Separate,
         }],
         carried: &[
             Carried {
@@ -1161,6 +1248,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 "A3040SoundModeUpdateCommand, 06 81",
                 "https://github.com/gmallios/SoundcoreManager/blob/131ac405a1a372c689e6952e3b1b11f89ba4e54d/soundcore-lib/src/devices/a3040/sound_mode_update_command.rs#L15-L51",
             ),
+            kind: SourceKind::Separate,
         }],
         carried: &[
             Carried {
@@ -1204,6 +1292,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "modePacket and setNoise, 06 81, confirmed on an A3035",
                     "https://github.com/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/Sources/SoundcoreDriver.swift#L105-L129",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::NcMode,
@@ -1213,6 +1302,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "modePacket and setNoise, 06 81, confirmed on an A3035",
                     "https://github.com/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/Sources/SoundcoreDriver.swift#L105-L129",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::ManualLevel,
@@ -1222,6 +1312,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "modePacket and setNoise, 06 81, confirmed on an A3035",
                     "https://github.com/ikramulkayes/HeadphoneCatalyst/blob/943c2291c459e39fc9df7b66ab69d03ccec33cc0/Sources/SoundcoreDriver.swift#L105-L129",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -1261,6 +1352,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "encodeAdvancedAudioMode",
                     "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/soundcore/protocol/impl/v1/SoundcoreProtocolImplV1.java#L782-L828",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::ManualLevel,
@@ -1270,6 +1362,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "encodeAdvancedAudioMode",
                     "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/soundcore/protocol/impl/v1/SoundcoreProtocolImplV1.java#L782-L828",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::Transparency,
@@ -1279,6 +1372,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "encodeAdvancedAudioMode",
                     "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/soundcore/protocol/impl/v1/SoundcoreProtocolImplV1.java#L782-L828",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::NcMode,
@@ -1288,6 +1382,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "encodeAdvancedAudioMode",
                     "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/soundcore/protocol/impl/v1/SoundcoreProtocolImplV1.java#L782-L828",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::WindNoise,
@@ -1297,6 +1392,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "encodeAdvancedAudioMode",
                     "https://github.com/pschmitt/Gadgetbridge/blob/a96c48882117e5b9414ba6f3fc9c529e21ae6d0a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/soundcore/protocol/impl/v1/SoundcoreProtocolImplV1.java#L782-L828",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -1334,6 +1430,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::ManualLevel,
@@ -1343,6 +1440,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::NcMode,
@@ -1352,6 +1450,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::Transport,
@@ -1361,6 +1460,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::Transparency,
@@ -1370,6 +1470,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::WindNoise,
@@ -1379,6 +1480,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "06 81, each field set and read back on a real one",
                     "https://github.com/dewly-justice/r60i-control/blob/2719f545a38da2f404419005990aa67d303da508/docs/protocol.md#L470-L478",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -1430,6 +1532,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "CommandType.NOISE, 06 81, recorded frames",
                     "https://github.com/binoverfl0w/SoundCoreLifeP3/blob/1709b0ba5f1b6990bde59e6ff405953e831c51e1/src/LifeP3Client.py#L14-L19",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::NcMode,
@@ -1439,6 +1542,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "CommandType.NOISE, 06 81, recorded frames",
                     "https://github.com/binoverfl0w/SoundCoreLifeP3/blob/1709b0ba5f1b6990bde59e6ff405953e831c51e1/src/LifeP3Client.py#L14-L19",
                 ),
+                kind: SourceKind::Separate,
             },
             FieldSend {
                 field: ModeField::Transparency,
@@ -1448,6 +1552,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                     "CommandType.NOISE, 06 81, recorded frames",
                     "https://github.com/binoverfl0w/SoundCoreLifeP3/blob/1709b0ba5f1b6990bde59e6ff405953e831c51e1/src/LifeP3Client.py#L14-L19",
                 ),
+                kind: SourceKind::Separate,
             },
         ],
         carried: &[
@@ -1495,10 +1600,17 @@ pub const NOT_BUILT: &[NotBuilt] = &[NotBuilt {
 /// Equalizer presets that are shown but not written.
 pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
     preset: EqPreset::Rock,
-    recorded_for: &[SoundcoreModelId::Q20i],
+    recorded_for: &[SoundcoreModelId::Q20i, SoundcoreModelId::Liberty4Pro],
     others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
-             +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md). A recording of the vendor's app with a Q20i has +4 and \
-             +5 dB",
+             +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md). Recordings of the vendor's app with a Q20i and a \
+             Liberty 4 Pro have +4 and +5 dB",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
+}];
+
+/// Models whose own curve is not set.
+pub const OFF_OWN_CURVES: &[OffOwnCurve] = &[OffOwnCurve {
+    model: SoundcoreModelId::SpaceOne,
+    others: "HeadphoneCatalyst (943c229) took its bytes from OpenSCQ30 and says that a real one took its presets, not a curve",
     reason: "not confirmed on this model yet, so Device Center does not set it",
 }];
 

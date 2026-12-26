@@ -179,8 +179,9 @@ fn opened(name: &str) -> Option<&'static [usize]> {
     const CURVE: usize = 11;
     Some(match name {
         "Space 2" | "Space Q45" => &[],
+        "Liberty 4" => &[WIND],
         "Liberty 5" => &[GAMING],
-        "Liberty 4 Pro" => &[PROMPT, OFF, WIND],
+        "Liberty 4 Pro" => &[PROMPT, OFF, WIND, PRESET, CURVE],
         "Space One Pro" => &[OFF],
         "Liberty 3 Pro" => &[TONE, KIND],
         "Sport X20" => &[TONE, SURROUND, OFF],
@@ -222,8 +223,8 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Space A40", S::Transport(_)) => return lacks("transport mode"),
         // the state these tests read, a3936_05.33.txt, has 0 where the recorded earbuds have ff (`recorded.rs` has their writes)
         ("Space A40", S::EqPreset(_) | S::EqCustom(_)) => {
-            "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
-             their equalizer: that could damage a hearing profile"
+            "this device reports HearID data, and it is not known how to send that back, so this app does not change its \
+             equalizer: that could damage a hearing profile"
         }
         ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
         ("P30i / R50i NC", S::Transparency(_)) => {
@@ -237,10 +238,6 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::AutoPowerOff(_)) => return lacks("auto power off"),
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
-        // two sources have the mode for this one and nothing else (docs/soundcore-id-audit.md)
-        ("Liberty 4", _) => {
-            "the noise control mode is the only setting of this model that this app changes yet"
-        }
         _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })

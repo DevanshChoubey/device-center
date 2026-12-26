@@ -140,6 +140,8 @@ pub struct State {
     pub equalizer: Option<Equalizer>,
     /// The LDAC byte of a model that reports it in the state, raw (`1` is on).
     pub ldac: Option<u8>,
+    /// Whether spatial audio is on, raw (`1` is on), on a model whose equalizer write turns it off.
+    pub spatial_audio: Option<u8>,
 }
 
 /// What a state says about one earbud being there to report.
@@ -365,6 +367,7 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         sound_modes,
         equalizer,
         ldac: opt(l.ldac)?,
+        spatial_audio: opt(l.spatial_audio)?,
     })
 }
 
@@ -477,7 +480,7 @@ pub enum Request {
     SetEqualizer(Box<EqBlock>),
     /// Set the equalizer of a model whose state is not carried back (`02 83`, or `02 81` on the Life Q30: [`EqSet`]).
     SetEqualizerDrc(EqChange),
-    /// Set the equalizer of the Space A40 (`03 87`, in another arrangement than the block's).
+    /// Set the equalizer of a model whose write carries the hearing test back (`03 87`, in other arrangements than the block's).
     SetEqualizerWithHearing {
         /// The change.
         change: EqChange,
@@ -558,17 +561,15 @@ impl Request {
             // two arrangements share this command, so the row decides which one a model takes
             Request::SetEqualizer(block) => match model.layout.equalizer {
                 Some((_, EqLayout::Block)) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
-                Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) | None => {
+                Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(..))) | None => {
                     Err(MessageError::NotOnModel { what: "equalizer" })
                 }
             },
             Request::SetEqualizerWithHearing { change, hearing } => match model.layout.equalizer {
-                Some((_, EqLayout::ShownWithHearing(_))) => {
+                Some((_, EqLayout::ShownWithHearing(_, write))) if hearing.is_for(write) => {
                     Ok(frame(cmd::SET_EQUALIZER, hearing.set_body(*change)?))
                 }
-                Some((_, EqLayout::Shown(_) | EqLayout::Block)) | None => {
-                    Err(MessageError::NotOnModel { what: "equalizer" })
-                }
+                Some(_) | None => Err(MessageError::NotOnModel { what: "equalizer" }),
             },
             Request::SetEqualizerDrc(change) => {
                 let Some((_, EqLayout::Shown(format))) = model.layout.equalizer else {

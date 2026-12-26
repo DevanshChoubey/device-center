@@ -4,11 +4,10 @@
 (() => {
   const ONE = "Not confirmed on this model yet, so Device Center only shows it.";
   const NONE = "Not confirmed on this model yet, so Device Center only shows it.";
-  const HEARING = "These earbuds report HearID data that no recording shows how to send back, so this app does not change their equalizer: that could damage a hearing profile.";
+  const HEARING = "This device reports HearID data, and it is not known how to send that back, so this app does not change its equalizer: that could damage a hearing profile.";
   const ROCK = "Not offered: Rock. Not confirmed on this model yet, so Device Center does not set it.";
   const HOUR = "Not offered: Auto power off after 1 h. Not confirmed on this model yet, so Device Center does not set it.";
   const ALONE = "Take both earbuds out of the case to change a touch control.";
-  const MODE_ONLY = "The noise control mode is the only setting of this model that this app changes yet.";
   const READ_ONLY = "Device Center only shows the settings of this model. Change them in the Soundcore app.";
   const APP = "Change it in the Soundcore app";
   const PRESETS = ["Soundcore Signature", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Podcast", "Dance", "Deep", "Electronic", "Flat", "Hip-Hop", "Jazz", "Latin", "Lounge", "Piano", "Pop", "R&B", "Rock", "Small Speakers", "Spoken Word", "Treble Booster", "Treble Reducer"];
@@ -65,17 +64,18 @@
           { title: "Equalizer", rows: [eq("Soundcore Signature", true)] }] }) },
       { id: "sc-l4", name: "Quay Buds", model: "Soundcore Liberty 4", brand: "Soundcore", cls: "earbuds", tone: "#e58fb1", parts: [], about: { firmware: "03.23" },
         page: () => ({ groups: [
-          { title: "Noise control", rows: [strip("transparency"), val("Wind noise reduction", "Off")] },
+          { title: "Noise control", rows: [strip("transparency"), sw("wind", "Wind noise reduction", "off")] },
           { title: "Equalizer", rows: [val("Equalizer", "Soundcore Signature")] },
-          { title: "Touch controls", rows: [...both("Single", "Nothing", "Nothing", []), ...both("Double", "Play or pause", "Play or pause", []), ...both("Triple", "Previous track", "Next track", [])].map(r => val(r.title, r.value)).concat(val("Noise control cycle", CYCLE[0])) },
+          { title: "Touch controls", rows: [...both("Single", "Nothing", "Nothing", ACT), ...both("Double", "Play or pause", "Play or pause", ACT), ...both("Triple", "Previous track", "Next track", ACT), val("Noise control cycle", CYCLE[0])] },
           { title: "Settings", rows: [val("Auto play and pause", "On"), val("Wearing tone", "On"), { type: "value", title: "Low battery prompt", value: null, sub: "It is not known which firmware of this model has this setting." }, val("Auto power off", "Off")] },
-          { title: "Connection", rows: [val("LDAC", "Off", APP), val("Dual connection", "On", APP)] }], note: `Every setting shows what the earbuds last confirmed. ${MODE_ONLY}` }) },
+          { title: "Connection", rows: [val("LDAC", "Off", APP), val("Dual connection", "On", APP)] }] }) },
       { id: "sc-l4pro", name: "Weir Buds", model: "Soundcore Liberty 4 Pro", brand: "Soundcore", cls: "earbuds", tone: "#a9b7d1", parts: buds(96, 98, 100), about: { firmware: "04.29" },
         page: () => ({ groups: [
-          { title: "Noise control", rows: [strip("nc"), val("Wind noise reduction", "On")], note: "Changing the mode also changes how strong it is: noise cancelling and transparency go to their end of the scale. Set another strength in the Soundcore app." },
-          { title: "Equalizer", rows: [val("Equalizer", "Custom")] },
-          { title: "Settings", rows: [val("Auto play and pause", "Off"), val("Auto power off", "30 min")] },
-          { title: "Connection", rows: [val("LDAC", "On", APP), val("Dual connection", "On", APP)] }], note: `Every setting shows what the earbuds last confirmed. ${MODE_ONLY}` }) },
+          { title: "Noise control", rows: [strip("nc"), sw("wind", "Wind noise reduction", "on")], note: "Changing the mode also changes how strong it is: noise cancelling and transparency go to their end of the scale. Set another strength in the Soundcore app." },
+          { title: "Equalizer", rows: [eq("Custom", true)] },
+          curve([2, 1, 0, 0, 0, 0, 0, 0]),
+          { title: "Settings", rows: [sw("play", "Auto play and pause", "off"), pick("off", "Auto power off", "30 min", ["Off", "10 min", "20 min", "30 min", "1 h"])] },
+          { title: "Connection", rows: [val("LDAC", "On", APP), val("Dual connection", "On", APP)] }] }) },
       { id: "sc-p40i", name: "Slate Buds", model: "Soundcore P40i", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(100, 100, 80), about: { firmware: "01.61" },
         page: () => ({ readOnly: READ_ONLY, groups: [
           { title: "Noise control", rows: [val("Noise control", "Noise Cancelling"), val("Noise cancelling type", "Adaptive"), val("Noise cancelling level", "5"), val("Adaptive level", "3", "Set by the earbuds in the Adaptive type"), val("Scene", "Outdoor"), val("Transparency type", "Vocal"), val("Wind noise reduction", "On")] },
@@ -109,7 +109,7 @@
       "soundcore-p30i-normal": ["P30i / R50i NC in Normal", { dev: "sc-p30i", f: { mode: "normal" } }],
       "soundcore-checking": ["Model not known yet", { dev: "sc-check" }],
       "soundcore-q20i": ["Q20i", { dev: "sc-q20i" }],
-      "soundcore-modeonly": ["Liberty 4: the mode only", { dev: "sc-l4" }],
+      "soundcore-modeonly": ["Liberty 4", { dev: "sc-l4" }],
       "soundcore-readonly": ["P40i: display only", { dev: "sc-p40i" }]
     }
   });

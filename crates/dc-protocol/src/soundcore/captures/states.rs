@@ -227,14 +227,14 @@ const LISTED: &[(SoundcoreModelId, &[u16])] = &[
         ],
     ),
     (SoundcoreModelId::Q20i, &[0x0101, 0x0681, 0x0283]),
-    (SoundcoreModelId::Liberty4, &[0x0101, 0x0681]),
+    (SoundcoreModelId::Liberty4, &[0x0101, 0x0681, 0x0481]),
     (SoundcoreModelId::Space2, &[0x0101, 0x0681]),
     (SoundcoreModelId::SpaceQ45, &[0x0101, 0x0681]),
-    (SoundcoreModelId::SpaceOne, &[0x0101, 0x0681]),
+    (SoundcoreModelId::SpaceOne, &[0x0101, 0x0681, 0x0387]),
     (SoundcoreModelId::Liberty5, &[0x0101, 0x0681, 0x1085]),
     (
         SoundcoreModelId::Liberty4Pro,
-        &[0x0101, 0x0681, 0x1082, 0x0186, 0x0181],
+        &[0x0101, 0x0681, 0x1082, 0x0186, 0x0181, 0x0387],
     ),
     (
         SoundcoreModelId::Liberty3Pro,
@@ -247,11 +247,14 @@ const LISTED: &[(SoundcoreModelId, &[u16])] = &[
     (SoundcoreModelId::V20i, &[0x0101, 0x0186, 0x0187, 0x0481]),
     (
         SoundcoreModelId::R60iNc,
-        &[0x0101, 0x0681, 0x0481, 0x0186, 0x0183, 0x1082],
+        &[0x0101, 0x0681, 0x0481, 0x0186, 0x0183, 0x1082, 0x0387],
     ),
     (SoundcoreModelId::LifeP3, &[0x0101, 0x0681, 0x0283]),
     (SoundcoreModelId::LifeQ30, &[0x0101, 0x0681, 0x0281]),
-    (SoundcoreModelId::SpaceOnePro, &[0x0101, 0x0681, 0x0186]),
+    (
+        SoundcoreModelId::SpaceOnePro,
+        &[0x0101, 0x0681, 0x0186, 0x0387],
+    ),
 ];
 
 /// The entry of [`LISTED`], else the state alone.

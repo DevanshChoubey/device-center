@@ -24,6 +24,7 @@ macro_rules! capture {
 
 const LIBERTY_5: &str = capture!("a3957_03.90.txt");
 const LIBERTY_4_PRO: &str = capture!("a3954_04.29.txt");
+const LIBERTY_4: &str = capture!("a3953_03.23.txt");
 const LIBERTY_3_PRO: &str = capture!("a3952_04.96.txt");
 const SPORT_X20: &str = capture!("a3968_01.65.txt");
 const LIFE_P3: &str = capture!("a3939_12.14.txt");
@@ -42,7 +43,14 @@ async fn takes(code: [u8; 2], capture: &str, setting: S, sent: (&str, &str), aft
 }
 
 /// A model, its recorded state, a change, where the block is, and the block with the change.
-const MODES: [([u8; 2], &str, S, usize, &str); 12] = [
+const MODES: [([u8; 2], &str, S, usize, &str); 13] = [
+    (
+        [0x39, 0x53],
+        LIBERTY_4,
+        S::WindNoise(false),
+        121,
+        "02 30 00 00 00 01",
+    ),
     (
         [0x39, 0x57],
         LIBERTY_5,
@@ -217,6 +225,14 @@ async fn a_touch_control_of_the_opened_models() {
     // the high half, for one earbud alone, stays as it was
     for (code, capture, setting, body, at, after) in [
         (
+            [0x39, 0x53],
+            LIBERTY_4,
+            setting(Press::Double, GestureAction::Next),
+            "00 00 33",
+            109,
+            "33",
+        ),
+        (
             [0x39, 0x52],
             LIBERTY_3_PRO,
             setting(Press::Double, GestureAction::Previous),
@@ -262,6 +278,90 @@ async fn an_equalizer_preset_of_the_life_p3_and_the_life_q30() {
     let q30 = "01 00 a0 82 8c 8c a0 a0 a0 8c";
     let preset = S::EqPreset(EqPreset::Acoustic);
     takes([0x30, 0x28], LIFE_Q30, preset, ("02 81", q30), (2, q30)).await;
+}
+
+/// A Space One Pro without a hearing test, firmware 04.39: SoundcoreNext core/data/a3062-eq-custom.json (c1bf3e6), its serial number is zeros there.
+const SPACE_ONE_PRO_BEFORE: &str = "< 0101 05 ff 30 34 2e 33 39 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 1e 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 04 04 0f 03 02 51 01 01 00 05 32 01 00 00 01 01 01 00 5a 00 01 01 00 02 00 00 00 00 00 00";
+
+// observed, second hand: the body that a real Space One Pro took and the state after it, from the same file; and Rock of the vendor's app on a Liberty 4 Pro
+// (core/data/a3954-eq-presets.json), with 0 where the state has 0, as its owner sent it.
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_whose_write_carries_the_hearing_test() {
+    let own = S::EqCustom([3, -3, 6, 0, -6, 2, 0, -2]);
+    let sent = "fe fe 00 00 96 5a b4 78 3c 8c 78 64 78 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 96 5a b4 78 3c 8c 78 64 78 00 00";
+    let after = "fe fe 96 5a b4 78 3c 8c 78 64 78 00";
+    let serial = SPACE_ONE_PRO_BEFORE.replace(
+        "30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30",
+        "33 30 36 32 30 30 30 30 30 30 30 30 30 30 30 30",
+    );
+    takes([0x30, 0x62], &serial, own, ("03 87", sent), (23, after)).await;
+
+    let rock = "96 8c 6e 6e 82 96 a0 aa 78 00";
+    let spaced = "96 00 8c 00 6e 00 6e 00 82 00 96 00 a0 00 aa 00 78 00 00 00";
+    let test = vec!["00"; 45].join(" ");
+    let sent = format!("11 00 00 00 {rock} {rock} ff ff 00 {test} {spaced} {spaced} 00 00");
+    let after = format!("11 00 {rock}");
+    let preset = S::EqPreset(EqPreset::Rock);
+    takes(
+        [0x39, 0x54],
+        LIBERTY_4_PRO,
+        preset,
+        ("03 87", &sent),
+        (44, &after),
+    )
+    .await;
+}
+
+// our rules A2 and H1: earbuds in the case, spatial audio that the change would turn off, and a byte that it would change: nothing is sent, and the page has
+// the reason.
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_that_cannot_be_carried_back_whole_is_not_changed() {
+    for (code, capture, at, value, reason) in [
+        (
+            [0x39, 0x54],
+            LIBERTY_4_PRO,
+            1,
+            0,
+            "take both earbuds out of the case",
+        ),
+        ([0x39, 0x54], LIBERTY_4_PRO, 148, 1, "spatial audio is on"),
+        (
+            [0x39, 0x54],
+            LIBERTY_4_PRO,
+            70,
+            0x80,
+            "this device reports HearID data",
+        ),
+        (
+            [0x20, 0x2c],
+            R60I,
+            60,
+            0xff,
+            "this device reports HearID data",
+        ),
+        (
+            [0x30, 0x62],
+            SPACE_ONE_PRO,
+            36,
+            0xff,
+            "this device reports HearID data",
+        ),
+    ] {
+        let mut body = body_of(capture);
+        body[at] = value;
+        let state = frame_hex(0x0101, body);
+        let text = format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n");
+        let mut h = start_model(row(code), &text, None).await;
+        let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+        let shown = s.soundcore.as_ref().unwrap().reported_off.equalizer.clone();
+        assert!(shown.unwrap().starts_with(reason), "{at}");
+        let answer = h.set(Setting::Soundcore(S::EqPreset(EqPreset::Pop))).await;
+        let Err(ApiError::NotSupported { reason: said }) = answer.await.unwrap() else {
+            panic!("{at}: sent");
+        };
+        assert!(said.starts_with(reason), "{said}");
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
 }
 
 // our rule A2: while HearID is on another curve plays than the preset, and no source shows what a change does then. The state is the recorded

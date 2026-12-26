@@ -1118,7 +1118,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
   segments and a line that said why). This change was approved 2026-12-22 by the coordinator, under the owner's delegation.
 - **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
   JBL's app are only named ("Equalizer: Custom. No option is selected.").
-- **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
+- **A change nobody is known to have tried** (since 2026-12-26: the TUNE BUDS, and single settings of the other earbuds): the ordinary rows, and the footnote says so. Until then the TUNE BUDS were
+  only read.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
@@ -1614,7 +1615,7 @@ device already has. Nothing else on that page moves.
   not change them. Change them in the {brand} app." Where the presets were read back too and the maker names them (`oppo-unconf-eq`, the Enco X3 and the OnePlus Buds
   Pro), the preset row has its chips, and the footnote begins "Only noise control and the EQ preset are confirmed on the {model}".
 - **Jabra Elite 8 Active** (`jabra`, `jabra-pause-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
-  Only the pause has a switch. The other two show their value and why it is not changed.
+  Each has a switch (until 2026-12-26 only the pause had one). The Elite 10 has the level and the pause since then.
 - **JBL Live 770NC** (`jbl`, `jbl-balance-wait`, `jbl-poweroff-failed`): "Balance" is a slider at the end of "Sound", from 15 steps to the left to 15 to the right. A new
   group "More settings" has VoiceAware ("How much of your own voice you hear in a call"), voice prompts ("Off leaves tones") and the automatic power off (never, 30
   minutes, 1 hour, 2 hours).

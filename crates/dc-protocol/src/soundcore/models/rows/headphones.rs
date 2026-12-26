@@ -2,8 +2,10 @@
 
 //! The headphones. Each has one battery and one firmware version, and no case or link bytes.
 
-use super::{Body, HEAD, Personal, SOUND_MODES, Unported, blank, flag, recognised, shown};
-use crate::soundcore::eq::EqFormat;
+use super::{
+    Body, HEAD, Personal, SOUND_MODES, Unported, blank, carrying, flag, recognised, shown,
+};
+use crate::soundcore::eq::{EqFormat, HearingWrite};
 use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
     Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -219,7 +221,11 @@ pub(in super::super) const SPACE_ONE: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(85),
         limit_volume: Some(87),
         sound_modes: Some((69, &ModesFormat::SPACE_ONE)),
-        equalizer: Some(shown(23, &EqFormat::ONE_CHANNEL_HEAR_ID)),
+        equalizer: Some(carrying(
+            23,
+            &EqFormat::ONE_CHANNEL_HEAR_ID,
+            &HearingWrite::SPACE_ONE,
+        )),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -297,7 +303,11 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(80),
         limit_volume: Some(82),
         sound_modes: Some((69, &ModesFormat::SPACE_ONE_PRO)),
-        equalizer: Some(shown(23, &EqFormat::ONE_CHANNEL_HEAR_ID)),
+        equalizer: Some(carrying(
+            23,
+            &EqFormat::ONE_CHANNEL_HEAR_ID,
+            &HearingWrite::SPACE_ONE_PRO,
+        )),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
