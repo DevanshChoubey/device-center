@@ -358,6 +358,9 @@ fn the_pages_match_their_snapshots() {
             lit(KeyLight::ByHand(5)),
             780.0,
         ),
+        ("input_office_force", holding(50), 780.0),
+        ("input_office_lit", switched(true), 780.0),
+        ("input_office_quick", quick(true), 780.0),
     ];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, s, height) in &scenes {
