@@ -322,7 +322,7 @@ fn a_shared_name_without_a_product_id_names_no_model() {
 
 // derived-private: PN-OPPO-151 (no owner confirmed the OPPO Enco W51, PN-OPPO-179, and the `OnePlus` Buds
 // Ace 3, PN-OPPO-168). No public source opens a setting of the first: the app draws its settings as values
-// only. The maker's own list opens the second's noise control and equalizer (`guard::OFFICIAL`), nothing else.
+// only. The maker's own list opens the second's noise control and equalizer (`guard::official`), nothing else.
 #[test]
 fn an_unconfirmed_model_only_reads() {
     let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();

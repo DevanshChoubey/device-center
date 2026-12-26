@@ -363,6 +363,7 @@ fn the_list_has_what_was_checked_and_no_more() {
                 let (_, ids) = SWITCHED.iter().find(|(id, _)| *id == row.model).unwrap();
                 assert!(ids.contains(&feature.id()), "{} {feature:?}", m.name);
             }
+            Opened::Switches(_) => panic!("{}: a row has one `Switch`", m.name),
             Opened::Gestures(gestures, actions) => {
                 let (_, typed) = TOUCHED.iter().find(|(id, _)| *id == row.model).unwrap();
                 let acts: Vec<u8> = gestures.iter().map(|g| g.act()).collect();
@@ -458,10 +459,8 @@ fn the_rest_of_these_models_stays_closed() {
         );
     };
     let on = |f| Request::SetFeatureSwitch(f, true);
-    // Turning dual connection on restarted a real Enco X2 (cnnceart/FlymeEars README.md:147, c10d596);
-    // on the Enco Free4 only the value it already had was written.
+    // Turning dual connection on restarted a real Enco X2 (cnnceart/FlymeEars README.md:147, c10d596).
     closed(0x06_3C10, &on(Feature::DualConnection));
-    closed(0x06_8C10, &on(Feature::DualConnection));
     // 3D audio dropped the link of a real Enco Free4 Dynaudio (biu-ykxl/oppo-enco-controller
     // docs/VERIFIED.md:83, 4cfd976), and goes another way on the Air5s and Clip2.
     for id in [0x06_8C10, 0x06_C010, 0x06_C810, 0x06_E010] {

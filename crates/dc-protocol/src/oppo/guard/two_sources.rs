@@ -44,6 +44,8 @@ pub enum Opened {
     Equalizer(&'static [u8]),
     /// One feature switch, on and off.
     Switch(Feature),
+    /// These feature switches, on and off.
+    Switches(&'static [Feature]),
     /// These gestures, with these functions and no other: those both sources list.
     Gestures(&'static [Gesture], &'static [GestureAction]),
 }

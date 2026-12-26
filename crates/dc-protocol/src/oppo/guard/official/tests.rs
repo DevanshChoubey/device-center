@@ -4,6 +4,7 @@
 
 use super::super::*;
 use crate::oppo::bitmap::Capabilities;
+use crate::oppo::gestures::{Gesture, Side};
 use crate::oppo::models::{OppoEqPreset, model_by_product_id};
 
 fn model(id: u32) -> &'static OppoModel {
@@ -270,12 +271,210 @@ pub(in crate::oppo) fn presets_of(id: u32) -> Presets {
         .map_or(&[], |(_, presets)| *presets)
 }
 
+/// The switches that the maker's list opens, by their byte: the list's numbers 4, 6, 9, 11, 17, 26, 27, 29.
+const SWITCHES: &[(u32, &[u8])] = &[
+    (0x06_7014, &[0x1D]),
+    (0x06_2014, &[0x04, 0x11, 0x1D, 0x0B]),
+    (0x06_3C14, &[0x1D]),
+    (0x06_2814, &[0x1D]),
+    (0x06_7814, &[0x1D]),
+    (0x06_3414, &[0x04, 0x11, 0x1D, 0x0B]),
+    (0x05_0C14, &[0x1D]),
+    (0x05_1014, &[0x1D]),
+    (0x06_2414, &[0x1D]),
+    (0x06_3810, &[0x06]),
+    (0x06_C410, &[0x04, 0x1D, 0x0B]),
+    (0x06_8010, &[0x06]),
+    (0x06_6010, &[0x11]),
+    (0x06_EC10, &[0x1D]),
+    (0x06_1012, &[0x06]),
+    (0x06_1C12, &[0x11]),
+    (0x06_3412, &[0x09]),
+    (0x06_3012, &[0x09]),
+    (0x06_6C12, &[0x1A, 0x09]),
+    (0x06_5C12, &[0x06, 0x11]),
+    (0x06_7052, &[0x11, 0x1B]),
+    (0x06_6452, &[0x09]),
+    (0x06_0C14, &[0x04, 0x11, 0x0B]),
+    (0x06_1C14, &[0x06]),
+    (0x06_3014, &[0x04, 0x06, 0x11, 0x1D, 0x0B]),
+    (0x06_4814, &[0x06]),
+    (0x06_4C14, &[0x06, 0x11, 0x1D, 0x0B]),
+    (0x06_6054, &[0x11]),
+    (0x06_6414, &[0x04, 0x11, 0x1D, 0x0B]),
+    (0x06_7414, &[0x04, 0x11, 0x1D, 0x0B]),
+    (0x05_0C10, &[0x1D]),
+    (0x06_0C10, &[0x04]),
+    (0x06_1C10, &[0x09]),
+    (0x06_3C10, &[0x04, 0x0B]),
+    (0x06_4010, &[0x04, 0x06, 0x11]),
+    (0x06_4410, &[0x06]),
+    (0x06_4C10, &[0x06, 0x11]),
+    (0x06_5010, &[0x04, 0x06]),
+    (0x06_5810, &[0x06, 0x11]),
+    (0x06_6810, &[0x04, 0x06, 0x11, 0x1D, 0x0B]),
+    (0x06_6C10, &[0x06]),
+    (0x06_7410, &[0x04, 0x0B]),
+    (0x06_7810, &[0x06, 0x11]),
+    (0x06_7C10, &[0x04, 0x06, 0x11, 0x0B]),
+    (0x06_8410, &[0x06]),
+    (0x06_8810, &[0x06]),
+    (0x06_8C10, &[0x11, 0x0B]),
+    (0x06_9010, &[0x06, 0x11, 0x0B]),
+    (0x06_9850, &[0x11]),
+    (0x06_9C10, &[0x04, 0x06, 0x11, 0x0B]),
+    (0x06_A010, &[0x06, 0x11, 0x0B]),
+    (0x06_A450, &[0x06, 0x11]),
+    (0x06_AC50, &[0x11]),
+    (0x06_B050, &[0x06, 0x11]),
+    (0x06_B450, &[0x06, 0x11]),
+    (0x06_B810, &[0x04, 0x06, 0x11]),
+    (0x06_BC10, &[0x04, 0x06, 0x11, 0x0B]),
+    (0x06_C810, &[0x1D]),
+    (0x06_E010, &[0x04, 0x06]),
+    (0x06_E810, &[0x04, 0x11, 0x1D, 0x0B]),
+    (0x06_F010, &[0x06, 0x11, 0x0B]),
+    (0x06_F450, &[0x06, 0x11]),
+    (0x05_0C12, &[0x06, 0x11]),
+    (0x05_1812, &[0x06, 0x11, 0x1B]),
+    (0x05_1C52, &[0x06, 0x11, 0x1B]),
+    (0x05_2052, &[0x06, 0x11, 0x1A, 0x09, 0x1B]),
+    (0x06_0812, &[0x1A]),
+    (0x06_3812, &[0x04, 0x06, 0x1A, 0x09]),
+    (0x06_4012, &[0x06, 0x11, 0x1A, 0x09, 0x1B]),
+    (0x06_6012, &[0x06, 0x11, 0x1B]),
+    (0x06_7452, &[0x04, 0x06, 0x11, 0x1A, 0x09, 0x1B]),
+    (0x06_7852, &[0x04, 0x06, 0x11, 0x1A, 0x09, 0x1B]),
+];
+
+/// A tap or hold, by its byte, and the function bytes the list has for it.
+type Functions = (u8, &'static [u8]);
+
+/// The gestures that the maker's list opens (`action_byte` and `wire`), and the models that have them. The voice
+/// assistant (3) and switching devices (13) are never written, nor the Buds' and Buds Z's previous track (4).
+const GESTURES: &[(&[u32], &[Functions])] = &[
+    (&[0x06_0414, 0x06_0814], &[(0x02, &[0x01, 0x05])]),
+    (&[0x06_0C10], &[(0x02, &[0x00, 0x01, 0x05, 0x06])]),
+    (
+        &[0x06_1414, 0x06_1814],
+        &[
+            (0x01, &[0x00, 0x01]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06]),
+            (0x03, &[0x00, 0x05, 0x06]),
+        ],
+    ),
+    (
+        &[0x06_1C10],
+        &[
+            (0x02, &[0x00, 0x01, 0x05, 0x06]),
+            (0x03, &[0x00, 0x11]),
+            (0x04, &[0x00, 0x0B, 0x0C]),
+        ],
+    ),
+    (
+        &[
+            0x06_1C14, 0x06_2014, 0x06_2814, 0x06_3014, 0x06_4814, 0x06_4C14, 0x06_6054, 0x06_6414,
+            0x06_6810, 0x06_7410, 0x06_7414, 0x06_7C10, 0x06_9010, 0x06_9850, 0x06_9C10, 0x06_A010,
+            0x06_A450, 0x06_AC50, 0x06_B050, 0x06_B450, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E810,
+            0x06_F010, 0x06_F450,
+        ],
+        &[
+            (0x01, &[0x00, 0x01]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06, 0x11]),
+            (0x03, &[0x00, 0x05, 0x06, 0x11]),
+        ],
+    ),
+    (
+        &[0x06_2810],
+        &[
+            (0x01, &[0x00, 0x01]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06]),
+            (0x03, &[0x00, 0x11]),
+            (0x04, &[0x00, 0x0B, 0x0C]),
+        ],
+    ),
+    (
+        &[
+            0x06_3010, 0x06_4410, 0x06_4C10, 0x06_5810, 0x06_6C10, 0x06_7810, 0x06_8410, 0x06_8810,
+        ],
+        &[
+            (0x01, &[0x00, 0x01]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06, 0x11]),
+            (0x03, &[0x00, 0x05, 0x06, 0x11]),
+            (0x04, &[0x00, 0x0B, 0x0C]),
+        ],
+    ),
+    (
+        &[0x06_3812, 0x06_4012, 0x06_7452, 0x06_7852],
+        &[
+            (0x02, &[0x00, 0x01, 0x06]),
+            (0x03, &[0x00, 0x05, 0x06, 0x0B, 0x0C, 0x11]),
+            (0x04, &[0x00, 0x08, 0x11]),
+        ],
+    ),
+    (
+        &[0x06_3C10],
+        &[
+            (0x01, &[0x00, 0x01, 0x05, 0x06]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06]),
+            (0x03, &[0x00, 0x01, 0x05, 0x06]),
+        ],
+    ),
+    (
+        &[0x06_4010, 0x06_5010],
+        &[
+            (0x01, &[0x00, 0x01]),
+            (0x02, &[0x00, 0x01, 0x05, 0x06]),
+            (0x03, &[0x00, 0x11]),
+        ],
+    ),
+    (
+        &[0x06_6012],
+        &[
+            (0x02, &[0x00, 0x01, 0x06]),
+            (0x03, &[0x00, 0x05, 0x06, 0x0B, 0x0C, 0x11]),
+        ],
+    ),
+    (
+        &[0x06_B810],
+        &[
+            (0x02, &[0x00, 0x01, 0x05, 0x06, 0x11]),
+            (0x03, &[0x00, 0x05, 0x06, 0x0B, 0x0C, 0x11]),
+            (0x04, &[0x00, 0x0B, 0x0C]),
+        ],
+    ),
+    (
+        &[0x06_E010],
+        &[
+            (0x02, &[0x00, 0x01, 0x05, 0x06, 0x11]),
+            (0x03, &[0x00, 0x05, 0x06, 0x0B, 0x0C, 0x11]),
+        ],
+    ),
+];
+
+fn gestures_of(id: u32) -> &'static [Functions] {
+    let mut all = GESTURES.iter();
+    all.find(|(models, _)| models.contains(&id))
+        .map_or(&[], |(_, gestures)| *gestures)
+}
+
 /// Whether the tables above have the change `request` makes on `m`: what other tests of the guard may
 /// except from the rule they pin. Never read from the list of the guard.
 pub(in crate::oppo) fn typed(m: &OppoModel, request: &Request) -> bool {
     if let Request::SetNoiseControl(set) = request {
         let mut rows = NOISE.iter();
         return rows.any(|(id, modes)| *id == m.product_id && modes.contains(set));
+    }
+    if let Request::SetFeatureSwitch(feature, _) = request {
+        let mut rows = SWITCHES.iter();
+        return rows.any(|(id, ids)| *id == m.product_id && ids.contains(&feature.id()));
+    }
+    if let Request::SetGesture {
+        gesture, function, ..
+    } = request
+    {
+        let mut rows = gestures_of(m.product_id).iter();
+        return rows.any(|(act, all)| *act == gesture.act() && all.contains(function));
     }
     let (Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id)) = request else {
         return false;
@@ -314,6 +513,71 @@ fn changes() -> Vec<(&'static OppoModel, Request, u16, Vec<u8>)> {
     all
 }
 
+/// The same for the switches and the gestures.
+fn more_changes() -> Vec<(&'static OppoModel, Request, u16, Vec<u8>)> {
+    let mut all = Vec::new();
+    for (id, ids) in SWITCHES {
+        for switch in *ids {
+            let feature = Feature::from_id(*switch).unwrap();
+            assert!(model(*id).has(feature), "{id:06X} {feature:?}");
+            for (on, byte) in [(true, 0x01), (false, 0x00)] {
+                let request = Request::SetFeatureSwitch(feature, on);
+                all.push((model(*id), request, 0x0403, vec![*switch, byte]));
+            }
+        }
+    }
+    for (models, gestures) in GESTURES {
+        for (id, (act, functions)) in models
+            .iter()
+            .flat_map(|id| gestures.iter().map(move |g| (id, g)))
+        {
+            let gesture = Gesture::ALL.into_iter().find(|g| g.act() == *act).unwrap();
+            for function in *functions {
+                for (side, bud) in [(Side::Left, 0x01), (Side::Right, 0x02)] {
+                    let request = Request::SetGesture {
+                        side,
+                        gesture,
+                        buttons: 0b10,
+                        function: *function,
+                    };
+                    all.push((
+                        model(*id),
+                        request,
+                        0x0401,
+                        vec![1, bud, 0x01, *act, *function],
+                    ));
+                }
+            }
+        }
+    }
+    all
+}
+
+// Bits 3 (gestures) and 7 (switches) are set, the disputed 41 and 49 are read clear.
+#[test]
+fn the_switches_and_gestures_of_the_makers_list_go_out_with_their_bytes() {
+    let link = Capabilities::from_reply(&[0x00, 0b1000_1000, 0, 0, 0, 0, 0, 0]).unwrap();
+    let nothing = Capabilities::from_reply(&[0; 8]).unwrap();
+    for (m, request, command, payload) in more_changes() {
+        let name = m.name;
+        assert_eq!(
+            write_off_on_link(m, &request, Some(&link)),
+            None,
+            "{name} {request:?}"
+        );
+        assert!(
+            write_off_on_link(m, &request, Some(&nothing)).is_some(),
+            "{name} {request:?}"
+        );
+        assert_eq!(
+            request.encode(1),
+            Ok(frame(command, &payload)),
+            "{name} {request:?}"
+        );
+        assert!(untried(m, &request), "{name} {request:?}");
+    }
+}
+
 #[test]
 fn what_the_makers_list_opens_goes_out_with_its_bytes() {
     for (m, request, command, payload) in changes() {
@@ -347,15 +611,18 @@ fn earbuds_that_leave_the_command_out_are_not_written() {
 fn the_list_has_what_was_checked_and_no_more() {
     let mut noise = 0;
     let mut presets = 0;
-    for row in OFFICIAL {
+    let mut switches = 0;
+    let mut gestures = 0;
+    for row in official() {
         let m = model(row.model);
         assert_eq!(m.product_id, row.model, "a row's own id");
-        assert!(
-            !TWO_SOURCES.iter().any(|t| t.model == row.model
-                && std::mem::discriminant(&t.what) == std::mem::discriminant(&row.what)),
-            "{}",
-            m.name
-        );
+        for other in TWO_SOURCES.iter().filter(|t| t.model == row.model) {
+            let twice = match (row.what, other.what) {
+                (Opened::Switches(open), Opened::Switch(switch)) => open.contains(&switch),
+                (one, two) => std::mem::discriminant(&one) == std::mem::discriminant(&two),
+            };
+            assert!(!twice, "{} {:?}", m.name, other.what);
+        }
         match row.what {
             Opened::Noise(modes) => {
                 let sets: Vec<&[u8]> = modes.iter().map(|n| m.noise_of(*n).unwrap().set).collect();
@@ -368,22 +635,48 @@ fn the_list_has_what_was_checked_and_no_more() {
                 assert_eq!(ids, typed, "{}", m.name);
                 presets += 1;
             }
-            Opened::Switch(_) | Opened::Gestures(..) => panic!("{}: not checked here", m.name),
+            Opened::Switches(open) => {
+                let (_, typed) = SWITCHES.iter().find(|(id, _)| *id == row.model).unwrap();
+                let ids: Vec<u8> = open.iter().map(|f| f.id()).collect();
+                assert_eq!(ids, *typed, "{}", m.name);
+                switches += 1;
+            }
+            Opened::Gestures(open, actions) => {
+                let typed = gestures_of(row.model);
+                let acts: Vec<u8> = open.iter().map(|g| g.act()).collect();
+                let typed_acts: Vec<u8> = typed.iter().map(|(act, _)| *act).collect();
+                assert_eq!(acts, typed_acts, "{}", m.name);
+                for (gesture, (_, functions)) in open.iter().zip(typed) {
+                    let offered = m.gestures().unwrap().offered(*gesture).into_iter();
+                    let mut bytes: Vec<u8> = offered
+                        .filter(|a| actions.contains(a))
+                        .map(|a| a.byte(m.old_track_bytes()))
+                        .collect();
+                    bytes.sort_unstable();
+                    assert_eq!(bytes, *functions, "{} {gesture:?}", m.name);
+                    assert!(functions.len() > 1, "{}: no way back", m.name);
+                }
+                gestures += 1;
+            }
+            Opened::Switch(_) => panic!("{}: a row of the maker's list has `Switches`", m.name),
         }
     }
     assert_eq!(noise, NOISE.len());
     let models: usize = PRESETS.iter().map(|(models, _)| models.len()).sum();
     assert_eq!(presets, models);
+    assert_eq!(switches, SWITCHES.len());
+    let models: usize = GESTURES.iter().map(|(models, _)| models.len()).sum();
+    assert_eq!(gestures, models);
 }
 
 // The rule of 2026-12-25: each entry names the maker's app, the place in it and a pinned public reading.
 #[test]
 fn each_entry_names_the_makers_app_and_the_place() {
-    for row in OFFICIAL {
+    for row in official() {
         let id = match row.what {
             Opened::Noise(_) => 0x0404,
             Opened::Equalizer(_) => 0x0406,
-            Opened::Switch(_) => 0x0403,
+            Opened::Switch(_) | Opened::Switches(_) => 0x0403,
             Opened::Gestures(..) => 0x0401,
         };
         assert_eq!(row.basis.lacks(id), None, "{:06X}", row.model);
@@ -412,6 +705,40 @@ fn what_is_disputed_stays_closed() {
             assert!(write_off(m, &Request::SetNoiseControl(noise.set)).is_some());
         }
     }
+    // The Enco X2 restarted when dual connection was turned on (cnnceart/FlymeEars README.md:147, c10d596); the
+    // Enco Free2's, Buds Pro 2's and Buds Pro 2R's owners say that game mode does not work; 3D audio of OnePlus and OPPO goes
+    // through `0422`; high-res audio drops the link; the Enco X4's owner says that gestures do not work.
+    let all = Capabilities::from_reply(&[0x00, 0xFF, 0xFF]).unwrap();
+    let closed = |id, request| {
+        let off = write_off_on_link(model(id), &request, Some(&all));
+        assert!(off.is_some(), "{id:06X} {request:?}");
+    };
+    let on = |feature| Request::SetFeatureSwitch(feature, true);
+    closed(0x06_3C10, on(Feature::DualConnection));
+    for id in [0x06_2010, 0x06_2014, 0x06_3414] {
+        closed(id, on(Feature::GameMode));
+    }
+    for id in [0x06_8C10, 0x06_C010, 0x06_BC10, 0x06_7414] {
+        closed(id, on(Feature::SpatialAudio));
+    }
+    for row in official() {
+        closed(row.model, on(Feature::HighRes));
+        let find = write_off(model(row.model), &Request::Find(true)).is_some();
+        assert_eq!(
+            find,
+            !FIND_WRITES.contains(&row.model),
+            "no model was added"
+        );
+    }
+    closed(
+        0x06_EC10,
+        Request::SetGesture {
+            side: Side::Left,
+            gesture: Gesture::DoubleTap,
+            buttons: 0b10,
+            function: 0x01,
+        },
+    );
     // Enco X2, realme Buds T01, T110, Air 3, Q2s, Wireless 2S and 2 Neo: no preset is offered. The Open
     // Buds and Enco Clip have a fourth one only in some copies or some versions of the app.
     for id in [

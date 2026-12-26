@@ -400,7 +400,7 @@ const AIR3_IDS: [u8; 4] = [0x04, 0x11, 0x06, 0x1A];
 
 // A realme Buds Air 3 (`060812`, reply `00 12 08 06`): its settings are the maker's data (Omega-Destroyer/PairFree
 // 629c134, `data/oneplus/realme.json` L10825-L10889). In-ear detection is changed (an owner's test,
-// `guard::TWO_SOURCES`), and noise control by the maker's own list (off 0, `guard::OFFICIAL`); wind noise
+// `guard::TWO_SOURCES`), and noise control by the maker's own list (off 0, `guard::official`); wind noise
 // reduction is only read.
 #[tokio::test(start_paused = true)]
 async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {

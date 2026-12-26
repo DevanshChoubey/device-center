@@ -1,6 +1,6 @@
 //! The equalizer presets whose names and numbers public sources give, as data (rule A10). Each table's
 //! sources are its models' rows of [`TWO_SOURCES`](crate::oppo::guard::TWO_SOURCES) or
-//! [`OFFICIAL`](crate::oppo::guard::OFFICIAL).
+//! [`official`](crate::oppo::guard::official).
 //!
 //! derived-upstream: the names and numbers are the maker's, as `Omega-Destroyer/PairFree` 629c134
 //! has them (`data/oneplus/devices.json`, `eq`). "Nature Balance" is [`OppoEqPreset::Balanced`] and
@@ -63,7 +63,7 @@ pub(super) const BOLD_1_DYNAUDIO_7: Presets<5> = [
     (Dynaudio, 7),
 ];
 
-// Only the maker's list gives the tables from here on (`guard::OFFICIAL`).
+// Only the maker's list gives the tables from here on (`guard::official`).
 
 /// `OnePlus` Buds Pro 2（轻享版）, Nord Buds and Buds N.
 pub(super) const BASS_VOCALS_BOLD: Presets<4> = [(Balanced, 0), (Bold, 3), (Vocal, 2), (Bass, 1)];

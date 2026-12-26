@@ -192,7 +192,7 @@ fn untried(what: &str) -> String {
     )
 }
 
-// What only the maker's own list opens (`guard::OFFICIAL`) has the rows of a confirmed model, the other settings
+// What only the maker's own list opens (`guard::official`) has the rows of a confirmed model, the other settings
 // stay values, and the footnote says that nobody is known to have tried it, never that it is confirmed.
 #[test]
 fn what_only_the_makers_list_opens_has_its_control_and_says_nobody_tried_it() {

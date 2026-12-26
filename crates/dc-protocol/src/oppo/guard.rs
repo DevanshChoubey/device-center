@@ -11,7 +11,7 @@
 //! [`encode_answer`] is the only way it builds an answer to a request of the earbuds: only the
 //! answers on [`ANSWERED`], with the payloads listed there. [`write_off`] says which changes are
 //! not made on a model: one is made where an owner of the model named it, where somebody's record of
-//! a real pair shows it read back, where the maker's own list has it for the model ([`OFFICIAL`]), or
+//! a real pair shows it read back, where the maker's own list has it for the model ([`official`]), or
 //! where two separate public sources agree on it for the model ([`TWO_SOURCES`]). All of them fail closed.
 
 use thiserror::Error;
@@ -36,7 +36,7 @@ pub use lists::{
 };
 #[cfg(test)]
 pub(in crate::oppo) use official::tests::presets_of as makers_presets;
-pub use official::{OFFICIAL, Official};
+pub use official::{Official, official};
 pub use two_sources::{Evidence, Opened, PublicSource, Second, TWO_SOURCES, TwoSources};
 
 /// A command we send.
@@ -228,13 +228,13 @@ fn agreed(model: &OppoModel, request: &Request) -> Option<&'static TwoSources> {
     rows.find(|row| makes(row.what, model, request))
 }
 
-/// Whether the maker's own list ([`OFFICIAL`]) opens the change `request` makes on `model`.
+/// Whether the maker's own list ([`official`]) opens the change `request` makes on `model`.
 fn listed_by_maker(model: &OppoModel, request: &Request) -> bool {
-    let mut rows = OFFICIAL.iter().filter(|r| r.model == model.product_id);
+    let mut rows = official().filter(|r| r.model == model.product_id);
     rows.any(|row| makes(row.what, model, request))
 }
 
-/// Whether [`OFFICIAL`] or [`TWO_SOURCES`] opens the change `request` makes on `model`.
+/// Whether [`official`] or [`TWO_SOURCES`] opens the change `request` makes on `model`.
 fn opened(model: &OppoModel, request: &Request) -> bool {
     listed_by_maker(model, request) || agreed(model, request).is_some()
 }
@@ -249,6 +249,9 @@ fn makes(what: Opened, model: &OppoModel, request: &Request) -> bool {
             ids.contains(id) && model.eq_presets.iter().any(|(_, listed)| listed == id)
         }
         (Opened::Switch(switch), Request::SetFeatureSwitch(feature, _)) => switch == *feature,
+        (Opened::Switches(switches), Request::SetFeatureSwitch(feature, _)) => {
+            switches.contains(feature)
+        }
         (
             Opened::Gestures(gestures, actions),
             Request::SetGesture {
@@ -260,9 +263,14 @@ fn makes(what: Opened, model: &OppoModel, request: &Request) -> bool {
                     .iter()
                     .any(|a| a.byte(model.old_track_bytes()) == *function)
         }
-        (Opened::Noise(_) | Opened::Equalizer(_) | Opened::Switch(_) | Opened::Gestures(..), _) => {
-            false
-        }
+        (
+            Opened::Noise(_)
+            | Opened::Equalizer(_)
+            | Opened::Switch(_)
+            | Opened::Switches(_)
+            | Opened::Gestures(..),
+            _,
+        ) => false,
     }
 }
 
@@ -591,7 +599,7 @@ fn check_answer(command: u16, payload: &[u8]) -> Result<(), Refusal> {
 }
 
 /// Why `request` is not sent to `model`, if it changes something and is not: nothing of what follows
-/// where the maker's list or two public sources open it ([`OFFICIAL`], [`TWO_SOURCES`], but for the [`BY_LINK`] rows); [`NOT_CONFIRMED`]
+/// where the maker's list or two public sources open it ([`official`], [`TWO_SOURCES`], but for the [`BY_LINK`] rows); [`NOT_CONFIRMED`]
 /// on an unconfirmed model, else [`GESTURES_NOT_NAMED`] for a gesture of a model not on
 /// [`GESTURE_WRITES`], else [`HEARING_NOT_NAMED`] for the hearing profile of a model not on
 /// [`HEARING_WRITES`], else [`DUAL_NOT_NAMED`] for dual connection on a model not on
@@ -645,14 +653,11 @@ pub fn write_off_on_link(
             Some(_) => None,
         };
     }
-    if listed_by_maker(model, request) {
+    let Some(row) = by_link(model, request) else {
         // The earbuds say what they take: a change nobody has tried goes out only where they list it.
-        let said = link.filter(|caps| caps.covers(0));
-        if said.is_some_and(|caps| !caps.allows(request.command())) {
-            return Some(NOT_LISTED);
-        }
-    }
-    let row = by_link(model, request)?;
+        let said = link.filter(|caps| caps.covers(0) && listed_by_maker(model, request));
+        return said.and_then(|caps| (!caps.allows(request.command())).then_some(NOT_LISTED));
+    };
     // As above: an answer with no byte for bit 7 says nothing about it.
     let Some(caps) = link.filter(|caps| caps.covers(SWITCH_SET)) else {
         return Some(CAPS_NOT_READ);

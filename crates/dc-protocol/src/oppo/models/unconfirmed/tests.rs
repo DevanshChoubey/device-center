@@ -275,7 +275,7 @@ fn presets_of(m: &OppoModel, e: &Entry) -> (Vec<(OppoEqPreset, u8)>, bool) {
             all.push((OppoEqPreset::Bass, 3));
             (all, false)
         }
-        // The maker's own list (`guard::OFFICIAL`), typed out in its tests, where the notes lack names. It
+        // The maker's own list (`guard::official`), typed out in its tests, where the notes lack names. It
         // must have what the notes have.
         id if !makers(id).is_empty() => {
             let (ours, _) = e.presets();

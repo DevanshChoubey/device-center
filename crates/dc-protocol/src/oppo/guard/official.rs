@@ -34,7 +34,7 @@ const fn command(what: Opened) -> u16 {
     match what {
         Opened::Noise(_) => 0x0404,
         Opened::Equalizer(_) => 0x0406,
-        Opened::Switch(_) => 0x0403,
+        Opened::Switch(_) | Opened::Switches(_) => 0x0403,
         Opened::Gestures(..) => 0x0401,
     }
 }
@@ -64,7 +64,10 @@ const fn heymelody(model: u32, what: Opened, url: &'static str) -> Official {
     let place = match what {
         Opened::Noise(_) => "model list (whitelist), function.noiseReductionMode",
         Opened::Equalizer(_) => "model list (whitelist), function.equalizerMode",
-        Opened::Switch(_) | Opened::Gestures(..) => "model list (whitelist), function",
+        Opened::Switch(_) | Opened::Switches(_) => {
+            "model list (whitelist), the flags of function; PollCommandManager, setSwitchFeature"
+        }
+        Opened::Gestures(..) => "model list (whitelist), function.control; Ha.a and N.e",
     };
     row(model, what, "HeyMelody", place, url)
 }
@@ -77,7 +80,7 @@ const fn realme_link(model: u32, what: Opened, url: &'static str) -> Official {
         Opened::Equalizer(_) => {
             "assets/headsetRusConfig or HeadsetLocalRusConfigManager; TLHeadsetConnectionImp.T5"
         }
-        Opened::Switch(_) | Opened::Gestures(..) => {
+        Opened::Switch(_) | Opened::Switches(_) | Opened::Gestures(..) => {
             "assets/headsetRusConfig or HeadsetLocalRusConfigManager"
         }
     };
@@ -124,8 +127,17 @@ macro_rules! at {
     };
 }
 
-/// The rows. None repeats what [`super::TWO_SOURCES`] or another list opens.
-pub static OFFICIAL: &[Official] = &[
+mod gestures;
+mod switches;
+
+/// Every row. None repeats what [`super::TWO_SOURCES`] or another list opens.
+pub fn official() -> impl Iterator<Item = &'static Official> {
+    let more = switches::SWITCHES.iter().chain(gestures::GESTURES);
+    OFFICIAL.iter().chain(more)
+}
+
+/// The rows of noise control and the equalizer.
+static OFFICIAL: &[Official] = &[
     // OnePlus Buds Ace
     heymelody(
         0x06_2814,

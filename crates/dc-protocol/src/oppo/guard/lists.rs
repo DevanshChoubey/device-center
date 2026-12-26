@@ -558,7 +558,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
 /// observed: OPPO Enco X3 (`067410`), each written and read back ([`PRESETS_READ_BACK`]).
 ///
 /// The Buds Pro 3, Buds Pro 4, Enco X4 and Enco Clip2: two public sources each ([`super::TWO_SOURCES`]).
-/// The Buds Clip and Buds Ace 2: the maker's own list ([`super::OFFICIAL`]).
+/// The Buds Clip and Buds Ace 2: the maker's own list ([`super::official`]).
 pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[
     (0x06_4414, &[3, 4, 5]),
     (0x06_5014, &[3, 4, 5]),
@@ -595,51 +595,9 @@ pub static OFF: &[Off] = &[
         reason: "Device Center only shows the settings of this model",
     },
     Off {
-        models: &[0x06_7014],
-        what: Target::Switch(Feature::DynamicBass),
-        // Only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost). Not here since 2026-12-24, each written to a real
-    // pair and read back: the Nord Buds 3 Pro `064414` (S1M0N38/opnb3p c034d1b, `docs/wire.md` L116-131; chirag3082/nordbuds 4eba62d,
-    // `PROTOCOL.md` L36-47) and the Buds Pro 3 `064014` (nic0manz/oneplus_buds3_pro_dotnet ecb5ab8, `README.md` L24, `BudsConnection.cs`
-    // L92-113). The maker's data has the same `1D`.
-    Off {
-        models: &[0x06_2014, 0x06_3C14],
-        what: Target::Switch(Feature::DynamicBass),
-        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
-    // says low latency does not work yet. Its equalizer is not here since 2026-12-24: GazzasaurusRex/oneplus-buds-omarchy b85229d,
-    // `docs/devices/oneplus-buds-pro-2.md` L28-35: 0 to 3 on a real pair, read back and heard, with the names of the maker's data.
-    Off {
-        models: &[0x06_2014],
-        what: Target::Switch(Feature::InEarDetection),
-        // Nothing shows in-ear detection working on the Buds Pro 2.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::GameMode),
         // Game mode is reported not to work on the Buds Pro 2 yet.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-72 to PN-OPPO-81 (no owner line names bass boost).
-    Off {
-        models: &[
-            0x06_2814, 0x06_7814, 0x06_3414, 0x05_0C14, 0x05_1014, 0x06_2414,
-        ],
-        what: Target::Switch(Feature::DynamicBass),
-        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line does not name wear detection, and says
-    // low latency does not work yet.
-    Off {
-        models: &[0x06_3414],
-        what: Target::Switch(Feature::InEarDetection),
-        // Nothing shows in-ear detection working on the Buds Pro 2R.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
@@ -656,20 +614,12 @@ pub static OFF: &[Off] = &[
         // These earbuds may switch 3D audio another way than this app does.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-82, PN-OPPO-89, PN-OPPO-91: the Enco Air2 Pro's and Buds2 Pro's owner
-    // lines do not name low latency, and the Enco Free2's owner says the app shows it off. (Game mode
-    // of the other OPPO rows is in `BY_LINK`.)
+    // derived-private: PN-OPPO-91: the Enco Free2's owner says the app shows game mode off. (Game mode of the
+    // other OPPO rows is in `BY_LINK`.)
     Off {
-        models: &[0x06_3810, 0x06_8010, 0x06_2010],
+        models: &[0x06_2010],
         what: Target::Switch(Feature::GameMode),
         // Which switch turns game mode on these earbuds is not known for sure yet.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-86, PN-OPPO-93 (no owner line names bass boost).
-    Off {
-        models: &[0x06_C410, 0x06_EC10],
-        what: Target::Switch(Feature::DynamicBass),
-        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-70 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
@@ -687,25 +637,9 @@ pub static OFF: &[Off] = &[
         // Nothing shows 3D audio working on the Enco Free3.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-86: the Enco Air5 Pro's owner line does not name wear detection.
-    Off {
-        models: &[0x06_C410],
-        what: Target::Switch(Feature::InEarDetection),
-        // Nothing shows in-ear detection working on the Enco Air5 Pro.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137: the owner lines of the
-    // Buds Air 3S, Air 5 Pro, Clip and T200 Lite do not name low latency. (Game mode of the other
-    // realme rows is in `BY_LINK`.)
-    Off {
-        models: &[0x06_1012, 0x06_5C12],
-        what: Target::Switch(Feature::GameMode),
-        // Which switch turns game mode on these earbuds is not known for sure yet.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
     // derived-private: PN-OPPO-124 to PN-OPPO-141: no realme owner line names voice boost (`09`).
     Off {
-        models: &[0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_6452],
+        models: &[0x06_0020],
         what: Target::Switch(Feature::VocalEnhancement),
         // Only the maker's model data lists voice boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
@@ -715,21 +649,6 @@ pub static OFF: &[Off] = &[
         models: &[0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_7052, 0x06_6452],
         what: Target::Switch(Feature::DynamicBass),
         // Only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-126, PN-OPPO-127, PN-OPPO-130: these lines do not name wind noise
-    // reduction.
-    Off {
-        models: &[0x06_6C12],
-        what: Target::Switch(Feature::WindNoise),
-        // Nothing shows wind noise reduction working on these earbuds.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
-    Off {
-        models: &[0x06_7052],
-        what: Target::Switch(Feature::SpatialAudio),
-        // Nothing shows 3D audio working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // The Nord Buds 2: the sources disagree on which byte is off and which is noise cancelling (`models/oneplus.rs`). Written until
@@ -787,6 +706,29 @@ pub static BY_LINK: &[ByLink] = &[
     ByLink {
         models: &[
             0x06_5414, 0x06_C010, 0x06_C810, 0x06_7410, 0x06_E010, 0x06_0812, 0x05_1412, 0x06_5052,
+        ],
+        feature: Feature::DualConnection,
+        reason: super::CAPS_NOT_READ,
+    },
+    // Game mode and dual connection that the maker's own list opens ([`super::official`]).
+    ByLink {
+        models: &[
+            0x06_3810, 0x06_8010, 0x06_1012, 0x06_5C12, 0x06_1C14, 0x06_3014, 0x06_4814, 0x06_4C14,
+            0x06_4010, 0x06_4410, 0x06_4C10, 0x06_5010, 0x06_5810, 0x06_6810, 0x06_6C10, 0x06_7810,
+            0x06_7C10, 0x06_8410, 0x06_8810, 0x06_9010, 0x06_9C10, 0x06_A010, 0x06_A450, 0x06_B050,
+            0x06_B450, 0x06_B810, 0x06_BC10, 0x06_E010, 0x06_F010, 0x06_F450, 0x05_0C12, 0x05_1812,
+            0x05_1C52, 0x05_2052, 0x06_3812, 0x06_4012, 0x06_6012, 0x06_7452, 0x06_7852,
+        ],
+        feature: Feature::GameMode,
+        reason: super::CAPS_NOT_READ,
+    },
+    ByLink {
+        models: &[
+            0x06_2014, 0x06_3414, 0x06_6010, 0x06_1C12, 0x06_5C12, 0x06_7052, 0x06_0C14, 0x06_3014,
+            0x06_4C14, 0x06_6054, 0x06_6414, 0x06_7414, 0x06_4010, 0x06_4C10, 0x06_5810, 0x06_6810,
+            0x06_7810, 0x06_7C10, 0x06_8C10, 0x06_9010, 0x06_9850, 0x06_9C10, 0x06_A010, 0x06_A450,
+            0x06_AC50, 0x06_B050, 0x06_B450, 0x06_B810, 0x06_BC10, 0x06_E810, 0x06_F010, 0x06_F450,
+            0x05_0C12, 0x05_1812, 0x05_1C52, 0x05_2052, 0x06_4012, 0x06_6012, 0x06_7452, 0x06_7852,
         ],
         feature: Feature::DualConnection,
         reason: super::CAPS_NOT_READ,

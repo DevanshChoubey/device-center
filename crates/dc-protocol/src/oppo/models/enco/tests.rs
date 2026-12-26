@@ -396,7 +396,7 @@ fn x_row() {
 
 // The rows that have an equalizer whose presets this app does not name. PN-OPPO-187 (Enco X2): copies of the
 // maker's list differ. The Enco X3s, Free4（丹拿版）, Air5s（星光版）and Buds3s have the maker's names since
-// 2026-12-25 (`guard::OFFICIAL`). The realme Buds Air 3 and Air 3
+// 2026-12-25 (`guard::official`). The realme Buds Air 3 and Air 3
 // Neo: "Balanced", "Bass Boost+" and "Bright" (derived-upstream: Omega-Destroyer/PairFree 629c134,
 // `data/oneplus/realme.json` L10861-L10878 and L11154-L11171). The Enco Buds entry has none
 // (PN-OPPO-64, PN-OPPO-96).
