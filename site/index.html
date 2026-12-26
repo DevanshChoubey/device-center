@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The name and the addresses are changed in one place: site/site.json, with scripts/site-page.py. See docs/publish-website.md. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Device Center: your headphones, mouse and keyboard in one small app</title>
+<meta name="description" content="A small open-source app for headphones, earbuds, mice and keyboards. It shows the battery and changes the settings. For Linux, Windows and macOS. No account, no telemetry.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f5fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1c21" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://devanshchoubey.github.io/device-center/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icon-256.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Device Center">
+<meta property="og:title" content="Your headphones, mouse and keyboard in one small app">
+<meta property="og:description" content="Shows the battery and changes the settings. For Linux, Windows and macOS. Open source, no account, no telemetry.">
+<meta property="og:url" content="https://devanshchoubey.github.io/device-center/">
+<meta property="og:image" content="https://devanshchoubey.github.io/device-center/pictures/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The start page of the app: headphones at 72%, a mouse at 56% and a keyboard.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+<script src="models.js" defer></script>
+<script src="page.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="bar">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="28" height="28"><span>Device Center</span></a>
+  <nav aria-label="On this page">
+    <a class="wide" href="#mine">Does it work with mine?</a>
+    <a class="wide" href="#can">What it can do</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/DevanshChoubey/device-center">Source</a>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+
+<section class="hero" id="top">
+  <h1>Your headphones, mouse and keyboard in one small app</h1>
+  <p class="lead">See the battery. Change the settings. Need the makers&rsquo; apps less often.</p>
+  <div class="actions">
+    <a class="button" id="get" href="https://github.com/DevanshChoubey/device-center/releases/latest">Download</a>
+    <a class="button quiet" href="#mine">Does it work with mine?</a>
+  </div>
+  <p class="under" id="get-how">For Linux, Windows and macOS. <a href="#download">Which file is for me?</a></p>
+  <p class="under">Free and open source. No account, no telemetry.</p>
+
+  <!-- video off: this block is switched on by scripts/site-page.py as soon as site/video.mp4 is there.
+  <video class="shot" src="video.mp4" poster="pictures/home-light-1140.webp" controls playsinline preload="none" width="1140" height="560" aria-label="A short film of the app"></video>
+  video off -->
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="pictures/home-dark-phone.webp" width="800" height="800">
+    <source media="(max-width: 600px)" srcset="pictures/home-light-phone.webp" width="800" height="800">
+    <source media="(prefers-color-scheme: dark)" srcset="pictures/home-dark-760.webp 760w, pictures/home-dark-1140.webp 1140w, pictures/home-dark-2280.webp 2280w" sizes="(min-width: 1228px) 1140px, 94vw">
+    <img class="shot" src="pictures/home-light-1140.webp" srcset="pictures/home-light-760.webp 760w, pictures/home-light-1140.webp 1140w, pictures/home-light-2280.webp 2280w" sizes="(min-width: 1228px) 1140px, 94vw" width="2280" height="1120" fetchpriority="high" alt="The start page of the app: headphones at 72%, a mouse at 56% and a keyboard, all connected.">
+  </picture>
+</section>
+
+<section id="download" aria-labelledby="download-title">
+  <h2 id="download-title">Download</h2>
+  <p class="intro">Every link opens the latest release on GitHub. Take the file that is named here.</p>
+  <ul class="systems">
+    <li data-system="windows">
+      <h3><a href="https://github.com/DevanshChoubey/device-center/releases/latest">Windows</a></h3>
+      <p class="file">Take the file that ends in <code>-setup.exe</code> and run it.</p>
+      <p>Windows warns. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+    </li>
+    <li data-system="macos">
+      <h3><a href="https://github.com/DevanshChoubey/device-center/releases/latest">macOS</a></h3>
+      <p class="file">Take <code>aarch64-apple-darwin.dmg</code> for Apple silicon, <code>x86_64-apple-darwin.dmg</code> for Intel.</p>
+      <p>Drag the app to Applications and open it. macOS blocks it the first time. Choose <b>Open Anyway</b> in System Settings, Privacy &amp; Security, then open it again.</p>
+    </li>
+    <li data-system="debian">
+      <h3><a href="https://github.com/DevanshChoubey/device-center/releases/latest">Ubuntu, Debian</a></h3>
+      <p class="file">Take the file that ends in <code>_amd64.deb</code>, or <code>_arm64.deb</code> for ARM.</p>
+      <p>Then: <code class="command">sudo apt install <span>./device-center</span><wbr>_*_amd64.deb</code></p>
+    </li>
+    <li data-system="linux">
+      <h3><a href="https://github.com/DevanshChoubey/device-center/releases/latest">Other Linux</a></h3>
+      <p class="file">Take the file for your processor that ends in <code>-linux-gnu.tar.gz</code>.</p>
+      <p>Unpack it and start <code>./device-center</code>.</p>
+    </li>
+  </ul>
+  <div class="notes">
+    <p><b>Why the warning?</b> The builds are not signed with a certificate. <a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/install.md">How to check a download, and more about each system</a>.</p>
+    <p><b>Tried on Linux only.</b> Windows and macOS get the same app, but we know of no change tried there on a real device.</p>
+    <p><b>On Linux,</b> plug a mouse, a keyboard or a USB receiver in again after the installation.</p>
+  </div>
+</section>
+
+<section id="mine" aria-labelledby="mine-title">
+  <h2 id="mine-title">Does it work with mine?</h2>
+  <p class="intro">Owners have tried only a few models so far. For all the others, nobody has told us yet. We say which is which.</p>
+  <div class="search" id="search" role="search" hidden>
+    <label for="model">Brand or model</label>
+    <div class="field">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input id="model" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="For example WH-1000XM5" aria-describedby="found">
+    </div>
+    <p id="found" role="status"></p>
+    <ul id="results"></ul>
+  </div>
+  <dl class="states">
+    <div><dt class="state tried">Tried by an owner</dt><dd>On Linux. We say what was tried.</dd></div>
+    <div><dt class="state change">Settings can be changed</dt><dd>Not tried by an owner with this app yet.</dd></div>
+    <div><dt class="state shown">Shown only</dt><dd>The app shows what it can read, and changes nothing.</dd></div>
+    <div><dt class="state name">Known by name only</dt><dd>The app says which model it is, and nothing else.</dd></div>
+  </dl>
+  <p>The whole lists: <a href="https://github.com/DevanshChoubey/device-center#does-it-work-with-mine">brand by brand</a>, <a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/devices.md">headphones and earbuds</a>, <a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/input-id-audit.md">mice and keyboards</a>, <a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/headset-id-audit.md">gaming headsets</a>.</p>
+</section>
+
+<section id="can" aria-labelledby="can-title">
+  <h2 id="can-title">What it can do</h2>
+  <p class="intro">What you get depends on the model. The page of your device in the app shows what it has.</p>
+  <div class="pair">
+    <figure>
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="pictures/headphones-dark-phone.webp" width="1140" height="720">
+        <source media="(max-width: 600px)" srcset="pictures/headphones-light-phone.webp" width="1140" height="720">
+        <source media="(prefers-color-scheme: dark)" srcset="pictures/headphones-dark-760.webp 760w, pictures/headphones-dark-1140.webp 1140w" sizes="(min-width: 1228px) 558px, (min-width: 800px) 46vw, 94vw">
+        <img class="shot" loading="lazy" src="pictures/headphones-light-760.webp" srcset="pictures/headphones-light-760.webp 760w, pictures/headphones-light-1140.webp 1140w" sizes="(min-width: 1228px) 558px, (min-width: 800px) 46vw, 94vw" width="2280" height="1560" alt="The page of a pair of headphones: battery, listening mode with Noise Cancelling chosen and confirmed, and the switch Keep music quality.">
+      </picture>
+      <figcaption>Headphones: battery, listening mode, sound.</figcaption>
+    </figure>
+    <figure>
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="pictures/mouse-dark-phone.webp" width="1140" height="935">
+        <source media="(max-width: 600px)" srcset="pictures/mouse-light-phone.webp" width="1140" height="935">
+        <source media="(prefers-color-scheme: dark)" srcset="pictures/mouse-dark-760.webp 760w, pictures/mouse-dark-1140.webp 1140w" sizes="(min-width: 1228px) 558px, (min-width: 800px) 46vw, 94vw">
+        <img class="shot" loading="lazy" src="pictures/mouse-light-760.webp" srcset="pictures/mouse-light-760.webp 760w, pictures/mouse-light-1140.webp 1140w" sizes="(min-width: 1228px) 558px, (min-width: 800px) 46vw, 94vw" width="2280" height="1560" alt="The page of a mouse: battery, the DPI now, four DPI stages, and what each button does.">
+      </picture>
+      <figcaption>A mouse: battery, DPI, buttons.</figcaption>
+    </figure>
+  </div>
+  <ul class="features">
+    <li><h3>All batteries in one place</h3><p>In the app and in the tray, with a warning when one is low.</p></li>
+    <li><h3>Noise control and sound</h3><p>Noise cancelling, ambient sound, equalizer, and what a touch does.</p></li>
+    <li><h3>Buttons and keys</h3><p>Choose what a button or key does. It is stored in the device. A copy is made first, and you can put it back.</p></li>
+    <li><h3>DPI, polling rate, lights</h3><p>For mice and keyboards.</p></li>
+    <li><h3>One colour on all devices</h3><p>Pick a colour, or Off, for every mouse and keyboard whose lights the app can set. You can put the old lights back.</p></li>
+    <li><h3>Actions</h3><p>A button or a key opens a program, types a text or puts a scene on. The app must be running.</p></li>
+    <li><h3>Macros in the mouse</h3><p>Stored in a Logitech or Razer mouse that has memory for it. They work without the app. Some games forbid macros.</p></li>
+    <li><h3>Scenes</h3><p>Keep how your devices are set under a name. Put it all back at once.</p></li>
+    <li><h3>Music quality in calls</h3><p>When an app opens the microphone of a Bluetooth headset, music turns dull. One button gives the app another microphone. On macOS, and on Linux with WirePlumber 0.5 or later.</p></li>
+    <li><h3>On your desktop</h3><p>Global shortcuts, widgets for Linux, and the command <code>dcx</code> for the terminal.</p></li>
+    <li><h3>It does not guess</h3><p>A change counts when the device confirms it. An unknown battery is shown as unknown, never as 0%.</p></li>
+  </ul>
+</section>
+
+<section id="cannot" aria-labelledby="cannot-title">
+  <h2 id="cannot-title">What it cannot do</h2>
+  <ul class="lines">
+    <li><b>Firmware updates.</b> For these you still need the maker&rsquo;s app now and then.</li>
+    <li><b>Hearing tests, accounts, cloud copies, maps of lost earbuds.</b> Left out on purpose.</li>
+    <li><b>Lights that follow a game, the sound or the screen.</b> Not there.</li>
+  </ul>
+  <p><a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/vendor-parity.md">The full list, brand by brand</a></p>
+</section>
+
+<section id="private" aria-labelledby="private-title">
+  <h2 id="private-title">No account, no telemetry, no cloud</h2>
+  <p class="intro">The app uses the network for one thing: updates. Once a day it asks GitHub for a newer version. It sends nothing about you or your devices. GitHub sees your IP address, as with any download. You can turn the check off. Nothing is installed without a click.</p>
+  <p><a href="https://github.com/DevanshChoubey/device-center/blob/main/docs/updates.md">How updates work</a></p>
+</section>
+
+<section id="open" aria-labelledby="open-title">
+  <h2 id="open-title">Open source, and in need of your report</h2>
+  <p class="intro">You can read all the code, change it and build it yourself. The licence is AGPL-3.0-or-later. If you have one of the devices, tell us if it works. This is how a model moves to the list of tried ones.</p>
+  <div class="actions">
+    <a class="button" href="https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml">Report a device</a>
+    <a class="button quiet" href="https://github.com/DevanshChoubey/device-center">Source code</a>
+  </div>
+  <p class="under">Reports are written on GitHub, with a GitHub account. You read the text and send it yourself.</p>
+</section>
+
+</main>
+
+<footer>
+  <p>Device Center is not affiliated with, endorsed by or sponsored by any maker of these devices. Brand and product names are trademarks of their owners. They are used only to say what works with what.</p>
+  <p>This page sets no cookies, counts no visitors and loads nothing from other servers. The names in the pictures are made up.</p>
+  <p><a href="https://github.com/DevanshChoubey/device-center/blob/main/LICENSE">Licence</a> <a href="https://github.com/DevanshChoubey/device-center/blob/main/NOTICE">Credits</a> <a href="https://github.com/DevanshChoubey/device-center/blob/main/SECURITY.md">Security</a> <a href="https://github.com/DevanshChoubey/device-center/blob/main/CHANGELOG.md">What changed</a> <a href="fonts/inter-license.txt">Font licence</a></p>
+</footer>
+</body>
+</html>
