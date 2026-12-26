@@ -293,7 +293,7 @@ fn the_right_button_and_a_mouse_nobody_describes_take_nothing() {
     assert_eq!(ax5.mouse.with(|m| m.writes.len()), 0);
 }
 
-/// An A7 V2 Ultra by its cable, on a system that has no rule for it.
+/// An A7e by its cable, on a system that has no rule for it, and that the helper program does not ask.
 #[cfg(not(windows))]
 #[derive(Debug)]
 struct Shut;
@@ -302,14 +302,14 @@ struct Shut;
 impl InputBus for Shut {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         Ok(vec![Interface {
-            model: find(0x3837, 0x4019).unwrap(),
-            ids: (0x3837, 0x4019),
+            model: find(0x3837, 0x4012).unwrap(),
+            ids: (0x3837, 0x4012),
             name: None,
             identity: b"made-up".to_vec(),
             node: "made-up".to_owned(),
             layout: Some(dc_transport::input::Layout {
                 number: 2,
-                collections: vec![(1, 6), (0xFF0B, 0x104), (0xFF01, 1)],
+                collections: vec![(1, 6), (0xFF0B, 0x104), (0xFF01, 0x10)],
             }),
         }])
     }
@@ -338,7 +338,7 @@ fn a_mouse_whose_interface_nobody_has_shown_says_so_and_a_report_shows_it() {
     assert_eq!(service.read_settings(id).wait(), refused);
     let report = service.check(id).wait().unwrap();
     assert!(!report.well);
-    let shown = "interface 2 has 0001:0006, ff0b:0104, ff01:0001";
+    let shown = "interface 2 has 0001:0006, ff0b:0104, ff01:0010";
     assert!(report.text.contains(shown), "{}", report.text);
 }
 

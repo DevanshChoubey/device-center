@@ -159,18 +159,24 @@ pub(super) const WITHOUT_KEYS: &[((u16, u16), &str)] = &[
     ((OWN, 0x4245), G3_INTERFACES),
     ((FIRST, 0xF015), wang!("PROTOCOL.md#L195")),
 ];
-/// The receivers of V3 mice, and what shows that each is a mouse's own and not one that keyboards use, too. The program
-/// that opens an interface which may have keys on it takes no receiver that is not here (`dc-mouse-helper`). Left out: 101C and
-/// 101D, of which there is no more than the number in the list of receivers of M HUB's page for mice.
+/// The receivers that have no rule on Linux, and what shows that each is a mouse's own and not one that keyboards use, too. The
+/// program that opens an interface which may have keys on it takes no receiver that is not here (`dc-mouse-helper`). Left out:
+/// 101C and 101D, of which there is no more than the number in the list of receivers of M HUB's page for mice.
 #[rustfmt::skip]
 pub static RECEIVERS: &[(u16, u16, &str)] = &[
+    (OWN, 0x1009, "M HUB has it for the A7X Ultra: `MathieuRDG/mchose-linux` `c300c302`, `mchose.py` 56; `Fri-eren/MouseNest` `8b186736`, `docs/MCHOSE_PROTOCOL_NOTES.md` 80"),
+    (OWN, 0x100A, "M HUB has it for the A7 V2 Pro: `HifumiDaisuki01/MchoseBatteryTray` `1e20f9b6`, `PROTOCOL.md` 14; the receiver of an A7 V2 Pro: `Fransice/dsh-mchose-battery` `8e1d7485`, `README.md` 39"),
+    (OWN, 0x100B, "M HUB has it for the A7 V2 Pro: `HifumiDaisuki01/MchoseBatteryTray` `1e20f9b6`, `PROTOCOL.md` 14; an A7 V2 Ultra+ used behind it: `OpenMouse` `da38edb5`, `docs/mchose-protocol.md` 573"),
+    (OWN, 0x100C, "M HUB has it for the A5 V2 Ultra and the G3 Ultra 4K: `Fri-eren/MouseNest` `8b186736`, `docs/MCHOSE_PROTOCOL_NOTES.md` 83, 85"),
     (OWN, 0x1014, "M HUB has it for twelve mice: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 42-53; a K7 V2 Ultra+ used behind it: `mitsimi/mchose-tray` `f76a748b`, `PROTOCOL.md` 9"),
     (OWN, 0x1016, "M HUB has it for the V7 and the G3 V3: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 54, 55; a V7 used behind it: `daenmax/mchose-v7-tray-battery` `68273e91`, `README.md` 177"),
     (OWN, 0x1018, "M HUB has it for twelve mice: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 42-53; an A7 V3 Ultra+ recorded behind it: `OpenMouse` `da38edb5`, `docs/mchose-protocol.md` 743"),
+    (FIRST, 0xF013, "MCHOSE's own table has it for the A5 Pro and A5 Pro Max: `Wangpinglan/mchose-linux` `5f5ad5fa`, `PROTOCOL.md` 18, 19; an A5 Pro Max used behind it: `OpenMouse` `da38edb5`, `docs/mchose-a5-gen1.md` 13"),
+    (FIRST, 0xF024, "MCHOSE's own table has it for the AX5 Pro and AX5 Pro Max: `Wangpinglan/mchose-linux` `5f5ad5fa`, `PROTOCOL.md` 20, 21"),
 ];
 
-/// Whether on Linux the helper program asks `model`. Only V3 mice speak in numbered output and input reports, which is what
-/// it speaks; every other protocol of these mice has feature reports, or reports without a number.
+/// Whether on Linux the helper program asks `model`. Not a G3 mouse: its input reports have no number, so a key could not be
+/// told from an answer.
 pub(super) fn through_helper(model: &Model) -> bool {
     let ids = (model.vendor, model.product);
     let a_mouse = match model.plug {
@@ -178,7 +184,7 @@ pub(super) fn through_helper(model: &Model) -> bool {
         Plug::Receiver => RECEIVERS.iter().any(|r| (r.0, r.1) == ids),
         Plug::Bluetooth => false,
     };
-    model.variant == V3 && a_mouse && keys_not_known(model)
+    model.variant != G3 && a_mouse && keys_not_known(model)
 }
 
 /// What is on each of the three interfaces of a G3 V2 and of its receiver.

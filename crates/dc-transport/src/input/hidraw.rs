@@ -467,34 +467,42 @@ mod tests {
     // An A7 V2 Ultra by cable: no source shows its interface. It is found, so that a report can.
     #[test]
     fn a_mouse_with_keys_beside_its_settings_is_found_and_never_opened() {
-        let keys = [&[0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0], MCHOSE].concat();
-        let dir = mchose(0x4019, &keys);
+        // An A7e: 64 bytes in and out without a number, which the helper program does not speak.
+        let a7e = [
+            0x06, 0x01, 0xFF, 0x09, 0x10, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x02, 0x81,
+            0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+        ];
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        let dir = mchose(0x4012, &[&keys[..], &a7e].concat());
         let bus = HidrawInput::at(dir.path(), dir.path());
         let found = bus.interfaces().unwrap().remove(0);
         let layout = found.layout.clone().unwrap();
-        let collections = vec![(1, 6), (0xFF01, 1)];
+        let collections = vec![(1, 6), (0xFF01, 0x10)];
         assert_eq!((layout.number, layout.collections), (2, collections));
         assert_eq!(bus.open(&found).err(), Some(HidError::PermissionDenied));
         // Without keys it is opened, if this person has access; the node here is a plain file.
-        let dir = mchose(0x4019, MCHOSE);
+        let dir = mchose(0x4012, &a7e);
         let bus = HidrawInput::at(dir.path(), dir.path());
         let found = bus.interfaces().unwrap().remove(0);
         assert_eq!(
             bus.open(&found).err(),
             Some(HidError::NotTheListedInterface)
         );
-        // A V3 mouse is asked by the helper program, which is not there: with keys or without, no node is opened here.
+        // A V3 mouse and an A7 V2 are asked by the helper program, which is not there: with keys or without, no node is
+        // opened here.
         let v3 = [
             0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x4D, 0x75, 0x08, 0x95, 0x3F, 0x09,
             0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
         ];
-        let dir = mchose(0x1018, &v3);
-        let bus = HidrawInput::at(dir.path(), dir.path())
-            .with_helper(std::sync::Arc::new(|| Err(HidError::PermissionDenied)));
-        let found = bus.interfaces().unwrap().remove(0);
-        assert_eq!(bus.open(&found).err(), Some(HidError::PermissionDenied));
+        for (product, descriptor) in [(0x1018, &v3[..]), (0x4019, MCHOSE)] {
+            let dir = mchose(product, descriptor);
+            let bus = HidrawInput::at(dir.path(), dir.path())
+                .with_helper(std::sync::Arc::new(|| Err(HidError::PermissionDenied)));
+            let found = bus.interfaces().unwrap().remove(0);
+            assert_eq!(bus.open(&found).err(), Some(HidError::PermissionDenied));
+        }
         // The receiver of a K7 Ultra is known to have none: with them it is another device.
-        let dir = mchose(0x1001, &keys);
+        let dir = mchose(0x1001, &[&keys[..], MCHOSE].concat());
         let bus = HidrawInput::at(dir.path(), dir.path());
         assert_eq!(bus.interfaces().unwrap(), []);
     }
@@ -601,13 +609,14 @@ mod tests {
         );
     }
 
-    /// What the helper program would open: it answers one question with a battery of 80%, after a key.
+    /// What the helper program would open: it answers one question with a battery of 80%, after a key, or in a feature report.
     #[derive(Clone, Default)]
     struct Pretend(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
 
     impl dc_mouse_helper::Door for Pretend {
         fn check(&self, hello: &Hello) -> Result<(), Refusal> {
-            let right = (hello.ids, hello.port()) == ((0x3554, 0xF58A), "1-4");
+            let right = [(0x3554, 0xF58A), (0x3837, 0x4019), (0x2023, 0xF017)];
+            let right = right.contains(&hello.ids) && hello.port() == "1-4";
             right.then_some(()).ok_or(Refusal::Unplugged)
         }
 
@@ -619,7 +628,39 @@ mod tests {
 
     struct Asked(Pretend, usize);
 
+    /// The battery of an A7 V2 Ultra: number 11, then every byte inverted.
+    const POWER: [u8; 21] = {
+        let mut out = [0xFF; 21];
+        let plain = [6, 0x37, 0x38, 0x19, 0x40, 1, 2, 3, 4, 8, 80, 0];
+        let mut i = 0;
+        while i < plain.len() {
+            out[i + 1] = !plain[i];
+            i += 1;
+        }
+        out[0] = 0x11;
+        out
+    };
+    /// That of an A5 Pro, without the number of its report.
+    const FIRST_A5: [u8; 64] = {
+        let mut out = [0; 64];
+        (out[0], out[2], out[3], out[5], out[7]) = (0xA1, 2, 2, 0x83, 73);
+        out
+    };
+
     impl dc_mouse_helper::Node for Asked {
+        fn set_feature(&mut self, report: &[u8]) -> Result<(), Refusal> {
+            self.0.0.lock().unwrap().push(report.to_vec());
+            Ok(())
+        }
+
+        fn get_feature(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+            match report.first() {
+                Some(0) => report[1..].copy_from_slice(&FIRST_A5),
+                _ => report.copy_from_slice(&POWER),
+            }
+            Ok(report.len())
+        }
+
         fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
             self.0.0.lock().unwrap().push(report.to_vec());
             Ok(())
@@ -643,9 +684,49 @@ mod tests {
     #[test]
     fn such_a_mouse_is_asked_by_the_helper_program_and_its_node_stays_closed() {
         let (dir, _) = atk((0x3554, 0xF58A), 1, &collection(0xFF02, 2, Some(16)));
-        // Who opens the node gets an error: it is not there.
-        fs::remove_file(dir.path().join("hidraw0")).unwrap();
         let mouse = Pretend::default();
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![8, 4];
+        asked.resize(16, 0);
+        asked.push(0x49);
+        let frame = Frame::new(Family::Atk, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(link.fetch(), Ok(BATTERY.to_vec()));
+        // Another report was there, and nothing says so.
+        assert_eq!(link.fetch(), Ok(Vec::new()));
+        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
+    }
+
+    // The bytes that the app gives and gets are the same as where it opens such a mouse itself.
+    #[test]
+    fn a_mouse_with_feature_reports_is_asked_by_the_helper_program_too() {
+        let mouse = Pretend::default();
+        let dir = mchose(0x4019, MCHOSE);
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![0x11, !6];
+        asked.resize(21, 0xFF);
+        let frame = Frame::new(Family::Mchose, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(link.fetch(), Ok(POWER.to_vec()));
+
+        let a5 = [
+            0x06, 0xFF, 0xFF, 0x09, 0x00, 0xA1, 0x01, 0x09, 0x00, 0x15, 0x00, 0x25, 0x01, 0x75,
+            0x08, 0x95, 0x40, 0xB1, 0x02, 0xC0,
+        ];
+        let (dir, _) = atk((0x2023, 0xF017), 2, &a5);
+        let mut link = through(&dir, &mouse);
+        let mut second = vec![0, 0, 2, 2, 0, 0x83];
+        second.resize(64, 0);
+        let frame = Frame::new(Family::Mchose, second.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(link.fetch(), Ok(FIRST_A5.to_vec()));
+        let numbered = [vec![0], second].concat();
+        assert_eq!(*mouse.0.lock().unwrap(), [asked, numbered]);
+    }
+
+    /// The one mouse of `dir`, opened by a helper that has `mouse`. Who opens the node gets an error: it is not there.
+    fn through(dir: &tempfile::TempDir, mouse: &Pretend) -> Box<dyn InputLink> {
+        fs::remove_file(dir.path().join("hidraw0")).unwrap();
         let door = mouse.clone();
         let bus =
             HidrawInput::at(dir.path(), dir.path()).with_helper(std::sync::Arc::new(move || {
@@ -662,16 +743,7 @@ mod tests {
                 })
             }));
         let found = bus.interfaces().unwrap();
-        let mut link = bus.open(&found[0]).unwrap();
-        let mut asked = vec![8, 4];
-        asked.resize(16, 0);
-        asked.push(0x49);
-        let frame = Frame::new(Family::Atk, asked.clone()).unwrap();
-        link.send(&frame).unwrap();
-        assert_eq!(link.fetch(), Ok(BATTERY.to_vec()));
-        // Another report was there, and nothing says so.
-        assert_eq!(link.fetch(), Ok(Vec::new()));
-        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
+        bus.open(&found[0]).unwrap()
     }
 
     #[test]

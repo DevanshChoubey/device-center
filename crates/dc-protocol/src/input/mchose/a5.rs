@@ -107,6 +107,18 @@ pub fn answer<'a>(asked: &[u8], report: &'a [u8]) -> Option<&'a [u8]> {
     report.get(HEAD..).filter(|_| ours)
 }
 
+/// Whether `report` answers the question `asked`. The protocol has no checksum. So this rests on: the whole length, the first
+/// byte, which is A1 in an answer and 0 in every question, page and command repeated, and for the resolutions the profile
+/// that was asked about. An answer from before to the same question cannot be told apart.
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    let command = command_of(asked).filter(|c| length_of(*c).is_some());
+    let Some((command, said)) = command.zip(answer(asked, report)) else {
+        return false;
+    };
+    command != DPI || said.first() == asked.get(HEAD)
+}
+
 /// The number the mouse gives itself with its firmware: its USB id by cable.
 #[must_use]
 pub fn product(firmware: &[u8]) -> Option<u16> {

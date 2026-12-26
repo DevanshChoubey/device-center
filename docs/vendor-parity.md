@@ -158,7 +158,7 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 
 ### M HUB (MCHOSE mice)
 
-By cable or receiver on Windows and macOS; on Linux the V3 family with the helper program of the `.deb`, and some others without it. Sources: `docs/input-id-audit.md`, "MCHOSE".
+By cable or receiver on Windows and macOS; on Linux most with the helper program of the `.deb`, some without it, and not the A7e. Sources: `docs/input-id-audit.md`, "MCHOSE".
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|

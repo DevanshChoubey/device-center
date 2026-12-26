@@ -203,12 +203,12 @@ same unless a note says otherwise.
 6. The mouse does not say which model it is through its receiver. With the cable the DPI can be changed.
 7. The two sources for the first A5 ask for them with different commands; of the G3 V2 the source says that only the Pro has them.
 
-**On Linux** these work today:
+**On Linux** nearly all of them work:
 
-- with the helper program that the `.deb` installs: the V3 family (A7 V3, A5 V3 Pro and Ultra+, K7 V2, K5, R7, V7, G3 V3) by cable, and through the receivers `3837:1014`, `1016` and `1018`;
+- with the helper program that the `.deb` installs: every one by cable but the G3 V2 and the A7e, and those behind the receivers `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `2023:F013` and `F024`;
 - without it: an L7, M7, A7, A7 V2, K7 Ultra or A5 V3 through the receivers `5253:1020`, `5253:1021` and `3837:1001`, a G3 V2, and a first A5 through its 4K receiver.
 
-Of the others no source shows whether what their buttons type comes along with the settings. The app says so, and one report from "Check my device" is enough to change it. Windows has no such
+The A7e and A7e Pro and the V3 receivers `101C` and `101D` are not opened there. The app says so, and one report from "Check my device" is enough to change it. Windows has no such
 limit, and macOS looks at each mouse before it opens it.
 
 ## What the makers' programs do beyond this

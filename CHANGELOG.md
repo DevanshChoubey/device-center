@@ -14,7 +14,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - MCHOSE mice, by cable and by receiver: battery of the L7, M7, A7, A5, AX5, K5, K7, R7, V7 and G3 families, and on the models whose sources describe them DPI stages, polling rate, sleep,
   debounce, straight lines, motion sync, ripple control, lift-off and what the buttons do. Motion sync and ripple control are new switches. On Linux not all of them yet, and the app says why.
   Not checked on a real device.
-- Linux: a small helper program for the ATK, VXE and VGN mice and the V3 family of MCHOSE. The `.deb` installs it, `pkexec` starts it without a password for the person at the computer, and it gives the app the answers of the mouse and
+- Linux: a small helper program for the ATK, VXE, VGN and most MCHOSE mice. The `.deb` installs it, `pkexec` starts it without a password for the person at the computer, and it gives the app the answers of the mouse and
   never a key. Without it, as in the Flatpak, the page of the mouse says so ([what it does](docs/input-id-audit.md)).
 - `dcx input set <device> motion-sync on` and `dcx input set <device> ripple-control off`.
 - `dcx input set <device> lift-off 1.2` and `dcx input set <device> stage-colours ff0000 00ff00`.

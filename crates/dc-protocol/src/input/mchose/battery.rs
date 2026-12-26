@@ -106,6 +106,11 @@ impl Battery {
                 },
                 None => return,
             },
+            v3::INFO if value == v3::AWAY => Said::only(if receiver {
+                Presence::Off
+            } else {
+                Presence::NoAnswer
+            }),
             v3::INFO => match v3::power(value) {
                 Some(p) if receiver && !p.linked => Said::only(Presence::Off),
                 Some(p) => Said::on(p.percent, p.charging),

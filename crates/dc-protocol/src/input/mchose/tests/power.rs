@@ -114,10 +114,13 @@ fn a_v3_mouse_says_its_battery_and_not_its_model() {
     let off = power(receiver, &mut off);
     assert_eq!((off.presence, off.percent), (Presence::Off, None));
     seen[24] ^= 1;
-    // A wrong checksum, "ask again", a refusal, silence.
+    // Out of reach: decided 2026-12-26 by the coordinator; before that it was "no answer".
+    let away = power(receiver, &mut Always(v3::report(v3::INFO, &[0xFF])));
+    assert_eq!((away.presence, away.percent), (Presence::Off, None));
+    // A wrong checksum, a refusal, silence.
     let mut refused = vec![0x4d, 1, 0, 0, 0, 0, 0, 0xff];
     refused.resize(64, 0);
-    for answer in [seen, v3::report(v3::INFO, &[0xFF]), refused, Vec::new()] {
+    for answer in [seen, refused, Vec::new()] {
         let found = power(receiver, &mut Always(answer));
         assert_eq!((found.presence, found.percent), (Presence::NoAnswer, None));
     }
@@ -133,5 +136,44 @@ fn an_a5_says_which_one_it_is_behind_a_receiver() {
     for answer in [question, vec![0; 64], Vec::new()] {
         let found = power(model(0x2023, 0xF015), &mut Always(answer));
         assert_eq!((found.presence, found.percent), (Presence::NoAnswer, None));
+    }
+}
+
+/// A receiver that does not reach its V3 mouse says one byte, FF: `OpenMouse` `da38edb5`, `src/mchose/v3.ts` 770-782.
+#[test]
+fn a_v3_mouse_out_of_reach_is_off_and_never_written_to() {
+    let away = v3::report(v3::INFO, &v3::AWAY);
+    let receiver = model(0x3837, 0x1018);
+    let mut battery = ask(receiver);
+    battery.next().unwrap();
+    battery.answer(&away);
+    assert_eq!(battery.found()[0].presence, Presence::Off);
+    assert_eq!(battery.found()[0].percent, None);
+    // By cable nothing is out of reach.
+    let mut battery = ask(model(0x3837, 0x4033));
+    battery.next().unwrap();
+    battery.answer(&away);
+    assert_eq!(battery.found()[0].presence, Presence::NoAnswer);
+    let (settings, sent) = run(read(receiver, 0).unwrap(), &mut Always(away));
+    assert_eq!(settings.offers, []);
+    assert_eq!(sent, [v3::report(v3::INFO, &[])]);
+}
+
+#[test]
+fn a_report_of_one_protocol_is_none_of_another() {
+    let all = [
+        (0x4019, hub::report(hub::BATTERY, &[])),
+        (0x418C, g3::question(g3::BATTERY)),
+        (0x4033, v3::report(v3::INFO, &[])),
+        (0xF017, a5::report(a5::BATTERY, &[])),
+    ];
+    for (product, _) in &all {
+        let vendor = if *product == 0xF017 { 0x2023 } else { 0x3837 };
+        for (other, report) in &all {
+            let speaks = super::super::speaks(model(vendor, *product), report);
+            assert_eq!(speaks, other == product, "{product:04x} {other:04x}");
+            // And no question is its own answer.
+            assert!(!super::super::is_answer(report, report));
+        }
     }
 }

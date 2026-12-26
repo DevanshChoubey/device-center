@@ -1583,18 +1583,21 @@ found: an interface with a keyboard on it is never taken, whatever its number. T
 - **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
 - **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
   and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
-  the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
+  the app. With a mouse that speaks in feature reports it asks for no input report at all. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
 - **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
   not get around it. The makers this program serves are a table in `makers.rs`, with two entries: ATK (with VXE and VGN) and MCHOSE ("MCHOSE" below).
-- **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
+- **Which calls:** `write` and `read` of `hidraw`, and for feature reports `HIDIOCSFEATURE` and `HIDIOCGFEATURE` from `dc-transport-linux`. That crate has these two calls and nothing else, and brings only `rustix`, which
+  the program has anyway. Which kind it is, the list of models says, not the one who asks.
+- **What it is asked:** blocks of fixed length over a pipe; the first byte is the version, and another one is refused. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
   arguments: `pkexec` writes them into the log of the system.
 - **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every
-  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. The report with the settings must have the listed length, and nothing in it, in or out,
+  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. The report with the settings must have the listed length, and nothing in it, in, out or feature,
   may be on another page than the maker's own. Otherwise the interface stays closed. This decides on the person's computer about 373B:1085 and all ids without a published
   descriptor. The device it opened must have the numbers that `sysfs` has for that node of `hidraw`.
 - **What it keeps of its rights:** before it reads a byte it closes every file it inherited, gives away all capabilities (also from the bounding and ambient sets) and the way to get any
   back (`no_new_privs`), and turns off core dumps. It needs none of them: the interface belongs to `root` with mode 0600, and the program is `root`.
-- **How long:** the interface is open for one question, at most half a second; the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
+- **How long:** the interface is open for one question: up to half a second, 1.2 seconds for the V3 mice of MCHOSE, and in feature reports half a second and the fixed time that the mouse needs. A call for a
+  feature report that the kernel holds longer (up to five seconds for a USB device that hangs) cannot be ended; what comes of it is then dropped, and the app does not wait for it. Then the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
 - **Where it is not installed** (AppImage, Flatpak, the plain archive, a build of one's own), or not allowed to start, the mouse is shown with that reason. One that ends in the middle
   of a change means "not confirmed", never "not changed", and the change is not sent again.
 
@@ -1805,29 +1808,37 @@ On Linux a rule gives access before anybody can look, and to every program of th
 
 **No rule**, because no source shows whether keys come along: `5253:0010`, `0011`, `1011`, `0020`, `0030`, `0031`, `0070`, `00A1`, `00B0`, `00B1`, `00C0`;
 `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `101C`, `101D`, `1101`, `4010` to `4013`, `4015`, `4016`, `4018`, `4019`, `4021` to `4023`, `4026` to
-`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. Those of protocol 3 are asked by the helper program (below). Of `3837:1018` a source names some reports of interface 2
+`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. All but `4012`, `4013`, `101C` and `101D` are asked by the helper program (below). Of `3837:1018` a source names some reports of interface 2
 without saying that these are all, and of `3837:100B` one names the collections of the whole mouse but not their interfaces. Of the others the app and `dcx` say on Linux why they
 are not opened, and "Check my device" writes what the interface holds. **One such report without `0001:` or `000c:` in it is enough to add the id to the list.**
 
 ### Linux: which of them the helper program asks
 
-The program of "Linux: the helper program" above has an entry for these mice (`crates/dc-mouse-helper/src/makers.rs`). It speaks output and input reports with a number, one question and one
-answer, and that is what the V3 mice speak (protocol 3).
+The program of "Linux: the helper program" above has an entry for these mice (`crates/dc-mouse-helper/src/makers.rs`): protocol 3 in output and input reports, protocols 1 and 4 in feature reports.
 
-- **Cables:** `3837:4026` to `402A`, `4030` to `4038` and `403A` to `4040`, which M HUB lists as mice (H).
-- **Receivers:** `3837:1014`, `1016` and `1018`; `RECEIVERS` in `mchose/models.rs` has the reason of each. **Not `101C` and `101D`:** of those there is only the number in M HUB's list of receivers, with no
-  mouse. No source shows a keyboard behind any of them, and none says that there can be none.
-- **An answer** is report `4D` with 63 bytes, version 1, a checksum that is there and right, the error byte 0, the command of the question and the length that belongs to it; for the DPI also the profile that was
-  asked about. What the mouse says by itself has the command `0600` (A) and is overwritten like a key.
-- **Beside the settings** may be a mouse, a keyboard, system keys and media keys. A report `4D` with any of those in it keeps the interface closed.
-- The helper waits half a second for an answer. An A7 V3 Ultra+ gave all the answers used here in 1 to 3 ms by cable. Its receiver takes one second to say that the mouse is out of reach
-  (O, `src/drivers/mchose/v3-hid.ts` 80-90). That is not waited for: such a mouse is shown as "does not answer", with no level.
+- **Cables:** every one in the lists above without a rule but the A7e and A7e Pro. M HUB (H), and for the first A5 and AX5 the maker's own table (W), have them as mice.
+- **Receivers:** `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `2023:F013` and `F024`; `RECEIVERS` in `mchose/models.rs` has the reason of each. **Not `101C` and `101D`:** of those there is only
+  the number in M HUB's list of receivers, with no mouse. No source shows a keyboard behind any of them, and none says that there can be none.
+- **Beside the settings** may be a mouse, a keyboard, system keys and media keys. A report with the number of the settings and any of those in it, in, out or feature, keeps the interface closed. The first A5 and AX5
+  have reports without a number, so nothing at all can be beside theirs.
+- **Not asked:** the A7e and A7e Pro (`3837:4012`, `4013`). Their answers are input reports without a number, so a key could not be told from an answer.
 
-| Not asked by the helper | Why |
-|---|---|
-| Protocol 1 by cable, and behind `3837:1009`, `100A`, `100B`, `100C` | feature reports: a question is written, and after 90 ms the answer is fetched while the interface stays open |
-| Protocol 4 by cable, and behind `2023:F013`, `F024` | the same, with 35 ms |
-| A7e and A7e Pro (`3837:4012`, `4013`) | reports without a number, so a key could not be told from an answer |
+**Protocol 3.** An answer is report `4D` with 63 bytes, version 1, a checksum that is there and right, the error byte 0, the command of the question and the length that belongs to it; for the DPI also the profile that
+was asked about. What the mouse says by itself has the command `0600` (A) and is overwritten like a key. An A7 V3 Ultra+ gave all the answers used here in 1 to 3 ms by cable, and its receiver takes 1.001 seconds to say, with
+the one byte `FF`, that the mouse is out of reach (O, `src/drivers/mchose/v3-hid.ts` 78-90). So the helper waits up to 1.2 seconds for these mice, and the app shows such a mouse as asleep or out of reach.
+
+**Protocols 1 and 4** have no checksum. The helper sets the question as a feature report, waits (90 ms; 35 ms for protocol 4), fetches the report with the same number and length once, and closes the interface. For a change
+it sets the report and closes; nothing has to be fetched for the mouse to take it. It never asks for an input report there, so keys that are typed meanwhile stay in the kernel and go when the interface is closed. What an answer rests on:
+
+| | Protocol 1 | Protocol 4 |
+|---|---|---|
+| Number and whole length | as the question | 64 bytes, as the question |
+| Told from the question | something other than zeros follows the command | the first byte is `A1`; in every question it is 0 |
+| Of this question | the command repeated | page and command repeated, for the DPI also the profile |
+| What it holds | battery: one of the vendor ids `3837` and `5253`; configuration: a count of stages, stages, rates and a resolution that there can be | read by the app, which takes no value that there cannot be |
+
+**An answer from before to the same question** looks the same, and O saw a mouse of protocol 1 give an old one when it was asked too early. It cannot make a change look done that was not: the answer
+before the change is the last old one there is, so it either has another value, and the app asks again, or the mouse had the wanted value already. A battery level can be the one of the question before, a minute old.
 
 ### Commands
 

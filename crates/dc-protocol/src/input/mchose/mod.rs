@@ -20,7 +20,6 @@ pub mod v3;
 
 pub use battery::Battery;
 pub use models::{MODELS, RECEIVERS};
-pub use v3::is_answer;
 
 use models::{linux, openmouse, wang};
 
@@ -49,6 +48,25 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
 #[must_use]
 pub fn keys_not_known(model: &Model) -> bool {
     models::keys_not_known(model)
+}
+
+/// Whether `bytes` are a report of the protocol of `model`, one that is built here.
+#[must_use]
+pub fn speaks(model: &Model, bytes: &[u8]) -> bool {
+    match model.variant {
+        HUB => hub::command_of(bytes),
+        G3 => g3::command_of(bytes),
+        V3 => v3::command_of(bytes),
+        _ => a5::command_of(bytes),
+    }
+    .is_some()
+}
+
+/// Whether `report` answers the question `asked`, both as they go over the cable ([`Model::channel`]). A report of one protocol
+/// is never a question of another, so what was asked says which it is. A G3 V2 numbers no reports and is not asked this way.
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    hub::is_answer(asked, report) || v3::is_answer(asked, report) || a5::is_answer(asked, report)
 }
 
 /// Whether on Linux the helper program asks `model`.

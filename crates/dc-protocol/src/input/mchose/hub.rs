@@ -99,6 +99,17 @@ pub fn answer(command: u16, report: &[u8]) -> Option<Vec<u8>> {
     (ours && !empty && fits).then_some(data)
 }
 
+/// Whether `report` answers the question `asked`, both with their number. The protocol has no checksum. So this rests on: the
+/// number and whole length of the question, its command repeated, and what the command's answer must hold: for the battery one
+/// of the two vendor ids, for the configuration counts, stages, rates and a resolution that there can be. The question itself
+/// fails, because nothing but zeros follows its command. An answer from before to the same question cannot be told apart.
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    let command = command_of(asked).filter(|c| matches!(*c, BATTERY | CONFIG));
+    let same = report.len() == asked.len();
+    same && command.is_some_and(|c| answer(c, report).is_some())
+}
+
 /// What the battery answer says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Power {

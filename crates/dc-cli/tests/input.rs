@@ -399,8 +399,8 @@ fn a_device_that_cannot_be_asked_says_why() {
         );
     }
     #[cfg(not(windows))]
-    for args in [&["list"][..], &["status", "MCHOSE A7 V2 Ultra"]] {
-        let (code, _, err) = dcx("device 3837 4019\ndenied\n", args);
+    for args in [&["list"][..], &["status", "MCHOSE A7e"]] {
+        let (code, _, err) = dcx("device 3837 4012\ndenied\n", args);
         assert_eq!(code, 1);
         let why = dc_api::input_devices::KEYS_NOT_KNOWN;
         assert!(err.contains(why) && !err.contains("rule file"), "{err}");

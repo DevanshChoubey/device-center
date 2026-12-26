@@ -31,6 +31,10 @@ pub const SET_SETTINGS: u16 = 0x0102;
 /// Writing the resolutions.
 pub const SET_DPI: u16 = 0x0103;
 
+/// All that a receiver answers to [`INFO`] when it does not reach the mouse, after a second: `OpenMouse-Project/mouse-protocol`
+/// `da38edb5`, `src/mchose/v3.ts` 770-782 and `src/drivers/mchose/v3-hid.ts` 78-90.
+pub const AWAY: [u8; 1] = [0xFF];
+
 const VERSION: u8 = 0x01;
 const CHECKED: u8 = 0x01;
 /// Version, flags, length, command, business code and sequence.
@@ -100,7 +104,7 @@ pub(super) fn reply(command: u16, asked: &[u8], report: &[u8]) -> Reply {
         return Reply::Other;
     };
     let fits = match command {
-        INFO => power(value).is_some(),
+        INFO => power(value).is_some() || value == AWAY,
         SETTINGS => value.len() == SETTINGS_LENGTH && value.first().is_some_and(|p| *p < PROFILES),
         // Of the profile that was asked for, and across.
         DPI => value.len() == DPI_LENGTH && data(asked).is_some_and(|(_, a)| value.starts_with(a)),

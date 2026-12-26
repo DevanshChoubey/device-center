@@ -5,11 +5,13 @@
 use thiserror::Error;
 
 /// The first byte of a [`Hello`]: another number is another version, which is refused.
-const VERSION: u8 = 1;
+///
+/// 1 had reports of 64 bytes. 2 has 65.
+const VERSION: u8 = 2;
 /// The longest name of a USB port ("1-4.2.1").
 const PORT: usize = 31;
-/// The longest report of these mice, with its number.
-pub const REPORT: usize = 64;
+/// The longest report of these mice, with its number where it has one.
+pub const REPORT: usize = 65;
 
 /// How many bytes a [`Hello`] has.
 pub const HELLO: usize = 6 + PORT;
@@ -83,7 +85,7 @@ impl Hello {
 pub struct Question(Vec<u8>);
 
 impl Question {
-    /// With these bytes, number first.
+    /// With these bytes, number first where the interface numbers its reports.
     ///
     /// # Errors
     /// [`Unknown`] when there are none, or more than such a mouse takes.
@@ -202,7 +204,7 @@ mod tests {
         let question = Question::new(&[8; 17]).unwrap();
         assert_eq!(Question::read(&question.bytes()), Ok(question));
         let refused = Refusal::ALL.map(|(_, why)| Err(why));
-        let answers = [Ok(Vec::new()), Ok(vec![8; 64])];
+        let answers = [Ok(Vec::new()), Ok(vec![8; REPORT])];
         for answer in answers.into_iter().chain(refused) {
             assert_eq!(read_answer(&answer_bytes(&answer)), Ok(answer));
         }
@@ -228,10 +230,11 @@ mod tests {
             bytes[at] = to;
             Hello::read(&bytes)
         };
-        assert!(changed(0, 1).is_ok());
+        assert!(changed(0, VERSION).is_ok());
         // Another version, a length of nothing, one past the end, one that leaves something over, and no text.
         for (at, to) in [
-            (0, 2),
+            (0, 1),
+            (0, 3),
             (5, 0),
             (5, 32),
             (5, 255),
@@ -242,12 +245,12 @@ mod tests {
             assert_eq!(changed(at, to), Err(Unknown), "{at} {to}");
         }
         let mut question = Question::new(&[8; 17]).unwrap().bytes();
-        for length in [0, 16, 65, 255] {
+        for length in [0, 16, 66, 255] {
             question[0] = length;
             assert_eq!(Question::read(&question), Err(Unknown), "{length}");
         }
         assert_eq!(read_answer(&[9; ANSWER]), Err(Unknown));
-        assert_eq!(Question::new(&[8; 65]), Err(Unknown));
+        assert_eq!(Question::new(&[8; REPORT + 1]), Err(Unknown));
     }
 
     use proptest::prelude::*;

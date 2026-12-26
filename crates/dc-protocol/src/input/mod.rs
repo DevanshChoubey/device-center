@@ -313,8 +313,8 @@ pub fn sends_keys_too(model: &Model) -> bool {
     }
 }
 
-/// Whether on Linux the helper program asks `model`, because it [`sends_keys_too`]. It speaks numbered output and input
-/// reports, and takes no receiver of which nothing shows that it is a mouse's own.
+/// Whether on Linux the helper program asks `model`, because it [`sends_keys_too`]. It speaks feature reports, and
+/// output and input reports with a number, and takes no receiver of which nothing shows that it is a mouse's own.
 #[must_use]
 pub fn through_helper(model: &Model) -> bool {
     match model.family {

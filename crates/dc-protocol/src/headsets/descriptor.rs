@@ -45,13 +45,13 @@ pub struct Descriptor {
     pub outputs: Vec<OutputReport>,
     /// The feature reports, in the order they first appear.
     pub features: Vec<OutputReport>,
-    /// Each usage page that has something in a report, in or out, with the id of that report. The page of the collection
+    /// Each usage page that has something in a report, in, out or feature, with the id of that report. The page of the collection
     /// around it counts, too.
     pages: Vec<(u8, u16)>,
 }
 
 impl Descriptor {
-    /// Whether everything in the report `id`, in and out, is on pages from `first` on, and there is such a report.
+    /// Whether everything in the reports `id`, in, out and feature, is on pages from `first` on, and there is such a report.
     #[must_use]
     pub fn has_only_pages_from(&self, id: u8, first: u16) -> bool {
         let mut pages = self.pages.iter().filter(|p| p.0 == id).peekable();

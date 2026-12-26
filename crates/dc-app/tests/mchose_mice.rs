@@ -135,8 +135,8 @@ fn a_receiver_that_does_not_name_its_mouse_says_why_the_dpi_stays() {
 #[test]
 #[cfg(not(windows))]
 fn a_mouse_that_is_left_alone_says_why_on_its_page() {
-    let mut s = device(9, "MCHOSE A7 V2 Ultra", Kind::Mouse, true);
-    s.ids = (0x3837, 0x4019);
+    let mut s = device(9, "MCHOSE A7e", Kind::Mouse, true);
+    s.ids = (0x3837, 0x4012);
     s.state = dc_api::input_devices::InputState::NoAccess;
     let (rig, _) = page(s);
     let all = painted(&rig).join("\n");
