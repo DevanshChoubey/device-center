@@ -3,13 +3,15 @@
    Loaded before inputs.js, whose rows, groups and device pages it uses, so a new setting looks and behaves like the ones beside it.
    Values are made up. Notes: NOTES.md, "Settings that were opened". */
 const UNB = (() => {
-  const MOVE = "unbmouse", THREE = "unbmouse3", BELOW = "unbkeys", STAGE = "unbwheel", LIT = "unblit";
+  const MOVE = "unbmouse", SYNC = "unbsync", THREE = "unbmouse3", BELOW = "unbkeys", STAGE = "unbwheel", LIT = "unblit";
   const base = { kind: "mouse", by: "receiver", tone: "#3a9fd0", dpi: { min: 50, max: 26000, step: 50, stages: 8 }, zones: {}, effects: [], speeds: 0 };
   const vals = { dpi: "1600", stages: "800,1600,3200@2", poll: "1000", sleep: "120", debounce: "4", lift: "low", straight: "off", map: "-" };
   const devices = {
     [MOVE]: { ...base, name: "AJAZZ AJ179 Pro", pct: 85, vals },
     /* Its sensor has three heights. */
     [THREE]: { ...base, name: "AJAZZ AJ159 Apex", pct: 84, dpi: { ...base.dpi, max: 42000 }, three: true, vals: { ...vals, lift: "medium" } },
+    /* Two more switches of its sensor. */
+    [SYNC]: { ...base, name: "MCHOSE L7 Pro", pct: 80, dpi: { min: 200, max: 26000, step: 1, stages: 6 }, vals: { ...vals, sync: "on", ripple: "off" } },
     /* Its wheel has numbered stages: what each is, only the maker's app says. */
     [STAGE]: { ...base, name: "Razer Naga V2 Pro", pct: 71, tone: "#44d62c", dpi: { min: 100, max: 30000, step: 1, stages: 5 }, vals: { dpi: "1600", stages: "800,1600,3200@1", poll: "1000", stage: "2", map: "-" } },
     /* An office keyboard with a sensor for the light of the room: a row in place of the parts and effects of the others. */
@@ -23,7 +25,9 @@ const UNB = (() => {
   const movement = (x, kr, fgrp) => !x.vals.lift ? "" : fgrp("Movement", [
     ...kr({ type: "choice", key: "lift", title: "Lift-off distance", sub: "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.", value: x.vals.lift,
       options: ["low", ...(x.three ? ["medium"] : []), "high"].map(h => [h, HEIGHT[h]]), words: h => HEIGHT[h] }),
-    ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight })
+    ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight }),
+    ...(x.vals.sync ? kr({ type: "switch", key: "sync", title: "Motion sync", sub: "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.", value: x.vals.sync }) : []),
+    ...(x.vals.ripple ? kr({ type: "switch", key: "ripple", title: "Ripple control", sub: "Smooths small trembling of the pointer at a high DPI. The pointer can follow a little later.", value: x.vals.ripple }) : [])
   ]);
   const wheel = (x, kr, fgrp) => !x.vals.stage ? "" : fgrp("Wheel", kr({ type: "choice", key: "stage", title: "Wheel stage", sub: "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.", value: x.vals.stage,
     options: ["1", "2", "3", "4", "5", "6"].map(n => [n, n]), words: n => `stage ${n}` }));
@@ -57,6 +61,9 @@ const UNB = (() => {
       "unb-move": ["How a mouse follows the table", sc(MOVE)],
       "unb-move-wait": ["Lift-off distance waiting", sc(MOVE, { [MOVE + ".lift"]: "low>high" })],
       "unb-move-failed": ["Straight lines not confirmed", sc(MOVE, { [MOVE + ".straight"]: "off!on" })],
+      "unb-sync": ["Motion sync and ripple control", sc(SYNC)],
+      "unb-sync-wait": ["Motion sync waiting", sc(SYNC, { [SYNC + ".sync"]: "on>off" })],
+      "unb-sync-failed": ["Ripple control not confirmed", sc(SYNC, { [SYNC + ".ripple"]: "off!on" })],
       "unb-move-three": ["Three heights", sc(THREE)],
       "unb-wheel": ["The stage of a wheel", sc(STAGE)],
       "unb-wheel-wait": ["The stage of a wheel waiting", sc(STAGE, { [STAGE + ".stage"]: "2>4" })],
