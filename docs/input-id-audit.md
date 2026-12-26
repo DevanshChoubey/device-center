@@ -1531,6 +1531,145 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
 | Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
+## MCHOSE
+
+Mice only. Added 2026-12-26 from published sources; **nothing here was tried by us**. MCHOSE has four protocols; which one a mouse speaks is in
+`crates/dc-protocol/src/input/mchose/models.rs` (`Model::variant`). The commands and never-sent list are in `mchose/mod.rs`, with a link beside each. The
+maker's web app is M HUB (`mchose.com.cn`), for the G3 its page `/gmouse`, and for the first A5 a Windows program. We did not open or download any of them.
+
+### Sources
+
+| Short | What it is | Kind |
+|---|---|---|
+| T | [michalzembron/MCHOSE-Tray](https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md): M HUB `main-*.js`, `readMap$1`, `setMap$1`, `mouseDiffConfig$1`; each command marked as tried on an A7 V2 Ultra or not | official reading, with a real mouse |
+| B | [Bagareal/myL7PRO](https://github.com/Bagareal/myL7PRO/blob/3e825fd85e3e933c938569eb5e17d2cb54d16af5/PROTOCOL.md): M HUB `main-B_prkphY.js`, and recordings of what it sent to an L7 Pro | official reading and recording |
+| A | [alexfrih/mchose-linux](https://github.com/alexfrih/mchose-linux/blob/9d6ee2034274c0233801974e2395352674749746/PROTOCOL.md): M HUB `purify.es-Dc-oxOSy.js` (`X3`, `Rat`), `/gmouse` `page.pretty.js`; an L7 Pro and a G3 V2 | official reading, with real mice |
+| O | [OpenMouse-Project/mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/mchose-protocol.md): M HUB `purify.es-DfJclCKp.js`, build 0cac79355; recordings on an L7 Pro+; an A7 V2 Ultra+, L7 Ultra, L7 Ultra+, A7 Ultra and A7 V3 Ultra+ | official reading, recording, real mice |
+| H | [HifumiDaisuki01/MchoseBatteryTray](https://github.com/HifumiDaisuki01/MchoseBatteryTray/blob/1e20f9b6910bf1e0743d3d20d9688b87e8c992a4/PROTOCOL.md): M HUB `purify.es-CjCZz1i7.js` with its SHA-256; the list of models, and the order of the bits | official reading |
+| W | [Wangpinglan/mchose-linux](https://github.com/Wangpinglan/mchose-linux/blob/5f5ad5fad8f74d001578ce5d9caf304d9622a266/PROTOCOL.md): the Windows program 2.0.6.6, with class names; an A5 Pro | official reading, with a real mouse |
+| K | [aipno/mchose-linux](https://github.com/aipno/mchose-linux/blob/6711102e7ef0ffa5784e4d563a247228f98af591/docs/PROTOCOL.md): a K7 Ultra | real mouse |
+| V | [brayanspagnol/OpenMHub](https://github.com/brayanspagnol/OpenMHub/blob/537db3da4e83f07447b684e4cf657f83d4d18a17/app/renderer/drivers/realtek.js): an A5 V3, limits from `mouseDiffConfig` | official reading, with a real mouse |
+| L | [LORQAQ/mchose-tray](https://github.com/LORQAQ/mchose-tray/blob/a40465a130ed9b33f61ae1283c6cdbb08b7267c7/docs/PROTOCOL.md): an A7 Pro | real mouse |
+| N | [Fri-eren/MouseNest](https://github.com/Fri-eren/MouseNest/blob/8b18673680bf75b0d6be66605537de64c71add88/docs/MCHOSE_PROTOCOL_NOTES.md): a list of ids "from the web driver", without a place | ordinary |
+| R | [hadoooooouken/M-RustHub](https://github.com/hadoooooouken/M-RustHub/blob/af046a5e94bd7a8bc1897c24fc2b1609f703a496/docs/protocol_buttons.md): a G3 V2 | real mouse |
+
+A project that ports another one is not counted as separate from it.
+
+### Models
+
+`T` in the last column: somebody is known to have changed all of that on a real one. The app and `dcx` name what nobody is known to have tried.
+
+| Protocol | Mouse, by cable | Settings | Known to be tried |
+|---|---|---|---|
+| 1 | L7 Pro `5253:00B0` | DPI, rate, height, sleep, delay, straight lines, motion sync, ripple control, buttons | T (B, A) |
+| 1 | L7 Pro+ `3837:4015` | the same | DPI, rate, height, delay, motion sync (O) |
+| 1 | L7 Ultra `5253:00B1`, L7 Ultra+ `3837:4016` | the same | DPI; on the Ultra+ also rate and height (O) |
+| 1 | A7 V2 Ultra `3837:4019` | the same | T but for the buttons (T) |
+| 1 | A7 V2 Ultra+ `3837:4021` | the same | T (O) |
+| 1 | A7 V2 Pro `3837:4018`, A7 V2 Pro+ `3837:4023` | the same; the Pro+ without the height | the height of the Pro (O) |
+| 1 | A7 Ultra `5253:0011`, `5253:1011` | the same | rate (O) |
+| 1 | K7 Ultra `3837:4150` | the same | all but the three switches and buttons (K) |
+| 1 | A7 Pro `5253:0010` | without the height | DPI (L) |
+| 1 | A5 V3 `3837:4022` | without the height | DPI, rate, sleep, delay, buttons (V) |
+| 1 | M7 `5253:0020`, A7 `5253:0070`, L7 `5253:00C0` | without the height; DPI only shown | nobody |
+| 1 | M7 Pro `5253:0030`, M7 Ultra `5253:0031`, AX5 V2 `5253:00A1` and `3837:4010`, A5 V2 Ultra `3837:1101`, A7X Ultra `3837:4011`, A7 Ultra (RE) `3837:4110` | battery only | – |
+| 2 | G3 V2 `3837:418C` | DPI, rate, sleep, delay, straight lines, wheel direction | T (A) |
+| 2 | A7e `3837:4012`, A7e Pro `3837:4013` | battery only | – |
+| 3 | `3837:4026` to `402A`, `4030` to `4038` (A5 V3 Pro, A5 V3 Ultra+, K7 V2 Pro+, K7 V2 Ultra+, G3 V3, V7, A7 V3, Pro, Pro+, Ultra+, R7 Ultra, K5 Pro, K5 Ultra) | DPI, rate, sleep, delay, straight lines, motion sync, ripple control; the height of the K7 V2 Pro+, A7 V3 Pro and A7 V3 Pro+ | nobody |
+| 3 | `3837:403A` to `4040` (A7 V3-X, K7 V2 Pro, K7 V2 Ultra, A7 V3 Ultra, V7 Pro, A7 V3 Magnetic, K5 V2) | battery only | – |
+| 4 | A5 Pro `2023:F017`, A5 Pro Max `F019`, AX5 Pro `F026`, AX5 Pro Max `F022` | rate, height, sleep, delay, straight lines; DPI of the A5 Pro Max, of the others only shown | rate of the A5 Pro (W); the A5 Pro Max was used with a program that sets DPI and rate (O) |
+
+Receivers: protocol 1 `5253:1020` (8K), `5253:1021` (1K), `3837:1001`, `1009`, `100A` (1K), `100B` (8K), `100C`; protocol 2 `3837:4245`; protocol 3
+`3837:1014`, `1016`, `1018` (8K), `101C`, `101D`; protocol 4 `2023:F013` (1K), `F015` (4K), `F024`. In protocols 1 and 4 the mouse behind one says which it
+is. In protocol 3 it does not: an A7 V3 Ultra+ and a K7 V2 Ultra+ both gave the number of the A5 V3 Ultra+. There only what every one of them has can be
+changed, and the DPI is shown.
+
+### Recognising one
+
+Vendor and product, interface 2, the maker's collection (FF01:0001, for protocol 2 FF01:0010, for protocol 4 FFFF:0000), its reports with their lengths, and
+then an answer in the expected form. `5253` is an id of the maker of the chip, and `2023` is not only for mice, so none is taken by its vendor alone.
+
+**The interface with the keys** is another one wherever a source says it: interface 1 on an L7 Pro (A), an A7 Pro (L), a K7 Ultra (K) and a G3 V2 (R), and
+interface 2 has only the maker's collections there and on a K7 V2 Ultra+. **No id is known that shares it with keys.** For the other models no source
+shows the interfaces. So the descriptor is looked at each time before the mouse is opened, and on Linux and macOS an interface that has anything beside the
+maker's collections is not opened. Windows gives each collection by itself, and only the maker's are opened there.
+
+On Linux a rule gives access before anybody can look, and to every program of the person. So **only an id of which a source shows interface 2 has a udev rule**
+(`WITHOUT_KEYS` in `mchose/models.rs`, with a test):
+
+| Id | What shows it |
+|---|---|
+| `5253:1020`, the 8K receiver of the L7, M7, A7 | A, with an L7 Pro: three interfaces, the third with FF01 and FF0B |
+| `5253:1021`, the 1K receiver | L, with an A7 Pro: a table of all three |
+| `3837:1001`, the receiver of a K7 Ultra | K: the two collections of interface 2 |
+| `3837:418C`, `3837:4245`, a G3 V2 and its receiver | R: what is on each of the three |
+| `2023:F015`, the 4K receiver of an A5 | W: the whole descriptor; interface 2 by [Klegus/mchose-macos](https://github.com/Klegus/mchose-macos/blob/7fd17a6664c59053de75facee3ee2fce7d631eea/README.md#L138) |
+
+**No rule yet**, because no source shows whether keys come along: `5253:0010`, `0011`, `1011`, `0020`, `0030`, `0031`, `0070`, `00A1`, `00B0`, `00B1`, `00C0`;
+`3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `101C`, `101D`, `1101`, `4010` to `4013`, `4015`, `4016`, `4018`, `4019`, `4021` to `4023`, `4026` to
+`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. Of `3837:1018` a source names some reports of interface 2
+without saying that these are all, and of `3837:100B` one names the collections of the whole mouse but not their interfaces. On Linux the app and `dcx` say why such a mouse is
+not opened, and "Check my device" writes what its interface holds. **One such report without `0001:` or `000c:` in it is enough to add the id to the list.** The helper that ATK mice
+are to get on Linux could serve these ids, too.
+
+### Commands
+
+Protocol 1 inverts every byte behind the report's number. Each change is followed by reading the configuration, up to five times, because the mouse can need
+up to two seconds (O).
+
+| Command | What | Sources |
+|---|---|---|
+| `11 06` | battery, link, which mouse | T, B, A, O, H, K |
+| `12 67` | the configuration, 63 bytes | T, B, A, O, K |
+| `12 40` | DPI, up to six stages, the two directions apart | T, B, O (recorded) |
+| `11 41` | rate; 0 for the link that stays as it is | T, B, O (recorded) |
+| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off); the height goes along each time, all other fields stay 0 | T, B, O (recorded) |
+| `11 43` | delay, 0 to 20 ms | T, B, O (recorded) |
+| `11 0A` | sleep, 0 to 100 minutes | T, B, O |
+| `12 52` | one button; the left (0) and the right one (2) are refused | B (recorded), O |
+| `55 30`, `55 ED`, `55 0E`, `55 0F` | G3: battery, link, read and write the settings, which have no buttons in them | A, R |
+| `0900`, `0002`, `0003` | V3: battery, settings, DPI | A, O, H |
+| `0102`, `0103` | V3: write the settings and the DPI. The count and the stage have other places than when they are read | A, O |
+| page 0: `81`, `83`, `85`, `87`, `88`; page 1: `80`, `81`, `82`, `84`, `88` | first A5: firmware with the number of the mouse, battery, profile, sleep, delay; rate, DPI, stage, straight lines, height | W, O |
+| page 0: `07`, `08`; page 1: `00`, `01`, `02`, `04`, `08` | the changes of the same | W, O |
+
+**The battery is a percentage in every one of them**: the maker's app shows the byte as it is, and one outside 1 to 100 is "not known".
+
+### Where the sources differ, and what was done
+
+- **The link of a mouse in protocol 1.** O reads bit 4 for the A7 V2. H shows from the maker's parser that it is bit 3, and a K7 Ultra, an L7 Pro+ and an
+  A7 V2 Ultra+ behave like that. Bit 3 is used. A receiver repeats an old level for a mouse it does not reach, so this decides whether a level is shown.
+- **The heights of an L7 Pro.** A counts from 0, the recording of B from 1. The recording holds, and O has the same for the L7 Pro+ and the A7 V2 Pro. Of the A7 V2
+  Pro+ O says 0, so its height is closed.
+- **`3837:100A`.** O calls it the id on Bluetooth, T, H and V a receiver of 1000 Hz. In both cases it gets no more than 1000 Hz.
+- **`55 ED`.** A, R and two more read 1 as "the mouse is there", V the other way round. Tried on real ones by A and R. If it were wrong, the app would show a
+  mouse as off, not an old level.
+- **The sleep time and DPI of the first A5.** `Klegus/mchose-macos` reads other bytes from the same program. An A5 Pro (W) gave 900 seconds, which is the 15 minutes
+  of the maker's table; that reading is used.
+
+### What stays closed
+
+- **The left and the right button**, everywhere. So also the buttons of the G3 V2 (`55 09`) and of V3 (`0101`): one command writes all of them. On the G3 V2 it
+  makes the mouse drop off for a moment, too (R).
+- **`12 57`**, which writes the whole configuration of protocol 1: it has the left and right button in it, and T has it among the commands not to send.
+- **G3 V2, height**: A counts from 1, R from 0. **Settings by its receiver**: A saw that the receiver kept them and the mouse did not get them, V writes them.
+- **V3, height** of the models with two heights (A counts from 1, O from 0) and with five, for which the app has no row; of `4026`, because other models give
+  that number. Two different delays for the left and right button are only shown as "not reported".
+- **G3 V2 Pro**: `4042` in one list, `4242` in another. **G3 A and G7**: `A8A5:2255` and `A8A4:2255` are ids of the chip's maker YJX, and more than one model has
+  them, so a mouse of another brand would be called MCHOSE.
+- **Motion sync and ripple control of the first A5**: W does not have them, and Klegus and O, which read the same program, ask for them with different commands (`09` and `89`). Of the G3 V2
+  A says that only the Pro has them.
+- **The sensor's angle, performance modes, profiles**: the app has no rows for them (profiles: not built). **Macros**: not built; a
+  button that plays one stays as it is.
+- **Lights**: an A7 V2 Ultra+ answers the question for them with zeros, and M HUB shows none for the L7 Pro. The charging dock MagDock (`3837:1012`) has some
+  and is no mouse. The colours of the DPI stages of the first A5 are known (W) and not built.
+- **Bluetooth**: no source shows the maker's collection there.
+
+### Never sent
+
+Reset (`11 0B`, `0105`, page 0 `C0`, page 1 `0D`), the profile switches, game mode, macros, names, the button commands above, and anything on FF0B, which is for the
+firmware. Mice whose firmware is being replaced (`2023:F012`, `F016`, `F018`, `F021`, `F023`, `F025`) are not in the list of models.
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.

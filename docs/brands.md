@@ -17,6 +17,10 @@ pair` are Linux only.
 Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below are under
 `src/lib/devices/`.
 
+**Mice and keyboards** are not in the table below; their brands, ids and sources are in [input-id-audit.md](input-id-audit.md) and
+[popular-mice.md](popular-mice.md). New on 2026-12-26: **MCHOSE** mice (Supported, Untested): battery on all listed ones, settings on most and buttons on some, by
+cable and by receiver. On Linux so far only by some receivers, and the G3 V2 also by cable ([popular-mice.md](popular-mice.md#mchose)).
+
 ## Status values
 
 - **Supported**: ported, at least Untested. For a brand with several models the Models column
