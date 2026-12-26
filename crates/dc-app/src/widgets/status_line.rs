@@ -72,6 +72,22 @@ pub fn status_line(ui: &mut Ui, line: &StatusLine<'_>, pal: &Palette) -> bool {
     } else {
         pal.text_2a
     };
+    drawn(ui, line, ink, pal)
+}
+
+/// A warning inside a card (`.status-line.warn`): nothing failed, but the person should know it.
+pub fn caution_in_card(ui: &mut Ui, text: &str, pal: &Palette) {
+    let line = StatusLine {
+        text,
+        error: false,
+        spinning: false,
+        retry: Retry::None,
+    };
+    drawn(ui, &line, pal.orange_text, pal);
+    ui.add_space(STATUS_LINE_PAD_BOTTOM);
+}
+
+fn drawn(ui: &mut Ui, line: &StatusLine<'_>, ink: egui::Color32, pal: &Palette) -> bool {
     let retry_width = if line.retry.shown() {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()

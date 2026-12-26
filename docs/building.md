@@ -10,6 +10,9 @@ cargo build --workspace
 cargo test --workspace        # or: cargo nextest run --workspace
 ```
 
+On Windows the C runtime is linked into the programs, so they need no Visual C++ Redistributable (`.cargo/config.toml`).
+A `RUSTFLAGS` variable turns that off. `python scripts/check-windows-imports.py target/release/dcx.exe` tells.
+
 Before a pull request, read [CONTRIBUTING.md](../CONTRIBUTING.md). A build without the update check:
 [updates.md](updates.md#building-without-the-update-check).
 

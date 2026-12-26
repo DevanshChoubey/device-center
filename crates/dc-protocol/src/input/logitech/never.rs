@@ -8,8 +8,13 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
 }
 
 /// Firmware, reset, host switching, key changes, pairing and the receiver's registers. Onboard profiles (8100) are not
-/// here: which of them is used, and a whole profile of a mouse, are written ([`super::SENT`]); their list, the
-/// factory's and macros never are.
+/// here: which of them is used, and a whole profile of a mouse, are written ([`super::SENT`]); their list and the factory's
+/// never are.
+///
+/// Macros were never written before 2026-12-25. On that day the owner decided: a macro may be written into an empty sector,
+/// and a button may point to it ("Build Logitech & Razer"); a sector that holds byte for byte a macro this app made, and that
+/// no button plays, may be emptied and used again ("Allow reuse"). Nothing else in a sector for macros is ever written: not one
+/// of another program, not one that could not be read, not one that a button plays. `wire::MacroUse` holds the guard to that.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(0x00C0, "firmware update control", "firmware update"),
     never(0x00C1, "firmware update control", "firmware update"),
