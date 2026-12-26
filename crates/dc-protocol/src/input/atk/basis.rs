@@ -12,9 +12,15 @@ use super::{V1, V2};
 pub(super) enum Part {
     Rate,
     Stages,
+    /// The colours of the stages.
+    Colours,
     LiftOff,
+    /// The lift-off height on the scale of some sensors.
+    Heights,
     Debounce,
     Sleep,
+    /// The time after which the radio of an A9 Ultimate+ sleeps.
+    RadioSleep,
     Straight,
     Light,
     /// What a button does to the mouse itself, or another mouse button.
@@ -42,6 +48,7 @@ const OPENMOUSE: &str = "da38edb512abda0cabde626f6f60c0aab914e8ae";
 const CONTROL: &str = "72a98010e2c90a35676a60a78c0e980cfaedf430";
 const VXE_CTL: &str = "a3aeeb6de3736f61e420ac7a820b20d277d21a47";
 const ATKCTL: &str = "1755d85106630cacc2f6c77a843b5819c4e07c37";
+const GRYZON: &str = "6146f2fa72e5c64776144e8a9b79bd96c0b879bb";
 const HW_RE: &str = "22f71edeb091cfb566462ca6f1fad12a6fc49678";
 
 /// The app itself, recorded while it changed an R1 Pro.
@@ -76,7 +83,36 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
         Part::Stages,
         recorded("ATK HUB, DPI 4 to 1500 and back"),
     ),
+    (
+        V1,
+        Part::Colours,
+        recorded("ATK HUB, DPI 4 to other colours and back"),
+    ),
     (V1, Part::LiftOff, recorded("ATK HUB, LOD to 2 mm and 1 mm")),
+    (
+        V1,
+        Part::Heights,
+        Basis::Separate([
+            ("qwerpik/gryzon", GRYZON, "src/models.rs, lift_off"),
+            (
+                "OpenMouse-Project/mouse-protocol",
+                OPENMOUSE,
+                "src/drivers/atk/hid.ts, liftOffScale",
+            ),
+        ]),
+    ),
+    (
+        V1,
+        Part::RadioSleep,
+        Basis::Separate([
+            ("qwerpik/gryzon", GRYZON, "src/mouse.rs, Change::Sleep"),
+            (
+                "OpenMouse-Project/mouse-protocol",
+                OPENMOUSE,
+                "docs/zaopin-testing.md, Unknowns",
+            ),
+        ]),
+    ),
     (
         V1,
         Part::Debounce,
@@ -136,6 +172,11 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
     ),
     (
         V2,
+        Part::Heights,
+        bitmouse("ATK Hub 3.2.27, bitmouse, 0x03, levels 1 to 11"),
+    ),
+    (
+        V2,
         Part::Straight,
         bitmouse("ATK Hub 3.2.27, bitmouse, 0x0B"),
     ),
@@ -184,10 +225,13 @@ pub(super) fn is_based(protocol: u8, part: Part) -> bool {
     BASES.iter().any(|b| (b.0, b.1) == (protocol, part))
 }
 
-use Part::{Buttons, Debounce, Keys, LiftOff, Light, Rate, Sleep, Stages, Straight};
+use Part::{
+    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, RadioSleep, Rate, Sleep, Stages,
+    Straight,
+};
 
 const ALL_BUT_KEYS: &[Part] = &[
-    Rate, Stages, LiftOff, Debounce, Sleep, Straight, Light, Buttons,
+    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light, Buttons,
 ];
 const NO_LIGHT_OR_BUTTONS: &[Part] = &[Rate, Stages, LiftOff, Debounce, Sleep, Straight];
 
@@ -198,15 +242,15 @@ const NO_LIGHT_OR_BUTTONS: &[Part] = &[Rate, Stages, LiftOff, Debounce, Sleep, S
 #[rustfmt::skip]
 static TRIED: &[(bool, u8, u32, &[Part])] = &[
     // A9 Ultimate, A9 Ultra Max 2.0 Tri-Mode, A9 Ultimate+.
-    (false, 1, 3, &[Rate, Stages, Straight, Light, Buttons]),
+    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Light, Buttons]),
     (false, 1, 37, &[Rate, Stages, Debounce, Sleep, Straight, Buttons]),
-    (false, 1, 53, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons, Keys]),
+    (false, 1, 53, &[Rate, Stages, Heights, Debounce, RadioSleep, Straight, Buttons, Keys]),
     // R1 Pro, R1 Pro Max.
     (false, 2, 8, ALL_BUT_KEYS),
-    (false, 2, 27, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Light]),
+    (false, 2, 27, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light]),
     // R1 SE+, two of them.
     (false, 2, 31, &[Rate, Stages]),
-    (false, 2, 32, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Light]),
+    (false, 2, 32, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light]),
     // X1 Pro Max, MAD R+, R1 NK, A9 Plus NK.
     (false, 2, 39, NO_LIGHT_OR_BUTTONS),
     (false, 2, 54, ALL_BUT_KEYS),
@@ -216,7 +260,7 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (true, 2, 8, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons, Keys]),
     (true, 2, 9, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons]),
     (true, 2, 22, &[Rate, Stages, Buttons]),
-    (true, 2, 34, &[Rate, Stages, LiftOff, Debounce, Sleep, Buttons]),
+    (true, 2, 34, &[Rate, Stages, Heights, Debounce, Sleep, Buttons]),
 ];
 
 /// Whether somebody is known to have changed `part` on the mouse with these numbers.
@@ -231,8 +275,9 @@ mod tests {
     use super::super::identities::ROWS;
     use super::*;
 
-    const PARTS: [Part; 9] = [
-        Rate, Stages, LiftOff, Debounce, Sleep, Straight, Light, Buttons, Keys,
+    const PARTS: [Part; 12] = [
+        Rate, Stages, Colours, LiftOff, Heights, Debounce, Sleep, RadioSleep, Straight, Light,
+        Buttons, Keys,
     ];
 
     #[test]
@@ -248,8 +293,9 @@ mod tests {
             for part in PARTS {
                 let of = |b: &&(u8, Part, Basis)| (b.0, b.1) == (protocol, part);
                 let bases: Vec<_> = BASES.iter().filter(of).collect();
-                // The second protocol's mice with a light were never seen: none is offered there.
-                let expected = usize::from((protocol, part) != (V2, Light));
+                // The second protocol's mice with a light were never seen: none is offered there. It has one time to sleep.
+                let none = protocol == V2 && [Light, Colours, RadioSleep].contains(&part);
+                let expected = usize::from(!none);
                 assert_eq!(bases.len(), expected, "{protocol} {part:?}");
                 match bases.first().map(|b| b.2) {
                     Some(Basis::Official { place, read_in }) => {

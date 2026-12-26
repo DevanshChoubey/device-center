@@ -82,6 +82,7 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
         offer(
             InputField::Dpi,
             Limits::Dpi {
+                fewest: 1,
                 min: 100,
                 max: 30_000,
                 step: 50,

@@ -17,7 +17,8 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+    colour_word, effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word,
+    zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -115,7 +116,11 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Layers(n)
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
-        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
+        InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
+            all.join(" ")
+        }
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
@@ -144,6 +149,7 @@ fn name(field: InputField) -> String {
         }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff

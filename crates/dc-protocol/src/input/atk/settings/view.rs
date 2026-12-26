@@ -1,10 +1,11 @@
 //! What the bytes of a mouse mean, and the bytes of a change.
 
 use super::{
-    AT_ACTIVE, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RATE, AT_SENSOR_SLEEP, AT_SLEEP,
-    AT_STRAIGHT, Ask, BTreeMap, Dpi, DpiStages, Identity, InputField, InputSetting, LiftOff, Light,
-    LightEffect, LightZone, Limits, Model, Offer, Part, Plug, STAGES, Sensor, V2, ceiling, dpi,
-    identities, is_based, is_tried, pair, protocol, unpair,
+    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP, AT_RATE,
+    AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Ask, BTreeMap, Colour, Dpi, DpiStages, Identity,
+    InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits, Model, Offer, Part,
+    Plug, STAGES, Sensor, V2, ceiling, check, dpi, identities, is_based, is_tried, pair, protocol,
+    sums, unpair,
 };
 
 /// The rates, each with its code in the first and in the second protocol.
@@ -23,12 +24,17 @@ pub(super) const DEBOUNCES: [u16; 7] = [0, 1, 2, 4, 8, 15, 20];
 pub(super) const BRIGHTNESS: [(u8, u8); 3] = [(0x10, 6), (0x80, 50), (0xFF, 100)];
 /// How fast it breathes, from slow to fast.
 pub(super) const SPEEDS: [u8; 3] = [1, 3, 5];
+/// The times the radio of an A9 Ultimate+ takes, in seconds: it has one byte for them.
+pub(super) const RADIO_SLEEPS: [u16; 6] = [10, 30, 60, 120, 180, 240];
+/// How many bytes two colours have, which are written together.
+pub(super) const COLOURS: u8 = 8;
 pub(super) const LIGHT: LightZone = LightZone::Stages;
 
 /// A setting of these mice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Item {
     Stages,
+    Colours,
     Rate,
     LiftOff,
     Sleep,
@@ -40,8 +46,9 @@ pub(super) enum Item {
 }
 
 /// What is offered, in the order it is shown, and what it rests on.
-pub(super) const ITEMS: [(InputField, Item, Part); 8] = [
+pub(super) const ITEMS: [(InputField, Item, Part); 9] = [
     (InputField::DpiStages, Item::Stages, Part::Stages),
+    (InputField::StageColours, Item::Colours, Part::Colours),
     (InputField::PollingRate, Item::Rate, Part::Rate),
     (InputField::LiftOff, Item::LiftOff, Part::LiftOff),
     (InputField::SleepAfter, Item::Sleep, Part::Sleep),
@@ -55,6 +62,7 @@ pub(super) const ITEMS: [(InputField, Item, Part); 8] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Value {
     Stages(DpiStages),
+    Colours(Vec<Colour>),
     Rate(u16),
     LiftOff(LiftOff),
     Sleep(u16),
@@ -71,6 +79,7 @@ impl Value {
         let (_, item, _) = ITEMS.iter().find(|i| i.0 == setting.field())?;
         match (item, setting) {
             (Item::Stages, InputSetting::DpiStages(v)) => Some(Self::Stages(v.clone())),
+            (Item::Colours, InputSetting::StageColours(v)) => Some(Self::Colours(v.clone())),
             (Item::Rate, InputSetting::PollingRate(v)) => Some(Self::Rate(*v)),
             (Item::LiftOff, InputSetting::LiftOff(v)) => Some(Self::LiftOff(*v)),
             (Item::Sleep, InputSetting::SleepAfter(v)) => Some(Self::Sleep(*v)),
@@ -85,6 +94,7 @@ impl Value {
     pub(super) fn setting(self) -> InputSetting {
         match self {
             Self::Stages(v) => InputSetting::DpiStages(v),
+            Self::Colours(v) => InputSetting::StageColours(v),
             Self::Rate(v) => InputSetting::PollingRate(v),
             Self::LiftOff(v) => InputSetting::LiftOff(v),
             Self::Sleep(v) => InputSetting::SleepAfter(v),
@@ -121,15 +131,40 @@ pub(super) struct View<'a> {
     pub(super) held: &'a Held,
 }
 
-/// The heights of `sensor`, from the lowest, with their numbers. Empty for the sensors that have eleven of them: the app has
-/// no row for that, and the usual one, 1.2 mm, could not be put back.
+/// The heights of a sensor with a scale, in tenths of a millimetre, with their numbers.
+const SCALE: [(LiftOff, u8); 11] = [
+    (LiftOff::Height(7), 1),
+    (LiftOff::Height(8), 2),
+    (LiftOff::Height(9), 3),
+    (LiftOff::Height(10), 4),
+    (LiftOff::Height(11), 5),
+    (LiftOff::Height(12), 6),
+    (LiftOff::Height(13), 7),
+    (LiftOff::Height(14), 8),
+    (LiftOff::Height(15), 9),
+    (LiftOff::Height(16), 10),
+    (LiftOff::Height(17), 11),
+];
+
+/// Whether the heights of `sensor` are on the scale from 0.7 to 1.7 mm.
+///
+/// Sources: `OpenMouse` `da38edb5`, `src/drivers/atk/hid.ts`, `supportsLiftOffScale`, and `src/bitmouse/index.ts`, "Lift-off";
+/// `gryzon` `6146f2fa`, `src/models.rs`, `lift_off`; `atkctl` `1755d851`, `docs/PROTOCOL.md`, "Lift-off level". `atk-control` has two
+/// heights for them, and real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an A9 Ultimate+ and an A9 Plus 3.0 had number 6.
+fn has_scale(sensor: Sensor) -> bool {
+    matches!(sensor, Sensor::Ultra | Sensor::P3955)
+}
+
+/// The heights of `sensor`, from the lowest, with their numbers. Empty where the sources disagree: of the `PAW3395Ultra` one has
+/// two and one has the scale, and of the PAW3950 in the second protocol too.
 pub(super) fn heights(sensor: Sensor, second: bool) -> &'static [(LiftOff, u8)] {
     match sensor {
         Sensor::P3950 if !second => &[(LiftOff::Low, 3), (LiftOff::Medium, 1), (LiftOff::High, 2)],
         Sensor::P3395 | Sensor::Se | Sensor::Core26k | Sensor::P3311 | Sensor::P3315 => {
             &[(LiftOff::Low, 1), (LiftOff::High, 2)]
         }
-        Sensor::P3395Ultra | Sensor::P3950 | Sensor::Ultra | Sensor::P3955 | Sensor::Unknown => &[],
+        Sensor::Ultra | Sensor::P3955 => &SCALE,
+        Sensor::P3395Ultra | Sensor::P3950 | Sensor::Unknown => &[],
     }
 }
 
@@ -170,8 +205,22 @@ impl<'a> View<'a> {
         ms.filter(|ms| *ms <= 20)
     }
 
+    /// Whether its radio sleeps after a time of its own, which is then the one that counts. On an A9 Ultimate+ (1,53) the time that
+    /// ATK HUB shows does nothing by itself: with a minute there the mouse was gone after 11 seconds, and with a minute
+    /// here after 61. Source: `gryzon` `6146f2fa`, its commit message and `src/mouse.rs`, `Change::Sleep`; the same place
+    /// has the seconds on a Zaopin Z1 PRO (`OpenMouse` `da38edb5`, `docs/zaopin-testing.md`).
+    pub(super) fn has_radio_sleep(self) -> bool {
+        !self.second() && self.numbers() == (1, 53)
+    }
+
     pub(super) fn sleep(self) -> Option<u16> {
-        let seconds = if self.second() {
+        // The other A9 Ultimate+: nobody looked which of the two times counts there.
+        if !self.second() && self.numbers() == (1, 39) {
+            return None;
+        }
+        let seconds = if self.has_radio_sleep() {
+            unpair(self.at(AT_RADIO_SLEEP), 0).map(u16::from)
+        } else if self.second() {
             let both = self.config(9).zip(self.config(10));
             both.map(|(low, high)| u16::from_le_bytes([low, high]))
         } else {
@@ -263,6 +312,73 @@ impl<'a> View<'a> {
         })
     }
 
+    /// The colours of the stages, by two as the mouse keeps them, with a check byte each. `None` when one is not whole.
+    fn colour_rows(self) -> Option<Vec<[u8; 8]>> {
+        let count = unpair(self.at(AT_COUNT_ROW), 2).filter(|n| (1..=STAGES).contains(n))?;
+        let row = |n| {
+            let row = <[u8; 8]>::try_from(self.at(nth(AT_COLOURS, COLOURS, n))).ok()?;
+            row.chunks(4).all(sums).then_some(row)
+        };
+        self.has_light().then_some(())?;
+        (0..count.div_ceil(2)).map(row).collect()
+    }
+
+    pub(super) fn colours(self) -> Option<Vec<Colour>> {
+        let rows = self.colour_rows()?;
+        let count = unpair(self.at(AT_COUNT_ROW), 2)?;
+        let all = rows.as_flattened().as_chunks::<4>().0.iter();
+        let all = all.map(|[r, g, b, _]| Colour {
+            r: *r,
+            g: *g,
+            b: *b,
+        });
+        Some(all.take(count.into()).collect())
+    }
+
+    /// The rows that differ, with the colour beside one that changes as it was read.
+    fn colour_writes(self, wanted: &[Colour]) -> Option<Vec<Ask>> {
+        let now = self.colours()?;
+        let mut writes = Vec::new();
+        for (n, row) in (0_u8..).zip(self.colour_rows()?) {
+            let mut data = row.to_vec();
+            let first = usize::from(n).checked_mul(2)?;
+            for (stage, place) in (first..).zip(data.chunks_mut(4)) {
+                if let Some(Colour { r, g, b }) = wanted.get(stage) {
+                    place.copy_from_slice(&[*r, *g, *b, check(&[*r, *g, *b])]);
+                }
+            }
+            if data != row {
+                let address = nth(AT_COLOURS, COLOURS, n);
+                writes.push(Ask::Write { address, data });
+            }
+        }
+        (now.len() == wanted.len()).then_some(writes)
+    }
+
+    /// Whether it has a light that shows the stage, and its colour.
+    pub(super) fn has_light(self) -> bool {
+        // The app hides it on the A9 Ultimate, whose owner saw it work. No mouse of the second protocol was seen to have one.
+        let seen = is_tried(self.second(), self.numbers(), Part::Light);
+        !self.second() && (seen || !self.identity.lacks(self.model, identities::NO_LIGHT))
+    }
+
+    /// What a change of `item` rests on, where that is not the same on every mouse.
+    pub(super) fn rests_on(self, item: Item, part: Part) -> Part {
+        match item {
+            Item::LiftOff if has_scale(self.sensor()) => Part::Heights,
+            Item::Sleep if self.has_radio_sleep() => Part::RadioSleep,
+            Item::Stages
+            | Item::Colours
+            | Item::Rate
+            | Item::LiftOff
+            | Item::Sleep
+            | Item::Debounce
+            | Item::Straight
+            | Item::Light
+            | Item::Brightness => part,
+        }
+    }
+
     /// Whether stages can be added and removed: for the second protocol that was seen on the R1 NK alone.
     pub(super) fn counts(self) -> bool {
         !self.second() || (self.identity.cid, self.identity.mid) == (2, 8)
@@ -272,10 +388,7 @@ impl<'a> View<'a> {
     ///
     /// The bytes are effect, brightness, speed, and whether it is on, each with its check byte.
     pub(super) fn light(self) -> Option<(Light, u8)> {
-        let hidden = self.identity.lacks(self.model, identities::NO_LIGHT);
-        // The app hides it on the A9 Ultimate, whose owner saw it work.
-        let seen = is_tried(self.second(), self.numbers(), Part::Light);
-        if self.second() || (hidden && !seen) {
+        if !self.has_light() {
             return None;
         }
         let row = self.at(AT_LIGHT);
@@ -318,6 +431,7 @@ impl<'a> View<'a> {
     pub(super) fn value(self, item: Item) -> Option<Value> {
         match item {
             Item::Stages => self.dpi_stages().map(Value::Stages),
+            Item::Colours => self.colours().map(Value::Colours),
             Item::Rate => self.rate().map(Value::Rate),
             Item::LiftOff => self.lift_off().map(Value::LiftOff),
             Item::Sleep => self.sleep().map(Value::Sleep),
@@ -333,8 +447,12 @@ impl<'a> View<'a> {
         Some(match self.value(item)? {
             Value::Stages(now) => {
                 let used = u8::try_from(now.stages.len()).ok()?;
-                let most = if self.counts() { STAGES } else { used };
-                return dpi::limits(self.sensor(), self.second(), &now.stages, most);
+                let number = if self.counts() {
+                    (1, STAGES)
+                } else {
+                    (used, used)
+                };
+                return dpi::limits(self.sensor(), self.second(), &now.stages, number);
             }
             // Up to what the link is listed with, or what the mouse uses already.
             Value::Rate(now) => {
@@ -342,11 +460,17 @@ impl<'a> View<'a> {
                 let all = RATES.iter().map(|r| r.0).filter(|hz| *hz <= most);
                 Limits::Choices(all.collect())
             }
+            Value::Sleep(now) if self.has_radio_sleep() => with(&RADIO_SLEEPS, now),
             Value::Sleep(now) => with(&SLEEPS, now),
             Value::Debounce(now) => {
                 let no_zero = self.identity.lacks(self.model, identities::NO_ZERO);
                 with(DEBOUNCES.get(usize::from(no_zero)..)?, now.into())
             }
+            Value::LiftOff(_) if has_scale(self.sensor()) => Limits::Range {
+                min: 7,
+                max: 17,
+                step: 1,
+            },
             Value::LiftOff(_) => {
                 let heights = heights(self.sensor(), self.second()).iter();
                 Limits::Choices(heights.map(|h| h.0.number()).collect())
@@ -363,14 +487,15 @@ impl<'a> View<'a> {
             Value::Brightness(_) => {
                 Limits::Choices(BRIGHTNESS.iter().map(|b| b.1.into()).collect())
             }
-            Value::Straight(_) => Limits::Fixed,
+            Value::Straight(_) | Value::Colours(_) => Limits::Fixed,
         })
     }
 
     pub(super) fn offers(self) -> Vec<Offer> {
         let offer = |(field, item, part): &(InputField, Item, Part)| {
             let limits = self.limits(*item)?;
-            is_based(protocol(self.model), *part).then(|| Offer {
+            let part = self.rests_on(*item, *part);
+            is_based(protocol(self.model), part).then(|| Offer {
                 field: *field,
                 limits,
                 read_only: None,
@@ -409,6 +534,7 @@ impl<'a> View<'a> {
         };
         Some(vec![match wanted {
             Value::Stages(stages) => return self.stage_writes(stages),
+            Value::Colours(colours) => return self.colour_writes(colours),
             Value::Rate(hz) => one(AT_RATE, RATES.iter().find(|r| r.0 == *hz)?.1),
             Value::Debounce(ms) => one(AT_DEBOUNCE, *ms),
             Value::Straight(on) => one(AT_STRAIGHT, u8::from(*on)),
@@ -419,6 +545,9 @@ impl<'a> View<'a> {
             Value::Sleep(seconds) => {
                 let tens = u8::try_from(seconds / 10).ok()?;
                 let mut writes = vec![one(AT_SLEEP, tens)];
+                if self.has_radio_sleep() {
+                    writes.push(one(AT_RADIO_SLEEP, u8::try_from(*seconds).ok()?));
+                }
                 // Where the sensor has a time of its own, the app gives it the same one; how it samples stays.
                 let own = self.at(AT_SENSOR_SLEEP);
                 if unpair(own, 0) == Some(1) && unpair(own, 2).is_some() {
@@ -522,7 +651,7 @@ impl<'a> View<'a> {
                 }
             }
             // No mouse of this protocol was seen to have one.
-            Value::Light(_) | Value::Brightness(_) => return None,
+            Value::Light(_) | Value::Brightness(_) | Value::Colours(_) => return None,
         }])
     }
 

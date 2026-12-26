@@ -61,7 +61,7 @@ pub use macros::{
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
 pub use words::{
-    distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
+    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
     unknown_distances, wheel_word, zone_word,
 };
 

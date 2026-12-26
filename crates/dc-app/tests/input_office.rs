@@ -30,6 +30,7 @@ fn master(release: u8, taken: bool) -> InputSnapshot {
     let mut s = charged(device(7, "Logitech MX Master 3S", Kind::Mouse, false), 60);
     s.by_bluetooth = true;
     let dpi = Limits::Dpi {
+        fewest: 1,
         min: 200,
         max: 8000,
         step: 50,

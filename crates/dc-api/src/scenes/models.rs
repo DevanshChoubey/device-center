@@ -194,6 +194,7 @@ fn input(setting: &InputSetting) -> bool {
             KeyLight::ByHand(_) | KeyLight::SwitchedOff => false,
         },
         InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
+        InputSetting::StageColours(all) => (1..=16).contains(&all.len()),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,

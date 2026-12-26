@@ -21,8 +21,8 @@ pub use keys::{
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
 pub use rows::{
-    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
-    dpi_words, hex, stage_words,
+    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch,
+    ZoneLights, colour_name, dpi_words, hex, stage_words,
 };
 
 use std::collections::BTreeMap;

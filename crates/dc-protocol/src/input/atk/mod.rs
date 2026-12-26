@@ -84,6 +84,8 @@ const AT_COUNT: u16 = 0x02;
 const AT_ACTIVE: u16 = 0x04;
 const AT_LIFT: u16 = 0x0A;
 const AT_STAGES: u16 = 0x0C;
+/// The colours of the stages: red, green, blue and a check byte for each.
+const AT_COLOURS: u16 = 0x2C;
 const AT_LIGHT: u16 = 0x4C;
 const AT_BUTTONS: u16 = 0x60;
 const AT_DEBOUNCE: u16 = 0xA9;
@@ -91,6 +93,8 @@ const AT_SLEEP: u16 = 0xAD;
 const AT_STRAIGHT: u16 = 0xAF;
 /// Whether the sensor sleeps after a time of its own, that time, and how it samples.
 const AT_SENSOR_SLEEP: u16 = 0xB5;
+/// After how many seconds the radio sleeps. ATK HUB names the place (`rfTxTime`, `vxe-ctl`, `ref/PROTOCOL.md`) and does not show it.
+const AT_RADIO_SLEEP: u16 = 0xBB;
 /// The keys that buttons press, 32 bytes for each.
 const AT_SHORTCUTS: u16 = 0x100;
 /// The stages of a PAW3955.

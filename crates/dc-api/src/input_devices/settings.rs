@@ -175,6 +175,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::PollingRate
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -201,6 +202,7 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::StageColours => "list of the colours of the stages",
         InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
         InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
@@ -271,6 +273,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         InputSetting::Light(..)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)

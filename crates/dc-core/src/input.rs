@@ -41,10 +41,15 @@ pub enum LiftOff {
     Medium,
     /// The highest.
     High,
+    /// On a sensor with a scale, in tenths of a millimetre.
+    Height(u8),
 }
 
 impl LiftOff {
-    /// All of them, from the lowest.
+    /// The lowest number that is a height in tenths of a millimetre.
+    const LOWEST: u8 = 5;
+
+    /// The heights without a scale, from the lowest.
     pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
 
     /// Its number in [`Limits::Choices`].
@@ -54,13 +59,16 @@ impl LiftOff {
             Self::Low => 0,
             Self::Medium => 1,
             Self::High => 2,
+            Self::Height(tenths) => tenths as u16,
         }
     }
 
     /// The one with this number.
     #[must_use]
     pub fn of_number(number: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|h| h.number() == number)
+        let tenths = || u8::try_from(number).ok().filter(|t| *t >= Self::LOWEST);
+        let named = Self::ALL.into_iter().find(|h| h.number() == number);
+        named.or_else(|| tenths().map(Self::Height))
     }
 }
 
@@ -196,6 +204,8 @@ pub enum InputField {
     Dpi,
     /// The resolutions of the DPI button.
     DpiStages,
+    /// The colour of each stage, which the light of the mouse shows while that stage is used.
+    StageColours,
     /// Which of the stages is used while a button with
     /// [`MouseFunction::DpiShift`](crate::input_keys::MouseFunction::DpiShift) is held, from 0.
     DpiShift,
@@ -257,6 +267,8 @@ pub enum InputSetting {
     Dpi(Dpi),
     /// [`InputField::DpiStages`].
     DpiStages(DpiStages),
+    /// [`InputField::StageColours`], one for each stage.
+    StageColours(Vec<Colour>),
     /// [`InputField::DpiShift`].
     DpiShift(u8),
     /// [`InputField::DpiStart`].
@@ -338,6 +350,9 @@ pub enum Limits {
         step: u16,
         /// The most stages.
         stages: u8,
+        /// The fewest. As many as the most where none can be added or removed.
+        #[serde(default = "one")]
+        fewest: u8,
     },
     /// What a light can do.
     Light {
@@ -365,6 +380,11 @@ pub struct Offer {
     pub kept: bool,
 }
 
+/// For [`Limits::Dpi`] of an older version, which did not say.
+fn one() -> u8 {
+    1
+}
+
 /// For an [`Offer`] of an older version, which did not say.
 fn kept() -> bool {
     true
@@ -382,6 +402,7 @@ impl InputSetting {
         match self {
             Self::Dpi(_) => InputField::Dpi,
             Self::DpiStages(_) => InputField::DpiStages,
+            Self::StageColours(_) => InputField::StageColours,
             Self::DpiShift(_) => InputField::DpiShift,
             Self::DpiStart(_) => InputField::DpiStart,
             Self::LiftOff(_) => InputField::LiftOff,
@@ -432,13 +453,14 @@ impl Offer {
             max,
             step,
             stages,
+            fewest,
         } = &self.limits
         else {
             return false;
         };
         let fits = |v: u16| on_step(v, *min, *max, *step);
         usize::from(active) < all.len()
-            && all.len() <= usize::from(*stages)
+            && (usize::from(*fewest)..=usize::from(*stages)).contains(&all.len())
             && all.iter().all(|d| fits(d.x) && fits(d.y))
     }
 
@@ -466,10 +488,13 @@ impl Offer {
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
-            // `Fixed`: every height.
+            // `Fixed`: every height without a scale.
             InputSetting::LiftOff(height) => {
-                self.limits == Limits::Fixed || self.number(height.number())
+                (self.limits == Limits::Fixed && LiftOff::ALL.contains(height))
+                    || self.number(height.number())
             }
+            // As many as there are stages, which only the device knows.
+            InputSetting::StageColours(all) => self.limits == Limits::Fixed && !all.is_empty(),
             InputSetting::KeyLight(light) => light.number().is_some_and(|n| self.number(n)),
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
@@ -530,6 +555,7 @@ mod tests {
             max: 30_000,
             step: 50,
             stages: 5,
+            fewest: 1,
         };
         let stages = offer(InputField::DpiStages, limits);
         let of = |n: usize, x: u16, active: u8| {
@@ -543,6 +569,57 @@ mod tests {
         assert!(!stages.takes(&of(6, 1600, 0)));
         assert!(!stages.takes(&of(0, 1600, 0)));
         assert!(!stages.takes(&of(1, 1601, 0)));
+    }
+
+    #[test]
+    fn a_list_of_stages_whose_number_stays_takes_no_other_number() {
+        let limits = Limits::Dpi {
+            min: 100,
+            max: 30_000,
+            step: 50,
+            stages: 4,
+            fewest: 4,
+        };
+        let stages = offer(InputField::DpiStages, limits);
+        let takes = |n: usize| {
+            stages.takes(&InputSetting::DpiStages(DpiStages {
+                stages: vec![Dpi { x: 800, y: 800 }; n],
+                active: 0,
+            }))
+        };
+        assert!(takes(4) && !takes(3) && !takes(5));
+    }
+
+    #[test]
+    fn a_height_is_a_word_or_a_number_and_an_offer_takes_only_its_own() {
+        for height in [
+            LiftOff::Low,
+            LiftOff::High,
+            LiftOff::Height(7),
+            LiftOff::Height(17),
+        ] {
+            assert_eq!(LiftOff::of_number(height.number()), Some(height));
+        }
+        assert_eq!(LiftOff::of_number(3), None);
+        let words = offer(InputField::LiftOff, Limits::Fixed);
+        let scale = offer(
+            InputField::LiftOff,
+            Limits::Range {
+                min: 7,
+                max: 17,
+                step: 1,
+            },
+        );
+        let (low, twelve) = (LiftOff::Low, LiftOff::Height(12));
+        assert!(
+            words.takes(&InputSetting::LiftOff(low))
+                && !words.takes(&InputSetting::LiftOff(twelve))
+        );
+        assert!(
+            scale.takes(&InputSetting::LiftOff(twelve))
+                && !scale.takes(&InputSetting::LiftOff(low))
+        );
+        assert!(!scale.takes(&InputSetting::LiftOff(LiftOff::Height(18))));
     }
 
     #[test]

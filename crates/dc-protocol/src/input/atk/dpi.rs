@@ -43,7 +43,12 @@ fn ranges(sensor: Sensor, second: bool) -> &'static [Range] {
 }
 
 /// The values `sensor` takes, chosen so that every stage in use is one of them; `None` when none fit.
-pub(super) fn limits(sensor: Sensor, second: bool, stages: &[Dpi], most: u8) -> Option<Limits> {
+pub(super) fn limits(
+    sensor: Sensor,
+    second: bool,
+    stages: &[Dpi],
+    (fewest, most): (u8, u8),
+) -> Option<Limits> {
     let has = |(min, max, step): &&Range| {
         let fits = |v: u16| {
             let steps = v.checked_sub(*min).and_then(|v| v.checked_rem(*step));
@@ -57,6 +62,7 @@ pub(super) fn limits(sensor: Sensor, second: bool, stages: &[Dpi], most: u8) -> 
         max,
         step,
         stages: most,
+        fewest,
     })
 }
 

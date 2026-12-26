@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
     KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits,
-    NEVER_FREED, Offer, PressDepth, SleepTimer, distance_words, effect_word, function_word,
-    key_action_word, key_light_words, lift_word, wheel_word, zone_word,
+    NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word, distance_words, effect_word,
+    function_word, key_action_word, key_light_words, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -99,6 +99,7 @@ fn label(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI".to_owned(),
         InputField::DpiStages => "DPI stages".to_owned(),
+        InputField::StageColours => "Colours of the stages".to_owned(),
         InputField::DpiShift => "Shift DPI".to_owned(),
         InputField::DpiStart => "DPI at the start".to_owned(),
         InputField::LiftOff => "Lift-off distance".to_owned(),
@@ -153,9 +154,7 @@ fn number(field: InputField, v: u16) -> String {
         },
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
-        InputField::LiftOff => {
-            LiftOff::of_number(v).map_or_else(|| v.to_string(), |h| lift_word(h).to_owned())
-        }
+        InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
         InputField::KeyLight => match KeyLight::of_number(v) {
@@ -168,6 +167,7 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::WheelStage
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
@@ -204,7 +204,11 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
-        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
+        InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
+            all.join(" ")
+        }
         InputSetting::Layers(v) => v.to_string(),
         // The firmware's own number: what a bit means differs per model.
         InputSetting::LayoutOptions(v) => format!("number {v}"),
@@ -264,6 +268,9 @@ fn takes(offer: &Offer) -> String {
     match &offer.limits {
         Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
         Limits::Fixed if offer.field == InputField::LiftOff => "low, medium or high".to_owned(),
+        Limits::Fixed if offer.field == InputField::StageColours => {
+            "one for each stage, such as ff8000".to_owned()
+        }
         Limits::Fixed => "on or off".to_owned(),
         // 2 to 49, and never: too many to name each.
         Limits::Choices(all) if offer.field == InputField::WheelRelease => {
@@ -282,11 +289,14 @@ fn takes(offer: &Offer) -> String {
             max,
             step,
             stages,
+            fewest,
         } => {
             let steps = steps(offer.field, *step);
             let several = match offer.field {
+                InputField::DpiStages if fewest == stages => format!("{stages} stages, each "),
                 InputField::DpiStages => format!("1 to {stages} stages, each "),
                 InputField::Dpi
+                | InputField::StageColours
                 | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff

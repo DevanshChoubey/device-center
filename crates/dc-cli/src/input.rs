@@ -470,6 +470,7 @@ fn word(offer: &Offer) -> String {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::PollingRate

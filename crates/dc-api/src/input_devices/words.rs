@@ -1,8 +1,8 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
 use super::{
-    InputField, KeyLight, LiftOff, LightEffect, LightZone, RapidMove, RapidMoves, SleepTimer,
-    WheelMode,
+    Colour, InputField, KeyLight, LiftOff, LightEffect, LightZone, RapidMove, RapidMoves,
+    SleepTimer, WheelMode,
 };
 
 /// The word for a setting. The zone of a light, or which sleep timer, is not in it.
@@ -11,6 +11,7 @@ pub const fn field_word(field: InputField) -> &'static str {
     match field {
         InputField::Dpi => "dpi",
         InputField::DpiStages => "dpi-stages",
+        InputField::StageColours => "stage-colours",
         InputField::DpiShift => "dpi-shift",
         InputField::DpiStart => "dpi-start",
         InputField::LiftOff => "lift-off",
@@ -80,14 +81,24 @@ pub const fn timer_word(timer: SleepTimer) -> &'static str {
     }
 }
 
-/// The word for how far above the pad a mouse still follows.
+/// How far above the pad a mouse still follows: a word, or a distance such as "1.2 mm".
 #[must_use]
-pub const fn lift_word(height: LiftOff) -> &'static str {
+pub fn lift_word(height: LiftOff) -> String {
     match height {
-        LiftOff::Low => "low",
-        LiftOff::Medium => "medium",
-        LiftOff::High => "high",
+        LiftOff::Low => "low".to_owned(),
+        LiftOff::Medium => "medium".to_owned(),
+        LiftOff::High => "high".to_owned(),
+        LiftOff::Height(tenths) => {
+            let whole = tenths.checked_div(10).unwrap_or(0);
+            format!("{whole}.{} mm", tenths.checked_rem(10).unwrap_or(0))
+        }
     }
+}
+
+/// A colour as `dcx` takes it: "ff8000".
+#[must_use]
+pub fn colour_word(c: Colour) -> String {
+    format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
 /// The word for how the wheel turns.

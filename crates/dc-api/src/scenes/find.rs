@@ -732,6 +732,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
             stages: Vec::new(),
             active: 0,
         }),
+        F::StageColours => I::StageColours(Vec::new()),
         F::DpiShift => I::DpiShift(0),
         F::DpiStart => I::DpiStart(0),
         F::LiftOff => I::LiftOff(LiftOff::Low),

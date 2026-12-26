@@ -374,6 +374,7 @@ impl Has {
     fn offer(self) -> Offer {
         let rates = |all: &[u16]| Limits::Choices(all.iter().rev().copied().collect());
         let stages = |(min, max, step)| Limits::Dpi {
+            fewest: 1,
             min,
             max,
             step,
@@ -560,6 +561,7 @@ impl Has {
             | InputSetting::PointerSpeed(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::Profile(_)
+            | InputSetting::StageColours(_)
             | InputSetting::ArrowSwap(_)
             | InputSetting::LiftOff(_)
             | InputSetting::StraightLines(_)

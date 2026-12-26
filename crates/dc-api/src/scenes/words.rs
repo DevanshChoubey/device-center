@@ -11,7 +11,7 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
-    SleepTimer, WheelMode, function_word, key_action_word, key_light_words, lift_word,
+    SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -480,6 +480,13 @@ fn input(setting: &InputSetting) -> Words {
             let all: Vec<String> = s.stages.iter().map(|d| dpi(*d)).collect();
             of("DPI stages", all.join(", "))
         }
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all
+                .iter()
+                .map(|c| format!("#{}", colour_word(*c)))
+                .collect();
+            of("Colours of the stages", all.join(", "))
+        }
         InputSetting::PollingRate(hz) => of("Polling rate", format!("{hz} Hz")),
         InputSetting::SleepAfter(s) => of("Sleeps", seconds(*s)),
         InputSetting::Sleep(timer, s) => {
@@ -498,7 +505,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
         InputSetting::DpiStart(stage) => of("DPI at the start", stage_words(*stage)),
-        InputSetting::LiftOff(l) => of("Lift-off distance", plain(lift_word(*l))),
+        InputSetting::LiftOff(l) => of("Lift-off distance", plain(&lift_word(*l))),
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
         InputSetting::WheelRelease(speed) => {
             let value = if *speed == NEVER_FREED {

@@ -147,6 +147,7 @@ fn name(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "DPI stages",
+        InputField::StageColours => "colours of the stages",
         InputField::DpiShift => "shift DPI",
         InputField::DpiStart => "DPI at the start",
         InputField::LiftOff => "lift-off distance",

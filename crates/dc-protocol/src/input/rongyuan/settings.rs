@@ -239,6 +239,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
@@ -287,6 +288,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::SmartReel
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
@@ -336,16 +338,11 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
     let light = || wire::raw_light(now).ok_or(());
     let (old, new) = match setting {
         InputSetting::Profile(p) if *p < board.may.profiles => {
-            return if now.get(1) == Some(p) {
-                Ok(None)
-            } else {
-                match board.commands {
-                    Commands::New => wire::set_profile_new(*p),
-                    Commands::Old => wire::set_profile_old(*p),
-                }
-                .map(Some)
-                .ok_or(())
+            let change = match board.commands {
+                Commands::New => wire::set_profile_new(*p),
+                Commands::Old => wire::set_profile_old(*p),
             };
+            return unless(now.get(1) == Some(p), change);
         }
         InputSetting::Sleep(timer, seconds) if board.may.sleep => {
             let old = wire::timers(now, 8).ok_or(())?;
@@ -406,6 +403,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::SmartReel(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::StageColours(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)

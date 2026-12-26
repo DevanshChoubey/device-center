@@ -37,6 +37,8 @@ fn only_a_setting_in_its_own_form_can_be_written() {
         };
         Frame::new(Family::Atk, ask.bytes()).is_ok()
     };
+    assert!(write(0x0A, "0b 4a") && write(0xBB, "78 dd"));
+    assert!(write(0x2C, "ff 00 00 56 00 ff 00 56"));
     assert!(write(0x00, "01 54") && write(0x0C, "0f 0f 00 37") && write(0x68, "01 04 00 50"));
     for (address, data) in [
         // The left and the right button, alone and as the maker's app writes them.
@@ -48,10 +50,15 @@ fn only_a_setting_in_its_own_form_can_be_written() {
         (0x120, "02 81 04 00 41 04 00 89"),
         // A wrong check byte, a rate nobody knows, a stage in use that is not there, a debounce time of 21 ms.
         (0x00, "01 55"),
+        // A height above the scale, no time to sleep, and colours of which one has a wrong check byte.
+        (0x0A, "0c 49"),
+        (0xBB, "00 55"),
+        (0x2C, "ff 00 00 56 00 ff 00 57"),
+        (0x30, "ff 00 00 56 00 ff 00 56"),
         (0x00, "03 52"),
         (0x02, "02 53 02 53"),
         (0xA9, "15 40"),
-        // How the sensor samples, its angle, the wheel guard, a colour, a macro, and in the middle of a stage.
+        // How the sensor samples, its angle, the wheel guard, one colour alone, a macro, and in the middle of a stage.
         (0xB9, "01 54"),
         (0xBD, "00 55 00 55"),
         (0x06, "0a 4b"),

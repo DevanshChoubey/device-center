@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use super::{
-    AT_ACTIVE, AT_BUTTONS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RATE, AT_SENSOR_SLEEP,
-    AT_SHORTCUTS, AT_SLEEP, AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2,
-    CHARGING, CONFIG, IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE, PROFILE_V1, READ, REPORT,
-    SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_RATE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES, V1,
-    V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH,
-    WRITE, number,
+    AT_ACTIVE, AT_BUTTONS, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP,
+    AT_RATE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP, AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES,
+    BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE,
+    PROFILE_V1, READ, REPORT, SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_RATE, SET_SLEEP, SET_STAGE,
+    SET_STRAIGHT, STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE,
+    V2_TABLE, V2_TABLE_LENGTH, WRITE, number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -51,9 +51,10 @@ fn writable(address: u16, data: &[u8]) -> bool {
             let active = data.get(2).copied().unwrap_or(u8::MAX);
             pairs && (1..=STAGES).contains(&first) && active < first
         }
-        (AT_LIFT, 2) => pairs && (1..=3).contains(&first),
+        // Up to 3, or 11 on a sensor with a scale: `settings::view::heights`.
+        (AT_LIFT, 2) => pairs && (1..=11).contains(&first),
         (AT_DEBOUNCE, 2) => pairs && first <= 20,
-        (AT_SLEEP, 2) => pairs && first > 0,
+        (AT_SLEEP | AT_RADIO_SLEEP, 2) => pairs && first > 0,
         (AT_STRAIGHT, 2) => pairs && first <= 1,
         (AT_SENSOR_SLEEP, 4) => pairs && first == 1 && data.get(2) != Some(&0),
         // Off, as the maker's app writes it: no effect, and perhaps no brightness, both without a check byte.
@@ -62,6 +63,8 @@ fn writable(address: u16, data: &[u8]) -> bool {
             let off = data.starts_with(&[0, 0]) && data.ends_with(&pair(0));
             pairs || (off && data.chunks(2).all(|p| sums(p) || empty(p)))
         }
+        // Two colours at once, as the maker's app writes them.
+        (_, 8) if slot(AT_COLOURS, 8).is_some_and(|n| n < STAGES / 2) => data.chunks(4).all(sums),
         (_, 4) if slot(AT_STAGES, 4).is_some_and(|n| n < STAGES) => sums(data),
         (_, 4) if slot(AT_BUTTONS, 4).is_some_and(|n| WRITABLE_BUTTONS.contains(&n)) => {
             sums(data) && first <= 0x0C
@@ -363,7 +366,7 @@ fn readable(address: u16, length: u8) -> bool {
     let shortcut = WRITABLE_BUTTONS
         .into_iter()
         .any(|n| within(shortcut_at(n), SHORTCUT.into()));
-    (1..=10).contains(&length) && (within(0, 0xBB) || shortcut || within(AT_WIDE_STAGES, 48))
+    (1..=10).contains(&length) && (within(0, 0xBD) || shortcut || within(AT_WIDE_STAGES, 48))
 }
 
 fn of_second(bytes: &[u8]) -> Option<Ask> {
@@ -395,7 +398,7 @@ fn of_second(bytes: &[u8]) -> Option<Ask> {
         }
         SET_LIFT => Ask::SetLift {
             behind,
-            lift: [at(8)?, at(9).filter(|h| *h <= 1)?],
+            lift: [at(8)?, at(9).filter(|h| *h <= 10)?],
         },
         SET_STRAIGHT => Ask::SetStraight {
             behind,

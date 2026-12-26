@@ -2,7 +2,8 @@
 // 2026-12-26 at the commits in `docs/input-id-audit.md`. None of them names a serial number or a radio address.
 use dc_core::ReadError;
 use dc_core::input::{
-    Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits,
+    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
+    Limits,
 };
 
 use super::*;
@@ -11,6 +12,7 @@ use crate::input::settings::{self, Dialog, Settings};
 use crate::input::{Conversation, Found, Presence, find};
 
 mod keys;
+mod more;
 mod mouse;
 mod sent;
 
@@ -386,14 +388,14 @@ fn a_real_a9_ultimate_plus_has_its_stages_in_the_wide_table() {
         value(&known, InputField::DpiStages),
         Some(stages(&[400, 800, 1600, 3200], 2))
     );
-    // `06 4f`, a minute, as the maker's app shows it. `gryzon` shows another time, at BB, which that app does not.
+    // `0a 4b` at BB, ten seconds, which is when it was seen to be gone; the minute at AD does nothing.
     assert_eq!(
         value(&known, InputField::SleepAfter),
-        Some(InputSetting::SleepAfter(60))
+        Some(InputSetting::SleepAfter(10))
     );
-    // Eleven heights, of which it uses 1.2 mm, and no light: neither is offered.
-    assert_eq!(limits(&known, InputField::LiftOff), None);
+    // Its maker lists no light, so there is none, and no colours.
     assert_eq!(limits(&known, InputField::Light(LightZone::Stages)), None);
+    assert_eq!(limits(&known, InputField::StageColours), None);
     // As `gryzon` wrote it: `src/mouse.rs`, `changes_touch_only_their_own_bytes`.
     let setting = stages(&[400, 800, 1650, 3200], 2);
     let after = mouse.change((0x373B, 0x1278), &known, &setting);
@@ -523,7 +525,7 @@ fn a_resolution_is_written_as_the_sources_write_it() {
     ] {
         for used in [800, 810, 10_100] {
             let Some(Limits::Dpi { min, max, step, .. }) =
-                dpi::limits(sensor, false, &[both(used)], 8)
+                dpi::limits(sensor, false, &[both(used)], (1, 8))
             else {
                 continue;
             };
@@ -547,9 +549,9 @@ fn a_resolution_is_written_as_the_sources_write_it() {
 #[test]
 fn stages_that_fit_no_range_are_not_offered() {
     let two = |x, y| [Dpi { x, y }, Dpi { x: 800, y: 800 }];
-    assert!(dpi::limits(Sensor::Ultra, false, &two(810, 800), 8).is_some());
-    assert!(dpi::limits(Sensor::Ultra, false, &two(810, 12_050), 8).is_none());
-    assert!(dpi::limits(Sensor::P3395, false, &two(50, 800), 8).is_none());
+    assert!(dpi::limits(Sensor::Ultra, false, &two(810, 800), (1, 8)).is_some());
+    assert!(dpi::limits(Sensor::Ultra, false, &two(810, 12_050), (1, 8)).is_none());
+    assert!(dpi::limits(Sensor::P3395, false, &two(50, 800), (1, 8)).is_none());
 }
 
 #[test]
@@ -653,4 +655,25 @@ fn a_late_answer_about_another_place_is_not_taken() {
     assert!(matches!(pending.answer(&late), talk::Heard::NotYet));
     let right = v2(MEMORY, 13, &hex("0b 00 0a 20 03 20 03 00 ff 00 00 40 06"));
     assert!(matches!(pending.answer(&right), talk::Heard::Value(v) if v.len() == 10));
+}
+
+// A button that is always refused must not be there, so the offer says that the number of stages stays.
+#[test]
+fn where_stages_cannot_come_and_go_the_offer_takes_no_other_number_of_them() {
+    let number = |numbers: (u8, u32)| {
+        let mut mouse = Second::nk();
+        mouse.numbers = numbers;
+        let known = mouse.read(NK_RECEIVER);
+        let offer = known
+            .offers
+            .iter()
+            .find(|o| o.field == InputField::DpiStages);
+        let offer = offer.expect("has stages").clone();
+        move |n: usize| offer.takes(&stages(&vec![800; n], 0))
+    };
+    let all = number((2, 8));
+    assert!(all(4) && all(3) && all(5));
+    let fixed = number((2, 6));
+    assert!(fixed(4));
+    assert!(!fixed(3) && !fixed(5));
 }

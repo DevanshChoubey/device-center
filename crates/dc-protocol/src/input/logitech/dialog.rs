@@ -300,6 +300,7 @@ impl Talk {
             InputField::Light(_) => unseen(Part::Lights),
             InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::Layers
@@ -332,6 +333,7 @@ impl Talk {
         let offer = |field, stages| Offer {
             field,
             limits: Limits::Dpi {
+                fewest: 1,
                 min,
                 max,
                 step,
@@ -439,6 +441,7 @@ impl Talk {
         let offer = |field, stages| Offer {
             field,
             limits: Limits::Dpi {
+                fewest: 1,
                 min,
                 max,
                 step,
@@ -948,6 +951,7 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::Brightness(..) => true,
         InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
+        | InputSetting::StageColours(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::StraightLines(_)
         | InputSetting::Layers(_)

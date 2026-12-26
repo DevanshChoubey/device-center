@@ -34,6 +34,7 @@ fn offers() -> Vec<Offer> {
         kept: true,
     };
     let dpi = |stages| Limits::Dpi {
+        fewest: 1,
         min: 100,
         max: 30_000,
         step: 50,

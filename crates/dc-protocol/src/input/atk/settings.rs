@@ -7,23 +7,24 @@ use std::collections::{BTreeMap, VecDeque};
 
 use dc_core::ReadError;
 use dc_core::input::{
-    Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits, Offer,
+    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
+    Limits, Offer,
 };
 
 use super::basis::{Part, is_based, is_tried};
 use super::battery::{first_identity, first_question, second_identity};
-use super::talk::{Ask, Heard, Pending, SETTLE, pair, unpair};
+use super::talk::{Ask, Heard, Pending, SETTLE, check, pair, sums, unpair};
 use super::{
-    AT_ACTIVE, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RATE, AT_SENSOR_SLEEP, AT_SLEEP,
-    AT_STRAIGHT, Identity, STAGES, Sensor, V1, V2, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, ceiling,
-    dpi, identities, protocol,
+    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP, AT_RATE,
+    AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Identity, STAGES, Sensor, V1, V2, V2_PIECE, V2_TABLE,
+    V2_TABLE_LENGTH, ceiling, dpi, identities, protocol,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Model, Plug};
 
 mod view;
 
-use view::{AT_COUNT_ROW, Held, ITEMS, LIGHT, View, nth};
+use view::{AT_COUNT_ROW, COLOURS, Held, ITEMS, LIGHT, View, nth};
 
 /// How often everything is read after a change, until the mouse says the new value.
 const ROUNDS: u8 = 3;
@@ -72,16 +73,6 @@ pub(crate) fn change(
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
     let offer = known.offers.iter().find(|o| o.takes(setting))?;
-    // Where stages cannot be added or removed, the offer has as many as there are.
-    let now = |v: &&(InputField, Result<InputSetting, ReadError>)| v.0 == setting.field();
-    if let InputSetting::DpiStages(wanted) = setting
-        && let Limits::Dpi { stages, .. } = offer.limits
-        && let Some((_, Ok(InputSetting::DpiStages(now)))) = known.values.iter().find(now)
-        && stages < STAGES
-        && wanted.stages.len() != now.stages.len()
-    {
-        return None;
-    }
     let change = (setting.clone(), offer.clone());
     Some(Box::new(Talk::new(model, Some(change))))
 }
@@ -126,8 +117,11 @@ impl Talk {
                 (AT_SENSOR_SLEEP, 4),
                 (AT_LIGHT, 8),
             ];
+            let radio = self.view().is_some_and(View::has_radio_sleep);
+            let radio = radio.then_some((AT_RADIO_SLEEP, 2));
+            let rows = rows.into_iter().chain(radio);
             rows.map(|(address, length)| Ask::Read { address, length })
-                .into()
+                .collect()
         } else {
             let places = (V2_TABLE..=V2_TABLE_LENGTH).step_by(V2_PIECE.into());
             let table = places.map(|address| Ask::Memory { behind, address });
@@ -250,13 +244,22 @@ impl Talk {
     fn ask_for_stages(&mut self) {
         let Some(view) = self.view() else { return };
         let count = unpair(view.at(AT_COUNT_ROW), 2).filter(|n| *n <= STAGES);
-        let (Some(count), Some((start, length))) = (count, dpi::place(view.sensor())) else {
-            return;
+        let Some(count) = count else { return };
+        let places = |start, length, n| {
+            (0..n).map(move |n| Ask::Read {
+                address: nth(start, length, n),
+                length,
+            })
         };
-        self.reads.extend((0..count).map(|n| Ask::Read {
-            address: nth(start, length, n),
-            length,
-        }));
+        let colours = if view.has_light() {
+            count.div_ceil(2)
+        } else {
+            0
+        };
+        if let Some((start, length)) = dpi::place(view.sensor()) {
+            self.reads.extend(places(start, length, count));
+        }
+        self.reads.extend(places(AT_COLOURS, COLOURS, colours));
     }
 }
 
@@ -320,7 +323,8 @@ impl Dialog for Talk {
             .filter(|i| changed.is_none_or(|c| c == i.0) && offers.iter().any(|o| o.field == i.0))
             .filter_map(|i| view.value(i.1).map(|v| (i.0, Ok(v.setting()))));
         let new = |field: &InputField| {
-            let part = ITEMS.iter().find(|i| i.0 == *field).map(|i| i.2);
+            let item = ITEMS.iter().find(|i| i.0 == *field);
+            let part = item.map(|i| view.rests_on(i.1, i.2));
             part.is_some_and(|p| !is_tried(view.second(), view.numbers(), p))
         };
         let not_tried = if changed.is_some() {

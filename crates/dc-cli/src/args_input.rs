@@ -28,6 +28,12 @@ pub(crate) enum InputChange {
         #[arg(long, value_name = "N")]
         active: Option<u8>,
     },
+    /// The colour of each DPI stage, which the light of the mouse shows.
+    StageColours {
+        /// One for each stage, such as `ff0000 00ff00`.
+        #[arg(required = true, value_delimiter = ',', value_parser = colour)]
+        colours: Vec<Colour>,
+    },
     /// The stage that is used while a button that does `dpi-shift` is held.
     DpiShift {
         /// Its number, from 1.
@@ -40,8 +46,9 @@ pub(crate) enum InputChange {
     },
     /// How far above the pad the mouse still follows, in every stage.
     LiftOff {
-        /// The distance.
-        height: LiftArg,
+        /// `low`, `medium` or `high`; on a mouse with a scale, millimetres such as `1.2`.
+        #[arg(value_parser = lift_off)]
+        height: LiftOff,
     },
     /// How often it reports to the computer, in Hz.
     PollingRate {
@@ -197,17 +204,6 @@ impl TimerArg {
     }
 }
 
-/// A lift-off distance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum LiftArg {
-    /// It stops following soonest.
-    Low,
-    /// Between the two.
-    Medium,
-    /// It stops following last.
-    High,
-}
-
 /// How the wheel turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum WheelArg {
@@ -299,6 +295,26 @@ fn seconds(text: &str) -> Result<u16, String> {
         .ok_or_else(|| "give \"never\", seconds, or minutes such as 5m".to_owned())
 }
 
+fn lift_off(text: &str) -> Result<LiftOff, String> {
+    let wrong = || "give low, medium or high, or millimetres such as 1.2".to_owned();
+    match text {
+        "low" => return Ok(LiftOff::Low),
+        "medium" => return Ok(LiftOff::Medium),
+        "high" => return Ok(LiftOff::High),
+        _ => {}
+    }
+    let (whole, tenth) = text.split_once('.').unwrap_or((text, "0"));
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    if tenth.len() != 1 || !digits(whole) || !digits(tenth) {
+        return Err(wrong());
+    }
+    let tenths = format!("{whole}{tenth}").parse().ok();
+    match tenths.and_then(LiftOff::of_number) {
+        Some(height @ LiftOff::Height(_)) => Ok(height),
+        _ => Err(wrong()),
+    }
+}
+
 fn release(text: &str) -> Result<u8, String> {
     if text == "never" {
         return Ok(NEVER_FREED);
@@ -349,6 +365,7 @@ fn zone(
         | InputField::Brightness(_)
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -395,13 +412,10 @@ impl InputChange {
                 stages: stages.clone(),
                 active: active_stage(*active, stages.len(), has)?,
             }),
+            Self::StageColours { colours } => InputSetting::StageColours(colours.clone()),
             Self::DpiShift { stage } => InputSetting::DpiShift(index(*stage, "stage")?),
             Self::DpiStart { stage } => InputSetting::DpiStart(index(*stage, "stage")?),
-            Self::LiftOff { height } => InputSetting::LiftOff(match height {
-                LiftArg::Low => LiftOff::Low,
-                LiftArg::Medium => LiftOff::Medium,
-                LiftArg::High => LiftOff::High,
-            }),
+            Self::LiftOff { height } => InputSetting::LiftOff(*height),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
@@ -509,6 +523,12 @@ mod tests {
         assert_eq!(release("10"), Ok(10));
         for wrong in ["", "255", "256", "-1", "x"] {
             assert!(release(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(lift_off("medium"), Ok(LiftOff::Medium));
+        assert_eq!(lift_off("1.2"), Ok(LiftOff::Height(12)));
+        assert_eq!(lift_off("1"), Ok(LiftOff::Height(10)));
+        for wrong in ["", ".", "1.25", "-1", "0.1", "30", "x", "+1.2", "1.x"] {
+            assert!(lift_off(wrong).is_err(), "{wrong}");
         }
         for wrong in ["", "0", "0m", "m", "2000m", "-5"] {
             assert!(seconds(wrong).is_err(), "{wrong}");

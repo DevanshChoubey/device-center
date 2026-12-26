@@ -12,7 +12,13 @@ const RECEIVER: (u16, u16) = (0x3554, 0xF58A);
 const FORWARD: KeyPosition = KeyPosition(4);
 
 /// The rows of its memory, with the places they are at.
-const ROWS: [(usize, &[u8]); 7] = [
+const ROWS: [(usize, &[u8]); 8] = [
+    (
+        0x2C,
+        &[
+            0xFF, 0, 0, 0x56, 0, 0xFF, 0, 0x56, 0xFF, 0, 0xFF, 0x57, 0x5C, 0xFF, 0x7C, 0x7E,
+        ],
+    ),
     (
         0x00,
         &[
@@ -211,6 +217,25 @@ fn a_real_r1_pro_is_shown_changed_and_put_back() {
         rig.set(InputSetting::PollingRate(1000)),
         Ok(WriteOutcome::Confirmed)
     );
+    let Some(Reading::Value { value, .. }) = rig
+        .one()
+        .settings
+        .unwrap()
+        .values
+        .remove(&InputField::StageColours)
+    else {
+        panic!("it has colours");
+    };
+    let InputSetting::StageColours(before) = value.shown().clone() else {
+        panic!("another setting");
+    };
+    let mut colours = before.clone();
+    *colours.last_mut().unwrap() = Colour { r: 1, g: 2, b: 3 };
+    for colours in [colours, before] {
+        let set = rig.set(InputSetting::StageColours(colours));
+        assert_eq!(set, Ok(WriteOutcome::Confirmed));
+    }
+    assert_eq!(rig.mouse.with(|m| m.memory.clone()), old);
     let stroke = KeyChange::Key(KeyStroke::new(0, 4).unwrap());
     assert_eq!(rig.set_key(stroke), Ok(WriteOutcome::Confirmed));
     assert_ne!(rig.mouse.with(|m| m.memory.clone()), old);
