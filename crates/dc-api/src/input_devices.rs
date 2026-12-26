@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 use dc_protocol::input::{Family, Model, Plug};
-use dc_transport::input::{InputBus, Interface, system_input};
+use dc_transport::input::{InputBus, InputLink, Interface, system_input};
 
 use crate::check::Report;
 use crate::headsets::SystemEntryIds;
@@ -31,6 +31,8 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 pub use access::{
     NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
 };
+#[cfg(feature = "desktop")]
+pub(crate) use backups::keys_in_copies;
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
@@ -41,10 +43,20 @@ pub use dc_core::input_keys::{
     KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
     RapidDistances, RapidMove, RapidMoves,
 };
-pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
-pub use key_words::{function_word, key_action_word, key_change};
+pub use dc_core::macros::Macro;
+pub use json::{
+    device as json_device, devices as json_devices, macro_outcome as json_macro_outcome,
+    outcome as json_outcome,
+};
+pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
+pub use macro_copies::MacroId;
+pub use macros::{
+    HOLD_MS, InputMacros, MACRO_NAME, MACRO_TOO_LONG, MOST_MS, MOST_STEPS, MOST_TIMES,
+    MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
+    NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
+};
 pub use words::{
     distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
     unknown_distances, wheel_word, zone_word,
@@ -59,12 +71,15 @@ mod keys;
 mod known;
 mod list;
 mod live;
+mod macro_copies;
+mod macros;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 mod talk;
+mod turns;
 mod words;
 
 use backups::Backups;
@@ -72,6 +87,8 @@ use check::ChangeNote;
 use keys::KeysRead;
 pub(crate) use known::{kind_of, plugged_id};
 use live::Follow;
+use macro_copies::MacroCopies;
+use macros::MacroOrder;
 use settings::{Dialogs, Read};
 use talk::exchange;
 
@@ -141,6 +158,12 @@ pub struct InputSnapshot {
     /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose
     /// keys are not known.
     pub keys: Option<InputKeys>,
+    /// Whether Device Center knows how to ask this model for the macros it stores. It can still say that it has no memory for them.
+    pub stores_macros: bool,
+    /// The macros it stores; `None` until [`InputDevices::read_macros`] was answered. Why it has none is said there, too.
+    pub macros: Option<Reading<InputMacros>>,
+    /// How far a change of its macros is; `None` when there is none.
+    pub macro_stage: Option<MacroStage>,
 }
 
 /// The settings of a mouse or keyboard.
@@ -191,6 +214,15 @@ enum Order {
         requested: KeyRequest,
         done: Completer<WriteOutcome>,
     },
+    ReadMacros {
+        id: DeviceId,
+        done: Completer<()>,
+    },
+    Macro {
+        id: DeviceId,
+        asked: MacroOrder,
+        done: Completer<MacroEnd>,
+    },
 }
 
 struct Shared {
@@ -199,6 +231,12 @@ struct Shared {
     changing: Mutex<BTreeSet<DeviceId>>,
     /// Where copies of key maps are kept; `None` until somebody says it.
     backups: Mutex<Option<Backups>>,
+    /// The same of the macros that were stored.
+    macro_copies: Mutex<Option<MacroCopies>>,
+    /// Whether this program has the turn now (`turns.rs`).
+    has_turn: Arc<AtomicBool>,
+    /// The file that lets one Device Center at a time talk about macros and change keys.
+    turns: Mutex<Option<std::path::PathBuf>>,
     /// The device whose page is open.
     followed: Mutex<Option<DeviceId>>,
     /// How many orders wait for the thread.
@@ -299,6 +337,9 @@ impl InputDevices {
             snapshots: Mutex::default(),
             changing: Mutex::default(),
             backups: Mutex::default(),
+            macro_copies: Mutex::default(),
+            has_turn: Arc::default(),
+            turns: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
@@ -316,9 +357,16 @@ impl InputDevices {
             changes: BTreeMap::new(),
             follow: None,
         };
+        #[cfg(test)]
+        let quick = talk::QUICK.get();
+        let run = move || {
+            #[cfg(test)]
+            talk::QUICK.set(quick);
+            worker.run(&inbox);
+        };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
-            .spawn(move || worker.run(&inbox))
+            .spawn(run)
             .map_err(|e| ApiError::Startup(e.to_string()))?;
         Ok(Self {
             shared,
@@ -417,11 +465,16 @@ impl InputDevices {
             Order::Listed(_) | Order::Refresh | Order::Open(_) | Order::Follow => {}
             Order::ReadSettings { done, .. }
             | Order::ReadKeys { done, .. }
+            | Order::ReadMacros { done, .. }
             | Order::ChooseKeyCopy { done, .. } => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Order::Check { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
             Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
+                self.shared.changing().remove(&id);
+                done.complete(Err(ApiError::TooManyRequests));
+            }
+            Order::Macro { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
@@ -469,6 +522,12 @@ struct Known {
     keys_read: BTreeMap<u8, KeysRead>,
     /// The profile each used when everything was last read, or when it was last looked at (`live.rs`).
     in_use: BTreeMap<u8, u8>,
+    /// The macros that were begun since it was plugged in, and while its mouse was on: nothing else tells the mouse from
+    /// another of its model.
+    cut_off: BTreeSet<MacroId>,
+    /// The handle that was open when the first of those was cut off. It dies when the mouse is unplugged, also when it is
+    /// back before anybody looked: only what still answers by it is the same mouse.
+    held: Option<Box<dyn InputLink>>,
     /// A driver of the system reads the batteries here.
     system_battery: bool,
     /// Which devices the system has here, where it says for certain.
@@ -502,6 +561,13 @@ impl Worker {
             self.rescan();
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
+            // A test that needs no waits says itself when to look.
+            #[cfg(test)]
+            let rest = if talk::QUICK.get() {
+                Duration::from_mins(60)
+            } else {
+                rest
+            };
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
@@ -586,6 +652,14 @@ impl Worker {
                 let outcome = self.change_keys(id, requested);
                 self.shared.changing().remove(&id);
                 done.complete(outcome);
+                self.macros_again(id);
+            }
+            Order::ReadMacros { id, done } => done.complete(self.read_macros(id)),
+            Order::Macro { id, asked, done } => {
+                let end = self.change_macros(id, asked);
+                self.shared.changing().remove(&id);
+                done.complete(end);
+                self.macros_again(id);
             }
         }
         false
@@ -615,6 +689,7 @@ impl Worker {
                 if !known.plugged || known.interface != interface {
                     changed.push(interface.model);
                     known.settings_are_old(self.clock.now());
+                    known.lose_touch();
                     known.interface = interface;
                     known.plugged = true;
                     known.next = None;
@@ -633,6 +708,8 @@ impl Worker {
                     read: BTreeMap::new(),
                     keys_read: BTreeMap::new(),
                     in_use: BTreeMap::new(),
+                    cut_off: BTreeSet::new(),
+                    held: None,
                     system_battery: false,
                     behind: None,
                 });
@@ -731,6 +808,8 @@ mod tests_keys;
 mod tests_live;
 #[cfg(test)]
 mod tests_logitech;
+#[cfg(test)]
+mod tests_macros;
 #[cfg(all(test, feature = "desktop"))]
 mod tests_one_entry;
 #[cfg(test)]
@@ -739,3 +818,5 @@ mod tests_razer;
 mod tests_settings;
 #[cfg(test)]
 mod tests_via;
+#[cfg(test)]
+mod tests_walk;

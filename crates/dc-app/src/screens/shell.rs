@@ -20,7 +20,9 @@ use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
     galaxy_sub, headphones, headset, home, notices, scenes, settings, sub,
 };
+use crate::actions::ActionsPage;
 use crate::core::AppCore;
+use crate::input_macros::From;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
@@ -48,6 +50,7 @@ use crate::window::{Chrome, is_rail};
 /// it, drawn with explicit geometry.
 pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, chrome: Chrome) {
     leave_a_device_that_is_gone(core);
+    follow_macros(ui, core);
     redirect_a_mismatched_route(core);
     focus::track_input(ui.ctx());
     let window = ui.max_rect();
@@ -180,7 +183,7 @@ fn apply_link(ui: &Ui, core: &mut AppCore, id: DeviceId, connect: bool) -> Optio
 fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> Option<Route> {
     match intent {
         Some(Intent::Go(route)) => Some(route),
-        Some(Intent::Back) => Some(back_of(route)),
+        Some(Intent::Back) => Some(back_of(core, route)),
         Some(Intent::Write(id, setting)) => {
             // The device's answer comes through the snapshot; a refusal is not woken by one, so
             // draw again to show it.
@@ -204,6 +207,10 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             core.input_devices.request_keys(id, requested);
             ui.ctx().request_repaint();
             None
+        }
+        Some(Intent::Macro(id, step)) => {
+            ui.ctx().request_repaint();
+            core.input_devices.apply_macro(id, step)
         }
         Some(Intent::ChooseKeyCopy(id, choice)) => {
             core.input_devices.choose_copy(id, choice);
@@ -331,6 +338,10 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_scene(step)
         }
+        Some(Intent::Action(step)) => {
+            ui.ctx().request_repaint();
+            core.apply_action(step)
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -359,11 +370,24 @@ struct Frame {
 
 /// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is on device
 /// pages and sub pages; the rule keeps every route answerable).
-fn back_of(route: Route) -> Route {
+pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
     match route {
+        Route::Input(id, InputSub::NewMacro) => {
+            // Back to where it was begun: the button, or the macros.
+            let from = core.input_devices.draft(id).map(|d| d.from);
+            Route::Input(
+                id,
+                match from {
+                    Some(From::Macros) => InputSub::Macros,
+                    Some(From::Buttons) | None => InputSub::Keys,
+                },
+            )
+        }
+        Route::Input(id, InputSub::Macro(_)) => Route::Input(id, InputSub::Macros),
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
-        Route::Check(None) => Route::Settings,
+        Route::Check(None) | Route::Actions(ActionsPage::List) => Route::Settings,
         Route::Scenes(page) if page != ScenesPage::List => Route::Scenes(ScenesPage::List),
+        Route::Actions(_) => Route::Actions(ActionsPage::List),
         Route::Home
         | Route::Batteries
         | Route::Device(_)
@@ -392,6 +416,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
                     InputSub::Depth => input::has_depths(s, read),
+                    InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
+                    InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
                 })
             });
             match (now, there) {
@@ -408,17 +434,40 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
             core.go(Route::Scenes(ScenesPage::List));
             return;
         }
+        Route::Actions(page) if !core.actions_page_fits(page) => {
+            core.go(Route::Actions(ActionsPage::List));
+            return;
+        }
         Route::Check(_)
         | Route::Home
         | Route::Batteries
         | Route::Settings
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::AddDevice => {
             return;
         }
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
+    }
+}
+
+/// A page about a macro whose work is done goes on: a new one to its button, a deleted one to the others.
+fn follow_macros(ui: &Ui, core: &mut AppCore) {
+    let route = *core.route();
+    let begun = if let Route::Input(id, InputSub::NewMacro) = route {
+        let draft = core.input_devices.draft(id);
+        draft.and_then(|d| Some((id, d.position?)))
+    } else {
+        None
+    };
+    if let Some(to) = core.input_devices.follow_macros(route) {
+        if let Some((id, position)) = begun {
+            super::input::opened_key(ui.ctx(), id, position);
+        }
+        core.go(to);
+        ui.ctx().request_repaint();
     }
 }
 
@@ -436,6 +485,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | Route::Check(_)
         | Route::Settings
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
@@ -657,6 +707,7 @@ fn column_width(route: Route, available: f32) -> f32 {
         | Route::Sub(..)
         | Route::Input(..)
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::Settings => (available * COLUMN_SHARE).clamp(CONTENT_MAX, CONTENT_WIDEST),
     };
     available.min(wide)
@@ -679,6 +730,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Input(..) => 6,
         Route::Check(_) => 7,
         Route::Scenes(_) => 8,
+        Route::Actions(_) => 9,
     }
 }
 
@@ -714,10 +766,14 @@ fn screen(
         Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
             InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
             InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
+            InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
+            InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
+            InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),
         Route::Scenes(page) => scenes::show(ui, core, page, svgs, pal),
+        Route::Actions(page) => super::actions::show(ui, core, page, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }
 }

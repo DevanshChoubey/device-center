@@ -10,6 +10,8 @@
 //! `dc_api::connected_inputs` lists every mouse and keyboard that is connected, also one that Device Center
 //! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
+mod macros;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
@@ -18,13 +20,14 @@ use std::time::{Duration, Instant};
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
-    KeyWrite,
+    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
+    KeyRequest, KeyWrite, Macro, MacroEnd, MacroId,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
+use crate::input_macros::{MacroDesk, MacroState};
 use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
@@ -50,6 +53,22 @@ pub trait InputService: Send {
     fn read_keys(&self, id: DeviceId) -> Answer<()>;
     /// Changes what a key does, or puts every key back.
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
+    /// Reads which macros a mouse stores.
+    fn read_macros(&self, id: DeviceId) -> Answer<()>;
+    /// Stores a macro in a mouse and gives it to a button.
+    fn store_macro(
+        &self,
+        id: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd>;
+    /// Gives a button a macro that is in the mouse.
+    fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd>;
+    /// Deletes a macro of this app from the mouse, once the person has confirmed it.
+    fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
+    /// Takes a macro from the list that is not in the mouse. Nothing is sent, and its copy stays.
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
@@ -119,6 +138,32 @@ impl InputService for Services {
         InputService::set_keys(&self.devices, id, requested)
     }
 
+    fn read_macros(&self, id: DeviceId) -> Answer<()> {
+        InputService::read_macros(&self.devices, id)
+    }
+
+    fn store_macro(
+        &self,
+        id: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd> {
+        InputService::store_macro(&self.devices, id, to, name, new)
+    }
+
+    fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd> {
+        InputService::give_macro(&self.devices, id, to, given)
+    }
+
+    fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::delete_macro(&self.devices, id, which)
+    }
+
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::hide_macro(&self.devices, id, which)
+    }
+
     fn follow(&self, id: Option<DeviceId>) {
         self.devices.follow(id);
     }
@@ -161,7 +206,42 @@ impl InputService for InputDevices {
             KeyRequest::One(position, change) => self.set_key(id, position, change),
             KeyRequest::Depth(position, change) => self.set_depth(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
+            // A macro is given with `give_macro`, which reads it back first.
+            KeyRequest::Macro(_) => {
+                return Box::new(|| Some(Err(ApiError::InvalidValue { what: "key" })));
+            }
         };
+        Box::new(move || ticket.poll())
+    }
+
+    fn read_macros(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::read_macros(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn store_macro(
+        &self,
+        id: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd> {
+        let ticket = InputDevices::store_macro(self, id, to, name, new);
+        Box::new(move || ticket.poll())
+    }
+
+    fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd> {
+        let ticket = InputDevices::give_macro(self, id, to, given);
+        Box::new(move || ticket.poll())
+    }
+
+    fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        let ticket = InputDevices::delete_macro(self, id, which);
+        Box::new(move || ticket.poll())
+    }
+
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        let ticket = InputDevices::hide_macro(self, id, which);
         Box::new(move || ticket.poll())
     }
 
@@ -185,8 +265,10 @@ impl InputService for InputDevices {
 pub(crate) enum Part {
     /// The page of the device: its settings, and once what its keys do, for the rows that lead there.
     Settings,
-    /// A page about its keys.
+    /// A page about its keys. On that of a mouse which stores macros they are read once, too: a button can have one.
     Keys,
+    /// A page about its macros.
+    Macros,
 }
 
 /// A reading for the open page.
@@ -214,6 +296,26 @@ enum Change {
     Copy(KeyCopyChoice),
 }
 
+/// Of which buttons a change replaces what they do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Buttons {
+    None,
+    One(KeyPosition),
+    All,
+}
+
+fn buttons_of(change: &Change) -> Buttons {
+    match change {
+        Change::Keys(KeyRequest::One(position, _) | KeyRequest::Macro(position)) => {
+            Buttons::One(*position)
+        }
+        Change::Keys(KeyRequest::PutAllBack)
+        | Change::Copy(_)
+        | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
+        Change::Keys(KeyRequest::Depth(..)) | Change::Setting(_) => Buttons::None,
+    }
+}
+
 /// The device whose page is open, and the readings for it.
 struct Open {
     id: DeviceId,
@@ -221,6 +323,7 @@ struct Open {
     on: bool,
     settings: Reads,
     keys: Reads,
+    macros: Reads,
 }
 
 /// The mice and keyboards of this computer and the changes asked for here.
@@ -237,10 +340,15 @@ pub struct InputHub {
     read: BTreeMap<DeviceId, Result<(), ApiError>>,
     /// The same for what its keys do.
     keys_read: BTreeMap<DeviceId, Result<(), ApiError>>,
+    /// The same for its macros.
+    macros_read: BTreeMap<DeviceId, Result<(), ApiError>>,
+    macros: MacroDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
     putting_back: Option<DeviceId>,
+    /// How often a change of what these buttons do was asked for.
+    changes: BTreeMap<(DeviceId, Buttons), usize>,
     /// Readings for a scene, whichever page is open: of settings, or (`true`) of keys.
     aside: BTreeMap<(DeviceId, bool), Aside>,
 }
@@ -417,6 +525,18 @@ impl InputHub {
         }
     }
 
+    /// Whether the keys were read since [`Self::read_aside`]. A reading that made room for a change is asked for again.
+    pub(crate) fn keys_are_read(&mut self, id: DeviceId) -> bool {
+        match self.aside.get(&(id, true)) {
+            Some(Aside::Waits(_)) => false,
+            Some(Aside::Ended(Err(ApiError::WritePending))) => {
+                self.read_aside(id, true);
+                false
+            }
+            Some(Aside::Ended(_)) | None => true,
+        }
+    }
+
     /// Takes in the answers of those readings. Whether one came.
     fn poll_aside(&mut self) -> bool {
         let mut came = false;
@@ -434,12 +554,20 @@ impl InputHub {
     /// Whether a change of the device waits for its answer.
     #[must_use]
     pub fn busy(&self, id: DeviceId) -> bool {
-        self.asked.contains_key(&id)
+        self.asked.contains_key(&id) || self.macro_waits(id)
+    }
+
+    /// Whether a change of its macros waits for its answer.
+    fn macro_waits(&self, id: DeviceId) -> bool {
+        matches!(self.macros.state(id), MacroState::Waiting(_))
     }
 
     /// Which setting was last asked for here.
     #[must_use]
     pub fn ask(&self, id: DeviceId) -> Ask<'_> {
+        if self.macro_waits(id) {
+            return Ask::Busy;
+        }
         match (self.asked.get(&id), self.ended.get(&id)) {
             (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
             (Some((Change::Keys(_) | Change::Copy(_), _)), _) => Ask::Busy,
@@ -452,7 +580,17 @@ impl InputHub {
     #[must_use]
     pub fn ask_keys(&self, id: DeviceId) -> KeyAsks<'_> {
         let (asked, ended) = (self.asked.get(&id), self.ended.get(&id));
+        let macros = self.macros.state(id);
+        if matches!(macros, MacroState::Waiting(_)) {
+            let (change, copy) = (Ask::Busy, Ask::Busy);
+            return KeyAsks {
+                change,
+                copy,
+                macros,
+            };
+        }
         KeyAsks {
+            macros,
             change: match (asked, ended) {
                 (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
                 (Some((Change::Setting(_) | Change::Copy(_), _)), _) => Ask::Busy,
@@ -479,6 +617,8 @@ impl InputHub {
         match requested {
             KeyRequest::One(..) | KeyRequest::Depth(..) => self.send(id, Change::Keys(requested)),
             KeyRequest::PutAllBack => self.putting_back = Some(id),
+            // Asked for with `MacroIntent::Give`.
+            KeyRequest::Macro(_) => {}
         }
     }
 
@@ -487,10 +627,25 @@ impl InputHub {
         self.send(id, Change::Copy(choice));
     }
 
+    /// How often something else was asked of this button so far, also by a change of all of them and when it was left out.
+    pub(crate) fn changes_of(&self, id: DeviceId, position: KeyPosition) -> usize {
+        let times = |key| self.changes.get(&(id, key)).copied().unwrap_or(0);
+        times(Buttons::One(position)).saturating_add(times(Buttons::All))
+    }
+
+    fn count_change(&mut self, id: DeviceId, buttons: Buttons) {
+        let times = self.changes.entry((id, buttons)).or_default();
+        *times = times.saturating_add(1);
+    }
+
     fn send(&mut self, id: DeviceId, change: Change) {
-        if self.asked.contains_key(&id) {
+        self.count_change(id, buttons_of(&change));
+        if self.busy(id) {
+            // The pages offer none meanwhile, and what is done without one waits until the device is free.
+            tracing::warn!("a change of a device was left out: another one waits");
             return;
         }
+        self.macros.ended = None;
         match &self.service {
             Some(service) => {
                 self.ended.remove(&id);
@@ -521,12 +676,13 @@ impl InputHub {
     pub fn put_back_dialog(&self) -> Option<&Shown> {
         let device = self.get(self.putting_back?)?;
         let can = device.state == InputState::On && put_back(device).is_some();
-        (can && !self.asked.contains_key(&device.peripheral.id)).then_some(device)
+        (can && !self.busy(device.peripheral.id)).then_some(device)
     }
 
     /// Closes the dialog; nothing is sent.
     pub(crate) fn keep_changes(&mut self) {
         self.putting_back = None;
+        self.macros.deleting = None;
     }
 
     /// The dialog was confirmed: every key is put back, once.
@@ -561,6 +717,8 @@ impl InputHub {
             self.open = None;
             return None;
         };
+        let macro_waits = self.macro_waits(id);
+        let stores = self.get(id).is_some_and(|s| s.stores_macros);
         let service = self.service.as_ref()?;
         let open = match &mut self.open {
             Some(open) if open.id == id => open,
@@ -569,18 +727,20 @@ impl InputHub {
                 on: false,
                 settings: Reads::default(),
                 keys: Reads::default(),
+                macros: Reads::default(),
             }),
         };
         let back = on && !open.on;
         open.on = on;
         if back {
             (open.settings.asked, open.keys.asked) = (None, None);
+            open.macros.asked = None;
         }
-        if !on || self.asked.contains_key(&id) {
+        if !on || self.asked.contains_key(&id) || macro_waits {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.
-        if open.settings.waits.is_some() {
+        if open.settings.waits.is_some() || open.macros.waits.is_some() {
             return None;
         }
         if open.keys.waits.is_some() {
@@ -588,7 +748,12 @@ impl InputHub {
             let gone = open.keys.asked.map(|at| now.saturating_duration_since(at));
             return gone.and_then(|gone| A_MOMENT.checked_sub(gone));
         }
-        let on_keys = part == Some(Part::Keys);
+        let on_keys = matches!(part, Some(Part::Keys | Part::Macros));
+        let macros = match part {
+            Some(Part::Macros) => open.macros.left(now).is_none(),
+            Some(Part::Keys) => open.macros.asked.is_none(),
+            Some(Part::Settings) | None => false,
+        };
         let (settings, keys) = (open.settings.left(now), open.keys.left(now));
         if !on_keys && settings.is_none() {
             open.settings.asked = Some(now);
@@ -598,6 +763,10 @@ impl InputHub {
             open.keys.asked = Some(now);
             open.keys.waits = Some(service.read_keys(id));
             Some(A_MOMENT)
+        } else if macros && stores {
+            open.macros.asked = Some(now);
+            open.macros.waits = Some(service.read_macros(id));
+            None
         } else if on_keys {
             keys
         } else {
@@ -611,6 +780,7 @@ impl InputHub {
         let pending =
             |r: &Reading<WriteState<_>>| matches!(r.value(), Some(WriteState::Pending { .. }));
         !self.asked.is_empty()
+            || self.macros.asked.is_some()
             || self
                 .list
                 .iter()
@@ -621,6 +791,29 @@ impl InputHub {
                 .iter()
                 .filter_map(|s| s.keys.as_ref())
                 .any(|k| matches!(k.change, Some(KeyWrite::Pending { .. })))
+    }
+
+    /// Takes in the answers of the readings for the open page. Whether one says something new.
+    fn poll_reads(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(open) = &mut self.open {
+            for (reads, ends) in [
+                (&mut open.settings, &mut self.read),
+                (&mut open.keys, &mut self.keys_read),
+                (&mut open.macros, &mut self.macros_read),
+            ] {
+                if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
+                    reads.waits = None;
+                    if answer == Err(ApiError::WritePending) {
+                        // A change went first. It is asked again after that.
+                        reads.asked = None;
+                        continue;
+                    }
+                    changed |= ends.insert(open.id, answer.clone()) != Some(answer);
+                }
+            }
+        }
+        changed
     }
 
     /// Takes in what happened since the last call; whether there is anything new to draw.
@@ -658,22 +851,18 @@ impl InputHub {
                 self.ended.insert(id, (change, answer));
             }
         }
-        if let Some(open) = &mut self.open {
-            for (reads, ends) in [
-                (&mut open.settings, &mut self.read),
-                (&mut open.keys, &mut self.keys_read),
-            ] {
-                if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
-                    reads.waits = None;
-                    if answer == Err(ApiError::WritePending) {
-                        // A change went first. It is asked again after that.
-                        reads.asked = None;
-                        continue;
-                    }
-                    changed |= ends.insert(open.id, answer.clone()) != Some(answer);
-                }
+        if let Some(device) = self.macros.poll() {
+            changed = true;
+            self.note_missed(device);
+            let done = matches!(
+                self.macros.state(device),
+                MacroState::Ended(_, Ok(MacroEnd::Done))
+            );
+            if let Some(open) = self.open.as_mut().filter(|o| o.id == device && !done) {
+                open.keys.asked = None;
             }
         }
+        changed |= self.poll_reads();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();
@@ -700,6 +889,10 @@ impl InputHub {
         self.ended.retain(|id, _| on(id));
         if self.putting_back.is_some() && self.put_back_dialog().is_none() {
             self.putting_back = None;
+            changed = true;
+        }
+        if self.macros.deleting.is_some() && self.delete_dialog().is_none() {
+            self.macros.deleting = None;
             changed = true;
         }
         changed

@@ -18,6 +18,7 @@ use super::home::recognised;
 use super::input::{self, Shown};
 use super::labels::mode_label;
 use super::time::{Now, at_phrase};
+use crate::input_macros::Missed;
 use crate::route::Route;
 
 mod cleared;
@@ -273,6 +274,13 @@ impl Attention {
     #[must_use]
     pub fn with_inputs(mut self, inputs: &[Shown], now: &Now) -> Self {
         self.put_in(inputs.iter().map(|s| input::attention(s, now)));
+        self
+    }
+
+    /// With the macro that could not be stored in a mouse after its page was left.
+    #[must_use]
+    pub fn with_macros(mut self, inputs: &[Shown], missed: Option<&Missed>) -> Self {
+        self.put_in(std::iter::once(input::macros::attention(inputs, missed)));
         self
     }
 

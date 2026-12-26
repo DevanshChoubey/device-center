@@ -297,7 +297,11 @@ fn system_notifier() -> Box<dyn Notifier> {
 
 #[cfg(windows)]
 fn system_notifier() -> Box<dyn Notifier> {
-    Box::new(crate::notify::ToastNotifier)
+    let icon = std::env::current_exe()
+        .ok()
+        .map(|program| program.with_file_name(crate::notify::app_id::ICON_FILE))
+        .filter(|icon| icon.is_file());
+    Box::new(crate::notify::ToastNotifier::new(icon))
 }
 
 #[cfg(target_os = "macos")]
@@ -688,14 +692,16 @@ fn login_event(login: Option<&dyn LoginItem>, asked: Option<bool>) -> Event {
 fn shortcut_sink(outbox: SyncSender<Event>, wake: Wake) -> ShortcutSink {
     Arc::new(move |event| {
         let sent = match event {
-            ShortcutEvent::Pressed(_) => match outbox.try_send(Event::Shortcuts(event)) {
-                Ok(()) => true,
-                Err(TrySendError::Full(_)) => {
-                    tracing::warn!("a shortcut press was dropped: the app is behind");
-                    false
+            ShortcutEvent::Pressed(_) | ShortcutEvent::ActionPressed(_) => {
+                match outbox.try_send(Event::Shortcuts(event)) {
+                    Ok(()) => true,
+                    Err(TrySendError::Full(_)) => {
+                        tracing::warn!("a shortcut press was dropped: the app is behind");
+                        false
+                    }
+                    Err(TrySendError::Disconnected(_)) => false,
                 }
-                Err(TrySendError::Disconnected(_)) => false,
-            },
+            }
             ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } | ShortcutEvent::Changed(_) => {
                 outbox.send(Event::Shortcuts(event)).is_ok()
             }

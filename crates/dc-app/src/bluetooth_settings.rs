@@ -80,10 +80,11 @@ const KDE: Target = Target {
     program: "systemsettings",
     args: &["kcm_bluetooth"],
 };
-/// Windows: the `ms-settings:` page, started by the shell (`start` takes the empty title first).
+/// Windows: the `ms-settings:` page, opened as the browser is ([`crate::browser`]). It exits without an
+/// error at once; the page is part of every Windows the app runs on.
 const WINDOWS: Target = Target {
-    program: "cmd",
-    args: &["/C", "start", "", "ms-settings:bluetooth"],
+    program: "rundll32.exe",
+    args: &["url.dll,FileProtocolHandler", "ms-settings:bluetooth"],
 };
 /// macOS: System Settings, on its Bluetooth pane (design/mock/NOTES.md, P0-3).
 const MACOS: Target = Target {
@@ -270,18 +271,16 @@ fn run(
     args: &'static [&'static str],
     tx: &std::sync::mpsc::SyncSender<Result<(), OpenError>>,
 ) {
-    let mut command = Command::new(program);
+    let mut command = if cfg!(windows) {
+        Command::new(crate::browser::windows_program(program))
+    } else {
+        Command::new(program)
+    };
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // No console window for `cmd`.
-        command.creation_flags(0x0800_0000);
-    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -488,6 +487,9 @@ mod tests {
         // `x-apple.systempreferences:com.apple.BluetoothSettings`) and design/mock/NOTES.md P0-3.
         let win = pick(Os::Windows, Desktop::Other, only(&[])).expect("windows");
         assert!(win.args.contains(&"ms-settings:bluetooth"), "{win:?}");
+        // Windows in S mode has no `cmd` (Microsoft Learn, "Prepare to package a desktop
+        // application", item 21, read 2026-12-25).
+        assert_eq!(win.program, "rundll32.exe");
         let mac = pick(Os::MacOs, Desktop::Other, only(&[])).expect("macos");
         assert_eq!(mac.program, "open");
         assert_eq!(
