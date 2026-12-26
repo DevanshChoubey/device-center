@@ -62,6 +62,7 @@ impl Known {
                 plugged: plugged_id(key, &interface.identity),
                 ids: interface.ids,
                 peripheral: Peripheral {
+                    presence: crate::peripherals::Presence::Told,
                     id: peripheral_id(key, Source::InputDevice, &identity),
                     name: Some(interface.name.clone().unwrap_or_else(|| {
                         format!("{} {}", interface.model.maker, interface.model.name)

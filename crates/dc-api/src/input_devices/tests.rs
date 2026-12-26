@@ -127,6 +127,7 @@ pub(super) fn system(n: u8, name: &str, kind: Kind, percent: Option<u8>) -> Peri
         },
     });
     Peripheral {
+        presence: crate::peripherals::Presence::Told,
         id: DeviceId::from_bytes([n; 16]),
         name: Some(name.to_owned()),
         kind,

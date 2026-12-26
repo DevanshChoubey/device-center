@@ -10,7 +10,9 @@ use dc_api::desktop::press::{answering, is_up};
 use dc_api::peripherals::Peripheral;
 use dc_core::DeviceId;
 
-use super::batteries::{BatteryRow, ChargeView, Place, Tone, UNKNOWN, other_row, own_row};
+use super::batteries::{
+    BatteryRow, ChargeView, MAY_BE_OFF, Place, Tone, UNKNOWN, other_row, own_row,
+};
 use super::home::recognised;
 use super::nav::{RingColor, RingView};
 use super::time::Now;
@@ -23,6 +25,8 @@ const MOST: usize = 8;
 const HOVER_MOST: usize = 3;
 /// The part whose level is not the device's own.
 const CASE: &str = "Case";
+/// After the level of a headset whose base does not say whether it is on.
+const MAY_BE_OFF_AFTER: &str = " \u{b7} may be off";
 
 /// One device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +45,8 @@ pub struct TrayBattery {
     pub ring: RingView,
     /// Connected now, not only known from before its source stopped answering.
     connected: bool,
+    /// Its base does not say whether it is on.
+    may_be_off: bool,
 }
 
 /// The list.
@@ -63,7 +69,8 @@ impl TrayBattery {
             id: row.id,
             name: row.name,
             icon: row.icon,
-            sub: sub(row.kind, &charges),
+            sub: sub(row.kind, &charges, row.may_be_off),
+            may_be_off: row.may_be_off,
             charges,
             ring,
             connected,
@@ -122,7 +129,12 @@ impl TrayBattery {
             charges.join(" \u{b7} ")
         };
         let since = once.map_or_else(String::new, |t| format!(" ({t})"));
-        format!("{}{since}: {charges}", self.name)
+        let state = if self.may_be_off {
+            MAY_BE_OFF_AFTER
+        } else {
+            ""
+        };
+        format!("{}{since}: {charges}{state}", self.name)
     }
 
     /// Its line in the hover text, of its lowest battery that is known now, and where it stands.
@@ -137,9 +149,14 @@ impl TrayBattery {
             .part
             .map_or_else(String::new, |p| format!("{} ", p.to_lowercase()));
         let charging = if charge.charging { ", charging" } else { "" };
+        let state = if self.may_be_off {
+            MAY_BE_OFF_AFTER
+        } else {
+            ""
+        };
         Some((
             rank,
-            format!("{}: {part}{}{charging}", self.name, charge.text),
+            format!("{}: {part}{}{charging}{state}", self.name, charge.text),
         ))
     }
 }
@@ -167,8 +184,11 @@ fn rank(c: &ChargeView) -> Option<Rank> {
     }
 }
 
-fn sub(kind: &str, charges: &[ChargeView]) -> String {
+fn sub(kind: &str, charges: &[ChargeView], may_be_off: bool) -> String {
     let mut state = Vec::new();
+    if may_be_off {
+        state.push(MAY_BE_OFF.to_owned());
+    }
     if charges.iter().any(|c| c.tone == Tone::Low) {
         state.push("low".to_owned());
     }
@@ -293,5 +313,56 @@ impl TrayList {
             lines.push(format!("{more} more"));
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::peripherals::{
+        Charge, Kind, Peripheral, PeripheralBattery, Presence, Source, SystemStatus,
+    };
+    use dc_core::{DeviceId, Freshness, LinkState, Part, PartReading, Percent, Reading, Timestamp};
+
+    use super::super::batteries::tray_others;
+    use super::*;
+
+    // The base of some headsets answers the same while its headset is off (docs/headset-id-audit.md, "Astro").
+    #[test]
+    fn a_headset_that_may_be_off_says_so_beside_its_level() {
+        let at = Timestamp::from_millis(1_797_900_000_000);
+        let now = Now {
+            at,
+            tz: jiff::tz::TimeZone::UTC,
+        };
+        let headset = Peripheral {
+            id: DeviceId::from_bytes([9; 16]),
+            name: Some("Astro A50".to_owned()),
+            kind: Kind::Headset,
+            source: Source::HeadsetDongle,
+            link: LinkState::Connected { since: at },
+            presence: Presence::MayBeOff,
+            batteries: vec![PartReading {
+                part: Part::Single,
+                reading: Reading::Value {
+                    value: PeripheralBattery {
+                        charge: Charge::Percent(Percent::new(88).unwrap()),
+                        charging: Some(false),
+                    },
+                    freshness: Freshness::Snapshot { read_at: at },
+                },
+            }],
+        };
+        let others = [headset];
+        let list = TrayList::new(&[], &others, &now);
+        let row = &list.shown()[0];
+        assert_eq!(row.line(), "Astro A50: 88% \u{b7} may be off");
+        assert!(row.sub.contains("may be off"), "{}", row.sub);
+        assert_eq!(list.hover(), ["Astro A50: 88% \u{b7} may be off"]);
+        let page = tray_others(&others, SystemStatus::Listed, &now).unwrap();
+        assert!(
+            page.rows[0].sub.ends_with("may be off"),
+            "{}",
+            page.rows[0].sub
+        );
     }
 }

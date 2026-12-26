@@ -1397,6 +1397,9 @@ impl AppCore {
             if route == Route::OneColour {
                 self.open_lights();
             }
+            if let Route::Device(id) = route {
+                self.headsets.opened(id);
+            }
             // Nobody sees a recording of keys on another page, and it would take the next shortcut pressed.
             self.cancel_record();
             // G123 (c): the address is hidden again once its page is left.

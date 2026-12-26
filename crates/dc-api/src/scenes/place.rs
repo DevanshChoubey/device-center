@@ -86,6 +86,7 @@ fn from_headset(s: &HeadsetSnapshot) -> Place {
             HeadsetState::On => None,
             HeadsetState::NotReadYet => Some("has not been read yet"),
             HeadsetState::Off => Some("is off or out of reach"),
+            HeadsetState::SeemsOff => Some("seems to be off"),
             HeadsetState::NoAnswer => Some("gives no answer"),
             HeadsetState::NoAccess => Some("cannot be opened on this computer"),
             HeadsetState::Unplugged => Some("is not plugged in"),

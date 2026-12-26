@@ -4,13 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
 };
 use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
-use dc_protocol::headsets::models::{Family, Model, Offer};
+use dc_protocol::headsets::models::{Extra, Family, LinuxRule, Model, Offer};
 use dc_protocol::headsets::{
     Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, arctis_nine, centurion,
     corsair, nova, nova_pro,
@@ -18,11 +19,19 @@ use dc_protocol::headsets::{
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
 use super::{
-    HeadsetSetting, HeadsetSnapshot, HeadsetState, NO_ACCESS, NO_TIMER, battery_reading, invalid,
-    unsupported,
+    HeadsetSetting, HeadsetSnapshot, HeadsetState, NO_TIMER, battery_reading, invalid, unsupported,
 };
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
+
+mod astro;
+mod inzone;
+mod maxwell;
+mod razer;
+mod razer_listening;
+mod razer_pa;
+mod razer_tells;
+mod razer_x;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -37,7 +46,7 @@ const OTHER_REPORTS: u32 = 64;
 /// The headset answered a change with an error.
 const DECLINED: &str = "the headset refused the change; it may be switched off";
 /// Why a setting is missing on a headset although its model has it.
-const NOT_THERE: &str = "this headset's firmware does not have it";
+pub(super) const NOT_THERE: &str = "this headset's firmware does not have it";
 
 /// The features of HID++ headsets, once found; they do not change while the dongle is plugged in.
 #[derive(Debug, Clone, Copy, Default)]
@@ -46,6 +55,8 @@ pub(super) struct Features {
     sidetone: Option<Feature>,
     /// Of a PRO X 2: its power-off timer. Its battery is in `adc`.
     timer: Option<Feature>,
+    /// Whose remote mode it is, of a Razer headset that needs it.
+    mode: razer_pa::Mode,
 }
 
 /// What a session works with.
@@ -96,6 +107,12 @@ struct Talk<'a> {
     stop: &'a AtomicBool,
     /// A change was sent: from here on the headset may have taken it.
     sent: bool,
+    /// The number of the last question, for a headset that gives its answers the same.
+    tid: u16,
+    /// Noise control as it was read, until something is changed.
+    noise: Option<Noise>,
+    /// Remote mode was on already, and is left to whoever switched it on.
+    left_on: bool,
 }
 
 impl Talk<'_> {
@@ -280,6 +297,24 @@ impl Talk<'_> {
 
     /// The current sidetone level, on a model where it can be asked for.
     fn sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
+        if self.model.family == Family::AudezeMaxwell {
+            return self.maxwell_sidetone();
+        }
+        if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
+            return self.inzone_sidetone();
+        }
+        if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
+            return self.razer_sidetone();
+        }
+        if self.model.family == Family::RazerFeature {
+            return self.razer_x_sidetone();
+        }
+        if self.model.is_astro() {
+            return self.astro_sidetone();
+        }
+        if self.model.family == Family::RazerRemote {
+            return self.remote_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -328,15 +363,58 @@ impl Talk<'_> {
                 | Family::HidPp
                 | Family::Centurion
                 | Family::CorsairVoid
-                | Family::CloudAlpha => nova::sidetone(family, max, r),
+                | Family::CloudAlpha
+                | Family::AudezeMaxwell
+                | Family::Inzone
+                | Family::InzoneBuds
+                | Family::Razer
+                | Family::RazerListening
+                | Family::RazerFeature
+                | Family::AstroThree
+                | Family::AstroFour
+                | Family::AstroFive
+                | Family::RazerRemote
+                | Family::RazerTells => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
     }
 
+    /// A further setting.
+    fn extra(&mut self, what: Extra) -> Result<u8, Fault> {
+        if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
+            return self.inzone_extra(what);
+        }
+        if self.model.family == Family::Razer || self.model.family == Family::RazerListening {
+            return self.razer_extra(what);
+        }
+        if self.model.family == Family::RazerFeature {
+            return self.razer_x_extra(what);
+        }
+        if self.model.is_astro() {
+            return self.astro_extra(what);
+        }
+        if self.model.family == Family::RazerRemote {
+            return self.remote_extra(what);
+        }
+        if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
+            return self.maxwell_filter();
+        }
+        Err(Fault::Missing)
+    }
+
     /// The current power-off timer, in minutes.
     fn power_off(&mut self, features: &Features) -> Result<u8, Fault> {
         match self.model.family {
+            Family::AudezeMaxwell => self.maxwell_power_off(),
+            Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
+            Family::Razer | Family::RazerListening => self.razer_power_off(),
+            Family::RazerFeature => self.razer_x_power_off(),
+            Family::RazerRemote => self.remote_power_off(),
+            // None of them has it here.
+            Family::AstroThree | Family::AstroFour | Family::AstroFive | Family::RazerTells => {
+                Err(Fault::Missing)
+            }
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -426,6 +504,15 @@ impl Talk<'_> {
                 Ok((Some(Ok(battery)), None))
             }
             Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
+            Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
+            // The three of the Buds are read by [`Talk::buds_battery`].
+            Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
+            Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
+            Family::AstroThree | Family::AstroFour | Family::AstroFive => self.astro_status(),
+            Family::RazerRemote => self.remote_battery().map(|b| (Some(b), None)),
+            // It is never asked.
+            Family::RazerTells => Ok((Some(Ok(BatteryReport::NotReported)), None)),
+            Family::RazerFeature => self.razer_x_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
                     self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
@@ -539,6 +626,16 @@ fn first(parameters: &[u8]) -> Result<u8, Fault> {
     parameters.first().copied().ok_or(Fault::NoReply)
 }
 
+/// The request that makes a change.
+fn request_of(setting: HeadsetSetting) -> Result<Request, Fault> {
+    Ok(match setting {
+        HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
+        HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
+        // Only a Maxwell has presets here, and it was dealt with above.
+        HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
+    })
+}
+
 /// A level with the answer to the question whether it is charging. Without that answer the level still
 /// stands; charging is then not known.
 fn with_charging(
@@ -559,21 +656,31 @@ impl Session<'_> {
     }
 
     fn open(&self) -> Result<Talk<'_>, Fault> {
-        Ok(Talk {
-            link: self.bus.open(self.dongle)?,
+        Ok(self.talk(self.bus.open(self.dongle)?))
+    }
+
+    fn talk(&self, link: Box<dyn HidLink>) -> Talk<'_> {
+        Talk {
+            link,
             model: self.dongle.model,
             stop: self.stop,
             sent: false,
-        })
+            // Not the same ones each time: an answer that came too late must not fit a later question.
+            tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
+            noise: None,
+            left_on: false,
+        }
     }
 
     /// Reads everything the headset has.
     pub(super) fn read(&self, s: &mut HeadsetSnapshot, features: &mut Features) {
         let system = self.bus.system_battery(self.dongle);
         let link = s.peripheral.link;
-        let read = self
-            .open()
-            .and_then(|mut talk| self.read_open(&mut talk, s, features, system));
+        let read = self.open().and_then(|mut talk| {
+            talk.in_its_mode(features, |talk, features| {
+                self.read_open(talk, s, features, system)
+            })
+        });
         if let Err(fault) = read {
             self.give_up(s, &fault);
             // The system's level needs no access of ours.
@@ -598,16 +705,26 @@ impl Session<'_> {
         features: &mut Features,
         system: Option<BatteryReport>,
     ) -> Result<(), Fault> {
-        let (battery, balance) = talk.status(features, system.is_some())?;
-        // The dongle's word that the headset is off wins over a level the system still has.
-        if battery == Some(Ok(BatteryReport::HeadsetOff)) {
-            return Err(Fault::Off);
-        }
+        let balance = if self.dongle.model.family == Family::InzoneBuds {
+            let parts = talk.buds_battery()?;
+            let now = self.now();
+            s.is_on(now);
+            s.set_batteries(parts.map(|part| battery_reading(part, now)));
+            None
+        } else {
+            let (battery, balance) = talk.status(features, system.is_some())?;
+            // The dongle's word that the headset is off wins over a level the system still has.
+            if battery == Some(Ok(BatteryReport::HeadsetOff)) {
+                return Err(Fault::Off);
+            }
+            let now = self.now();
+            s.is_on(now);
+            if let Some(report) = system.map(Ok).or(battery) {
+                s.set_battery(battery_reading(report, now));
+            }
+            balance
+        };
         let now = self.now();
-        s.is_on(now);
-        if let Some(report) = system.map(Ok).or(battery) {
-            s.set_battery(battery_reading(report, now));
-        }
         if self.dongle.model.balance {
             s.balance = balance.map_or(Reading::Error(ReadError::NotReported), |value| {
                 Reading::Value {
@@ -639,6 +756,18 @@ impl Session<'_> {
             let answer = talk.power_off(features);
             self.settle(&mut s.power_off, answer, NO_TIMER)?;
         }
+        if self.dongle.model.family == Family::AudezeMaxwell {
+            let answer = talk.maxwell_preset();
+            self.settle(&mut s.equalizer, answer, NOT_THERE)?;
+        }
+        if self.dongle.model.limiter {
+            let answer = talk.maxwell_limiter();
+            self.limiter(&mut s.volume_limiter, answer)?;
+        }
+        for extra in &mut s.extras {
+            let answer = talk.extra(extra.offer.what);
+            self.settle(&mut extra.reading, answer, NOT_THERE)?;
+        }
         Ok(())
     }
 
@@ -667,12 +796,43 @@ impl Session<'_> {
         Ok(())
     }
 
+    /// As [`Self::settle`] for the volume limiter, which is only read.
+    fn limiter(
+        &self,
+        reading: &mut Reading<bool>,
+        answer: Result<bool, Fault>,
+    ) -> Result<(), Fault> {
+        *reading = match answer {
+            Ok(value) => Reading::Value {
+                value,
+                freshness: Freshness::Snapshot {
+                    read_at: self.now(),
+                },
+            },
+            Err(Fault::NoReply) => Reading::Error(ReadError::NoReply),
+            Err(Fault::Declined) => Reading::Error(ReadError::NotReported),
+            Err(Fault::Invalid(Invalid { what, raw })) => invalid(what, raw),
+            Err(Fault::Missing) => unsupported(NOT_THERE),
+            Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
+        };
+        Ok(())
+    }
+
+    /// Whether this is an interface that the rule for Linux leaves closed: it is there while the headset is off.
+    fn is_the_closed_one(&self) -> bool {
+        cfg!(not(windows))
+            && matches!(self.dongle.model.linux_rule, LinuxRule::Interface(n) if n != self.dongle.interface)
+    }
+
     /// The headset could not be read.
     fn give_up(&self, s: &mut HeadsetSnapshot, fault: &Fault) {
         let state = match fault {
             Fault::Off => HeadsetState::Off,
             Fault::NoReply | Fault::Declined | Fault::Invalid(_) | Fault::Missing => {
                 HeadsetState::NoAnswer
+            }
+            Fault::Hid(HidError::PermissionDenied) if self.is_the_closed_one() => {
+                HeadsetState::SeemsOff
             }
             Fault::Hid(HidError::PermissionDenied) => HeadsetState::NoAccess,
             Fault::Hid(HidError::Unplugged) => HeadsetState::Unplugged,
@@ -699,6 +859,23 @@ impl Session<'_> {
     /// Whether `setting` can be asked for on this model.
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
+            HeadsetSetting::Extra(what, value) => match model.extra(what) {
+                Some(offer) => (Offer::Change, offer.takes(value), what.title()),
+                None => (Offer::No(super::NO_EXTRA), false, what.title()),
+            },
+            HeadsetSetting::Equalizer(number) => {
+                let presets = super::equalizer_presets(model);
+                let offer = if presets.is_empty() {
+                    Offer::No(super::NO_EQUALIZER)
+                } else {
+                    Offer::Change
+                };
+                (
+                    offer,
+                    (1..=presets.len()).contains(&usize::from(number)),
+                    "equalizer preset",
+                )
+            }
             HeadsetSetting::Sidetone(level) => (
                 model.sidetone,
                 level <= model.sidetone_max,
@@ -743,7 +920,9 @@ impl Session<'_> {
             Err(fault) => {
                 self.give_up(s, &fault);
                 Err(if s.state == HeadsetState::NoAccess {
-                    ApiError::Refused { reason: NO_ACCESS }
+                    ApiError::Refused {
+                        reason: s.no_access,
+                    }
                 } else {
                     ApiError::NotConnected
                 })
@@ -760,15 +939,15 @@ impl Session<'_> {
     ) -> Result<WriteOutcome, ApiError> {
         let mut sent = false;
         let answer = self.open().and_then(|mut talk| {
-            let answer = talk.change(features, setting);
+            let answer =
+                talk.in_its_mode(features, |talk, features| talk.change(features, setting));
             sent = talk.sent;
             answer
         });
-        let (HeadsetSetting::Sidetone(requested) | HeadsetSetting::PowerOff(requested)) = setting;
-        let reading = match setting {
-            HeadsetSetting::Sidetone(_) => &mut s.sidetone,
-            HeadsetSetting::PowerOff(_) => &mut s.power_off,
-        };
+        let requested = setting.value();
+        let reading = setting
+            .reading_of(s)
+            .ok_or(ApiError::Refused { reason: NOT_THERE })?;
         match answer {
             Ok(value) => {
                 let read_at = self.now();
@@ -793,7 +972,9 @@ impl Session<'_> {
                             return Ok(WriteOutcome::NotConfirmed);
                         }
                         Err(if s.state == HeadsetState::NoAccess {
-                            ApiError::Refused { reason: NO_ACCESS }
+                            ApiError::Refused {
+                                reason: s.no_access,
+                            }
                         } else {
                             ApiError::NotConnected
                         })
@@ -833,6 +1014,7 @@ impl Talk<'_> {
                 cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
             }
             HeadsetSetting::PowerOff(_) => cloud_three_wireless::power_off_changed(r).map(Ok),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => None,
         })
     }
 
@@ -852,6 +1034,7 @@ impl Talk<'_> {
                     .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
                 2,
             ),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
         };
         let feature = feature.ok_or(Fault::Missing)?;
         self.call(request, Some(feature), function, first)?;
@@ -860,20 +1043,60 @@ impl Talk<'_> {
 
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
-        let request = match setting {
-            HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
-            HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
+        match self.model.family {
+            Family::AudezeMaxwell => self.maxwell_change(setting),
+            Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
+            Family::Razer | Family::RazerListening => self.razer_change(setting),
+            Family::RazerFeature => self.razer_x_change(setting),
+            Family::RazerRemote => self.remote_change(setting),
+            Family::RazerTells => Err(Fault::Missing),
+            Family::AstroThree | Family::AstroFour | Family::AstroFive => {
+                self.astro_change(setting)
+            }
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisOne
+            | Family::ArctisSeven
+            | Family::ArctisPro
+            | Family::ArctisNine
+            | Family::NovaPro
+            | Family::HidPp
+            | Family::Centurion
+            | Family::CorsairVoid
+            | Family::CloudTwo
+            | Family::CloudThreeS
+            | Family::CloudThree
+            | Family::CloudAlpha => self.change_by_request(features, setting),
+        }
+    }
+
+    fn change_centurion(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<(), Fault> {
+        self.is_on(features)?;
+        let feature = match setting {
+            HeadsetSetting::Sidetone(_) => features.sidetone,
+            HeadsetSetting::PowerOff(_) => features.timer,
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
         };
+        self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
+        Ok(())
+    }
+
+    /// The same for the headsets that are asked in [`Request`]s.
+    fn change_by_request(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+    ) -> Result<u8, Fault> {
+        let request = request_of(setting)?;
         match self.model.family {
             Family::HidPp => self.change_hidpp(features, setting, request)?,
-            Family::Centurion => {
-                self.is_on(features)?;
-                let feature = match setting {
-                    HeadsetSetting::Sidetone(_) => features.sidetone,
-                    HeadsetSetting::PowerOff(_) => features.timer,
-                };
-                self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
-            }
+            Family::Centurion => self.change_centurion(features, setting, request)?,
             Family::CloudThreeS => {
                 self.is_on(features)?;
                 if matches!(setting, HeadsetSetting::Sidetone(_)) {
@@ -890,8 +1113,7 @@ impl Talk<'_> {
             Family::CloudThree => {
                 self.is_on(features)?;
                 let told = self.told_by_cloud_three(request, setting)?;
-                let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
-                if told != asked {
+                if told != setting.value() {
                     return Ok(told);
                 }
             }
@@ -933,7 +1155,19 @@ impl Talk<'_> {
             | Family::CorsairVoid
             | Family::ArctisOne
             | Family::ArctisSeven
-            | Family::ArctisPro => {
+            | Family::ArctisPro
+            // Dealt with above.
+            | Family::AudezeMaxwell
+            | Family::Inzone
+            | Family::InzoneBuds
+            | Family::Razer
+            | Family::RazerListening
+            | Family::RazerFeature
+            | Family::AstroThree
+            | Family::AstroFour
+            | Family::AstroFive
+            | Family::RazerRemote
+            | Family::RazerTells => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }
@@ -946,6 +1180,7 @@ impl Talk<'_> {
         match setting {
             HeadsetSetting::Sidetone(_) => self.sidetone(features),
             HeadsetSetting::PowerOff(_) => self.power_off(features),
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => Err(Fault::Missing),
         }
     }
 
@@ -957,13 +1192,12 @@ impl Talk<'_> {
         setting: HeadsetSetting,
         request: Request,
     ) -> Result<Option<u8>, Fault> {
-        let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
         self.is_on(features)?;
         self.send(request, None)?;
         self.pause(1)?;
         self.is_on(features)?;
         let says = self.said(features, setting)?;
-        if says != asked {
+        if says != setting.value() {
             return Ok(Some(says));
         }
         self.send(Request::Save, None)?;

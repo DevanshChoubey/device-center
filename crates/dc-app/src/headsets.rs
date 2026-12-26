@@ -12,7 +12,7 @@ use dc_api::headsets::{
     HeadsetSent, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets,
 };
 use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
-use dc_core::{Clock, DeviceId, Reading, WriteState};
+use dc_core::{Clock, DeviceId};
 
 use crate::view::headset::{Ask, SendState};
 
@@ -125,14 +125,16 @@ impl HeadsetHub {
     /// Whether a change waits for a headset: its page turns a spinner then.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        let pending =
-            |r: &Reading<WriteState<u8>>| matches!(r.value(), Some(WriteState::Pending { .. }));
         !self.asked.is_empty()
             || !self.sending.is_empty()
-            || self
-                .list
-                .iter()
-                .any(|s| pending(&s.sidetone) || pending(&s.power_off))
+            || self.list.iter().any(HeadsetSnapshot::waits)
+    }
+
+    /// The page of a device was opened. One that is asked seldom is asked again.
+    pub(crate) fn opened(&self, id: DeviceId) {
+        if let (Some(service), true) = (&self.service, self.get(id).is_some()) {
+            service.look(&id);
+        }
     }
 
     /// Asks for a change. One at a time: nothing is sent while another waits.

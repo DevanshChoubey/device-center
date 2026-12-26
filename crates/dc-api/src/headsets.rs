@@ -9,7 +9,11 @@
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::headsets::models::{Model, Offer};
+use dc_protocol::headsets::guard::maxwell::PRESETS;
+#[cfg(not(windows))]
+use dc_protocol::headsets::models::LinuxRule;
+pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tried, Values};
+use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
@@ -19,7 +23,7 @@ pub use dc_protocol::headsets::Balance;
 use crate::input_devices::NOT_TRIED_START;
 #[cfg(feature = "desktop")]
 use crate::peripherals::peripheral_id;
-use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
+use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Presence, Source};
 use crate::session::reading::update;
 
 mod service;
@@ -40,6 +44,11 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center open this headset'
                              the dongle and plug it in again. If that does not help, install the \
                              rule file that comes with Device Center, \
                              60-device-center-headsets.rules";
+/// The same for a dongle that the rule file leaves out.
+#[cfg(not(windows))]
+pub const NO_ACCESS_NO_RULE: &str = "Linux does not let Device Center open this headset's dongle. \
+                                     Device Center has no rule file for it yet, because it is not \
+                                     known whether anything typed passes the same interface";
 /// Why there is no level while some headsets charge.
 pub const LEVEL_WHILE_CHARGING: &str = "it is charging, and this headset does not say how full it \
                                         is while it charges";
@@ -59,7 +68,10 @@ pub enum HeadsetState {
     Off,
     /// The dongle is plugged in and nothing answered. Some headsets that are off do just that.
     NoAnswer,
-    /// The system does not let this user open the dongle ([`NO_ACCESS`]).
+    /// The dongle has only the interface it has while the headset is off, and Linux does not let us open that one. On
+    /// purpose: nobody knows what else passes it.
+    SeemsOff,
+    /// The system does not let this user open the dongle ([`HeadsetSnapshot::no_access`]).
     NoAccess,
     /// The dongle was unplugged.
     Unplugged,
@@ -148,16 +160,65 @@ pub struct HeadsetSnapshot {
     pub power_off: Reading<WriteState<u8>>,
     /// The timers that can be set, in minutes, in order.
     pub power_off_choices: Vec<u8>,
+    /// The equalizer preset, numbered from 1. `Unsupported` with the reason on a headset without.
+    pub equalizer: Reading<WriteState<u8>>,
+    /// The names of the presets, the first with number 1.
+    pub equalizer_presets: &'static [&'static str],
+    /// Its further settings, in the order of the page.
+    pub extras: Vec<ExtraReading>,
+    /// Whether the headset's volume limiter is on. It is only read.
+    pub volume_limiter: Reading<bool>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
-    /// Nobody was seen to change a setting on this very model.
-    pub not_tried: bool,
+    /// Who changed its settings on a real one.
+    pub tried: Tried,
+    /// How often it is asked.
+    pub asked: Asked,
+    /// What its base cannot do.
+    pub base: Base,
+    /// What to do when the system does not let this user open its dongle.
+    pub no_access: &'static str,
     /// What can be sent to a headset that never says what it is set to; `None` for every other one.
     pub sends: Option<&'static HeadsetOffers>,
     /// What was sent last while its dongle is plugged in. It is not what the headset has.
     pub last_sent: Option<HeadsetSent>,
     /// Whether it can be told to keep what it has now: only after something was sent.
     pub can_keep: bool,
+}
+
+/// What must be said of the base of a headset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// Nothing: it tells when its headset is off, and changes are kept.
+    Plain,
+    /// It loses a change when it loses power.
+    Forgets,
+    /// It answers the same while its headset is off.
+    CannotTell,
+    /// Both.
+    ForgetsAndCannotTell,
+}
+
+/// How often a headset is asked for what it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// Once a minute while it is on.
+    EveryMinute,
+    /// Every five minutes, and when its page is opened: the receiver has to be put in another mode for it.
+    EveryFiveMinutes,
+    /// Once when it is switched on. Then it tells its battery by itself: asking often breaks its radio link.
+    Once,
+    /// Never: it tells its battery when it is switched on and when the level changes.
+    Never,
+}
+
+/// A further setting of a headset, and what it is set to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraReading {
+    /// Which one, and the values it takes.
+    pub offer: ExtraOffer,
+    /// What the headset says.
+    pub reading: Reading<WriteState<u8>>,
 }
 
 /// A setting of a headset that can be changed.
@@ -167,6 +228,79 @@ pub enum HeadsetSetting {
     Sidetone(u8),
     /// Minutes until the headset switches itself off; 0 is never.
     PowerOff(u8),
+    /// The equalizer preset, numbered from 1.
+    Equalizer(u8),
+    /// A further setting, to a value of its [`ExtraOffer`].
+    Extra(Extra, u8),
+}
+
+impl HeadsetSetting {
+    /// What it asks for.
+    #[must_use]
+    pub const fn value(self) -> u8 {
+        match self {
+            Self::Sidetone(v) | Self::PowerOff(v) | Self::Equalizer(v) | Self::Extra(_, v) => v,
+        }
+    }
+
+    /// The reading of `s` that it changes; `None` for one the headset does not have.
+    fn reading_of(self, s: &mut HeadsetSnapshot) -> Option<&mut Reading<WriteState<u8>>> {
+        match self {
+            Self::Sidetone(_) => Some(&mut s.sidetone),
+            Self::PowerOff(_) => Some(&mut s.power_off),
+            Self::Equalizer(_) => Some(&mut s.equalizer),
+            Self::Extra(what, _) => s
+                .extras
+                .iter_mut()
+                .find(|e| e.offer.what == what)
+                .map(|e| &mut e.reading),
+        }
+    }
+}
+
+/// Why a further setting is not there.
+const NO_EXTRA: &str = "Device Center does not have this setting on this headset";
+/// Of a headset whose settings others changed.
+const TRIED_BY_OTHERS: &str = "Others have changed these settings on this model, but nobody has yet with Device \
+                               Center. A change counts only when the headset confirms it.";
+/// Why a headset has no equalizer preset here.
+pub const NO_EQUALIZER: &str =
+    "this headset has no equalizer presets that Device Center can select";
+/// Why a headset has no volume limiter reading here.
+const NO_LIMITER: &str = "Device Center does not read a volume limiter on this headset";
+
+/// The names of the equalizer presets of `model`, the first with number 1; none where there is no preset.
+#[must_use]
+pub fn equalizer_presets(model: &Model) -> &'static [&'static str] {
+    if model.family == Family::AudezeMaxwell {
+        &PRESETS
+    } else {
+        &[]
+    }
+}
+
+/// What to do when the dongle of `model` cannot be opened.
+#[cfg(not(windows))]
+const fn no_access(model: &Model) -> &'static str {
+    match model.linux_rule {
+        LinuxRule::Whole | LinuxRule::Interface(_) => NO_ACCESS,
+        LinuxRule::Without => NO_ACCESS_NO_RULE,
+    }
+}
+
+/// What to do when a dongle cannot be opened: Windows has no rules.
+#[cfg(windows)]
+const fn no_access(_model: &Model) -> &'static str {
+    NO_ACCESS
+}
+
+/// The batteries of `model`.
+const fn parts_of(model: &Model) -> &'static [Part] {
+    if matches!(model.family, Family::InzoneBuds) {
+        &[Part::Left, Part::Right, Part::Case]
+    } else {
+        &[Part::Single]
+    }
 }
 
 /// The name a headset is listed under.
@@ -192,15 +326,23 @@ impl HeadsetSnapshot {
     fn new(id: dc_core::DeviceId, model: &Model, product: u16) -> Self {
         Self {
             peripheral: Peripheral {
+                presence: if model.tells_when_off() {
+                    Presence::Told
+                } else {
+                    Presence::MayBeOff
+                },
                 id,
                 name: Some(name_of(model)),
                 kind: Kind::Headset,
                 source: Source::HeadsetDongle,
                 link: LinkState::NotConnected { last_seen: None },
-                batteries: vec![PartReading {
-                    part: Part::Single,
-                    reading: Reading::Error(ReadError::NotReadYet),
-                }],
+                batteries: parts_of(model)
+                    .iter()
+                    .map(|part| PartReading {
+                        part: *part,
+                        reading: Reading::Error(ReadError::NotReadYet),
+                    })
+                    .collect(),
             },
             system_entries: Vec::new(),
             state: HeadsetState::NotReadYet,
@@ -209,22 +351,109 @@ impl HeadsetSnapshot {
             sidetone_said_on_change: false,
             power_off: unread(model.power_off),
             power_off_choices: model.power_off_choices.to_vec(),
+            equalizer: if equalizer_presets(model).is_empty() {
+                unsupported(NO_EQUALIZER)
+            } else {
+                Reading::Error(ReadError::NotReadYet)
+            },
+            equalizer_presets: equalizer_presets(model),
+            extras: model
+                .extras
+                .iter()
+                .map(|offer| ExtraReading {
+                    offer: *offer,
+                    reading: Reading::Error(ReadError::NotReadYet),
+                })
+                .collect(),
+            volume_limiter: if model.limiter {
+                Reading::Error(ReadError::NotReadYet)
+            } else {
+                unsupported(NO_LIMITER)
+            },
             balance: if model.balance {
                 Reading::Error(ReadError::NotReadYet)
             } else {
                 unsupported(NO_BALANCE)
             },
-            not_tried: model.untried,
+            tried: model.tried,
+            asked: if model.family == Family::RazerListening {
+                Asked::Once
+            } else if model.family == Family::RazerRemote {
+                Asked::EveryFiveMinutes
+            } else if model.family == Family::RazerTells {
+                Asked::Never
+            } else {
+                Asked::EveryMinute
+            },
+            base: match (model.forgets(), model.tells_when_off()) {
+                (false, true) => Base::Plain,
+                (true, true) => Base::Forgets,
+                (false, false) => Base::CannotTell,
+                (true, false) => Base::ForgetsAndCannotTell,
+            },
+            no_access: no_access(model),
             sends: unread::offers(product),
             last_sent: None,
             can_keep: false,
         }
     }
 
-    /// That nobody has tried its changes, where that is so.
+    /// Its settings that can be changed, whatever is known of each.
+    pub fn settings(&self) -> impl Iterator<Item = &Reading<WriteState<u8>>> {
+        [&self.sidetone, &self.power_off, &self.equalizer]
+            .into_iter()
+            .chain(self.extras.iter().map(|e| &e.reading))
+    }
+
+    /// Whether a change waits for the headset.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        self.settings()
+            .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })))
+    }
+
+    /// Whether "on" is only that its base answers: the headset itself may be off.
+    #[must_use]
+    pub const fn may_be_off(&self) -> bool {
+        matches!(self.base, Base::CannotTell | Base::ForgetsAndCannotTell)
+    }
+
+    /// Why its battery may be missing for a while, if that is so.
+    #[must_use]
+    pub const fn about_its_battery(&self) -> Option<&'static str> {
+        match self.asked {
+            Asked::Never => Some(
+                "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known.",
+            ),
+            Asked::EveryMinute | Asked::EveryFiveMinutes | Asked::Once => None,
+        }
+    }
+
+    /// What must be said of its base, if anything.
+    #[must_use]
+    pub const fn about_its_base(&self) -> Option<&'static str> {
+        match self.base {
+            Base::Plain => None,
+            Base::Forgets => Some(
+                "A change lasts until the base loses power. To keep it, save it in the maker's app.",
+            ),
+            Base::CannotTell => Some(
+                "The base does not say whether the headset is on: while it is off, these are its last values.",
+            ),
+            Base::ForgetsAndCannotTell => Some(
+                "The base does not say whether the headset is on: while it is off, its battery is the last one it \
+                 had. A change lasts until the base loses power. To keep it, save it in the maker's app.",
+            ),
+        }
+    }
+
+    /// That nobody has tried its changes, or nobody with this app, where that is so.
     #[must_use]
     pub fn settings_not_tried(&self) -> Option<String> {
-        self.not_tried.then(|| {
+        if self.tried == Tried::ByOthers {
+            return Some(TRIED_BY_OTHERS.to_owned());
+        }
+        (self.tried == Tried::ByNobody).then(|| {
             format!(
                 "{NOT_TRIED_START} these changes on this model yet. A change counts only when the headset \
                  confirms it."
@@ -232,14 +461,44 @@ impl HeadsetSnapshot {
         })
     }
 
-    /// Its battery.
+    /// Its battery. Of earbuds the lower one that is known: never the case, whose level is from when an earbud was last
+    /// put in.
     #[must_use]
     pub fn battery(&self) -> Option<&Reading<PeripheralBattery>> {
-        self.peripheral.batteries.first().map(|b| &b.reading)
+        let level = |reading: &Reading<PeripheralBattery>| match reading.value().map(|b| b.charge) {
+            Some(Charge::Percent(p)) => p.get(),
+            Some(Charge::Level(_)) | None => u8::MAX,
+        };
+        self.peripheral
+            .batteries
+            .iter()
+            .filter(|b| b.part != Part::Case)
+            .map(|b| &b.reading)
+            .min_by_key(|reading| level(reading))
+    }
+
+    /// Whether it is a pair of earbuds with a battery each.
+    #[must_use]
+    pub fn is_earbuds(&self) -> bool {
+        self.peripheral.batteries.len() > 1
+    }
+
+    fn set_batteries(&mut self, readings: [Reading<PeripheralBattery>; 3]) {
+        for (battery, reading) in self.peripheral.batteries.iter_mut().zip(readings) {
+            battery.reading = reading;
+        }
     }
 
     fn set_battery(&mut self, reading: Reading<PeripheralBattery>) {
         if let Some(battery) = self.peripheral.batteries.first_mut() {
+            if let (Presence::MayBeOff, Some(Charge::Percent(was)), Some(Charge::Percent(now))) = (
+                self.peripheral.presence,
+                battery.reading.value().map(|b| b.charge),
+                reading.value().map(|b| b.charge),
+            ) && now < was
+            {
+                self.peripheral.presence = Presence::MayBeOffButUsed;
+            }
             battery.reading = reading;
         }
     }
@@ -263,9 +522,13 @@ impl HeadsetSnapshot {
             || unsupported(crate::json::APP_NOT_RUNNING),
             |level| battery_reading(Ok(level), now),
         ));
-        for setting in [&mut self.sidetone, &mut self.power_off] {
+        for setting in [&mut self.sidetone, &mut self.power_off, &mut self.equalizer] {
             unknown(setting);
         }
+        for extra in &mut self.extras {
+            unknown(&mut extra.reading);
+        }
+        unknown(&mut self.volume_limiter);
         unknown(&mut self.balance);
     }
 
@@ -284,6 +547,11 @@ impl HeadsetSnapshot {
         }
         gone(&mut self.sidetone, now);
         gone(&mut self.power_off, now);
+        gone(&mut self.equalizer, now);
+        for extra in &mut self.extras {
+            gone(&mut extra.reading, now);
+        }
+        gone(&mut self.volume_limiter, now);
         gone(&mut self.balance, now);
     }
 }

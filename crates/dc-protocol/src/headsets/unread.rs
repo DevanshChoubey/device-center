@@ -338,7 +338,18 @@ fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
             | Family::CloudTwo
             | Family::CloudThreeS
             | Family::CloudThree
-            | Family::CloudAlpha,
+            | Family::CloudAlpha
+            | Family::AudezeMaxwell
+            | Family::Inzone
+            | Family::InzoneBuds
+            | Family::Razer
+            | Family::RazerListening
+            | Family::RazerFeature
+            | Family::RazerRemote
+            | Family::RazerTells
+            | Family::AstroThree
+            | Family::AstroFour
+            | Family::AstroFive,
             _,
         ) => return None,
     };

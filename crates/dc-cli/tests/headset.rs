@@ -144,6 +144,83 @@ fn what_is_no_recording_is_refused() {
     );
 }
 
+// derived-upstream: the frames of docs/headset-id-audit.md, "Audeze Maxwell": 83 %, sidetone on at 5, 15
+// minutes, preset 3, the limiter on.
+const MAXWELL: &str = "dongle 3329 4b19
+out 06 07 80 05 5a 03 00 d6 0c 00
+in 07 09 80 05 5d 05 00 d6 0c 00 00 53
+out 06 08 80 05 5a 04 00 83 2c 07 00
+in 07 0a 80 05 5b 06 00 83 2c 00 07 00 01
+out 06 08 80 05 5a 04 00 01 09 2c 00
+in 07 0a 80 05 5b 06 00 01 09 2c 00 00 05
+out 06 08 80 05 5a 04 00 83 2c 01 00
+in 07 11 80 05 5b 0d 00 83 2c 00 01 00 01 00 84 03 01 00 84 03
+out 06 08 80 05 5a 04 00 01 09 00 00
+in 07 0a 80 05 5b 06 00 01 09 00 00 00 03
+out 06 08 80 05 5a 04 00 01 09 28 00
+in 07 0a 80 05 5b 06 00 01 09 28 00 00 88
+out 06 08 80 05 5a 04 00 01 09 24 00
+in 07 0a 80 05 5b 06 00 01 09 24 00 00 02
+";
+
+#[test]
+fn a_maxwell_shows_its_presets_and_selects_one() {
+    let (code, out, _) = dcx(MAXWELL, &["status", "Audeze Maxwell"]);
+    assert_eq!(code, 0, "{out}");
+    for text in [
+        "83%  read ",
+        "5 of 31  read ",
+        "after 15 minutes  read ",
+        "3 Bass Boost  read ",
+        "1 Audeze, 2 Treble Boost, 3 Bass Boost",
+        "on  read ",
+        "high  read ",
+        "off, low, high",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+    let select = |says: &str| {
+        let recording = format!(
+            "{MAXWELL}out 06 07 80 05 5a 03 00 d6 0c 00
+in 07 09 80 05 5d 05 00 d6 0c 00 00 53
+out 06 09 80 05 5a 05 00 00 09 00 00 05
+in 07 09 80 05 5b 05 00 00 09 00 00 00
+out 06 08 80 05 5a 04 00 01 09 00 00
+in 07 0a 80 05 5b 06 00 01 09 00 00 00 {says}
+"
+        );
+        dcx(&recording, &["set", "Audeze Maxwell", "equalizer", "5"])
+    };
+    assert_eq!(select("05").0, 0);
+    let (code, out, _) = select("03");
+    assert_ne!(code, 0);
+    assert!(out.contains("Its equalizer preset: 3 Bass Boost"), "{out}");
+    let (code, _, err) = dcx(MAXWELL, &["set", "Audeze Maxwell", "noise-filter", "loud"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("Give off, low, high."), "{err}");
+    let (code, _, err) = dcx(NOVA, &["set", NAME, "noise-filter", "low"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("does not have this setting"), "{err}");
+    // Eleven is no preset, and nothing is sent.
+    let (code, _, err) = dcx(MAXWELL, &["set", "Audeze Maxwell", "equalizer", "11"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("Give 1 to 10."), "{err}");
+}
+
+#[test]
+fn a_setting_of_another_headset_is_refused_in_words() {
+    for (name, value) in [
+        ("balance", "even"),
+        ("noise-control", "off"),
+        ("voice-prompts", "on"),
+        ("power-saving", "on"),
+    ] {
+        let (code, _, err) = dcx(NOVA, &["set", NAME, name, value]);
+        assert_ne!(code, 0);
+        assert!(err.contains("does not have this setting"), "{name}: {err}");
+    }
+}
+
 #[test]
 fn send_never_says_that_the_headset_has_it() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
@@ -170,4 +247,25 @@ fn send_never_says_that_the_headset_has_it() {
     let (code, _, err) = dcx(NOVA, &["send", NAME, "power-off", "30"]);
     assert_eq!(code, 1);
     assert!(err.contains("status"), "{err}");
+}
+
+// derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the
+// same while the headset is off.
+#[test]
+fn a_base_that_cannot_tell_is_never_said_to_be_on() {
+    let zeros = " 00".repeat(58);
+    let five = format!(
+        "dongle 046d 0b1c\nout 02 0c 03 00 06 0c{zeros}\nin 02 0c 06 00 06 00 58 58 00\n\
+         out 02 0c 03 00 0a 0c{zeros}\nin 02 0c 04 00 0a 0c 06\n"
+    );
+    let (code, out, _) = dcx(&five, &["status", "Astro A50 (generation 5)"]);
+    assert_eq!(code, 0, "{out}");
+    for text in [
+        "its base answers",
+        "88%",
+        "may be off",
+        "does not say whether the headset is on",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
 }

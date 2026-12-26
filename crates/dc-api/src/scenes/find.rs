@@ -669,7 +669,7 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     if s.state != HeadsetState::On {
         return Vec::new();
     }
-    let take = |reading: &Reading<WriteState<u8>>, to: fn(u8) -> HeadsetSetting| {
+    let take = |reading: &Reading<WriteState<u8>>, to: &dyn Fn(u8) -> HeadsetSetting| {
         if matches!(reading, Reading::Unsupported { .. }) {
             return None;
         }
@@ -680,10 +680,15 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
         })
     };
     let all = [
-        take(&s.sidetone, HeadsetSetting::Sidetone),
-        take(&s.power_off, HeadsetSetting::PowerOff),
+        take(&s.sidetone, &HeadsetSetting::Sidetone),
+        take(&s.power_off, &HeadsetSetting::PowerOff),
+        take(&s.equalizer, &HeadsetSetting::Equalizer),
     ];
-    all.into_iter().flatten().collect()
+    let extras = s
+        .extras
+        .iter()
+        .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
+    all.into_iter().chain(extras).flatten().collect()
 }
 
 /// What a mouse or keyboard says now, in the order it is set in. Its settings are only there once they were asked for

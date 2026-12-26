@@ -1,4 +1,4 @@
-use super::super::models::{MODELS, Offer, find};
+use super::super::models::{LinuxRule, MODELS, Offer, find};
 use super::*;
 
 const ADC: Feature = Feature {
@@ -114,6 +114,35 @@ fn hyperx_frames() -> [Taken; 5] {
     ]
 }
 
+/// The Maxwells, the INZONE and the Razer headsets: they have a guard of their own.
+const OTHER_FRAMES: [(u16, u16); 25] = [
+    (0x3329, 0x4B19),
+    (0x3329, 0x4B18),
+    (0x3329, 0x4B28),
+    (0x3329, 0x4B29),
+    (0x054C, 0x0FA8),
+    (0x054C, 0x0EC2),
+    (0x054C, 0x0EBF),
+    (0x1532, 0x0565),
+    (0x1532, 0x0574),
+    (0x1532, 0x0568),
+    (0x1532, 0x0577),
+    (0x1532, 0x057A),
+    (0x1532, 0x057D),
+    (0x1532, 0x0552),
+    (0x1532, 0x0550),
+    (0x1532, 0x053C),
+    (0x1532, 0x0584),
+    (0x1532, 0x053A),
+    (0x1532, 0x0555),
+    (0x1532, 0x0583),
+    (0x1532, 0x1014),
+    (0x9886, 0x002C),
+    (0x9886, 0x0015),
+    (0x046D, 0x0B1C),
+    (0x046D, 0x0B0B),
+];
+
 // Typed out from docs/headset-id-audit.md, "Frames", so that a change to the lists cannot move with the
 // test. derived-upstream: the files and commits in `SENT`.
 #[test]
@@ -188,7 +217,13 @@ fn each_model_takes_exactly_these_frames() {
         ((0x046D, 0x0ABA), logitech_timer),
         ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
     ];
-    let expected: Vec<_> = expected.into_iter().chain(hyperx_frames()).collect();
+    let expected: Vec<_> = expected
+        .into_iter()
+        .chain(hyperx_frames())
+        // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
+        // `guard/razer/tests.rs`.
+        .chain(OTHER_FRAMES.map(|ids| (ids, vec![])))
+        .collect();
     assert_eq!(expected.len(), MODELS.len());
     for ((vendor, product), frames) in expected {
         let m = model(vendor, product);
@@ -395,7 +430,10 @@ fn a_pro_x_2_is_sent_nothing_else() {
 fn a_cloud_two_is_looked_for_where_real_ones_answer() {
     for product in [0x018B, 0x0696] {
         let m = model(0x03F0, product);
-        assert_eq!((m.interface, m.usage, m.report), (3, (0xFF90, 0x0303), 6));
+        assert_eq!(
+            (m.interface, m.usage, m.report),
+            (Some(3), (0xFF90, 0x0303), 6)
+        );
     }
 }
 
@@ -433,20 +471,68 @@ fn frames_are_padded_to_what_the_interface_declares() {
     assert_eq!(f.padded(2), Some(vec![0, 0x39, 2]));
 }
 
+// No source shows that nothing typed passes the interface of the first one's Xbox dongle. For its other dongle, audezectl
+// f6dc2c5 does (`docs/PROTOCOL.md` L59-L62); for interface 5 of a Maxwell 2, audezeforlinux e158a4e (`docs/DEVICE.md` L26-L51).
+#[test]
+fn linux_opens_only_what_a_source_lists() {
+    for m in MODELS {
+        let expected = match m.products {
+            // Nor does one list all of the interface of an INZONE H5, a Kraken V4 Pro, an A50 of generation 5 or an A50 X.
+            // Nor of the Razer receivers with remote mode, but for the 0552.
+            [
+                0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
+                | 0x0555 | 0x1014,
+            ]
+            | [0x0583, 0x0A49] => LinuxRule::Without,
+            // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.
+            // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
+            // L26-L34.
+            [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2 | 0x0577 | 0x057A] => LinuxRule::Interface(5),
+            // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
+            // `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`, "Razer Barracuda X Chroma".
+            // The other: `leag/razer-barracuda` ba3c537, `docs/FIRMWARE_ANALYSIS.md` L100-L116.
+            [0x0565 | 0x0574 | 0x0552] => LinuxRule::Interface(3),
+            // `evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L11.
+            [0x057D, 0x0A5B] => LinuxRule::Interface(0),
+            // `demoriaan/astro-a50-control` 97312e5, `docs/PROTOCOL.md` L9-L11; `BenStein1/OpenAstroCC` 0d5857f,
+            // `evidence/hid-report-descriptor.hex`.
+            [0x002C | 0x0015] => LinuxRule::Interface(6),
+            _ => LinuxRule::Whole,
+        };
+        assert_eq!(m.linux_rule, expected, "{}", m.name);
+    }
+}
+
 // The udev rules of the packages give access to the listed dongles and no others.
 #[test]
 fn the_udev_rules_name_exactly_the_listed_dongles() {
     let rules = include_str!("../../../../../packaging/linux/60-device-center-headsets.rules");
-    let mut expected: Vec<String> = MODELS
-        .iter()
-        .flat_map(|m| m.products.iter().map(|p| (m.vendor, *p)))
-        .map(|(v, p)| {
+    let head = "SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ";
+    let mut expected: Vec<String> = Vec::new();
+    for m in MODELS {
+        let interface = match m.linux_rule {
+            LinuxRule::Whole => String::new(),
+            LinuxRule::Interface(n) => {
+                // udev looks for all ATTRS of a rule on one parent, so the number is noted by a rule of its own.
+                let note = format!(
+                    "{head}ATTRS{{bInterfaceNumber}}==\"{n:02x}\", \
+                     ENV{{DEVICE_CENTER_USB_INTERFACE}}=\"{n:02x}\""
+                );
+                if !expected.contains(&note) {
+                    expected.push(note);
+                }
+                format!("ENV{{DEVICE_CENTER_USB_INTERFACE}}==\"{n:02x}\", ")
+            }
+            LinuxRule::Without => continue,
+        };
+        expected.extend(m.products.iter().map(|p| {
             format!(
-                "SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ATTRS{{idVendor}}==\"{v:04x}\", \
-                 ATTRS{{idProduct}}==\"{p:04x}\", TAG+=\"uaccess\""
+                "{head}{interface}ATTRS{{idVendor}}==\"{:04x}\", ATTRS{{idProduct}}==\"{p:04x}\", \
+                 TAG+=\"uaccess\"",
+                m.vendor
             )
-        })
-        .collect();
+        }));
+    }
     expected.sort();
     let mut lines: Vec<String> = rules
         .lines()

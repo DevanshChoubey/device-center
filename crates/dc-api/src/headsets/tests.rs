@@ -741,7 +741,7 @@ fn a_cloud_three_wireless_waits_for_the_word_of_the_headset_and_not_of_its_dongl
     assert_eq!(s.battery(), Some(&battery(percent(85), Some(true), 0)));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(10), 0));
-    assert!(!s.not_tried);
+    assert_eq!(s.tried, Tried::Seen);
     // Same file L129: `66 02 14` is what the headset sends when it took 20 minutes.
     let timer = "out 66 02 14\nin 66 02 14 00\nout 66 85\nin 66 85 14\n";
     assert_eq!(
@@ -809,7 +809,7 @@ fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
     ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
-    assert_eq!((s.sidetone_max, s.not_tried), (10, false));
+    assert_eq!((s.sidetone_max, s.tried), (10, Tried::Seen));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
     let change = format!(
@@ -934,7 +934,7 @@ fn a_nova_3_wireless_answers_as_a_nova_5() {
     ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
-    assert_eq!((s.sidetone_max, s.not_tried), (10, true));
+    assert_eq!((s.sidetone_max, s.tried), (10, Tried::ByNobody));
     assert_eq!(s.sidetone, read(WriteState::Confirmed(4), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
 }
@@ -1114,11 +1114,10 @@ fn a_new_snapshot_offers_what_the_model_has() {
         assert_eq!(s.power_off_choices, m.power_off_choices);
         // Not every model takes the same times.
         let time = m.power_off_choices.last().copied().unwrap_or(5);
-        for setting in [HeadsetSetting::Sidetone(1), HeadsetSetting::PowerOff(time)] {
-            let offered = match setting {
-                HeadsetSetting::Sidetone(_) => m.sidetone,
-                HeadsetSetting::PowerOff(_) => m.power_off,
-            };
+        for (setting, offered) in [
+            (HeadsetSetting::Sidetone(1), m.sidetone),
+            (HeadsetSetting::PowerOff(time), m.power_off),
+        ] {
             assert_eq!(
                 session::Session::allowed(m, setting).is_ok(),
                 offered.is_change(),
@@ -1176,3 +1175,10 @@ fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
         .send_unread(&s.peripheral.id, HeadsetUnread::PowerOff(30));
     assert!(end.wait().is_err());
 }
+
+mod astro;
+mod inzone;
+mod maxwell;
+mod razer;
+mod razer_pa;
+mod razer_x;

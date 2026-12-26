@@ -16,17 +16,26 @@ fn listed(all: &[HidCollection]) -> Vec<(Dongle, HidCollection)> {
         .iter()
         .filter_map(|c| {
             let model = find(c.ids.vendor, c.ids.product)?;
-            let fits = c.ids.interface == model.interface
-                && (c.caps.page, c.caps.usage) == model.usage
+            let fits = model.interface.is_none_or(|i| i == c.ids.interface)
+                && model.is_on(c.caps.page, c.caps.usage)
                 && c.caps.is_the_makers_own()
-                && c.caps.takes_output(model.report);
+                && if model.asks_in_a_feature() {
+                    c.caps.feature > 1 && c.caps.feature_numbers.contains(&model.report)
+                } else {
+                    c.caps.takes_output(model.report)
+                };
             let dongle = Dongle {
                 model,
                 product: c.ids.product,
                 identity: identity(c),
                 node: c.path.clone(),
+                interface: c.ids.interface,
                 // Windows tells the longest report's length, and takes every report in that length.
-                report_len: c.caps.output.checked_sub(1)?,
+                report_len: if model.asks_in_a_feature() {
+                    c.caps.feature.checked_sub(1)?
+                } else {
+                    c.caps.output.checked_sub(1)?
+                },
             };
             fits.then(|| (dongle, c.clone()))
         })
@@ -57,7 +66,7 @@ mod bus {
     use dc_protocol::headsets::guard::Frame;
     use dc_protocol::headsets::models::find;
     use dc_transport_windows::hid::{HidCollection, HidFailure, settle};
-    use dc_transport_windows::{ReportLink, hid_collections, next_reports};
+    use dc_transport_windows::{FeatureLink, ReportLink, hid_collections, next_reports};
 
     use super::{listed, without_zero};
     use crate::hid::{Dongle, HidBus, HidError, HidLink, SystemEntry};
@@ -71,7 +80,7 @@ mod bus {
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
             find(ids.vendor, ids.product)
-                .is_some_and(|m| m.interface == ids.interface && !ids.bluetooth)
+                .is_some_and(|m| m.interface.is_none_or(|i| i == ids.interface) && !ids.bluetooth)
         })
         .map_err(error)
     }
@@ -102,6 +111,13 @@ mod bus {
 
         fn open(&self, dongle: &Dongle) -> Result<Box<dyn HidLink>, HidError> {
             let collection = same(dongle)?;
+            if dongle.model.asks_in_a_feature() {
+                let link = FeatureLink::open(&collection).map_err(error)?;
+                if same(dongle)? != collection {
+                    return Err(HidError::NotTheListedInterface);
+                }
+                return Ok(Box::new(Fetched { link, collection }));
+            }
             let link = ReportLink::open(&collection).map_err(error)?;
             // As for the mice and keyboards: looked up again before anything is sent.
             if same(dongle)? != collection {
@@ -124,13 +140,59 @@ mod bus {
         waiting: VecDeque<Vec<u8>>,
     }
 
+    /// Our word for the failure of a transfer.
+    fn failed(collection: &HidCollection, failure: HidFailure) -> HidError {
+        let still_listed =
+            plugged().map_or(true, |all| all.iter().any(|c| c.path == collection.path));
+        error(settle(failure, still_listed))
+    }
+
     impl Link {
-        /// Our word for the failure of a transfer.
         fn failed(&self, failure: HidFailure) -> HidError {
-            let still_listed = plugged().map_or(true, |all| {
-                all.iter().any(|c| c.path == self.collection.path)
-            });
-            error(settle(failure, still_listed))
+            failed(&self.collection, failure)
+        }
+    }
+
+    /// An open dongle that is asked in feature reports. It is opened for nothing else.
+    struct Fetched {
+        link: FeatureLink,
+        collection: HidCollection,
+    }
+
+    impl HidLink for Fetched {
+        fn write(&mut self, _frame: &Frame) -> Result<(), HidError> {
+            Err(HidError::NotTheListedInterface)
+        }
+
+        fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
+            std::thread::sleep(limit);
+            Ok(None)
+        }
+
+        fn set_feature(&mut self, frame: &Frame) -> Result<(), HidError> {
+            self.link
+                .set(frame.bytes())
+                .map_err(|e| failed(&self.collection, e))
+        }
+
+        fn feature_report(
+            &mut self,
+            report: u8,
+            after: Duration,
+        ) -> Result<Option<Vec<u8>>, HidError> {
+            std::thread::sleep(after);
+            self.link
+                .get_numbered(report)
+                .map(Some)
+                .map_err(|e| failed(&self.collection, e))
+        }
+
+        fn input_report(
+            &mut self,
+            _report: u8,
+            _after: Duration,
+        ) -> Result<Option<Vec<u8>>, HidError> {
+            Err(HidError::NotTheListedInterface)
         }
     }
 
@@ -149,6 +211,28 @@ mod bus {
                 self.waiting.extend(reports.into_iter().map(without_zero));
             }
             Ok(self.waiting.pop_front())
+        }
+
+        fn set_feature(&mut self, _frame: &Frame) -> Result<(), HidError> {
+            Err(HidError::NotTheListedInterface)
+        }
+
+        fn feature_report(
+            &mut self,
+            _report: u8,
+            _after: Duration,
+        ) -> Result<Option<Vec<u8>>, HidError> {
+            Err(HidError::NotTheListedInterface)
+        }
+
+        fn input_report(
+            &mut self,
+            report: u8,
+            after: Duration,
+        ) -> Result<Option<Vec<u8>>, HidError> {
+            std::thread::sleep(after);
+            let [link] = &self.open;
+            link.input(report).map(Some).map_err(|e| self.failed(e))
         }
     }
 }
@@ -212,7 +296,7 @@ mod tests {
         c.ids = HidIds {
             vendor: model.vendor,
             product: model.products[0],
-            interface: model.interface,
+            interface: model.interface.unwrap(),
             bluetooth: false,
         };
         (c.caps.page, c.caps.usage) = model.usage;

@@ -60,3 +60,43 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="03f0", ATTRS{idProduct
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="05b7", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="0c9d", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="03f0", ATTRS{idProduct}=="098d", TAG+="uaccess"
+
+# Audeze Maxwell, PlayStation dongle. Not here: its Xbox dongle, 4b18. No source shows yet that nothing typed passes
+# its interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b19", TAG+="uaccess"
+
+# Of the rest only interface 5. Two steps, because udev matches all ATTRS of one rule on one parent device: the number is on
+# the USB interface, the ids are on the USB device above it.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="05", ENV{DEVICE_CENTER_USB_INTERFACE}="05"
+
+# Audeze Maxwell 2: it is there while the headset is on.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b28", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="3329", ATTRS{idProduct}=="4b29", TAG+="uaccess"
+
+# Sony INZONE H9 II and Buds. Not here: the H5, 0ebf. No source lists what else passes its interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0fa8", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ec2", TAG+="uaccess"
+
+# Razer BlackShark V2 HyperSpeed and Barracuda X Chroma: only interface 3. Not here: the Kraken V4 Pro, 0568. No source lists
+# what else passes its interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0565", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0574", TAG+="uaccess"
+# Razer Barracuda X of 2022 with the receiver 0552. Not here: its other receiver, 0550, and those of the other Barracudas and
+# the BlackShark V2 Pro. No source lists what else passes their interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0552", TAG+="uaccess"
+
+# Razer BlackShark V3 Pro and V3.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0577", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="057a", TAG+="uaccess"
+
+# Razer BlackShark V3 X, also for Xbox: only interface 0.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVICE_CENTER_USB_INTERFACE}="00"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="057d", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0a5b", TAG+="uaccess"
+
+# Astro A50 of generation 4 and 3: only interface 6, where nothing but its settings is. Not here: generation 5 and the A50 X,
+# 0b1c and 0b0b. No source quotes what passes their interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="06", ENV{DEVICE_CENTER_USB_INTERFACE}="06"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="002c", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="0015", TAG+="uaccess"

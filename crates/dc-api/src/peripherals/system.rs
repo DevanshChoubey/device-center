@@ -182,6 +182,7 @@ impl SystemView {
                     .address()
                     .map(|a| crate::device_id::device_id(key, BtAddr(a))),
                 peripheral: Peripheral {
+                    presence: crate::peripherals::Presence::Told,
                     id,
                     name: supply.name,
                     kind: supply.kind,

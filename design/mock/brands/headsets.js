@@ -12,7 +12,19 @@ const HEADSET = {
   loud: () => ({ type: "slider", key: "side", title: "Hear your own voice", sub: "Also called sidetone or microphone monitoring", value: 30, min: 0, max: 100, words: v => v === "0" ? "Off" : `${v} of 100` }),
   timer: (value, minutes) => ({ type: "choice", key: "timer", title: "Turn off when not used", sub: "Minutes until an unused headset switches itself off", value,
     options: minutes.map(m => [m, m === "0" ? "Never" : m]), words: m => m === "0" ? "Never" : m === "1" ? "1 minute" : `${m} minutes` }),
-  no: (title, text) => ({ type: "value", title, value: null, sub: text })
+  no: (title, text) => ({ type: "value", title, value: null, sub: text }),
+  /* Sidetone of a headset whose loudest level is max. */
+  own: (value, max) => ({ ...HEADSET.loud(), value, min: 0, max, words: v => v === "0" ? "Off" : `${v} of ${max}` }),
+  /* Others changed these settings on a real one of the model, but nobody with this app: dc-api's words, after the usual line. */
+  untried: "Every setting shows what the headset last confirmed. It is read once a minute. Others have changed these settings on this model, but nobody has yet with Device Center. A change counts only when the headset confirms it.",
+  /* The balance of game and chat as a slider: g is all game, c all chat, m the middle. */
+  mix: (value, max, step) => ({ type: "slider", key: "mix", title: "Balance", sub: "Left is more game, right is more chat", value, min: 0, max, step,
+words: v => +v === max / 2 ? "Even" : `${+v < max / 2 ? "Game" : "Chat"} +${Math.abs(v - max / 2) / step}` }),
+  inzone: { timer: ["0", "5", "10", "15", "30", "60", "180"],
+    noise: () => ({ type: "modes", key: "noise", title: "Noise control", value: "nc", options: [["off", "off", "Off"], ["nc", "nc", "Noise cancelling"], ["ambient", "transparency", "Ambient sound"]] }),
+    level: f => ({ type: "slider", key: "ambient", title: "Ambient sound level", value: 10, min: 1, max: 20, words: v => `${v} of 20`, locked: f("noise") === "ambient" ? "" : "Only while ambient sound is on" }),
+    voices: f => ({ type: "switch", key: "voices", title: "Focus on voices", sub: "Lets voices through more than other sounds", value: "off", locked: f("noise") === "ambient" ? "" : "Only while ambient sound is on" }),
+    prompts: () => ({ type: "switch", key: "prompts", title: "Voice prompts", value: "on" }) }
 };
 KIT.brand({
   group: "Gaming headsets with a USB dongle",
@@ -56,7 +68,86 @@ KIT.brand({
       parts: HEADSET.one(54),
       page: () => ({ groups: [
         { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "How to change it on this model is not confirmed yet.")] },
-        { title: "Power", rows: [HEADSET.timer("20", ["0", "10", "20", "30"])] }] }) }
+        { title: "Power", rows: [HEADSET.timer("20", ["0", "10", "20", "30"])] }] }) },
+    { id: "hsmaxwell", name: "Audeze Maxwell 2", model: "Headset with a USB dongle", brand: "Audeze", cls: "headphones", dongle: true, tone: "#8a8f98",
+      parts: HEADSET.one(83),
+      page: () => ({ note: HEADSET.untried, groups: [
+        { title: "Microphone", rows: [HEADSET.own(5, 31), { type: "choice", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "2", options: [["0", "Off"], ["1", "Low"], ["2", "High"]] }] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "3",
+          options: ["Audeze", "Treble Boost", "Bass Boost", "Immersive", "Competition", "Footsteps", "Preset 1", "Preset 2", "Preset 3", "Preset 4"].map((n, i) => [`${i + 1}`, n]) }] },
+        { title: "Power", rows: [HEADSET.no("Turn off when not used", "How to change it on this model is not confirmed yet.")] }] }) },
+    { id: "hsh9", name: "Sony INZONE H9 II", model: "Headset with a USB dongle", brand: "Sony", cls: "headphones", dongle: true, tone: "#7a6ff0",
+      parts: HEADSET.one(74),
+      page: (d, f) => ({ note: HEADSET.untried, groups: [
+        { title: "Noise control", rows: [HEADSET.inzone.noise(), HEADSET.inzone.level(f), HEADSET.inzone.voices(f)] },
+        { title: "Microphone", rows: [HEADSET.own(3, 10)] },
+        { title: "Game and chat", rows: [HEADSET.mix(50, 100, 10)] },
+        { title: "When it is switched on", rows: [
+          { type: "choice", key: "startnoise", title: "Noise control", value: "3", options: [["0", "Off"], ["1", "Noise cancelling"], ["2", "Ambient sound"], ["3", "As it was"]] },
+          { type: "choice", key: "startbt", title: "Bluetooth", value: "2", options: [["0", "Off"], ["1", "On"], ["2", "As it was"]] }] },
+        { title: "Voice prompts", rows: [HEADSET.inzone.prompts()] },
+        { title: "Power", rows: [HEADSET.timer("30", HEADSET.inzone.timer)] }] }) },
+    { id: "hsinbuds", name: "Sony INZONE Buds", model: "Earbuds with a USB dongle", brand: "Sony", cls: "earbuds", dongle: true, tone: "#7a6ff0",
+      parts: [{ key: "l", label: "Left", pct: 82 }, { key: "r", label: "Right", pct: 79 }, { key: "c", label: "Case", pct: 55 }],
+      page: (d, f) => ({ note: `The level of the case is from when an earbud was last put in. ${HEADSET.untried}`, groups: [
+        { title: "Noise control", rows: [HEADSET.inzone.noise(), HEADSET.inzone.level(f), HEADSET.inzone.voices(f)] },
+        { title: "Microphone", rows: [HEADSET.own(3, 10)] },
+        { title: "Game and chat", rows: [HEADSET.mix(50, 100, 10)] },
+        { title: "Voice prompts", rows: [HEADSET.inzone.prompts()] },
+        { title: "Power", rows: [HEADSET.timer("15", ["0", "15"])] }] }) },
+    { id: "hsh5", name: "Sony INZONE H5", model: "Headset with a USB dongle", brand: "Sony", cls: "headphones", dongle: true, tone: "#7a6ff0",
+      parts: HEADSET.one(61, { charging: true }),
+      page: () => ({ readOnly: "Device Center only reads the battery of this model.", groups: [{ title: "Settings", rows: [
+        HEADSET.no("Hear your own voice", "How to change it on this model is not confirmed yet."),
+        HEADSET.no("Turn off when not used", "How to change it on this model is not known.")] }] }) },
+    { id: "hsv2hs", name: "Razer BlackShark V2 HyperSpeed", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(68, { charging: false }),
+      page: () => ({ note: HEADSET.untried, groups: [
+        { title: "Microphone", rows: [HEADSET.own(6, 15)] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Flat"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
+        { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
+        { title: "Light on the dongle", rows: [{ type: "choice", key: "light", title: "Shows", value: "1", options: [["0", "Nothing"], ["1", "Connection"], ["2", "Battery"], ["3", "Warnings"]] }] },
+        { title: "Power", rows: [HEADSET.timer("15", ["0", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv3pro", name: "Razer BlackShark V3 Pro", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(70),
+      page: (d, f) => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is asked once when it is switched on, and then tells its battery by itself, because asking often breaks its radio link."), groups: [
+        { title: "Noise control", rows: [{ ...HEADSET.inzone.noise(), value: "ambient" },
+          { type: "slider", key: "noiselevel", title: "Noise control level", value: 3, min: 1, max: 4, words: v => `${v} of 4`, locked: f("noise") === "off" ? "Only while noise control is on" : "" }] },
+        { title: "Microphone", rows: [HEADSET.own(4, 15)] },
+        { title: "Game and chat", rows: [HEADSET.mix(10, 20, 1)] },
+        { title: "Calls", rows: [{ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "1", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }] },
+        { title: "Buttons", rows: [{ type: "choice", key: "fnkey", title: "Function key", value: "0", options: [["0", "Game and chat"], ["1", "Sidetone"], ["2", "Footsteps"], ["3", "Bluetooth volume"]] }] },
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv3x", name: "Razer BlackShark V3 X", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(92, { charging: false }),
+      page: () => ({ note: HEADSET.untried, groups: [
+        { title: "Microphone", rows: [HEADSET.own(5, 15), { type: "switch", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "on" }] },
+        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) },
+    { id: "hsbarx", name: "Razer Barracuda X (2022)", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(73, { charging: false }),
+      page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read every five minutes and when you open this page."), groups: [
+        { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "On a real one, changing it had no effect that could be heard.")] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Default"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
+        { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
+        { title: "Power", rows: [HEADSET.timer("15", ["0", "5", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv2ps", name: "Razer BlackShark V2 Pro for PlayStation", untold: true, model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(null, { note: "not reported" }),
+      page: () => ({ readOnly: "Device Center only reads the battery of this model. It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known.", groups: [{ title: "Settings", rows: [
+        HEADSET.no("Hear your own voice", "How to change it on this model is not known."),
+        HEADSET.no("Turn off when not used", "How to change it on this model is not known.")] }] }) },
+    { id: "hsa50", name: "Astro A50 (generation 4)", model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(64, { charging: false }),
+      page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read once a minute. A change lasts until the base loses power. To keep it, save it in the maker's app."), groups: [
+        { title: "Microphone", rows: [HEADSET.own(30, 100), { type: "slider", key: "miclevel", title: "Microphone level", value: 80, min: 0, max: 100, words: v => `${v} of 100` },
+          { type: "choice", key: "gate", title: "Noise gate", sub: "How loud you must be before the microphone sends", value: "2", options: [["0", "Streaming"], ["1", "Night"], ["2", "Home"], ["3", "Tournament"]] }] },
+        { title: "Game and chat", rows: [{ type: "value", title: "Balance", sub: "Turn the dial on the headset to change it", value: "Game 50% · Chat 50%" }] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "1", options: [["1", "Preset 1"], ["2", "Preset 2"], ["3", "Preset 3"]] }] },
+        { title: "What the stream port carries", rows: [{ type: "slider", key: "smic", title: "Microphone", value: 0, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "schat", title: "Chat", value: 70, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "sgame", title: "Game", value: 90, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "saux", title: "Aux", value: 0, min: 0, max: 100, words: v => `${v} of 100` }] },
+        { title: "Power", rows: [HEADSET.no("Turn off when not used", "What is known about changing it on this model is contradictory, so Device Center does not try.")] }] }) },
+    { id: "hsa505", name: "Astro A50 (generation 5)", baseonly: true, model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(88, { charging: false }),
+      page: () => ({ readOnly: "This headset does not say what it is set to, so a change could not be checked. Change it in the maker's app. The base does not say whether the headset is on: while it is off, these are its last values.", groups: [
+        { title: "Game and chat", rows: [{ type: "value", title: "Balance", value: "Game 50% · Chat 50%" }] }] }) }
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
@@ -82,6 +173,21 @@ KIT.brand({
     "headset-corsair": ["Corsair Void Elite: battery only", { dev: "hsvoid" }],
     "headset-hyperx": ["Cloud III S: on or off, no Never", { dev: "hscloud" }],
     "headset-alpha": ["Cloud Alpha Wireless: timer only", { dev: "hsalpha" }],
+    "headset-maxwell2": ["Maxwell 2: noise filter, no timer", { dev: "hsmaxwell" }],
+    "headset-maxwell2-seems-off": ["Maxwell 2 on Linux, headset off", { dev: "hsmaxwell", f: { "kit.link": "off", "kit.dongle": "seemsoff" } }],
+    "headset-inzone-h9": ["INZONE H9 II", { dev: "hsh9" }],
+    "headset-inzone-h9-ambient": ["INZONE H9 II: ambient sound", { dev: "hsh9", f: { noise: "ambient" } }],
+    "headset-inzone-h9-wait": ["INZONE H9 II: noise control waiting", { dev: "hsh9", f: { noise: "nc>ambient" } }],
+    "headset-inzone-h9-failed": ["INZONE H9 II: balance not confirmed", { dev: "hsh9", f: { mix: "50!70" } }],
+    "headset-inzone-buds": ["INZONE Buds: three batteries", { dev: "hsinbuds" }],
+    "headset-inzone-h5": ["INZONE H5: battery only", { dev: "hsh5" }],
+    "headset-razer": ["BlackShark V2 HyperSpeed", { dev: "hsv2hs" }],
+    "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
+    "headset-razer-v3x": ["BlackShark V3 X: power saving", { dev: "hsv3x" }],
+    "headset-razer-remote": ["Barracuda X: read every five minutes", { dev: "hsbarx" }],
+    "headset-razer-ps": ["BlackShark V2 Pro for PlayStation: battery not told yet", { dev: "hsv2ps" }],
+    "headset-astro-a50": ["Astro A50, generation 4", { dev: "hsa50" }],
+    "headset-astro-a50-gen5": ["Astro A50, generation 5: battery and balance", { dev: "hsa505" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
     "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
     "headset-hyperx-unsaid": ["Cloud III S that does not answer for its sidetone", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]

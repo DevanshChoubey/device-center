@@ -221,6 +221,7 @@ mod tests {
         use dc_api::peripherals::{Charge, Kind, Level, PeripheralBattery, Source};
         let ten = Percent::new(10).unwrap();
         let device = |charge, freshness| Peripheral {
+            presence: dc_api::peripherals::Presence::Told,
             id: dc_core::DeviceId::from_bytes([7; 16]),
             name: Some("Desk Keyboard".to_owned()),
             kind: Kind::Keyboard,

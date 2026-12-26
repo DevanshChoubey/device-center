@@ -5,22 +5,25 @@
 //! comes from the snapshot: `Unsupported` with dc-api's reason where a setting is not offered.
 
 use dc_api::headsets::{
-    Balance, HeadsetOffers, HeadsetSent, HeadsetSetting, HeadsetSnapshot, HeadsetState,
-    HeadsetUnread, LEVEL_WHILE_CHARGING, NO_ACCESS, headset_levels, headset_unread_line,
+    Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Values, headset_levels,
+    headset_unread_line,
 };
-use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
+use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{Freshness, LinkState, Part, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use egui::Color32;
 
+use super::batteries::MAY_BE_OFF;
 use super::device::{BatteryView, FreshKind, FreshLine, Level, level, read_error_note};
 use super::galaxy::WriteLine;
 use super::home::{Card, Standing, Via, tone};
 use super::input::unread::{UnreadLine, UnreadPage, UnreadRow};
 use super::kit::{
-    Choice, Group, Opt, Page, Range, Row, SETTINGS_GROUP, Skeleton, Slider, VALUE_SKELETON, Value,
-    read_error_words, sentence,
+    Choice, Face, Group, ModeStrip, Opt, Page, Range, Row, SETTINGS_GROUP, Skeleton, Slider,
+    Switch, VALUE_SKELETON, Value, read_error_words, sentence,
 };
+use super::labels::{ModeBlock, ModeButton, ModeStatus};
 use super::nav::{NavItem, NavSub, ring};
 use super::notices::{
     self, About, Alert, AlertKind, AlertSub, Attention, Event, Key, Notice, is_well, severity,
@@ -32,20 +35,59 @@ use crate::route::Route;
 use crate::theme::tokens::ToneFamily;
 
 /// The line under the name.
+/// The line under the name of a headset.
 pub const MODEL_LINE: &str = "Headset with a USB dongle";
+/// The same of a pair of earbuds.
+const EARBUDS_LINE: &str = "Earbuds with a USB dongle";
+/// Before the footnote of earbuds: what the level of the case is.
+const CASE_NOTE: &str = "The level of the case is from when an earbud was last put in.";
+/// Why the level and the voices of ambient sound cannot be changed now.
+const ONLY_AMBIENT: &str = "Only while ambient sound is on.";
+/// The same of a level for both.
+const ONLY_WITH_NOISE: &str = "Only while noise control is on.";
+/// The mode of [`Extra::NoiseControl`] that is ambient sound: of an INZONE headset and of a `BlackShark` V3 Pro.
+const AMBIENT_MODES: [u8; 2] = [2, 0x50];
 const SIDETONE: &str = "Hear your own voice";
 const SIDETONE_SUB: &str = "Also called sidetone or microphone monitoring";
 const BALANCE: &str = "Balance";
 const BALANCE_SUB: &str = "Turn the dial on the headset to change it";
+const EQUALIZER: &str = "Equalizer";
+const EQUALIZER_SUB: &str = "The sound presets kept in the headset";
+const LIMITER: &str = "Volume limiter";
+const LIMITER_SUB: &str = "Change it in the maker's app";
 const POWER_OFF: &str = "Turn off when not used";
 const POWER_OFF_SUB: &str = "Minutes until an unused headset switches itself off";
 const SAID_ON_CHANGE: &str = "the headset says it only after a change";
 const CONFIRMED: &str =
     "Every setting shows what the headset last confirmed. It is read once a minute.";
+/// The same of a headset that is asked once.
+const CONFIRMED_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked once when it is \
+                              switched on, and then tells its battery by itself, because asking often breaks its \
+                              radio link.";
+/// The same of a headset whose receiver has to be put in another mode for it.
+const CONFIRMED_SELDOM: &str = "Every setting shows what the headset last confirmed. It is read every five minutes and when you open this page.";
 const BATTERY_ONLY: &str = "Device Center only reads the battery of this model.";
 const UNTIL_IT_ANSWERS: &str = "Changes are off until the headset answers.";
 /// A setting that was never read.
 const NOT_READ: &str = "Not read";
+
+/// The groups before "Power", each with its rows.
+const LATER_GROUPS: [(&str, &[Extra]); 3] = [
+    (
+        "When it is switched on",
+        &[Extra::StartNoise, Extra::StartBluetooth],
+    ),
+    (
+        "What the stream port carries",
+        &[
+            Extra::StreamMicrophone,
+            Extra::StreamChat,
+            Extra::StreamGame,
+            Extra::StreamAux,
+        ],
+    ),
+    ("Voice prompts", &[Extra::VoicePrompts]),
+];
 
 /// What was last asked of a headset here.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,6 +109,26 @@ pub struct Banner {
     pub title: String,
     /// The rest.
     pub text: String,
+}
+
+/// The line under its name.
+#[must_use]
+pub fn model_line(s: &HeadsetSnapshot) -> &'static str {
+    if s.is_earbuds() {
+        EARBUDS_LINE
+    } else {
+        MODEL_LINE
+    }
+}
+
+/// Its picture.
+#[must_use]
+pub fn art(s: &HeadsetSnapshot) -> Art {
+    if s.is_earbuds() {
+        Art::Earbuds
+    } else {
+        Art::Headphones
+    }
 }
 
 /// The name it is listed by.
@@ -104,14 +166,11 @@ fn time_of<T>(reading: &Reading<T>) -> Option<Timestamp> {
 
 /// When its settings were last read.
 fn settings_read(s: &HeadsetSnapshot) -> Option<Timestamp> {
-    [
-        time_of(&s.sidetone),
-        time_of(&s.power_off),
-        time_of(&s.balance),
-    ]
-    .into_iter()
-    .flatten()
-    .max_by_key(|t| t.as_millis())
+    s.settings()
+        .map(time_of)
+        .chain([time_of(&s.volume_limiter), time_of(&s.balance)])
+        .flatten()
+        .max_by_key(|t| t.as_millis())
 }
 
 /// When anything of it was last read.
@@ -129,8 +188,10 @@ pub fn fresh(s: &HeadsetSnapshot, now: &Now, short: bool) -> FreshLine {
     let live = is_live(s);
     let word = match &s.state {
         HeadsetState::NotReadYet => "Reading\u{2026}",
+        HeadsetState::On if s.may_be_off() => "Base answers",
         HeadsetState::On => "On",
         HeadsetState::Off => "Off",
+        HeadsetState::SeemsOff => "Seems off",
         HeadsetState::NoAnswer => "No answer",
         HeadsetState::NoAccess => "No access to the dongle",
         HeadsetState::Unplugged => "Dongle unplugged",
@@ -156,9 +217,40 @@ pub fn fresh(s: &HeadsetSnapshot, now: &Now, short: bool) -> FreshLine {
 /// percentage).
 #[must_use]
 pub fn battery(s: &HeadsetSnapshot) -> BatteryView {
+    battery_view(s, "Headset", s.battery())
+}
+
+/// Each battery of its hero: one, or of earbuds left, right and case.
+#[must_use]
+pub fn batteries(s: &HeadsetSnapshot) -> Vec<BatteryView> {
+    if !s.is_earbuds() {
+        return vec![battery(s)];
+    }
+    let part = |part: &PartReading<PeripheralBattery>| {
+        let label = match part.part {
+            Part::Left => "Left",
+            Part::Right => "Right",
+            Part::Case => "Case",
+            Part::Single => "Headset",
+        };
+        let mut view = battery_view(s, label, Some(&part.reading));
+        if part.part == Part::Case && matches!(view.level, Level::Low | Level::Mid) {
+            // It is from when an earbud was last put in, so it warns of nothing.
+            view.level = Level::Ok;
+        }
+        view
+    };
+    s.peripheral.batteries.iter().map(part).collect()
+}
+
+fn battery_view(
+    s: &HeadsetSnapshot,
+    label: &str,
+    reading: Option<&Reading<PeripheralBattery>>,
+) -> BatteryView {
     let live = is_live(s);
     let view = |level: Level, note: Option<String>| BatteryView {
-        label: "Headset".to_owned(),
+        label: label.to_owned(),
         percent: None,
         word: None,
         charging: false,
@@ -169,7 +261,7 @@ pub fn battery(s: &HeadsetSnapshot) -> BatteryView {
         let level = if live { Level::Ok } else { Level::Old };
         view(level, Some(note.to_owned()))
     };
-    match s.battery() {
+    match reading {
         Some(Reading::Value {
             value: PeripheralBattery { charge, charging },
             freshness,
@@ -200,6 +292,7 @@ pub fn battery(s: &HeadsetSnapshot) -> BatteryView {
                 HeadsetState::NotReadYet
                 | HeadsetState::On
                 | HeadsetState::Off
+                | HeadsetState::SeemsOff
                 | HeadsetState::NoAnswer
                 | HeadsetState::Unplugged => "not connected",
             }),
@@ -261,6 +354,13 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
             "The headset is off or out of reach.",
             format!("{from}Switch it on; this page fills in when it answers."),
         ),
+        HeadsetState::SeemsOff => banner(
+            false,
+            "The headset seems to be off.",
+            format!(
+                "{from}Switch it on. Device Center can only open its dongle while the headset is on."
+            ),
+        ),
         HeadsetState::NoAnswer => banner(
             true,
             "The headset does not answer.",
@@ -272,7 +372,7 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
             format!("{from}Plug it in again."),
         ),
         HeadsetState::NoAccess => {
-            let (title, todo) = NO_ACCESS.split_once(". ").unwrap_or((NO_ACCESS, ""));
+            let (title, todo) = s.no_access.split_once(". ").unwrap_or((s.no_access, ""));
             let own = if live {
                 " The battery above is Linux's own reading."
             } else {
@@ -313,24 +413,15 @@ struct Stand {
 }
 
 /// Whether two settings are the same one, whatever their values; the value of the first if so.
-fn same(asked: HeadsetSetting, to: fn(u8) -> HeadsetSetting) -> Option<u8> {
-    let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = asked;
+fn same(asked: HeadsetSetting, to: &dyn Fn(u8) -> HeadsetSetting) -> Option<u8> {
+    let value = asked.value();
     (to(value) == asked).then_some(value)
 }
 
 /// The settings part of the page.
 #[must_use]
 pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting> {
-    let pending = |r: &Reading<WriteState<u8>>| {
-        matches!(
-            r,
-            Reading::Value {
-                value: WriteState::Pending { .. },
-                ..
-            }
-        )
-    };
-    let waits = matches!(ask, Ask::Waiting(_)) || pending(&s.sidetone) || pending(&s.power_off);
+    let waits = matches!(ask, Ask::Waiting(_)) || s.waits();
     let rows = Rows {
         s,
         ask,
@@ -367,7 +458,26 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
     };
     let note = match fixed {
         Some(reason) if !unread => reason,
+        Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::Once => {
+            CONFIRMED_ONCE.to_owned()
+        }
+        Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::EveryFiveMinutes => {
+            CONFIRMED_SELDOM.to_owned()
+        }
         Some(_) | None => state_note(&s.state).to_owned(),
+    };
+    let note = if s.is_earbuds() {
+        format!("{CASE_NOTE} {note}")
+    } else {
+        note
+    };
+    let note = match s.about_its_battery() {
+        Some(more) if s.state == HeadsetState::On => format!("{note} {more}"),
+        Some(_) | None => note,
+    };
+    let note = match s.about_its_base() {
+        Some(more) if s.state == HeadsetState::On => format!("{note} {more}"),
+        Some(_) | None => note,
     };
     let note = match s.settings_not_tried() {
         Some(more) => format!("{note} {more}"),
@@ -516,7 +626,7 @@ pub fn dial(s: &HeadsetSnapshot, ask: Ask<'_>) -> Option<Page<HeadsetSetting>> {
 fn state_note(state: &HeadsetState) -> &'static str {
     match state {
         HeadsetState::On => CONFIRMED,
-        HeadsetState::Off => "Changes are off while the headset is off.",
+        HeadsetState::Off | HeadsetState::SeemsOff => "Changes are off while the headset is off.",
         HeadsetState::Unplugged => "Changes are off until the dongle is plugged in.",
         HeadsetState::NoAccess => "Changes are off until Device Center can open the dongle.",
         HeadsetState::NotReadYet | HeadsetState::NoAnswer | HeadsetState::Failed(_) => {
@@ -531,7 +641,8 @@ fn skeleton(row: &Row<HeadsetSetting>) -> Option<Skeleton> {
         Row::Slider(s) => &s.title,
         Row::Switch(s) => &s.title,
         Row::Value(v) => &v.title,
-        Row::ModeStrip(_) | Row::Reason(_) => return None,
+        Row::ModeStrip(m) => return Some(Skeleton::Strip(m.targets.len())),
+        Row::Reason(_) => return None,
     };
     Some(Skeleton::Row(title.clone(), VALUE_SKELETON))
 }
@@ -561,19 +672,68 @@ impl Rows<'_> {
             let note = format!("{} Change it in the maker's app.", sentence(why));
             return (groups, Some(note));
         }
-        if side.is_some() && timer.is_some() && !has_balance {
+        if side.is_some() && timer.is_some() && !has_balance && self.s.extras.is_empty() {
             let rows = vec![self.sidetone(), self.power_off()];
             return (
                 vec![group(SETTINGS_GROUP, rows)],
                 Some(BATTERY_ONLY.to_owned()),
             );
         }
-        groups.push(group("Microphone", vec![self.sidetone()]));
+        let noise = self.extras(&[
+            Extra::NoiseControl,
+            Extra::NoiseLevel,
+            Extra::AmbientLevel,
+            Extra::VoiceFocus,
+        ]);
+        if !noise.is_empty() {
+            groups.push(group("Noise control", noise));
+        }
+        let mut microphone = vec![self.sidetone()];
+        microphone.extend(self.extras(&[
+            Extra::MicrophoneLevel,
+            Extra::NoiseFilter,
+            Extra::NoiseGate,
+        ]));
+        groups.push(group("Microphone", microphone));
         if has_balance {
             groups.push(group("Game and chat", vec![self.balance(true)]));
         }
-        groups.push(group("Power", vec![self.power_off()]));
+        if let Some(balance) = self.extra(Extra::Balance) {
+            groups.push(group("Game and chat", vec![balance]));
+        }
+        if !self.s.equalizer_presets.is_empty() {
+            let mut sound = vec![self.equalizer()];
+            if refusal(&self.s.volume_limiter).is_none() {
+                sound.push(self.limiter());
+            }
+            groups.push(group("Sound", sound));
+        }
+        for (title, what) in [
+            ("Sound", Extra::Preset),
+            ("Calls", Extra::BlockCalls),
+            ("Calls", Extra::CallSound),
+            ("Buttons", Extra::FunctionKey),
+            ("Light on the dongle", Extra::DongleLight),
+        ] {
+            if let Some(row) = self.extra(what) {
+                groups.push(group(title, vec![row]));
+            }
+        }
+        for (title, all) in LATER_GROUPS {
+            let rows = self.extras(all);
+            if !rows.is_empty() {
+                groups.push(group(title, rows));
+            }
+        }
+        let mut power = vec![self.power_off()];
+        power.extend(self.extra(Extra::PowerSaving));
+        groups.push(group("Power", power));
         (groups, None)
+    }
+
+    /// The rows of those of `all` that the headset has.
+    fn extras(&self, all: &[Extra]) -> Vec<Row<HeadsetSetting>> {
+        all.iter().filter_map(|what| self.extra(*what)).collect()
     }
 
     fn dash<T>(&self, title: &str, reading: &Reading<T>) -> Row<HeadsetSetting> {
@@ -620,7 +780,7 @@ impl Rows<'_> {
             reading,
             &options,
             &words,
-            HeadsetSetting::Sidetone,
+            &HeadsetSetting::Sidetone,
         )
     }
 
@@ -640,8 +800,213 @@ impl Rows<'_> {
             reading,
             &options,
             &minutes,
-            HeadsetSetting::PowerOff,
+            &HeadsetSetting::PowerOff,
         )
+    }
+
+    fn equalizer(&self) -> Row<HeadsetSetting> {
+        let reading = &self.s.equalizer;
+        if reading.value().is_none() {
+            return self.dash(EQUALIZER, reading);
+        }
+        let names = self.s.equalizer_presets;
+        let options: Vec<(u8, String)> = (1..).zip(names.iter().map(|&n| n.into())).collect();
+        let words = |v| preset_words(names, v);
+        self.choice(
+            (EQUALIZER, EQUALIZER_SUB),
+            reading,
+            &options,
+            &words,
+            &HeadsetSetting::Equalizer,
+        )
+    }
+
+    /// A further setting, if the headset has it.
+    fn extra(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
+        let ExtraReading { offer, reading } =
+            self.s.extras.iter().find(|e| e.offer.what == what)?;
+        let title = extra_title(what);
+        let Some(value) = reading.value().map(|v| *v.shown()) else {
+            return Some(self.dash(title, reading));
+        };
+        let words = |v| offer.words(v);
+        let to = |v| HeadsetSetting::Extra(what, v);
+        let locked = self.is_locked(what);
+        let sub = if locked && what == Extra::NoiseLevel {
+            Some(ONLY_WITH_NOISE)
+        } else if locked {
+            Some(ONLY_AMBIENT)
+        } else {
+            extra_sub(what)
+        };
+        let row = match offer.values {
+            Values::Named(names) if what == Extra::NoiseControl => {
+                self.noise_control(names, reading)
+            }
+            Values::Named(names) => {
+                let options: Vec<(u8, String)> = names
+                    .iter()
+                    .map(|&(v, name)| (v, name.to_owned()))
+                    .collect();
+                self.choice(
+                    (title, sub.unwrap_or_default()),
+                    reading,
+                    &options,
+                    &words,
+                    &to,
+                )
+            }
+            Values::Switch => {
+                let stand = self.stand(reading, &words, &to, false);
+                Row::Switch(Switch {
+                    title: title.to_owned(),
+                    sub: sub.map(str::to_owned),
+                    on: value == 1,
+                    pending: stand.waits.is_some(),
+                    enabled: self.enabled && !locked,
+                    notes: Vec::new(),
+                    target: to(u8::from(value != 1)),
+                    line: stand.line,
+                    retry: stand.retry.filter(|_| !locked),
+                })
+            }
+            Values::Level { .. } | Values::Balance { .. } => {
+                let stand = self.stand(reading, &words, &to, true);
+                let all = offer.all();
+                let end = |v: Option<&u8>| v.map_or(0, |v| i32::from(*v));
+                let step = match offer.values {
+                    Values::Balance { step, .. } => i32::from(step),
+                    Values::Named(_) | Values::Switch | Values::Level { .. } => 1,
+                };
+                Row::Slider(Slider {
+                    title: title.to_owned(),
+                    sub: sub.map(str::to_owned),
+                    value: i32::from(value),
+                    words: words(value),
+                    range: Range::new(end(all.first()), end(all.last())).step(step),
+                    enabled: self.enabled && !locked,
+                    notes: Vec::new(),
+                    targets: all.into_iter().map(to).collect(),
+                    line: stand.line,
+                    retry: stand.retry.filter(|_| !locked),
+                })
+            }
+        };
+        Some(row)
+    }
+
+    /// The level and the voices of ambient sound can only be changed while it is on.
+    fn is_locked(&self, what: Extra) -> bool {
+        let mode = self
+            .s
+            .extras
+            .iter()
+            .find(|e| e.offer.what == Extra::NoiseControl)
+            .and_then(|e| e.reading.value())
+            .map(|v| *v.shown());
+        match what {
+            Extra::AmbientLevel | Extra::VoiceFocus => {
+                !mode.is_some_and(|m| AMBIENT_MODES.contains(&m))
+            }
+            Extra::NoiseLevel => mode.is_none_or(|m| m == 0),
+            Extra::NoiseFilter
+            | Extra::NoiseControl
+            | Extra::Balance
+            | Extra::StartNoise
+            | Extra::StartBluetooth
+            | Extra::VoicePrompts
+            | Extra::Preset
+            | Extra::BlockCalls
+            | Extra::DongleLight
+            | Extra::CallSound
+            | Extra::FunctionKey
+            | Extra::PowerSaving
+            | Extra::MicrophoneLevel
+            | Extra::NoiseGate
+            | Extra::StreamMicrophone
+            | Extra::StreamChat
+            | Extra::StreamGame
+            | Extra::StreamAux => false,
+        }
+    }
+
+    /// Noise control as the strip of the earbud pages.
+    fn noise_control(
+        &self,
+        names: &'static [(u8, &'static str)],
+        reading: &Reading<WriteState<u8>>,
+    ) -> Row<HeadsetSetting> {
+        let what = Extra::NoiseControl;
+        let words = |v: u8| {
+            names
+                .iter()
+                .find(|(value, _)| *value == v)
+                .map_or_else(|| format!("Value {v}"), |(_, name)| (*name).to_owned())
+        };
+        let to = |v| HeadsetSetting::Extra(what, v);
+        let stand = self.stand(reading, &words, &to, true);
+        let buttons = names
+            .iter()
+            .map(|&(value, label)| {
+                let on = stand.shown == Some(value);
+                let (mode, face) = match value {
+                    0 => Face::Off,
+                    _ if AMBIENT_MODES.contains(&value) => Face::Transparency,
+                    _ => Face::NoiseCancelling,
+                }
+                .drawn();
+                ModeButton {
+                    mode,
+                    label,
+                    short: None,
+                    face,
+                    on,
+                    pending: stand.waits == Some(value) && !on,
+                    enabled: self.enabled,
+                }
+            })
+            .collect();
+        let line = |text, failed| ModeStatus::Line { text, failed };
+        let status = match stand.line {
+            WriteLine::Waiting(text) => line(text, false),
+            WriteLine::NotConfirmed { text } => line(text, true),
+            WriteLine::Refused(text) => ModeStatus::Refused(text),
+            WriteLine::NotOffered(text) => ModeStatus::Note(text),
+            WriteLine::None => {
+                let mode = stand.shown.map_or_else(String::new, words);
+                line(
+                    if self.s.state == HeadsetState::On {
+                        format!("{mode} \u{b7} confirmed by the device")
+                    } else {
+                        format!("{mode} \u{b7} controls are off")
+                    },
+                    false,
+                )
+            }
+        };
+        Row::ModeStrip(ModeStrip {
+            block: ModeBlock {
+                buttons,
+                status,
+                retry_enabled: self.enabled,
+                ambient: None,
+            },
+            notes: Vec::new(),
+            targets: names.iter().map(|&(v, _)| to(v)).collect(),
+            retry: stand.retry,
+        })
+    }
+
+    /// Only read: switching it off would raise how loud the headset can get.
+    fn limiter(&self) -> Row<HeadsetSetting> {
+        match self.s.volume_limiter.value() {
+            Some(on) => Row::Value(Value {
+                title: LIMITER.to_owned(),
+                sub: Some(LIMITER_SUB.to_owned()),
+                value: Some(if *on { "On" } else { "Off" }.to_owned()),
+            }),
+            None => self.dash(LIMITER, &self.s.volume_limiter),
+        }
     }
 
     fn choice(
@@ -650,7 +1015,7 @@ impl Rows<'_> {
         reading: &Reading<WriteState<u8>>,
         options: &[(u8, String)],
         words: &dyn Fn(u8) -> String,
-        to: fn(u8) -> HeadsetSetting,
+        to: &dyn Fn(u8) -> HeadsetSetting,
     ) -> Row<HeadsetSetting> {
         let stand = self.stand(reading, words, to, false);
         let known = options.iter().any(|(value, _)| Some(*value) == stand.shown);
@@ -662,7 +1027,7 @@ impl Rows<'_> {
         };
         Row::Choice(Choice {
             title: title.to_owned(),
-            sub: Some(sub.to_owned()),
+            sub: Some(sub.to_owned()).filter(|s| !s.is_empty()),
             options: options
                 .iter()
                 .map(|(value, label)| Opt {
@@ -681,7 +1046,7 @@ impl Rows<'_> {
 
     fn sidetone_slider(&self, max: u8) -> Row<HeadsetSetting> {
         let words = move |v: u8| sidetone_words(max, v);
-        let stand = self.stand(&self.s.sidetone, &words, HeadsetSetting::Sidetone, true);
+        let stand = self.stand(&self.s.sidetone, &words, &HeadsetSetting::Sidetone, true);
         let value = stand.shown.unwrap_or(0);
         Row::Slider(Slider {
             title: SIDETONE.to_owned(),
@@ -703,7 +1068,7 @@ impl Rows<'_> {
         &self,
         reading: &Reading<WriteState<u8>>,
         words: &dyn Fn(u8) -> String,
-        to: fn(u8) -> HeadsetSetting,
+        to: &dyn Fn(u8) -> HeadsetSetting,
         named: bool,
     ) -> Stand {
         let name = &self.name;
@@ -773,6 +1138,67 @@ fn sidetone_words(max: u8, value: u8) -> String {
     }
 }
 
+/// An equalizer preset in words.
+fn preset_words(names: &[&str], value: u8) -> String {
+    names
+        .get(usize::from(value).wrapping_sub(1))
+        .map_or_else(|| format!("Preset {value}"), |&n| n.to_owned())
+}
+
+/// The title of a further setting in its group.
+const fn extra_title(what: Extra) -> &'static str {
+    match what {
+        Extra::StartNoise => "Noise control",
+        Extra::StartBluetooth => "Bluetooth",
+        Extra::DongleLight => "Shows",
+        Extra::NoiseFilter
+        | Extra::NoiseControl
+        | Extra::AmbientLevel
+        | Extra::VoiceFocus
+        | Extra::Balance
+        | Extra::VoicePrompts
+        | Extra::Preset
+        | Extra::BlockCalls
+        | Extra::NoiseLevel
+        | Extra::CallSound
+        | Extra::FunctionKey
+        | Extra::PowerSaving
+        | Extra::MicrophoneLevel
+        | Extra::NoiseGate => what.title(),
+        Extra::StreamMicrophone => "Microphone",
+        Extra::StreamChat => "Chat",
+        Extra::StreamGame => "Game",
+        Extra::StreamAux => "Aux",
+    }
+}
+
+/// The line under the title of a further setting.
+const fn extra_sub(what: Extra) -> Option<&'static str> {
+    match what {
+        Extra::NoiseFilter => Some("Keeps sounds around you out of your microphone"),
+        Extra::VoiceFocus => Some("Lets voices through more than other sounds"),
+        Extra::Preset => Some(EQUALIZER_SUB),
+        Extra::BlockCalls => Some("Calls on your phone do not interrupt the game"),
+        Extra::Balance => Some("Left is more game, right is more chat"),
+        Extra::NoiseControl
+        | Extra::AmbientLevel
+        | Extra::StartNoise
+        | Extra::StartBluetooth
+        | Extra::VoicePrompts
+        | Extra::DongleLight
+        | Extra::NoiseLevel
+        | Extra::FunctionKey
+        | Extra::PowerSaving
+        | Extra::MicrophoneLevel
+        | Extra::StreamMicrophone
+        | Extra::StreamChat
+        | Extra::StreamGame
+        | Extra::StreamAux => None,
+        Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
+        Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),
+    }
+}
+
 /// A power-off time in words.
 fn minutes(value: u8) -> String {
     match value {
@@ -789,6 +1215,7 @@ pub(super) fn nav_item(s: &HeadsetSnapshot, position: usize, now: &Now) -> NavIt
     let (live, battery) = (is_live(s), battery(s));
     let sub = if live {
         NavSub::Battery(match (battery.percent, battery.word) {
+            (Some(percent), _) if s.may_be_off() => format!("{percent}% \u{b7} {MAY_BE_OFF}"),
             (Some(percent), _) => format!("{percent}%"),
             (None, Some(word)) => word.to_owned(),
             (None, None) => "\u{2014}".to_owned(),
@@ -800,7 +1227,7 @@ pub(super) fn nav_item(s: &HeadsetSnapshot, position: usize, now: &Now) -> NavIt
         id: s.peripheral.id,
         name: name(s),
         sub,
-        art: Art::Headphones,
+        art: art(s),
         ring: ring(std::slice::from_ref(&battery), live),
         charging: battery.charging,
         dim: !live,
@@ -822,7 +1249,9 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
     };
     let mut out = Attention::default();
     let about = About::Battery(Part::Single);
+    // The level of one that may be off can be old, until it goes down.
     if view.level == Level::Low
+        && s.peripheral.presence != Presence::MayBeOff
         && let Some(reading @ Reading::Value { value, .. }) = s.battery()
         && let Some(at) = time_of(reading)
     {
@@ -843,12 +1272,8 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
     if s.state != HeadsetState::On {
         return out;
     }
-    let side = |v| sidetone_words(s.sidetone_max, v);
-    let settings: [Setting<'_>; 2] = [
-        (SIDETONE, &s.sidetone, &side, HeadsetSetting::Sidetone),
-        (POWER_OFF, &s.power_off, &minutes, HeadsetSetting::PowerOff),
-    ];
-    for (title, reading, words, to) in settings {
+    for (title, reading, words, to) in changeable(s) {
+        let to = &*to;
         let about = About::Change(title.to_owned());
         let sub = match (reading.value(), ask) {
             (Some(WriteState::NotConfirmed { last_confirmed, .. }), _) => {
@@ -885,12 +1310,51 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
     out
 }
 
+/// Every setting that can be changed, for [`attention`].
+fn changeable(s: &HeadsetSnapshot) -> Vec<Setting<'_>> {
+    let side = |v| sidetone_words(s.sidetone_max, v);
+    let mut settings: Vec<Setting<'_>> = vec![
+        (
+            SIDETONE,
+            &s.sidetone,
+            Box::new(side),
+            Box::new(HeadsetSetting::Sidetone),
+        ),
+        (
+            POWER_OFF,
+            &s.power_off,
+            Box::new(minutes),
+            Box::new(HeadsetSetting::PowerOff),
+        ),
+    ];
+    if !s.equalizer_presets.is_empty() {
+        let words = |v| preset_words(s.equalizer_presets, v);
+        settings.push((
+            EQUALIZER,
+            &s.equalizer,
+            Box::new(words),
+            Box::new(HeadsetSetting::Equalizer),
+        ));
+    }
+    settings.extend(s.extras.iter().map(|e| -> Setting<'_> {
+        let what = e.offer.what;
+        let words = |v| e.offer.words(v);
+        (
+            what.title(),
+            &e.reading,
+            Box::new(words),
+            Box::new(move |v| HeadsetSetting::Extra(what, v)),
+        )
+    }));
+    settings
+}
+
 /// A setting for [`attention`]: its title, its reading, its words and what sets it.
 type Setting<'a> = (
     &'a str,
     &'a Reading<WriteState<u8>>,
-    &'a dyn Fn(u8) -> String,
-    fn(u8) -> HeadsetSetting,
+    Box<dyn Fn(u8) -> String + 'a>,
+    Box<dyn Fn(u8) -> HeadsetSetting + 'a>,
 );
 
 /// Its card on Home. There is nothing to connect, so it has no button.
@@ -912,6 +1376,6 @@ pub(super) fn card(s: &HeadsetSnapshot, position: usize, now: &Now) -> Card {
             Standing::NotConnected
         },
         request: None,
-        via: Via::Usb(Art::Headphones),
+        via: Via::Usb(art(s)),
     }
 }

@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::headsets::{
-    Balance, HeadsetOffers, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets,
-    NO_ACCESS, headset_levels, headset_unread_line,
+    Balance, Extra, ExtraOffer, HeadsetOffers, HeadsetSetting, HeadsetSnapshot, HeadsetState,
+    HeadsetUnread, Headsets, Values, headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::Clock;
+use dc_core::{Clock, Part, Reading};
 
 use crate::args::Cli;
 use crate::select::MIN_PREFIX;
@@ -21,7 +21,7 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, app, render, say};
 pub(crate) enum HeadsetCommand {
     /// One line per headset: short id, name, whether it is on, battery.
     List,
-    /// Battery, sidetone, power-off timer and game and chat balance of one headset.
+    /// Battery, sidetone, power-off timer and what else one headset has.
     Status {
         /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
         headset: String,
@@ -74,6 +74,111 @@ pub(crate) enum HeadsetChange {
         #[arg(value_parser = never_or_number)]
         minutes: u8,
     },
+    /// How much of the sounds around you the microphone leaves out, in the words `status` shows.
+    NoiseFilter {
+        /// Such as `off`, `low` or `high`.
+        level: String,
+    },
+    /// Noise cancelling, ambient sound or off, in the words `status` shows.
+    NoiseControl {
+        /// `off`, `noise-cancelling` or `ambient-sound`.
+        mode: String,
+    },
+    /// How much ambient sound comes through.
+    AmbientLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// Whether voices come through more than other ambient sound.
+    VoiceFocus {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// The balance of game and chat.
+    Balance {
+        /// `even`, or steps towards one, such as `game+2` or `chat+2`.
+        place: String,
+    },
+    /// Noise control when the headset is switched on.
+    StartNoise {
+        /// `off`, `noise-cancelling`, `ambient-sound` or `as-it-was`.
+        mode: String,
+    },
+    /// Bluetooth when the headset is switched on.
+    StartBluetooth {
+        /// `off`, `on` or `as-it-was`.
+        state: String,
+    },
+    /// Spoken messages of the headset.
+    VoicePrompts {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// Whether calls over Bluetooth are kept out.
+    BlockCalls {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// Whether it saves power when it is not used.
+    PowerSaving {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// How loud the microphone is.
+    MicrophoneLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// From which loudness on the microphone sends, in the words `status` shows.
+    NoiseGate {
+        /// Such as `night` or `home`.
+        mode: String,
+    },
+    /// How loud the microphone is on the stream port.
+    StreamMicrophone {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the chat is on the stream port.
+    StreamChat {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the game is on the stream port.
+    StreamGame {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the aux input is on the stream port.
+    StreamAux {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How strong noise cancelling or ambient sound is.
+    NoiseLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// What the game does while a call over Bluetooth is on.
+    CallSound {
+        /// `mixed`, `lower` or `muted`.
+        sound: String,
+    },
+    /// What the function key does, in the words `status` shows.
+    FunctionKey {
+        /// Such as `sidetone`.
+        does: String,
+    },
+    /// What the light of the dongle shows, in the words `status` shows.
+    DongleLight {
+        /// Such as `nothing` or `battery`.
+        shows: String,
+    },
+    /// The equalizer preset, by the number or the word `status` shows.
+    Equalizer {
+        /// A preset's number, from 1, or its word, such as `game`.
+        preset: String,
+    },
 }
 
 /// A number, or `word` for 0.
@@ -108,15 +213,22 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             for (label, text) in lines(&s) {
                 say(&render::value_line(label, &text))?;
             }
+            if let Some(text) = s.about_its_battery() {
+                say(text)?;
+            }
+            if let Some(text) = s.about_its_base() {
+                say(text)?;
+            }
             if let Some(text) = s.settings_not_tried() {
                 say(&text)?;
             }
             match &s.state {
-                HeadsetState::NoAccess => Err(Failure::new(1, format!("{NO_ACCESS}."))),
+                HeadsetState::NoAccess => Err(Failure::new(1, format!("{}.", s.no_access))),
                 HeadsetState::Failed(reason) => Err(Failure::new(1, format!("{reason}."))),
                 HeadsetState::NotReadYet
                 | HeadsetState::On
                 | HeadsetState::Off
+                | HeadsetState::SeemsOff
                 | HeadsetState::NoAnswer
                 | HeadsetState::Unplugged => Ok(0),
             }
@@ -156,8 +268,15 @@ fn list(headsets: &Headsets) -> Result<u8, Failure> {
     for s in &all {
         say(&line(s))?;
     }
-    if all.iter().any(|s| s.state == HeadsetState::NoAccess) {
-        return Err(Failure::new(1, format!("{NO_ACCESS}.")));
+    let mut closed: Vec<&str> = all
+        .iter()
+        .filter(|s| s.state == HeadsetState::NoAccess)
+        .map(|s| s.no_access)
+        .collect();
+    closed.sort_unstable();
+    closed.dedup();
+    if !closed.is_empty() {
+        return Err(Failure::new(1, format!("{}.", closed.join(".\n"))));
     }
     Ok(0)
 }
@@ -200,6 +319,42 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
     let setting = match change {
         HeadsetChange::Sidetone { level } => HeadsetSetting::Sidetone(*level),
         HeadsetChange::PowerOff { minutes } => HeadsetSetting::PowerOff(*minutes),
+        HeadsetChange::Equalizer { preset } => match preset.parse() {
+            Ok(number) if !s.equalizer_presets.is_empty() => HeadsetSetting::Equalizer(number),
+            _ if s.extras.iter().any(|e| e.offer.what == Extra::Preset) => {
+                extra_setting(&s, Extra::Preset, preset)?
+            }
+            // A model without presets says so itself, whatever was typed.
+            _ if s.equalizer_presets.is_empty() => HeadsetSetting::Equalizer(1),
+            _ => {
+                let most = s.equalizer_presets.len();
+                return Err(Failure::new(USAGE, format!("Give 1 to {most}.")));
+            }
+        },
+        HeadsetChange::BlockCalls { state } => extra_setting(&s, Extra::BlockCalls, state)?,
+        HeadsetChange::PowerSaving { state } => extra_setting(&s, Extra::PowerSaving, state)?,
+        HeadsetChange::MicrophoneLevel { level } => {
+            extra_setting(&s, Extra::MicrophoneLevel, level)?
+        }
+        HeadsetChange::NoiseGate { mode } => extra_setting(&s, Extra::NoiseGate, mode)?,
+        HeadsetChange::StreamMicrophone { level } => {
+            extra_setting(&s, Extra::StreamMicrophone, level)?
+        }
+        HeadsetChange::StreamChat { level } => extra_setting(&s, Extra::StreamChat, level)?,
+        HeadsetChange::StreamGame { level } => extra_setting(&s, Extra::StreamGame, level)?,
+        HeadsetChange::StreamAux { level } => extra_setting(&s, Extra::StreamAux, level)?,
+        HeadsetChange::NoiseLevel { level } => extra_setting(&s, Extra::NoiseLevel, level)?,
+        HeadsetChange::CallSound { sound } => extra_setting(&s, Extra::CallSound, sound)?,
+        HeadsetChange::FunctionKey { does } => extra_setting(&s, Extra::FunctionKey, does)?,
+        HeadsetChange::DongleLight { shows } => extra_setting(&s, Extra::DongleLight, shows)?,
+        HeadsetChange::NoiseFilter { level } => extra_setting(&s, Extra::NoiseFilter, level)?,
+        HeadsetChange::NoiseControl { mode } => extra_setting(&s, Extra::NoiseControl, mode)?,
+        HeadsetChange::AmbientLevel { level } => extra_setting(&s, Extra::AmbientLevel, level)?,
+        HeadsetChange::VoiceFocus { state } => extra_setting(&s, Extra::VoiceFocus, state)?,
+        HeadsetChange::Balance { place } => extra_setting(&s, Extra::Balance, place)?,
+        HeadsetChange::StartNoise { mode } => extra_setting(&s, Extra::StartNoise, mode)?,
+        HeadsetChange::StartBluetooth { state } => extra_setting(&s, Extra::StartBluetooth, state)?,
+        HeadsetChange::VoicePrompts { state } => extra_setting(&s, Extra::VoicePrompts, state)?,
     };
     match headsets.set(&s.peripheral.id, setting).wait() {
         Ok(WriteOutcome::Confirmed) => {
@@ -209,8 +364,10 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
         Ok(WriteOutcome::NotConfirmed) => {
             let now = find(headsets, query).unwrap_or(s);
             let (label, text) = match setting {
+                HeadsetSetting::Extra(what, _) => (what.title(), extra(&now, what)),
                 HeadsetSetting::Sidetone(_) => ("sidetone", sidetone(&now)),
                 HeadsetSetting::PowerOff(_) => ("power-off timer", power_off(&now)),
+                HeadsetSetting::Equalizer(_) => ("equalizer preset", equalizer(&now)),
             };
             say(&format!(
                 "Not confirmed by the headset. Its {label}: {text}"
@@ -311,8 +468,10 @@ fn sentence(text: &str) -> String {
 /// What can be asked for.
 fn choices(s: &HeadsetSnapshot, setting: HeadsetSetting) -> String {
     match setting {
+        HeadsetSetting::Extra(what, _) => format!("Give {}.", extra_values(s, what)),
         HeadsetSetting::Sidetone(_) => format!("Give off or 1 to {}.", s.sidetone_max),
         HeadsetSetting::PowerOff(_) => format!("Give {}.", minutes_offered(s)),
+        HeadsetSetting::Equalizer(_) => format!("Give 1 to {}.", s.equalizer_presets.len()),
     }
 }
 
@@ -334,7 +493,11 @@ fn line(s: &HeadsetSnapshot) -> String {
         "{}  {}  {}  {}",
         s.peripheral.id.short(),
         s.peripheral.name.as_deref().unwrap_or("Headset"),
-        state(&s.state),
+        if s.state == HeadsetState::On && s.may_be_off() {
+            "its base answers"
+        } else {
+            state(&s.state)
+        },
         battery(s)
     )
 }
@@ -344,6 +507,7 @@ fn state(state: &HeadsetState) -> &'static str {
         HeadsetState::NotReadYet => "not read yet",
         HeadsetState::On => "on",
         HeadsetState::Off => "off or out of reach",
+        HeadsetState::SeemsOff => "seems to be off (its dongle can only be opened while it is on)",
         HeadsetState::NoAnswer => "no answer (it may be off)",
         HeadsetState::NoAccess => "no access",
         HeadsetState::Unplugged => "dongle unplugged",
@@ -353,13 +517,34 @@ fn state(state: &HeadsetState) -> &'static str {
 
 /// The lines of a status block.
 fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
-    let mut lines = vec![("Battery", battery(s)), ("Sidetone", sidetone(s))];
+    let mut lines = batteries(s);
+    lines.push(("Sidetone", sidetone(s)));
     if s.sidetone_max > 1 {
         lines.push(("", format!("off or 1 to {}", s.sidetone_max)));
     }
     lines.push(("Power-off timer", power_off(s)));
     if !s.power_off_choices.is_empty() {
         lines.push(("", format!("minutes: {}", minutes_offered(s))));
+    }
+    if !s.equalizer_presets.is_empty() {
+        lines.push(("Equalizer preset", equalizer(s)));
+        let names: Vec<String> = (1..)
+            .zip(s.equalizer_presets)
+            .map(|(number, name): (u8, _)| format!("{number} {name}"))
+            .collect();
+        lines.push(("", names.join(", ")));
+    }
+    for e in &s.extras {
+        lines.push((e.offer.what.title(), extra(s, e.offer.what)));
+        lines.push(("", extra_values(s, e.offer.what)));
+    }
+    if !matches!(s.volume_limiter, Reading::Unsupported { .. }) {
+        lines.push((
+            "Volume limiter",
+            render::reading(&s.volume_limiter, |on| {
+                if *on { "on" } else { "off" }.to_owned()
+            }),
+        ));
     }
     lines.push((
         "Game and chat",
@@ -368,18 +553,44 @@ fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
     lines
 }
 
+/// A line for each battery.
+fn batteries(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
+    if !s.is_earbuds() {
+        return vec![("Battery", battery(s))];
+    }
+    let label = |part| match part {
+        Part::Left => "Battery, left",
+        Part::Right => "Battery, right",
+        // As of when an earbud was last put in.
+        Part::Case => "Battery, case (old)",
+        Part::Single => "Battery",
+    };
+    let parts = &s.peripheral.batteries;
+    parts
+        .iter()
+        .map(|b| (label(b.part), battery_text(&b.reading)))
+        .collect()
+}
+
 fn battery(s: &HeadsetSnapshot) -> String {
-    s.battery().map_or_else(String::new, |b| {
-        render::reading(b, |PeripheralBattery { charge, charging }| {
-            let level = match charge {
-                Charge::Percent(p) => format!("{}%", p.get()),
-                Charge::Level(level) => word(*level).to_owned(),
-            };
-            match charging {
-                Some(true) => format!("{level}, charging"),
-                Some(false) | None => level,
-            }
-        })
+    let text = s.battery().map_or_else(String::new, battery_text);
+    if s.state == HeadsetState::On && s.may_be_off() {
+        format!("{text} \u{b7} may be off")
+    } else {
+        text
+    }
+}
+
+fn battery_text(reading: &Reading<PeripheralBattery>) -> String {
+    render::reading(reading, |PeripheralBattery { charge, charging }| {
+        let level = match charge {
+            Charge::Percent(p) => format!("{}%", p.get()),
+            Charge::Level(level) => word(*level).to_owned(),
+        };
+        match charging {
+            Some(true) => format!("{level}, charging"),
+            Some(false) | None => level,
+        }
     })
 }
 
@@ -412,6 +623,63 @@ fn power_off(s: &HeadsetSnapshot) -> String {
             v => format!("after {v} minutes"),
         })
     })
+}
+
+fn equalizer(s: &HeadsetSnapshot) -> String {
+    let names = s.equalizer_presets;
+    render::reading(&s.equalizer, |w| {
+        render::write_state(w, |v| {
+            names
+                .get(usize::from(*v).wrapping_sub(1))
+                .map_or_else(|| format!("preset {v}"), |name| format!("{v} {name}"))
+        })
+    })
+}
+
+/// What a further setting is set to.
+fn extra(s: &HeadsetSnapshot, what: Extra) -> String {
+    s.extras
+        .iter()
+        .find(|e| e.offer.what == what)
+        .map_or_else(String::new, |e| {
+            render::reading(&e.reading, |w| {
+                render::write_state(w, |v| e.offer.words(*v).to_lowercase())
+            })
+        })
+}
+
+/// A value of a further setting as it is typed.
+fn typed(offer: &ExtraOffer, value: u8) -> String {
+    match offer.values {
+        Values::Level { .. } => value.to_string(),
+        Values::Balance { .. } => offer.words(value).to_lowercase().replace(' ', ""),
+        Values::Named(_) | Values::Switch => offer.words(value).to_lowercase().replace(' ', "-"),
+    }
+}
+
+/// The words a further setting takes.
+fn extra_values(s: &HeadsetSnapshot, what: Extra) -> String {
+    let Some(e) = s.extras.iter().find(|e| e.offer.what == what) else {
+        return String::new();
+    };
+    if let Values::Level { min, max } = e.offer.values {
+        return format!("{min} to {max}");
+    }
+    let all: Vec<String> = e.offer.all().iter().map(|v| typed(&e.offer, *v)).collect();
+    all.join(", ")
+}
+
+/// The change a word asks for. A headset without the setting is asked for it all the same, and says why not.
+fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<HeadsetSetting, Failure> {
+    let Some(e) = s.extras.iter().find(|e| e.offer.what == what) else {
+        return Ok(HeadsetSetting::Extra(what, 0));
+    };
+    e.offer
+        .all()
+        .into_iter()
+        .find(|value| typed(&e.offer, *value).eq_ignore_ascii_case(word))
+        .map(|value| HeadsetSetting::Extra(what, value))
+        .ok_or_else(|| Failure::new(USAGE, format!("Give {}.", extra_values(s, what))))
 }
 
 fn balance(b: Balance) -> String {

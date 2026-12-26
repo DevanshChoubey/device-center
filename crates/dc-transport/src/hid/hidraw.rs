@@ -58,7 +58,8 @@ impl Hidraw {
         let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
         let model = find(vendor, product)?;
         let interface = hid.parent()?;
-        if u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()? != model.interface {
+        let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
+        if model.interface.is_some_and(|listed| listed != number) {
             return None;
         }
         let report_len = listed_report(model, &fs::read(hid.join("report_descriptor")).ok()?)?;
@@ -68,6 +69,7 @@ impl Hidraw {
             product,
             identity: identity(vendor, product, usb)?,
             node: node.to_owned(),
+            interface: number,
             report_len,
         })
     }
@@ -91,12 +93,16 @@ pub(crate) fn usb_ids(uevent: &str) -> Option<(u16, u16)> {
 /// The length of the report we send, when the descriptor has the listed collection and report.
 fn listed_report(model: &Model, bytes: &[u8]) -> Option<usize> {
     let d = descriptor::parse(bytes)?;
-    let (page, usage) = model.usage;
     d.collections
         .iter()
-        .any(|c| (c.page, c.usage) == (page, usage))
+        .any(|c| model.is_on(c.page, c.usage))
         .then_some(())?;
-    d.outputs
+    let reports = if model.asks_in_a_feature() {
+        &d.features
+    } else {
+        &d.outputs
+    };
+    reports
         .iter()
         .find(|o| o.id == model.report)
         .map(descriptor::OutputReport::len)
@@ -166,6 +172,8 @@ impl HidBus for Hidraw {
             .filter_map(|node| self.inspect(node))
             .collect();
         found.sort_by(|a, b| a.identity.cmp(&b.identity));
+        // One dongle is one headset, also where two of its interfaces fit for a moment.
+        found.dedup_by(|a, b| a.identity == b.identity);
         Ok(found)
     }
 
@@ -263,6 +271,40 @@ impl HidLink for RawLink {
 
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
         next_report(&mut self.file, limit)
+    }
+
+    fn set_feature(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let bytes = frame
+            .padded(self.report_len)
+            .ok_or(HidError::NotTheListedInterface)?;
+        dc_transport_linux::set_feature(&self.file, &bytes).map_err(|e| failure(&e))?;
+        Ok(())
+    }
+
+    fn feature_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        std::thread::sleep(after);
+        let mut buffer = vec![0u8; self.report_len.saturating_add(1).min(MAX_REPORT)];
+        if let Some(id) = buffer.first_mut() {
+            *id = report;
+        }
+        let got =
+            dc_transport_linux::get_feature(&self.file, &mut buffer).map_err(|e| failure(&e))?;
+        buffer.truncate(got);
+        Ok(Some(buffer))
+    }
+
+    fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        std::thread::sleep(after);
+        // As long as the report we send: a device that is read this way declares both alike.
+        let length = self.report_len.saturating_add(1);
+        let mut buffer = vec![0u8; length.min(MAX_REPORT)];
+        if let Some(id) = buffer.first_mut() {
+            *id = report;
+        }
+        let got =
+            dc_transport_linux::get_input(&self.file, &mut buffer).map_err(|e| failure(&e))?;
+        buffer.truncate(got);
+        Ok(Some(buffer))
     }
 }
 

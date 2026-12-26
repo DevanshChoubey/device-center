@@ -1193,6 +1193,26 @@ New copy: "Hear your own voice" with "Also called sidetone or microphone monitor
 the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes
 are off while the headset is off." and its three siblings; and dc-api's reasons as sentences.
 
+### More makers (approved 2026-12-26 by the coordinator, under the owner's delegation)
+
+Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `headset-inzone-h9-wait`, `headset-inzone-h9-failed`, `headset-inzone-buds`, `headset-inzone-h5` and
+`headset-razer`; pictures `review/<scene>.png`. No new kind of row: noise control is the strip of the earbud pages, the rest are the choice, slider, switch and value rows. New on a headset's page:
+
+- **Balance** can be a slider where the headset takes a change: "Left is more game, right is more chat", with "Even", "Game +2", "Chat +2" (steps from the middle).
+- **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
+- **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
+- **INZONE Buds** are "Earbuds with a USB dongle" and have three batteries. In the sidebar, on Home and for the warning of a low battery the lower earbud counts, never the case. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
+- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key"; and a footnote that says why it is asked only once.
+- **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power".
+- **Razer Barracuda X (2022)** (`headset-razer-remote`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): the footnote says "It is read every five minutes and when you open this page.", because its receiver has to be put in another mode for each reading.
+- **Razer BlackShark V2 Pro for PlayStation** (`headset-razer-ps`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): battery only, "Not reported yet" until it tells one, and the footnote "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known."
+- **Astro A50** (`headset-astro-a50`, `headset-astro-a50-gen5`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Microphone level" and "Noise gate" with the microphone; a group "What the stream port carries" with four sliders.
+  Two footnotes: "A change lasts until the base loses power. To keep it, save it in the maker's app." and, on a generation 3, 5 and A50 X, that the base does not say whether the headset is on. There the short line is "Base answers", never "On", and after the level in the sidebar, on the Batteries page, in the tray and in `dcx` "may be off", as the coordinator asked. A low battery warns there only once the level went down.
+- **A Maxwell 2 on Linux whose headset is off** (`headset-maxwell2-seems-off`): only its other interface is there, which stays closed on purpose. "The headset seems to be off." with "Switch it on. Device Center
+  can only open its dongle while the headset is on.", never how to mend the access; "Seems off" in the short line.
+- The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "As far as we know, nobody has tried these changes on this
+  model yet." where none does (the PlayStation dongle of the Maxwell 2).
+
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 
 The KDE Plasma 6 widget (`widgets/plasma`) and the Waybar module (`dcx waybar`). Not in `index.html`: the two pictures

@@ -115,7 +115,12 @@ impl Item {
     pub fn allowed(&self) -> bool {
         match self {
             Self::Bluetooth(setting) => bluetooth(setting),
-            Self::Headset(HeadsetSetting::Sidetone(_) | HeadsetSetting::PowerOff(_)) => true,
+            Self::Headset(
+                HeadsetSetting::Sidetone(_)
+                | HeadsetSetting::PowerOff(_)
+                | HeadsetSetting::Equalizer(_)
+                | HeadsetSetting::Extra(..),
+            ) => true,
             Self::Input(setting) => match setting.field() {
                 InputField::Dpi
                 | InputField::DpiStages

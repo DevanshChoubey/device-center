@@ -113,6 +113,51 @@ fn only_the_listed_interface_of_a_listed_dongle_is_found() {
     assert_eq!(found[0].model.name, "Arctis Nova 7 Gen 2");
 }
 
+// A shared or wrong id: the product alone does not make a Maxwell. The number of its interface changes
+// (audezeforlinux e158a4e `docs/PROTOCOL.md` L13), so that does not tell it either.
+#[test]
+fn a_maxwell_is_found_by_page_and_report_and_not_by_its_id() {
+    const MAXWELL: (u16, u16) = (0x3329, 0x4B28);
+    let tree = Tree::new();
+    let good = descriptor_of(0xFF13, 6);
+    tree.plug("hidraw2", "1-2", MAXWELL, 0, &descriptor_of(0x000C, 6));
+    tree.plug("hidraw3", "1-3", MAXWELL, 0, &descriptor_of(0xFF13, 7));
+    tree.plug("hidraw4", "1-4", (0x3329, 0x4B1A), 0, &good);
+    assert_eq!(tree.bus().dongles(), Ok(vec![]));
+    tree.plug("hidraw5", "1-5", MAXWELL, 5, &good);
+    let found = tree.bus().dongles().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].node.as_str(), found[0].model.name),
+        ("hidraw5", "Maxwell 2")
+    );
+    // The same dongle with the headset off, before its other interface is gone: still one.
+    tree.plug("hidraw6", "1-5", MAXWELL, 0, &good);
+    assert_eq!(tree.bus().dongles().unwrap().len(), 1);
+}
+
+// A `BlackShark` V3 X takes its questions in feature report 7 (`evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L18).
+#[test]
+fn a_v3_x_is_found_by_its_feature_report() {
+    const V3_X: (u16, u16) = (0x1532, 0x057D);
+    let tree = Tree::new();
+    let output = descriptor_of(0xFF82, 7);
+    // The same collection with a feature (B1) in place of the output (91) report: USB HID 1.11, section 6.2.2.4.
+    let mut feature = output.clone();
+    let at = feature.iter().rposition(|b| *b == 0x91).unwrap();
+    feature[at] = 0xB1;
+    tree.plug("hidraw1", "1-1", V3_X, 0, &output);
+    tree.plug("hidraw2", "1-2", V3_X, 3, &feature);
+    assert_eq!(tree.bus().dongles(), Ok(vec![]));
+    tree.plug("hidraw3", "1-3", V3_X, 0, &feature);
+    let found = tree.bus().dongles().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].node.as_str(), found[0].report_len),
+        ("hidraw3", 63)
+    );
+}
+
 #[test]
 fn a_bluetooth_device_with_a_listed_id_is_not_a_dongle() {
     let tree = nova();

@@ -12,9 +12,9 @@ use super::input::unread::Sends;
 use super::kit::draw_page;
 use crate::core::AppCore;
 use crate::headsets::SendIntent;
-use crate::paint::svg::{Art, Svgs};
+use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
-use crate::view::headset::{self, KEEP_SUB, KEEP_TITLE, MODEL_LINE};
+use crate::view::headset::{self, KEEP_SUB, KEEP_TITLE};
 use crate::view::home::recognised;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -42,12 +42,12 @@ pub fn show(
     let tone = headset::tone_at(headset, place);
     let hero = Hero {
         name: &name,
-        model: MODEL_LINE,
+        model: headset::model_line(headset),
         fresh: &headset::fresh(headset, &now, false),
-        batteries: &[headset::battery(headset)],
+        batteries: &headset::batteries(headset),
         battery_line: None,
         loading: &[],
-        art: Art::Headphones,
+        art: headset::art(headset),
         tone,
         off: !headset::is_live(headset),
     };

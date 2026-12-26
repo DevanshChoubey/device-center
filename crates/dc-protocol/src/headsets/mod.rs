@@ -1,4 +1,4 @@
-//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair and `HyperX`.
+//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX`, Audeze, Sony and Razer.
 //!
 //! These are not Bluetooth devices. The computer talks to the dongle in HID reports, so this module
 //! has its own recognition ([`models`]: USB ids, interface and usage page) and its own guard
@@ -7,16 +7,21 @@
 
 pub mod arctis;
 pub mod arctis_nine;
+pub mod astro;
 pub mod centurion;
 pub mod corsair;
 pub mod descriptor;
 pub mod guard;
 pub mod hidpp;
 pub mod hyperx;
+pub mod inzone;
 pub mod kernel;
+pub mod maxwell;
 pub mod models;
 pub mod nova;
 pub mod nova_pro;
+pub mod razer;
+pub mod razer_pa;
 pub mod unread;
 
 /// How full a battery is, in the words of a headset that does not report a percentage.
@@ -82,7 +87,9 @@ pub struct Invalid {
 }
 
 /// A percentage byte, or [`Invalid`].
-pub(crate) fn percent(raw: u8) -> Result<Charge, Invalid> {
+/// # Errors
+/// [`Invalid`] above 100.
+pub fn percent(raw: u8) -> Result<Charge, Invalid> {
     if raw <= 100 {
         Ok(Charge::Percent(raw))
     } else {

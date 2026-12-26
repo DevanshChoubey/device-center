@@ -67,6 +67,7 @@ dongle reports, and the mice and keyboards this app reads over USB. A device thi
 | `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
 | `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle` or `input-device` (a mouse or keyboard, by its own receiver or cable) |
 | `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
+| `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. Left out otherwise |
 | `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
 | `noise` | [A reading](#a-reading) of the noise control mode, with `source` `bluetooth` only: `noise-cancelling`, `ambient`, `transparency`, `adaptive`, `wind` or `off`. It is the mode the device reported, never one being changed to. Left out when the model has none, and in a mode none of the words fits |
 

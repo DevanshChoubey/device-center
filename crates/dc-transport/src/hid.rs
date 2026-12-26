@@ -58,6 +58,8 @@ pub struct Dongle {
     pub identity: Vec<u8>,
     /// Which node of the bus it is.
     pub node: String,
+    /// The number of its USB interface.
+    pub interface: u8,
     /// The length the interface declares for the report we send, without its id.
     pub report_len: usize,
 }
@@ -128,6 +130,26 @@ pub trait HidLink: Send {
     /// # Errors
     /// [`HidError`].
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError>;
+
+    /// Sends one feature report.
+    ///
+    /// # Errors
+    /// [`HidError`].
+    fn set_feature(&mut self, frame: &Frame) -> Result<(), HidError>;
+
+    /// Waits `after`, then fetches the feature report `report`, with its number in front.
+    ///
+    /// # Errors
+    /// [`HidError`].
+    fn feature_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError>;
+
+    /// Waits `after`, then asks for the input report `report` (`GET_REPORT`), for a device that does not
+    /// send its replies by itself. The report has its number in front. `None` when there is nothing to ask
+    /// for.
+    ///
+    /// # Errors
+    /// [`HidError`].
+    fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError>;
 }
 
 /// The dongles of this computer.

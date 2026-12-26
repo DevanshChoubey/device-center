@@ -955,7 +955,7 @@ function view(id) {
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
   if (d.dongle && FX()) {
     const x = fv("kit.dongle", "");
-    if (x === "offnew" || x === "noanswer" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
+    if (x === "offnew" || x === "noanswer" || x === "seemsoff" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
     if (fv("kit.state") === "reading") d.parts.forEach(p => { p.pct = null; p.word = null; p.note = "not read yet"; });
   }
   if (FX()) fView(d);
@@ -968,13 +968,15 @@ function freshness(d, short) {
   if (d.dongle) {   // G152
     const x = fv("kit.dongle", ""), F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`;
     if (x === "noaccess") return F(isLiveish(d) ? "" : "off", "No access to the dongle");
+    if (x === "seemsoff") return F("off", "Seems off");
     if (x === "noanswer") return F("off", "No answer");
     if (x === "failed") return F("off", "Not readable");
     if (x === "offnew") return F("off", short ? "Off" : "Off · nothing read yet");
     if (x === "unplugged") return F("off", short ? "Dongle unplugged" : "Dongle unplugged · last read 14:29");
     if (x === "off") return F("off", short ? "Off" : "Off · last read 14:29");
     if (fv("kit.state") === "reading") return F("", "Reading…");
-    return F("", short ? "On" : "On · read 14:32");
+    const on = d.baseonly ? "Base answers" : "On";
+    return F("", short || d.untold ? on : `${on} · read 14:32`);
   }
   switch (d.link) {
     case "live": return `<span class="fresh live"><i></i>${short ? "Connected" : "Connected · live, updated just now"}</span>`;
@@ -1298,9 +1300,11 @@ function pageSettings() {
 /* =================================================================================
    Render
    ================================================================================= */
+/* Of earbuds with a dongle never the case: its level is from when an earbud was last put in. */
+const ringParts = d => d.dongle ? d.parts.filter(p => p.key !== "c") : d.parts;
 function navRing(d) {
   // Battery ring around the device chip: lowest known part; dashed when nothing is reported; grey when not live.
-  const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+  const known = ringParts(d).filter(x => x.pct != null).map(x => x.pct);
   const live = isLiveish(d) || d.link === "unsupported";
   if (reading(d)) return `<span class="sk sk-ring" aria-hidden="true"></span>`;
   const r = 18.5, c = 2 * Math.PI * r;
@@ -1313,12 +1317,12 @@ function navRing(d) {
 function navHtml() {
   const item = (d) => {
     const live = isLiveish(d) || d.link === "unsupported";
-    const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
+    const known = ringParts(d).filter(x => x.pct != null).map(x => x.pct);
     const word = d.parts.map(p => p.word).find(Boolean), pct = known.length ? `<b>${Math.min(...known)}%</b>` : word ? `<b>${word}</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = d.navSub ? d.navSub : d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.navSub ? d.navSub : d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : d.baseonly ? `${pct} · may be off` : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     const plain = String(sub).replace(/<[^>]*>/g, "");
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
@@ -2302,7 +2306,7 @@ function pageOppo(d0) {
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!".
    dongle: true on a device (G152): a headset with a USB dongle. It is no Bluetooth device, so the page has no
-   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "noanswer" | "failed" | "unplugged" |
+   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "seemsoff" | "noanswer" | "failed" | "unplugged" |
    "noaccess". A part may have word: "Low" in place of pct, for a headset that reports no percentage. */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };
 const DONGLE_NOTE = () => fv("kit.dongle") === "noaccess" ? "Changes are off until Device Center can open the dongle." : ["noanswer", "failed"].includes(fv("kit.dongle")) ? "Changes are off until the headset answers." : fv("kit.dongle") === "unplugged" ? "Changes are off until the dongle is plugged in." : "Changes are off while the headset is off.";
@@ -2353,6 +2357,7 @@ function dongleBanner(d) {
   switch (fv("kit.dongle", "")) {
     case "off": return B("info", I.info, `<b>The headset is off or out of reach.</b>${at} Switch it on; this page fills in when it answers.`);
     case "offnew": return B("info", I.info, "<b>The headset is off or out of reach.</b> Switch it on; this page fills in when it answers.");
+    case "seemsoff": return B("info", I.info, "<b>The headset seems to be off.</b> Switch it on. Device Center can only open its dongle while the headset is on.");
     case "noanswer": return B("warn", I.warn, "<b>The headset does not answer.</b> It may be switched off. Its dongle is plugged in.");
     case "failed": return B("warn", I.warn, "<b>Device Center could not read this headset.</b> The system could not reach the headset's dongle: input/output error. It is tried again every minute.");
     case "unplugged": return B("info", I.info, `<b>The dongle is unplugged.</b>${at} Plug it in again.`);

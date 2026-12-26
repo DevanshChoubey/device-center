@@ -638,6 +638,28 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
 | Anything | HyperX Cloud Alpha, Cloud Flight, Cloud III; Corsair Virtuoso, HS80, HS70 | (a), or the interface is not named | the dongle's report descriptor, and one battery answer | [headset-id-audit.md](headset-id-audit.md) |
 
+| Access on Linux | Audeze Maxwell, Xbox dongle | (g) whether typed keys pass its interface is not known | the report descriptor of its interface 0 | `packaging/linux/60-device-center-headsets.rules` |
+| Volume limiter, balance of the earcups | Audeze Maxwell | (d) it can raise the volume limit | nothing | `headsets/guard/maxwell.rs` |
+| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts are not built yet | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
+| Access on Linux | Sony INZONE H5 | (g) what else passes its interface is not known | the report descriptor of its interface 5 | `headsets/inzone.rs` |
+| Settings | Sony INZONE H5 | (a), with guessed ranges | INZONE Hub changing each once, recorded | the same |
+| Everything | Sony INZONE H9 and H7 of the first generation | (g) their control channel is a serial port | a way to a serial port | [headset-id-audit.md](headset-id-audit.md) |
+| Equalizer preset | Razer BlackShark V3 X | (g) the sources name the presets differently | each preset chosen once in Synapse, recorded | [headset-id-audit.md](headset-id-audit.md) |
+| "Never" as a power-off time | Razer BlackShark V3 X | (a) not seen in a capture | Synapse switching the timer off, recorded | the same |
+| Everything | Razer BlackShark V2 Pro (2020), Barracuda X with the receiver 054E | (a) | a second source for the states, and a battery answer | the same |
+| Settings | Razer BlackShark V2 Pro for PlayStation | (b) no source has any | the maker's app changing one, recorded | `headsets/razer_pa.rs` |
+| Settings | Razer Barracuda (053C), Barracuda Pro | (f); no source for the Pro | `19` and `2C` answered by one after a change | the same |
+| Access on Linux | Razer receivers with remote mode, but the 0552 | (g) what else passes their interface | their report descriptors | `headsets/razer_pa.rs` |
+| Access on Linux | Astro A50 of generation 5, A50 X | (g) what else passes its interface | its report descriptor | [headset-id-audit.md](headset-id-audit.md) |
+| Settings | Astro A50 of generation 5, A50 X | (f), and one project reads an A50 X back | sidetone changed and read again on one of each | the same |
+| Power-off time, light of the base | Astro A50 of generation 4 | (g) the sources do not agree what the commands do | Astro Command Center changing each once, recorded | the same |
+| Keeping a change; bands of the equalizer | Astro A50 of generation 3 and 4 | (d) saving also saves what other programs changed; (g) the range of the bands | a yes to saving on a click | `headsets/guard/astro.rs` |
+| Noise gate, equalizer preset | Astro A50 of generation 3 | (g) the gate wants one of four packets that were not noted; no source for changing the preset was noted | the packets, from Astro Command Center | the same |
+| Access on Linux | Razer Kraken V4 Pro | (g) what else passes its interface | its report descriptor | `headsets/razer.rs` |
+| Sidetone, balance | Razer Kraken V4 Pro | (f) | `18`, `19` or `5C` answered by one after a change | the same |
+| Low latency | Razer BlackShark V3, V3 Pro | (e) it restarts the radio link | nothing | `headsets/guard/razer.rs` |
+| Power-off time | Audeze Maxwell 2 | (a), and its own source refuses to write it | the maker's app changing it once, recorded | `headsets/maxwell.rs` |
+
 ### What this list does not claim
 
 - It was made from our audit files and looked up in the lists named under "Closed in". Models that share a reason are in one line; the audit has each by itself.

@@ -972,3 +972,415 @@ fn every_scene_matches_its_snapshot() {
         }
     }
 }
+
+// A Maxwell has presets to choose from and a limiter that is only shown; no other headset has either.
+#[test]
+fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
+    let mut s = charged(model("3329 4b19"), percent(83), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.power_off = read(WriteState::Confirmed(15));
+    s.equalizer = read(WriteState::Confirmed(3));
+    s.volume_limiter = read(true);
+    s.extras[0].reading = read(WriteState::Confirmed(2));
+    let rig = tall(s, ThemeMode::Dark);
+    shows(
+        "maxwell",
+        &rig,
+        &["Equalizer", "Bass Boost", "Volume limiter", "On"],
+    );
+    assert_eq!(rig.selected("Equalizer: Bass Boost"), Some(true));
+    assert_eq!(rig.selected("Noise filter: High"), Some(true));
+    assert!(!painted(&page("headset")).iter().any(|t| t == "Equalizer"));
+}
+
+// The rule file leaves the Xbox dongle out, so its page must not send anyone to it.
+#[test]
+#[cfg(not(windows))]
+fn a_maxwell_with_an_xbox_dongle_and_no_access_names_no_rule_file() {
+    let rig = tall(
+        away(model("3329 4b18"), HeadsetState::NoAccess),
+        ThemeMode::Dark,
+    );
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("no rule file for it yet"), "{shown}");
+    assert!(
+        !shown.contains("60-device-center-headsets.rules"),
+        "{shown}"
+    );
+}
+
+// design/mock/brands/headsets.js, `headset-maxwell2`: no limiter, and why the timer is not there.
+#[test]
+fn a_maxwell_2_shows_what_it_has_and_who_tried_it() {
+    let mut s = charged(model("3329 4b28"), percent(83), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.equalizer = read(WriteState::Confirmed(3));
+    s.extras[0].reading = failed(2, 1);
+    let rig = tall(s, ThemeMode::Dark);
+    shows(
+        "maxwell2",
+        &rig,
+        &[
+            "Noise filter",
+            "Keeps sounds around you out of your microphone",
+            "How to change it on this model is not confirmed yet.",
+        ],
+    );
+    assert_eq!(rig.selected("Noise filter: High"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Still High."), "{shown}");
+    assert!(
+        shown.contains("Others have changed these settings on this model"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Volume limiter"), "{shown}");
+}
+
+// Every change that was not confirmed is under the bell, not only the first two.
+#[test]
+fn a_preset_and_a_noise_filter_that_were_not_confirmed_need_attention() {
+    let mut s = charged(model("3329 4b19"), percent(83), false);
+    s.equalizer = failed(3, 5);
+    s.extras[0].reading = failed(2, 1);
+    let mut rig = listed(vec![s]);
+    rig.open_notices();
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Equalizer: still Bass Boost"), "{shown}");
+    assert!(shown.contains("Noise filter: still High"), "{shown}");
+}
+
+#[test]
+fn a_maxwell_2_that_seems_off_asks_nobody_to_mend_the_access() {
+    let rig = tall(
+        away(model("3329 4b28"), HeadsetState::SeemsOff),
+        ThemeMode::Dark,
+    );
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("The headset seems to be off."), "{shown}");
+    assert!(
+        shown.contains("only open its dongle while the headset is on"),
+        "{shown}"
+    );
+    assert!(!shown.contains(".rules"), "{shown}");
+}
+
+/// An H9 II as in design/mock/brands/headsets.js, `headset-inzone-h9`, with this noise control.
+fn h9(noise: Reading<WriteState<u8>>) -> HeadsetSnapshot {
+    let mut s = charged(model("054c 0fa8"), percent(74), false);
+    s.sidetone = read(WriteState::Confirmed(3));
+    s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s.extras[0].reading = noise;
+    s
+}
+
+#[test]
+fn an_inzone_h9_has_the_rows_of_its_mock() {
+    let rig = tall(h9(read(WriteState::Confirmed(1))), ThemeMode::Dark);
+    shows(
+        "headset-inzone-h9",
+        &rig,
+        &[
+            "Headset with a USB dongle",
+            "Noise cancelling \u{b7} confirmed by the device",
+            "Ambient sound level",
+            "10 of 20",
+            "Only while ambient sound is on.",
+            "Focus on voices",
+            "3 of 10",
+            "Left is more game, right is more chat",
+            "Even",
+            "When it is switched on",
+        ],
+    );
+    let rig = tall(h9(read(WriteState::Confirmed(2))), ThemeMode::Dark);
+    let shown = painted(&rig);
+    assert!(!shown.iter().any(|t| t == "Only while ambient sound is on."));
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "Lets voices through more than other sounds")
+    );
+}
+
+#[test]
+fn an_inzone_h9_says_what_waits_and_what_was_not_confirmed() {
+    let rig = tall(h9(pending(1, 2)), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("to confirm Ambient sound\u{2026}"),
+        "{shown}"
+    );
+    let mut s = h9(read(WriteState::Confirmed(1)));
+    s.extras[3].reading = failed(50, 70);
+    let shown = painted(&tall(s, ThemeMode::Dark)).join(" ");
+    assert!(
+        shown.contains("did not confirm the change. Still Even."),
+        "{shown}"
+    );
+}
+
+// design/mock/brands/headsets.js, `headset-inzone-buds`; the coordinator, 2026-12-26: the lower earbud, never the case.
+#[test]
+fn inzone_buds_show_three_batteries_and_the_lower_earbud_everywhere_else() {
+    let mut s = model("054c 0ec2");
+    for (part, level) in s.peripheral.batteries.iter_mut().zip([82, 79, 9]) {
+        part.reading = read(PeripheralBattery {
+            charge: percent(level),
+            charging: None,
+        });
+    }
+    let mut rig = tall(s.clone(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    for text in [
+        "Earbuds with a USB dongle",
+        "Left",
+        "Right",
+        "Case",
+        "The level of the case is from when an earbud was last put in.",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+    assert!(shown.contains("79%"), "{shown}");
+    rig.open_notices();
+    assert!(!painted(&rig).join(" ").contains("battery is low"));
+}
+
+/// The pages of the makers added on 2026-12-26 against `tests/snapshots/<scene>_<theme>.png`; the drawings are
+/// `design/mock/review/<scene>.<theme>.png`.
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_of_the_later_makers_match_their_snapshots() {
+    let mut buds = model("054c 0ec2");
+    for (part, level) in buds.peripheral.batteries.iter_mut().zip([82, 79, 55]) {
+        part.reading = read(PeripheralBattery {
+            charge: percent(level),
+            charging: None,
+        });
+    }
+    buds.sidetone = read(WriteState::Confirmed(3));
+    buds.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in buds.extras.iter_mut().zip([1, 10, 0, 50, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    let mut second = charged(model("3329 4b28"), percent(83), false);
+    second.sidetone = read(WriteState::Confirmed(5));
+    second.equalizer = read(WriteState::Confirmed(3));
+    second.extras[0].reading = read(WriteState::Confirmed(2));
+    let scenes = [
+        ("headset_inzone_h9", h9(read(WriteState::Confirmed(1)))),
+        ("headset_inzone_h9_wait", h9(pending(1, 2))),
+        ("headset_inzone_buds", buds),
+        ("headset_maxwell2", second),
+        ("headset_razer", blackshark()),
+        ("headset_razer_v3", v3_pro()),
+        ("headset_razer_v3x", v3_x()),
+        ("headset_razer_remote", barracuda_x()),
+        ("headset_razer_ps", v2_pro_ps()),
+        ("headset_astro_a50", a50()),
+        ("headset_astro_a50_gen5", a50_newest()),
+    ];
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, headset) in &scenes {
+            let id = headset.peripheral.id;
+            let mut rig = page_of(headset.clone(), mode);
+            rig.resize(1140.0, 1500.0, 1.0);
+            rig.go(Route::Device(id));
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+/// A `BlackShark` V2 `HyperSpeed` as in design/mock/brands/headsets.js, `headset-razer`.
+fn blackshark() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0565"), percent(68), false);
+    s.sidetone = read(WriteState::Confirmed(6));
+    s.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in s.extras.iter_mut().zip([7, 0, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_razer_headset_has_the_rows_of_its_mock() {
+    let rig = tall(blackshark(), ThemeMode::Dark);
+    shows(
+        "headset-razer",
+        &rig,
+        &[
+            "6 of 15",
+            "Block Bluetooth calls",
+            "Light on the dongle",
+            "Shows",
+            "Warnings",
+        ],
+    );
+    assert_eq!(rig.selected("Equalizer: Game"), Some(true));
+    assert_eq!(rig.selected("Shows: Connection"), Some(true));
+}
+
+// It has presets, so it is no "battery only" page, and it says why the other two are not there.
+#[test]
+fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
+    let mut s = charged(model("1532 0568"), percent(90), false);
+    s.extras[0].reading = read(WriteState::Confirmed(8));
+    let rig = tall(s, ThemeMode::Dark);
+    assert_eq!(rig.selected("Equalizer: Music"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("does not say what it is set to"), "{shown}");
+    assert!(!shown.contains("only reads the battery"), "{shown}");
+}
+
+/// A Barracuda X as in design/mock/brands/headsets.js, `headset-razer-remote`.
+fn barracuda_x() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0552"), percent(73), false);
+    s.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in s.extras.iter_mut().zip([7, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_barracuda_x_has_the_rows_of_its_mock_and_says_how_often_it_is_read() {
+    let rig = tall(barracuda_x(), ThemeMode::Dark);
+    shows("headset-razer-remote", &rig, &["Block Bluetooth calls"]);
+    assert_eq!(rig.selected("Equalizer: Game"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("every five minutes and when you open this page"),
+        "{shown}"
+    );
+}
+
+/// A `BlackShark` V2 Pro for `PlayStation` as in design/mock/brands/headsets.js, `headset-razer-ps`.
+fn v2_pro_ps() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 1014"), percent(50), false);
+    s.peripheral.batteries[0].reading = Reading::Error(ReadError::NotReported);
+    s
+}
+
+#[test]
+fn a_headset_that_has_not_told_its_battery_has_none_and_says_when_it_will() {
+    let rig = tall(v2_pro_ps(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Until then it is not known"), "{shown}");
+    assert!(!shown.contains("0%"), "{shown}");
+}
+
+/// An A50 of generation 4 as in design/mock/brands/headsets.js, `headset-astro-a50`.
+fn a50() -> HeadsetSnapshot {
+    let mut s = charged(model("9886 002c"), percent(64), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.balance = read(Balance { game: 50, chat: 50 });
+    for (extra, value) in s.extras.iter_mut().zip([80, 2, 1, 0, 70, 90, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+/// One of generation 5 as in the same file, `headset-astro-a50-gen5`.
+fn a50_newest() -> HeadsetSnapshot {
+    let mut s = charged(model("046d 0b1c"), percent(88), false);
+    s.balance = read(Balance { game: 50, chat: 50 });
+    s
+}
+
+#[test]
+fn an_a50_has_the_rows_of_its_mock_and_says_what_its_base_forgets() {
+    let rig = tall(a50(), ThemeMode::Dark);
+    shows(
+        "headset-astro-a50",
+        &rig,
+        &[
+            "Microphone level",
+            "80 of 100",
+            "Noise gate",
+            "What the stream port carries",
+            "Aux",
+        ],
+    );
+    assert_eq!(rig.selected("Noise gate: Home"), Some(true));
+    assert_eq!(rig.selected("Equalizer: Preset 1"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("lasts until the base loses power"),
+        "{shown}"
+    );
+}
+
+// Its base answers the same while the headset is off, so nothing here says that it is on.
+#[test]
+fn an_a50_of_generation_5_is_never_said_to_be_on() {
+    let rig = tall(a50_newest(), ThemeMode::Dark);
+    shows(
+        "headset-astro-a50-gen5",
+        &rig,
+        // The sidebar, and the page.
+        &["88% \u{b7} may be off", "Base answers \u{b7} read 14:32"],
+    );
+    let shown = painted(&rig).join(" ");
+    assert!(!shown.contains("On \u{b7}"), "{shown}");
+    assert!(
+        shown.contains("does not say whether the headset is on"),
+        "{shown}"
+    );
+}
+
+/// A `BlackShark` V3 X as in design/mock/brands/headsets.js, `headset-razer-v3x`.
+fn v3_x() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 057d"), percent(92), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.power_off = read(WriteState::Confirmed(60));
+    for (extra, value) in s.extras.iter_mut().zip([1, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_v3_x_has_the_rows_of_its_mock() {
+    let rig = tall(v3_x(), ThemeMode::Dark);
+    shows(
+        "headset-razer-v3x",
+        &rig,
+        &["5 of 15", "Noise filter", "Power saving"],
+    );
+}
+
+/// A `BlackShark` V3 Pro as in design/mock/brands/headsets.js, `headset-razer-v3`.
+fn v3_pro() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0577"), percent(70), false);
+    s.sidetone = read(WriteState::Confirmed(4));
+    s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
+    let rig = tall(v3_pro(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    for text in [
+        "Ambient sound \u{b7} confirmed by the device",
+        "Noise control level",
+        "3 of 4",
+        "Game sound during a call",
+        "Function key",
+        "asking often breaks its radio link",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+    }
+    assert!(!shown.contains("once a minute"), "{shown}");
+    let mut off = v3_pro();
+    off.extras[0].reading = read(WriteState::Confirmed(0));
+    let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");
+    assert!(shown.contains("Only while noise control is on."), "{shown}");
+}

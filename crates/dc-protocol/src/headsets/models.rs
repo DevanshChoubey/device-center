@@ -35,6 +35,29 @@ pub enum Family {
     CloudThree,
     /// `HyperX` Cloud Alpha Wireless.
     CloudAlpha,
+    /// Audeze Maxwell: Airoha's RACE in HID reports, its replies asked for.
+    AudezeMaxwell,
+    /// Sony INZONE over HID: packets with a number each.
+    Inzone,
+    /// Sony INZONE Buds: the same, with three batteries and one byte for the timer.
+    InzoneBuds,
+    /// Razer's newer frame, on usage page FF14.
+    Razer,
+    /// The same on a `BlackShark` V3: asked once, and then it is listened to, because asking for its battery often breaks its
+    /// radio link.
+    RazerListening,
+    /// Razer `BlackShark` V3 X: a frame of its own, in a feature report.
+    RazerFeature,
+    /// Razer Barracuda and `BlackShark` V2 Pro (2023): the receiver passes questions on only in "remote mode".
+    RazerRemote,
+    /// Razer `BlackShark` V2 Pro for `PlayStation`: it is only listened to, and asked whether it is linked.
+    RazerTells,
+    /// Astro A50 of generation 3, over its base: the preset, the balance and the battery in one answer.
+    AstroThree,
+    /// Astro A50 of generation 4: the same frame with other commands.
+    AstroFour,
+    /// Astro A50 of generation 5, and A50 X: another frame.
+    AstroFive,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -54,6 +77,165 @@ impl Offer {
     }
 }
 
+/// A setting beside those every headset can have. What each model has and takes is in its [`Model::extras`].
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Extra {
+    /// How much of the sounds around you the microphone leaves out.
+    NoiseFilter,
+    /// Noise cancelling, ambient sound or neither.
+    NoiseControl,
+    /// How much ambient sound comes through.
+    AmbientLevel,
+    /// Voices come through more than other ambient sound.
+    VoiceFocus,
+    /// The balance of game and chat, where the headset takes a change.
+    Balance,
+    /// Noise control when the headset is switched on.
+    StartNoise,
+    /// Bluetooth when the headset is switched on.
+    StartBluetooth,
+    /// Spoken messages of the headset.
+    VoicePrompts,
+    /// The sound preset, of a headset that has its own numbers for them.
+    Preset,
+    /// Calls over Bluetooth are kept out.
+    BlockCalls,
+    /// What the light of the dongle shows.
+    DongleLight,
+    /// How strong noise cancelling or ambient sound is, of a headset with one level for both.
+    NoiseLevel,
+    /// What the game does while a call over Bluetooth is on.
+    CallSound,
+    /// What the function key does.
+    FunctionKey,
+    /// It saves power when it is not used.
+    PowerSaving,
+    /// How loud the microphone is.
+    MicrophoneLevel,
+    /// From which loudness on the microphone sends.
+    NoiseGate,
+    /// How loud the microphone is on the stream port of a base.
+    StreamMicrophone,
+    /// The same of the chat.
+    StreamChat,
+    /// The same of the game.
+    StreamGame,
+    /// The same of what is plugged into its aux input.
+    StreamAux,
+}
+
+impl Extra {
+    /// What it is called.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::NoiseFilter => "Noise filter",
+            Self::NoiseControl => "Noise control",
+            Self::AmbientLevel => "Ambient sound level",
+            Self::VoiceFocus => "Focus on voices",
+            Self::Balance => "Balance",
+            Self::StartNoise => "Noise control when switched on",
+            Self::StartBluetooth => "Bluetooth when switched on",
+            Self::VoicePrompts => "Voice prompts",
+            Self::Preset => "Equalizer",
+            Self::BlockCalls => "Block Bluetooth calls",
+            Self::DongleLight => "Light on the dongle",
+            Self::NoiseLevel => "Noise control level",
+            Self::CallSound => "Game sound during a call",
+            Self::FunctionKey => "Function key",
+            Self::PowerSaving => "Power saving",
+            Self::MicrophoneLevel => "Microphone level",
+            Self::NoiseGate => "Noise gate",
+            Self::StreamMicrophone => "Stream, microphone",
+            Self::StreamChat => "Stream, chat",
+            Self::StreamGame => "Stream, game",
+            Self::StreamAux => "Stream, aux",
+        }
+    }
+}
+
+/// The values an [`Extra`] takes on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Values {
+    /// These, each with its name.
+    Named(&'static [(u8, &'static str)]),
+    /// 0 is off and 1 is on.
+    Switch,
+    /// Every level of a range.
+    Level {
+        /// The lowest.
+        min: u8,
+        /// The highest.
+        max: u8,
+    },
+    /// 0 is all game and `max` all chat, in steps.
+    Balance {
+        /// All chat; half of it is even.
+        max: u8,
+        /// One step.
+        step: u8,
+    },
+}
+
+/// An [`Extra`] of a model, and the values it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtraOffer {
+    /// Which one.
+    pub what: Extra,
+    /// Its values.
+    pub values: Values,
+}
+
+impl ExtraOffer {
+    /// Whether it takes a value.
+    #[must_use]
+    pub fn takes(&self, value: u8) -> bool {
+        match self.values {
+            Values::Named(all) => all.iter().any(|(v, _)| *v == value),
+            Values::Switch => value <= 1,
+            Values::Level { min, max } => (min..=max).contains(&value),
+            Values::Balance { max, step } => value <= max && value.checked_rem(step) == Some(0),
+        }
+    }
+
+    /// Every value it takes, in order.
+    #[must_use]
+    pub fn all(&self) -> Vec<u8> {
+        (0..=u8::MAX).filter(|v| self.takes(*v)).collect()
+    }
+
+    /// A value in words, also one that it does not take but the headset has.
+    #[must_use]
+    pub fn words(&self, value: u8) -> String {
+        match self.values {
+            Values::Named(all) => all.iter().find(|(v, _)| *v == value).map_or_else(
+                || {
+                    if self.what == Extra::Preset && super::razer_pa::ESPORTS.contains(&value) {
+                        "Esports preset".to_owned()
+                    } else {
+                        format!("Value {value}")
+                    }
+                },
+                |(_, name)| (*name).to_owned(),
+            ),
+            Values::Switch if value == 0 => "Off".to_owned(),
+            Values::Switch => "On".to_owned(),
+            Values::Level { max, .. } => format!("{value} of {max}"),
+            Values::Balance { max, step } => {
+                let even = max.checked_div(2).unwrap_or(0);
+                let steps = value.abs_diff(even).checked_div(step).unwrap_or(0);
+                match value.cmp(&even) {
+                    std::cmp::Ordering::Equal => "Even".to_owned(),
+                    std::cmp::Ordering::Less => format!("Game +{steps}"),
+                    std::cmp::Ordering::Greater => format!("Chat +{steps}"),
+                }
+            }
+        }
+    }
+}
+
 /// How a battery voltage is put in words: below each of these (in mV) by two sources' curves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Curves {
@@ -61,6 +243,28 @@ pub struct Curves {
     pub a: [u16; 3],
     /// The same by source B.
     pub b: [u16; 3],
+}
+
+/// Who changed the settings of a model on a real one. None of it was us.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tried {
+    /// A source did, and the page says nothing about it.
+    Seen,
+    /// A source did, and the page says that nobody has yet with this app: the models added since 2026-12-26.
+    ByOthers,
+    /// Nobody was seen to on this very model: the sources only say how.
+    ByNobody,
+}
+
+/// What the udev rule file gives access to: only an interface of which a source shows that nothing typed passes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxRule {
+    /// Every HID interface of the dongle.
+    Whole,
+    /// Only the interface with this number. Another one can be there while the headset is off, and stays closed.
+    Interface(u8),
+    /// Nothing.
+    Without,
 }
 
 /// One headset.
@@ -76,9 +280,10 @@ pub struct Model {
     pub name: &'static str,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is.
-    pub interface: u8,
-    /// The usage page and usage a top-level collection of that interface must have.
+    /// The USB interface that is opened. No other is. `None` where its number changes: then the collection and the
+    /// report alone tell it.
+    pub interface: Option<u8>,
+    /// The usage page and usage a top-level collection of that interface must have; usage 0 is any of the page.
     pub usage: (u16, u16),
     /// The output report that interface must take.
     pub report: u8,
@@ -94,8 +299,22 @@ pub struct Model {
     pub balance: bool,
     /// For a headset that reports its battery as a voltage.
     pub curves: Option<Curves>,
-    /// Nobody was seen to change a setting on this very model: two sources agree on how.
-    pub untried: bool,
+    /// Who changed its settings on a real one.
+    pub tried: Tried,
+    /// What the udev rule file gives access to on Linux.
+    pub linux_rule: LinuxRule,
+    /// Whether it says if its volume limiter is on. It is never changed.
+    pub limiter: bool,
+    /// Its further settings.
+    pub extras: &'static [ExtraOffer],
+}
+
+impl Model {
+    /// What it takes for a further setting; `None` when it has none here.
+    #[must_use]
+    pub fn extra(&self, what: Extra) -> Option<&'static ExtraOffer> {
+        self.extras.iter().find(|e| e.what == what)
+    }
 }
 
 const STEELSERIES: u16 = 0x1038;
@@ -104,14 +323,14 @@ const CORSAIR: u16 = 0x1B1C;
 const HP: u16 = 0x03F0;
 
 /// `SteelSeries` settings that cannot be read back.
-const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
+pub(super) const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
 /// Only one independent source for a command.
-const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
+pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
-const UNKNOWN: &str = "how to change it on this model is not known";
+pub(super) const NOT_KNOWN: &str = "how to change it on this model is not known";
 /// The sources contradict each other.
-const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
+pub(super) const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
                         does not try";
 
 /// 10, 25 and 60 % of the curves, in mV. `docs/headset-id-audit.md`, "Battery words".
@@ -169,7 +388,7 @@ const fn logitech(
         maker: "Logitech",
         name,
         family: Family::HidPp,
-        interface: 3,
+        interface: Some(3),
         usage,
         report: 0x11,
         sidetone: Offer::Change,
@@ -178,7 +397,10 @@ const fn logitech(
         power_off_choices: minutes(power_off, LOGITECH_MINUTES),
         balance: false,
         curves: Some(curves),
-        untried: false,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
@@ -194,7 +416,7 @@ const fn steelseries(
         maker: "SteelSeries",
         name,
         family,
-        interface: 3,
+        interface: Some(3),
         usage: (0xFFC0, 1),
         report: 0,
         sidetone: settings,
@@ -203,7 +425,10 @@ const fn steelseries(
         power_off_choices: minutes(settings, NOVA_MINUTES),
         balance: true,
         curves: None,
-        untried: false,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
@@ -215,7 +440,7 @@ const fn older_steelseries(
     interface: u8,
 ) -> Model {
     let mut model = steelseries(products, name, family, Offer::No(NO_READ_BACK));
-    model.interface = interface;
+    model.interface = Some(interface);
     model.usage = (0xFF43, 0x0202);
     model.report = 6;
     model.sidetone_max = 0;
@@ -240,7 +465,7 @@ const fn hyperx(
         // `HeadsetControl` has 0 for the Cloud II, which in its lists means "the first one found"
         // (`lib/device.hpp` L96, 580e62d). Real ones answer on 3: hex-dump/perihub issue 478 (018B),
         // wushuai0802/myfinder-device-battery issue 4035 (0696).
-        interface: 3,
+        interface: Some(3),
         usage,
         report,
         sidetone,
@@ -249,13 +474,16 @@ const fn hyperx(
         power_off_choices,
         balance: false,
         curves: None,
-        untried: false,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     }
 }
 
 /// `model`, on which nobody was seen to change a setting.
 const fn untried(mut model: Model) -> Model {
-    model.untried = true;
+    model.tried = Tried::ByNobody;
     model
 }
 
@@ -352,7 +580,7 @@ pub static MODELS: &[Model] = &[
     // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
     // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
     untried(Model {
-        interface: 0,
+        interface: Some(0),
         balance: false,
         ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
     }),
@@ -360,7 +588,7 @@ pub static MODELS: &[Model] = &[
     // `nova_pro_wireless.yaml` L1-L20 (the ids and the interface). Also `HeadsetControl` 580e62d. The usage:
     // late-autumn-gif/mousedock, `HeadsetExpansion.SteelSeries.cs` L67-L69; ushineko/sanshoku, `driver.go` L48, L161 (a real 12E5).
     untried(Model {
-        interface: 4,
+        interface: Some(4),
         report: 6,
         balance: false,
         power_off_choices: NOVA_PRO_MINUTES,
@@ -424,16 +652,19 @@ pub static MODELS: &[Model] = &[
         maker: "Corsair",
         name: "Void Elite Wireless",
         family: Family::CorsairVoid,
-        interface: 3,
+        interface: Some(3),
         usage: (0xFFC5, 1),
         report: 0xC9,
         sidetone: Offer::No(DISAGREE),
         sidetone_max: 0,
-        power_off: Offer::No(UNKNOWN),
+        power_off: Offer::No(NOT_KNOWN),
         power_off_choices: &[],
         balance: false,
         curves: None,
-        untried: false,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Whole,
+        limiter: false,
+        extras: &[],
     },
     hyperx(
         &[0x018B, 0x0696],
@@ -480,7 +711,68 @@ pub static MODELS: &[Model] = &[
         Offer::No(ONE_SOURCE),
         HYPERX_LATER_MINUTES,
     ),
+    super::maxwell::PS_DONGLE,
+    super::maxwell::XBOX_DONGLE,
+    super::maxwell::SECOND_XBOX_DONGLE,
+    super::maxwell::SECOND_PS_DONGLE,
+    super::inzone::H9_II,
+    super::inzone::BUDS,
+    super::inzone::H5,
+    super::razer::HYPERSPEED,
+    super::razer::CHROMA,
+    super::razer::KRAKEN,
+    super::razer::V3_PRO,
+    super::razer::V3,
+    super::razer::V3_X,
+    super::razer_pa::X,
+    super::razer_pa::X_OTHER,
+    super::razer_pa::BARRACUDA,
+    super::razer_pa::BARRACUDA_NEWER,
+    super::razer_pa::PRO,
+    super::razer_pa::V2_PRO,
+    super::razer_pa::V2_PRO_OTHERS,
+    super::razer_pa::V2_PRO_PS,
+    super::astro::FOUR,
+    super::astro::THREE,
+    super::astro::FIVE,
+    super::astro::X,
 ];
+
+impl Model {
+    /// Whether [`Self::report`] is a feature report, not an output report.
+    #[must_use]
+    pub const fn asks_in_a_feature(&self) -> bool {
+        matches!(self.family, Family::RazerFeature)
+    }
+
+    /// Whether it is an Astro A50.
+    #[must_use]
+    pub const fn is_astro(&self) -> bool {
+        matches!(
+            self.family,
+            Family::AstroThree | Family::AstroFour | Family::AstroFive
+        )
+    }
+
+    /// Whether it says that the headset is off. The base of some answers the same when it is.
+    #[must_use]
+    pub const fn tells_when_off(&self) -> bool {
+        !matches!(self.family, Family::AstroThree | Family::AstroFive)
+    }
+
+    /// Whether a change is lost when the base loses power. Saving is a command of its own that saves everything, also what
+    /// other programs changed, so it is not sent.
+    #[must_use]
+    pub const fn forgets(&self) -> bool {
+        matches!(self.family, Family::AstroThree | Family::AstroFour)
+    }
+
+    /// Whether a collection with this page and usage is the listed one.
+    #[must_use]
+    pub const fn is_on(&self, page: u16, usage: u16) -> bool {
+        self.usage.0 == page && (self.usage.1 == 0 || self.usage.1 == usage)
+    }
+}
 
 /// The model of a dongle.
 #[must_use]

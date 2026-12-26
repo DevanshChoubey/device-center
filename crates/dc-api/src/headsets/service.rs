@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use dc_core::{Clock, DeviceId, WriteState};
-use dc_transport::hid::{Dongle, HidBus, system_hid};
+use dc_core::{Clock, DeviceId, Timestamp, WriteState};
+use dc_protocol::headsets::models::Family;
+use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
-use super::session::{Features, Session};
+use super::session::{Features, NOT_THERE, Session};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
 use crate::peripherals::{Peripheral, Source, peripheral_id};
@@ -24,6 +25,8 @@ const RESCAN: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_secs(60);
 /// How often the dongle of a headset that is off is asked whether it is back.
 const POLL_OFF: Duration = Duration::from_secs(15);
+/// How often a headset is asked whose receiver has to be put in another mode for it.
+const POLL_REMOTE: Duration = Duration::from_secs(300);
 /// Requests that may wait.
 const REQUESTS: usize = 16;
 
@@ -31,6 +34,8 @@ enum Order {
     /// Everything ordered before this is done.
     Listed(Completer<()>),
     Refresh,
+    /// The page of this headset was opened.
+    Look(DeviceId),
     /// Whether dongles may be opened.
     Open(bool),
     Set {
@@ -211,6 +216,12 @@ impl Headsets {
         self.order(Order::Refresh);
     }
 
+    /// Its page was opened: a headset that is asked seldom ([`super::Asked::EveryFiveMinutes`]) is asked again, unless that was
+    /// less than a minute ago. The others are asked every minute anyway, and this does nothing.
+    pub fn look(&self, id: &DeviceId) {
+        self.order(Order::Look(*id));
+    }
+
     /// Changes a setting. The ticket is answered once the headset has confirmed it or has not.
     #[must_use]
     pub fn set(&self, id: &DeviceId, setting: HeadsetSetting) -> Ticket<WriteOutcome> {
@@ -267,6 +278,11 @@ struct Known {
     dongle: Dongle,
     snapshot: HeadsetSnapshot,
     features: Features,
+    /// The open dongle of a headset that is listened to.
+    held: Option<Box<dyn HidLink>>,
+    /// When it was last asked for its battery or its link, of a headset that is listened to. It outlasts a dongle that is
+    /// closed and opened again, but not one that is unplugged.
+    asked: Option<Timestamp>,
     plugged: bool,
     next: Option<Instant>,
 }
@@ -299,6 +315,10 @@ impl Worker {
                     Ok(Order::Refresh) => {
                         self.rescan();
                         self.read_due(true);
+                    }
+                    Ok(Order::Look(id)) => {
+                        self.look(id);
+                        self.read_due(false);
                     }
                     Ok(Order::Open(open)) => {
                         if self.open != open {
@@ -340,6 +360,8 @@ impl Worker {
                 snapshot: HeadsetSnapshot::new(id, dongle.model, dongle.product),
                 dongle: dongle.clone(),
                 features: Features::default(),
+                held: None,
+                asked: None,
                 plugged: false,
                 next: None,
             });
@@ -353,6 +375,8 @@ impl Worker {
             if !known.plugged || known.dongle != dongle {
                 known.dongle = dongle;
                 known.features = Features::default();
+                known.held = None;
+                known.asked = None;
                 known.plugged = true;
                 known.next = None;
             }
@@ -360,10 +384,24 @@ impl Worker {
         for (id, known) in &mut self.known {
             if known.plugged && !here.contains(id) {
                 known.plugged = false;
+                known.held = None;
                 known.snapshot.forget_sent();
                 known.snapshot.is_gone(HeadsetState::Unplugged, now);
                 self.shared.publish(&known.snapshot);
             }
+        }
+    }
+
+    /// Makes a headset due that is asked seldom, when it was asked a minute ago or longer.
+    fn look(&mut self, id: DeviceId) {
+        let seldom = POLL_REMOTE.saturating_sub(POLL);
+        if let Some(known) = self.known.get_mut(&id)
+            && known.dongle.model.family == Family::RazerRemote
+            && known
+                .next
+                .is_some_and(|next| next.saturating_duration_since(Instant::now()) <= seldom)
+        {
+            known.next = None;
         }
     }
 
@@ -378,6 +416,24 @@ impl Worker {
                 let level = self.bus.system_battery(&known.dongle);
                 known.snapshot.not_opened(level, self.clock.now());
                 known.next = None;
+                known.held = None;
+            } else if known.dongle.model.family == Family::RazerListening {
+                // Each look only listens, but for the first, so it costs the headset nothing.
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .listen(&mut known.snapshot, &mut known.held, &mut known.asked);
+            } else if known.dongle.model.family == Family::RazerTells {
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if all || known.next.is_none_or(|next| next <= now) {
                 Session {
                     bus: &*self.bus,
@@ -386,10 +442,21 @@ impl Worker {
                     stop: &self.shared.stop,
                 }
                 .read(&mut known.snapshot, &mut known.features);
+                let remote = known.dongle.model.family == Family::RazerRemote;
                 known.next = now.checked_add(match known.snapshot.state {
+                    // Whether it is back is asked without that mode, where it can be.
+                    HeadsetState::Off if remote => POLL,
+                    HeadsetState::NotReadYet
+                    | HeadsetState::On
+                    | HeadsetState::NoAnswer
+                    | HeadsetState::Failed(_)
+                        if remote =>
+                    {
+                        POLL_REMOTE
+                    }
                     HeadsetState::Off | HeadsetState::Unplugged => POLL_OFF,
                     // Opening it again asks no device anything.
-                    HeadsetState::NoAccess => RESCAN,
+                    HeadsetState::NoAccess | HeadsetState::SeemsOff => RESCAN,
                     HeadsetState::NotReadYet
                     | HeadsetState::On
                     | HeadsetState::NoAnswer
@@ -435,11 +502,10 @@ impl Worker {
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
-        let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = setting;
-        let reading = match setting {
-            HeadsetSetting::Sidetone(_) => &mut known.snapshot.sidetone,
-            HeadsetSetting::PowerOff(_) => &mut known.snapshot.power_off,
-        };
+        let value = setting.value();
+        let reading = setting
+            .reading_of(&mut known.snapshot)
+            .ok_or(ApiError::Refused { reason: NOT_THERE })?;
         let since = self.clock.now();
         // One change at a time reaches here, so a pending one cannot be waiting.
         update(reading, |old| match old {

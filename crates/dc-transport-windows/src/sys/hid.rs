@@ -42,8 +42,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, GUID, HRESULT, PCWSTR};
 
 use crate::hid::{
-    GET_FEATURE, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device, feature_data,
-    from_win32, padded, strings, wait_ms,
+    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device,
+    feature_data, from_win32, padded, strings, wait_ms,
 };
 
 /// The interface class of HID collections.
@@ -555,6 +555,18 @@ impl ReportLink {
             .wait(TRANSFER)?
             .map(|_| ())
             .ok_or(HidFailure::TimedOut)
+    }
+
+    /// Asks for the input report `number`, and gives it with its number in front.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn input(&self, number: u8) -> Result<Vec<u8>, HidFailure> {
+        let mut buffer = vec![0; self.input];
+        *buffer.first_mut().ok_or(HidFailure::WrongLength)? = number;
+        let (mut report, count) = request(&self.handle, GET_INPUT, buffer)?;
+        report.truncate(count);
+        Ok(report)
     }
 
     /// Drops the input reports that came before now.

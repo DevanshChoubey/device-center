@@ -45,6 +45,7 @@ fn device_in(slot: u8, name: &str, kind: u8) -> String {
 fn entry(serial: &str, name: &str, kind: Kind, percent: u8) -> Peripheral {
     let key = format!("serial {serial}");
     Peripheral {
+        presence: crate::peripherals::Presence::Told,
         id: peripheral_id(&[7; 32], Source::System, key.as_bytes()),
         ..system(0, name, kind, Some(percent))
     }
@@ -356,6 +357,7 @@ fn on_bluetooth(name: &str, kind: u8) -> String {
 fn entry_at(address: &str, name: &str, percent: u8) -> Peripheral {
     let identity = dc_desktop::power::Identity::new(&address.to_uppercase(), "");
     Peripheral {
+        presence: crate::peripherals::Presence::Told,
         id: peripheral_id(&[7; 32], Source::System, identity.key()),
         ..system(0, name, Kind::Mouse, Some(percent))
     }

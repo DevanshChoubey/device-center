@@ -10,6 +10,13 @@ use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
+pub mod astro;
+pub mod inzone;
+pub mod maxwell;
+pub mod razer;
+pub mod razer_pa;
+pub mod razer_x;
+
 /// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
 pub(crate) const SOFTWARE_ID: u8 = 0x0D;
 /// HID++ feature: sidetone.
@@ -1242,6 +1249,20 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::NovaPro => nova_pro(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
+        // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`],
+        // [`razer_x::encode`], [`astro::encode`],
+        // [`razer_pa::encode`].
+        Family::AudezeMaxwell
+        | Family::Inzone
+        | Family::InzoneBuds
+        | Family::Razer
+        | Family::RazerListening
+        | Family::RazerFeature
+        | Family::AstroThree
+        | Family::AstroFour
+        | Family::AstroFive
+        | Family::RazerRemote
+        | Family::RazerTells => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging
