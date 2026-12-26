@@ -7,7 +7,7 @@
 //! bitmap, used for its bit 3 (hakimifr/realme-buds tests/test_real_capture.py:17-19, b8122f9).
 
 use dc_core::ReadError;
-use dc_protocol::oppo::guard::{GESTURES_NOT_NAMED, NO_GESTURE_SET, NOT_CONFIRMED};
+use dc_protocol::oppo::guard::{NO_GESTURE_SET, NOT_CONFIRMED};
 
 use super::nord3::AIR7_PRO_BITMAP;
 use super::*;
@@ -278,24 +278,26 @@ async fn refusals_send_nothing() {
             reason: NO_GESTURE_SET
         })
     );
-    // The Buds Pro 2: its owner line names no gestures (PN-OPPO-10).
-    let mut pro2 = Script::buds_pro_2();
-    pro2.reply(0x0100, &AIR7_PRO_BITMAP);
+    // The Buds Pro 2, which only the maker's own list opens: the same bit.
+    let mut pro2 = without_gesture_read(Script::buds_pro_2());
+    pro2.reply(0x0100, &no_bit3);
     let (outcome, _) = write(&pro2, LEFT_DOUBLE_PLAY).await;
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {
-            reason: GESTURES_NOT_NAMED
+            reason: NO_GESTURE_SET
         })
     );
 }
 
-// An unconfirmed model's gestures are read and never written (the Buds Ace 3, PN-OPPO-168).
+// An unconfirmed model's gestures are read; the Buds Ace 3's (PN-OPPO-168) are changed as the maker's own list has
+// them, and a hold that only cycles or picks noise control there is not in it (`guard::official`).
 #[tokio::test(start_paused = true)]
-async fn an_unconfirmed_models_gestures_are_only_read() {
+async fn an_unconfirmed_models_gestures_are_changed_only_as_the_makers_list_has_them() {
     let mut script = Script::buds_ace3();
     script.reply(0x0100, &AIR7_PRO_BITMAP);
-    let (outcome, s) = write(&script, LEFT_DOUBLE_PLAY).await;
+    let hold = OppoSetting::Gesture(Side::Left, Gesture::LongPress, GestureAction::GameMode);
+    let (outcome, s) = write(&script, hold).await;
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {

@@ -25,7 +25,6 @@ const AUTO: NoiseMode = NoiseMode::NoiseCancelling {
 const LOW: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Low),
 };
-const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
 const DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
 const REALME_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the Realme app.";
 const HIRES_LINE: &str = "Read only: changing it drops the connection or is refused by the earbuds. Change it in the OnePlus app.";
@@ -378,11 +377,9 @@ fn the_page_has_the_mock_rows() {
     let ear = switch_row(g, "In-ear detection");
     assert!(ear.on);
     assert_eq!(ear.sub, Some("The earbuds pause music when one comes out"));
-    assert!(g.sound.contains(&Control::ReadOnly {
-        title: "Dynamic bass",
-        line: Some(DYNAMIC_BASS_LINE.to_owned()),
-        value: "Off".to_owned(),
-    }));
+    // Since 2026-12-26 a switch: the maker's own list has it (`guard::official`). It was the mock's read-only row.
+    let bass = switch_row(g, "Dynamic bass");
+    assert!(!bass.on && bass.enabled);
     assert!(g.controls.contains(&Control::ReadOnly {
         title: "Dual connection",
         line: Some(DUAL_LINE.to_owned()),
@@ -390,7 +387,17 @@ fn the_page_has_the_mock_rows() {
     }));
     assert_eq!(
         g.note,
-        "Every setting shows what the earbuds last confirmed."
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
+    );
+}
+
+// The words of a dynamic bass this app only reads: the realme Buds T200, whose list has no switch for it.
+#[test]
+fn a_dynamic_bass_that_is_not_changed_says_why() {
+    let p = page_of(&by_id(0x06_5452));
+    assert_eq!(
+        read_only(groups(&p), "Dynamic bass").1,
+        "Not confirmed on this model yet, so Device Center only shows it. Change it in the Realme app."
     );
 }
 
@@ -1204,7 +1211,7 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
     assert!(matches!(groups(&p).noise, Some(Noise::Strip(_))));
     assert_eq!(
         groups(&p).note,
-        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, dual connection and spatial audio. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
     );
     let mut t01 = by_id(0x06_4412);
     readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));
@@ -1328,11 +1335,11 @@ fn dual_connection_is_a_switch_once_the_link_accepts_it() {
             "These earbuds do not list switch changes, so Device Center only shows it. You can change it in the OnePlus app."
         )
     );
-    // No source names it on the Buds Pro 2 but the maker's data.
+    // The Buds Pro 2's, which only the maker's own list opens, waits for the link like the others.
     let pro2 = of(Brand::OnePlus, "Buds Pro 2");
     assert_eq!(
         read_only(groups(&page_of(&pro2)), "Dual connection").1,
-        "Not confirmed on this model yet, so Device Center only shows it. You can change it in the OnePlus app."
+        "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app."
     );
 }
 

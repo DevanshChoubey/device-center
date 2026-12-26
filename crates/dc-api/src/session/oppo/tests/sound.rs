@@ -7,7 +7,7 @@
 //! The bitmaps are captures used for the bits they carry (see `nord3`); every reply is synthetic,
 //! laid out by hand from those notes.
 
-use dc_protocol::oppo::guard::{CAPS_NOT_READ, HEARING_NOT_NAMED, NO_SWITCH_SET, NOT_CONFIRMED};
+use dc_protocol::oppo::guard::{CAPS_NOT_READ, NO_SWITCH_SET, NOT_CONFIRMED};
 use dc_protocol::oppo::models::Feature;
 
 use super::nord3::{AIR7_PRO_BITMAP, nord3_with};
@@ -232,24 +232,23 @@ async fn a_hearing_profile_the_earbuds_do_not_report_is_not_confirmed() {
     no_byte_sent(h).await;
 }
 
-// Refused before any byte: no bitmap on the link, a bitmap without switch changes (bit 7 clear), a
-// row whose owner line does not name it (the Buds Pro 2, PN-OPPO-10), an unconfirmed row (the Buds
-// Ace 3, PN-OPPO-168).
+// Refused before any byte: no bitmap on the link, a bitmap without switch changes (bit 7 clear). The same where only
+// the maker's own list opens it: the Buds Pro 2 and the Buds Ace 3 (`guard::official`).
 #[tokio::test(start_paused = true)]
-async fn the_hearing_profile_is_refused_where_it_is_not_named_or_listed() {
+async fn the_hearing_profile_is_refused_where_the_link_does_not_list_it() {
     let on = OppoSetting::Switch(Feature::HearingProfile, true);
     let mut no_bit7 = AIR7_PRO_BITMAP;
     no_bit7[1] &= !0x80;
     let mut pro2 = Script::buds_pro_2();
-    pro2.reply(0x0100, &AIR7_PRO_BITMAP);
+    pro2.reply(0x0100, &no_bit7);
     let mut ace3 = Script::buds_ace3();
-    ace3.reply(0x0100, &AIR7_PRO_BITMAP);
+    ace3.reply(0x0100, &no_bit7);
     let cases: [(Script, &str); 5] = [
         (Script::nord3(), CAPS_NOT_READ),
         (nord3_with(&[0x01]), CAPS_NOT_READ),
         (nord3_with(&no_bit7), NO_SWITCH_SET),
-        (pro2, HEARING_NOT_NAMED),
-        (ace3, NOT_CONFIRMED),
+        (pro2, NO_SWITCH_SET),
+        (ace3, NO_SWITCH_SET),
     ];
     for (script, reason) in cases {
         let (h, outcome, s) = write(&script, on).await;

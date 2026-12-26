@@ -230,7 +230,7 @@ fn each_devices_md_row_says_what_the_table_says() {
         if gestures_not_tried(m).is_some() {
             new.push("gestures");
         }
-        let new = new.join(", ").replace("the EQ", "EQ");
+        let new = new.join(", ").replace("the ", "");
         let new = match new.rsplit_once(", ") {
             Some((first, last)) => format!("{first} and {last}"),
             None => new,

@@ -221,9 +221,8 @@ fn freshness_of<T>(r: &Reading<T>) -> Option<Freshness> {
     }
 }
 
-// derived-doc: the read-only rows of crates/dc-protocol/src/oppo/guard/lists.rs `OFF` (dynamic bass
-// on the Nord Buds 4, dual connection and high-res audio on every model, every setting of the Buds
-// Wireless 3), recorded in docs/oppo-id-audit.md; the model rows are derived-private: PN-OPPO-26,
+// derived-doc: the read-only rows of crates/dc-protocol/src/oppo/guard/lists.rs `OFF` (high-res
+// audio on every model, every setting of the Buds Wireless 3) and `BY_LINK` (dual connection), recorded in docs/oppo-id-audit.md; the model rows are derived-private: PN-OPPO-26,
 // PN-OPPO-27 and BudsLink deviceConfigs, as the model table says.
 #[test]
 fn a_switch_on_the_read_only_list_is_not_changed() {
@@ -231,12 +230,12 @@ fn a_switch_on_the_read_only_list_is_not_changed() {
     assert!(changes_switch(nord, Feature::InEarDetection));
     assert!(changes_switch(nord, Feature::SpatialAudio));
     assert!(
-        !changes_switch(nord, Feature::DynamicBass),
-        "read only on the Nord Buds 4"
+        changes_switch(nord, Feature::DynamicBass),
+        "the maker's own list, since 2026-12-26"
     );
     assert!(
         !changes_switch(nord, Feature::DualConnection),
-        "read only everywhere"
+        "waits for the link"
     );
     assert!(!changes_switch(nord, Feature::GameMode), "not on the model");
     let pro = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4 Pro").unwrap();
@@ -320,17 +319,17 @@ fn a_shared_name_without_a_product_id_names_no_model() {
     assert_eq!(s.parts, &[Part::Single]);
 }
 
-// derived-private: PN-OPPO-151 (no owner confirmed the OPPO Enco W51, PN-OPPO-179, and the `OnePlus` Buds
-// Ace 3, PN-OPPO-168). No public source opens a setting of the first: the app draws its settings as values
-// only. The maker's own list opens the second's noise control and equalizer (`guard::official`), nothing else.
+// derived-private: PN-OPPO-151 (no owner confirmed the OPPO Enco Quiet, PN-OPPO-172, and the `OnePlus` Buds
+// Ace 3, PN-OPPO-168). No public source opens a setting of the first. The maker's own list opens the second's
+// (`guard::official`), but for high-res audio and 3D audio.
 #[test]
 fn an_unconfirmed_model_only_reads() {
     let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();
-    let w51 = model(0x06_0C10);
-    assert!(reads_only(w51));
-    assert!(!changes_switch(w51, Feature::InEarDetection));
+    assert!(reads_only(model(0x05_0010)));
     let ace3 = model(0x06_6414);
-    assert!(!changes_switch(ace3, Feature::InEarDetection));
+    assert!(changes_switch(ace3, Feature::InEarDetection));
+    assert!(!changes_switch(ace3, Feature::HighRes));
+    assert!(!changes_switch(ace3, Feature::SpatialAudio));
     assert!(changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bass)));
     assert!(!changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bold)));
     let off = OppoSetting::NoiseControl(NoiseMode::Off);
@@ -345,20 +344,40 @@ fn an_unconfirmed_model_only_reads() {
 fn what_only_the_makers_list_opens_is_said_to_be_untried() {
     let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();
     for (id, what) in [
-        (0x06_6414, &["noise control", "the EQ preset"][..]),
-        (0x06_0C14, &["some noise control modes"]),
+        (
+            0x06_F010,
+            &[
+                "noise control",
+                "the EQ preset",
+                "game mode",
+                "dual connection",
+                "the hearing profile",
+            ][..],
+        ),
+        (
+            0x06_0C14,
+            &[
+                "some noise control modes",
+                "in-ear detection",
+                "dual connection",
+                "the hearing profile",
+            ],
+        ),
         (0x06_E410, &["some EQ presets"]),
-        (0x06_7052, &["noise control"]),
+        (
+            0x06_7052,
+            &["noise control", "dual connection", "spatial audio"],
+        ),
         (0x06_6814, &[]),
     ] {
         assert_eq!(not_tried(model(id)), what, "{id:06X}");
     }
     assert_eq!(settings_not_tried(model(0x06_6814)), None);
     assert_eq!(
-        settings_not_tried(model(0x06_6414)).as_deref(),
+        settings_not_tried(model(0x06_F010)).as_deref(),
         Some(
-            "As far as we know, nobody has tried these changes on this model yet: noise control and the EQ \
-             preset. They come from the maker's own list for this model. A change counts only when the earbuds \
+            "As far as we know, nobody has tried these changes on this model yet: noise control, the EQ \
+             preset, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds \
              confirm it."
         )
     );
@@ -416,13 +435,16 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
     // An owner changed a Buds 4's (pacceka-buddha/BudsControl 7a93986, docs/TESTING.md L39).
     let buds4 = model_by_product_id(0x06_5414).unwrap();
     assert!(changes_gesture(buds4, Side::Left, Gesture::DoubleTap));
-    // Two public sources open the T200 Lite's (`guard::TWO_SOURCES`); no source of the Buds Pro 2 does.
+    // Two public sources open the T200 Lite's (`guard::TWO_SOURCES`), and the maker's own list the
+    // Buds Pro 2's and Buds Ace 3's. The Enco X4's owner says that gestures do not work (PN-OPPO-93).
     let t200_lite = model_by_product_id(0x06_5052).unwrap();
     assert!(changes_gesture(t200_lite, Side::Left, Gesture::DoubleTap));
     let pro2 = model_by_product_id(0x06_2014).unwrap();
-    assert!(!changes_gesture(pro2, Side::Left, Gesture::DoubleTap));
+    assert!(changes_gesture(pro2, Side::Left, Gesture::DoubleTap));
     let ace3 = model_by_product_id(0x06_6414).unwrap();
-    assert!(!changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
+    assert!(changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
+    let x4 = model_by_product_id(0x06_EC10).unwrap();
+    assert!(!changes_gesture(x4, Side::Left, Gesture::DoubleTap));
     // Gestures do not make a model writable on the app's page: the Enco Air has nothing else.
     let enco_air = model_by_product_id(0x06_1810).unwrap();
     assert!(changes_gesture(enco_air, Side::Left, Gesture::DoubleTap));
@@ -483,13 +505,13 @@ fn a_snapshot_without_the_new_readings_loads_them_as_not_read_yet() {
     assert_eq!(loaded.noise_control, readings.noise_control);
 }
 
-// The reasons are the guard's lists (docs/oppo-id-audit.md): derived-private, PN-OPPO-140 (Buds T500)
-// and PN-OPPO-8 (Nord Buds 3 Pro).
+// The reasons are the guard's lists (docs/oppo-id-audit.md): dynamic bass of the Buds T500, which the maker's list does
+// not have among its switches, and derived-private, PN-OPPO-8 (Nord Buds 3 Pro).
 #[test]
 fn a_change_that_is_not_made_has_its_reason() {
     let t500 = model_by_product_id(0x06_7052).unwrap();
     assert_eq!(
-        change_refusal(t500, OppoSetting::Switch(Feature::SpatialAudio, true)),
+        change_refusal(t500, OppoSetting::Switch(Feature::DynamicBass, true)),
         Some("not confirmed on this model yet, so Device Center only shows it")
     );
     assert_eq!(
@@ -527,7 +549,8 @@ fn which_models_have_something_to_show_and_to_change() {
 }
 
 // Two public sources open the gestures of the realme Buds T100 and the OPPO Enco Air and Air2, and neither says that
-// somebody tried one there; an owner did on every other model whose gestures are changed (`guard::TWO_SOURCES`).
+// somebody tried one there (`guard::TWO_SOURCES`); nobody is known to have tried what only the maker's own list opens
+// (`guard::official`: the Buds Pro 2 and Ace of the confirmed models). An owner did on every other model whose gestures are changed.
 #[test]
 fn only_gestures_nobody_is_known_to_have_tried_are_said_to_be() {
     let mut said = Vec::new();
@@ -537,8 +560,24 @@ fn only_gestures_nobody_is_known_to_have_tried_are_said_to_be() {
                 text,
                 "As far as we know, nobody has tried to change a gesture of this model yet. A change counts only when the earbuds confirm it."
             );
+            assert!(
+                changes_gesture(m, Side::Left, Gesture::DoubleTap),
+                "{}",
+                m.name
+            );
             said.push(m.name);
         }
     }
-    assert_eq!(said, ["Buds T100", "Enco Air", "Enco Air2"]);
+    let confirmed: Vec<&str> = dc_protocol::oppo::models::all_models()
+        .filter(|m| !m.is_unconfirmed() && said.contains(&m.name))
+        .map(|m| m.name)
+        .collect();
+    assert_eq!(confirmed, ["Buds Pro 2", "Buds Ace", "Buds T100"]);
+    for name in ["Enco Air", "Enco Air2", "Buds Ace 3", "Enco X3", "Buds N1"] {
+        assert!(said.contains(&name), "{name}");
+    }
+    // An owner's record or test shows it on these.
+    for name in ["Enco Free4", "Buds 4", "Buds T200 Lite", "Enco X4"] {
+        assert!(!said.contains(&name), "{name}");
+    }
 }

@@ -145,8 +145,20 @@ async fn an_unconfirmed_oneplus_model_takes_only_what_the_makers_list_opens() {
         (step(0x010F, &[], &[0, 0]), step(0x010F, &[], &[0, 1])),
     )
     .await;
-    for setting in [
+    // `wearDetection`: `0403 04`.
+    let wear = |on| {
+        let pairs = [(0x04, on), (0x11, 0), (0x18, 0), (0x1B, 0), (0x1D, 0)];
+        step(0x010D, &feature_request(&ACE3_IDS), &feature_reply(&pairs))
+    };
+    takes(
+        Script::buds_ace3,
         OppoSetting::Switch(Feature::InEarDetection, false),
+        (0x0403, &[0x04, 0]),
+        (wear(0), wear(1)),
+    )
+    .await;
+    for setting in [
+        OppoSetting::Switch(Feature::HighRes, true),
         OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {
         let (h, outcome) = write(&Script::buds_ace3(), setting).await;
@@ -247,11 +259,11 @@ async fn an_enco_free4_is_read_and_changes_only_what_two_sources_open() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    // Only the value it already had was written for dual connection, and 3D audio dropped the link of a sister model.
+    // 3D audio dropped the link of a sister model, and high-res audio does on every one. (Dual connection and the hearing
+    // profile are the maker's own list's, on a link that lists switch changes.)
     for setting in [
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
-        OppoSetting::Switch(Feature::DualConnection, true),
-        OppoSetting::Switch(Feature::HearingProfile, true),
+        OppoSetting::Switch(Feature::HighRes, true),
         OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {
         let (h, outcome) = write(&Script::enco_free4(), setting).await;
@@ -341,7 +353,8 @@ async fn an_unconfirmed_realme_model_is_recognised_and_takes_only_what_the_maker
     )
     .await;
     for setting in [
-        OppoSetting::Switch(Feature::WindNoise, false),
+        // The list has the bass page, not switch 29.
+        OppoSetting::Switch(Feature::DynamicBass, true),
         OppoSetting::BassLevel(1),
     ] {
         let (h, outcome) = write(&Script::wireless6_anc(), setting).await;
@@ -400,8 +413,8 @@ const AIR3_IDS: [u8; 4] = [0x04, 0x11, 0x06, 0x1A];
 
 // A realme Buds Air 3 (`060812`, reply `00 12 08 06`): its settings are the maker's data (Omega-Destroyer/PairFree
 // 629c134, `data/oneplus/realme.json` L10825-L10889). In-ear detection is changed (an owner's test,
-// `guard::TWO_SOURCES`), and noise control by the maker's own list (off 0, `guard::official`); wind noise
-// reduction is only read.
+// `guard::TWO_SOURCES`), and noise control by the maker's own list (off 0, `guard::official`), as is wind
+// noise reduction (26).
 #[tokio::test(start_paused = true)]
 async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
     let switches = |wear| {
@@ -431,10 +444,17 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
     let script = air3().push_step(noise_off).push_step(reports(&[1]));
     let (_h, outcome) = write(&script, OppoSetting::NoiseControl(NoiseMode::Off)).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    let mut wind_off = step(0x0403, &[0x1A, 0], &[0]);
+    wind_off.at = Some(1000);
+    let read = step(
+        0x010D,
+        &feature_request(&AIR3_IDS),
+        &feature_reply(&[(0x04, 1), (0x11, 0), (0x06, 0), (0x1A, 0)]),
+    );
+    let script = air3().push_step(wind_off).push_step(read);
     let wind = OppoSetting::Switch(Feature::WindNoise, false);
-    let (h, outcome) = write(&air3(), wind).await;
-    assert!(not_confirmed(&outcome), "{outcome:?}");
-    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    let (_h, outcome) = write(&script, wind).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
 }
 
 impl Script {
@@ -457,7 +477,7 @@ impl Script {
 }
 
 // A neckband without `oneButton` is a row again: it shows the one battery its reply carries, no
-// buds and no case, and reads its settings; a switch is refused as not confirmed.
+// buds and no case, and reads its settings; the bass level is refused as not confirmed.
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     let mut h = start(&Script::enco_m33().text(), None).await;
@@ -482,8 +502,8 @@ async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    let on = OppoSetting::Switch(Feature::DynamicBass, true);
-    let (h, outcome) = write(&Script::enco_m33(), on).await;
+    let level = OppoSetting::BassLevel(1);
+    let (h, outcome) = write(&Script::enco_m33(), level).await;
     assert!(not_confirmed(&outcome), "{outcome:?}");
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

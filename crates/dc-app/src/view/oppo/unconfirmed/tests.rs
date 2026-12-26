@@ -36,8 +36,8 @@ const ENCO_DYNAUDIO: u32 = 0x06_C010;
 /// derived-private: PN-OPPO-187, the OPPO Enco X2 (`063C10`): its noise control stays closed, and its
 /// presets are not ported yet (docs/oppo-id-audit.md, "Opened by the maker's own list").
 const ENCO_X2: u32 = 0x06_3C10;
-/// derived-private: PN-OPPO-179, the OPPO Enco W51 (`060C10`): in-ear detection, which nothing opens.
-const ENCO_W51: u32 = 0x06_0C10;
+/// derived-private: PN-OPPO-172, the OPPO Enco Quiet (`050010`): no setting data.
+const ENCO_QUIET: u32 = 0x05_0010;
 /// derived-private: PN-OPPO-156, the `OnePlus` Bullets Wireless Z2 (`050414`): no setting data.
 const BULLETS_Z2: u32 = 0x05_0414;
 /// derived-private: PN-OPPO-217, the realme Buds Wireless 2S (`050412`): no setting data.
@@ -156,6 +156,17 @@ fn value(title: &'static str, value: &str) -> Control {
     }
 }
 
+/// A row that waits for what the earbuds list on the link.
+fn waits(title: &'static str, value: &str, brand: &str) -> Control {
+    Control::ReadOnly {
+        title,
+        line: Some(format!(
+            "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the {brand} app."
+        )),
+        value: value.to_owned(),
+    }
+}
+
 /// The footnote of the mock's branch, for `model` without its brand and `brand`'s word.
 fn note(model: &str, brand: &str) -> String {
     // derived-doc: design/mock/index.html `pageOppoMore` (readOnly "unconfirmed"), approved 2026-12-17.
@@ -168,20 +179,19 @@ fn note(model: &str, brand: &str) -> String {
 // (no strip, chip, slider or switch), and the footnote that says why.
 #[test]
 fn an_unconfirmed_model_has_values_only_and_its_own_footnote() {
-    let p = page_of(&of(ENCO_W51));
+    let p = page_of(&of(ENCO_QUIET));
     let g = groups(&p);
     assert_eq!(g.noise, None);
-    assert_eq!(g.sound, []);
-    assert_eq!(g.controls, [value("In-ear detection", "Off")]);
-    assert_eq!(g.note, note("Enco W51", "OPPO"));
+    assert_eq!((g.sound.len(), g.controls.len()), (0, 0));
+    assert_eq!(g.note, note("Enco Quiet", "OPPO"));
     // Noise control that stays closed is a value too; the words are the mock's `OP_NC`.
     let mut s = of(ENCO_X2);
     readings(&mut s).noise_control = live(NoiseMode::Transparency);
     let p = page_of(&s);
-    assert_eq!(
-        groups(&p).noise,
-        Some(Noise::Value("Transparency".to_owned()))
-    );
+    let g = groups(&p);
+    assert_eq!(g.noise, Some(Noise::Value("Transparency".to_owned())));
+    // So is dual connection, which restarted a real pair.
+    assert!(g.controls.contains(&value("Dual connection", "On")));
 }
 
 /// The start of the footnote of a model whose changes `what` only the maker's own list opens.
@@ -209,11 +219,19 @@ fn what_only_the_makers_list_opens_has_its_control_and_says_nobody_tried_it() {
     };
     let labels: Vec<&str> = eq.chips.iter().map(|c| c.label).collect();
     assert_eq!(labels, ["Balanced", "Vocal", "Bass"]);
-    assert_ne!(g.controls, []);
-    for c in g.sound.iter().skip(1).chain(&g.controls) {
-        assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
+    for title in ["Spatial audio", "High-res audio"] {
+        assert!(g.sound.contains(&value(title, "Off")), "{title}");
     }
-    let new = untried("noise control and the EQ preset");
+    for title in ["Dynamic bass", "In-ear detection"] {
+        let mut rows = g.sound.iter().chain(&g.controls);
+        assert!(
+            rows.any(|c| c.title() == title && matches!(c, Control::Switch(_))),
+            "{title}"
+        );
+    }
+    let new = untried(
+        "noise control, the EQ preset, in-ear detection, dual connection, dynamic bass and the hearing profile",
+    );
     let rest = "Device Center shows the other settings and does not change them. Change them in the OnePlus app.";
     assert_eq!(g.note, format!("{new} {rest}"));
     assert!(!g.note.contains(" confirmed on the "));
@@ -250,7 +268,7 @@ fn a_preset_that_is_only_read_is_no_chip_unless_it_is_on() {
 fn the_footnote_names_the_model_and_its_brand() {
     for (id, model, brand) in [
         (BULLETS_Z2, "Bullets Wireless Z2", "OnePlus"),
-        (ENCO_W51, "Enco W51", "OPPO"),
+        (ENCO_QUIET, "Enco Quiet", "OPPO"),
         (WIRELESS_2S, "Buds Wireless 2S", "Realme"),
         (GOPODS, "GoPods", "DIZO"),
     ] {
@@ -272,7 +290,10 @@ fn only_the_settings_the_model_has_are_rows() {
     assert_eq!(g.sound.get(1..), Some(&[value("Spatial audio", "Off")][..]));
     assert_eq!(
         g.controls,
-        [value("Game mode", "Off"), value("Dual connection", "On")]
+        [
+            waits("Game mode", "Off", "OPPO"),
+            waits("Dual connection", "On", "OPPO")
+        ]
     );
 }
 
@@ -340,9 +361,10 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
         // The presets of the first were read back too (`oppo-unconf-eq`); those of the other are the maker's
         // list's alone. The names are the maker's.
         let presets = id == BUDS_PRO;
-        // The Dynaudio's switches 04, 06 and 11: biu-ykxl/oppo-enco-controller docs/VERIFIED.md:76-80, 4cfd976.
+        // The Dynaudio's switches 04, 06 and 11: biu-ykxl/oppo-enco-controller docs/VERIFIED.md:76-80, 4cfd976. The Buds
+        // Pro's 04 and 11: the maker's own list.
         let opened: &[&str] = if presets {
-            &[]
+            &["In-ear detection", "Dual connection"]
         } else {
             &["In-ear detection", "Game mode", "Dual connection"]
         };
@@ -375,7 +397,7 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
         let (what, new) = if presets {
             (
                 "noise control and the EQ preset are",
-                "some noise control modes",
+                "some noise control modes, in-ear detection, dual connection and the hearing profile",
             )
         } else {
             (
@@ -384,9 +406,12 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
             )
         };
         let new = untried(new);
-        let said = format!(
-            "Only {what} confirmed on the {name}. {new} Device Center shows the other settings and does not change them. Change them in the {brand} app."
+        // Nothing of the Buds Pro is only shown.
+        let rest = format!(
+            " Device Center shows the other settings and does not change them. Change them in the {brand} app."
         );
+        let rest = if presets { "" } else { &rest };
+        let said = format!("Only {what} confirmed on the {name}. {new}{rest}");
         assert_eq!(g.note, said);
     }
     // The Enco X2, whose list has two kinds of transparency: nothing says which one a change gives.
@@ -397,8 +422,8 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
 }
 
 // What two public sources open on the Enco Free4 (`guard::TWO_SOURCES`) has the rows of a confirmed model: the
-// strip, the chips with the maker's names, and the switches; game mode once the link allows it. 3D audio, dual
-// connection and high-res audio stay values.
+// strip, the chips with the maker's names, and the switches; game mode once the link allows it. Dual connection, of the
+// maker's own list (`guard::official`), still waits for it. 3D audio and high-res audio stay values.
 #[test]
 fn an_opened_setting_has_the_row_of_a_confirmed_model() {
     let mut s = of(ENCO_FREE4);
@@ -423,14 +448,16 @@ fn an_opened_setting_has_the_row_of_a_confirmed_model() {
                 assert!(row.enabled, "{c:?}");
                 switches.push(row.title);
             }
-            Control::ReadOnly { line, .. } => assert_eq!(*line, None, "{c:?}"),
+            Control::ReadOnly { title, line, .. } => {
+                assert_eq!(line.is_some(), *title == "Dual connection", "{c:?}");
+            }
             Control::Eq(_) | Control::Bass(_) | Control::Dash { .. } => panic!("{c:?}"),
         }
     }
     assert_eq!(switches, ["In-ear detection", "Game mode"]);
     assert_eq!(
         g.note,
-        "Only noise control, the EQ preset, in-ear detection, game mode and gestures are confirmed on the Enco Free4, so Device Center shows the other settings and does not change them. Change them in the OPPO app."
+        "Only noise control, the EQ preset, in-ear detection, game mode and gestures are confirmed on the Enco Free4. As far as we know, nobody has tried these changes on this model yet: dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."
     );
 }
 
@@ -449,7 +476,7 @@ fn a_setting_that_did_not_answer_is_a_dash() {
                 title: "Game mode",
                 line: format!("{NAME} did not answer."),
             },
-            value("Dual connection", "On"),
+            waits("Dual connection", "On", "OPPO"),
         ]
     );
 }
@@ -571,24 +598,17 @@ fn the_skeleton_has_only_the_models_rows() {
     );
 }
 
-// Values from an earlier link keep the footnote where nothing is changed: changes never come back on such a
-// model. Where something is, its page says when, as a confirmed model's.
+// Values from an earlier link: the page says when changes come back, as a confirmed model's.
 #[test]
-fn stale_values_keep_the_footnote() {
-    let stale = || Reading::Value {
+fn stale_values_say_when_changes_come_back() {
+    let stale = Reading::Value {
         value: WriteState::Confirmed(false),
         freshness: Freshness::Stale {
             since: at("2026-11-25T14:29:00Z"),
         },
     };
-    let mut s = of(ENCO_W51);
-    readings(&mut s).in_ear_detection = stale();
-    let p = page_of(&s);
-    let g = groups(&p);
-    assert_eq!(g.note, note("Enco W51", "OPPO"));
-    assert!(g.controls.contains(&value("In-ear detection", "Off")));
     let mut s = of(ENCO_AIR3);
-    readings(&mut s).game_mode = stale();
+    readings(&mut s).game_mode = stale;
     let p = page_of(&s);
     assert_eq!(groups(&p).note, EARLIER_NOTE);
 }
@@ -603,8 +623,8 @@ fn the_footnote_of_each_brand_is_the_mocks() {
             "These settings are not confirmed on the Bullets Wireless Z2 yet, so Device Center only shows them. Change them in the OnePlus app.",
         ),
         (
-            ENCO_W51,
-            "These settings are not confirmed on the Enco W51 yet, so Device Center only shows them. Change them in the OPPO app.",
+            ENCO_QUIET,
+            "These settings are not confirmed on the Enco Quiet yet, so Device Center only shows them. Change them in the OPPO app.",
         ),
         (
             WIRELESS_2S,
@@ -620,25 +640,15 @@ fn the_footnote_of_each_brand_is_the_mocks() {
     }
 }
 
-/// docs/oppo-id-audit.md, "Opened by the maker's own list", typed out: what of the model nobody is known to
-/// have tried, and whether its page has a setting that is only shown.
-fn not_tried_words(id: u32) -> Option<(&'static str, bool)> {
-    let both = "noise control and the EQ preset";
-    let eq = "the EQ preset";
-    Some(match id {
-        0x06_0C14 => ("some noise control modes", true),
-        0x06_3014 | 0x06_4C14 | 0x06_6414 | 0x06_7414 | 0x05_0C10 | 0x06_4010 | 0x06_5010
-        | 0x06_6810 | 0x06_7C10 | 0x06_9C10 | 0x06_A010 | 0x06_BC10 | 0x06_E810 | 0x06_F010
-        | 0x05_2052 | 0x06_3812 | 0x06_4012 | 0x06_7452 | 0x06_7852 => (both, true),
-        // Nothing but the equalizer is read.
-        0x06_5C14 | 0x06_3010 | 0x06_3410 => (eq, false),
-        0x06_1414 | 0x06_1814 | 0x06_1C14 | 0x06_4814 | 0x06_6054 | 0x06_4410 | 0x06_4C10
-        | 0x06_5810 | 0x06_6C10 | 0x06_7810 | 0x06_8410 | 0x06_8810 | 0x06_9010 | 0x06_9850
-        | 0x06_A450 | 0x06_AC50 | 0x06_B050 | 0x06_B450 | 0x06_B810 | 0x06_C010 | 0x06_F450
-        | 0x05_0C12 | 0x05_1812 | 0x05_1C52 | 0x06_6012 => (eq, true),
-        0x06_0812 => ("noise control", true),
-        _ => return None,
-    })
+/// Whether the page of `m` has a setting that is only shown (docs/oppo-id-audit.md, "What stays closed, and why"): high-res audio
+/// everywhere, 3D audio of `OnePlus` and OPPO, dynamic bass of realme, the game mode of the Nord Buds and Buds N, noise
+/// control and dual connection of the Enco X2, and what the realme Buds Air Pro has besides its game mode.
+fn has_values_only(m: &OppoModel) -> bool {
+    let realme = m.brand == dc_core::Brand::Realme;
+    m.has(Feature::HighRes)
+        || (m.has(Feature::SpatialAudio) && !realme)
+        || (m.has(Feature::DynamicBass) && realme)
+        || [0x06_1414, 0x06_1814, 0x06_3C10, 0x20_0006].contains(&m.product_id)
 }
 
 // Every unconfirmed row: its brand is one of the four, its name does not start with its brand
@@ -698,9 +708,10 @@ fn every_unconfirmed_row_has_the_footnote() {
                 ", so Device Center shows the other settings and does not change them. Change them in the ",
             )
         };
-        let want = match not_tried_words(m.product_id) {
+        // Its words are dc-api's, tested there and against docs/devices.md.
+        let want = match dc_api::oppo::settings_not_tried(m) {
             None => [before, short, after, brand, " app."].concat(),
-            Some((what, more)) => {
+            Some(new) => {
                 let confirmed = if opened.is_empty() {
                     String::new()
                 } else {
@@ -712,14 +723,11 @@ fn every_unconfirmed_row_has_the_footnote() {
                     " app.",
                 ]
                 .concat();
-                let new = [
-                    "As far as we know, nobody has tried these changes on this model yet: ",
-                    what,
-                    ". They come from the maker's own list for this model. A change counts only when the \
-                     earbuds confirm it.",
-                ]
-                .concat();
-                let rest = if more { rest } else { String::new() };
+                let rest = if has_values_only(m) {
+                    rest
+                } else {
+                    String::new()
+                };
                 [confirmed, new, rest].concat()
             }
         };

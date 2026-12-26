@@ -156,24 +156,17 @@ fn the_hearing_profile_is_changed_and_never_shown_as_applied() {
     assert_eq!(row.retry, oppo(on));
 }
 
-// A model that has the switch and is not on the list: the OnePlus Buds Pro 2 (`guard::HEARING_WRITES`).
+// A model whose hearing profile only the maker's own list opens (`guard::official`): the OnePlus Buds Pro 2. It has
+// the switch of the others.
 #[test]
-fn a_model_not_named_only_shows_the_hearing_profile() {
+fn a_model_of_the_makers_list_has_the_hearing_profile_switch() {
     let mut s = of(Brand::OnePlus, "Buds Pro 2");
     readings(&mut s).hearing_profile = live(true);
     let all = groups_of(&s);
-    let [ExtraRow::Control(Control::ReadOnly { value, line, .. })] =
-        &group(&all, HEARING_ROW).rows[..]
-    else {
-        panic!("a read-only row expected");
-    };
-    assert_eq!(value, "On");
-    assert_eq!(
-        line.as_deref(),
-        Some(
-            "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app."
-        )
-    );
+    let row = hearing_switch(&all);
+    assert!(row.on && row.enabled);
+    let off = OppoSetting::Switch(Feature::HearingProfile, false);
+    assert_eq!(row.write(), oppo(off));
 }
 
 #[test]

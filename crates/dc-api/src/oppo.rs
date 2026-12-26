@@ -574,7 +574,18 @@ pub fn not_tried(model: &OppoModel) -> Vec<&'static str> {
     split(noise, "noise control", "some noise control modes")
         .into_iter()
         .chain(split(presets, "the EQ preset", "some EQ presets"))
-        .chain(switches.map(Feature::name))
+        .chain(switches.map(|f| match f {
+            Feature::HearingProfile => "the hearing profile",
+            Feature::InEarDetection
+            | Feature::GameMode
+            | Feature::DualConnection
+            | Feature::WindNoise
+            | Feature::VocalEnhancement
+            | Feature::SpatialAudio
+            | Feature::HighRes
+            | Feature::DynamicBass
+            | Feature::AutoAnswer => f.name(),
+        }))
         .collect()
 }
 

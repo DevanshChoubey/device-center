@@ -319,21 +319,32 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
 }
 
 // The link opens nothing the guard's lists close: an unconfirmed model, but for what two public sources open there
-// (`guard::two_sources` tests), and the Buds Pro 2's game mode and dual connection (PN-OPPO-10).
+// (`guard::two_sources` tests) or the maker's own list has (`guard::official` tests), and the Buds Pro 2's game mode,
+// whose owner says that it does not work (PN-OPPO-10).
 #[test]
 fn the_link_answers_only_for_the_switches_left_to_it() {
     let caps = dc_protocol::oppo::bitmap::Capabilities::from_reply(&AIR7_PRO_BITMAP).unwrap();
-    // The Enco X2, X3, Free4, Free4 Dynaudio, Air5s and Clip2, and the realme Buds Air 3 and Air Pro.
-    let opened = [
-        0x06_3C10, 0x06_7410, 0x06_8C10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_0812, 0x20_0006,
-    ];
+    // Every one that has game mode or dual connection, but for the Nord Buds' and Buds N's game mode, which the list lacks.
     for model in crate::oppo::unconfirmed_models() {
         let asks = !crate::oppo::link_switches(model, Some(&caps)).is_empty();
-        assert_eq!(asks, opened.contains(&model.product_id), "{}", model.name);
+        let has = model.has(Feature::GameMode) || model.has(Feature::DualConnection);
+        let lacks = [0x06_1414, 0x06_1814].contains(&model.product_id);
+        assert_eq!(asks, has && !lacks, "{}", model.name);
     }
+    // The Enco X2's dual connection, which restarted a real pair, is not among them.
+    let x2 = crate::oppo::model_by_product_id(0x06_3C10).unwrap();
+    let asked: Vec<Feature> = crate::oppo::link_switches(x2, Some(&caps))
+        .iter()
+        .map(|l| l.feature)
+        .collect();
+    assert_eq!(asked, [Feature::GameMode]);
     let pro2 = crate::oppo::model_by_product_id(0x06_2014).unwrap();
     assert!(pro2.has(Feature::GameMode));
-    assert_eq!(crate::oppo::link_switches(pro2, Some(&caps)), []);
+    let asked: Vec<Feature> = crate::oppo::link_switches(pro2, Some(&caps))
+        .iter()
+        .map(|l| l.feature)
+        .collect();
+    assert_eq!(asked, [Feature::DualConnection]);
     let nord3 = crate::oppo::model_by_product_id(0x06_5014).unwrap();
     assert!(nord3.has(Feature::DualConnection));
     let named: Vec<Feature> = crate::oppo::link_switches(nord3, Some(&caps))
