@@ -106,6 +106,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(v)
         | InputSetting::StraightLines(v)
         | InputSetting::ScrollReversed(v)
+        | InputSetting::KeysLit(v)
+        | InputSetting::PerformanceMode(v)
         | InputSetting::ThumbWheelReversed(v)
         | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
@@ -123,7 +125,9 @@ fn value(setting: &InputSetting) -> String {
         }
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
-        InputSetting::Brightness(_, percent) => format!("{percent}%"),
+        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+            format!("{percent}%")
+        }
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
     };
     format!("{field} {value}")
@@ -159,10 +163,13 @@ fn name(field: InputField) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst

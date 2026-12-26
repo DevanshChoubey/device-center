@@ -62,13 +62,16 @@ class Models(Copy):
         # Made up here from the documents by hand, not copied from the script's output.
         for brand, model, state in [
             ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "shown"),
-            ("Jabra", "Elite 85t", "name"), ("Edifier", "XS3", "name"), ("Edifier", "X5 Pro", "change"),
-            ("Apple", "AirPods Max 2", "change"), ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
-            ("Redmi", "Buds 4 Active", "shown"), ("Redmi", "Buds 6 Play", "change"), ("Huawei", "FreeBuds SE", "shown"),
-            ("CMF", "Clip Pro", "shown"), ("Nothing", "Ear (open)", "change"), ("Razer", "Naga Epic Chroma", "shown"),
-            ("Razer", "Basilisk V3 Pro", "tried"), ("SteelSeries", "Prime Wireless", "shown"),
-            ("SteelSeries", "Rival Pro", "change"), ("Corsair", "Nightsword RGB", "change"),
-            ("Corsair", "Harpoon RGB Wireless", "shown"), ("MonsGeek", "M5W", "shown"), ("Akko", "5075B Plus", "change"),
+            ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "name"), ("Edifier", "XS3", "name"),
+            ("Edifier", "X5 Pro", "change"), ("Apple", "AirPods Max 2", "change"),
+            ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
+            ("Redmi", "Buds 4 Active", "change"), ("Redmi", "Buds 3", "shown"), ("Redmi", "Buds 6 Play", "change"),
+            ("Huawei", "FreeBuds SE", "change"), ("Huawei", "FreeBuds Studio", "shown"),
+            ("Huawei", "FreeLace", "name"), ("CMF", "Clip Pro", "change"), ("Nothing", "Ear (open)", "change"),
+            ("Razer", "Naga Epic Chroma", "shown"), ("Razer", "Basilisk V3 Pro", "tried"),
+            ("SteelSeries", "Prime Wireless", "shown"), ("SteelSeries", "Rival Pro", "change"),
+            ("Corsair", "Nightsword RGB", "change"), ("Corsair", "Harpoon RGB Wireless", "shown"),
+            ("MonsGeek", "M5W", "shown"), ("Akko", "5075B Plus", "change"),
         ]:
             with self.subTest(brand=brand, model=model):
                 self.assertEqual(self.state(brand, model), state)
@@ -95,20 +98,20 @@ class Models(Copy):
         self.assertEqual((self.root / "site/models.js").read_bytes(), before)
 
     def test_a_sentence_it_does_not_know_is_refused(self):
-        self.change("docs/devices.md", "not tested on hardware; batteries and earbud charging only", "it might do things")
+        self.change("docs/devices.md", "not tested on hardware; the app (G136) and `dcx` show some settings and change none", "it might do things")
         self.refused("no state fits")
 
     def test_a_sentence_that_says_two_things_is_refused(self):
-        self.change("docs/devices.md", "not tested on hardware; batteries and earbud charging only",
-                    "settings in the app (G137) and `dcx`; batteries and earbud charging only")
+        self.change("docs/devices.md", "not tested on hardware; the app (G136) and `dcx` show some settings and change none",
+                    "settings in the app (G137) and `dcx`; show some settings and change none")
         self.refused("both fit")
 
     def test_a_wrong_number_of_other_models_is_refused(self):
-        self.change("docs/devices.md", "the other 29 models", "the other 28 models")
-        self.refused("29 names are left")
+        self.change("docs/devices.md", "the other 27 models", "the other 26 models")
+        self.refused("27 names are left")
 
     def test_a_name_the_code_does_not_have_is_refused(self):
-        self.change("docs/devices.md", "Redmi Buds 4, 4 Active", "Redmi Buds 4, 4 Aktive")
+        self.change("docs/devices.md", "| Redmi Buds 4 Active |", "| Redmi Buds 4 Aktive |")
         self.refused("4 Aktive")
 
     def test_a_missing_cell_is_refused(self):

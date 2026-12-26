@@ -16,7 +16,7 @@ use super::MessageError;
 use super::values::{AmbientMode, NcMode, TransparencyMode, TransportMode};
 
 /// Length of the longest sound modes block.
-pub const SOUND_MODES_LENGTH: usize = 7;
+pub const SOUND_MODES_LENGTH: usize = 8;
 
 /// One field of the sound modes block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +98,8 @@ pub struct ModesFormat {
     /// A byte that is not shown. Where the device reports `ff` the write has 0, as every recorded write of the vendor's app. No recording has
     /// another value there, so any other goes back as reported.
     pub unset_as_zero: Option<usize>,
+    /// A byte that has the mode a second time. A write puts the mode there too.
+    pub mode_again: Option<usize>,
     /// A byte that holds the mode and its strength on one scale, on a model that has it.
     pub position: Option<usize>,
 }
@@ -126,6 +128,7 @@ const NOTHING: ModesFormat = ModesFormat {
     environment: None,
     transport: None,
     unset_as_zero: None,
+    mode_again: None,
     position: None,
 };
 
@@ -181,6 +184,7 @@ impl ModesFormat {
             ],
         )),
         unset_as_zero: None,
+        mode_again: None,
         position: None,
     };
     /// The Space A40, the Liberty 3 Pro and the Sport X20: three manual levels. The sixth byte is an
@@ -266,6 +270,31 @@ impl ModesFormat {
         nc_mode: Some((3, MANUAL_ADAPTIVE)),
         wind: Some(WindByte::Switch(4)),
         ..NOTHING
+    };
+    /// The Space One. Both programs that a real one took the write from have the mode in the third byte too, where the Space One Pro has a kind of
+    /// transparency.
+    pub const SPACE_ONE: Self = Self {
+        mode_again: Some(2),
+        ..Self::SPACE_ONE_PRO
+    };
+    /// The Life P3: the kind of noise cancelling is a kind of place. The last byte is a level on the Life Q30 and nothing is known of it here.
+    pub const LIFE_P3: Self = Self {
+        len: 4,
+        nc_mode: Some((
+            1,
+            &[
+                (0, NcMode::Transportation),
+                (1, NcMode::Outdoor),
+                (2, NcMode::Indoor),
+            ],
+        )),
+        transparency: Some(2),
+        ..NOTHING
+    };
+    /// The P31i and the R60i NC: the P40i's seven bytes, then whether the adaptive kind follows the ear, which is carried.
+    pub const D1202: Self = Self {
+        len: 8,
+        ..Self::P40I
     };
     /// The Space 2. The low bits of the level byte and the last four bytes are carried.
     pub const SPACE_2: Self = Self {
@@ -464,6 +493,9 @@ impl SoundModes {
         let mut out = self.raw;
         let mode = self.ambient.wire()?;
         put(&mut out, 0, mode);
+        if let Some(at) = format.mode_again {
+            put(&mut out, at, mode);
+        }
         // a mode and a place that do not match move each other, so a new mode takes its own place along
         if let (Some(at), Some(place)) = (format.position, position_of(self.ambient))
             && self.raw.first() != Some(&mode)

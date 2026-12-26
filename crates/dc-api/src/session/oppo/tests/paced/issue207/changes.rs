@@ -192,8 +192,8 @@ async fn what_the_model_or_the_link_does_not_allow_stays_off() {
         Err(ApiError::NotSupported { reason }) => reason,
         other => panic!("{other:?}"),
     };
-    let bass = change(&h, OppoSetting::Switch(Feature::DynamicBass, false)).await;
-    assert_ne!(refused(bass), CAPS_NOT_READ, "read only on this model");
+    let game = change(&h, OppoSetting::Switch(Feature::GameMode, false)).await;
+    assert_ne!(refused(game), CAPS_NOT_READ, "left out on this model");
     let dual = change(&h, OppoSetting::Switch(Feature::DualConnection, false)).await;
     assert_eq!(refused(dual), CAPS_NOT_READ);
     // It has no reading, so nothing shows that these earbuds have it.

@@ -52,7 +52,7 @@ impl Mouse {
         let wheel = [[0x31, 0, 0, 0, 0], [0x32, 0, 0, 0, 0]];
         let twenty = [&nine[..], &side, &wheel].concat();
         let (pages, fields) = match product {
-            0x1858 | 0x185A | 0x1874 | 0x1876 => (vec![6, 6, 8], twenty),
+            0x1858 | 0x185A => (vec![6, 6, 8], twenty),
             _ => (vec![8], eight.to_vec()),
         };
         Self {
@@ -71,7 +71,7 @@ impl Mouse {
     fn take(&mut self, report: &[u8]) {
         assert_eq!(report.len(), REPORT + 1);
         // By its receiver a mouse listens only to commands with this bit.
-        let radio = matches!(self.product, 0x1858 | 0x1874 | 0x1890);
+        let radio = matches!(self.product, 0x1858 | 0x1890);
         assert_eq!(report[1] & 0x40 != 0, radio);
         let (page, data) = if self.pages.len() > 1 {
             (usize::from(report[2]), &report[3..])
@@ -148,7 +148,7 @@ fn key(modifiers: u8, usage: u8) -> KeyChange {
     KeyChange::Key(KeyStroke::new(modifiers, usage).unwrap())
 }
 
-const ALL: [u16; 7] = [0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1880];
+const ALL: [u16; 6] = [0x1858, 0x185A, 0x1890, 0x1892, 0x1880, 0x1870];
 
 #[test]
 fn every_one_is_read_and_only_these() {
@@ -193,7 +193,7 @@ fn every_one_is_read_and_only_these() {
 // Aerox 9 Wireless, by cable and by receiver, read back, and put back.
 #[test]
 fn a_button_is_changed_read_back_and_put_back() {
-    for (product, command) in [(0x185A, 0x2A), (0x1858, 0x6A), (0x1874, 0x6A)] {
+    for (product, command) in [(0x185A, 0x2A), (0x1858, 0x6A)] {
         let mut mouse = Mouse::new(product);
         let first = mouse.fields.clone();
         let mut backup = back_up(&mouse.read()).unwrap();

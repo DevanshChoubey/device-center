@@ -321,12 +321,12 @@ async fn dual_connection_that_ends_the_link_is_not_confirmed() {
 }
 
 // Where the switch may not be changed, nothing is sent: a bitmap without switch changes (bit 7
-// clear), no bitmap, and a row whose owner line does not name it (the Buds 4, PN-OPPO-257). The
+// clear), no bitmap, also where only the maker's own list opens it (the Buds Pro 2, `guard::official`). The
 // earbuds' refusal (status `01`, captured for switches) is not retried and
 // the list is not read again.
 #[tokio::test(start_paused = true)]
 async fn dual_connection_is_refused_before_any_byte_where_it_may_not_change() {
-    use dc_protocol::oppo::guard::{CAPS_NOT_READ, DUAL_NOT_NAMED, NO_SWITCH_SET};
+    use dc_protocol::oppo::guard::{CAPS_NOT_READ, NO_SWITCH_SET};
     use dc_protocol::oppo::models::Feature;
     let off = crate::oppo::OppoSetting::Switch(Feature::DualConnection, false);
     let mut no_bit7 = AIR7_PRO_BITMAP;
@@ -334,7 +334,7 @@ async fn dual_connection_is_refused_before_any_byte_where_it_may_not_change() {
     for (script, reason) in [
         (nord3_with(&no_bit7), NO_SWITCH_SET),
         (Script::nord3(), CAPS_NOT_READ),
-        (Script::buds4(), DUAL_NOT_NAMED),
+        (Script::buds_pro_2(), CAPS_NOT_READ),
     ] {
         let (h, outcome, _) = write(&script, off).await;
         assert!(

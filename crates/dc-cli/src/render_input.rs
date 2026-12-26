@@ -123,7 +123,10 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
-        InputField::KeyLight => "Light of the keys".to_owned(),
+        InputField::WheelForce => "Wheel force".to_owned(),
+        // What it costs is said wherever it is shown.
+        InputField::PerformanceMode => "Performance mode (uses more battery)".to_owned(),
+        InputField::KeyLight | InputField::KeysLit => "Light of the keys".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
@@ -156,7 +159,9 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
-        InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
+        InputField::Brightness(_) | InputField::PointerSpeed | InputField::WheelForce => {
+            format!("{v}%")
+        }
         InputField::KeyLight => match KeyLight::of_number(v) {
             Some(KeyLight::Level(level)) => level.to_string(),
             Some(light) => key_light_words(light),
@@ -177,6 +182,8 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::FnKeysFirst
         | InputField::Light(_) => v.to_string(),
@@ -198,6 +205,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
+        | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
         | InputSetting::DpiShift(v)
@@ -217,6 +225,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
@@ -312,11 +322,14 @@ fn takes(offer: &Offer) -> String {
                 | InputField::Wheel
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::FnKeysFirst
                 | InputField::Profile
@@ -329,21 +342,20 @@ fn takes(offer: &Offer) -> String {
             effects,
             speeds,
             colours,
-        } => {
-            let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
-            let effects = effects.join(", ");
-            let speeds = match speeds {
-                0 => String::new(),
-                speeds => format!("; speed 0 to {speeds}"),
-            };
-            let colours = if *colours {
-                ""
-            } else {
-                "; no choice of colour"
-            };
-            format!("{effects}{speeds}{colours}")
-        }
+        } => light_takes(effects, *speeds, *colours),
     }
+}
+
+/// What a light can do.
+fn light_takes(effects: &[LightEffect], speeds: u8, colours: bool) -> String {
+    let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
+    let effects = effects.join(", ");
+    let speeds = match speeds {
+        0 => String::new(),
+        speeds => format!("; speed 0 to {speeds}"),
+    };
+    let colours = if colours { "" } else { "; no choice of colour" };
+    format!("{effects}{speeds}{colours}")
 }
 
 fn steps(field: InputField, step: u16) -> String {

@@ -1,0 +1,9 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore R60i NC (D1202C, (1202c))
+# firmware: 04.89
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/311
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 01 01 09 09 00 00 30 34 2e 38 39 30 34 2e 38 39 31 32 30 32 46 49 43 54 49 4f 4e 30 30 30 30 31 30 34 2e 38 39 09 fe fe 83 8c 88 80 79 7b 88 97 78 78 ff ff ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 0a f1 f0 66 66 f4 f4 42 43 33 00 41 01 00 01 00 00 00 32 01 01 00 01 01 03 00 5f 00 00 00 01 00 00 00 00 00 00 00 ff ff ff ff ff

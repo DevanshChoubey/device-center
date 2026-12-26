@@ -12,16 +12,16 @@ use super::frame::MessageType;
 use super::guard::{Dialect, check};
 use super::v1::{
     AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
-    NcAsmSetting, PairedHostRaw, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
-    SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
-    too_short,
+    NcAsmSetting, PairedHostRaw, PowerOffTime, READ_ONLY_MODEL, Request, Speak2ChatSensitivity,
+    Speak2ChatTimeout, SpeakToChatConfig, band_to_wire, battery_parts, bool_byte,
+    decode_device_info, decode_eq, too_short,
 };
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
 mod ten_band;
 
-pub(super) use ten_band::check_bands as check_ten_bands;
-pub use ten_band::{TEN_BANDS_READ_ONLY, TenBandPreset};
+pub use ten_band::{TEN_BAND_PRESETS, TEN_BANDS_READ_ONLY, TenBandPreset};
+pub(super) use ten_band::{check_bands as check_ten_bands, check_preset as check_ten_band_preset};
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
 const OP_GET_NC_ASM: u8 = 0x66;
@@ -79,8 +79,12 @@ const SUB_AUTO_POWER_OFF: u8 = 0x05;
 /// `PowerInquiredType::AUTO_POWER_OFF`, `ProtocolV2T1.hpp` L1330, 6d6296a). BudsLink and
 /// Gadgetbridge send 05 to every device. Read only.
 const SUB_POWER_OFF_TIMER: u8 = 0x04;
-/// `46`..`49`: voice notifications (`handleMessageType2` :1272).
+/// `46`..`49`: voice notifications (`handleMessageType2` :1272). BudsLink's sub-id for every model;
+/// no device is known to answer it.
 const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
+/// `46`..`49`: voice notifications of a device that lists [`FN2_VOICE_GUIDANCE`]. `47` ends with the
+/// language, `49` does not (docs/sony-id-audit.md).
+const SUB_VOICE_GUIDANCE: u8 = 0x01;
 /// Length of the ASCII address of a paired-host entry.
 const HOST_ADDRESS_LEN: usize = 17;
 /// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1042).
@@ -143,6 +147,10 @@ const FN_BATTERY_CASE_THD: u8 = 0x2A;
 const FN2_PAIRING_CLASSIC_BT: u8 = 0x30;
 const FN2_PAIRING_CLASS_OF_DEVICE_BT: u8 = 0x32;
 const FN2_PAIRING_CLASS_OF_DEVICE_LE: u8 = 0x33;
+/// T2 ids whose voice notifications are asked and set with sub-id 01: enxy0/omarchy-sony-xm5 34ef5c3
+/// HeadphoneState.cpp L826-830, mos9527 `ProtocolV2.hpp` L267-272 (5e02de2). The others, 0x40, 0x44
+/// and 0x45, have other sub-ids and one source.
+const FN2_VOICE_GUIDANCE: [u8; 2] = [0x41, 0x42];
 const FN_EQ_PRESET: u8 = 0x50;
 const FN_EQ_EBB: u8 = 0x51;
 const FN_EQ_NON_CUSTOMIZABLE: u8 = 0x52;
@@ -160,6 +168,18 @@ const FN_NC_MODE_SELECT: u8 = 0x69;
 // Our deviation: upstream asks on the model flags alone.
 const FN_AUTO_POWER_OFF: u8 = 0x24;
 const FN_AUTO_POWER_OFF_WEARING: u8 = 0x25;
+/// DSEE (`UPSCALING_AUTO_OFF`: mos9527 `ProtocolV2.hpp`, 5e02de2; `HeadphonesV2.cpp` L221 asks for it only
+/// when it is listed). A WF-C700N and a `LinkBuds` Clip list it (its device-support pages).
+const FN_UPSCALING_AUTO_OFF: u8 = 0xE2;
+
+/// Whether the device's T1 list names a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// It does.
+    Listed,
+    /// It does not, or no list arrived.
+    NotListed,
+}
 
 /// How the device's T1 list names automatic power off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +191,32 @@ pub enum PowerOffListing {
     Timer,
     /// Neither id.
     NotListed,
+}
+
+/// Whether the voice notifications are the ones two sources agree on (`SonyCaps::voice_guidance`),
+/// and the device's T2 list names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceListing {
+    /// No two sources agree on the command of this model.
+    NotOnModel,
+    /// They do, and the T2 list has not arrived.
+    Waiting,
+    /// They do; the T2 list does not name a type that is asked with sub-id 01.
+    NotListed,
+    /// They do, and the list names it.
+    Listed,
+}
+
+impl VoiceListing {
+    /// The state before the T2 list, for a model with these capabilities.
+    #[must_use]
+    pub fn of(caps: &SonyCaps) -> Self {
+        if caps.voice_guidance {
+            Self::Waiting
+        } else {
+            Self::NotOnModel
+        }
+    }
 }
 
 /// How the device's T1 list names the touch sensor setting.
@@ -210,11 +256,17 @@ pub struct Context {
     pub touch: TouchListing,
     /// Whether, and how, the device lists automatic power off.
     pub power_off: PowerOffListing,
+    /// Whether the device lists an equalizer; [`Context::eq_inquiry`] is a default when not.
+    pub equalizer: Listing,
+    /// Whether the device lists DSEE.
+    pub dsee: Listing,
     /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
     pub nc_cycle: bool,
     /// The model's equalizer has ten bands: an equalizer reply is read as one. Not from the
     /// support list, which does not say; the session sets it from the model table.
     pub ten_bands: bool,
+    /// Whether the voice notifications are read and set with sub-id 01.
+    pub voice: VoiceListing,
     /// The adaptive-ambient bytes the device last reported on this link; see [`AdaptiveAmbient`].
     pub adaptive: Option<AdaptiveAmbient>,
 }
@@ -265,8 +317,11 @@ impl Default for Context {
             connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
             power_off: PowerOffListing::NotListed,
+            equalizer: Listing::NotListed,
+            dsee: Listing::NotListed,
             nc_cycle: false,
             ten_bands: false,
+            voice: VoiceListing::NotOnModel,
             adaptive: None,
         }
     }
@@ -281,8 +336,19 @@ fn first_listed(list: &[u8], order: &[(u8, u8)]) -> Option<u8> {
 }
 
 impl Context {
-    /// Reads the T2 support-function ids: which paired-host list the device answers.
+    /// Reads the T2 support-function ids: which paired-host list the device answers, and whether it
+    /// has the voice notifications this app knows.
     pub fn learn_t2(&mut self, t2: &[u8]) {
+        self.voice = match self.voice {
+            VoiceListing::NotOnModel => VoiceListing::NotOnModel,
+            VoiceListing::Waiting | VoiceListing::NotListed | VoiceListing::Listed => {
+                if t2.iter().any(|id| FN2_VOICE_GUIDANCE.contains(id)) {
+                    VoiceListing::Listed
+                } else {
+                    VoiceListing::NotListed
+                }
+            }
+        };
         self.connection_type = first_listed(
             t2,
             &[
@@ -294,9 +360,43 @@ impl Context {
         .unwrap_or(HOSTS_CLASS_OF_DEVICE);
     }
 
+    /// Whether the equalizer of a model with these capabilities is read and set. A ten-band one must be
+    /// listed, as a type a ten-band model is known to use; a model whose settings go by the list
+    /// ([`SonyCaps::by_list`]) must list one too.
+    #[must_use]
+    pub fn has_equalizer(&self, caps: &SonyCaps) -> bool {
+        let listed = self.equalizer == Listing::Listed;
+        if caps.equalizer_ten_bands {
+            listed && ten_band::is_known_type(self.eq_inquiry)
+        } else {
+            listed || !caps.by_list
+        }
+    }
+
+    /// Whether DSEE is read and set on a model with these capabilities ([`SonyCaps::by_list`]).
+    #[must_use]
+    pub fn has_dsee(&self, caps: &SonyCaps) -> bool {
+        self.dsee == Listing::Listed || !caps.by_list
+    }
+
     /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430).
     pub fn from_support(t1: &[u8]) -> Context {
+        let listing = |ids: &[u8]| {
+            if t1.iter().any(|id| ids.contains(id)) {
+                Listing::Listed
+            } else {
+                Listing::NotListed
+            }
+        };
         Context {
+            equalizer: listing(&[
+                FN_EQ_PRESET,
+                FN_EQ_EBB,
+                FN_EQ_NON_CUSTOMIZABLE,
+                FN_EQ_AND_ERRORCODE,
+                FN_EQ_CUSTOM,
+            ]),
+            dsee: listing(&[FN_UPSCALING_AUTO_OFF]),
             listed: !t1.is_empty(),
             battery_single: first_listed(
                 t1,
@@ -344,6 +444,7 @@ impl Context {
             },
             nc_cycle: t1.contains(&FN_NC_MODE_SELECT),
             ten_bands: false,
+            voice: VoiceListing::NotOnModel,
             adaptive: None,
         }
     }
@@ -390,6 +491,12 @@ pub const NO_POWER_OFF: &str = "the device lists no automatic power off";
 /// The error for a change of automatic power off on a device that has only a timer: no second
 /// source has the command.
 pub const POWER_OFF_TIMER_READ_ONLY: &str = ADAPTIVE_AMBIENT;
+/// The error for a voice-notifications request on a device that did not list it.
+pub const NO_VOICE: &str = "the device lists no voice notifications setting";
+/// The error for an equalizer request on a device that must list one and does not.
+pub const NO_EQUALIZER: &str = "the device lists no equalizer setting this app knows";
+/// The error for a DSEE request on a device that must list it and does not.
+pub const NO_DSEE: &str = "the device lists no DSEE setting";
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
@@ -397,6 +504,9 @@ pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 /// second, independent source confirms the command. Its state is read.
 pub const ADAPTIVE_AMBIENT: &str =
     "Not confirmed on this model yet, so Device Center only shows it.";
+
+/// The error for a noise-control write of type `0x16` on a model without two sources for it.
+const NC_BYTE_READ_ONLY: &str = ADAPTIVE_AMBIENT;
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
@@ -439,6 +549,7 @@ pub(super) fn build_unguarded(
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
     request.check_writable(caps)?;
+    check_listed(request, caps, context)?;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
         Request::Firmware => Ok(vec![OP_GET_DEVICE_INFO, VALUE_FW_VERSION]),
@@ -458,6 +569,7 @@ pub(super) fn build_unguarded(
         Request::SetEqPreset(_) | Request::SetEqBands { .. } if context.ten_bands => {
             not_ported("the presets of a ten-band equalizer cannot be chosen yet")
         }
+        Request::SetTenBandPreset(preset) => ten_band::set_preset(*preset, caps, context),
         Request::SetTenBands(bands) => ten_band::set_bands(bands, caps, context),
         Request::SetEqPreset(preset) => {
             Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
@@ -489,6 +601,7 @@ pub(super) fn build_unguarded(
             config.timeout.code(),
         ]),
         Request::PauseWhenTakenOff => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_PAUSE]),
+        Request::SetPauseWhenTakenOff(_) if caps.pause_read_only => not_ported(READ_ONLY_MODEL),
         Request::SetPauseWhenTakenOff(on) => {
             Ok(vec![OP_SET_SYSTEM_PARAM, SUB_PAUSE, u8::from(!*on)])
         }
@@ -498,9 +611,10 @@ pub(super) fn build_unguarded(
         Request::SetDsee(on) => Ok(vec![OP_SET_AUDIO_PARAM, SUB_DSEE, u8::from(*on)]),
         // `_getVoiceNotifications` :788; `setVoiceNotifications` :811 sends the inverted
         // "disable" flag.
-        Request::VoiceNotifications => Ok(vec![OP_GET_VOICE, SUB_VOICE_NOTIFICATIONS]),
+        Request::VoiceNotifications => Ok(vec![OP_GET_VOICE, voice_sub(caps, context)?]),
         Request::SetVoiceNotifications(on) => {
-            Ok(vec![OP_SET_VOICE, SUB_VOICE_NOTIFICATIONS, u8::from(!*on)])
+            let sub = voice_sub(caps, context)?;
+            Ok(vec![OP_SET_VOICE, sub, u8::from(!*on)])
         }
         // `_getDeviceList` :1011.
         Request::PairedHosts => Ok(vec![OP_GET_PERI_PARAM, context.connection_type]),
@@ -519,6 +633,37 @@ pub(super) fn build_unguarded(
         }
         Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
     }
+}
+
+/// Refuses the equalizer and DSEE of a model that must list them, when its list does not.
+fn check_listed(request: &Request, caps: &SonyCaps, context: &Context) -> Result<(), MessageError> {
+    let equalizer = matches!(
+        request,
+        Request::Equalizer
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SetTenBands(_)
+            | Request::SetTenBandPreset(_)
+    );
+    if equalizer && !context.has_equalizer(caps) {
+        return Err(MessageError::NotListed { what: NO_EQUALIZER });
+    }
+    if matches!(request, Request::Dsee | Request::SetDsee(_)) && !context.has_dsee(caps) {
+        return Err(MessageError::NotListed { what: NO_DSEE });
+    }
+    Ok(())
+}
+
+/// The sub-id of the voice notifications. A model no two sources agree on keeps BudsLink's, which the
+/// wire guard refuses.
+fn voice_sub(caps: &SonyCaps, context: &Context) -> Result<u8, MessageError> {
+    if !caps.voice_guidance {
+        return Ok(SUB_VOICE_NOTIFICATIONS);
+    }
+    if context.voice != VoiceListing::Listed {
+        return Err(MessageError::NotListed { what: NO_VOICE });
+    }
+    Ok(SUB_VOICE_GUIDANCE)
 }
 
 fn get_battery(kind: BatteryKind, context: &Context) -> Result<Vec<u8>, MessageError> {
@@ -629,6 +774,9 @@ fn set_nc_asm(
     if asm == ASM_NA && !caps.adaptive_ambient_writes {
         return not_ported(ADAPTIVE_AMBIENT);
     }
+    if asm == ASM_DUAL_SINGLE && !caps.dual_single_writes {
+        return not_ported(NC_BYTE_READ_ONLY);
+    }
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let mode = setting.mode;
     if no_nc && mode == ListeningMode::NoiseCancelling {
@@ -656,6 +804,10 @@ fn set_nc_asm(
         } else {
             0x02
         });
+    }
+    // Always both microphones: the other value, wind noise reduction, has one source.
+    if asm == ASM_DUAL_SINGLE {
+        out.push(NC_ON_DUAL);
     }
     out.push(u8::from(setting.focus_on_voice));
     out.push(as_sent(setting).ambient_level);
@@ -797,6 +949,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::SetEqPreset(_)
         | Request::SetEqBands { .. }
         | Request::SetTenBands(_)
+        | Request::SetTenBandPreset(_)
         | Request::SpeakToChat
         | Request::SetSpeakToChat(_)
         | Request::SpeakToChatConfig
@@ -854,8 +1007,8 @@ pub fn decode(
         },
         MessageType::Command2 => match opcode {
             OP_RET_SUPPORT => decode_support(payload).map(Message::SupportFunctions2),
-            OP_RET_VOICE => decode_voice_notifications(payload, false),
-            OP_NTFY_VOICE => decode_voice_notifications(payload, true),
+            OP_RET_VOICE => decode_voice_notifications(payload, context, false),
+            OP_NTFY_VOICE => decode_voice_notifications(payload, context, true),
             OP_RET_PERI_PARAM => decode_paired_hosts(payload, false),
             OP_NTFY_PERI_PARAM => decode_paired_hosts(payload, true),
             other => Ok(unknown(other, payload)),
@@ -865,16 +1018,25 @@ pub fn decode(
 }
 
 // `_parseVoiceNotifications` :798: `47 03 d [x]`, length 3 or 4; `d` is the "disable" flag
-// (booleanFromByte). Sub-type 20 (volume) and any other sub-type are not ported: `Unknown`.
-fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+// (booleanFromByte). Sub-type 01 is the same on a device whose list names it, on a model two sources
+// agree on (docs/sony-id-audit.md). Sub-type 20 (volume) and any other sub-type are not ported: `Unknown`.
+fn decode_voice_notifications(
+    payload: &[u8],
+    context: &Context,
+    pushed: bool,
+) -> Result<Message, MessageError> {
+    if payload.get(1) == Some(&SUB_VOICE_GUIDANCE) && context.voice != VoiceListing::Listed {
+        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+    }
     match payload {
-        [_, SUB_VOICE_NOTIFICATIONS, disable] | [_, SUB_VOICE_NOTIFICATIONS, disable, _] => {
+        [_, SUB_VOICE_NOTIFICATIONS | SUB_VOICE_GUIDANCE, disable]
+        | [_, SUB_VOICE_NOTIFICATIONS | SUB_VOICE_GUIDANCE, disable, _] => {
             Ok(Message::VoiceNotifications {
                 enabled: !bool_byte(*disable, "voice notifications")?,
                 pushed,
             })
         }
-        [_, SUB_VOICE_NOTIFICATIONS, ..] => Err(too_short(payload)),
+        [_, SUB_VOICE_NOTIFICATIONS | SUB_VOICE_GUIDANCE, ..] => Err(too_short(payload)),
         _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
     }
 }
@@ -1232,6 +1394,8 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
 
 #[cfg(test)]
 mod dual_single_tests;
+#[cfg(test)]
+mod opened_tests;
 #[cfg(test)]
 mod touch_tests;
 

@@ -25,8 +25,6 @@ use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
-/// Why dynamic bass is read only on the Nord Buds 4.
-const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
 /// Why dual connection is read only while the capabilities are not read, on a `OnePlus` page.
 const ONEPLUS_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
 /// The same, on a Realme page.
@@ -121,18 +119,19 @@ fn nord_buds_4_page_has_its_settings() {
         "Controls",
         "In-ear detection",
         "Dual connection",
-        "Every setting shows what the earbuds last confirmed.",
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.",
         "About",
     ] {
         assert!(rig.has(text), "{text}");
     }
+    // Since 2026-12-26 a switch, by the maker's own list (`guard::official`).
+    assert!(!rig.switch_on("Dynamic bass"));
     // a row's line is the description of its title
     for (title, sub) in [
         (
             "In-ear detection",
             "The earbuds pause music when one comes out",
         ),
-        ("Dynamic bass", DYNAMIC_BASS_LINE),
         ("Dual connection", ONEPLUS_DUAL_LINE),
     ] {
         assert_eq!(rig.sub_of(title).as_deref(), Some(sub), "{title}");
@@ -339,33 +338,47 @@ fn unconfirmed(fixture: &str) -> Rig {
     rig
 }
 
-// `oppo-unconf`: an OPPO Enco X3s (derived-private: PN-OPPO-210; the session's values are the
-// fixture's synthetic inputs: Adaptive, game mode on, the other switches off). Each value is a row
-// with no control, its equalizer (presets not ported yet) is no row, and the footnote says why.
+// An OPPO Enco X3s (derived-private: PN-OPPO-210; the session's values are the fixture's synthetic inputs:
+// Adaptive, preset 1, game mode on, the other switches off). Only the maker's own list opens its noise control,
+// equalizer and some switches (docs/oppo-id-audit.md, "Opened by the maker's own list"): they have their controls, every other
+// value is a row with no control, and the footnote says that nobody is known to have tried them.
 #[test]
-fn an_unconfirmed_oppo_model_shows_its_values_only() {
+fn a_model_opened_by_the_makers_list_says_that_nobody_tried_it() {
     let mut rig = unconfirmed("oppo_x3s_unconfirmed_derived.txt");
     assert!(rig.has("Studio Cans"));
     assert!(rig.has("OPPO Enco X3s"), "the model, with its brand");
     assert!(!rig.has(NOTICE), "the values in place of the notice");
-    assert!(rig.has(&unconfirmed_note("Enco X3s", "OPPO")));
+    assert!(!rig.has(&unconfirmed_note("Enco X3s", "OPPO")));
     assert!(!rig.has(W3_WORDS));
+    assert_eq!(
+        rig.drawn_mode_status(),
+        line("Adaptive \u{b7} confirmed by the device")
+    );
     let mut shown = painted(&rig);
     // Controls is under the first window height
     to_the_end(&mut rig);
     shown.extend(painted(&rig));
-    for text in ["Noise control", "Adaptive", "Game mode", "On", "Off"] {
+    for text in [
+        "Noise control",
+        "Ultimate sound",
+        "Thundering bass",
+        "Dynaudio featured",
+        "Game mode",
+        "On",
+        "Off",
+    ] {
         assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
     }
-    assert!(
-        !shown.iter().any(|t| t == "EQ preset"),
-        "an equalizer that is not read"
-    );
-    // no control: no strip, slider or switch
-    assert_eq!(rig.drawn_mode_status(), None);
+    assert!(rig.has("As far as we know, nobody has tried these changes on this model yet: noise control, the EQ preset, in-ear detection, game mode, dual connection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. When dual connection is changed, the earbuds may disconnect for a moment. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+    // Game mode waits for what the earbuds list on the link, and 3D audio stays a value: no slider or switch.
     assert_eq!(rig.sliders().len(), 0);
-    for title in ["Game mode", "In-ear detection", "Spatial audio"] {
-        assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+    for (title, switches) in [
+        ("Game mode", 0),
+        ("In-ear detection", 1),
+        ("Spatial audio", 0),
+    ] {
+        let drawn = rig.count_with_role(Role::CheckBox, title);
+        assert_eq!(drawn, switches, "{title}");
     }
     assert!(rig.has("About"));
 }
@@ -373,7 +386,7 @@ fn an_unconfirmed_oppo_model_shows_its_values_only() {
 // `oppo-unconf-noise`: an OPPO Enco Free4 Dynaudio, whose noise control an owner set and read back (docs/oppo-id-audit.md, "Noise control
 // of three unconfirmed models"). The strip has the modes that were, and the other settings stay values.
 #[test]
-fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
+fn a_model_whose_noise_control_was_read_back_has_the_strip() {
     #[cfg(feature = "snapshots")]
     let mut results = egui_kittest::SnapshotResults::new();
     for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
@@ -397,10 +410,18 @@ fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control is confirmed on the Enco Free4 Dynaudio, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        // In-ear detection, game mode, dual connection and the hearing profile: section "Opened with two public sources". Two
+        // of them wait for what the earbuds list on the link, and this link lists nothing. The equalizer: "Opened by
+        // the maker's own list".
+        assert!(rig.has("Only noise control, in-ear detection, game mode, dual connection and the hearing profile are confirmed on the Enco Free4 Dynaudio. As far as we know, nobody has tried these changes on this model yet: the EQ preset. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
         assert!(!rig.has(&unconfirmed_note("Enco Free4 Dynaudio", "OPPO")));
-        for title in ["Game mode", "In-ear detection", "Spatial audio"] {
-            assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+        for (title, switches) in [
+            ("Game mode", 0),
+            ("In-ear detection", 1),
+            ("Spatial audio", 0),
+        ] {
+            let drawn = rig.count_with_role(Role::CheckBox, title);
+            assert_eq!(drawn, switches, "{title}");
         }
         #[cfg(feature = "snapshots")]
         results.extend(rig.take_snapshot_results());
@@ -435,7 +456,7 @@ fn a_model_whose_presets_were_read_back_has_their_chips() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control and the EQ preset are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        assert!(rig.has("Only noise control, the EQ preset and dual connection are confirmed on the Enco X3. As far as we know, nobody has tried these changes on this model yet: in-ear detection and the hearing profile. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. Device Center shows the other settings and does not change them. Change them in the OPPO app."));
         #[cfg(feature = "snapshots")]
         results.extend(rig.take_snapshot_results());
     }

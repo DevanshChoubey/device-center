@@ -19,15 +19,15 @@
 use thiserror::Error;
 
 use super::eq::{EqChange, EqPreset};
-use super::messages::{GestureAction, ModeField, Request, SoundcoreAutoPowerOff};
+use super::messages::{GestureAction, ModeField, NcMode, Request, SoundcoreAutoPowerOff};
 use super::models::{Flag, Press, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
 pub use lists::{
-    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, OFF_ACTIONS, OFF_FLAGS, OFF_MODELS,
-    OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
+    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, NOT_TRIED, OFF_ACTIONS, OFF_FLAGS, OFF_MODELS,
+    OFF_NC_MODES, OFF_OWN_CURVES, OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -81,6 +81,25 @@ pub struct ModelSend {
     pub first: &'static str,
     /// The second source, for this model.
     pub second: Source,
+    /// What kind of evidence the two are.
+    pub kind: SourceKind,
+}
+
+/// What a change of a model rests on (rule H2; `docs/soundcore-id-audit.md` has the same per row). The owner's rule of 2026-12-25: one official source is
+/// enough, and where there is none two separate ones must agree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    /// The maker's app, read or recorded by somebody who names it and the place in it.
+    Official {
+        /// The app and its version.
+        app: &'static str,
+        /// The place in it.
+        place: &'static str,
+    },
+    /// A run with a real device of the model: a recording in this repository, or a change that was read back.
+    Seen,
+    /// Two projects that do not take it from each other, or of which one saw a real device of the model take it.
+    Separate,
 }
 
 /// The parts of noise control that a model listed by its commands (`Sends::Only`) may have changed. The command `06 81` carries the whole
@@ -115,6 +134,19 @@ pub struct FieldSend {
     pub first: &'static str,
     /// The second source, for this model.
     pub second: Source,
+    /// What kind of evidence the two are.
+    pub kind: SourceKind,
+}
+
+/// A model whose equalizer takes presets, and an own curve only in one source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffOwnCurve {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// What the sources have.
+    pub others: &'static str,
+    /// Why it is off, as the start of a sentence for the user.
+    pub reason: &'static str,
 }
 
 /// A model that is recognised but sent nothing.
@@ -159,6 +191,19 @@ pub struct OffPowerOff {
     pub model: SoundcoreModelId,
     /// The value.
     pub value: SoundcoreAutoPowerOff,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A kind of noise cancelling that is shown and not set on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffNcMode {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The kind.
+    pub mode: NcMode,
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -332,6 +377,12 @@ pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
     )
 }
 
+/// Whether no source says that a real one of this model took a change ([`NOT_TRIED`]).
+#[must_use]
+pub fn not_tried(model: &SoundcoreModel) -> bool {
+    NOT_TRIED.contains(&model.id)
+}
+
 /// Why nothing is sent to `model`, if it is turned off.
 #[must_use]
 pub fn model_off(model: &SoundcoreModel) -> Option<&'static str> {
@@ -423,10 +474,27 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .iter()
             .find(|o| o.preset == *preset && !o.recorded_for.contains(&model.id))
             .map(|o| o.reason),
+        Request::SetEqualizerDrc(EqChange::Custom(_))
+        | Request::SetEqualizerWithHearing {
+            change: EqChange::Custom(_),
+            ..
+        } => OFF_OWN_CURVES
+            .iter()
+            .find(|o| o.model == model.id)
+            .map(|o| o.reason),
         Request::SetSoundModes(block) => block
             .changed()
             .into_iter()
-            .find_map(|field| mode_field_off(model, field))
+            .find_map(|field| {
+                mode_field_off(model, field).or_else(|| {
+                    // a kind the device is in already goes back with a change of the mode
+                    let new = block.nc_mode.filter(|_| field == ModeField::NcMode);
+                    OFF_NC_MODES
+                        .iter()
+                        .find(|o| o.model == model.id && Some(o.mode) == new)
+                        .map(|o| o.reason)
+                })
+            })
             .or_else(|| carried_off(model, &block.raw)),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::SetAutoPowerOff(value) => OFF_POWER_OFF
@@ -438,15 +506,7 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .filter(|o| o.model == model.id && o.press == button.press)
             .find(|o| o.actions.contains(action))
             .map(|o| o.reason),
-        Request::GetState
-        | Request::GetLdac
-        | Request::GetHosts
-        | Request::SetCycle { .. }
-        | Request::SetEqualizerDrc(EqChange::Custom(_))
-        | Request::SetEqualizerWithHearing {
-            change: EqChange::Custom(_),
-            ..
-        } => None,
+        Request::GetState | Request::GetLdac | Request::GetHosts | Request::SetCycle { .. } => None,
     };
     match model_off(model).or(off) {
         Some(reason) => Err(Refusal::Disabled { reason }),

@@ -89,6 +89,11 @@ fn whole(s: &InputSnapshot) -> Value {
                     one.insert("read_only".to_owned(), json!(why));
                 } else if settings.not_tried.contains(&offer.field) {
                     one.insert("not_tried".to_owned(), json!(true));
+                } else if matches!(offer.field, InputField::Light(_))
+                    && !settings.new_effects.is_empty()
+                {
+                    let words = settings.new_effects.iter().map(|e| effect_word(*e));
+                    one.insert("effects_not_tried".to_owned(), words.collect());
                 }
                 if offer.read_only.is_none() && !offer.kept {
                     one.insert("kept".to_owned(), json!(false));
@@ -97,6 +102,9 @@ fn whole(s: &InputSnapshot) -> Value {
             })
             .collect();
         o.insert("settings".to_owned(), Value::Array(list));
+        if let Some(why) = settings.left_out {
+            o.insert("left_out".to_owned(), json!(why));
+        }
     }
     if let Some(k) = &s.keys {
         let mut all = keys(k);
@@ -105,6 +113,9 @@ fn whole(s: &InputSnapshot) -> Value {
         }
         if s.media_not_tried().is_some() {
             all.insert("media_not_tried".to_owned(), json!(true));
+        }
+        if s.layer_unsure().is_some() {
+            all.insert("layer_unsure".to_owned(), json!(true));
         }
         if let Some(why) = k.other_keys {
             all.insert("other_keys".to_owned(), json!(why));
@@ -235,7 +246,9 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
-        InputSetting::WheelRelease(v) | InputSetting::WheelStage(v) => json!(v),
+        InputSetting::WheelRelease(v)
+        | InputSetting::WheelForce(v)
+        | InputSetting::WheelStage(v) => json!(v),
         InputSetting::PointerSpeed(v) => json!(v),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
@@ -246,6 +259,8 @@ fn value(setting: &InputSetting) -> Value {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)

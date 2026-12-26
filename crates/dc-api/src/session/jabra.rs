@@ -257,11 +257,11 @@ impl Session {
         if self.model.has_hear_through_level() {
             self.ask(Request::Level);
         }
-        self.ask(Request::Equalizer);
-        if self.model.has_switches() {
-            for switch in Switch::ALL {
-                self.ask(Request::Switch(switch));
-            }
+        if self.model.reads_equalizer() {
+            self.ask(Request::Equalizer);
+        }
+        for switch in self.model.switches() {
+            self.ask(Request::Switch(*switch));
         }
     }
 
@@ -513,9 +513,9 @@ impl Session {
         self.state.send_modify(|s| jabra_unrecognised(s, reason));
     }
 
-    /// Whether this model says whose level it reports. The case always has its own.
+    /// Whether this model says whose level it reports. The case and a headset always have their own.
     fn tells(&self, part: Part) -> bool {
-        part == Part::Case || self.model.has_settings()
+        matches!(part, Part::Case | Part::Single) || self.model.has_settings()
     }
 
     /// Puts the levels on the parts they belong to.
@@ -536,7 +536,7 @@ impl Session {
                     Part::Case => levels.case,
                     Part::Left => earbud(levels, link, Side::Left),
                     Part::Right => earbud(levels, link, Side::Right),
-                    Part::Single => None,
+                    Part::Single => Some(levels.holder),
                 };
                 if self.tells(part.part) {
                     part.reading = battery(level, freshness);

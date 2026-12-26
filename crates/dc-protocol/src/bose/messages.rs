@@ -1124,6 +1124,8 @@ mod tests {
             BoseModelId::QcHeadphones,
             BoseModelId::QcEarbuds,
             BoseModelId::UltraOpen,
+            // Its modes are offered since 2026-12-25, so their block is listened to.
+            BoseModelId::QcHeadphones2,
         ] {
             let caps = &model_by_id(id).caps;
             assert_eq!(notification_blocks(caps), [0x80, 0x00, 0x02, 0x27]);
@@ -1131,7 +1133,6 @@ mod tests {
         for id in [
             BoseModelId::Qc35,
             BoseModelId::Qc35Ii,
-            BoseModelId::QcHeadphones2,
             BoseModelId::SportEarbuds,
             BoseModelId::Nc700,
         ] {

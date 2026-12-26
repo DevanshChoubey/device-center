@@ -336,6 +336,7 @@ impl Dialog for Talk {
             values: values.collect(),
             offers,
             not_tried,
+            new_effects: Vec::new(),
             stored: None,
         }
     }

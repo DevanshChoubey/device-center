@@ -10,12 +10,14 @@
 //! | Aerox 9 Wireless | `EA page`, `AA page` by cable | the command, then the 6, 6 or 8 buttons of that page |
 //! | Aerox 3 Wireless Gen 2 | `EA`, `AA` by cable | the command, then 8 buttons |
 //! | Rival Pro | `AA` | `AA 00`, then 8 buttons |
+//! | Rival 3 Gen 2 | `AA` | the command, then 8 buttons |
 //!
 //! The change is the same without bit 7, and always of a whole page. The buttons that are not to be changed go back in it
 //! as they were read a moment before, without the bytes that mean nothing. An answer does not name its page: a page is asked only when no answer about the
 //! one before can come any more.
 //!
-//! The command that saves is never sent, so the mouse forgets a change when it is switched off.
+//! The command that saves is never sent, so a mouse can forget a change when it is switched off. A Rival 3 Gen 2 stores
+//! its buttons together with its DPI, so there a change can stay (`docs/input-id-audit.md`).
 //!
 //! Sources, facts only: `docs/input-id-audit.md`, `docs/research/input/steelseries.md`.
 
@@ -76,7 +78,8 @@ struct Mouse {
 
 static MICE: &[Mouse] = &[
     Mouse {
-        products: &[0x1858, 0x185A, 0x1874, 0x1876],
+        // Not the `WoW` Edition: [`super::left_out`].
+        products: &[0x1858, 0x185A],
         seen: &[0x1858, 0x185A],
         layout: Layout::Aerox9Wireless,
         pages: &[6, 6, 8],
@@ -118,6 +121,14 @@ static MICE: &[Mouse] = &[
         layout: Layout::RivalPro,
         pages: &[8],
         status: 1,
+        names: EIGHT,
+    },
+    Mouse {
+        products: &[0x1870],
+        seen: &[],
+        layout: Layout::Rival3Gen2,
+        pages: &[8],
+        status: 0,
         names: EIGHT,
     },
 ];
@@ -506,6 +517,7 @@ impl Buttons {
             media_not_tried: false,
             firmware: None,
             layer_not_tried: false,
+            layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
             raw,

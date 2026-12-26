@@ -6,12 +6,15 @@
 //! `Unsupported`. This module is the only place a front end imports Huawei types from.
 
 use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::huawei::evidence::{AGREED, What, agreed};
 use dc_protocol::huawei::models::{Maker, Second, model_by_name};
+use dc_protocol::wire::Basis;
 
 pub use dc_protocol::huawei::messages::{CancellingLevel, EqPreset, NoiseMode};
 pub use dc_protocol::huawei::models::{Feature, HuaweiModel};
 
 use crate::DeviceSnapshot;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::{time_out, update};
 
 /// The readings only Huawei and Honor earbuds have. What a model lacks is `Unsupported` with the
@@ -31,6 +34,9 @@ pub struct HuaweiReadings {
     pub low_latency: Reading<WriteState<bool>>,
     /// The equalizer preset.
     pub eq_preset: Reading<WriteState<EqPreset>>,
+    /// The numbers of the presets the earbuds say they offer; empty while they have not said.
+    #[serde(default)]
+    pub eq_offered: Vec<u8>,
 }
 
 /// A setting a front end can ask Huawei or Honor earbuds to change.
@@ -79,6 +85,103 @@ pub fn refuses(model: &HuaweiModel, feature: Feature) -> Option<&'static str> {
     model
         .nothing_sent()
         .or_else(|| model.never_changes(feature))
+}
+
+/// Why a change is refused while the earbuds hold another value than this app can set.
+const NO_WAY_BACK: &str =
+    "the earbuds use a value device-center could not set again, so it does not replace it";
+
+/// Why no preset can be chosen on earbuds that do not list theirs.
+const NO_LIST: &str = "the earbuds did not say which equalizer presets they have";
+
+/// The equalizer presets to offer: the model's, and of these only what the earbuds list themselves.
+#[must_use]
+pub fn presets(model: &HuaweiModel, readings: &HuaweiReadings) -> Vec<EqPreset> {
+    let offered = &readings.eq_offered;
+    model
+        .presets
+        .iter()
+        .filter(|(_, number)| offered.is_empty() || offered.contains(number))
+        .map(|(preset, _)| *preset)
+        .collect()
+}
+
+/// That nobody has tried some changes on this model, and that they come from the maker's own app where
+/// that is so; `None` where a project saw each of them work on a real pair.
+#[must_use]
+pub fn settings_not_tried(model: &HuaweiModel) -> Option<String> {
+    let new: Vec<_> = AGREED
+        .iter()
+        .filter(|a| a.model == model.name && !a.tried)
+        .filter_map(|a| match a.what {
+            What::Has(feature) => Some((name(feature)?, a.basis)),
+            What::Batteries => None,
+        })
+        .collect();
+    if new.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = new.iter().map(|(name, _)| *name).collect();
+    let official = new
+        .iter()
+        .all(|(_, basis)| matches!(basis, Basis::Official { .. }));
+    let from = if official {
+        " They come from the maker's own app."
+    } else {
+        ""
+    };
+    Some(format!(
+        "{NOT_TRIED_START} these changes on this model yet: {}.{from} A change counts only when the \
+         earbuds confirm it.",
+        names.join(", ")
+    ))
+}
+
+/// A setting in the words of the page; which earbud is worn is none.
+const fn name(feature: Feature) -> Option<&'static str> {
+    match feature {
+        Feature::NoiseControl => Some("noise control"),
+        Feature::CancellingLevel => Some("noise cancelling level"),
+        Feature::InEar => None,
+        Feature::WearDetection => Some("wearing detection"),
+        Feature::LowLatency => Some("low latency"),
+        Feature::Equalizer => Some("equalizer"),
+    }
+}
+
+/// Why `feature` cannot be changed while the device reports these readings, or `None`. A change
+/// without frames recorded from the model is made only from a value this app can also put back, so not
+/// from a curve of the user's own, and a preset only where the earbuds list theirs.
+#[must_use]
+pub fn no_way_back(
+    model: &HuaweiModel,
+    feature: Feature,
+    readings: &HuaweiReadings,
+) -> Option<&'static str> {
+    agreed(model.name, What::Has(feature))?;
+    let unlisted = feature == Feature::Equalizer
+        && shown(&readings.eq_preset).is_some()
+        && readings.eq_offered.is_empty();
+    if unlisted {
+        return Some(NO_LIST);
+    }
+    let stuck = match feature {
+        Feature::Equalizer => {
+            shown(&readings.eq_preset).is_some_and(|p| model.preset_number(*p).is_none())
+        }
+        Feature::CancellingLevel => {
+            shown(&readings.cancelling_level).is_some_and(|level| !model.levels.contains(level))
+        }
+        // Every mode and both positions of a switch are there.
+        Feature::NoiseControl | Feature::InEar | Feature::WearDetection | Feature::LowLatency => {
+            false
+        }
+    };
+    stuck.then_some(NO_WAY_BACK)
+}
+
+fn shown<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
+    reading.value().map(WriteState::shown)
 }
 
 /// The noise control modes the model takes, in the order to show them.
@@ -156,6 +259,7 @@ impl HuaweiReadings {
             wear_detection: of(model, Feature::WearDetection, why),
             low_latency: of(model, Feature::LowLatency, why),
             eq_preset: of(model, Feature::Equalizer, why),
+            eq_offered: Vec::new(),
         }
     }
 
@@ -173,6 +277,7 @@ impl HuaweiReadings {
             wear_detection,
             low_latency,
             eq_preset,
+            eq_offered: _,
         } = self;
         stale(noise_control, since, end_writes);
         stale(cancelling_level, since, end_writes);

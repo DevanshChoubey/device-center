@@ -256,7 +256,6 @@ fn the_6_play_changes_its_preset_latency_and_gestures() {
             GestureAction::NoAction
         ))
     );
-    // Touch and hold has no "Nothing": the sources disagree on its number.
     let hold = choice(&s, "Right touch and hold");
     assert_eq!(on(&hold), ["Volume down"]);
     assert_eq!(
@@ -266,7 +265,9 @@ fn the_6_play_changes_its_preset_latency_and_gestures() {
             "Previous track",
             "Next track",
             "Volume up",
-            "Volume down"
+            "Volume down",
+            "Nothing",
+            "Voice assistant"
         ]
     );
 }
@@ -320,15 +321,15 @@ fn a_gesture_that_waits_is_marked_on_its_own_row() {
 fn a_value_that_is_no_option_is_said_and_selects_none() {
     let mut s = play();
     let mut g = taps();
-    g[3].left = GestureAction::Unknown(8);
+    g[2].left = GestureAction::Unknown(7);
     let x = readings(&mut s);
     x.gestures = live(g);
     x.eq_preset = live(EqPreset::Custom);
-    let hold = choice(&s, "Left touch and hold");
-    assert!(on(&hold).is_empty() && hold.enabled);
+    let triple = choice(&s, "Left triple tap");
+    assert!(on(&triple).is_empty() && triple.enabled);
     assert_eq!(
-        hold.notes,
-        ["Left touch and hold: unrecognised value (0x08). No option is selected."]
+        triple.notes,
+        ["Left triple tap: unrecognised value (0x07). No option is selected."]
     );
     let eq = choice(&s, "EQ preset");
     assert_eq!(on(&eq), [] as [&str; 0]);
@@ -399,12 +400,13 @@ fn the_6_pro_switches_noise_control_and_only_reads_low_latency() {
     let low = value(&s, "Low latency");
     assert_eq!(low.value.as_deref(), Some("Off"));
     assert_eq!(low.sub.as_deref(), Some(NOT_CHANGED));
-    let hold = value(&s, "Left touch and hold");
-    assert_eq!(hold.value.as_deref(), Some("Volume up"));
-    assert_eq!(hold.sub.as_deref(), Some(NOT_CHANGED));
-    // "Nothing" is offered only where both sources have it.
-    assert_eq!(choice(&s, "Left single tap").options.len(), 6);
-    assert_eq!(choice(&s, "Left double tap").options.len(), 5);
+    let hold = choice(&s, "Left touch and hold");
+    assert_eq!(labels(&hold), ["Voice assistant", "Noise control"]);
+    assert_eq!(choice(&s, "Left double tap").options.len(), 6);
+    // The vendor's list has no "Nothing" on the double tap of the 5 Pro.
+    let five = buds("Redmi Buds 5 Pro");
+    assert_eq!(choice(&five, "Left single tap").options.len(), 6);
+    assert_eq!(choice(&five, "Left double tap").options.len(), 5);
 
     // A change that waits, and one that was not confirmed (rule A5).
     readings(&mut s).noise_control = read(WriteState::Pending {
@@ -424,14 +426,14 @@ fn the_6_pro_switches_noise_control_and_only_reads_low_latency() {
     assert_eq!(m.retry, noise(NoiseControl::Off));
 }
 
-// provenance: docs/xiaomi-id-audit.md "Changes per model", the Redmi Buds 6 Lite's row
+// provenance: docs/xiaomi-id-audit.md "Changes per model", the Redmi Buds 3 Pro's row
 #[test]
 fn gestures_that_never_change_say_so_once() {
-    let mut s = buds("Redmi Buds 6 Lite");
+    let mut s = buds("Redmi Buds 3 Pro");
     let (cards, note) = groups(&s);
     assert_eq!(note, ONLY_SHOWN_NOTE);
     assert!(cards.iter().all(|g| g.note.is_none()));
-    assert!(choice(&s, "EQ preset").enabled);
+    assert!(matches!(&rows(&s)[0], Row::ModeStrip(m) if m.write(0).is_some()));
 
     // A lost link has a footnote of its own: each earbud's card says why then.
     s.link = LinkState::Lost {
@@ -507,7 +509,7 @@ fn a_setting_the_model_does_not_list_has_no_row() {
 
 #[test]
 fn a_mode_no_source_names_is_shown_as_its_code() {
-    let mut s = buds("Redmi Buds 5");
+    let mut s = buds("Xiaomi Buds 5 Pro");
     readings(&mut s).noise_control = live(NoiseControl::Unknown(3));
     assert_eq!(
         value(&s, "Noise control").value.as_deref(),
@@ -544,4 +546,62 @@ fn nothing_read_yet_names_every_gesture_once() {
     titles.sort_unstable();
     titles.dedup();
     assert_eq!(titles.len(), 10, "each title says which earbud it is");
+}
+
+// provenance: docs/xiaomi-id-audit.md "Opened since 2026-12-25"
+#[test]
+fn the_page_says_what_nobody_tried() {
+    let note = |model| groups(&buds(model)).1;
+    assert_eq!(
+        note("Redmi Buds 6 Active"),
+        format!(
+            "{CONFIRMED_NOTE} As far as we know, nobody has tried these changes on this model yet: EQ \
+             preset, taps. They come from Xiaomi's own list for this model. A change counts only when \
+             the earbuds confirm it."
+        )
+    );
+    assert_eq!(note("Redmi Buds 6"), CONFIRMED_NOTE);
+}
+
+#[test]
+fn the_openwear_pro_names_its_own_presets() {
+    let mut s = buds("Xiaomi OpenWear Pro");
+    readings(&mut s).eq_preset = live(EqPreset::Balanced);
+    let eq = choice(&s, "EQ preset");
+    assert_eq!(
+        labels(&eq),
+        ["Balanced", "Harman", "Harman Master", "Voice", "Treble"]
+    );
+    assert_eq!((on(&eq), eq.enabled), (vec!["Balanced"], true));
+}
+
+// provenance: PairFree data/xiaomi/products.json:418-494 (629c134): function 1002, and no 1004 or 1005
+#[test]
+fn a_model_without_transparency_is_not_offered_it() {
+    let strip = rows(&buds("Xiaomi Buds 5"));
+    let Row::ModeStrip(strip) = &strip[0] else {
+        panic!("{:?}", strip[0]);
+    };
+    let segments: Vec<&str> = strip.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(segments, ["Off", "Noise Cancelling"]);
+}
+
+// A value this app could not set again stays (dc-api refuses the change for the same reason).
+#[test]
+fn a_value_that_could_not_be_put_back_keeps_its_row_off() {
+    let why =
+        "The earbuds use a value Device Center could not set again, so it does not replace it.";
+    let mut s = buds("Redmi Buds 6 Active");
+    let mut g = taps();
+    g[1].left = GestureAction::Unknown(9);
+    let x = readings(&mut s);
+    x.gestures = live(g);
+    x.eq_preset = live(EqPreset::Custom);
+    for title in ["EQ preset", "Left double tap"] {
+        let row = choice(&s, title);
+        assert!(!row.enabled, "{title}");
+        assert_eq!(row.write(0), None);
+        assert_eq!(row.sub.as_deref(), Some(why));
+    }
+    assert!(choice(&s, "Right double tap").enabled);
 }

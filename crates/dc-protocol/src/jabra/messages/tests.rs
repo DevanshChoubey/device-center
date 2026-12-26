@@ -297,9 +297,14 @@ fn the_on_off_settings() {
         change(Switch::AutoPause, false),
         Ok(hex("04 09 01 88 13 8e 00 00"))
     );
-    // only read: docs/jabra-id-audit.md, "Frames"
-    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
-        assert!(change(switch, true).is_err() && change(switch, false).is_err());
+    // provenance: observed, Kindleshard's notes L255-L280 (cb19218): what the maker's app wrote to a real Elite 8 Active
+    for (switch, on, bytes) in [
+        (Switch::InEarDetection, true, "04 09 01 87 13 92 01"),
+        (Switch::InEarDetection, false, "04 09 01 87 13 92 00"),
+        (Switch::ReduceWind, true, "04 09 01 88 13 ef 00 01"),
+        (Switch::ReduceWind, false, "04 09 01 88 13 ef 00 00"),
+    ] {
+        assert_eq!(change(switch, on), Ok(hex(bytes)));
     }
     let ask = |switch, payload| read(Request::Switch(switch), 0x13, payload);
     assert_eq!(

@@ -112,8 +112,8 @@ const fn realme(
 /// The models, in the order of the source's confirmed list (owner lines PN-OPPO-124 to
 /// PN-OPPO-141 and PN-OPPO-148). No entry has `oneButton`, so each has two buds and a case (PN-OPPO-100).
 pub const REALME_MODELS: [OppoModel; 19] = [
-    // PN-OPPO-106: no `statusQuery`, no noise or preset data.
-    realme(0x06_1812, "Buds Air 3 Neo", &[], &[], &[]),
+    // PN-OPPO-106: no `statusQuery`, no noise or preset data. Game mode: `guard::TWO_SOURCES`.
+    realme(0x06_1812, "Buds Air 3 Neo", &[], &[], &[GameMode]),
     // PN-OPPO-107.
     realme(0x06_1012, "Buds Air 3S", &[], &PRESETS_REALME, &[GameMode]),
     // PN-OPPO-108.

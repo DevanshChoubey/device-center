@@ -38,7 +38,9 @@ pub(super) fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
         values: all.into_iter().map(|(o, v)| (o.field, value(v))).collect(),
         profile_lights: std::collections::BTreeMap::new(),
         not_tried: Vec::new(),
+        new_effects: Vec::new(),
         light_traits: LightTraits::default(),
+        left_out: None,
     });
     device
 }

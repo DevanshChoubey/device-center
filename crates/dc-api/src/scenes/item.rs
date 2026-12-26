@@ -124,10 +124,13 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::ScrollReversed
+                | InputField::KeysLit
+                | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst
@@ -164,7 +167,8 @@ impl Item {
         match self {
             Self::Input(setting) => match setting.field() {
                 InputField::OnboardProfiles => 0,
-                InputField::Profile => 1,
+                // Performance mode can change how often a mouse reports.
+                InputField::Profile | InputField::PerformanceMode => 1,
                 // On an Aerox 9 the rate can change the resolution (`docs/input-id-audit.md`).
                 InputField::PollingRate => 2,
                 InputField::DpiStages => 3,
@@ -174,10 +178,12 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::ScrollReversed
+                | InputField::KeysLit
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
                 | InputField::FnKeysFirst => 4,
@@ -227,6 +233,7 @@ fn noise_control(setting: &Setting) -> bool {
         Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::Dsee(_)
@@ -241,7 +248,10 @@ fn noise_control(setting: &Setting) -> bool {
 
 fn equalizer(setting: &Setting) -> bool {
     match setting {
-        Setting::EqPreset(_) | Setting::EqBands(_) | Setting::TenBandEqBands(_) => true,
+        Setting::EqPreset(_)
+        | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_) => true,
         Setting::Galaxy(s) => matches!(s, GalaxySetting::Eq(_)),
         Setting::Pixel(s) => matches!(s, PixelSetting::EqBands(_) | PixelSetting::EqPreset(_)),
         Setting::Nothing(s) => {
@@ -281,6 +291,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::Dsee(_)
         | Setting::Gfps(_)
@@ -438,6 +449,8 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
             | Switch::AutoAnswer
             | Switch::ComfortCall => false,
         },
-        SennheiserSetting::AutoPowerOff(_) => false,
+        SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => false,
     }
 }

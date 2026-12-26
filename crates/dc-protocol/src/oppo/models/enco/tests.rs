@@ -114,8 +114,16 @@ fn assert_buds4_style_tree(m: &OppoModel) {
 fn air2_pro_row() {
     let m = model(AIR2_PRO);
     assert_flat_tree_without_voice(m);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Vocal, 2)]);
-    assert_eq!(m.preset_of(0), OppoEqPreset::Unknown(0));
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L3435-L3452.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 1),
+            (OppoEqPreset::Vocal, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x06]);
 }
 
@@ -125,7 +133,16 @@ fn air2_pro_row() {
 fn air3i_row() {
     let m = model(AIR3I);
     assert_eq!(m.noise, []);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Vocal, 2)]);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L7949-L7966.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 1),
+            (OppoEqPreset::Vocal, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x06, 0x1b]);
 }
 
@@ -135,7 +152,16 @@ fn air3i_row() {
 fn air3_pro_row() {
     let m = model(AIR3_PRO);
     assert_buds4_style_tree(m);
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L6508-L6525.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 1),
+            (OppoEqPreset::NaturalInspiration, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1b]);
 }
 
@@ -147,7 +173,16 @@ fn air3_pro_row() {
 fn air5_row() {
     let m = model(AIR5);
     assert_eq!(m.noise.len(), 6);
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L13431-L13461.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::UltimateSound, 0),
+            (OppoEqPreset::Vocal, 1),
+            (OppoEqPreset::ThunderingBass, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x1b]);
 }
 
@@ -192,7 +227,16 @@ fn the_other_buds_4_style_rows_keep_the_buds_4_report_bytes() {
 fn air5_pro_row() {
     let m = model(AIR5_PRO);
     assert_buds4_style_tree(m);
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L12905-L12935.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::UltimateSound, 0),
+            (OppoEqPreset::Vocal, 2),
+            (OppoEqPreset::ThunderingBass, 1)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1b, 0x1d]);
 }
 
@@ -213,7 +257,16 @@ fn buds_row() {
 fn buds2_row() {
     let m = model(BUDS2);
     assert_eq!(m.noise, []);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Vocal, 2)]);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L4847-L4864.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 1),
+            (OppoEqPreset::Vocal, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x06]);
 }
 
@@ -222,11 +275,16 @@ fn buds2_row() {
 fn buds2_pro_row() {
     let m = model(BUDS2_PRO);
     assert_eq!(m.noise, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L9592-L9609.
     assert_eq!(
         m.eq_presets,
-        &[(OppoEqPreset::Balanced, 0), (OppoEqPreset::Bass, 2)]
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::Bold, 1),
+            (OppoEqPreset::Bass, 2)
+        ]
     );
-    assert_eq!(m.preset_of(1), OppoEqPreset::Unknown(1));
     assert_eq!(ids(m), vec![0x06]);
 }
 
@@ -237,7 +295,16 @@ fn buds2_pro_row() {
 fn buds3_pro_row() {
     let m = model(BUDS3_PRO);
     assert_eq!(m.noise, []);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Vocal, 1)]);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L11362-L11388.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 2),
+            (OppoEqPreset::Vocal, 1)
+        ]
+    );
     assert_eq!(ids(m), vec![0x11]);
     assert!(!m.has(Feature::SpatialAudio));
 }
@@ -248,7 +315,17 @@ fn buds3_pro_row() {
 fn free2_row() {
     let m = model(FREE2);
     assert_flat_tree_without_voice(m);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Vocal, 2)]);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L1622-L1643.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Classic, 0),
+            (OppoEqPreset::DynamicBass, 1),
+            (OppoEqPreset::Vocal, 2),
+            (OppoEqPreset::Clear, 3)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x06]);
 }
 
@@ -258,7 +335,16 @@ fn free2_row() {
 fn free3_row() {
     let m = model(FREE3);
     assert_buds4_style_tree(m);
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L6709-L6726.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::BassBoost, 1),
+            (OppoEqPreset::NaturalInspiration, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1b]);
 }
 
@@ -269,7 +355,18 @@ fn free3_row() {
 fn x4_row() {
     let m = model(X4);
     assert_buds4_style_tree(m);
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L14330-L14368.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::DynaudioOriginal, 0),
+            (OppoEqPreset::DynaudioHighRes, 7),
+            (OppoEqPreset::Vocal, 2),
+            (OppoEqPreset::CrispHighs, 1),
+            (OppoEqPreset::ThunderingBass, 3)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1b, 0x1d]);
 }
 
@@ -284,43 +381,32 @@ fn x_row() {
     assert_eq!(row(m, NoiseMode::Transparency), (vec![0x02], vec![0x02]));
     assert_eq!(row(m, level(AncLevel::Low)), (vec![0x04], vec![0x04]));
     assert_eq!(row(m, level(AncLevel::High)), (vec![0x08], vec![0x08]));
-    assert_eq!(m.eq_presets, []);
+    // derived-upstream: the maker's names and numbers in Omega-Destroyer/PairFree 629c134,
+    // `data/oneplus/devices.json` L900-L917.
+    assert_eq!(
+        m.eq_presets,
+        &[
+            (OppoEqPreset::Default, 0),
+            (OppoEqPreset::DynaudioSimpleClear, 1),
+            (OppoEqPreset::DynaudioWarmSoft, 2)
+        ]
+    );
     assert_eq!(ids(m), vec![0x04, 0x18]);
 }
 
-// derived-private: PN-OPPO-61 to PN-OPPO-63, PN-OPPO-69 to PN-OPPO-71 (each has an `eqKind` and
-// `eqPresets`), PN-OPPO-95 (none of their names is a preset of ours). The Enco Buds entry has
-// neither key (PN-OPPO-64, PN-OPPO-96): it has no equalizer, so it is not on the list. The
-// unconfirmed OPPO rows after them: PN-OPPO-187 (Enco X2), PN-OPPO-200 (Free4),
-// PN-OPPO-210 (X3s), PN-OPPO-211 (Free4（丹拿版）), PN-OPPO-212 (Air5s), PN-OPPO-213 (Clip2),
-// PN-OPPO-214 (Air5s（星光版）), PN-OPPO-216 (Buds3s): each lists presets, none of ours (PN-OPPO-95;
-// the firmware-gated ones left out, PN-OPPO-152). The Enco X3 has the maker's own names since 2026-12-25
-// (`guard::PRESETS_READ_BACK`).
+// The rows that have an equalizer whose presets this app does not name. PN-OPPO-187 (Enco X2): copies of the
+// maker's list differ. The Enco X3s, Free4（丹拿版）, Air5s（星光版）and Buds3s have the maker's names since
+// 2026-12-25 (`guard::official`). The realme Buds Air 3 and Air 3
+// Neo: "Balanced", "Bass Boost+" and "Bright" (derived-upstream: Omega-Destroyer/PairFree 629c134,
+// `data/oneplus/realme.json` L10861-L10878 and L11154-L11171). The Enco Buds entry has none
+// (PN-OPPO-64, PN-OPPO-96).
 #[test]
-fn fourteen_rows_have_an_equalizer_whose_presets_are_not_ported() {
+fn three_rows_have_an_equalizer_whose_presets_are_not_ported() {
     let unported: Vec<&str> = super::super::all_models()
         .filter(|m| m.eq_not_ported())
         .map(|m| m.name)
         .collect();
-    assert_eq!(
-        unported,
-        [
-            "Enco Air3 Pro",
-            "Enco Air5",
-            "Enco Air5 Pro",
-            "Enco Free3",
-            "Enco X4",
-            "Enco X",
-            "Enco X2",
-            "Enco Free4",
-            "Enco X3s",
-            "Enco Free4 Dynaudio",
-            "Enco Air5s",
-            "Enco Clip2",
-            "Enco Air5s（星光版）",
-            "Enco Buds3s"
-        ]
-    );
+    assert_eq!(unported, ["Buds Air 3 Neo", "Enco X2", "Buds Air 3"]);
     for m in super::super::all_models().filter(|m| m.eq_not_ported()) {
         assert_eq!(m.eq_presets, [], "{}", m.name);
     }

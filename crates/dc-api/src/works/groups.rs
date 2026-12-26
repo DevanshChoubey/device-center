@@ -118,6 +118,7 @@ impl Group {
             InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::WheelStage
             | InputField::ScrollReversed
@@ -126,12 +127,16 @@ impl Group {
             InputField::Light(_)
             | InputField::Brightness(_)
             | InputField::KeyLight
+            | InputField::KeysLit
             | InputField::StageColours => Self::Lights,
             InputField::ArrowSwap
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::FnKeysFirst => Self::Keys,
-            InputField::Debounce | InputField::LiftOff | InputField::StraightLines => Self::Other,
+            InputField::PerformanceMode
+            | InputField::Debounce
+            | InputField::LiftOff
+            | InputField::StraightLines => Self::Other,
         }
     }
 }

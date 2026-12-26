@@ -239,6 +239,7 @@ impl Buttons {
             limits: None,
             not_tried: !tried(Part::Buttons),
             layer_not_tried: false,
+            layer_unsure: false,
             media_not_tried: tried(Part::Buttons) && !tried(Part::Keys),
             functions: vec![
                 MouseFunction::DpiNext,

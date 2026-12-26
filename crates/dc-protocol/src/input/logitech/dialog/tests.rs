@@ -102,6 +102,8 @@ impl Fake {
             (BRIGHTNESS, 1) => vec![0, self.wheel],
             (REPORT_RATE, 0) => vec![0b1000_1011],
             (REPORT_RATE, 1) => vec![self.rate_ms],
+            // Its force cannot be chosen.
+            (SMART_SHIFT_ENHANCED, 0) => vec![0; 4],
             (SMART_SHIFT, 0) | (SMART_SHIFT_ENHANCED, 1) => vec![self.wheel, 10, 0],
             (COLOR_LED_EFFECTS, 0) => vec![2, 0, 0, 0, 1],
             (COLOR_LED_EFFECTS, 1) => vec![p[0], 0, p[0].saturating_add(1), 4, 0],

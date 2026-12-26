@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Nineteen models are read. Sidetone can be changed on twelve, the power-off timer on thirteen (since 2026-12-24). The game and chat
+**Result.** Twenty-four models are read. Sidetone can be changed on fifteen, the power-off timer on sixteen (since 2026-12-25). The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -37,6 +37,14 @@ count as **one** source. K's SteelSeries and HID++ parts say that they build on 
 what its author saw on a headset. HC's Cloud II Wireless with Kingston's id says that it comes from H: one source. The
 kernel's mailing list was not reachable, so its unmerged Arctis settings patches are not used.
 
+Read on 2026-12-25, when one official source became enough: milescoviello/steelmc `7f97b20b` (`arctis/`: the firmware 1.1 of the transmitter of an Arctis 9, the handler of each command, tried on a real one; **official**), and
+Linux-Arctis-Manager `1ccd4e4` for the Nova Pro Wireless (`base_arctis_nova_pro_wireless.yaml` is SteelSeries' own file of that name; **official**). HeadsetControl `580e62d` agrees with both on what we send.
+
+- **Arctis 9:** interface 0, FFC0:0001. It is asked for its firmware first (`10`), and only 1.1 is changed. `16` and `06 00 db` sidetone (C0, EE, F8, FD), `14` and `04 00 hi lo` the timer in seconds. The command that saves is not sent.
+- **Nova Pro Wireless:** interface 4, FFC0:0001, report 6. `B0` battery 0 to 8 and the number of the timer 0 to 6; `20`, byte 18, sidetone; `39`, `C1` and the save `09` change. One project reads GG as "no auto-off" there
+  (steelseriesgg-rs 7805ec17 `nova7.rs` L105-L107); three others have `C1`, and the answer decides.
+- **Nova 3P and 3X:** as the Nova 5; the change of the timer (`A3`) is in HeadsetControl alone, the rest in the maker's file, too.
+
 ## Logitech PRO X 2
 
 It speaks HID++ 2.0 in shape, in frames of its own, and the headset sits behind a feature of the dongle, the bridge. Sources: **GL** csmarvz/g-lite 584433cc (MIT), `docs/research/prox2.md`
@@ -60,6 +68,11 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 | SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | not offered, same | not offered, same | – | HC: made with an owner's headset; L |
 | SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | not offered, same | not offered, same | not read yet | HC and K; L: an owner's log of a `12AD` |
 | SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | not offered, same | not offered, same | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
+| SteelSeries Arctis 9 | 1038:12C2 | connected or off; no level | **change**, 4 levels, nobody heard it | **change**, to 90 minutes, nobody tried it with the headset on | – | steelmc 7f97b20b: every setting changed, read back and put back on a real transmitter, with the headset off |
+| SteelSeries Arctis Nova Pro Wireless | 1038:12E0, 12E5, 225D | read, 9 steps | **change**, 4 levels, not tried | **change**, 7 choices, not tried | – | none for the changes |
+| SteelSeries Arctis Nova 3P, 3X Wireless | 1038:2269, 226D | read, % | **change**, 0 to 10, not tried | **change**, not tried | – | none |
+| SteelSeries Arctis 7P+, 7X+ | 1038:2212, 2216 | read, 5 steps | not offered, cannot be read back | not offered, same | – | L: an owner's capture of a `2212` |
+| SteelSeries Arctis Nova 7P | 1038:220A | read, 5 steps | not offered, same | not offered, same | not shown: a real one always says 64 (HC `steelseries_arctis_nova_7p.hpp` L11-L12) | HC issue 450 |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
@@ -210,8 +223,8 @@ headsets. That level is used and the headset is not asked for it again. Six trap
 | HyperX Cloud Flight, Cloud II Core | One source, or a voltage with two very different curves |
 | Logitech G533 | HC and G send different sidetone commands |
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
-| SteelSeries Arctis 9 | HC and K use interface 0, L has 2; a level from 100 to 154 is turned into a percentage by both, and L names no battery. Opens: the descriptors and one answer to `20` |
-| SteelSeries Arctis 7X, 7P; Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
+| SteelSeries Arctis 9: battery level | The transmitter gives a voltage, and the two that make a percentage of it do not say how |
+| SteelSeries Arctis 7X, 7P (first ones); Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
 | Corsair Virtuoso, HS80, HS70 | One source each for what we would send |
 
 ## Never sent

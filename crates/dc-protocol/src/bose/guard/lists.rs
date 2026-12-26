@@ -310,29 +310,26 @@ pub static OFF: &[Off] = &[
     },
     Off {
         function: 0x010A,
-        models: &[
-            BoseModelId::Qc45,
-            BoseModelId::QcEarbuds,
-            BoseModelId::UltraOpen,
-        ],
+        // Not the QC45 since 2026-12-25: xinutec/volume f4b8631 `docs/bose-settings.md` L62-73 (its own, on and off, read
+        // back: 07 and 06), and the vendor's app, which sends 0 or 1 (earshot `docs/bmap-from-bose-app-13.3.4.md` L142).
+        models: &[BoseModelId::QcEarbuds, BoseModelId::UltraOpen],
         read_only: true,
-        others: "Read on real devices (bosectl). One project changed it on a QC45 (xinutec/volume); \
-                 nothing shows it on the other two.",
+        others: "Read on real devices (bosectl). Nothing shows a change on these two.",
         reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0107,
+        // Read 2026-12-25, `value band`, both ends of the range or several values, read back. Not the QC45: xinutec/volume
+        // f4b8631 `docs/bose-settings.md` L25-41, airvzxf/audiovek e8ec809 `docs/protocol.md` L564 (the error 6 bosectl met was its
+        // own two bytes the other way round). Not the QC Ultra Earbuds of the second generation: guilleml/BoseMenuBar 1c4dd40
+        // `docs/protocol.md` L140-156 (a capture of the vendor's app, then its own), depau/bosectl-android 1ece0cd `README.md` L39, L54.
         models: &[
             BoseModelId::QcEarbudsIi,
-            BoseModelId::QcUltraEarbuds2,
-            BoseModelId::Qc45,
             BoseModelId::QcEarbuds,
             BoseModelId::SportEarbuds,
         ],
         read_only: true,
-        others: "Read on real devices (bose-rfcomm, bosectl). On the QC45 one bosectl report says a \
-                 change works and a later one was refused with error 6; on the others no source changed \
-                 it.",
+        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it.",
         reason: NOT_CONFIRMED,
     },
     Off {
@@ -414,17 +411,13 @@ pub static OFF: &[Off] = &[
     },
     Off {
         function: 0x0104,
-        models: &[BoseModelId::Nc700, BoseModelId::QcHeadphones],
+        // Not the NC 700 since 2026-12-25: airvzxf/audiovek e8ec809 `docs/protocol.md` L2160-2161 (20 minutes and never written) and
+        // xarmaq/airbose 1f55708 `README.md` L78 with `Commands.kt` L104 (its own; Gadgetbridge's format).
+        models: &[BoseModelId::QcHeadphones],
         read_only: true,
-        others: "bosectl read b4 (180 minutes) on the 4024, and a capture reads 3c on the 4075. No source \
-                 changed it on these models.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x050F,
-        models: &[BoseModelId::QcUltraHeadphones],
-        read_only: true,
-        others: "bose-rfcomm read 0, 1 and 2 as the mode changed. No source wrote it on this model.",
+        others: "Two owners of a 4075 changed it and read it back (kristoferlund/omarchy-bose-headphones c534c7e, \
+                 mzbali/quietcontrol cc9abc7). The second one's went away 38 seconds after a short time was set and \
+                 taken back; the cause is not known, and that author asks not to repeat it.",
         reason: NOT_CONFIRMED,
     },
     Off {

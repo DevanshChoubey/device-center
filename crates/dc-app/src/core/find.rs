@@ -19,6 +19,7 @@ impl AppCore {
             || self.input_devices.put_back_dialog().is_some()
             || self.input_devices.delete_dialog().is_some()
             || self.keep_dialog().is_some()
+            || self.two_devices_dialog().is_some()
     }
 
     fn device(&self, id: DeviceId) -> Option<&DeviceSnapshot> {

@@ -14,7 +14,7 @@ use tokio::sync::oneshot;
 use tracing::debug;
 
 use super::protocol::Protocol;
-use super::reads::TEN_BANDS;
+use super::reads::ten_bands_reason;
 use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NC_CYCLE,
@@ -72,7 +72,10 @@ const STATE_NC_CYCLE: &str = "noise control cycle";
 fn state_name(setting: Setting) -> &'static str {
     match setting {
         Setting::Listening(_) => STATE_LISTENING,
-        Setting::EqPreset(_) | Setting::EqBands(_) | Setting::TenBandEqBands(_) => STATE_EQUALIZER,
+        Setting::EqPreset(_)
+        | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_) => STATE_EQUALIZER,
         Setting::SpeakToChat(_) => STATE_SPEAK_TO_CHAT,
         Setting::SpeakToChatConfig(_) => STATE_SPEAK_TO_CHAT_CONFIG,
         Setting::Dsee(_) => STATE_DSEE,
@@ -111,6 +114,8 @@ pub(super) enum Target {
     EqBands(Equalizer),
     /// These ten bands; the preset the device then reports is not compared.
     TenBands([i8; 10]),
+    /// This preset of a ten-band equalizer; the bands follow it and are not compared.
+    TenBandPreset(TenBandPreset),
     /// Speak-to-chat on or off.
     SpeakToChat(bool),
     /// This whole speak-to-chat configuration.
@@ -241,7 +246,13 @@ impl Session {
                 self.prepare_eq(&Request::SetEqPreset(preset), Target::EqPreset(preset))
             }
             Setting::EqBands(bands) => self.prepare_eq_bands(bands),
-            Setting::TenBandEqBands(bands) => self.prepare_ten_bands(bands),
+            Setting::TenBandEqBands(bands) => {
+                self.prepare_ten(&Request::SetTenBands(bands), Target::TenBands(bands))
+            }
+            Setting::TenBandEqPreset(preset) => self.prepare_ten(
+                &Request::SetTenBandPreset(preset),
+                Target::TenBandPreset(preset),
+            ),
             Setting::SpeakToChat(on) => self.prepare_setting(
                 Want::SpeakToChat,
                 FEATURE_SPEAK_TO_CHAT,
@@ -350,23 +361,23 @@ impl Session {
         )
     }
 
-    /// A write of the ten bands, as the custom preset.
-    fn prepare_ten_bands(
+    /// A write of the ten bands, as the custom preset, or of a preset of a ten-band equalizer.
+    fn prepare_ten(
         &self,
-        bands: [i8; 10],
+        request: &Request,
+        target: Target,
     ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
         if !self.model.caps.equalizer_ten_bands {
             return Err(self.not_on_model(FEATURE_TEN_BANDS));
         }
-        let request = Request::SetTenBands(bands);
         let payload = self
             .protocol
-            .payload(&request, &self.model.caps)
+            .payload(request, &self.model.caps)
             .map_err(|error| refusal(&error, self.model.name))?;
         Ok((
-            Target::TenBands(bands),
+            target,
             payload,
-            self.protocol.message_type(&request),
+            self.protocol.message_type(request),
             Want::Equalizer,
         ))
     }
@@ -436,7 +447,9 @@ impl Session {
     fn check_equalizer(&self) -> Result<(), ApiError> {
         let caps = &self.model.caps;
         if matches!(self.protocol, Protocol::V2 { .. }) && caps.equalizer_ten_bands {
-            return Err(ApiError::NotSupported { reason: TEN_BANDS });
+            return Err(ApiError::NotSupported {
+                reason: ten_bands_reason(self.model),
+            });
         }
         if !caps.equalizer_six_bands {
             return Err(self.not_on_model(FEATURE_EQUALIZER));
@@ -549,32 +562,8 @@ impl Session {
     fn mark_pending(&mut self, target: Target) -> Result<(), ApiError> {
         let now = self.clock.now();
         let mut result = Ok(());
-        let (feature, unknown) = match target {
-            Target::Listening(_) => (FEATURE_LISTENING, Self::current_unknown(STATE_LISTENING)),
-            Target::EqPreset(_) | Target::EqBands(_) | Target::TenBands(_) => {
-                (FEATURE_EQUALIZER, Self::current_unknown(STATE_EQUALIZER))
-            }
-            Target::SpeakToChat(_) => (
-                FEATURE_SPEAK_TO_CHAT,
-                Self::current_unknown(STATE_SPEAK_TO_CHAT),
-            ),
-            Target::SpeakToChatConfig(_) => (
-                FEATURE_SPEAK_TO_CHAT_CONFIG,
-                Self::current_unknown(STATE_SPEAK_TO_CHAT_CONFIG),
-            ),
-            Target::Dsee(_) => (FEATURE_DSEE, Self::current_unknown(STATE_DSEE)),
-            Target::PauseWhenTakenOff(_) => (FEATURE_PAUSE, Self::current_unknown(STATE_PAUSE)),
-            Target::AutoPowerOff(_) => (
-                FEATURE_AUTO_POWER_OFF,
-                Self::current_unknown(STATE_AUTO_POWER_OFF),
-            ),
-            Target::VoiceNotifications(_) => (
-                FEATURE_VOICE_NOTIFICATIONS,
-                Self::current_unknown(STATE_VOICE_NOTIFICATIONS),
-            ),
-            Target::TouchFunctions(_) => (FEATURE_TOUCH, Self::current_unknown(STATE_TOUCH)),
-            Target::NcCycle(_) => (FEATURE_NC_CYCLE, Self::current_unknown(STATE_NC_CYCLE)),
-        };
+        let (feature, state) = names(target);
+        let unknown = Self::current_unknown(state);
         self.state.send_if_modified(|s| {
             result = match target {
                 Target::Listening(requested) => request(&mut s.listening, |_| requested, now),
@@ -593,6 +582,17 @@ impl Session {
                         |_| TenBandEqualizer {
                             preset: TenBandPreset::Custom,
                             bands,
+                        },
+                        now,
+                    ),
+                    None => Err(Refused::NoValue),
+                },
+                Target::TenBandPreset(preset) => match s.ten_band_equalizer.as_mut() {
+                    Some(reading) => request(
+                        reading,
+                        |current| TenBandEqualizer {
+                            preset,
+                            bands: current.bands,
                         },
                         now,
                     ),
@@ -653,7 +653,7 @@ impl Session {
             self.state.send_modify(|s| match write.target {
                 Target::Listening(_) => update(&mut s.listening, time_out),
                 Target::EqPreset(_) | Target::EqBands(_) => update(&mut s.equalizer, time_out),
-                Target::TenBands(_) => {
+                Target::TenBands(_) | Target::TenBandPreset(_) => {
                     if let Some(reading) = s.ten_band_equalizer.as_mut() {
                         update(reading, time_out);
                     }
@@ -674,6 +674,25 @@ impl Session {
     }
 }
 
+/// The feature a write changes, as a log line and as [`ApiError::StateUnknown`] name it.
+fn names(target: Target) -> (&'static str, &'static str) {
+    match target {
+        Target::Listening(_) => (FEATURE_LISTENING, STATE_LISTENING),
+        Target::EqPreset(_)
+        | Target::EqBands(_)
+        | Target::TenBands(_)
+        | Target::TenBandPreset(_) => (FEATURE_EQUALIZER, STATE_EQUALIZER),
+        Target::SpeakToChat(_) => (FEATURE_SPEAK_TO_CHAT, STATE_SPEAK_TO_CHAT),
+        Target::SpeakToChatConfig(_) => (FEATURE_SPEAK_TO_CHAT_CONFIG, STATE_SPEAK_TO_CHAT_CONFIG),
+        Target::Dsee(_) => (FEATURE_DSEE, STATE_DSEE),
+        Target::PauseWhenTakenOff(_) => (FEATURE_PAUSE, STATE_PAUSE),
+        Target::AutoPowerOff(_) => (FEATURE_AUTO_POWER_OFF, STATE_AUTO_POWER_OFF),
+        Target::VoiceNotifications(_) => (FEATURE_VOICE_NOTIFICATIONS, STATE_VOICE_NOTIFICATIONS),
+        Target::TouchFunctions(_) => (FEATURE_TOUCH, STATE_TOUCH),
+        Target::NcCycle(_) => (FEATURE_NC_CYCLE, STATE_NC_CYCLE),
+    }
+}
+
 /// Whether the equalizer the device reported is what `target` asked for.
 pub(super) fn equalizer_met(target: Target, v1: bool, reported: Equalizer) -> bool {
     match target {
@@ -684,6 +703,7 @@ pub(super) fn equalizer_met(target: Target, v1: bool, reported: Equalizer) -> bo
         }
         Target::Listening(_)
         | Target::TenBands(_)
+        | Target::TenBandPreset(_)
         | Target::SpeakToChat(_)
         | Target::SpeakToChatConfig(_)
         | Target::Dsee(_)
@@ -768,6 +788,14 @@ fn reports(snapshot: &crate::DeviceSnapshot, target: &Target, v1: bool) -> bool 
                 .and_then(confirmed_value)
                 .map(|e| e.bands)
                 == Some(bands)
+        }
+        Target::TenBandPreset(preset) => {
+            snapshot
+                .ten_band_equalizer
+                .as_ref()
+                .and_then(confirmed_value)
+                .map(|e| e.preset)
+                == Some(preset)
         }
         Target::SpeakToChat(on) => confirmed_value(&snapshot.speak_to_chat) == Some(&on),
         Target::SpeakToChatConfig(config) => {
