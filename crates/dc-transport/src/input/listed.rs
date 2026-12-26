@@ -34,7 +34,7 @@ pub(super) fn layout(number: u8, d: &Descriptor) -> Layout {
 }
 
 /// Whether the descriptor of an interface is that of `model`: with the listed reports, and nothing that is typed beside
-/// them. One that sends keys, too, is found and not opened ([`sends_keys_too`]): then it is enough that the maker's
+/// them. One that sends keys, too, is found and not opened here ([`sends_keys_too`]): then it is enough that the maker's
 /// collection is there.
 pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
     if sends_keys_too(model) {

@@ -14,6 +14,8 @@ pub use crate::hid::HidError;
 #[cfg(target_os = "linux")]
 mod bluetooth;
 #[cfg(target_os = "linux")]
+mod helper;
+#[cfg(target_os = "linux")]
 mod hidraw;
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
 mod listed;
