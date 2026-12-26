@@ -287,6 +287,14 @@ fn an_opened_setting_marks_only_what_the_device_said() {
         ],
     );
     assert!(all(&rig).contains("with firmware 3.0.2."), "{}", all(&rig));
+    // A line without a title stands in the middle of its row, level with the button.
+    let boxes = rig.painted_text_boxes();
+    let middle = |text: &str| {
+        let found = boxes.iter().find(|(t, ..)| t == text).unwrap();
+        found.1.center().y
+    };
+    let line = middle("The one that is marked is what the device last said it has.");
+    assert!((line - middle("Close it again")).abs() < 2.0);
     rig.click("Equalizer: Rock");
     assert_eq!(fake.0.lock().unwrap().sets, [ROCK]);
     // While it waits, no other is sent.
