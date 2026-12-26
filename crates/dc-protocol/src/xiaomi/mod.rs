@@ -8,6 +8,7 @@
 //! source. Everything else BudsLink reads or changes is left out (`docs/xiaomi-id-audit.md`).
 
 pub mod auth;
+pub mod evidence;
 pub mod frame;
 pub mod guard;
 pub mod messages;

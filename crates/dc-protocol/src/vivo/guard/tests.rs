@@ -11,7 +11,7 @@ fn pinned(source: &Source, command: u16) -> &'static str {
     };
     assert!(source.agrees_id(command), "{command:#x}");
     assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
-    assert_eq!(date, "2026-12-21");
+    assert!(["2026-12-21", "2026-12-25"].contains(&date), "{date}");
     url.split("/blob/").next().unwrap()
 }
 
@@ -53,17 +53,33 @@ fn changes(model: &VivoModel) -> Vec<(u16, Vec<u8>)> {
     passed
 }
 
-// Rule H2: a change needs two projects, one of them on real earbuds of the model.
+// Rule H2, as the owner changed it on 2026-12-25: a change rests on the maker's own app, or on two
+// separate projects where that says nothing. Neither fails.
 #[test]
 fn every_change_a_model_takes_has_its_evidence() {
     for w in WRITES {
-        assert_ne!(
-            pinned(&w.on_hardware, w.command),
-            pinned(&w.second, w.command),
+        assert_eq!(
+            w.basis.lacks(w.command),
+            None,
             "{} {:#x}",
             w.model,
             w.command
         );
+        match &w.basis {
+            Basis::Official { read_in, .. } => {
+                pinned(read_in, w.command);
+            }
+            Basis::Seen(run) => {
+                assert_eq!(w.untried, None, "{}", w.model);
+                pinned(run, w.command);
+            }
+            Basis::Separate(sources) => {
+                assert_eq!(w.untried, None, "{}", w.model);
+                for source in sources {
+                    pinned(source, w.command);
+                }
+            }
+        }
         assert_ne!(w.payload, "");
     }
     for m in VIVO_MODELS {
@@ -102,7 +118,13 @@ fn each_model_takes_only_the_payloads_seen_on_it() {
     }
     assert_eq!(
         changes(model("vivo TWS Air3 Pro")),
-        [one(0x0118, &[0, 1, 2]), fixed(&[4, 0])].concat()
+        [
+            one(0x0103, &[0, 1]),
+            one(0x0118, &[0, 1, 2, 3, 5]),
+            fixed(&[4, 0]),
+            one(0x0151, &[0, 1])
+        ]
+        .concat()
     );
     assert_eq!(
         changes(model("vivo TWS 3e")),
@@ -123,7 +145,16 @@ fn each_model_takes_only_the_payloads_seen_on_it() {
         ]
         .concat()
     );
-    assert_eq!(changes(model("vivo TWS 5")), levels);
+    assert_eq!(
+        changes(model("vivo TWS 5")),
+        [
+            one(0x0103, &[0, 1]),
+            one(0x0118, &[0, 1, 2, 3, 5]),
+            levels.clone(),
+            one(0x0151, &[0, 1])
+        ]
+        .concat()
+    );
     assert_eq!(
         changes(model("vivo TWS 5 Hi-Fi")),
         [
@@ -219,6 +250,16 @@ fn the_frame_version_follows_the_generation() {
         bytes(air3, 0x0130, &[0, 4, 0], false),
         [0xFF, 3, 0, 3, 0, 0x1B, 1, 0x30, 0, 4, 0]
     );
+    // Game mode on it: WearEars 10857e8 VivoGaiaClient.java L403-L409 (version 3, one byte), read
+    // 2026-12-25
+    assert_eq!(
+        bytes(air3, 0x0151, &[1], false),
+        [0xFF, 3, 0, 1, 0, 0x1B, 1, 0x51, 1]
+    );
+    assert_eq!(
+        bytes(air3, 0x0251, &[], false),
+        [0xFF, 3, 0, 0, 0, 0x1B, 2, 0x51]
+    );
     let tws4 = "vivo TWS 4";
     assert_eq!(
         bytes(tws4, 0x0203, &[], true),
@@ -237,6 +278,28 @@ fn the_frame_version_follows_the_generation() {
         bytes(tws5, 0x0130, &[0, 3, 1], false),
         [0xFF, 4, 0, 3, 0, 0x1B, 1, 0x30, 0, 3, 1]
     );
+    // The level "bus" with voices let in: NativeComplements bfd9958 VivoEarbuds.java L24-L34, L66,
+    // L83 and L149-L167, read 2026-12-25
+    assert_eq!(
+        bytes(tws5, 0x0130, &[0, 7, 2], false),
+        [0xFF, 4, 0, 3, 0, 0x1B, 1, 0x30, 0, 7, 2]
+    );
+    // The three the maker's app gives the TWS 5: one byte each, in the version its noise control was
+    // run with. The questions have none.
+    for (command, payload) in [
+        (0x0118, &[5][..]),
+        (0x0151, &[1]),
+        (0x0103, &[0]),
+        (0x0218, &[]),
+        (0x0251, &[]),
+        (0x0203, &[]),
+        (0x020D, &[]),
+    ] {
+        let [hi, lo] = u16::to_be_bytes(command);
+        let len = u8::try_from(payload.len()).unwrap();
+        let frame = [&[0xFF, 4, 0, len, 0, 0x1B, hi, lo][..], payload].concat();
+        assert_eq!(bytes(tws5, command, payload, false), frame);
+    }
     // a generation's question is not another's
     assert!(encode(model(tws4), 0x0230, &[0], false).is_err());
     assert!(encode(model(tws5), 0x0230, &[], false).is_err());

@@ -32,8 +32,8 @@ use tracing::debug;
 use super::{Parsed, Session, Stop, current, parse};
 use crate::session::reading::{observe, time_out, update};
 use crate::xiaomi::{
-    EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiFeature, XiaomiReadings,
-    XiaomiSetting, read_only_reason,
+    EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiFeature, XiaomiModel,
+    XiaomiReadings, XiaomiSetting, no_way_back, read_only_reason,
 };
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -160,11 +160,17 @@ impl Session {
         if let Some(reason) = read_only_reason(model, asked) {
             return Err(ApiError::NotSupported { reason });
         }
+        if let Some(reason) = self.held(model, asked, setting) {
+            return Err(ApiError::Refused { reason });
+        }
         let (wanted, change) = match setting {
             XiaomiSetting::NoiseControl(mode) => {
-                let wire = mode.wire().ok_or(ApiError::InvalidValue {
-                    what: "noise control mode",
-                })?;
+                let wire = mode
+                    .wire()
+                    .filter(|w| changes.noise_modes.contains(w))
+                    .ok_or(ApiError::InvalidValue {
+                        what: "noise control mode",
+                    })?;
                 (Wanted::NoiseControl(mode), ConfigSet::NoiseControl(wire))
             }
             XiaomiSetting::EqPreset(preset) => {
@@ -179,7 +185,7 @@ impl Session {
             XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
             XiaomiSetting::Gesture { kind, side, action } => {
                 let wire = action
-                    .wire(kind)
+                    .wire()
                     .filter(|w| changes.gestures.of(kind).contains(w))
                     .ok_or(ApiError::InvalidValue {
                         what: "gesture action",
@@ -208,6 +214,23 @@ impl Session {
             });
         }
         Ok((wanted, change))
+    }
+
+    /// Why the value the earbuds hold now is not replaced, if it is not.
+    fn held(
+        &self,
+        model: &XiaomiModel,
+        feature: XiaomiFeature,
+        setting: XiaomiSetting,
+    ) -> Option<&'static str> {
+        let side = match setting {
+            XiaomiSetting::Gesture { side, .. } => side,
+            XiaomiSetting::NoiseControl(_)
+            | XiaomiSetting::EqPreset(_)
+            | XiaomiSetting::LowLatency(_) => Side::Left,
+        };
+        let state = self.state.borrow();
+        no_way_back(model, feature, side, state.xiaomi.as_ref()?)
     }
 
     /// The earbuds answered a change.

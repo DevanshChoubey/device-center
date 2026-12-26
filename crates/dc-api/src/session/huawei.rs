@@ -515,7 +515,11 @@ impl Session {
             Some(_) | None => None,
         };
         let mut heard = Heard::Nothing;
-        self.readings(|h| heard = report(&mut h.eq_preset, value, freshness, wanted));
+        let offered = self.offered.clone();
+        self.readings(|h| {
+            h.eq_offered = offered;
+            heard = report(&mut h.eq_preset, value, freshness, wanted);
+        });
         self.heard(heard);
     }
 
@@ -587,6 +591,15 @@ impl Session {
             return Err(ApiError::Refused {
                 reason: NOT_OFFERED,
             });
+        }
+        let held = self
+            .state
+            .borrow()
+            .huawei
+            .as_ref()
+            .and_then(|h| crate::huawei::no_way_back(self.model, feature, h));
+        if let Some(reason) = held {
+            return Err(ApiError::Refused { reason });
         }
         let bytes = encode(self.model, self.request(setting)).map_err(|r| refused(r, feature))?;
         let now = self.clock.now();

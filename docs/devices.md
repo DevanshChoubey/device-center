@@ -176,14 +176,25 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in the app (G139) and `dcx`; the earbuds never say which noise control mode is on |
 | Headphones/Earbuds | Cambridge Audio | Melomania A100 SE, M100 (T100), P100, P100 SE, X100, 1+, Touch | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no link is opened to them |
 | Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and all four gestures changed in the app (G136) and `dcx` |
-| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; low latency and touch and hold shown only |
-| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; low latency and touch and hold shown only |
-| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; touch and hold shown only |
-| Earbuds | Xiaomi | Redmi Buds 6 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and equalizer preset changed in the app (G136) and `dcx`; gestures shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx`; its own equalizer curve shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` (the gestures: nobody that we know of has tried them) |
+| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` (touch and hold: nobody that we know of has tried it); low latency shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` (touch and hold, and "nothing" on the double tap: nobody that we know of has tried them); low latency shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` |
+| Earbuds | Xiaomi | Redmi Buds 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` (the gestures: nobody that we know of has tried them) |
+| Earbuds | Xiaomi | Redmi Buds 6 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset and the tap gestures changed in the app (G136) and `dcx` (nobody that we know of has tried them); touch and hold shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and all four gestures changed in the app (G136) and `dcx` (touch and hold: nobody that we know of has tried it); equalizer preset shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and all four gestures changed in the app (G136) and `dcx`; equalizer preset shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; all four gestures changed in the app (G136) and `dcx`; equalizer preset shown only |
+| Earbuds | Xiaomi | Xiaomi OpenWear, OpenWear Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset and all four gestures changed in the app (G136) and `dcx` |
+| Earbuds | Xiaomi | Redmi Buds 4; Xiaomi Buds 3, 3T Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, double and triple press and touch and hold changed in the app (G136) and `dcx` (nobody that we know of has tried them) |
+| Earbuds | Xiaomi | Redmi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset, double and triple tap and touch and hold changed in the app (G136) and `dcx` (nobody that we know of has tried them) |
+| Earbuds | Xiaomi | Redmi Buds 4 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; low latency changed in the app (G136) and `dcx` (nobody that we know of has tried it) |
+| Earbuds | Xiaomi | Xiaomi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, double and triple press and touch and hold changed in the app (G136) and `dcx` (nobody that we know of has tried them); equalizer preset shown only |
+| Earbuds | Xiaomi | Xiaomi Buds 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control (no transparency) and all four gestures changed in the app (G136) and `dcx` (nobody that we know of has tried them); equalizer preset shown only |
+| Earbuds | Xiaomi | Xiaomi Buds 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control (no transparency), equalizer preset and all four gestures changed in the app (G136) and `dcx` (nobody that we know of has tried them) |
 | Earbuds | Xiaomi | Redmi Buds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control changed in the app (G136) and `dcx`; gestures shown only |
-| Earbuds | Xiaomi | Redmi Buds 8 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the tap gestures changed in the app (G136) and `dcx`; noise control, equalizer preset and touch and hold shown only |
-| Earbuds | Xiaomi | Xiaomi OpenWear Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the tap gestures changed in the app (G136) and `dcx`; equalizer preset and touch and hold shown only |
-| Earbuds | Xiaomi | Redmi Buds 4, 4 Active, 4 Pro, 5, 6, 6 Active, 8, 8 Active; Xiaomi Buds 3, 3T Pro, 4 Pro, 5, 5 Pro, 6; Xiaomi OpenWear, Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app (G136) and `dcx` show some settings and change none |
+| Earbuds | Xiaomi | Xiaomi Buds 5 Pro, Xiaomi Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app (G136) and `dcx` show some settings and change none |
 | Earbuds | Xiaomi | the other 12 Xiaomi and Redmi earbuds ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
 | Headphones | Xiaomi | Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; firmware only: no source shows what their battery reports |
 | Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC; 5th Gen without the Wireless Charging Case: no owner has reported trying it); where the earbuds are; Windows and macOS: L2CAP link, not available there |
@@ -277,23 +288,34 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Bose | SoundSport, SoundSport Pulse, SoundSport Free, QuietControl 30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | vivo | TWS 4, TWS 5 Hi-Fi | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` |
 | Earbuds | vivo | TWS 3e | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset and in-ear detection in the app (G145) and `dcx` |
-| Earbuds | vivo | TWS Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G145) and `dcx` |
-| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G145) and `dcx`, which a public project saw working only over the other kind of link (Bluetooth LE, GATT), not over the RFCOMM link we use |
-| Headphones/Earbuds | vivo and iQOO | the other 38 models ([vivo-id-audit.md](vivo-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them, no public project tried one |
+| Earbuds | vivo | TWS Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` (in-ear detection from the maker's own app: nobody that we know of has tried it) |
+| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` (the last three from the maker's own app: nobody that we know of has tried them) |
+| Headphones/Earbuds | vivo and iQOO | the other 38 models ([vivo-id-audit.md](vivo-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them, no source that can be followed tells which version of the messages they need |
 | Earbuds | Huawei | FreeBuds 5, 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds 6i, 7, 7i, Pro 2, Pro 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds Pro 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset and wearing detection in the app (G144) and `dcx` |
-| Earbuds | Huawei | FreeBuds 5i, Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, wearing detection and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds 5i, Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds 4E | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, equalizer preset and wearing detection in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds 4i | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and wearing detection in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds SE 4 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeClip 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
-| Headphones/Earbuds | Huawei | FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Huawei | the other 11 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Huawei | FreeClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds SE 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection and low latency in the app (G144) and `dcx` (wearing detection: from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds SE | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; wearing detection in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds SE 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
+| Earbuds | Huawei | FreeBuds 4, Lipstick | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, and wearing detection in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Lipstick 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Pro 2+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds SE 5 MAX | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeBuds Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
+| Earbuds | Huawei | FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeArc | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset and low latency in the app (G144) and `dcx` (low latency: from the maker's own app, nobody that we know of has tried it) |
+| Headphones/Earbuds | Huawei | FreeBuds 3, 3i, Pro, Studio, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Huawei | FreeLace ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
-| Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
+| Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx`; case battery and firmware shown |
 | Earbuds | Jabra | Elite Active 75t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G146) and `dcx`; case battery, firmware and equalizer shown only |

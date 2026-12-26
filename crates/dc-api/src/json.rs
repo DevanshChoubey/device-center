@@ -410,11 +410,14 @@ words! {
     } Unknown;
     XiaomiEqPreset {
         Standard: "standard", Voice: "voice", Bass: "bass", Treble: "treble",
-        BoostVolume: "boost-volume", Custom: "custom",
+        BoostVolume: "boost-volume", Custom: "custom", Harman: "harman",
+        HarmanMaster: "harman-master", Balanced: "balanced", Classic: "classic",
+        Audiophile: "audiophile", LessBass: "less-bass",
     } Unknown;
     XiaomiAction {
         PlayPause: "play-pause", Previous: "previous-track", Next: "next-track",
         VolumeUp: "volume-up", VolumeDown: "volume-down", NoAction: "none",
+        VoiceAssistant: "voice-assistant", NoiseControl: "noise-control",
     } Unknown;
     XiaomiGestureKind { Single: "single-tap", Double: "double-tap", Triple: "triple-tap", Hold: "touch-and-hold" };
     PixelEqPreset {

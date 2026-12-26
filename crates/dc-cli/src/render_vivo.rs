@@ -2,6 +2,7 @@
 
 use dc_api::vivo::{
     EqPreset, NoiseLevel, NoiseMode, Place, Places, TransparencyKind, VivoReadings, VivoSetting,
+    model_of, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, SettingsSupport};
 use dc_core::{Freshness, Reading, WriteState};
@@ -20,6 +21,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, v: &VivoReadings) -> Vec<(String, String
             setting(&v.noise_control, |v| mode(*v)),
         )];
     }
+    let not_tried = model_of(s).and_then(settings_not_tried);
     [
         ("Noise control", setting(&v.noise_control, |v| mode(*v))),
         (
@@ -37,6 +39,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, v: &VivoReadings) -> Vec<(String, String
     ]
     .into_iter()
     .map(|(label, text)| (label.to_owned(), text))
+    .chain(not_tried.map(|text| ("Changes".to_owned(), text)))
     .collect()
 }
 

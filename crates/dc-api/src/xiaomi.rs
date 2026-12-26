@@ -21,7 +21,10 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 pub use dc_protocol::xiaomi::messages::GestureKind;
 pub use dc_protocol::xiaomi::models::{Caps, Changes, SlotActions, XIAOMI_MODELS, XiaomiModel};
 
+use dc_protocol::xiaomi::evidence::{Change, OPENED, opened};
+
 use crate::DeviceSnapshot;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
 
@@ -81,6 +84,18 @@ pub enum EqPreset {
     BoostVolume,
     /// The earbuds' own curve (`10`; the vendor app calls it Personalized).
     Custom,
+    /// Harman (`0x0E`).
+    Harman,
+    /// Harman Master (`0x0F`).
+    HarmanMaster,
+    /// Balanced (`0x15`), the standard one of the models that have it.
+    Balanced,
+    /// Classic (`0x0B`).
+    Classic,
+    /// Audiophile (`0x0C`).
+    Audiophile,
+    /// Less bass (`0x0D`; the vendor app calls it Decrease bass).
+    LessBass,
     /// A preset this app does not name.
     Unknown(u8),
 }
@@ -96,6 +111,12 @@ impl EqPreset {
             6 => EqPreset::Treble,
             7 => EqPreset::BoostVolume,
             10 => EqPreset::Custom,
+            0x0B => EqPreset::Classic,
+            0x0C => EqPreset::Audiophile,
+            0x0D => EqPreset::LessBass,
+            0x0E => EqPreset::Harman,
+            0x0F => EqPreset::HarmanMaster,
+            0x15 => EqPreset::Balanced,
             other => EqPreset::Unknown(other),
         }
     }
@@ -110,6 +131,12 @@ impl EqPreset {
             EqPreset::Treble => Some(6),
             EqPreset::BoostVolume => Some(7),
             EqPreset::Custom => Some(10),
+            EqPreset::Classic => Some(0x0B),
+            EqPreset::Audiophile => Some(0x0C),
+            EqPreset::LessBass => Some(0x0D),
+            EqPreset::Harman => Some(0x0E),
+            EqPreset::HarmanMaster => Some(0x0F),
+            EqPreset::Balanced => Some(0x15),
             EqPreset::Unknown(_) => None,
         }
     }
@@ -128,43 +155,47 @@ pub enum GestureAction {
     VolumeUp,
     /// Volume down (`5`).
     VolumeDown,
-    /// Nothing (`8`, on a tap; the sources disagree on `8` for touch and hold).
+    /// Nothing (`8`).
     NoAction,
-    /// A value the sources do not agree on for this gesture, or do not name.
+    /// Start the voice assistant (`0`).
+    VoiceAssistant,
+    /// Go to the next noise control mode (`6`).
+    NoiseControl,
+    /// A value this app does not name.
     Unknown(u8),
 }
 
 impl GestureAction {
-    /// The action of a wire byte in slot `kind`.
+    /// The action of a wire byte, the same on every slot (the vendor app's `GestureType`).
     #[must_use]
-    pub fn of(kind: GestureKind, raw: u8) -> GestureAction {
-        match (raw, kind) {
-            (1, _) => GestureAction::PlayPause,
-            (2, _) => GestureAction::Previous,
-            (3, _) => GestureAction::Next,
-            (4, _) => GestureAction::VolumeUp,
-            (5, _) => GestureAction::VolumeDown,
-            (8, GestureKind::Single | GestureKind::Double | GestureKind::Triple) => {
-                GestureAction::NoAction
-            }
-            (other, _) => GestureAction::Unknown(other),
+    pub fn of(raw: u8) -> GestureAction {
+        match raw {
+            0 => GestureAction::VoiceAssistant,
+            1 => GestureAction::PlayPause,
+            2 => GestureAction::Previous,
+            3 => GestureAction::Next,
+            4 => GestureAction::VolumeUp,
+            5 => GestureAction::VolumeDown,
+            6 => GestureAction::NoiseControl,
+            8 => GestureAction::NoAction,
+            other => GestureAction::Unknown(other),
         }
     }
 
-    /// The wire byte in slot `kind`; `None` when this app does not send it there.
+    /// The wire byte; `None` for [`GestureAction::Unknown`]. Which slot of a model takes it is in
+    /// [`Changes::gestures`].
     #[must_use]
-    pub fn wire(self, kind: GestureKind) -> Option<u8> {
-        match (self, kind) {
-            (GestureAction::PlayPause, _) => Some(1),
-            (GestureAction::Previous, _) => Some(2),
-            (GestureAction::Next, _) => Some(3),
-            (GestureAction::VolumeUp, _) => Some(4),
-            (GestureAction::VolumeDown, _) => Some(5),
-            (
-                GestureAction::NoAction,
-                GestureKind::Single | GestureKind::Double | GestureKind::Triple,
-            ) => Some(8),
-            (GestureAction::NoAction, GestureKind::Hold) | (GestureAction::Unknown(_), _) => None,
+    pub fn wire(self) -> Option<u8> {
+        match self {
+            GestureAction::VoiceAssistant => Some(0),
+            GestureAction::PlayPause => Some(1),
+            GestureAction::Previous => Some(2),
+            GestureAction::Next => Some(3),
+            GestureAction::VolumeUp => Some(4),
+            GestureAction::VolumeDown => Some(5),
+            GestureAction::NoiseControl => Some(6),
+            GestureAction::NoAction => Some(8),
+            GestureAction::Unknown(_) => None,
         }
     }
 }
@@ -246,11 +277,11 @@ pub enum XiaomiFeature {
     Gesture(GestureKind),
 }
 
-/// Why nothing is changed on a model: two independent sources do not show how to change any of its
-/// settings (`docs/xiaomi-id-audit.md`).
+/// Why nothing is changed on a model: nothing official and no two sources show how, or a real pair did
+/// not take it (`docs/xiaomi-id-audit.md`).
 const READ_ONLY: &str = "Device Center only shows the settings of this model";
-/// Why one setting is not changed on a model that takes others: two independent sources do not agree on
-/// how (`docs/xiaomi-id-audit.md`).
+/// Why one setting is not changed on a model that takes others: neither the vendor's list for it nor
+/// two independent sources show how (`docs/xiaomi-id-audit.md`).
 const NOT_CHANGED: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Whether `model` takes changes to nothing at all.
@@ -268,12 +299,91 @@ pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&
     }
     let changes = &model.caps.changes;
     let taken = match feature {
-        XiaomiFeature::NoiseControl => changes.noise_control,
+        XiaomiFeature::NoiseControl => !changes.noise_modes.is_empty(),
         XiaomiFeature::EqPreset => !changes.eq_presets.is_empty(),
         XiaomiFeature::LowLatency => changes.low_latency,
         XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),
     };
     (!taken).then_some(NOT_CHANGED)
+}
+
+/// Why a change is refused while the earbuds hold another value than this app can set.
+const NO_WAY_BACK: &str =
+    "the earbuds use a value device-center could not set again, so it does not replace it";
+
+/// Why `feature` cannot be changed while the earbuds report these readings, or `None`. A change of
+/// `evidence::OPENED` is made only from a value this app can also put back. `side` is the earbud
+/// whose gesture is to change.
+#[must_use]
+pub fn no_way_back(
+    model: &XiaomiModel,
+    feature: XiaomiFeature,
+    side: Side,
+    readings: &XiaomiReadings,
+) -> Option<&'static str> {
+    let changes = &model.caps.changes;
+    let (change, back) = match feature {
+        XiaomiFeature::NoiseControl => (
+            Change::NoiseControl,
+            settled(&readings.noise_control)
+                .map(|m| m.wire().unwrap_or(0xFF))
+                .is_none_or(|m| changes.noise_modes.contains(&m)),
+        ),
+        XiaomiFeature::EqPreset => (
+            Change::EqPreset,
+            settled(&readings.eq_preset)
+                .map(|p| p.wire().unwrap_or(0xFF))
+                .is_none_or(|p| changes.eq_presets.contains(&p)),
+        ),
+        // On and off are both there.
+        XiaomiFeature::LowLatency => return None,
+        XiaomiFeature::Gesture(kind) => (
+            match kind {
+                GestureKind::Hold => Change::Hold,
+                GestureKind::Single | GestureKind::Double | GestureKind::Triple => Change::Taps,
+            },
+            settled(&readings.gestures)
+                .and_then(|g| g.iter().find(|g| g.kind == kind))
+                .map(|g| g.on(side).wire().unwrap_or(0xFF))
+                .is_none_or(|a| changes.gestures.of(kind).contains(&a)),
+        ),
+    };
+    (!back && opened(model.name, change).is_some()).then_some(NO_WAY_BACK)
+}
+
+fn settled<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
+    reading.value().map(WriteState::shown)
+}
+
+/// That nobody has tried some changes on this model; `None` where a project made each of them.
+#[must_use]
+pub fn settings_not_tried(model: &XiaomiModel) -> Option<String> {
+    let names: Vec<&str> = OPENED
+        .iter()
+        .filter(|a| a.model == model.name && a.tried.is_none())
+        .map(|a| match a.change {
+            Change::NoiseControl => "noise control",
+            Change::EqPreset => "EQ preset",
+            Change::Taps => "taps",
+            Change::NothingOnDouble => "nothing on the double tap",
+            Change::Hold => "touch and hold",
+            Change::LowLatency => "low latency",
+        })
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "{NOT_TRIED_START} these changes on this model yet: {}. They come from Xiaomi's own \
+             list for this model. A change counts only when the earbuds confirm it.",
+            names.join(", ")
+        )
+    })
+}
+
+/// The noise control modes the session accepts on `model`.
+#[must_use]
+pub fn noise_modes(model: &XiaomiModel) -> Vec<NoiseControl> {
+    let wire = model.caps.changes.noise_modes;
+    wire.iter().map(|m| NoiseControl::of(*m)).collect()
 }
 
 /// The equalizer presets the session accepts on `model`, in the table's order.
@@ -287,7 +397,7 @@ pub fn presets(model: &XiaomiModel) -> Vec<EqPreset> {
 #[must_use]
 pub fn gesture_actions(model: &XiaomiModel, kind: GestureKind) -> Vec<GestureAction> {
     let wire = model.caps.changes.gestures.of(kind);
-    wire.iter().map(|a| GestureAction::of(kind, *a)).collect()
+    wire.iter().map(|a| GestureAction::of(*a)).collect()
 }
 
 const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];

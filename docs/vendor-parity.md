@@ -534,17 +534,25 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |
 | "Voice assistant" as an action | the same | (b) `03` or `04` | the app choosing it once | `oppo/gestures.rs` |
 | Ringing the earbuds | Realme Buds T200 | (e) no sound comes | nothing | `oppo/guard/lists.rs` |
-| Every change | Xiaomi and Redmi, the models that only show settings | (a) the maker's list | the Xiaomi app changing noise control once | `xiaomi/models.rs` |
-| What touch and hold does | Xiaomi and Redmi, all but the 6 Play | (b) two values swapped | the app choosing "none" and "voice assistant" once | the same |
+| Any change | Xiaomi Buds 5 Pro; Xiaomi Clip (22 of the 24 models with settings take changes) | (e) a real Buds 5 Pro closes the link on our messages; a real Clip stays silent after the handshake | the Xiaomi app connecting and changing noise control once, with a Buds 5 Pro; for the Clip the same with one gesture | `xiaomi/models.rs` |
+| Equalizer presets | Redmi Buds 8, 8 Active, 8 Lite | (b) the maker's list calls the standard one `15`, a real 8 Active has `00` | the app choosing each preset once | the same |
+| Equalizer presets | Xiaomi Buds 5, 4 Pro; "Custom" on the Redmi Buds 6 | (g) they depend on the firmware, and the earbuds confirm one that they do not have | building: the choice by firmware version | the same |
+| Low latency; gestures | Redmi Buds 5 Pro, 6 Pro; Redmi Buds 3 Pro | (a) not in the maker's list | the usual recording | the same |
+| Settings | the other 14 Xiaomi and Redmi models (battery and firmware; the two headphones firmware only) | (a) the maker's list has no entry that we can use | the usual recording | the same |
 | Own equalizer curve | Xiaomi and Redmi | (b) what `37` is | the app saving one curve | `xiaomi/guard.rs` |
 | Noise control stored by `000B` | Redmi Buds 6 Lite | (e) stored, and the sound stays | nothing: another command does it | the same |
-| Noise cancelling level (Pro 3, Honor), presets (Pro 3) | Huawei, Honor | (b) | each level once (`2B 04`) | `huawei/models.rs` |
+| Noise cancelling level | Huawei FreeBuds Pro 3; Honor X5 Pro, X5s Pro | (b) | each level once (`2B 04`) | `huawei/models.rs` |
 | Level | Huawei FreeBuds 5i | (e) tried and failed | nothing | the same |
 | Low latency | Huawei FreeBuds Pro 4 | (b) one saw head control there | the app switching it once (`2B 6C`) | the same |
-| In-ear detection | Honor | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
-| Everything | Huawei and Honor 21, vivo and iQOO 38 models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs`, `vivo/models.rs` |
+| Equalizer presets | Huawei FreeBuds 4 | (b) two readings of the maker's app | the earbuds' own list (`2B 4A`) once | the same |
+| Equalizer presets | Huawei FreeBuds SE 2, FreeClip, FreeLace Pro 2 | (a) | the usual recording | the same |
+| Noise control | Huawei FreeBuds 3, Pro, Studio, FreeLace Pro | (a) for reading it back (3), for one byte (FreeLace Pro) and for the layout (Pro, Studio) | the usual recording, with the reading | the same |
+| Gestures | Huawei and Honor | (g) not built: they need a page of their own | a mock | the same |
+| In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
+| Everything | Huawei FreeLace and 8 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
+| Everything | vivo and iQOO, 38 models by name only, every iQOO among them | (g) the maker's list has their settings; nothing that can be followed tells the version of the messages they need. For the TWS 3 Pro (b) | one recording of connecting, battery and one change of noise control, of any of them | `vivo/models.rs` |
 | Touch, spatial audio | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
-| Levels, equalizer, game mode | vivo TWS 5 | (a) | the same | `vivo/models.rs` |
+| Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
 | Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |

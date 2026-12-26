@@ -553,6 +553,7 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
         wear_detection,
         low_latency,
         eq_preset,
+        eq_offered: _,
     } = r;
     one(noise_control, reason);
     one(cancelling_level, reason);

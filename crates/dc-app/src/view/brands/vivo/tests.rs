@@ -59,7 +59,7 @@ fn tws_4() -> DeviceSnapshot {
 fn rows(s: &DeviceSnapshot) -> Vec<Row> {
     match page(s, &Writes::new(), &now()).expect("a page") {
         Page::Groups { groups, footnote } => {
-            assert_eq!(footnote.as_deref(), Some(CONFIRMED_NOTE));
+            assert!(footnote.unwrap().starts_with(CONFIRMED_NOTE));
             groups.into_iter().flat_map(|g| g.rows).collect()
         }
         other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
@@ -131,13 +131,22 @@ fn a_model_shows_what_was_seen_on_it() {
         earbuds,
     ];
     for (model, expected) in [
-        ("vivo TWS Air3 Pro", &["strip", "EQ preset"][..]),
+        (
+            "vivo TWS Air3 Pro",
+            &[
+                "strip",
+                "EQ preset",
+                "Game mode",
+                "In-ear detection",
+                earbuds,
+            ][..],
+        ),
         (
             "vivo TWS 3e",
             &["strip", "EQ preset", "In-ear detection", earbuds],
         ),
         ("vivo TWS 4", &everything),
-        ("vivo TWS 5", &["strip"]),
+        ("vivo TWS 5", &everything),
         ("vivo TWS 5 Hi-Fi", &everything),
     ] {
         assert_eq!(titles(&buds(model, NoiseMode::Off)), expected, "{model}");
@@ -149,7 +158,12 @@ fn a_model_shows_what_was_seen_on_it() {
             .map(|o| o.label)
             .collect()
     };
-    assert_eq!(labels("vivo TWS Air3 Pro"), ["Standard", "Vocal", "Bass"]);
+    for model in ["vivo TWS Air3 Pro", "vivo TWS 5"] {
+        assert_eq!(
+            labels(model),
+            ["Standard", "Vocal", "Bass", "Treble", "Audiobook"]
+        );
+    }
     assert_eq!(
         labels("vivo TWS 5 Hi-Fi"),
         [
@@ -291,4 +305,41 @@ fn a_reading_that_failed_says_so_and_the_others_stay() {
     assert_eq!(row.value, None);
     assert_eq!(row.sub.as_deref(), Some("Metro Buds did not answer."));
     assert!(strip(&s).write(0).is_some());
+}
+
+// provenance: docs/vivo-id-audit.md, "From the maker's app": what no project ran on a real pair
+#[test]
+fn the_page_says_what_nobody_tried() {
+    let note = |model| match page(&buds(model, NoiseMode::Off), &Writes::new(), &now()) {
+        Some(Page::Groups { footnote, .. }) => footnote.unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let said = |what: &str| {
+        format!(
+            "{CONFIRMED_NOTE} As far as we know, nobody has tried these changes on this model yet: \
+             {what}. They come from the maker's own app. A change counts only when the earbuds confirm it."
+        )
+    };
+    assert_eq!(
+        note("vivo TWS 5"),
+        said("EQ preset, game mode, in-ear detection")
+    );
+    assert_eq!(note("vivo TWS Air3 Pro"), said("in-ear detection"));
+    for model in ["vivo TWS 3e", "vivo TWS 4", "vivo TWS 5 Hi-Fi"] {
+        assert_eq!(note(model), CONFIRMED_NOTE);
+    }
+}
+
+#[test]
+fn a_preset_that_could_not_be_put_back_keeps_the_others_off() {
+    let mut s = buds("vivo TWS 5", NoiseMode::Off);
+    s.vivo.as_mut().unwrap().equalizer = live(EqPreset::MasterHiFi);
+    let eq = choice(&s, "EQ preset");
+    assert!(!eq.enabled);
+    assert_eq!(
+        eq.sub.as_deref(),
+        Some(
+            "The earbuds use a value Device Center could not set again, so it does not replace it."
+        )
+    );
 }
