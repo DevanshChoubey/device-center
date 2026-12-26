@@ -1,5 +1,8 @@
 //! What to do when the system does not let this user open a device.
 
+use dc_protocol::input::{Model, find, keys_not_known};
+
+use super::{InputSnapshot, InputState};
 use crate::{ApiError, Repaint, Ticket};
 
 /// What to do when the system does not let this user open a device.
@@ -62,6 +65,37 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  ask it. Device Center does not change that by itself: every \
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
+
+/// Why a mouse is not opened on a system that hands over everything its interface sends, while no source shows what that
+/// is ("The interface with the keys" in `docs/input-id-audit.md`).
+pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this computer yet. No source shows whether \
+                                  what its buttons type comes together with its settings, and what is typed is never \
+                                  read. A report from \u{201c}Check my device\u{201d} shows what comes there, and can \
+                                  change that";
+
+/// What to say of a `model` that this user's system does not let us open, or that is left alone.
+pub(crate) fn why_no_access(model: &Model) -> &'static str {
+    if cfg!(not(windows)) && keys_not_known(model) {
+        KEYS_NOT_KNOWN
+    } else {
+        NO_ACCESS
+    }
+}
+
+impl InputSnapshot {
+    /// Why it is left alone, when that is not for the person to change; `None` for any other.
+    #[must_use]
+    pub fn left_alone(&self) -> Option<&'static str> {
+        let why = self.why_no_access();
+        (self.state == InputState::NoAccess && why == KEYS_NOT_KNOWN).then_some(why)
+    }
+
+    /// [`why_no_access`] for this device.
+    pub(super) fn why_no_access(&self) -> &'static str {
+        let (vendor, product) = self.ids;
+        find(vendor, product).map_or(NO_ACCESS, why_no_access)
+    }
+}
 
 /// Said of a battery the system reads.
 pub const SYSTEM_BATTERY: &str = "the system's own list has this battery";

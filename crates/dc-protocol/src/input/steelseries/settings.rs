@@ -666,6 +666,8 @@ impl Has {
             | InputSetting::ArrowSwap(_)
             | InputSetting::LiftOff(_)
             | InputSetting::StraightLines(_)
+            | InputSetting::MotionSync(_)
+            | InputSetting::RippleControl(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
             | InputSetting::DpiShift(_)

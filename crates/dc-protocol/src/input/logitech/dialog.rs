@@ -305,6 +305,8 @@ impl Talk {
             | InputField::Sleep(_)
             | InputField::ArrowSwap
             | InputField::StraightLines
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Debounce
@@ -956,6 +958,8 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
         | InputSetting::StraightLines(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)

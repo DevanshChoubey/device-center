@@ -503,6 +503,8 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::DpiStart(stage) => of("DPI at the start", stage_words(*stage)),
         InputSetting::LiftOff(l) => of("Lift-off distance", plain(lift_word(*l))),
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
+        InputSetting::MotionSync(on) => of("Motion sync", on_off(*on)),
+        InputSetting::RippleControl(on) => of("Ripple control", on_off(*on)),
         InputSetting::WheelRelease(speed) => {
             let value = if *speed == NEVER_FREED {
                 "Never".to_owned()

@@ -280,8 +280,16 @@ fn list(cli: &Cli, devices: &InputDevices) -> Result<u8, Failure> {
             say(&line(s))?;
         }
     }
-    if all.iter().any(|s| s.state == InputState::NoAccess) {
-        return Err(Failure::new(1, format!("{NO_ACCESS_SETTINGS}.")));
+    let closed = |s: &&InputSnapshot| s.state == InputState::NoAccess;
+    let mut why: Vec<&str> = all
+        .iter()
+        .filter(closed)
+        .map(|s| s.left_alone().unwrap_or(NO_ACCESS_SETTINGS))
+        .collect();
+    why.sort_unstable();
+    why.dedup();
+    if !why.is_empty() {
+        return Err(Failure::new(1, format!("{}.", why.join(".\n"))));
     }
     Ok(0)
 }
@@ -460,6 +468,8 @@ fn word(offer: &Offer) -> String {
         InputField::Dpi
         | InputField::LiftOff
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

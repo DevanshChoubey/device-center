@@ -346,6 +346,13 @@ struct Rows<'a> {
     enabled: bool,
 }
 
+/// Under the switches of the sensor.
+const STRAIGHT_LINES: &str =
+    "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.";
+const MOTION_SYNC: &str =
+    "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.";
+const RIPPLE_CONTROL: &str =
+    "Smooths small trembling of the pointer at a high DPI. The pointer can follow a little later.";
 /// The rows about the resolution, in their order.
 const RESOLUTION: [InputField; 5] = [
     InputField::Dpi,
@@ -422,7 +429,13 @@ impl Rows<'_> {
         }
         let height = InputField::LiftOff;
         let dpi: Vec<InputField> = RESOLUTION.into_iter().filter(|f| *f != height).collect();
-        (all(&dpi), all(&[height, InputField::StraightLines]))
+        let movement = [
+            height,
+            InputField::StraightLines,
+            InputField::MotionSync,
+            InputField::RippleControl,
+        ];
+        (all(&dpi), all(&movement))
     }
 
     fn groups(&self) -> Vec<InputGroup> {
@@ -589,9 +602,9 @@ impl Rows<'_> {
             InputField::LiftOff => self.lift_off_sub(),
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
-            InputField::StraightLines => {
-                "Makes an almost straight movement straight. Good for drawing lines, less so for aiming."
-            }
+            InputField::StraightLines => STRAIGHT_LINES,
+            InputField::MotionSync => MOTION_SYNC,
+            InputField::RippleControl => RIPPLE_CONTROL,
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
@@ -695,6 +708,8 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
             InputField::StraightLines => self.switch(field, title, InputSetting::StraightLines),
+            InputField::MotionSync => self.switch(field, title, InputSetting::MotionSync),
+            InputField::RippleControl => self.switch(field, title, InputSetting::RippleControl),
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
             InputField::WheelRelease => self.release(offer, title),
             InputField::KeysLit => self.switch(field, title, InputSetting::KeysLit),
@@ -778,6 +793,8 @@ impl Rows<'_> {
             | InputField::FnKeysFirst
             | InputField::WheelAcceleration
             | InputField::StraightLines
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -1357,6 +1374,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ScrollReversed
         | InputField::KeysLit
         | InputField::PerformanceMode
@@ -1392,6 +1411,8 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
         | InputSetting::StraightLines(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
         | InputSetting::PerformanceMode(_)
@@ -1422,6 +1443,8 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::MotionSync(on)
+        | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::PerformanceMode(on)

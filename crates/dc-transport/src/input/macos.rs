@@ -18,7 +18,9 @@ use dc_transport_macos::{HidLink, hid_device, hid_devices};
 
 #[cfg(target_os = "macos")]
 use super::listed::answer_with_number;
-use super::listed::has_the_report;
+#[cfg(any(target_os = "macos", test))]
+use super::listed::keys_come_along;
+use super::listed::{is_the_listed_one, layout};
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
 use super::{InputBus, InputLink};
@@ -26,10 +28,9 @@ use super::{InputBus, InputLink};
 /// The listed interface that `device` is, if it is one.
 fn inspect(device: &RawHid) -> Option<Interface> {
     let model = find(device.vendor, device.product)?;
-    if !device.usb
-        || !device.interface.is_some_and(|n| model.on_interface(n))
-        || !has_the_report(model, &descriptor::parse(&device.descriptor)?)
-    {
+    let number = device.interface.filter(|n| *n == model.interface)?;
+    let descriptor = descriptor::parse(&device.descriptor)?;
+    if !device.usb || !is_the_listed_one(model, &descriptor) {
         return None;
     }
     Some(Interface {
@@ -38,6 +39,7 @@ fn inspect(device: &RawHid) -> Option<Interface> {
         name: None,
         identity: identity(device)?,
         node: device.entry.to_string(),
+        layout: Some(layout(number, &descriptor)),
     })
 }
 
@@ -104,6 +106,10 @@ impl InputBus for MacInput {
         let entry: u64 = interface.node.parse().map_err(|_| HidError::Unplugged)?;
         // A registry entry never becomes another device, so nothing can change between this and opening it.
         same(hid_device(entry).as_ref().and_then(inspect), interface)?;
+        // macOS has one device for all collections of an interface, also the keys.
+        if keys_come_along(interface) {
+            return Err(HidError::PermissionDenied);
+        }
         let channel = interface.model.channel;
         let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
         Ok(Box::new(Device {
@@ -184,6 +190,30 @@ mod tests {
             descriptor: descriptor(90),
             usages: vec![(1, 2)],
         }
+    }
+
+    // macOS gives the keys of an interface to who opens its other collections.
+    #[test]
+    fn a_mouse_with_keys_beside_its_settings_says_what_is_on_its_interface() {
+        let descriptor = [
+            [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0].as_slice(),
+            &[0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08],
+            &[0x85, 0x11, 0x95, 0x14, 0x09, 0x02, 0xB1, 0x02],
+            &[0x85, 0x12, 0x95, 0x40, 0x09, 0x03, 0xB1, 0x02, 0xC0],
+        ]
+        .concat();
+        let mut device = RawHid {
+            vendor: 0x3837,
+            product: 0x4019,
+            interface: Some(2),
+            descriptor,
+            ..mouse()
+        };
+        let found = inspect(&device).unwrap();
+        assert!(keys_come_along(&found));
+        assert_eq!(found.layout.unwrap().collections, [(1, 6), (0xFF01, 1)]);
+        device.descriptor.drain(..7);
+        assert!(!keys_come_along(&inspect(&device).unwrap()));
     }
 
     #[test]

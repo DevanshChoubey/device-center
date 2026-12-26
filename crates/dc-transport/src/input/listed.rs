@@ -1,31 +1,62 @@
 //! What a device must look like, and what may go to it, on every system that shows its report descriptor.
 
 use dc_protocol::headsets::descriptor::Descriptor;
-use dc_protocol::input::{Channel, Model};
+use dc_protocol::input::{Channel, Family, Model, keys_not_known};
+
+use super::{Interface, Layout};
 
 /// From here on a usage page is the maker's own.
 const OWN_PAGES: u16 = 0xFF00;
 
+/// Whether the descriptor has the listed collection and the listed reports, and nothing beside them where that matters.
+fn has_the_report(model: &Model, d: &Descriptor) -> bool {
+    has_listed(model, d) && (only_the_makers(d) || !must_be_alone(model))
+}
+
 /// Whether the descriptor has the listed collection, and the listed reports.
-pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
+fn has_listed(model: &Model, d: &Descriptor) -> bool {
     d.collections
         .iter()
         .any(|c| (c.page, c.usage) == model.usage)
         && match model.channel {
             Channel::Feature(len) => has_feature(d, len),
-            // Nothing is read but what is asked for, so what else the interface carries does not matter; the
-            // collection must be the maker's own.
-            Channel::Numbered(reports) => {
-                model.usage.0 >= OWN_PAGES && reports.iter().all(|r| has_numbered(d, r.0, r.1))
-            }
+            Channel::Numbered(reports) => reports.iter().all(|r| has_numbered(d, r.0, r.1)),
             Channel::Both { feature, output } => {
-                only_the_makers(d) && has_feature(d, feature) && has_output(d, 0, output)
+                has_feature(d, feature) && has_output(d, 0, output)
             }
-            // An interface that also carries what is typed or moved is not opened for its input reports.
-            Channel::Interrupt { reports, .. } => {
-                only_the_makers(d) && reports.iter().all(|r| has_output(d, r.0, r.1))
-            }
+            Channel::Interrupt { reports, .. } => reports.iter().all(|r| has_output(d, r.0, r.1)),
         }
+}
+
+/// Whether `model` is opened only when nothing but the maker's collections is on its interface. Feature reports are asked
+/// for one by one, so what is typed does not come with them; of an MCHOSE mouse no source shows every interface.
+fn must_be_alone(model: &Model) -> bool {
+    match model.channel {
+        Channel::Feature(_) => model.family == Family::Mchose,
+        Channel::Numbered(_) | Channel::Both { .. } | Channel::Interrupt { .. } => true,
+    }
+}
+
+/// What the interface `number` with this descriptor says of itself.
+pub(super) fn layout(number: u8, d: &Descriptor) -> Layout {
+    Layout {
+        number,
+        collections: d.collections.iter().map(|c| (c.page, c.usage)).collect(),
+    }
+}
+
+/// Whether the descriptor of an interface is that of `model`. One of which it is not known whether it sends keys is
+/// found also when it does, so that a report can say so; it is not opened then ([`keys_come_along`]).
+pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
+    has_the_report(model, d) || (keys_not_known(model) && has_listed(model, d))
+}
+
+/// Whether `interface` was found with something beside the maker's collections that must not be read.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) fn keys_come_along(interface: &Interface) -> bool {
+    let layout = interface.layout.as_ref();
+    must_be_alone(interface.model)
+        && layout.is_some_and(|l| l.collections.iter().any(|c| c.0 < OWN_PAGES))
 }
 
 /// Whether the descriptor has the maker's collection of `model` with its reports, whatever else is beside it. For a
@@ -103,6 +134,55 @@ mod tests {
         // A keyboard collection on the same interface.
         let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
         assert!(!fits(&[&APEX[..], &keys].concat()));
+    }
+
+    /// Two collections as `aipno/mchose-linux` `6711102e` `docs/PROTOCOL.md` 1 has them of a K7 Ultra: FF0B, which is for the
+    /// firmware, and FF01 with the feature reports 11 (20 bytes) and 12 (64).
+    const K7: [u8; 43] = [
+        0x06, 0x0B, 0xFF, 0x0A, 0x04, 0x01, 0xA1, 0x01, 0x85, 0x2A, 0x75, 0x08, 0x95, 0x3C, 0x09,
+        0x01, 0xB1, 0x02, 0xC0, 0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x11, 0x95, 0x14,
+        0x09, 0x02, 0xB1, 0x02, 0x85, 0x12, 0x95, 0x40, 0x09, 0x03, 0xB1, 0x02, 0xC0,
+    ];
+    const KEYS: [u8; 7] = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+
+    #[test]
+    fn an_mchose_mouse_is_not_opened_where_keys_come_along() {
+        let fits = |ids: (u16, u16), bytes: &[u8]| {
+            let model = dc_protocol::input::find(ids.0, ids.1).unwrap();
+            has_the_report(model, &descriptor::parse(bytes).unwrap())
+        };
+        let k7 = &K7[..];
+        assert!(fits((0x3837, 0x1001), k7));
+        assert!(!fits((0x3837, 0x1001), &[k7, &KEYS].concat()));
+        // Another length of the short report, and the collection of a G3 or a V3 mouse under this id.
+        let mut other = K7;
+        other[29] = 0x15;
+        assert!(!fits((0x3837, 0x1001), &other));
+        // `Wangpinglan/mchose-linux` `5f5ad5fa` `PROTOCOL.md` 224: the interface of a 4K receiver of an A5.
+        let a5 = [
+            0x06, 0xFF, 0xFF, 0x09, 0x00, 0xA1, 0x01, 0x09, 0x00, 0x15, 0x00, 0x25, 0x01, 0x75,
+            0x08, 0x95, 0x40, 0xB1, 0x02, 0xC0,
+        ];
+        assert!(!fits((0x3837, 0x1001), &a5));
+        assert!(fits((0x2023, 0xF015), &a5));
+        assert!(!fits((0x2023, 0xF015), &[&a5[..], &KEYS].concat()));
+        // Input and output reports of 64 bytes, without a number: a G3 V2; with 4D and 63: a V3 mouse.
+        let g3 = |usage: u8| {
+            [
+                0x06, 0x01, 0xFF, 0x09, usage, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x02,
+                0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+            ]
+        };
+        assert!(fits((0x3837, 0x418C), &g3(0x10)));
+        assert!(!fits((0x3837, 0x418C), &g3(1)));
+        assert!(!fits((0x3837, 0x418C), &[&g3(0x10)[..], &KEYS].concat()));
+        let v3 = [
+            0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x4D, 0x75, 0x08, 0x95, 0x3F, 0x09,
+            0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+        ];
+        assert!(fits((0x3837, 0x1018), &v3));
+        assert!(!fits((0x3837, 0x1018), &[&v3[..], &KEYS].concat()));
+        assert!(!fits((0x3837, 0x1018), &g3(1)));
     }
 
     #[test]

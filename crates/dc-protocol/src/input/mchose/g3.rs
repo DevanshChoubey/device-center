@@ -1,8 +1,8 @@
-//! The G3 V2: 64-byte reports without a number on a collection of the maker's own.
+//! The G3 V2 and the A7e: 64-byte reports without a number on a collection of the maker's own.
 //!
-//! derived-upstream: alexfrih/mchose-linux `9d6ee203` `src/g3.rs`, tried there on a G3 V2 (firmware 2.3.5).
-//! Its receiver keeps a copy of the configuration of its own and does not pass a write on: the settings are only
-//! read and written by cable.
+//! derived-upstream, facts only: `alexfrih/mchose-linux` `9d6ee203` `PROTOCOL.md` and `src/g3.rs`, tried there on a G3 V2
+//! (firmware 2.3.5). Its receiver keeps a copy of the configuration of its own and did not pass a write on: the settings are
+//! only read and written by cable. The lift-off height is left as it is: this project counts it from 1, `M-RustHub` from 0.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ const ACK: u8 = 0xAA;
 
 /// Reading the battery.
 pub const BATTERY: u16 = 0x5530;
-/// Whether the receiver reaches the mouse.
+/// Whether the receiver reaches the mouse: 1 when it does. Four projects read it like that and one the other way round.
 pub const LINK: u16 = 0x55ED;
 /// Reading the configuration.
 pub const CONFIG: u16 = 0x550E;
@@ -38,6 +38,11 @@ pub const STAGES: usize = 6;
 pub const RATES: [u16; 4] = [125, 250, 500, 1000];
 /// The resolutions, from the model's configuration in the maker's driver.
 pub const DPI: (u16, u16) = (200, 12000);
+
+/// The longest wait for a button, in milliseconds.
+pub const MOST_DEBOUNCE: u8 = 20;
+/// The most minutes until it sleeps.
+pub const MOST_SLEEP: u8 = 100;
 
 /// The configuration as the device sends it, without the report's number.
 pub type Block = [u8; LENGTH];
@@ -79,10 +84,17 @@ pub fn write(block: &Block) -> Vec<u8> {
 #[must_use]
 pub fn answer(command: u16, report: &[u8]) -> Option<&[u8]> {
     let [_, byte] = command.to_be_bytes();
-    match report {
-        [0, body @ ..] if body.starts_with(&[ACK, byte]) && body.len() == LENGTH => Some(body),
-        _ => None,
-    }
+    let [0, body @ ..] = report else {
+        return None;
+    };
+    let ours = body.starts_with(&[ACK, byte]) && body.len() == LENGTH;
+    let fits = match command {
+        CONFIG => block(body).is_some(),
+        LINK => matches!(body.get(8), Some(0 | 1)),
+        BATTERY => true,
+        _ => false,
+    };
+    (ours && fits).then_some(body)
 }
 
 /// The configuration in an answer to [`CONFIG`]; `None` when it holds none, as from a receiver whose mouse is off.
@@ -90,17 +102,19 @@ pub fn answer(command: u16, report: &[u8]) -> Option<&[u8]> {
 pub fn block(body: &[u8]) -> Option<Block> {
     let block: Block = body.try_into().ok()?;
     let count = block[11];
-    let used = (0..usize::from(count.min(6))).all(|i| {
-        let at = 13 + 2 * i;
-        block
-            .get(at..at + 2)
-            .is_some_and(|d| (DPI.0..=DPI.1).contains(&u16::from_le_bytes([d[0], d[1]])))
-    });
+    let stages = block.get(13..25)?.as_chunks::<2>().0;
+    let mut used = stages.iter().take(usize::from(count));
+    let used = used.all(|d| (DPI.0..=DPI.1).contains(&u16::from_le_bytes(*d)));
     let plausible = (1..=4).contains(&block[10])
         && (1..=STAGES).contains(&usize::from(count))
         && (1..=count).contains(&block[12])
         && used;
     plausible.then_some(block)
+}
+
+/// Whether the settings in `block` may be written: a delay and a sleep time as the maker's app has them.
+fn may(block: &Block) -> bool {
+    block[48] <= 1 && block[51] <= MOST_DEBOUNCE && block[52] <= MOST_SLEEP
 }
 
 /// The command of `bytes`, when it is exactly a report we build.
@@ -121,5 +135,5 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     }
     // As the answer it was made from.
     (read[0], read[1]) = (ACK, 0x0E);
-    block(&read).is_some().then_some(WRITE)
+    block(&read).is_some_and(|b| may(&b)).then_some(WRITE)
 }

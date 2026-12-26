@@ -12,8 +12,8 @@ use dc_transport::input::{HidError, InputBus, SystemDevice};
 
 use super::talk::Heard;
 use super::{
-    Behind, InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS,
-    POLL_OFF, RESCAN, SYSTEM_BATTERY,
+    Behind, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
+    SYSTEM_BATTERY,
 };
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -411,7 +411,7 @@ impl InputSnapshot {
                 self.peripheral.link = LinkState::Connected { since: now };
             }
             self.set_battery(Reading::Unsupported {
-                reason: NO_ACCESS.to_owned(),
+                reason: self.why_no_access().to_owned(),
             });
             return;
         }

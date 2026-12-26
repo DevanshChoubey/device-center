@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{ANY_INTERFACE, Model, Plug, logitech};
+use dc_protocol::input::{Family, Model, Plug, keys_not_known, logitech};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -31,6 +31,9 @@ const HEADER: &str = r#"# Device Center: access to mice and keyboards on USB, to
 # A Logitech Unifying receiver that the kernel's own driver runs gets no access: what is typed reaches that
 # interface.
 #
+# A mouse is missing here on purpose when no source shows that what is typed stays off its interface:
+# docs/input-id-audit.md.
+#
 # Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
 # device or its receiver and plug it in again.
 "#;
@@ -40,26 +43,17 @@ const NOTE: &str = "DEVICE_CENTER_USB_INTERFACE";
 const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
 const LOGITECH: u16 = 0x046D;
 
-/// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
+/// The models that are on USB, and of which it is known that nothing typed comes along. One on Bluetooth is not opened
+/// through `hidraw`: its only node has what is typed, too.
 fn models() -> impl Iterator<Item = &'static Model> {
-    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth)
-}
-
-/// The interface that is given access. Of a model whose interface no source says, the third, where the makers of
-/// these mice put their own collection; on another one the program says that it has no access.
-fn interface(model: &Model) -> u8 {
-    if model.interface == ANY_INTERFACE {
-        2
-    } else {
-        model.interface
-    }
+    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !keys_not_known(m))
 }
 
 /// The whole rule file.
 fn rules() -> String {
     let mut out = String::from(HEADER);
     out.push_str("\n# The interface number.\n");
-    let interfaces: BTreeSet<u8> = models().map(interface).collect();
+    let interfaces: BTreeSet<u8> = models().map(|m| m.interface).collect();
     for n in interfaces {
         writeln!(
             out,
@@ -74,7 +68,7 @@ fn rules() -> String {
     )
     .unwrap_or_default();
     let devices: BTreeSet<(&str, u16, u16, u8)> = models()
-        .map(|m| (m.maker, m.vendor, m.product, interface(m)))
+        .map(|m| (m.maker, m.vendor, m.product, m.interface))
         .collect();
     let mut maker = "";
     for (name, vendor, product, n) in devices {
@@ -152,6 +146,22 @@ fn a_unifying_receiver_is_given_access_only_while_the_kernel_does_not_run_it() {
     assert!(
         rules.contains(r#"DRIVERS=="logitech-djreceiver", ENV{DEVICE_CENTER_KERNEL_RECEIVER}="1""#)
     );
+}
+
+// `uaccess` is given before Device Center can look at a descriptor, and to every program of this person.
+#[test]
+fn no_rule_is_for_a_mouse_whose_interface_nobody_has_shown() {
+    let rules = rules();
+    let mut without = 0;
+    for model in dc_protocol::input::models().filter(|m| m.family == Family::Mchose) {
+        let id = format!(
+            r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
+            model.vendor, model.product
+        );
+        assert_eq!(rules.contains(&id), !keys_not_known(model), "{id}");
+        without += usize::from(keys_not_known(model));
+    }
+    assert!(without > 0);
 }
 
 // On Linux a device on Bluetooth has one node for everything it sends, also for what is typed.

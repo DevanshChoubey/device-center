@@ -1,7 +1,12 @@
-//! The L7 and A7 V2 families: numbered feature reports, every byte after the number inverted.
+//! The L7, M7, A7, A7 V2 and K7 families: numbered feature reports, every byte after the number inverted.
 //!
-//! derived-upstream: alexfrih/mchose-linux `9d6ee203` `PROTOCOL.md`, OpenMouse-Project/mouse-protocol `da38edb5`
-//! `src/mchose/index.ts`; the reply bytes of the tests are of an L7 Pro+ (the latter's `captures/`).
+//! derived-upstream, facts only: `alexfrih/mchose-linux` `9d6ee203` `PROTOCOL.md`, `michalzembron/MCHOSE-Tray` `3391b566`
+//! `docs/PROTOCOL.md` (an A7 V2 Ultra), `Bagareal/myL7PRO` `3e825fd8` `PROTOCOL.md` (the maker's driver recorded on an
+//! L7 Pro), `OpenMouse-Project/mouse-protocol` `da38edb5` (the same on an L7 Pro+), `HifumiDaisuki01/MchoseBatteryTray`
+//! `1e20f9b6` `PROTOCOL.md` (the order of the bits).
+//!
+//! Each setting has a command of its own. The one that writes all of the configuration at once is never sent: it has the
+//! left and the right button in it.
 
 use std::time::Duration;
 
@@ -11,68 +16,95 @@ pub const SHORT: (u8, usize) = (0x11, 20);
 pub const LONG: (u8, usize) = (0x12, 64);
 /// The reports the interface must have.
 pub const REPORTS: &[(u8, usize)] = &[SHORT, LONG];
-/// How long the device needs before a question can be read.
+/// How long the mouse needs before an answer can be read.
 pub const WAIT: Duration = Duration::from_millis(90);
-/// How long a written configuration needs.
-pub const SETTLE: Duration = Duration::from_millis(500);
+/// How long it gets to take a change: `OpenMouse` found up to two seconds, and it is asked several times.
+pub const SETTLE: Duration = Duration::from_millis(400);
 
-/// Reading the battery.
+/// Reading the battery, the link and which mouse it is.
 pub const BATTERY: u16 = 0x1106;
 /// Reading the configuration.
 pub const CONFIG: u16 = 0x1267;
-/// Writing it.
-pub const WRITE: u16 = 0x1257;
+/// Setting the sleep time.
+pub const SLEEP: u16 = 0x110A;
+/// Setting the polling rate.
+pub const RATE: u16 = 0x1141;
+/// Setting the sensor.
+pub const SENSOR: u16 = 0x1142;
+/// Setting the key delay.
+pub const DEBOUNCE: u16 = 0x1143;
+/// Setting the resolutions.
+pub const DPI: u16 = 0x1240;
+/// Setting one button.
+pub const BUTTON: u16 = 0x1252;
 
 /// The bytes of the configuration.
 pub const BLOCK: usize = 63;
+/// The configuration.
+pub type Block = [u8; BLOCK];
 /// The stages there are.
 pub const STAGES: usize = 6;
 /// The rates, by their number.
 pub const RATES: [u16; 6] = [125, 500, 1000, 2000, 4000, 8000];
-/// The longest wait for a key press.
+/// The longest wait for a button, in milliseconds.
 pub const MOST_DEBOUNCE: u8 = 20;
+/// The most minutes until it sleeps.
+pub const MOST_SLEEP: u8 = 100;
+/// The lowest resolution, and the highest of any of these mice.
+pub const RESOLUTIONS: (u16, u16) = (200, 42000);
+/// The buttons that may be written: not the left (0) and the right one (2).
+pub const WRITABLE: [u8; 4] = [1, 3, 4, 5];
 
-/// A question: `command` is the report number and the command byte.
+/// Where a value is in the configuration: the links (cable, then receiver; the rate in the high half, the stage in the low),
+/// a byte the mouse keeps for itself, the resolutions, how many of them are used, the sensor, the delay, the sleep time,
+/// the buttons and the vertical resolutions.
+pub(super) const AT_LINKS: usize = 1;
+pub(super) const AT_OWN: usize = 3;
+pub(super) const AT_X: usize = 4;
+pub(super) const AT_COUNT: usize = 16;
+pub(super) const AT_SENSOR: usize = 17;
+pub(super) const AT_DEBOUNCE: usize = 18;
+pub(super) const AT_SLEEP: usize = 19;
+pub(super) const AT_BUTTONS: usize = 20;
+pub(super) const AT_Y: usize = 51;
+
+/// A report: `command` is the report number and the command byte, `arguments` follow it.
 #[must_use]
-pub fn question(command: u16) -> Vec<u8> {
+pub fn report(command: u16, arguments: &[u8]) -> Vec<u8> {
     let [number, byte] = command.to_be_bytes();
     let length = if number == SHORT.0 { SHORT.1 } else { LONG.1 };
-    let mut report = vec![0xFF; length.saturating_add(1)];
-    if let [first, second, ..] = report.as_mut_slice() {
-        (*first, *second) = (number, !byte);
-    }
-    report
-}
-
-/// The report that writes `block`.
-#[must_use]
-pub fn write(block: &[u8; BLOCK]) -> Vec<u8> {
-    let mut report = question(WRITE);
-    for (to, from) in report.iter_mut().skip(2).zip(block) {
-        *to = !from;
-    }
+    let mut report = vec![number, !byte];
+    report.extend(arguments.iter().map(|b| !b));
+    report.resize(length.saturating_add(1), 0xFF);
     report
 }
 
 /// What follows the command in the answer to `command`, not inverted any more; `None` when the report answers
-/// something else, or is what a device says that has nothing to say.
+/// something else, or only repeats the question.
 #[must_use]
 pub fn answer(command: u16, report: &[u8]) -> Option<Vec<u8>> {
     let [number, byte] = command.to_be_bytes();
-    match report {
-        [n, echo, rest @ ..] if *n == number && *echo == !byte => {
-            Some(rest.iter().map(|b| !b).collect())
-        }
-        _ => None,
-    }
+    let [n, echo, rest @ ..] = report else {
+        return None;
+    };
+    let ours = *n == number && *echo == !byte;
+    let data: Vec<u8> = rest.iter().map(|b| !b).collect();
+    // Nothing but zeros either way: the question itself, or a mouse that is not ready.
+    let empty = rest.iter().all(|b| *b == 0) || data.iter().all(|b| *b == 0);
+    let fits = match command {
+        BATTERY => power(&data).is_some(),
+        CONFIG => block(&data).is_some(),
+        _ => false,
+    };
+    (ours && !empty && fits).then_some(data)
 }
 
 /// What the battery answer says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Power {
-    /// The mouse's own product id, through a receiver too.
+    /// The mouse's own number, through a receiver too.
     pub product: u16,
-    /// Whether the receiver reaches it. A cable has no such flag.
+    /// Whether the receiver reaches it. On a cable this says nothing.
     pub linked: bool,
     /// In percent; `None` when it says none.
     pub percent: Option<u8>,
@@ -86,68 +118,89 @@ pub fn power(data: &[u8]) -> Option<Power> {
     let [v0, v1, p0, p1, _, _, _, _, flags, level, charging, ..] = data else {
         return None;
     };
-    if !super::VENDORS.contains(&u16::from_le_bytes([*v0, *v1])) {
+    let vendor = u16::from_le_bytes([*v0, *v1]);
+    if ![super::models::OWN, super::models::REALTEK].contains(&vendor) {
         return None;
     }
-    let product = u16::from_le_bytes([*p0, *p1]);
-    // Bit 3 is the link (seen on an L7 Pro+ receiver). One project reads bit 4 for the A7 V2: either is taken.
-    let link = if super::models::is_l7(product) {
-        0x08
-    } else {
-        0x18
-    };
+    // Bits 0 to 2: 0 cable, 1 receiver, 2 Bluetooth, 6 asleep, 7 off. Bit 3: whether the receiver reaches the mouse;
+    // without it the receiver repeats an old level.
+    let away = matches!(flags & 0x07, 6 | 7);
     Some(Power {
-        product,
-        linked: flags & link != 0,
+        product: u16::from_le_bytes([*p0, *p1]),
+        linked: flags & 0x08 != 0 && !away,
         percent: (1..=100).contains(level).then_some(*level),
         charging: match charging {
             0 => Some(false),
             1 => Some(true),
+            // 2 was seen on a cable, and is not settled.
             _ => None,
         },
     })
 }
 
-/// The configuration in an answer to [`CONFIG`]; `None` when it does not look like one.
+/// The configuration in an answer to [`CONFIG`]; `None` when it does not look like one. Which stage a link uses can be
+/// beyond those that are used: an A7 V2 was seen like that.
 #[must_use]
-pub fn block(data: &[u8]) -> Option<[u8; BLOCK]> {
-    let block: [u8; BLOCK] = data.get(..BLOCK)?.try_into().ok()?;
-    let count = block[16];
-    let stage = |byte: u8| byte & 0x0F < count;
-    let rate = |byte: u8| usize::from(byte >> 4) < RATES.len();
-    let used = (0..usize::from(count)).all(|i| {
-        let at = 4 + 2 * i;
-        block
-            .get(at..at + 2)
-            .is_some_and(|d| u16::from_le_bytes([d[0], d[1]]) >= 50)
-    });
-    let plausible = (1..=STAGES).contains(&usize::from(count))
-        && [block[1], block[2]]
-            .into_iter()
-            .all(|b| stage(b) && rate(b))
-        && used;
+pub fn block(data: &[u8]) -> Option<Block> {
+    let block: Block = data.get(..BLOCK)?.try_into().ok()?;
+    let links = [block[1], block[2]];
+    let plausible = (1..=STAGES).contains(&usize::from(block[AT_COUNT]))
+        && links.iter().all(|b| usize::from(b & 0x0F) < STAGES)
+        && links.iter().all(|b| usize::from(b >> 4) < RATES.len())
+        && u16::from_le_bytes([block[AT_X], block[AT_X + 1]]) >= 50;
     plausible.then_some(block)
 }
 
-/// The command of `bytes`, when it is exactly a report we build.
+/// Whether `plain`, what follows the command, may be sent with `command`.
+fn may(command: u16, plain: &[u8]) -> bool {
+    let rest = |from: usize| plain.iter().skip(from).all(|b| *b == 0);
+    match (command, plain) {
+        (BATTERY | CONFIG, _) => rest(0),
+        (SLEEP, [0, 0, ..] | [1, 1..=MOST_SLEEP, ..]) => rest(2),
+        // Of the other link 0 is sent, which leaves it alone.
+        (RATE, [cable, radio, ..]) => {
+            usize::from((*cable).max(*radio)) < RATES.len()
+                && (*cable == 0 || *radio == 0)
+                && rest(2)
+        }
+        // The height, and one of ripple control, straight lines and motion sync (1 on, 2 off, 0 as it is). The other
+        // fields stay 0.
+        (SENSOR, [height, switches @ ..]) => {
+            let (switches, _) = switches.split_at(switches.len().min(3));
+            *height <= 2
+                && switches.iter().all(|s| *s <= 2)
+                && switches.iter().filter(|s| **s != 0).count() <= 1
+                && rest(4)
+        }
+        (DEBOUNCE, [0..=MOST_DEBOUNCE, ..]) => rest(1),
+        (DPI, [cable, radio, _, stages @ ..]) => {
+            let Some((x, [count, 0xFF, y @ ..])) = stages.split_at_checked(2 * STAGES) else {
+                return false;
+            };
+            let used = usize::from(*count);
+            let fits = |table: &[u8]| {
+                let mut stages = table.as_chunks::<2>().0.iter().take(used);
+                stages.all(|d| (RESOLUTIONS.0..=RESOLUTIONS.1).contains(&u16::from_le_bytes(*d)))
+            };
+            (1..=STAGES).contains(&used)
+                && cable.max(radio) < count
+                && fits(x)
+                && fits(y)
+                && rest(5 + 4 * STAGES)
+        }
+        (BUTTON, [place, 0, kind, ..]) => WRITABLE.contains(place) && *kind <= 10 && rest(6),
+        _ => false,
+    }
+}
+
+/// The command of `bytes`, when it is a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
-    if [BATTERY, CONFIG].iter().any(|c| bytes == question(*c)) {
-        return answer_to(bytes);
-    }
     let [number, echo, rest @ ..] = bytes else {
         return None;
     };
+    let whole = REPORTS.contains(&(*number, bytes.len().saturating_sub(1)));
+    let command = u16::from_be_bytes([*number, !*echo]);
     let plain: Vec<u8> = rest.iter().map(|b| !b).collect();
-    let writes = (*number, !*echo) == (LONG.0, WRITE.to_be_bytes()[1])
-        && bytes.len() == LONG.1.saturating_add(1)
-        && block(&plain).is_some();
-    writes.then_some(WRITE)
-}
-
-fn answer_to(question: &[u8]) -> Option<u16> {
-    let [number, byte, ..] = question else {
-        return None;
-    };
-    Some(u16::from_be_bytes([*number, !byte]))
+    (whole && may(command, &plain)).then_some(command)
 }

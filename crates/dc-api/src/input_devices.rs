@@ -28,8 +28,10 @@ use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
+use access::why_no_access;
 pub use access::{
-    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
+    KEYS_NOT_KNOWN, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS,
+    ask_for_access,
 };
 #[cfg(feature = "desktop")]
 pub(crate) use backups::keys_in_copies;
@@ -825,6 +827,8 @@ mod tests_live;
 mod tests_logitech;
 #[cfg(test)]
 mod tests_macros;
+#[cfg(test)]
+mod tests_mchose;
 #[cfg(test)]
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]

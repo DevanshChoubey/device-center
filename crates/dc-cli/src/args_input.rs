@@ -82,6 +82,16 @@ pub(crate) enum InputChange {
         /// On or off.
         state: Switch,
     },
+    /// Whether the sensor reads in step with the reports to the computer.
+    MotionSync {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether the mouse smooths the small trembling of the pointer at a high DPI.
+    RippleControl {
+        /// On or off.
+        state: Switch,
+    },
     /// How the wheel turns.
     Wheel {
         /// In steps or freely.
@@ -371,6 +381,8 @@ fn zone(
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -426,6 +438,8 @@ impl InputChange {
             Self::OnboardProfiles { state } => InputSetting::OnboardProfiles(*state == Switch::On),
             Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
             Self::StraightLines { state } => InputSetting::StraightLines(*state == Switch::On),
+            Self::MotionSync { state } => InputSetting::MotionSync(*state == Switch::On),
+            Self::RippleControl { state } => InputSetting::RippleControl(*state == Switch::On),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,

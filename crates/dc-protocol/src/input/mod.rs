@@ -131,10 +131,6 @@ impl Channel {
     }
 }
 
-/// [`Model::interface`] of a device of which no source says which interface has the maker's collection: the one is
-/// opened that the descriptor shows to have it. Only for a collection of the maker's own usage page.
-pub const ANY_INTERFACE: u8 = 0xFF;
-
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
@@ -165,14 +161,6 @@ pub struct Model {
     pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
-}
-
-impl Model {
-    /// Whether the USB interface `number` may be the one that is opened.
-    #[must_use]
-    pub fn on_interface(&self, number: u8) -> bool {
-        self.interface == ANY_INTERFACE || self.interface == number
-    }
 }
 
 /// The next thing to do on the open interface.
@@ -290,6 +278,22 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
 }
 
+/// Whether no source shows that nothing that is typed comes on the interface of `model`. Where the system hands over
+/// everything an interface sends, no access is asked for one, and it is opened only if its descriptor has no keys.
+#[must_use]
+pub fn keys_not_known(model: &Model) -> bool {
+    match model.family {
+        Family::Mchose => mchose::keys_not_known(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
 /// batteries the system never reads asks as [`ask`] does.
 #[must_use]
@@ -354,9 +358,6 @@ mod tests {
     fn input_reports_are_read_only_from_a_makers_own_collection() {
         for model in models() {
             if let Channel::Interrupt { .. } | Channel::Both { .. } = model.channel {
-                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
-            }
-            if model.interface == ANY_INTERFACE {
                 assert!(model.usage.0 >= 0xFF00, "{}", model.name);
             }
         }

@@ -58,6 +58,15 @@ fn a_mouse_no_family_knows_is_listed_by_its_name() {
 }
 
 #[test]
+#[cfg(not(windows))]
+fn a_mouse_that_is_left_alone_says_its_own_reason() {
+    let inputs = inputs("device 3837 4019\ndenied");
+    let mouse = listed("A mouse", "recorded0", find(0x3837, 0x4019));
+    let why = Control::NoAccess(crate::input_devices::KEYS_NOT_KNOWN);
+    assert_eq!(joined(mouse, &inputs, &[]).control, why);
+}
+
+#[test]
 fn one_of_ours_is_the_one_that_input_devices_has() {
     let model = find(0x1532, 0x00AB);
     let inputs = inputs("device 1532 00ab\ndenied");

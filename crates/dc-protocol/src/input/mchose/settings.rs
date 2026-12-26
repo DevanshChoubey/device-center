@@ -1,98 +1,72 @@
-//! The settings of an L7 or A7 V2 mouse, and of a G3 V2 by its cable. The whole configuration is read, one value
-//! is changed in it, all the rest goes back as it came, and it is read again.
+//! The settings of these mice. What the mouse has is read whole; a change is one command, or for a G3 V2 and a V3 mouse the
+//! block it is in, with all the rest as it came. Then everything is read again, a few times if the mouse still says the old
+//! value. A change is never sent twice.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer};
 
 use super::super::settings::{Dialog, Settings};
-use super::super::{Conversation, Exchange, Family, Frame, Model, Plug};
-use super::{Battery, G3, HUB, g3, hub, models};
+use super::super::{Exchange, Model, Plug};
+use super::battery::{first_question, identified};
+use super::models::{Lift, Traits, traits};
+use super::talk::{Ask, Got, Heard, Pending};
+use super::{A5, G3, HUB, V3, left_out};
 
-/// How often a question is sent before the device counts as silent.
-const SENDS: u8 = 4;
-/// The most reports read for one question.
-const READS: u8 = 16;
+mod a5;
+mod g3;
+mod hub;
+mod v3;
 
-const ULTRA: &str =
-    "the maker's driver writes this model's resolutions another way, which is not built";
+/// How often everything is read after a change, until the mouse says the new value.
+const ROUNDS: u8 = 5;
+/// The rest before each further time.
+const REST: Duration = Duration::from_millis(400);
 
-/// Where the dialog is.
-#[derive(Debug)]
-enum At {
-    /// Asking which mouse is there, through a receiver too.
-    Mouse(Box<Battery>),
-    /// Reading the configuration; `after` once it was written.
-    Read {
-        after: bool,
-    },
-    /// Writing it.
-    Write(Vec<u8>),
-    Done,
-}
+/// Why the resolutions of a model are only shown.
+const NO_HIGHEST: &str = "no source says how high this model goes";
+const NO_MODEL: &str = "through its receiver this mouse does not say which model it is, and how high it goes depends on that; \
+                        it can be changed with the cable";
+/// The most stages all of them have.
+const STAGES: u8 = 6;
 
-#[derive(Debug)]
-struct Talk {
+/// The mouse of a conversation: how it is connected, and what its model has.
+#[derive(Debug, Clone, Copy)]
+struct Mouse {
     model: &'static Model,
-    wanted: Option<InputSetting>,
-    at: At,
-    sends: u8,
-    reads: u8,
-    waiting: bool,
-    /// The mouse's own product id.
-    product: u16,
-    offers: Vec<Offer>,
-    values: Vec<(InputField, Result<InputSetting, ReadError>)>,
+    /// `None` for a V3 mouse behind a receiver, which does not say its model.
+    traits: Option<&'static Traits>,
 }
 
-/// Whether the configuration of `model` can be read: not of the V3 family, and of a G3 only by its cable.
-fn readable(model: &Model) -> bool {
-    match model.variant {
-        HUB => true,
-        G3 => model.plug == Plug::Cable,
-        _ => false,
+impl Mouse {
+    fn by_cable(self) -> bool {
+        self.model.plug == Plug::Cable
     }
-}
 
-fn talk(model: &'static Model, wanted: Option<InputSetting>) -> Option<Box<dyn Dialog>> {
-    if !readable(model) {
-        return None;
+    /// The resolutions it takes in steps of `step`; without a highest one they are only shown.
+    fn stages(self, lowest: u16, step: u16) -> Offer {
+        let highest = self.traits.and_then(|t| t.dpi);
+        let limits = Limits::Dpi {
+            min: lowest,
+            max: highest.unwrap_or(26000),
+            step,
+            stages: STAGES,
+        };
+        let mut offer = offer(InputField::DpiStages, limits);
+        let why = if self.traits.is_some() {
+            NO_HIGHEST
+        } else {
+            NO_MODEL
+        };
+        offer.read_only = highest.is_none().then(|| why.to_owned());
+        offer
     }
-    let at = if model.variant == HUB {
-        At::Mouse(Box::new(Battery::new(model)))
-    } else {
-        At::Read { after: false }
-    };
-    Some(Box::new(Talk {
-        model,
-        wanted,
-        at,
-        sends: 0,
-        reads: 0,
-        waiting: false,
-        product: model.product,
-        offers: Vec::new(),
-        values: Vec::new(),
-    }))
-}
 
-/// Asks for every setting.
-#[must_use]
-pub fn read(model: &'static Model) -> Option<Box<dyn Dialog>> {
-    talk(model, None)
-}
-
-/// Changes one setting; `None` for a value the device cannot hold.
-#[must_use]
-pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Dialog>> {
-    if let (G3, InputSetting::DpiStages(stages)) = (model.variant, wanted) {
-        // It has one resolution for both directions.
-        if stages.stages.iter().any(|d| d.x != d.y) {
-            return None;
-        }
+    fn lift(self) -> Lift {
+        self.traits.map_or(Lift::Unknown, |t| t.lift)
     }
-    talk(model, Some(wanted.clone()))
 }
 
 fn offer(field: InputField, limits: Limits) -> Offer {
@@ -108,66 +82,54 @@ fn range(min: u16, max: u16, step: u16) -> Limits {
     Limits::Range { min, max, step }
 }
 
-fn resolutions(min: u16, max: u16) -> Limits {
-    Limits::Dpi {
-        min,
-        max,
-        step: 50,
-        stages: 6,
+fn heights(all: &[LiftOff]) -> Offer {
+    let numbers = all.iter().map(|h| h.number()).collect();
+    offer(InputField::LiftOff, Limits::Choices(numbers))
+}
+
+/// The next question, by what is known; `None` when everything is.
+fn question(mouse: Mouse, got: &Got) -> Option<Ask> {
+    match mouse.model.variant {
+        HUB => hub::question(got),
+        G3 => g3::question(got),
+        V3 => v3::question(got),
+        _ => a5::question(got),
     }
 }
 
-/// What both protocols have: seconds until it sleeps, of at most `minutes`, the key delay and straight lines.
-fn shared(rates: &[u16], minutes: u16, debounce: u16) -> [Offer; 4] {
-    [
-        offer(InputField::PollingRate, Limits::Choices(rates.to_vec())),
-        offer(
-            InputField::SleepAfter,
-            range(0, minutes.saturating_mul(60), 60),
-        ),
-        offer(InputField::Debounce, range(0, debounce, 1)),
-        offer(InputField::StraightLines, Limits::Fixed),
-    ]
-}
-
-/// The settings of the L7 or A7 V2 mouse `product`, by `model`.
-fn hub_offers(model: &Model, product: u16) -> Vec<Offer> {
-    let Some(most) = models::most_dpi(product) else {
-        return Vec::new();
-    };
-    let mut dpi = offer(InputField::DpiStages, resolutions(50, most));
-    if models::is_ultra(product) {
-        dpi.read_only = Some(ULTRA.to_owned());
+fn offers(mouse: Mouse, got: &Got) -> Vec<Offer> {
+    match mouse.model.variant {
+        HUB => hub::offers(mouse),
+        G3 => g3::offers(mouse),
+        V3 => v3::offers(mouse, got),
+        _ => a5::offers(mouse),
     }
-    // The 2.4G receiver of 0x100B is not the 8K one.
-    let rates = if model.product == 0x100B {
-        &hub::RATES[..3]
-    } else {
-        &hub::RATES[..]
-    };
-    let mut offers = vec![dpi];
-    offers.extend(shared(rates, 60, u16::from(hub::MOST_DEBOUNCE)));
-    offers
 }
 
-fn g3_offers(block: &g3::Block) -> Vec<Offer> {
-    let mut offers = vec![offer(
-        InputField::DpiStages,
-        resolutions(g3::DPI.0, g3::DPI.1),
-    )];
-    offers.extend(shared(&g3::RATES, 100, 30));
-    // By cable it may say nothing of it.
-    if matches!(block[49], 1 | 2) {
-        let heights = [LiftOff::Low, LiftOff::High].map(LiftOff::number);
-        offers.push(offer(
-            InputField::LiftOff,
-            Limits::Choices(heights.to_vec()),
-        ));
+fn value(mouse: Mouse, got: &Got, field: InputField) -> Option<InputSetting> {
+    match mouse.model.variant {
+        HUB => hub::value(mouse, got, field),
+        G3 => g3::value(got, field),
+        V3 => v3::value(mouse, got, field),
+        _ => a5::value(got, field),
     }
-    offers.push(offer(InputField::ScrollReversed, Limits::Fixed));
-    offers
 }
 
+fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<Vec<Ask>> {
+    match mouse.model.variant {
+        HUB => hub::writes(mouse, got, wanted),
+        G3 => g3::writes(got, wanted),
+        V3 => v3::writes(mouse, got, wanted),
+        _ => a5::writes(got, wanted),
+    }
+}
+
+/// The place of value `i` in a table that begins at `start`, with `size` bytes for each.
+fn at(start: usize, i: usize, size: usize) -> usize {
+    start.saturating_add(i.saturating_mul(size))
+}
+
+/// Two bytes, the low one first.
 fn word(block: &[u8], at: usize) -> Option<u16> {
     let bytes = block.get(at..at.checked_add(2)?)?;
     Some(u16::from_le_bytes([*bytes.first()?, *bytes.get(1)?]))
@@ -179,294 +141,220 @@ fn put(block: &mut [u8], at: usize, value: u16) -> Option<()> {
     Some(())
 }
 
-fn minutes(byte: u8) -> InputSetting {
-    InputSetting::SleepAfter(u16::from(byte).saturating_mul(60))
+/// The stages that are used; `None` when the one in use is not one of them.
+fn stages(stages: Option<Vec<Dpi>>, active: u8) -> Option<InputSetting> {
+    let stages = stages.filter(|s| usize::from(active) < s.len())?;
+    Some(InputSetting::DpiStages(DpiStages { stages, active }))
 }
 
-fn whole_minutes(seconds: u16) -> Option<u8> {
+fn from_minutes(minutes: u8) -> InputSetting {
+    InputSetting::SleepAfter(u16::from(minutes).saturating_mul(60))
+}
+
+fn to_minutes(seconds: u16) -> Option<u8> {
     u8::try_from(seconds / 60).ok()
 }
 
-/// The byte with the rate and the stage of the link that is used.
-fn link_byte(model: &Model) -> usize {
-    if model.plug == Plug::Cable { 1 } else { 2 }
+/// Where the dialog is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// Asking which mouse is there.
+    First,
+    /// Reading everything; so often since the change, 0 before it.
+    Read(u8),
+    Write,
+    Done,
 }
 
-fn hub_value(model: &Model, block: &[u8], field: InputField) -> Option<InputSetting> {
-    let link = *block.get(link_byte(model))?;
-    Some(match field {
-        InputField::DpiStages => {
-            let stage = |i: usize| {
-                let x = word(block, 4 + 2 * i)?;
-                let y = word(block, 51 + 2 * i)?;
-                Some(Dpi { x, y })
-            };
-            let count = usize::from(*block.get(16)?);
-            InputSetting::DpiStages(DpiStages {
-                stages: (0..count).map(stage).collect::<Option<_>>()?,
-                active: link & 0x0F,
-            })
-        }
-        InputField::PollingRate => {
-            InputSetting::PollingRate(*hub::RATES.get(usize::from(link >> 4))?)
-        }
-        InputField::SleepAfter => minutes(*block.get(19)?),
-        InputField::Debounce => InputSetting::Debounce(*block.get(18)?),
-        InputField::StraightLines => InputSetting::StraightLines(block.get(17)? & 0x08 != 0),
-        _ => return None,
-    })
+#[derive(Debug)]
+struct Talk {
+    mouse: Mouse,
+    wanted: Option<InputSetting>,
+    at: At,
+    pending: Option<Pending>,
+    got: Got,
+    writes: VecDeque<Ask>,
+    rest: bool,
+    offers: Vec<Offer>,
+    values: Vec<(InputField, Result<InputSetting, ReadError>)>,
 }
 
-fn hub_set(model: &Model, block: &mut [u8], wanted: &InputSetting) -> Option<()> {
-    let at = link_byte(model);
-    match wanted {
-        InputSetting::DpiStages(wanted) => {
-            let count = u8::try_from(wanted.stages.len()).ok()?;
-            for (i, dpi) in wanted.stages.iter().enumerate() {
-                put(block, 4 + 2 * i, dpi.x)?;
-                put(block, 51 + 2 * i, dpi.y)?;
-            }
-            *block.get_mut(16)? = count;
-            // The other link's stage stays, unless there is no such stage any more.
-            for byte in block.get_mut(1..3)? {
-                let stage = (*byte & 0x0F).min(count.saturating_sub(1));
-                *byte = *byte & 0xF0 | stage;
-            }
-            let byte = block.get_mut(at)?;
-            *byte = *byte & 0xF0 | wanted.active;
-        }
-        InputSetting::PollingRate(rate) => {
-            let index = hub::RATES.iter().position(|r| r == rate)?;
-            let byte = block.get_mut(at)?;
-            *byte = *byte & 0x0F | u8::try_from(index).ok()? << 4;
-        }
-        InputSetting::SleepAfter(seconds) => *block.get_mut(19)? = whole_minutes(*seconds)?,
-        InputSetting::Debounce(ms) => *block.get_mut(18)? = *ms,
-        InputSetting::StraightLines(on) => {
-            let byte = block.get_mut(17)?;
-            *byte = *byte & !0x08 | u8::from(*on) << 3;
-        }
-        _ => return None,
+/// Whether a source says that `model` has settings, or a receiver may carry one that has.
+fn readable(model: &Model) -> bool {
+    model.plug == Plug::Receiver || traits(model.product).is_some()
+}
+
+fn talk(model: &'static Model, wanted: Option<InputSetting>) -> Option<Box<dyn Dialog>> {
+    if !readable(model) {
+        return None;
     }
-    Some(())
+    // One whose settings are left alone is not asked for them; the page says why.
+    let asks = left_out(model).is_none();
+    Some(Box::new(Talk {
+        mouse: Mouse {
+            model,
+            traits: None,
+        },
+        wanted,
+        at: if asks { At::First } else { At::Done },
+        pending: asks.then(|| Pending::new(model, first_question(model))),
+        got: Got::new(),
+        writes: VecDeque::new(),
+        rest: false,
+        offers: Vec::new(),
+        values: Vec::new(),
+    }))
 }
 
-/// Offsets in the G3's answer, without the report's number.
-fn g3_value(block: &[u8], field: InputField) -> Option<InputSetting> {
-    let byte = |at: usize| block.get(at).copied();
-    Some(match field {
-        InputField::DpiStages => {
-            let stage = |i: usize| word(block, 13 + 2 * i).map(|d| Dpi { x: d, y: d });
-            InputSetting::DpiStages(DpiStages {
-                stages: (0..usize::from(byte(11)?))
-                    .map(stage)
-                    .collect::<Option<_>>()?,
-                active: byte(12)?.checked_sub(1)?,
-            })
-        }
-        InputField::PollingRate => {
-            InputSetting::PollingRate(*g3::RATES.get(usize::from(byte(10)?.checked_sub(1)?))?)
-        }
-        InputField::SleepAfter => minutes(byte(52)?),
-        InputField::Debounce => InputSetting::Debounce(byte(51)?),
-        InputField::StraightLines => InputSetting::StraightLines(byte(50)? & 1 != 0),
-        InputField::LiftOff => InputSetting::LiftOff(match byte(49)? {
-            1 => LiftOff::Low,
-            2 => LiftOff::High,
-            _ => return None,
-        }),
-        InputField::ScrollReversed => InputSetting::ScrollReversed(byte(48)? == 1),
-        _ => return None,
-    })
+/// Asks for every setting.
+#[must_use]
+pub fn read(model: &'static Model) -> Option<Box<dyn Dialog>> {
+    talk(model, None)
 }
 
-fn g3_set(block: &mut [u8], wanted: &InputSetting) -> Option<()> {
-    let (at, value) = match wanted {
-        InputSetting::DpiStages(wanted) => {
-            for (i, dpi) in wanted.stages.iter().enumerate() {
-                put(block, 13 + 2 * i, dpi.x)?;
-            }
-            *block.get_mut(11)? = u8::try_from(wanted.stages.len()).ok()?;
-            (12, wanted.active.checked_add(1)?)
-        }
-        InputSetting::PollingRate(rate) => {
-            let index = g3::RATES.iter().position(|r| r == rate)?;
-            (10, u8::try_from(index).ok()?.checked_add(1)?)
-        }
-        InputSetting::SleepAfter(seconds) => (52, whole_minutes(*seconds)?),
-        InputSetting::Debounce(ms) => (51, *ms),
-        InputSetting::StraightLines(on) => (50, *block.get(50)? & !1 | u8::from(*on)),
-        InputSetting::LiftOff(LiftOff::Low) => (49, 1),
-        InputSetting::LiftOff(LiftOff::High) => (49, 2),
-        InputSetting::ScrollReversed(on) => (48, u8::from(*on)),
-        _ => return None,
-    };
-    *block.get_mut(at)? = value;
-    Some(())
+/// Changes one setting. The dialog reads the mouse again first, and writes only what it then still takes.
+#[must_use]
+pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Dialog>> {
+    talk(model, Some(wanted.clone()))
 }
 
 impl Talk {
-    fn question(&self) -> Vec<u8> {
-        if self.model.variant == HUB {
-            hub::question(hub::CONFIG)
-        } else {
-            g3::question(g3::CONFIG)
-        }
-    }
-
-    /// The configuration in `report`, when it is one.
-    fn block(&self, report: &[u8]) -> Option<Vec<u8>> {
-        if self.model.variant == HUB {
-            let data = hub::answer(hub::CONFIG, report)?;
-            hub::block(&data).map(|b| b.to_vec())
-        } else {
-            let body = g3::answer(g3::CONFIG, report)?;
-            g3::block(body).map(|b| b.to_vec())
-        }
-    }
-
-    /// The report that writes `block` with the wanted value in it.
-    fn write(&self, mut block: Vec<u8>) -> Option<Vec<u8>> {
-        let wanted = self.wanted.as_ref()?;
-        if self.model.variant == HUB {
-            hub_set(self.model, &mut block, wanted)?;
-            Some(hub::write(&block.try_into().ok()?))
-        } else {
-            g3_set(&mut block, wanted)?;
-            Some(g3::write(&block.try_into().ok()?))
-        }
-    }
-
-    fn value(&self, block: &[u8], field: InputField) -> Result<InputSetting, ReadError> {
-        let value = if self.model.variant == HUB {
-            hub_value(self.model, block, field)
-        } else {
-            g3_value(block, field)
-        };
-        value.ok_or(ReadError::NotReported)
-    }
-
-    /// Takes in a configuration.
-    fn take(&mut self, block: Vec<u8>, after: bool) {
-        self.offers = if self.model.variant == HUB {
-            hub_offers(self.model, self.product)
-        } else {
-            let whole = block.as_slice().try_into();
-            whole.map(|b| g3_offers(&b)).unwrap_or_default()
-        };
-        self.at = At::Done;
-        let Some(wanted) = &self.wanted else {
-            self.values = self
-                .offers
-                .iter()
-                .map(|o| (o.field, self.value(&block, o.field)))
-                .collect();
+    /// The next question of this round, or what follows when there is none.
+    fn go_on(&mut self) {
+        if let Some(ask) = question(self.mouse, &self.got) {
+            self.pending = Some(Pending::new(self.mouse.model, ask));
             return;
-        };
-        let field = wanted.field();
-        if after {
-            self.values = vec![(field, self.value(&block, field))];
-        } else if self.offers.iter().any(|o| o.takes(wanted)) {
-            // The mouse that is there now may take less than the one that was read before.
-            if let Some(report) = self.write(block) {
-                self.at = At::Write(report);
+        }
+        self.pending = None;
+        let now = |field| value(self.mouse, &self.got, field);
+        match (self.wanted.clone(), self.at) {
+            (Some(wanted), At::Read(0)) => self.write(&wanted),
+            (Some(wanted), At::Read(round)) => {
+                let field = wanted.field();
+                let now = now(field);
+                if now.as_ref() == Some(&wanted) || round >= ROUNDS {
+                    self.values = vec![(field, now.ok_or(ReadError::NotReported))];
+                    self.at = At::Done;
+                } else {
+                    self.rest = true;
+                    self.begin(round.saturating_add(1));
+                }
+            }
+            (_, _) => {
+                self.offers = offers(self.mouse, &self.got);
+                let all = self.offers.iter().map(|o| o.field);
+                self.values = all
+                    .map(|f| (f, now(f).ok_or(ReadError::NotReported)))
+                    .collect();
+                self.at = At::Done;
             }
         }
     }
 
-    /// The configuration did not come.
-    fn silent(&mut self) {
-        self.waiting = false;
-        if self.sends < SENDS {
-            return;
+    fn write(&mut self, wanted: &InputSetting) {
+        self.offers = offers(self.mouse, &self.got);
+        // The mouse that is there now may take less than the one that was read before.
+        let takes = self.offers.iter().any(|o| o.takes(wanted));
+        let writes = writes(self.mouse, &self.got, wanted).filter(|_| takes);
+        self.at = At::Done;
+        if let Some(writes) = writes {
+            self.writes = writes.into();
+            self.at = At::Write;
+            self.write_next();
         }
-        if let (At::Read { after: true }, Some(wanted)) = (&self.at, &self.wanted) {
+    }
+
+    fn write_next(&mut self) {
+        match self.writes.pop_front() {
+            Some(ask) => self.pending = Some(Pending::new(self.mouse.model, ask)),
+            None => self.begin(1),
+        }
+    }
+
+    fn begin(&mut self, round: u8) {
+        self.at = At::Read(round);
+        self.got.clear();
+        self.go_on();
+    }
+
+    /// Nothing usable came. A setting an A5 does not have stays open; without a block there is nothing to go on with.
+    fn silence(&mut self, command: u16) {
+        if self.mouse.model.variant == A5 && self.at != At::First {
+            self.got.insert(command, Vec::new());
+            return self.go_on();
+        }
+        if let (At::Read(1..), Some(wanted)) = (self.at, &self.wanted) {
             self.values = vec![(wanted.field(), Err(ReadError::NoReply))];
         }
+        self.pending = None;
         self.at = At::Done;
+    }
+
+    fn take(&mut self, command: u16, value: Vec<u8>) {
+        if self.at != At::First {
+            self.got.insert(command, value);
+            return self.go_on();
+        }
+        let product = identified(self.mouse.model, &value);
+        self.mouse.traits = product.and_then(traits);
+        // A V3 mouse behind its receiver: only what all of them have.
+        let unnamed = product.is_some() && self.mouse.model.variant == V3;
+        if self.mouse.traits.is_some() || unnamed {
+            self.begin(0);
+        } else {
+            self.pending = None;
+            self.at = At::Done;
+        }
     }
 }
 
 impl Dialog for Talk {
     fn next(&mut self) -> Option<Exchange> {
-        if let At::Mouse(battery) = &mut self.at {
-            if let Some(next) = battery.next() {
-                return Some(next);
-            }
-            let there = battery.is_there();
-            self.product = battery.product().unwrap_or(self.model.product);
-            let known = there && models::most_dpi(self.product).is_some();
-            self.at = if known {
-                At::Read { after: false }
-            } else {
-                At::Done
-            };
-        }
-        match &self.at {
-            At::Mouse(_) | At::Done => None,
-            At::Write(report) => {
-                let frame = Frame::new(Family::Mchose, report.clone()).ok()?;
-                let wait = if self.model.variant == HUB {
-                    hub::SETTLE
-                } else {
-                    g3::SETTLE
-                };
-                self.at = At::Read { after: true };
-                (self.sends, self.waiting) = (0, false);
-                Some(Exchange {
-                    frame: Some(frame),
-                    wait,
-                    read: false,
-                })
-            }
-            At::Read { .. } if self.waiting => Some(Exchange {
+        if self.rest {
+            self.rest = false;
+            return Some(Exchange {
                 frame: None,
-                wait: Duration::ZERO,
-                read: true,
-            }),
-            At::Read { .. } => {
-                let frame = Frame::new(Family::Mchose, self.question()).ok()?;
-                self.sends = self.sends.saturating_add(1);
-                self.reads = 0;
-                self.waiting = true;
-                Some(Exchange {
-                    frame: Some(frame),
-                    wait: self.model.wait,
-                    read: true,
-                })
-            }
+                wait: REST,
+                read: false,
+            });
         }
+        let next = self.pending.as_mut()?.next();
+        match (&next, self.at) {
+            (Some(_), At::Write) => self.write_next(),
+            // The guard did not let it through.
+            (None, _) => {
+                let command = self.pending.take().map_or(0, |p| p.command());
+                if self.at == At::Write {
+                    self.at = At::Done;
+                } else {
+                    self.silence(command);
+                    return self.next();
+                }
+            }
+            (Some(_), At::First | At::Read(_) | At::Done) => {}
+        }
+        next
     }
 
     fn answer(&mut self, report: &[u8]) {
-        if let At::Mouse(battery) = &mut self.at {
-            return battery.answer(report);
-        }
-        let At::Read { after } = self.at else {
+        let Some(mut pending) = self.pending.take() else {
             return;
         };
-        if let Some(block) = self.block(report) {
-            return self.take(block, after);
-        }
-        self.reads = self.reads.saturating_add(1);
-        // A feature report is read once per question; input reports may be others that the mouse sends by itself.
-        if report.is_empty() || self.model.variant == HUB || self.reads >= READS {
-            self.silent();
+        match pending.answer(report) {
+            Heard::NotYet => self.pending = Some(pending),
+            Heard::Value(value) => self.take(pending.command(), value),
+            Heard::Silence => self.silence(pending.command()),
         }
     }
 
     fn settings(&self) -> Settings {
-        // Writes were tried on an L7 Pro and an L7 Pro+, and on a G3 V2.
-        let tried = self.model.variant == G3 || matches!(self.product, 0x00B0 | 0x4015);
+        let traits = self.mouse.traits;
+        let tried = |f| traits.is_some_and(|t| t.is_tried(f));
         let changeable = self.offers.iter().filter(|o| o.read_only.is_none());
         Settings {
             offers: self.offers.clone(),
             values: self.values.clone(),
-            not_tried: if tried {
-                Vec::new()
-            } else {
-                changeable.map(|o| o.field).collect()
-            },
+            not_tried: changeable.map(|o| o.field).filter(|f| !tried(*f)).collect(),
             new_effects: Vec::new(),
             stored: None,
         }

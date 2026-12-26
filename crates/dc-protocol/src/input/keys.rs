@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::logitech::buttons as logitech;
+use super::mchose::buttons as mchose;
 use super::razer::buttons;
 use super::rongyuan::keymap;
 use super::steelseries::{apex, buttons as steelseries};
@@ -102,6 +103,8 @@ pub enum Layout {
         /// How many buttons it has.
         buttons: u8,
     },
+    /// An MCHOSE mouse, by the number it gives itself.
+    Mchose(u16),
 }
 
 /// Which module a layout belongs to.
@@ -125,6 +128,7 @@ fn family(layout: Layout) -> Family {
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
         Layout::Logitech { .. } => Family::Logitech,
+        Layout::Mchose(_) => Family::Mchose,
     }
 }
 
@@ -345,7 +349,8 @@ impl TryFrom<Stored> for KeyBackup {
             Family::SteelSeries => {
                 depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
             }
-            Family::Corsair | Family::CorsairNxp | Family::Mchose => false,
+            Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
+            Family::Corsair | Family::CorsairNxp => false,
         };
         let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
@@ -708,7 +713,8 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => None,
+        Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
+        Family::Corsair | Family::CorsairNxp => None,
     }
 }
 
@@ -740,14 +746,14 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
-        Family::RongYuan | Family::Via | Family::Logitech => family(backup.layout) == model.family,
+        Family::RongYuan | Family::Via | Family::Logitech | Family::Mchose => {
+            family(backup.layout) == model.family
+        }
         Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => {
-            return Err(NotChanged::Model);
-        }
+        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     if fits {
         Ok(())
@@ -785,9 +791,8 @@ pub fn change(
         Family::SteelSeries => Box::new(steelseries::Buttons::change(
             model, backup, position, change,
         )?),
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => {
-            return Err(NotChanged::Model);
-        }
+        Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.count(now)?;
     Ok(dialog)
@@ -839,9 +844,8 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             apex::plan(&backup.keys, &current.raw)
         }
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => {
-            return Err(NotChanged::Model);
-        }
+        Family::Mchose => mchose::plan(&backup.keys, &current.raw),
+        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     })
 }
 
@@ -887,7 +891,8 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Logitech => Meaning::Of(logitech::decode),
         Family::SteelSeries if layout == Layout::ApexProTkl2023 => Meaning::Of(apex::decode),
         Family::SteelSeries => Meaning::Of(steelseries::decode),
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => Meaning::Unknown,
+        Family::Mchose => Meaning::Of(mchose::decode),
+        Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
     }
 }
 
@@ -1062,9 +1067,8 @@ pub fn restore(
         Family::SteelSeries => {
             Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }
-        Family::Corsair | Family::CorsairNxp | Family::Mchose => {
-            return Err(NotChanged::Model);
-        }
+        Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
+        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.note(now);
     Ok(dialog)

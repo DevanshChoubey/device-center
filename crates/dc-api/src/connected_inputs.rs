@@ -160,10 +160,13 @@ impl Device {
                         | Family::Logitech
                         | Family::SteelSeries
                         | Family::Corsair
-                        | Family::CorsairNxp
-                        | Family::Mchose,
+                        | Family::CorsairNxp,
                     )
                     | None => NO_ACCESS,
+                    Some(Family::Mchose) => {
+                        let left = ours.iter().find_map(|i| i.left_alone());
+                        left.unwrap_or(NO_ACCESS)
+                    }
                 })
             }
             _ if !ours.is_empty() => Control::Ours,

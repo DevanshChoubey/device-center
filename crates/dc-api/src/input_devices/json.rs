@@ -258,6 +258,8 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::MotionSync(on)
+        | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::PerformanceMode(on)

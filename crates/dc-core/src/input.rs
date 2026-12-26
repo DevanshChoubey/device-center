@@ -219,6 +219,10 @@ pub enum InputField {
     SmartReel,
     /// Whether it makes an almost straight movement straight.
     StraightLines,
+    /// Whether the sensor reads in step with the reports to the computer.
+    MotionSync,
+    /// Whether it smooths the small trembling of the pointer at a high resolution.
+    RippleControl,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
     /// How strongly the wheel holds between its steps, in percent of the most it can.
@@ -285,6 +289,10 @@ pub enum InputSetting {
     SmartReel(bool),
     /// [`InputField::StraightLines`].
     StraightLines(bool),
+    /// [`InputField::MotionSync`].
+    MotionSync(bool),
+    /// [`InputField::RippleControl`].
+    RippleControl(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
     /// [`InputField::WheelForce`].
@@ -405,6 +413,8 @@ impl InputSetting {
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
             Self::StraightLines(_) => InputField::StraightLines,
+            Self::MotionSync(_) => InputField::MotionSync,
+            Self::RippleControl(_) => InputField::RippleControl,
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
@@ -477,6 +487,8 @@ impl Offer {
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
             | InputSetting::StraightLines(_)
+            | InputSetting::MotionSync(_)
+            | InputSetting::RippleControl(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::KeysLit(_)

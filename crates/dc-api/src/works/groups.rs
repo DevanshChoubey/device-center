@@ -135,6 +135,8 @@ impl Group {
             InputField::PerformanceMode
             | InputField::Debounce
             | InputField::LiftOff
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::StraightLines => Self::Other,
         }
     }

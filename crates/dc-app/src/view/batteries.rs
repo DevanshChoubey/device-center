@@ -6,7 +6,7 @@
 //! there, or that nobody can read now, says from when it is and is never drawn as low.
 
 use dc_api::DeviceSnapshot;
-use dc_api::input_devices::{NO_ACCESS, NO_ACCESS_SHORT};
+use dc_api::input_devices::{KEYS_NOT_KNOWN, NO_ACCESS, NO_ACCESS_SHORT};
 use dc_api::peripherals::{
     Charge, Kind, Level as Word, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
@@ -442,7 +442,11 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         .batteries
         .iter()
         .map(|b| match &b.reading {
-            Reading::Unsupported { reason } if reason == NO_ACCESS => no_access(b.part, several),
+            Reading::Unsupported { reason }
+                if [NO_ACCESS, KEYS_NOT_KNOWN].contains(&reason.as_ref()) =>
+            {
+                no_access(b.part, several, reason)
+            }
             reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
                 other_charge(b.part, reading, several, now)
             }
@@ -544,11 +548,11 @@ fn other_charge(
     known_charge(part, charge, charging, old, since.as_deref())
 }
 
-/// The system does not let this user open a mouse or keyboard: the line is short, and the tooltip
-/// says what to do about it.
-fn no_access(part: Part, several: bool) -> ChargeView {
+/// The system does not let this user open a mouse or keyboard, or it is left alone: the line is short, and the tooltip
+/// says `why`.
+fn no_access(part: Part, several: bool, why: &str) -> ChargeView {
     let mut charge = unknown_charge(part_name(part).filter(|_| several), NO_ACCESS_SHORT);
-    charge.name = format!("{}: {NO_ACCESS}", battery_of(charge.part));
+    charge.name = format!("{}: {why}", battery_of(charge.part));
     charge
 }
 

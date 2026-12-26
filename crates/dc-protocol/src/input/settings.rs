@@ -9,7 +9,8 @@ use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
 use super::{
-    Exchange, Family, Kind, Model, Plug, corsair, logitech, mchose, razer, rongyuan, steelseries, via,
+    Exchange, Family, Kind, Model, Plug, corsair, logitech, mchose, razer, rongyuan, steelseries,
+    via,
 };
 
 /// What a device said of its settings.
@@ -173,7 +174,11 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         Family::RongYuan => vec![LightEffect::Wave],
         // The direction and the speed are not read (`razer/lighting.rs`).
         Family::Razer => vec![LightEffect::Wave, LightEffect::Reactive],
-        Family::SteelSeries | Family::Corsair | Family::CorsairNxp | Family::Via | Family::Mchose => Vec::new(),
+        Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via
+        | Family::Mchose => Vec::new(),
     };
     LightTraits {
         hue_only: model.family == Family::Via,
@@ -192,8 +197,8 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::Logitech
         | Family::Via
         | Family::Corsair
-        | Family::CorsairNxp
-        | Family::Mchose => None,
+        | Family::CorsairNxp => None,
+        Family::Mchose => mchose::left_out(model),
     }
 }
 

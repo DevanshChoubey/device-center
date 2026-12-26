@@ -16,7 +16,7 @@ use dc_protocol::input::{Channel, Family, Frame, Plug, ReportKind, find, logitec
 use rustix::fs::OFlags;
 
 use super::bluetooth::BluetoothInput;
-use super::listed::{answer_with_number, has_the_report};
+use super::listed::{answer_with_number, is_the_listed_one, keys_come_along, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
@@ -56,7 +56,7 @@ impl HidrawInput {
         let (model, name) = match find(vendor, product) {
             // Its id on Bluetooth is not one it has on USB.
             Some(model) if model.plug == Plug::Bluetooth => return None,
-            Some(model) if model.on_interface(number) => (model, None),
+            Some(model) if number == model.interface => (model, None),
             Some(_) => return None,
             None => (recognise(&descriptor)?, hid_name(&uevent)),
         };
@@ -67,7 +67,7 @@ impl HidrawInput {
         {
             return None;
         }
-        if !has_the_report(model, &descriptor) {
+        if !is_the_listed_one(model, &descriptor) {
             return None;
         }
         Some(Interface {
@@ -76,6 +76,7 @@ impl HidrawInput {
             name,
             identity: identity(vendor, product, interface.parent()?)?,
             node: node.to_owned(),
+            layout: Some(layout(number, &descriptor)),
         })
     }
 }
@@ -208,6 +209,10 @@ impl InputBus for HidrawInput {
             None => Err(HidError::Unplugged),
         };
         same(self)?;
+        // It hands over everything the interface sends, also the keys.
+        if keys_come_along(interface) {
+            return Err(HidError::PermissionDenied);
+        }
         let flags = OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NOFOLLOW;
         let file = OpenOptions::new()
             .read(true)
@@ -408,6 +413,46 @@ mod tests {
         fs::create_dir_all(&class).unwrap();
         symlink(&hid, class.join("device")).unwrap();
         (dir, hid)
+    }
+
+    /// Interface 2 of an MCHOSE device: `FF01:0001` with the feature reports 11 (20 bytes) and 12 (64), as a K7 Ultra has it.
+    const MCHOSE: &[u8] = &[
+        0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x85, 0x11, 0x95, 0x14, 0x09, 0x02,
+        0xB1, 0x02, 0x85, 0x12, 0x95, 0x40, 0x09, 0x03, 0xB1, 0x02, 0xC0,
+    ];
+
+    fn mchose(product: u16, descriptor: &[u8]) -> tempfile::TempDir {
+        let (dir, hid) = logitech(0xC082);
+        let id = format!("HID_ID=0003:00003837:0000{product:04X}\n");
+        fs::write(hid.join("uevent"), id).unwrap();
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        fs::write(dir.path().join("hidraw0"), "").unwrap();
+        dir
+    }
+
+    // An A7 V2 Ultra by cable: no source shows its interface. It is found, so that a report can.
+    #[test]
+    fn a_mouse_with_keys_beside_its_settings_is_found_and_never_opened() {
+        let keys = [&[0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0], MCHOSE].concat();
+        let dir = mchose(0x4019, &keys);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let found = bus.interfaces().unwrap().remove(0);
+        let layout = found.layout.clone().unwrap();
+        let collections = vec![(1, 6), (0xFF01, 1)];
+        assert_eq!((layout.number, layout.collections), (2, collections));
+        assert_eq!(bus.open(&found).err(), Some(HidError::PermissionDenied));
+        // Without keys it is opened, if this person has access; the node here is a plain file.
+        let dir = mchose(0x4019, MCHOSE);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let found = bus.interfaces().unwrap().remove(0);
+        assert_eq!(
+            bus.open(&found).err(),
+            Some(HidError::NotTheListedInterface)
+        );
+        // The receiver of a K7 Ultra is known to have none: with them it is another device.
+        let dir = mchose(0x1001, &keys);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        assert_eq!(bus.interfaces().unwrap(), []);
     }
 
     /// Whether the one interface is listed, and if so whether the system reads its battery.

@@ -17,8 +17,9 @@ use dc_transport::input::{HidError, InputBus, Interface};
 use super::check::{ChangeNote, changes_something};
 use super::known::{not_requested, request};
 use super::{
-    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
-    NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
+    InputField, InputSetting, InputSettings, InputSnapshot, InputState, KEYS_NOT_KNOWN, Known,
+    LightEffect, Limits, NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
+    why_no_access,
 };
 use crate::session::reading::{fail, observe, observe_as, update};
 use crate::{ApiError, WriteOutcome};
@@ -149,14 +150,14 @@ impl Heard {
 /// for settings their model is known to have.
 fn can_have_nothing(family: Family) -> bool {
     match family {
-        Family::Logitech => true,
+        // An MCHOSE receiver can carry a mouse of which only the battery is known.
+        Family::Logitech | Family::Mchose => true,
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via
-        | Family::Mchose => false,
+        | Family::Via => false,
     }
 }
 
@@ -182,6 +183,8 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::Layers
         | InputField::LayoutOptions
@@ -213,6 +216,8 @@ fn name_of(field: InputField) -> Text {
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
         InputField::StraightLines => "straight lines",
+        InputField::MotionSync => "motion sync",
+        InputField::RippleControl => "ripple control",
         InputField::WheelRelease => "speed that frees the wheel",
         InputField::WheelForce => "wheel force",
         InputField::PerformanceMode => "performance mode",
@@ -283,6 +288,8 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::StraightLines(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -835,6 +842,8 @@ fn away(state: &InputState, model: &Model) -> Option<ApiError> {
             // What opens the others does not open this one.
             reason: if model.family == Family::Via {
                 VIA_NO_ACCESS
+            } else if why_no_access(model) == KEYS_NOT_KNOWN {
+                KEYS_NOT_KNOWN
             } else {
                 NO_ACCESS_SETTINGS
             },

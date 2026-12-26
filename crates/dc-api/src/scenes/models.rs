@@ -212,6 +212,8 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::SmartReel(_)
         | InputSetting::LiftOff(_)
         | InputSetting::StraightLines(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
         | InputSetting::PerformanceMode(_)

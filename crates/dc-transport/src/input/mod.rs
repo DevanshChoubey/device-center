@@ -48,6 +48,17 @@ pub struct Interface {
     pub identity: Vec<u8>,
     /// Which node of the bus it is.
     pub node: String,
+    /// What its descriptor says; `None` where the system does not show it.
+    pub layout: Option<Layout>,
+}
+
+/// What an interface says of itself, for the report of "Check my device".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// Its number.
+    pub number: u8,
+    /// The usage page and usage of each top-level collection, in order.
+    pub collections: Vec<(u16, u16)>,
 }
 
 impl fmt::Debug for Interface {

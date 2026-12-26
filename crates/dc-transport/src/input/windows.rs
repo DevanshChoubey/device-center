@@ -15,7 +15,7 @@
 use dc_protocol::input::{Channel, Model, Plug, find};
 use dc_transport_windows::hid::{HidCollection, HidFailure};
 
-use super::{HidError, Interface};
+use super::{HidError, Interface, Layout};
 
 /// Our word for a failure.
 pub(crate) fn error(failure: HidFailure) -> HidError {
@@ -41,6 +41,16 @@ pub(crate) fn identity(collection: &HidCollection) -> Vec<u8> {
     format!("{vendor:04x}:{product:04x} {on} {}", collection.usb).into_bytes()
 }
 
+/// The collections of the interface that `main` is on.
+fn layout(main: &HidCollection, all: &[HidCollection]) -> Layout {
+    let same = |c: &&HidCollection| (&c.usb, c.ids) == (&main.usb, main.ids);
+    let beside = all.iter().filter(same);
+    Layout {
+        number: main.ids.interface,
+        collections: beside.map(|c| (c.caps.page, c.caps.usage)).collect(),
+    }
+}
+
 /// The listed interfaces among `all`, in a stable order, each with the collections to open; the first of those is
 /// the one with the listed usage.
 fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
@@ -58,6 +68,7 @@ fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
                 name: None,
                 identity: identity(main),
                 node: main.path.clone(),
+                layout: Some(layout(main, all)),
             };
             Some((interface, to_open(model, main, all)?))
         })
@@ -74,7 +85,7 @@ fn to_open(
     main: &HidCollection,
     all: &[HidCollection],
 ) -> Option<Vec<HidCollection>> {
-    if !model.on_interface(main.ids.interface) || (main.caps.page, main.caps.usage) != model.usage {
+    if main.ids.interface != model.interface || (main.caps.page, main.caps.usage) != model.usage {
         return None;
     }
     let reports = match model.channel {
@@ -151,8 +162,7 @@ mod bus {
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
             models().any(|m| {
-                (m.vendor, m.product) == (ids.vendor, ids.product)
-                    && m.on_interface(ids.interface)
+                (m.vendor, m.product, m.interface) == (ids.vendor, ids.product, ids.interface)
                     && ids.bluetooth == (m.plug == Plug::Bluetooth)
             })
         })

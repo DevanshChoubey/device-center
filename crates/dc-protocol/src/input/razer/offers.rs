@@ -343,6 +343,8 @@ impl Has {
             | InputField::Sleep(_)
             | InputField::ArrowSwap
             | InputField::StraightLines
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
@@ -381,6 +383,8 @@ impl Has {
             | InputField::Sleep(_)
             | InputField::ArrowSwap
             | InputField::StraightLines
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
@@ -424,6 +428,8 @@ impl Has {
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
                 | InputField::StraightLines
+                | InputField::MotionSync
+                | InputField::RippleControl
                 | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
@@ -485,6 +491,8 @@ impl Has {
             | InputField::Sleep(_)
             | InputField::ArrowSwap
             | InputField::StraightLines
+            | InputField::MotionSync
+            | InputField::RippleControl
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
