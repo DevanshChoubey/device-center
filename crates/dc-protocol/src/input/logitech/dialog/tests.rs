@@ -207,6 +207,7 @@ fn the_offers_are_what_the_device_says_it_has() {
     assert_eq!(
         offer(&settings, InputField::Dpi).limits,
         Limits::Dpi {
+            fewest: 1,
             min: 200,
             max: 4000,
             step: 50,
@@ -296,6 +297,7 @@ fn the_extended_features_are_asked_their_own_way() {
     };
     let known = read_of(&mut new());
     let dpi = Limits::Dpi {
+        fewest: 1,
         min: 100,
         max: 20000,
         step: 100,

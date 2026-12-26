@@ -327,6 +327,7 @@ impl InputBus for Mouse {
             name: None,
             identity: format!("SYNTHETIC-SERIAL{port}").into_bytes(),
             node: "made-up".to_owned(),
+            layout: None,
         }])
     }
 

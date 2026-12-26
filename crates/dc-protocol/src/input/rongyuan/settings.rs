@@ -240,6 +240,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
@@ -291,6 +292,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
@@ -408,6 +410,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::StageColours(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)

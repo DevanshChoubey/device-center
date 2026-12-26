@@ -39,6 +39,7 @@ const INP = (() => {
     ...UNB.devices
   };
   Object.assign(DEVICES, POP.devices);   /* popular-mice.js */
+  Object.assign(DEVICES, ATK.devices);   /* atk-mice.js */
   const X = d => DEVICES[d.id];
   const KIND = { mouse: "Mouse", keyboard: "Keyboard" };
   const word = d => X(d).kind;
@@ -88,7 +89,7 @@ const INP = (() => {
       case "unplugged": if (by === "bluetooth") return B("info", `<b>The ${w} is not connected.</b>${at} It is asleep, off, out of reach or with another computer. This page fills in when it connects.`); return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
       case "noanswer": return B("warn", `<b>The ${w} does not answer.</b> It is plugged in. It is asked again every minute.`);
       case "failed": return B("warn", `<b>Device Center could not read this ${w}.</b> The system reported: input/output error. It is tried again every minute.`);
-      case "noaccess": return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
+      case "noaccess": if (X(d).helper) return B("warn", ATK.missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
     }
     return "";
   };
@@ -142,12 +143,12 @@ const INP = (() => {
     if (edit) {
       const e = stages(edit), put = (l, a) => ui("edit", `${l.join(",")}@${Math.min(a, l.length - 1)}`), same = edit === v.now;
       const rows = e.list.map((n, i) => `<div class="in-edit"><span class="in-stno">${i + 1}</span>${dpiSlider(`Stage ${i + 1}`, "in.edit", "", n, x, 0, `${e.list.map((y, j) => j === i ? "@" : y).join(",")}#${e.at}`).replace("in-slide", "in-slide bare")}${stepper(`Stage ${i + 1}`, n, m => put(e.list.map((y, j) => j === i ? m : y), e.at), x)}
-        <button class="f-ico" aria-label="Remove stage ${i + 1}" title="${+val(d, "profile").now > 1 ? "This profile always has five stages" : e.list.length === 1 ? "The mouse needs at least one stage" : `Remove stage ${i + 1}`}" ${e.list.length === 1 || +val(d, "profile").now > 1 ? "disabled" : ""} data-fx="${put(e.list.filter((_, j) => j !== i), e.at > i ? e.at - 1 : e.at)}">${I.trash}</button></div>`).join("");
+        ${x.fixed ? "" : `<button class="f-ico" aria-label="Remove stage ${i + 1}" title="${+val(d, "profile").now > 1 ? "This profile always has five stages" : e.list.length === 1 ? "The mouse needs at least one stage" : `Remove stage ${i + 1}`}" ${e.list.length === 1 || +val(d, "profile").now > 1 ? "disabled" : ""} data-fx="${put(e.list.filter((_, j) => j !== i), e.at > i ? e.at - 1 : e.at)}">${I.trash}</button>`}</div>`).join("");
       const five = +val(d, "profile").now > 1, full = e.list.length >= x.stages, next = Math.min(x.max, +e.list.at(-1) * 2);
-      return [fr("DPI stages", five ? `The DPI button goes through these. Profile ${val(d, "profile").now} always has five: their values can be changed, and none added or removed.` : `The DPI button goes through these. This mouse holds up to ${x.stages}.`, `<button class="btn small" ${full || five ? "disabled" : ""} data-fx="${put([...e.list, next], e.at)}">Add a stage</button>`), rows,
+      return [fr("DPI stages", five ? `The DPI button goes through these. Profile ${val(d, "profile").now} always has five: their values can be changed, and none added or removed.` : x.fixed ? `The DPI button goes through these. Their values can be changed, and their number stays ${e.list.length}.` : `The DPI button goes through these. This mouse holds up to ${x.stages}.`, x.fixed ? "" : `<button class="btn small" ${full || five ? "disabled" : ""} data-fx="${put([...e.list, next], e.at)}">Add a stage</button>`), rows,
         `<div class="in-foot"><span>${same ? "Nothing is changed yet." : "Not sent yet. The mouse gets the whole list when you save."}</span><button class="btn small" data-fx="in.edit:::">Cancel</button><button class="btn small primary" ${same ? "disabled" : ""} data-insave="${k}:${v.now}:${edit}">Save</button></div>`];
     }
-    return [fr("DPI stages", "The DPI button goes through these. Choose one to use it now.", `<button class="btn small" ${c.lock ? "disabled" : ""} data-fx="${ui("edit", v.now)}">${+val(d, "profile").now > 1 ? "Change…" : "Add or change…"}</button>`),
+    return [fr("DPI stages", "The DPI button goes through these. Choose one to use it now.", `<button class="btn small" ${c.lock ? "disabled" : ""} data-fx="${ui("edit", v.now)}">${x.fixed || +val(d, "profile").now > 1 ? "Change…" : "Add or change…"}</button>`),
       `<div class="in-stages" role="group" aria-label="DPI stages">${now.list.map((n, i) => { const cur = i === now.at, pend = wait && wait.at === i && !cur && wait.list.join() === now.list.join();
         return `<button class="in-stage ${pend ? "pending" : ""}" aria-pressed="${cur}" aria-label="Stage ${i + 1}, ${n} DPI" ${c.lock ? "disabled" : cur ? "" : `data-fx="${fto(k, v.now, `${now.list.join(",")}@${i}`)}"`}><small>${cur ? "✓ " : ""}Stage ${i + 1}</small><b>${n}</b></button>`; }).join("")}</div>`, line];
   };
@@ -348,7 +349,7 @@ const INP = (() => {
     /* One timer for each step and way of connecting (InputField::Sleep). */
     const timers = [["lr", "Lights go off, with the receiver", ["120", "180", "600"]], ["lb", "Lights go off, by Bluetooth", ["120", "180", "600"]], ["dr", "Sleeps, with the receiver", ["600", "1200", "1680", "1800"]], ["db", "Sleeps, by Bluetooth", ["600", "1200", "1680", "1800"]]]
       .flatMap(([k, title, all]) => kr({ type: "choice", key: "sleep." + k, title, value: x.vals["sleep." + k], options: all.map(t => [t, String(t / 60)]), words: minutes }));
-    const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.${fv("in.untried", "") ? ` As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change counts only when the ${w} confirms it.` : ""}`;
+    const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.${fv("in.untried", "") ? ` As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change counts only when the ${w} confirms it.` : ""}${x.helper ? " " + ATK.through : ""}`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
     const light = x.office || !Object.keys(x.zones).length ? "" : fgrp("Lighting", lightRows(d, c));
     const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
@@ -365,7 +366,7 @@ const INP = (() => {
         ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}${light}${fgrp("Connection", rate)}<p class="footnote">${end}</p>`);
     }
     if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
-    if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
+    if (w === "mouse") return out(`${prof}${fgrp("DPI", [...x.noNow ? [] : dpiRows(d, c), ...stagesRows(d, c), ...ATK.colourRows(d, x, c, { val, fto, status, stages, swatch: SWATCH })], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
       ${UNB.movement(x, kr, fgrp)}${UNB.wheel(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
@@ -394,7 +395,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...POP.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -450,5 +451,6 @@ const INP = (() => {
   };
   Object.assign(scenes, UNB.scenes(sc));
   Object.assign(scenes, POP.scenes(sc));
+  Object.assign(scenes, ATK.scenes(sc));
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
 })();

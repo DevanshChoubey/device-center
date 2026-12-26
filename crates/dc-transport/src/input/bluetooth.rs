@@ -80,6 +80,7 @@ impl BluetoothInput {
             name: None,
             identity: own_identity(ids, &uevent),
             node: node.to_owned(),
+            layout: None,
         })
     }
 

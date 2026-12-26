@@ -13,6 +13,7 @@ depends=('bluez' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libx11' 'li
 optdepends=('vulkan-driver: draw the window with Vulkan'
             'vulkan-icd-loader: needed by the Vulkan driver'
             'opengl-driver: draw the window with OpenGL'
+            'polkit: settings of ATK, VXE and VGN mice'
             'pipewire: default output, headset microphone, codec and sound correction'
             'wireplumber: change the headset microphone and codec'
             'upower: batteries of other devices'

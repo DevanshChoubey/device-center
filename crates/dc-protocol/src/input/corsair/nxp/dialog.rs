@@ -251,6 +251,7 @@ impl Talk {
         Offer {
             field: InputField::DpiStages,
             limits: Limits::Dpi {
+                fewest: 1,
                 min,
                 max,
                 step: 1,

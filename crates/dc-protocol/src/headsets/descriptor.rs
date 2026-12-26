@@ -45,6 +45,18 @@ pub struct Descriptor {
     pub outputs: Vec<OutputReport>,
     /// The feature reports, in the order they first appear.
     pub features: Vec<OutputReport>,
+    /// Each usage page that has something in a report, in or out, with the id of that report. The page of the collection
+    /// around it counts, too.
+    pages: Vec<(u8, u16)>,
+}
+
+impl Descriptor {
+    /// Whether everything in the report `id`, in and out, is on pages from `first` on, and there is such a report.
+    #[must_use]
+    pub fn has_only_pages_from(&self, id: u8, first: u16) -> bool {
+        let mut pages = self.pages.iter().filter(|p| p.0 == id).peekable();
+        pages.peek().is_some() && pages.all(|p| p.1 >= first)
+    }
 }
 
 /// Linux refuses a longer descriptor (`HID_MAX_DESCRIPTOR_SIZE`).
@@ -71,6 +83,8 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
     let mut g = Globals::default();
     let mut pushed: Vec<Globals> = Vec::new();
     let mut usage: Option<u32> = None;
+    // The pages that usages name themselves, since the last main item.
+    let mut named: Vec<u16> = Vec::new();
     let mut depth = 0u32;
     let mut rest = bytes;
     while let Some((&prefix, after)) = rest.split_first() {
@@ -90,7 +104,19 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
             .iter()
             .rev()
             .fold(0u32, |v, b| (v << 8) | u32::from(*b));
-        // Tag and type, without the size.
+        // Tag and type, without the size. A usage, or the first or last of several, may have a page of its own.
+        if let (0x08 | 0x18 | 0x28, Some(own)) = (prefix & 0xFC, page_of(value)) {
+            named.push(own);
+        }
+        // An input, output or feature report: the page of its usages, their own ones, and that of the collection.
+        if let 0x80 | 0x90 | 0xB0 = prefix & 0xFC {
+            let around = out.collections.last().map_or(0, |c| c.page);
+            for page in [g.page, around].into_iter().chain(named.drain(..)) {
+                if !out.pages.contains(&(g.id, page)) {
+                    out.pages.push((g.id, page));
+                }
+            }
+        }
         match prefix & 0xFC {
             0x04 => g.page = u16::try_from(value).ok()?,
             0x74 => g.size = value,
@@ -110,10 +136,12 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
                 }
                 depth = depth.checked_add(1)?;
                 usage = None;
+                named.clear();
             }
             0xC0 => {
                 depth = depth.checked_sub(1)?;
                 usage = None;
+                named.clear();
             }
             0x90 => {
                 add_output(&mut out.outputs, g)?;
@@ -132,11 +160,14 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
 }
 
 /// A 32-bit usage carries its own page in the high half.
+fn page_of(usage: u32) -> Option<u16> {
+    u16::try_from(usage >> 16).ok().filter(|p| *p != 0)
+}
+
 fn collection(page: u16, usage: Option<u32>) -> Collection {
     let usage = usage.unwrap_or(0);
-    let own = u16::try_from(usage >> 16).unwrap_or(0);
     Collection {
-        page: if own == 0 { page } else { own },
+        page: page_of(usage).unwrap_or(page),
         usage: u16::try_from(usage & 0xFFFF).unwrap_or(0),
     }
 }
@@ -200,6 +231,41 @@ mod tests {
         .unwrap();
         assert_eq!(d.outputs.len(), 1);
         assert_eq!((d.outputs[0].id, d.outputs[0].len()), (0, 64));
+    }
+
+    // derived-doc: as above, "Usage Page" in 6.2.2.7 and "Usage" in 6.2.2.8.
+    #[test]
+    fn a_report_is_the_makers_only_when_everything_in_it_is() {
+        let only = |bytes: &[u8], id| parse(bytes).unwrap().has_only_pages_from(id, 0xFF00);
+        assert!(only(TWO, 0x11) && only(TWO, 0x10));
+        assert!(!only(TWO, 3), "media keys");
+        assert!(!only(TWO, 8), "no such report");
+        // `06 05 ff 09 01 a1 01 85 08 … 81 00 c0`, with what stands in the place of the dots.
+        let report_8 = |inside: &[u8]| {
+            let start = [0x06, 0x05, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x08];
+            [&start, inside, &[0x75, 0x08, 0x95, 0x3F, 0x81, 0x00, 0xC0]].concat()
+        };
+        assert!(only(&report_8(&[0x19, 0x00, 0x29, 0xFF]), 8));
+        let keys: [&[u8]; 4] = [
+            // The keyboard's page, and usages that name it or the media keys' themselves.
+            &[0x05, 0x07, 0x19, 0x00, 0x29, 0xFF],
+            &[0x0B, 0x04, 0x00, 0x07, 0x00],
+            &[0x1B, 0x00, 0x00, 0x0C, 0x00, 0x2B, 0xFF, 0x00, 0x0C, 0x00],
+            // A part of its own for them, before the maker's.
+            &[
+                0x05, 0x07, 0x75, 0x08, 0x95, 0x01, 0x81, 0x00, 0x06, 0x05, 0xFF,
+            ],
+        ];
+        for inside in keys {
+            assert!(!only(&report_8(inside), 8), "{inside:02x?}");
+        }
+        // The same number once more in a collection of keys, with usages that are the maker's.
+        let twice = [
+            &report_8(&[])[..],
+            &[0x05, 1, 0x09, 6, 0xA1, 1, 0x06, 5, 0xFF, 0x81, 0, 0xC0],
+        ]
+        .concat();
+        assert!(!only(&twice, 8));
     }
 
     #[test]

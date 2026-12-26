@@ -21,15 +21,15 @@ pub use keys::{
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
 pub use rows::{
-    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
-    dpi_words, hex, stage_words,
+    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch,
+    ZoneLights, colour_name, dpi_words, hex, stage_words,
 };
 
 use std::collections::BTreeMap;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    InputSetting, InputSettings, InputSnapshot, InputState, LightTraits, NO_ACCESS,
+    InputSetting, InputSettings, InputSnapshot, InputState, LightTraits, NO_ACCESS, SENDS_KEYS_TOO,
 };
 use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
@@ -372,7 +372,11 @@ pub fn battery(s: &InputSnapshot) -> Battery {
             };
             Battery::Shown(BatteryView { charging, ..known })
         }
-        Some(Reading::Unsupported { reason }) if reason == NO_ACCESS => unknown("no access"),
+        Some(Reading::Unsupported { reason })
+            if [NO_ACCESS, SENDS_KEYS_TOO].contains(&reason.as_ref()) =>
+        {
+            unknown("no access")
+        }
         Some(Reading::Unsupported { .. }) if s.by_cable && !s.battery_from_system => {
             Battery::Line(BY_CABLE.to_owned())
         }
@@ -462,24 +466,7 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
                 }
             ),
         ),
-        InputState::NoAccess if s.no_access.is_some() || cfg!(not(target_os = "linux")) => {
-            // The service's own words: what to do is not the same everywhere.
-            let why = s.no_access.unwrap_or(NO_ACCESS);
-            let (title, todo) = why.split_once(". ").unwrap_or((why, ""));
-            (true, format!("{title}."), format!("{from}{todo}."))
-        }
-        InputState::NoAccess => {
-            let what = if s.by_cable { "it" } else { "its receiver" };
-            (
-                true,
-                format!("Linux does not let Device Center open this {it}."),
-                format!(
-                    "{from}Unplug {what} and plug it in again. If that does not help, install the rule \
-                     file that comes with Device Center, 60-device-center-input.rules. The Flatpak \
-                     version cannot do this."
-                ),
-            )
-        }
+        InputState::NoAccess => no_access(s, &from),
         InputState::Failed(error) => (
             true,
             format!("Device Center could not read this {it}."),
@@ -487,6 +474,32 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
         ),
     };
     Some(Banner { warn, title, text })
+}
+
+/// Whether to warn, the title and the text of the banner over a device that is not opened, after `from`.
+fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
+    let left = s.left_alone();
+    if s.no_access.is_some() || left.is_some() || cfg!(not(target_os = "linux")) {
+        // The service's own words: what to do is not the same everywhere.
+        let why = s.no_access.or(left).unwrap_or(NO_ACCESS);
+        let (title, todo) = why.split_once(". ").unwrap_or((why, ""));
+        // Nothing is wrong with one that is left alone. On Linux it is the helper program that is missing.
+        return (
+            left.is_none() || cfg!(target_os = "linux"),
+            format!("{title}."),
+            format!("{from}{todo}."),
+        );
+    }
+    let (it, what) = (word(s), if s.by_cable { "it" } else { "its receiver" });
+    (
+        true,
+        format!("Linux does not let Device Center open this {it}."),
+        format!(
+            "{from}Unplug {what} and plug it in again. If that does not help, install the rule \
+             file that comes with Device Center, 60-device-center-input.rules. The Flatpak \
+             version cannot do this."
+        ),
+    )
 }
 
 // ---- The sidebar and Home

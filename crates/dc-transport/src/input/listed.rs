@@ -1,13 +1,15 @@
 //! What a device must look like, and what may go to it, on every system that shows its report descriptor.
 
 use dc_protocol::headsets::descriptor::Descriptor;
-use dc_protocol::input::{Channel, Model};
+use dc_protocol::input::{Channel, Model, sends_keys_too};
+
+use super::Layout;
 
 /// From here on a usage page is the maker's own.
 const OWN_PAGES: u16 = 0xFF00;
 
 /// Whether the descriptor has the listed collection, and the listed reports.
-pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
+fn has_the_report(model: &Model, d: &Descriptor) -> bool {
     d.collections
         .iter()
         .any(|c| (c.page, c.usage) == model.usage)
@@ -23,9 +25,27 @@ pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
         }
 }
 
+/// What the interface `number` with this descriptor says of itself.
+pub(super) fn layout(number: u8, d: &Descriptor) -> Layout {
+    Layout {
+        number,
+        collections: d.collections.iter().map(|c| (c.page, c.usage)).collect(),
+    }
+}
+
+/// Whether the descriptor of an interface is that of `model`: with the listed reports, and nothing that is typed beside
+/// them. One that sends keys, too, is found and not opened here ([`sends_keys_too`]): then it is enough that the maker's
+/// collection is there.
+pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
+    if sends_keys_too(model) {
+        has_the_makers_collection(model, d)
+    } else {
+        has_the_report(model, d)
+    }
+}
+
 /// Whether the descriptor has the maker's collection of `model` with its reports, whatever else is beside it. For a
 /// device that is not opened by it.
-#[cfg(target_os = "linux")]
 pub(super) fn has_the_makers_collection(model: &Model, d: &Descriptor) -> bool {
     let there = d
         .collections

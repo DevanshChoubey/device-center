@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightZone, NEVER_FREED, WheelMode, key_light_words,
+    LightZone, NEVER_FREED, WheelMode, key_light_words, lift_word,
 };
 use dc_core::input::SleepTimer;
 
@@ -21,6 +21,8 @@ pub enum InputRow {
     Dpi(DpiRow),
     /// The stages of the DPI button.
     Stages(StagesRow),
+    /// The colour of each stage.
+    StageColours(StageColoursRow),
     /// The lights: the parts that have one, of which one is open.
     Lights(Vec<ZoneLights>),
     /// The colours of a light.
@@ -189,6 +191,8 @@ pub struct StagesRow {
     pub most: u8,
     /// The profile in use, counted from 1, when it always has the most: no stage can be added or removed then.
     pub always: Option<u16>,
+    /// No stage can be added or removed on this mouse, so nothing for that is there.
+    pub fixed: bool,
     /// Whether it can be changed now.
     pub enabled: bool,
     /// The line about a write.
@@ -221,7 +225,7 @@ impl StagesRow {
     #[must_use]
     pub fn added(&self, list: &DpiStages) -> Option<DpiStages> {
         let fastest = list.stages.last()?;
-        if self.always.is_some() || list.stages.len() >= usize::from(self.most) {
+        if self.fixed || self.always.is_some() || list.stages.len() >= usize::from(self.most) {
             return None;
         }
         let next = self.takes.round(fastest.x.saturating_mul(2));
@@ -233,7 +237,11 @@ impl StagesRow {
     /// `list` without stage `index`; `None` for the last one there is.
     #[must_use]
     pub fn removed(&self, list: &DpiStages, index: usize) -> Option<DpiStages> {
-        if self.always.is_some() || list.stages.len() < 2 || index >= list.stages.len() {
+        if self.fixed
+            || self.always.is_some()
+            || list.stages.len() < 2
+            || index >= list.stages.len()
+        {
             return None;
         }
         let mut list = list.clone();
@@ -246,6 +254,41 @@ impl StagesRow {
         }
         list.active = list.active.min(end);
         Some(list)
+    }
+}
+
+/// The colours of the stages of the DPI button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StageColoursRow {
+    /// What the mouse confirmed.
+    pub now: Vec<Colour>,
+    /// The stage in use, which is open at first.
+    pub active: usize,
+    /// The colours a write that waits sets.
+    pub waits: Option<Vec<Colour>>,
+    /// Whether they can be changed now.
+    pub enabled: bool,
+    /// The line about a write.
+    pub line: WriteLine,
+    /// What "Try again" sends, when the line offers it.
+    pub retry: Option<InputSetting>,
+}
+
+impl StageColoursRow {
+    /// The write that gives stage `index` this colour. `None` when it has it.
+    #[must_use]
+    pub fn write(&self, index: usize, colour: Colour) -> Option<InputSetting> {
+        let mut all = self.now.clone();
+        let place = all.get_mut(index).filter(|now| **now != colour)?;
+        *place = colour;
+        self.enabled.then_some(InputSetting::StageColours(all))
+    }
+
+    /// The colour that a write that waits gives stage `index`.
+    #[must_use]
+    pub fn waiting(&self, index: usize) -> Option<Colour> {
+        let to = self.waits.as_ref()?.get(index)?;
+        (self.now.get(index) != Some(to)).then_some(*to)
     }
 }
 
@@ -381,6 +424,7 @@ pub(super) fn title(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI now",
         InputField::DpiStages => "DPI stages",
+        InputField::StageColours => "Colours of the stages",
         InputField::DpiShift => "Shift DPI",
         InputField::DpiStart => "DPI at the start",
         InputField::LiftOff => "Lift-off distance",
@@ -471,6 +515,11 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),
         InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
         InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
+        InputSetting::LiftOff(height @ LiftOff::Height(_)) => lift_word(*height),
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all.iter().map(|c| colour_name(*c)).collect();
+            all.join(", ")
+        }
         InputSetting::PollingRate(rate) => format!("{rate} a second"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => time_words(*s),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
@@ -512,6 +561,13 @@ pub(super) fn difference(one: &InputSetting, other: &InputSetting) -> String {
         }
         (InputSetting::DpiStages(a), InputSetting::DpiStages(_)) => {
             format!("the stages {}", list_words(&a.stages))
+        }
+        (InputSetting::StageColours(a), InputSetting::StageColours(b)) => {
+            let other = |(n, c): &(usize, &Colour)| b.get(*n) != Some(*c);
+            match a.iter().enumerate().find(other) {
+                Some((n, c)) => format!("stage {} {}", n.saturating_add(1), colour_name(*c)),
+                None => words(one),
+            }
         }
         (InputSetting::Light(_, a), InputSetting::Light(_, b)) if a.effect == b.effect => {
             match (a.colour, a.speed) {

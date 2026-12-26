@@ -83,6 +83,22 @@ fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
 }
 
 #[test]
+fn a_mouse_whose_buttons_nobody_put_a_key_on_says_so() {
+    let mut mouse = rig::inputs::mouse();
+    let offers = vec![(
+        rig::inputs::offer(4, "Forward button", None),
+        rig::inputs::stroke(0, 4),
+    )];
+    mouse.keys = Some(rig::inputs::keys(offers, &[]));
+    assert_eq!(mouse.media_not_tried(), None);
+    mouse.keys.as_mut().unwrap().media_not_tried = true;
+    let told = mouse.media_not_tried().unwrap();
+    assert!(
+        told.contains("nobody has tried to put a key or a media key on a button of this model yet")
+    );
+}
+
+#[test]
 fn keys_that_can_be_of_another_profile_are_not_changed() {
     let mut board = fun60();
     let keys = board.keys.as_mut().unwrap();
