@@ -95,7 +95,7 @@ impl TenBandPreset {
 }
 
 /// The presets of the maker, which can be chosen where two sources agree. The user's own ones are
-/// not among them: [`set_bands`] selects Custom, and one source has the other two.
+/// not among them: a change of the bands selects Custom, and one source has the other two.
 pub const TEN_BAND_PRESETS: [TenBandPreset; 5] = [
     TenBandPreset::Off,
     TenBandPreset::Heavy,
