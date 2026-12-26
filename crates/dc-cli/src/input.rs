@@ -471,6 +471,8 @@ fn word(offer: &Offer) -> String {
         InputField::Dpi
         | InputField::LiftOff
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

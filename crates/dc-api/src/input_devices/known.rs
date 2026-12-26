@@ -164,7 +164,8 @@ impl Known {
             | Family::SteelSeries
             | Family::Corsair
             | Family::CorsairNxp
-            | Family::Atk => false,
+            | Family::Atk
+            | Family::Mchose => false,
             Family::Via => true,
         };
         // It may come back with other firmware.

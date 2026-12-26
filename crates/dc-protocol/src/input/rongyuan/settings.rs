@@ -236,6 +236,8 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::OnboardProfiles
         | InputField::LayoutOptions
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::SmartReel
         | InputField::WheelForce
         | InputField::WheelRelease
@@ -288,6 +290,8 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::SmartReel
         | InputField::WheelForce
         | InputField::WheelRelease
@@ -358,12 +362,11 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
                     *value = *seconds;
                 }
             }
+            let head = wire::sleep_head(now).ok_or(());
             return if new == old {
                 Ok(None)
             } else {
-                wire::set_sleep(wire::sleep_head(now).ok_or(())?, new)
-                    .map(Some)
-                    .ok_or(())
+                wire::set_sleep(head?, new).map(Some).ok_or(())
             };
         }
         InputSetting::Debounce(ms) if board.may.debounce => {
@@ -406,6 +409,8 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::StraightLines(_)
+        | InputSetting::MotionSync(_)
+        | InputSetting::RippleControl(_)
         | InputSetting::SmartReel(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)

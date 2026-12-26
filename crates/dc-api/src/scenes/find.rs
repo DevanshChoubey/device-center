@@ -748,6 +748,8 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::DpiStart => I::DpiStart(0),
         F::LiftOff => I::LiftOff(LiftOff::Low),
         F::StraightLines => I::StraightLines(false),
+        F::MotionSync => I::MotionSync(false),
+        F::RippleControl => I::RippleControl(false),
         F::WheelRelease => I::WheelRelease(0),
         F::WheelForce => I::WheelForce(1),
         F::KeysLit => I::KeysLit(false),

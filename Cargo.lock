@@ -1279,6 +1279,7 @@ name = "dc-mouse-helper"
 version = "0.1.29"
 dependencies = [
  "dc-protocol",
+ "dc-transport-linux",
  "nix",
  "proptest",
  "rustix 1.1.6",

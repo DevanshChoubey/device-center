@@ -175,6 +175,8 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
         | InputField::WheelRelease
         | InputField::WheelForce
         | InputField::KeysLit

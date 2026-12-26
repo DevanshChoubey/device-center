@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Model, Plug, atk, logitech, sends_keys_too};
+use dc_protocol::input::{Family, Model, Plug, atk, keys_not_known, logitech, sends_keys_too};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -31,6 +31,9 @@ const HEADER: &str = r#"# Device Center: access to mice and keyboards on USB, to
 # A Logitech Unifying receiver that the kernel's own driver runs gets no access: what is typed reaches that
 # interface.
 #
+# A mouse is missing here on purpose when no source shows that what is typed stays off its interface:
+# docs/input-id-audit.md.
+#
 # Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
 # device or its receiver and plug it in again.
 "#;
@@ -43,6 +46,7 @@ const LOGITECH: u16 = 0x046D;
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
 /// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
 /// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
+/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along.
 fn models() -> impl Iterator<Item = &'static Model> {
     dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m))
 }
@@ -149,6 +153,22 @@ fn a_unifying_receiver_is_given_access_only_while_the_kernel_does_not_run_it() {
     assert!(
         rules.contains(r#"DRIVERS=="logitech-djreceiver", ENV{DEVICE_CENTER_KERNEL_RECEIVER}="1""#)
     );
+}
+
+// `uaccess` is given before Device Center can look at a descriptor, and to every program of this person.
+#[test]
+fn no_rule_is_for_a_mouse_whose_interface_nobody_has_shown() {
+    let rules = rules();
+    let mut without = 0;
+    for model in dc_protocol::input::models().filter(|m| m.family == Family::Mchose) {
+        let id = format!(
+            r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
+            model.vendor, model.product
+        );
+        assert_eq!(rules.contains(&id), !keys_not_known(model), "{id}");
+        without += usize::from(keys_not_known(model));
+    }
+    assert!(without > 0);
 }
 
 // On Linux a device on Bluetooth has one node for everything it sends, also for what is typed.

@@ -128,6 +128,8 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::MotionSync
+                | InputField::RippleControl
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
@@ -182,6 +184,8 @@ impl Item {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::MotionSync
+                | InputField::RippleControl
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage

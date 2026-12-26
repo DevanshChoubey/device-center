@@ -15,7 +15,7 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
 
 | Mouse, connection | Battery | DPI, stages | DPI shift step, first step | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, profile, scroll sideways | Second layer (G-Shift) | Lights | Sleep | Lift-off distance | Profile in use |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| G502 X Lightspeed, receiver | yes | yes | **yes** | yes | yes | **yes** | **yes** | – | no [5] | no [6] | yes |
+| G502 X Lightspeed, receiver | yes | yes | **yes** | yes | yes | **yes** | **yes** | – | no [5] | no [7] | yes |
 | G502 X Lightspeed, cable (C098) | no [2] | no [2] | no | no | no | no | no | – | no | no | no |
 | G502 X Plus, receiver | yes | yes | **yes** | yes\* | **yes** | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
 | G502 X Plus, cable (C095) | no [2] | no [2] | no | no | no | no | no | no | no | – | no |
@@ -162,6 +162,54 @@ by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of 
 4. Not with a PAW3311 or PAW3315.
 5. The number of stages stays as it is, and there is no button to change it.
 6. The time after which its radio sleeps, 10 seconds to 4 minutes. The A9 Ultimate+ with the numbers 1,39 shows no sleep time.
+
+## MCHOSE
+
+Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the
+same unless a note says otherwise.
+
+| Mouse | Battery | DPI, stages | Polling rate | Sleep | Debounce | Straight lines | Motion sync, ripple control | Lift-off | Buttons |
+|---|---|---|---|---|---|---|---|---|---|
+| L7 Pro | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| L7 Pro+ | yes | yes | yes | yes\* | yes | yes\* | yes, yes\* | yes | yes\* |
+| L7 Ultra | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* |
+| L7 Ultra+ | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes | yes\* |
+| A7 V2 Ultra | yes | yes | yes | yes | yes | yes | yes | yes | yes\* |
+| A7 V2 Ultra+ | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| A7 V2 Pro | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | yes | yes\* |
+| A7 V2 Pro+ | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | no [1] | yes\* |
+| A7 Ultra | yes [2] | yes\* | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* |
+| A7 Pro | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* | no [1] | yes\* |
+| K7 Ultra | yes | yes | yes | yes | yes | yes\* | yes\* | yes | yes\* |
+| A5 V3 | yes | yes | yes | yes | yes | yes\* | yes\* | no [1] | yes |
+| L7, M7, A7 | yes | read [3] | yes\* | yes\* | yes\* | yes\* | yes\* | no [1] | yes\* |
+| M7 Pro, M7 Ultra, AX5 V2, A5 V2 Ultra, A7X Ultra, A7 Ultra (RE) | yes | no | no | no | no | no | no | no | no |
+| G3 V2, cable | yes | yes | yes | yes | yes | yes | no [7] | no [1] | no [4] |
+| G3 V2, receiver | yes | no [5] | no [5] | no [5] | no [5] | no [5] | no [5] | no | no |
+| A7e, A7e Pro, cable | yes | no | no | no | no | no | no | no | no |
+| A7 V3 Pro, A7 V3 Pro+, K7 V2 Pro+, cable | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | no [4] |
+| A7 V3, A7 V3 Ultra+, K7 V2 Ultra+, A5 V3 Pro, A5 V3 Ultra+, K5 Pro, K5 Ultra, R7 Ultra, V7, G3 V3, cable | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* | no [1] | no [4] |
+| the same two rows, receiver | yes | read [6] | yes\* | yes\* | yes\* | yes\* | yes\* | no | no |
+| A7 V3-X, A7 V3 Ultra, A7 V3 Magnetic, K7 V2 Pro, K7 V2 Ultra, K5 V2, V7 Pro | yes | no | no | no | no | no | no | no | no |
+| A5 Pro (first) | yes | read [3] | yes | yes\* | yes\* | yes\* | no [7] | yes\* | no |
+| A5 Pro Max (first) | yes | yes | yes | yes\* | yes\* | yes\* | no [7] | yes\* | no |
+| AX5 Pro, AX5 Pro Max (first) | yes | read [3] | yes\* | yes\* | yes\* | yes\* | no [7] | yes\* | no |
+
+1. The sources disagree on how the mouse counts its heights, or do not say it; some V3 mice have five, for which the app has no row.
+2. One A7 Ultra gave no battery level through its receiver. It then shows none.
+3. No source with a place in the maker's app says how high the mouse goes.
+4. One command writes all buttons, the left and right one too.
+5. The receiver keeps settings of its own, which did not reach the mouse.
+6. The mouse does not say which model it is through its receiver. With the cable the DPI can be changed.
+7. The two sources for the first A5 ask for them with different commands; of the G3 V2 the source says that only the Pro has them.
+
+**On Linux** nearly all of them work:
+
+- with the helper program that the `.deb` installs: every one by cable but the G3 V2 and the A7e, and those behind the receivers `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `2023:F013` and `F024`;
+- without it: an L7, M7, A7, A7 V2, K7 Ultra or A5 V3 through the receivers `5253:1020`, `5253:1021` and `3837:1001`, a G3 V2, and a first A5 through its 4K receiver.
+
+The A7e and A7e Pro and the V3 receivers `101C` and `101D` are not opened there. The app says so, and one report from "Check my device" is enough to change it. Windows has no such
+limit, and macOS looks at each mouse before it opens it.
 
 ## What the makers' programs do beyond this
 

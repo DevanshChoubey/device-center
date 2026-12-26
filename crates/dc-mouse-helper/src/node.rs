@@ -6,7 +6,8 @@ use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, OpenOptionsExt as _}
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dc_protocol::headsets::descriptor::{self, Descriptor};
+use dc_protocol::headsets::descriptor::{self, Descriptor, OutputReport};
+use dc_protocol::input::Channel;
 use rustix::fs::OFlags;
 use rustix::io::Errno;
 
@@ -82,18 +83,23 @@ impl Usb {
 }
 
 /// Whether an interface has the settings of `mouse`, beside them only what is known to be on such a mouse, and in the reports
-/// with the settings nothing but the maker's own: no key, no media or system key, no movement.
+/// with the settings, in, out and feature, nothing but the maker's own: no key, no media or system key, no movement.
 fn is_the_listed_one(mouse: Mouse, d: &Descriptor) -> bool {
-    let has = |(number, length): &(u8, usize)| {
-        let mut outputs = d.outputs.iter();
-        outputs.any(|o| (o.id, o.len()) == (*number, *length))
+    let has = |all: &[OutputReport], (number, length): (u8, usize)| {
+        all.iter().any(|o| (o.id, o.len()) == (number, length))
+    };
+    let reports = match mouse.model.channel {
+        Channel::Interrupt { reports, .. } => reports.iter().all(|r| has(&d.outputs, *r)),
+        Channel::Numbered(reports) => reports.iter().all(|r| has(&d.features, *r)),
+        Channel::Feature(length) => has(&d.features, (0, length)),
+        Channel::Both { .. } => false,
     };
     d.collections
         .iter()
         .any(|c| (c.page, c.usage) == mouse.model.usage)
         && d.collections.iter().all(|c| mouse.may_have(*c))
         && mouse.numbers().all(|n| d.has_only_pages_from(n, OWN_PAGES))
-        && mouse.takes().iter().all(has)
+        && reports
 }
 
 fn is_node(name: &str) -> bool {
@@ -160,6 +166,18 @@ impl Door for Usb {
 struct Hidraw(File);
 
 impl Node for Hidraw {
+    fn set_feature(&mut self, report: &[u8]) -> Result<(), Refusal> {
+        match dc_transport_linux::set_feature(&self.0, report) {
+            Ok(n) if n == report.len() => Ok(()),
+            Ok(_) => Err(Refusal::Failed),
+            Err(e) => Err(refusal(&e)),
+        }
+    }
+
+    fn get_feature(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+        dc_transport_linux::get_feature(&self.0, report).map_err(|e| refusal(&e))
+    }
+
     fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
         match self.0.write(report) {
             Ok(n) if n == report.len() => Ok(()),

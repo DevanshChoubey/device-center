@@ -9,7 +9,8 @@ use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
 use super::{
-    Exchange, Family, Kind, Model, Plug, atk, corsair, logitech, razer, rongyuan, steelseries, via,
+    Exchange, Family, Kind, Model, Plug, atk, corsair, logitech, mchose, razer, rongyuan,
+    steelseries, via,
 };
 
 /// What a device said of its settings.
@@ -119,7 +120,8 @@ pub fn glance(
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Atk => None,
+        | Family::Atk
+        | Family::Mchose => None,
     }
 }
 
@@ -135,6 +137,7 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::CorsairNxp => corsair::nxp::read(model),
         Family::Via => Some(Box::new(via::Read::new())),
         Family::Atk => Some(atk::settings::read(model)),
+        Family::Mchose => mchose::settings::read(model),
     }
 }
 
@@ -159,6 +162,7 @@ pub fn change(
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => None,
         Family::Atk => atk::settings::change(model, known, setting),
+        Family::Mchose => mchose::settings::change(model, setting),
     }
 }
 
@@ -173,9 +177,12 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         Family::RongYuan => vec![LightEffect::Wave],
         // The direction and the speed are not read (`razer/lighting.rs`).
         Family::Razer => vec![LightEffect::Wave, LightEffect::Reactive],
-        Family::SteelSeries | Family::Corsair | Family::CorsairNxp | Family::Via | Family::Atk => {
-            Vec::new()
-        }
+        Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via
+        | Family::Atk
+        | Family::Mchose => Vec::new(),
     };
     LightTraits {
         hue_only: model.family == Family::Via,
@@ -196,6 +203,7 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk => None,
+        Family::Mchose => mchose::left_out(model),
     }
 }
 
@@ -211,7 +219,7 @@ pub fn is_lit(model: &Model, name: &str) -> bool {
         Family::SteelSeries => steelseries::settings::is_lit(model),
         Family::Logitech => logitech::is_lit(name),
         Family::Via => true,
-        Family::Corsair | Family::CorsairNxp | Family::Atk => false,
+        Family::Corsair | Family::CorsairNxp | Family::Atk | Family::Mchose => false,
     }
 }
 

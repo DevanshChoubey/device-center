@@ -718,6 +718,14 @@ impl Rig {
         self.settle();
     }
 
+    /// The same, and draws two frames: a change that waits has a spinner, so the page does not settle.
+    pub fn switch_and_step(&mut self, name: &str) {
+        let role = egui::accesskit::Role::CheckBox;
+        self.harness.get_by_role_and_label(role, name).click();
+        self.harness.step();
+        self.harness.step();
+    }
+
     /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
     ///
     /// # Panics

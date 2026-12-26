@@ -1613,6 +1613,8 @@ device already has. Nothing else on that page moves.
 | What | Scenes |
 |---|---|
 | Movement: lift-off distance, straight lines | `unb-move`, `unb-move-wait`, `unb-move-failed` |
+| Movement with two more switches: Motion sync, Ripple control (2026-12-26, below) | `unb-sync`, `unb-sync-wait`, `unb-sync-failed` |
+| Linux: the helper program asks a mouse of which it is not known whether keys come along, or is not there (2026-12-26, below) | `unb-helper`, `unb-helper-missing` |
 | A sensor with three heights: Low, Medium, High | `unb-move-three` |
 | The stage of a wheel that has numbered ones | `unb-wheel`, `unb-wheel-wait`, `unb-wheel-failed` |
 | The light of the keys of an office keyboard (Logitech MX Keys S and others) | `unb-light`, `unb-light-wait`, `unb-light-failed` |
@@ -1620,6 +1622,10 @@ device already has. Nothing else on that page moves.
 
 - **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
   what it is good for, and what it costs.
+- **Motion sync and ripple control** (approved 2026-12-26 by the coordinator, under the owner's delegation; MCHOSE mice): two switches in the style of "Straight lines", below it, each with one
+  sentence on what it does. A mouse without them has the group as before. Pictures: `review/unb-sync*.png`. Built (2026-12-26): `view/input/page.rs`, tests in `tests/mchose_mice.rs`.
+- **The helper program, in case** (approved 2026-12-26 by the coordinator, under the owner's delegation; MCHOSE mice): the places of `atk-helper` and `atk-helper-missing`, with words that say that nobody has shown
+  whether keys come along. Pictures: `review/unb-helper*.png`. Built (2026-12-26): `input_devices/access.rs`.
 - **Wheel stage** (Razer Naga V2 Pro): six chips, 1 to 6, in the group "Wheel". The names in the maker's app follow the order chosen there, and Device Center does
   not read that order, so the line under the title says that the number's feel, and how many there are, is set there, and that a higher number may do nothing. A stage that is switched off there is not taken, and the row says so
   like every change that is not confirmed.

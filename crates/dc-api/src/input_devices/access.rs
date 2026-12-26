@@ -1,6 +1,6 @@
 //! What to do when the system does not let this user open a device.
 
-use dc_protocol::input::{Model, find, sends_keys_too};
+use dc_protocol::input::{Model, find, keys_not_known, sends_keys_too, through_helper};
 
 use super::{InputSnapshot, InputState};
 use crate::{ApiError, Repaint, Ticket};
@@ -86,17 +86,46 @@ pub const THROUGH_HELPER: &str = "The settings of this mouse come together with 
                                   small helper program asks it. Such keys can reach the helper while it asks the mouse \
                                   or changes it: it overwrites them, and they never reach Device Center.";
 
+/// [`SENDS_KEYS_TOO`], of a mouse of which it is not known whether its settings come with its keys. Only said on Linux.
+pub const MAY_SEND_KEYS_TOO: &str = "Device Center needs its helper program to ask this mouse, and the program is not \
+                                      installed or was not allowed to start. The .deb package of Device Center \
+                                      installs it, and so do the packages made from that; the Flatpak, the plain \
+                                      archive and a build of your own do not. It is needed because no source shows \
+                                      whether the keys that the buttons of this mouse press come together with its \
+                                      settings. Should they, they never reach Device Center";
+
+/// [`THROUGH_HELPER`], of a mouse of which it is not known whether its settings come with its keys.
+pub const THROUGH_HELPER_IN_CASE: &str = "No source shows whether the keys that the buttons of this mouse press come \
+                                           together with its settings, so a small helper program asks it. Should they, \
+                                           they never reach Device Center.";
+
+/// Why a mouse is not opened on a system that hands over everything its interface sends, while no source shows what that
+/// is ("The interface with the keys" in `docs/input-id-audit.md`).
+pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this computer yet. No source shows whether \
+                                  what its buttons type comes together with its settings, and what is typed is never \
+                                  read. A report from \u{201c}Check my device\u{201d} shows what comes there, and can \
+                                  change that";
+
 /// What to say of a `model` that this user's system does not let us open, or that is left alone.
 pub(crate) fn why_no_access(model: &Model) -> &'static str {
-    if cfg!(not(windows)) && sends_keys_too(model) {
-        SENDS_KEYS_TOO
-    } else {
-        NO_ACCESS
+    match (sends_keys_too(model), keys_not_known(model)) {
+        (false, _) => NO_ACCESS,
+        _ if cfg!(windows) => NO_ACCESS,
+        (true, false) => SENDS_KEYS_TOO,
+        (true, true) if cfg!(target_os = "linux") && through_helper(model) => MAY_SEND_KEYS_TOO,
+        (true, true) => KEYS_NOT_KNOWN,
     }
 }
 
+/// Whether `reason` is one of those for which a device is there and not opened. What they have in common is said in a few
+/// words where there is no room for more.
+#[must_use]
+pub fn says_no_access(reason: &str) -> bool {
+    [NO_ACCESS, SENDS_KEYS_TOO, MAY_SEND_KEYS_TOO, KEYS_NOT_KNOWN].contains(&reason)
+}
+
 impl InputSnapshot {
-    /// Whether its settings come with its keys ([`sends_keys_too`]).
+    /// Whether its settings come with its keys, as far as is known ([`sends_keys_too`]).
     pub(super) fn is_shared(&self) -> bool {
         let (vendor, product) = self.ids;
         find(vendor, product).is_some_and(sends_keys_too)
@@ -105,16 +134,22 @@ impl InputSnapshot {
     /// [`THROUGH_HELPER`], for a mouse that was asked that way.
     #[must_use]
     pub fn through_helper(&self) -> Option<&'static str> {
-        let shared = cfg!(target_os = "linux") && self.is_shared();
+        let (vendor, product) = self.ids;
+        let model = find(vendor, product).filter(|m| through_helper(m))?;
         let asked = matches!(self.state, InputState::On | InputState::Off);
-        (shared && asked).then_some(THROUGH_HELPER)
+        let why = if keys_not_known(model) {
+            THROUGH_HELPER_IN_CASE
+        } else {
+            THROUGH_HELPER
+        };
+        (cfg!(target_os = "linux") && asked).then_some(why)
     }
 
     /// Why it is left alone, when that is not for the person to change; `None` for any other.
     #[must_use]
     pub fn left_alone(&self) -> Option<&'static str> {
         let why = self.why_no_access();
-        (self.state == InputState::NoAccess && why == SENDS_KEYS_TOO).then_some(why)
+        (self.state == InputState::NoAccess && why != NO_ACCESS).then_some(why)
     }
 
     /// [`why_no_access`] for this device.
