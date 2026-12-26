@@ -483,9 +483,9 @@ fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
         // The service's own words: what to do is not the same everywhere.
         let why = s.no_access.or(left).unwrap_or(NO_ACCESS);
         let (title, todo) = why.split_once(". ").unwrap_or((why, ""));
-        // Nothing is wrong with one that is left alone.
+        // Nothing is wrong with one that is left alone. On Linux it is the helper program that is missing.
         return (
-            left.is_none(),
+            left.is_none() || cfg!(target_os = "linux"),
             format!("{title}."),
             format!("{from}{todo}."),
         );

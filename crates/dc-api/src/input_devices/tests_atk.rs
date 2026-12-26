@@ -1,7 +1,7 @@
 //! An ATK, VXE or VGN mouse in the service. The bytes are those of a real VXE R1 Pro, `derived-upstream`:
 //! `OpenMouse-Project/mouse-protocol` `da38edb5`, `captures/vxe-r1-pro/receiver-atk-hub.txt` (the maker's app, recorded).
 
-use dc_core::{LinkState, Percent, Timestamp};
+use dc_core::{Freshness, LinkState, Percent, Timestamp};
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink, Layout};
 
@@ -46,13 +46,23 @@ const ROWS: [(usize, &[u8]); 8] = [
     (0x160, &[2, 0x82, 0x92, 1, 0x42, 0x92, 1, 0x69, 0, 0]),
 ];
 
+/// What it is reached through.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Open,
+    /// It is not there, or not allowed to start.
+    Denied,
+    /// It ends with the next change, after the mouse got it.
+    Ends,
+}
+
 struct State {
     memory: Vec<u8>,
     /// What it says it is: CID and MID.
     numbers: [u8; 2],
     awake: bool,
-    denied: bool,
     unplugged: bool,
+    way: Way,
     writes: usize,
 }
 
@@ -69,8 +79,8 @@ impl Mouse {
             memory,
             numbers,
             awake: true,
-            denied: false,
             unplugged: false,
+            way: Way::Open,
             writes: 0,
         })))
     }
@@ -131,7 +141,7 @@ impl InputBus for Mouse {
     }
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
-        match self.with(|m| (m.unplugged, m.denied)) {
+        match self.with(|m| (m.unplugged, m.way == Way::Denied)) {
             (true, _) => Err(HidError::Unplugged),
             (false, true) => Err(HidError::PermissionDenied),
             (false, false) => Ok(Box::new(Link(self.clone(), Vec::new()))),
@@ -147,6 +157,9 @@ impl InputLink for Link {
             return Err(HidError::Unplugged);
         }
         self.1 = self.0.with(|m| m.respond(frame.bytes()));
+        if self.0.with(|m| m.way == Way::Ends && m.writes > 0) {
+            return Err(HidError::Os("the helper program ended".to_owned()));
+        }
         Ok(())
     }
 
@@ -277,12 +290,36 @@ fn a_mouse_the_makers_list_does_not_name_shows_its_battery_and_takes_nothing() {
     assert_eq!(rig.mouse.with(|m| m.writes), 0);
 }
 
+// The program that asks the mouse ends, is refused or does not start: that is no answer of the mouse.
+#[test]
+fn a_change_on_the_way_when_the_helper_ends_is_neither_done_nor_not_done() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = rig.one().peripheral.id;
+    rig.service.read_settings(id).wait().unwrap();
+    rig.mouse.with(|m| m.way = Way::Ends);
+    let outcome = rig.set(InputSetting::PollingRate(500));
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rig.mouse.with(|m| m.writes), 1, "sent once");
+    // The old value is still known, and is not shown as what the mouse has now.
+    let settings = rig.one().settings.unwrap();
+    let rate = settings.values.get(&InputField::PollingRate).unwrap();
+    let Reading::Value { value, freshness } = rate else {
+        panic!("{rate:?}");
+    };
+    assert_eq!(value.shown(), &InputSetting::PollingRate(1000));
+    assert!(matches!(freshness, Freshness::Stale { .. }));
+    // It does not start at all: nothing was sent, and the reason is said.
+    rig.mouse.with(|m| m.way = Way::Denied);
+    assert!(rig.set(InputSetting::PollingRate(250)).is_err());
+    assert_eq!(rig.mouse.with(|m| m.writes), 1);
+}
+
 // Linux and macOS: `sends_keys_too`.
 #[cfg(not(windows))]
 #[test]
 fn a_mouse_that_is_left_alone_says_why_and_what_is_on_its_interface() {
     let mouse = Mouse::new([2, 8]);
-    mouse.with(|m| m.denied = true);
+    mouse.with(|m| m.way = Way::Denied);
     let rig = rig(mouse);
     let one = rig.one();
     assert_eq!(one.left_alone(), Some(SENDS_KEYS_TOO));

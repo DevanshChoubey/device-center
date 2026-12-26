@@ -802,6 +802,16 @@ fn a_mouse_that_is_left_alone_says_why_and_nothing_to_do() {
     assert!(rig.has(&format!("{title}.")));
     let told = |what: &str| painted(&rig).iter().any(|t| t.contains(what));
     assert!(told("no access"), "{:#?}", painted(&rig));
+    // Not softer than it is: what happens to the keys on Linux, and that nothing is opened on macOS.
+    #[cfg(target_os = "linux")]
+    for said in [
+        "with the keys that its buttons press",
+        "Such keys can reach the helper",
+        "they never reach Device Center.",
+    ] {
+        assert!(told(said), "{said}");
+    }
+    #[cfg(not(target_os = "linux"))]
     assert!(told("what is typed is never read."));
     assert!(!told("60-device-center-input.rules") && !told("Unplug"));
 }

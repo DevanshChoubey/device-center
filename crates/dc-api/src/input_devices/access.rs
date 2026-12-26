@@ -66,10 +66,25 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
-/// Why a mouse is not opened on a system that hands over everything its interface sends.
-pub const SENDS_KEYS_TOO: &str = "Device Center does not open this mouse on Linux and macOS. There its settings and \
-                                  battery come together with the keys that its buttons press, and what is typed is \
-                                  never read";
+/// Why a mouse whose settings come with its keys is not asked.
+#[cfg(not(target_os = "linux"))]
+pub const SENDS_KEYS_TOO: &str = "Device Center does not open this mouse on macOS. There its settings and battery \
+                                  come together with the keys that its buttons press, and what is typed is never \
+                                  read";
+/// Why a mouse whose settings come with its keys is not asked: the program that does it is not there, or not allowed to run.
+#[cfg(target_os = "linux")]
+pub const SENDS_KEYS_TOO: &str = "Device Center needs its helper program to ask this mouse, and the program is not \
+                                  installed or was not allowed to start. The .deb package of Device Center \
+                                  installs it, and so do the packages made from that; the Flatpak, the plain \
+                                  archive and a build of your own do not. It is needed because the settings of \
+                                  this mouse come together with the keys that its buttons press. Such keys can reach \
+                                  the helper while it asks the mouse or changes it: it overwrites them, and they never \
+                                  reach Device Center";
+
+/// What is said beside the settings of a mouse that is asked through the helper program.
+pub const THROUGH_HELPER: &str = "The settings of this mouse come together with the keys that its buttons press, so a \
+                                  small helper program asks it. Such keys can reach the helper while it asks the mouse \
+                                  or changes it: it overwrites them, and they never reach Device Center.";
 
 /// What to say of a `model` that this user's system does not let us open, or that is left alone.
 pub(crate) fn why_no_access(model: &Model) -> &'static str {
@@ -81,6 +96,20 @@ pub(crate) fn why_no_access(model: &Model) -> &'static str {
 }
 
 impl InputSnapshot {
+    /// Whether its settings come with its keys ([`sends_keys_too`]).
+    pub(super) fn is_shared(&self) -> bool {
+        let (vendor, product) = self.ids;
+        find(vendor, product).is_some_and(sends_keys_too)
+    }
+
+    /// [`THROUGH_HELPER`], for a mouse that was asked that way.
+    #[must_use]
+    pub fn through_helper(&self) -> Option<&'static str> {
+        let shared = cfg!(target_os = "linux") && self.is_shared();
+        let asked = matches!(self.state, InputState::On | InputState::Off);
+        (shared && asked).then_some(THROUGH_HELPER)
+    }
+
     /// Why it is left alone, when that is not for the person to change; `None` for any other.
     #[must_use]
     pub fn left_alone(&self) -> Option<&'static str> {

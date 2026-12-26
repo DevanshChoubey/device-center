@@ -1,5 +1,5 @@
 //! What the pages of ATK, VXE and VGN mice have beyond the others: a lift-off distance in tenths of a millimetre, the
-//! colours of the DPI stages, and a list of stages whose number stays.
+//! colours of the DPI stages, a list of stages whose number stays, and what is said of the helper program on Linux.
 //!
 //! derived-doc: the texts are the mock's (design/mock/atk-mice.js). The values are made up. The service is a fake one that
 //! keeps what it was asked. Not tested on hardware.
@@ -165,6 +165,32 @@ fn where_the_number_of_stages_stays_nothing_adds_or_removes_one() {
     assert!(rig.has("Add a stage") && rig.has("Remove stage 1"));
 }
 
+/// One whose settings come with its keys (`atk-helper`).
+#[cfg(target_os = "linux")]
+fn shared() -> InputSnapshot {
+    let mut s = atk("VXE R1 SE+", Vec::new());
+    s.ids = (0x373B, 0x1085);
+    s
+}
+
+// `atk-helper`: what happens to the keys is said on the page of each such mouse, and of no other.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_page_says_who_asks_the_mouse_and_what_happens_to_its_keys() {
+    use dc_api::input_devices::THROUGH_HELPER;
+    let said = |s: InputSnapshot| {
+        let (rig, _) = page(s);
+        painted(&rig).iter().any(|t| t.contains(THROUGH_HELPER))
+    };
+    assert!(said(shared()));
+    // The one that has its settings alone, another maker's, and a keyboard.
+    let mut alone = shared();
+    alone.ids = (0x373B, 0x124C);
+    assert!(!said(alone));
+    assert!(!said(mouse()));
+    assert!(!said(rig::inputs::fun60()));
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -192,5 +218,19 @@ fn the_pages_match_their_snapshots() {
         rig.click("Change\u{2026}");
         rig.advance_ms(50);
         save(rig, "atk_stages_fixed", 1000.0);
+        #[cfg(target_os = "linux")]
+        {
+            save(
+                page_in(&Fake::with(vec![shared()]), mode),
+                "atk_helper",
+                900.0,
+            );
+            let mut s = unread(shared(), InputState::NoAccess);
+            s.peripheral.batteries[0].reading = dc_core::Reading::Unsupported {
+                reason: dc_api::input_devices::SENDS_KEYS_TOO.to_owned(),
+            };
+            rig = page_in(&Fake::with(vec![s]), mode);
+            save(rig, "atk_helper_missing", 700.0);
+        }
     }
 }

@@ -133,7 +133,8 @@ pub fn page(
             Some(_) | None => {
                 let all = format!("Every setting shows what the {it} last confirmed.");
                 let all = with(all, s.settings_not_tried());
-                with(all, settings.left_out.map(str::to_owned))
+                let all = with(all, settings.left_out.map(str::to_owned));
+                with(all, s.through_helper().map(str::to_owned))
             }
         },
     }

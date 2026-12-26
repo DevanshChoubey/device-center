@@ -193,8 +193,10 @@ impl Known {
 
     /// Lists the interface itself while nothing was heard of what it carries.
     pub(super) fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
-        // Where the system reads the batteries, only a device that said its name is listed beside them.
-        if self.snapshots.is_empty() && !self.system_battery {
+        // Where the system reads the batteries, only a device that said its name is listed beside them. An ATK receiver has one
+        // mouse, and its page says why it cannot be asked.
+        let one = self.interface.model.family == Family::Atk;
+        if self.snapshots.is_empty() && (one || !self.system_battery) {
             self.slot(0, kind, key);
             self.stand_in = Some(0);
         }

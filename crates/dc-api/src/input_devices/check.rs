@@ -356,7 +356,12 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     match &snapshot.state {
         InputState::Unplugged => {}
         InputState::NoAccess if let Some(why) = snapshot.left_alone() => {
-            refused(page, "this app leaves it alone".to_owned());
+            let what = if cfg!(target_os = "linux") {
+                "the helper program is not installed, or was not allowed to start"
+            } else {
+                "this app leaves it alone"
+            };
+            refused(page, what.to_owned());
             if let Some(layout) = &reached.layout {
                 what_is_on(page, layout);
             }
@@ -368,6 +373,10 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
         }
         InputState::Failed(why) => {
             refused(page, personal.clean(why));
+            // The helper program refuses an interface with something nobody can name, and here is what that is.
+            if let (true, Some(layout)) = (snapshot.is_shared(), &reached.layout) {
+                what_is_on(page, layout);
+            }
             page.fail(
                 "The device is plugged in, but the system reported an error when this app opened or \
                  read it.",
