@@ -148,9 +148,8 @@ fn key(modifiers: u8, usage: u8) -> KeyChange {
     KeyChange::Key(KeyStroke::new(modifiers, usage).unwrap())
 }
 
-const ALL: [u16; 8] = [
-    0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1880, 0x1870,
-];
+/// Those whose buttons are changed.
+const ALL: [u16; 6] = [0x1858, 0x185A, 0x1890, 0x1892, 0x1880, 0x1870];
 
 #[test]
 fn every_one_is_read_and_only_these() {
@@ -187,15 +186,43 @@ fn every_one_is_read_and_only_these() {
         assert!(back_up(&reading).is_some());
     }
     let with = MODELS.iter().filter(|m| read(m, 0, (0, 0)).is_some());
-    // And the Apex Pro TKL (2023), whose keys are in `apex`.
-    assert_eq!(with.count(), ALL.len() + 1);
+    // And the two of the WoW Edition, only read; and the Apex Pro TKL (2023), whose keys are in `apex`.
+    assert_eq!(with.count(), ALL.len() + 3);
+}
+
+// derived-upstream: milescoviello/steelmc 7f97b20b, `aerox/README.md` L46: its firmware 1.5.2 has other handlers for the buttons.
+#[test]
+fn the_wow_edition_1874_and_1876_keeps_its_buttons() {
+    for (product, plain) in [(0x1874, 0x1858), (0x1876, 0x185A)] {
+        let mut mouse = Mouse::new(product);
+        let reading = mouse.read();
+        let why =
+            |o: &dc_core::input_keys::KeyOffer| o.read_only.as_deref() == Some(OTHER_FIRMWARE);
+        assert_eq!(reading.offers.len(), 20);
+        assert!(reading.offers.iter().all(why) && !reading.not_tried);
+        assert!(back_up(&reading).is_none());
+        // A copy from before goes nowhere.
+        let mut backup = back_up(&Mouse::new(plain).read()).unwrap();
+        let end = mouse.change(&mut backup, 9, KeyChange::Off);
+        assert!(end.is_err(), "{end:?}");
+        assert!(
+            restore(
+                known_model(product),
+                0,
+                &mut backup,
+                Timestamp::from_millis(0)
+            )
+            .is_err()
+        );
+        assert_eq!(mouse.written.len(), 0);
+    }
 }
 
 // derived-upstream: ratcommander-linux 28793474, docs/HARDWARE-RESULTS.md 16-17 and 39-42: button 12 set to F8 on a real
 // Aerox 9 Wireless, by cable and by receiver, read back, and put back.
 #[test]
 fn a_button_is_changed_read_back_and_put_back() {
-    for (product, command) in [(0x185A, 0x2A), (0x1858, 0x6A), (0x1874, 0x6A)] {
+    for (product, command) in [(0x185A, 0x2A), (0x1858, 0x6A)] {
         let mut mouse = Mouse::new(product);
         let first = mouse.fields.clone();
         let mut backup = back_up(&mouse.read()).unwrap();

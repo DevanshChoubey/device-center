@@ -24,6 +24,13 @@ pub mod settings;
 pub use models::MODELS;
 use models::{Layout, Way};
 
+/// The Aerox 9 Wireless WoW Edition, by receiver and by cable. steelmc 7f97b20b read its firmware 1.5.2 (`aerox/README.md` L46,
+/// `aerox/src/protocol.rs` L11-L13): the handlers for the report rate and the buttons did not come out the same as those of the
+/// plain model, whose commands these are. So neither is changed.
+const WOW: [u16; 2] = [0x1874, 0x1876];
+/// Why not.
+const OTHER_FIRMWARE: &str = "the firmware of this edition handles this in another way than that of the plain Aerox 9, so it can only be read here";
+
 /// The length of the report, without its number.
 pub const REPORT: usize = 64;
 

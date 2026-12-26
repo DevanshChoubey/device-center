@@ -29,7 +29,7 @@ use dc_core::input_keys::{
     MouseButton, OtherAction,
 };
 
-use super::{READS, SENDS, SETTLE, body, packet};
+use super::{OTHER_FIRMWARE, READS, SENDS, SETTLE, WOW, body, packet};
 use crate::input::guard::Frame;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
@@ -151,7 +151,9 @@ fn mouse(model: &Model) -> Option<&'static Mouse> {
 
 /// What the backups of `model` are called; `None` when its buttons are not known.
 pub(in crate::input) fn layout(model: &Model) -> Option<Layout> {
-    mouse(model).map(|m| m.layout)
+    mouse(model)
+        .filter(|_| stays(model).is_none())
+        .map(|m| m.layout)
 }
 
 impl Mouse {
@@ -185,6 +187,11 @@ impl Mouse {
             .iter()
             .fold(0, |sum: u8, n| sum.saturating_add(*n))
     }
+}
+
+/// Why no button of `model` is changed.
+fn stays(model: &Model) -> Option<&'static str> {
+    WOW.contains(&model.product).then_some(OTHER_FIRMWARE)
 }
 
 /// Why the button at `position` is not changed.
@@ -450,7 +457,7 @@ impl Buttons {
         let position = places
             .find(|p| KeyPosition::from(*p) == position)
             .ok_or(NotChanged::NoSuchKey)?;
-        if let Some(why) = read_only(position) {
+        if let Some(why) = stays(model).or(read_only(position)) {
             return Err(NotChanged::ReadOnly(why));
         }
         let original = backup.block(position).ok_or(NotChanged::BadBackup)?;
@@ -471,6 +478,9 @@ impl Buttons {
     }
 
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Option<Self> {
+        if stays(model).is_some() {
+            return None;
+        }
         let backup = backup.keys().to_vec();
         Self::new(model, Job::Restore { backup })
     }
@@ -490,7 +500,7 @@ impl Buttons {
         let raw = self.raw();
         let offers = self.mouse.places().zip(self.mouse.names);
         KeyReading {
-            layout: Some(self.mouse.layout),
+            layout: layout(self.model),
             map: KeyMap {
                 profile: LIVE,
                 keys: raw
@@ -505,13 +515,14 @@ impl Buttons {
                 .map(|(position, name)| KeyOffer {
                     position: position.into(),
                     name: (*name).to_owned(),
-                    read_only: read_only(position).map(str::to_owned),
+                    read_only: stays(self.model).or(read_only(position)).map(str::to_owned),
                 })
                 .collect(),
             depths: Vec::new(),
             limits: None,
             kept: false,
-            not_tried: !self.mouse.seen.contains(&self.model.product),
+            not_tried: stays(self.model).is_none()
+                && !self.mouse.seen.contains(&self.model.product),
             functions: Vec::new(),
             media_not_tried: false,
             firmware: None,
