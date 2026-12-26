@@ -1,4 +1,4 @@
-//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX`, Audeze and Sony.
+//! Gaming headsets with a USB dongle: `SteelSeries`, Logitech, Corsair, `HyperX`, Audeze, Sony and Razer.
 //!
 //! These are not Bluetooth devices. The computer talks to the dongle in HID reports, so this module
 //! has its own recognition ([`models`]: USB ids, interface and usage page) and its own guard
@@ -19,6 +19,7 @@ pub mod maxwell;
 pub mod models;
 pub mod nova;
 pub mod nova_pro;
+pub mod razer;
 
 /// How full a battery is, in the words of a headset that does not report a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

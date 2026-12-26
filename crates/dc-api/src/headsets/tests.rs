@@ -1130,3 +1130,4 @@ fn a_new_snapshot_offers_what_the_model_has() {
 
 mod inzone;
 mod maxwell;
+mod razer;

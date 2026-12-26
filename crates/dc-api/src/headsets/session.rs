@@ -26,6 +26,7 @@ use crate::{ApiError, WriteOutcome};
 
 mod inzone;
 mod maxwell;
+mod razer;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -293,6 +294,9 @@ impl Talk<'_> {
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_sidetone();
         }
+        if self.model.family == Family::Razer {
+            return self.razer_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -344,7 +348,8 @@ impl Talk<'_> {
                 | Family::CloudAlpha
                 | Family::AudezeMaxwell
                 | Family::Inzone
-                | Family::InzoneBuds => nova::sidetone(family, max, r),
+                | Family::InzoneBuds
+                | Family::Razer => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -354,6 +359,9 @@ impl Talk<'_> {
     fn extra(&mut self, what: Extra) -> Result<u8, Fault> {
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_extra(what);
+        }
+        if self.model.family == Family::Razer {
+            return self.razer_extra(what);
         }
         if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
             return self.maxwell_filter();
@@ -366,6 +374,7 @@ impl Talk<'_> {
         match self.model.family {
             Family::AudezeMaxwell => self.maxwell_power_off(),
             Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
+            Family::Razer => self.razer_power_off(),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -458,6 +467,7 @@ impl Talk<'_> {
             Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
             // The three of the Buds are read by [`Talk::buds_battery`].
             Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
+            Family::Razer => self.razer_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
                     self.ask(Request::Status, None, |r| arctis_nine::connected(r).map(Ok))?;
@@ -937,6 +947,7 @@ impl Talk<'_> {
         match self.model.family {
             Family::AudezeMaxwell => self.maxwell_change(setting),
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
+            Family::Razer => self.razer_change(setting),
             Family::NovaPercent
             | Family::NovaSteps
             | Family::NovaFive
@@ -1040,7 +1051,8 @@ impl Talk<'_> {
             // Dealt with above.
             | Family::AudezeMaxwell
             | Family::Inzone
-            | Family::InzoneBuds => {
+            | Family::InzoneBuds
+            | Family::Razer => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

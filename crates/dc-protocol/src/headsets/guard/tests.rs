@@ -114,8 +114,8 @@ fn hyperx_frames() -> [Taken; 5] {
     ]
 }
 
-/// The Maxwells and the INZONE headsets: they have a guard of their own.
-const OTHER_FRAMES: [(u16, u16); 7] = [
+/// The Maxwells, the INZONE and the Razer headsets: they have a guard of their own.
+const OTHER_FRAMES: [(u16, u16); 10] = [
     (0x3329, 0x4B19),
     (0x3329, 0x4B18),
     (0x3329, 0x4B28),
@@ -123,6 +123,9 @@ const OTHER_FRAMES: [(u16, u16); 7] = [
     (0x054C, 0x0FA8),
     (0x054C, 0x0EC2),
     (0x054C, 0x0EBF),
+    (0x1532, 0x0565),
+    (0x1532, 0x0574),
+    (0x1532, 0x0568),
 ];
 
 // Typed out from docs/headset-id-audit.md, "Frames", so that a change to the lists cannot move with the
@@ -202,7 +205,8 @@ fn each_model_takes_exactly_these_frames() {
     let expected: Vec<_> = expected
         .into_iter()
         .chain(hyperx_frames())
-        // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`.
+        // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
+        // `guard/razer/tests.rs`.
         .chain(OTHER_FRAMES.map(|ids| (ids, vec![])))
         .collect();
     assert_eq!(expected.len(), MODELS.len());
@@ -458,11 +462,13 @@ fn frames_are_padded_to_what_the_interface_declares() {
 fn linux_opens_only_what_a_source_lists() {
     for m in MODELS {
         let expected = match m.products {
-            // Nor does one list all of the interface of an INZONE H5.
-            [0x4B18 | 0x0EBF] => LinuxRule::Without,
+            // Nor does one list all of the interface of an INZONE H5 or a Kraken V4 Pro, or say which one a Barracuda X Chroma has.
+            [0x4B18 | 0x0EBF | 0x0568 | 0x0574] => LinuxRule::Without,
             // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
             // L26-L34.
             [0x4B28 | 0x4B29 | 0x0FA8 | 0x0EC2] => LinuxRule::Interface(5),
+            // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
+            [0x0565] => LinuxRule::Interface(3),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);

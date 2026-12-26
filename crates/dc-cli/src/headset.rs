@@ -90,10 +90,20 @@ pub(crate) enum HeadsetChange {
         /// `on` or `off`.
         state: String,
     },
-    /// The equalizer preset, by the number `status` shows.
+    /// Whether calls over Bluetooth are kept out.
+    BlockCalls {
+        /// `on` or `off`.
+        state: String,
+    },
+    /// What the light of the dongle shows, in the words `status` shows.
+    DongleLight {
+        /// Such as `nothing` or `battery`.
+        shows: String,
+    },
+    /// The equalizer preset, by the number or the word `status` shows.
     Equalizer {
-        /// A preset's number, from 1.
-        preset: u8,
+        /// A preset's number, from 1, or its word, such as `game`.
+        preset: String,
     },
 }
 
@@ -223,7 +233,20 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
     let setting = match change {
         HeadsetChange::Sidetone { level } => HeadsetSetting::Sidetone(*level),
         HeadsetChange::PowerOff { minutes } => HeadsetSetting::PowerOff(*minutes),
-        HeadsetChange::Equalizer { preset } => HeadsetSetting::Equalizer(*preset),
+        HeadsetChange::Equalizer { preset } => match preset.parse() {
+            Ok(number) if !s.equalizer_presets.is_empty() => HeadsetSetting::Equalizer(number),
+            _ if s.extras.iter().any(|e| e.offer.what == Extra::Preset) => {
+                extra_setting(&s, Extra::Preset, preset)?
+            }
+            // A model without presets says so itself, whatever was typed.
+            _ if s.equalizer_presets.is_empty() => HeadsetSetting::Equalizer(1),
+            _ => {
+                let most = s.equalizer_presets.len();
+                return Err(Failure::new(USAGE, format!("Give 1 to {most}.")));
+            }
+        },
+        HeadsetChange::BlockCalls { state } => extra_setting(&s, Extra::BlockCalls, state)?,
+        HeadsetChange::DongleLight { shows } => extra_setting(&s, Extra::DongleLight, shows)?,
         HeadsetChange::NoiseFilter { level } => extra_setting(&s, Extra::NoiseFilter, level)?,
         HeadsetChange::NoiseControl { mode } => extra_setting(&s, Extra::NoiseControl, mode)?,
         HeadsetChange::AmbientLevel { level } => extra_setting(&s, Extra::AmbientLevel, level)?,

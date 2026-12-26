@@ -497,7 +497,7 @@ impl Rows<'_> {
             let note = format!("{} Change it in the maker's app.", sentence(why));
             return (groups, Some(note));
         }
-        if side.is_some() && timer.is_some() && !has_balance {
+        if side.is_some() && timer.is_some() && !has_balance && self.s.extras.is_empty() {
             let rows = vec![self.sidetone(), self.power_off()];
             return (
                 vec![group(SETTINGS_GROUP, rows)],
@@ -526,6 +526,15 @@ impl Rows<'_> {
                 sound.push(self.limiter());
             }
             groups.push(group("Sound", sound));
+        }
+        for (title, what) in [
+            ("Sound", Extra::Preset),
+            ("Calls", Extra::BlockCalls),
+            ("Light on the dongle", Extra::DongleLight),
+        ] {
+            if let Some(row) = self.extra(what) {
+                groups.push(group(title, vec![row]));
+            }
         }
         let start: Vec<_> = [Extra::StartNoise, Extra::StartBluetooth]
             .into_iter()
@@ -930,12 +939,15 @@ const fn extra_title(what: Extra) -> &'static str {
     match what {
         Extra::StartNoise => "Noise control",
         Extra::StartBluetooth => "Bluetooth",
+        Extra::DongleLight => "Shows",
         Extra::NoiseFilter
         | Extra::NoiseControl
         | Extra::AmbientLevel
         | Extra::VoiceFocus
         | Extra::Balance
-        | Extra::VoicePrompts => what.title(),
+        | Extra::VoicePrompts
+        | Extra::Preset
+        | Extra::BlockCalls => what.title(),
     }
 }
 
@@ -944,12 +956,15 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
     match what {
         Extra::NoiseFilter => Some("Keeps sounds around you out of your microphone"),
         Extra::VoiceFocus => Some("Lets voices through more than other sounds"),
+        Extra::Preset => Some(EQUALIZER_SUB),
+        Extra::BlockCalls => Some("Calls on your phone do not interrupt the game"),
         Extra::Balance => Some("Left is more game, right is more chat"),
         Extra::NoiseControl
         | Extra::AmbientLevel
         | Extra::StartNoise
         | Extra::StartBluetooth
-        | Extra::VoicePrompts => None,
+        | Extra::VoicePrompts
+        | Extra::DongleLight => None,
     }
 }
 

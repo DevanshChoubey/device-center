@@ -1,0 +1,194 @@
+//! Razer's newer headsets, over their USB receiver: which there are, and their answers. What may be sent is in
+//! [`super::guard::razer`]. Sources: `docs/headset-id-audit.md`, "Razer".
+
+use super::guard::razer::{Ask, LENGTH, MINUTES, REPORT, SIDETONE_MAX, xor};
+use super::models::{
+    Extra, ExtraOffer, Family, LinuxRule, Model, NO_READ_BACK, NOT_KNOWN, Offer, Tried, Values,
+};
+
+const PRESETS: ExtraOffer = ExtraOffer {
+    what: Extra::Preset,
+    values: Values::Named(&[(7, "Game"), (8, "Music"), (9, "Movie"), (0xFF, "Custom")]),
+};
+const CALLS: ExtraOffer = ExtraOffer {
+    what: Extra::BlockCalls,
+    values: Values::Switch,
+};
+
+/// `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30: interface 3; also media keys, telephone buttons and the chip
+/// maker's service channel, and no keyboard.
+pub(super) const HYPERSPEED: Model = Model {
+    vendor: 0x1532,
+    products: &[0x0565],
+    maker: "Razer",
+    name: "BlackShark V2 HyperSpeed",
+    family: Family::Razer,
+    interface: Some(3),
+    usage: (0xFF14, 0),
+    report: REPORT,
+    sidetone: Offer::Change,
+    sidetone_max: SIDETONE_MAX,
+    power_off: Offer::Change,
+    power_off_choices: MINUTES,
+    balance: false,
+    curves: None,
+    tried: Tried::ByOthers,
+    linux_rule: LinuxRule::Interface(3),
+    limiter: false,
+    extras: &[
+        ExtraOffer {
+            what: Extra::Preset,
+            values: Values::Named(&[
+                (0, "Flat"),
+                (7, "Game"),
+                (8, "Music"),
+                (9, "Movie"),
+                (0xFF, "Custom"),
+            ]),
+        },
+        CALLS,
+        ExtraOffer {
+            what: Extra::DongleLight,
+            values: Values::Named(&[
+                (0, "Nothing"),
+                (1, "Connection"),
+                (2, "Battery"),
+                (3, "Warnings"),
+            ]),
+        },
+    ],
+};
+/// `tochtlani/synapseless` 47c5b5b, `PROTOCOL.md` L5-L12: one interface has it all, without a keyboard, but not which number it
+/// has. So it is found by its page, and Linux has no rule for it.
+pub(super) const CHROMA: Model = Model {
+    products: &[0x0574],
+    name: "Barracuda X Chroma",
+    interface: None,
+    linux_rule: LinuxRule::Without,
+    extras: &[PRESETS, CALLS],
+    ..HYPERSPEED
+};
+/// `Sebax95/Razer-Kraken-V4-Pro-Battery-Detector-Linux` 02a9c8c, `README.md` L56-L59: interface 4 of the base. What else is on it
+/// is not listed. Its sidetone cannot be read (`kraken` L463-L490).
+pub(super) const KRAKEN: Model = Model {
+    products: &[0x0568],
+    name: "Kraken V4 Pro",
+    interface: Some(4),
+    sidetone: Offer::No(NO_READ_BACK),
+    sidetone_max: 0,
+    power_off: Offer::No(NOT_KNOWN),
+    power_off_choices: &[],
+    linux_rule: LinuxRule::Without,
+    extras: &[PRESETS],
+    ..HYPERSPEED
+};
+
+/// What a report says to a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply<'a> {
+    /// Its answer: the values.
+    Answer(&'a [u8]),
+    /// It was refused.
+    Refused,
+    /// Another report: an answer to another program, or one nobody asked for.
+    Other,
+}
+
+/// What `report` says to `ask`, sent with `counter`.
+#[must_use]
+pub fn reply(ask: Ask, counter: u8, report: &[u8]) -> Reply<'_> {
+    let [
+        REPORT,
+        state,
+        count,
+        _,
+        _,
+        _,
+        _,
+        _,
+        0x80,
+        _,
+        number,
+        kind,
+        length,
+        values @ ..,
+    ] = report
+    else {
+        return Reply::Other;
+    };
+    let end = LENGTH.saturating_sub(2);
+    let sum = report.get(end).copied();
+    // The number of the report is left out of an answer's sum; one reader also takes the form of a question
+    // (`bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L56-L59).
+    let summed = |from: usize| report.get(from..end).map(xor);
+    let right = sum.is_some() && (summed(1) == sum || summed(0) == sum);
+    if !right || *number != ask.number() || count & 0x1F != counter & 0x1F {
+        return Reply::Other;
+    }
+    match (*state, *kind) {
+        (0x05, _) => Reply::Refused,
+        (0x02, 0x01) => values
+            .get(..usize::from(*length))
+            .map_or(Reply::Other, Reply::Answer),
+        _ => Reply::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::super::guard::razer::BATTERY;
+    use super::*;
+
+    /// An answer as `bbesli/Synapse-for-Linux` 89fac49 `docs/PROTOCOL.md` L41-L59 has it (derived-upstream).
+    fn report(state: u8, counter: u8, number: u8, kind: u8, values: &[u8]) -> Vec<u8> {
+        let n = u8::try_from(values.len()).unwrap();
+        let mut out = vec![
+            2,
+            state,
+            0x60 | counter,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0x80,
+            0,
+            number,
+            kind,
+            n,
+        ];
+        out.extend_from_slice(values);
+        out.resize(62, 0);
+        out.push(xor(&out[1..]));
+        out.push(0);
+        out
+    }
+
+    #[test]
+    fn only_the_answer_to_this_question_is_taken() {
+        let ask = Ask::read(BATTERY);
+        assert_eq!(
+            reply(ask, 5, &report(2, 5, 0x21, 1, &[68])),
+            Reply::Answer(&[68])
+        );
+        assert_eq!(reply(ask, 5, &report(5, 5, 0x21, 1, &[])), Reply::Refused);
+        // Another program's, one nobody asked for, another number, a wrong sum.
+        assert_eq!(reply(ask, 5, &report(2, 6, 0x21, 1, &[68])), Reply::Other);
+        assert_eq!(reply(ask, 5, &report(2, 5, 0x21, 2, &[68])), Reply::Other);
+        assert_eq!(reply(ask, 5, &report(2, 5, 0x2A, 1, &[1])), Reply::Other);
+        let mut bad = report(2, 5, 0x21, 1, &[68]);
+        bad[13] = 86;
+        assert_eq!(reply(ask, 5, &bad), Reply::Other);
+    }
+
+    proptest! {
+        // Rule B2: no report from a device may panic a parser.
+        #[test]
+        fn no_report_panics(bytes in proptest::collection::vec(any::<u8>(), 0..80), n in any::<u8>()) {
+            let _ = reply(Ask::read(BATTERY), n, &bytes);
+            let _ = reply(Ask::read(BATTERY), n, &report(2, n & 0x1F, 0x21, 1, &bytes[..bytes.len().min(40)]));
+        }
+    }
+}

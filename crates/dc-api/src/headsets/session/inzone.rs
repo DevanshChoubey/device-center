@@ -92,7 +92,9 @@ impl Talk<'_> {
 
     pub(super) fn inzone_extra(&mut self, what: Extra) -> Result<u8, Fault> {
         match what {
-            Extra::NoiseFilter => Err(Fault::Missing),
+            Extra::NoiseFilter | Extra::Preset | Extra::BlockCalls | Extra::DongleLight => {
+                Err(Fault::Missing)
+            }
             Extra::NoiseControl => self.sony_noise().map(|n| n.mode),
             Extra::AmbientLevel => self.sony_noise().map(|n| n.level),
             Extra::VoiceFocus => self.sony_noise().map(|n| u8::from(n.voices)),
@@ -109,7 +111,7 @@ impl Talk<'_> {
         let ask = match setting {
             HeadsetSetting::Sidetone(v) => Ask::SetSidetone(v),
             HeadsetSetting::PowerOff(v) => Ask::SetSleep(v),
-            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(Extra::NoiseFilter, _) => {
+            HeadsetSetting::Equalizer(_) => {
                 return Err(Fault::Missing);
             }
             HeadsetSetting::Extra(what, v) => self.sony_ask(what, v)?,
@@ -139,7 +141,9 @@ impl Talk<'_> {
     /// What changes one further setting. Noise control is one block: it is read, and only the one thing in it is changed.
     fn sony_ask(&mut self, what: Extra, v: u8) -> Result<Ask, Fault> {
         Ok(match what {
-            Extra::NoiseFilter => return Err(Fault::Missing),
+            Extra::NoiseFilter | Extra::Preset | Extra::BlockCalls | Extra::DongleLight => {
+                return Err(Fault::Missing);
+            }
             Extra::NoiseControl => Ask::SetNoise(Noise {
                 mode: v,
                 ..self.sony_noise()?

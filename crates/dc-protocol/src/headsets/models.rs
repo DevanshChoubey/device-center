@@ -41,6 +41,8 @@ pub enum Family {
     Inzone,
     /// Sony INZONE Buds: the same, with three batteries and one byte for the timer.
     InzoneBuds,
+    /// Razer's newer frame, on usage page FF14.
+    Razer,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -81,6 +83,12 @@ pub enum Extra {
     StartBluetooth,
     /// Spoken messages of the headset.
     VoicePrompts,
+    /// The sound preset, of a headset that has its own numbers for them.
+    Preset,
+    /// Calls over Bluetooth are kept out.
+    BlockCalls,
+    /// What the light of the dongle shows.
+    DongleLight,
 }
 
 impl Extra {
@@ -96,6 +104,9 @@ impl Extra {
             Self::StartNoise => "Noise control when switched on",
             Self::StartBluetooth => "Bluetooth when switched on",
             Self::VoicePrompts => "Voice prompts",
+            Self::Preset => "Equalizer",
+            Self::BlockCalls => "Block Bluetooth calls",
+            Self::DongleLight => "Light on the dongle",
         }
     }
 }
@@ -261,7 +272,7 @@ const CORSAIR: u16 = 0x1B1C;
 const HP: u16 = 0x03F0;
 
 /// `SteelSeries` settings that cannot be read back.
-const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
+pub(super) const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
 /// Only one independent source for a command.
 pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
@@ -656,6 +667,9 @@ pub static MODELS: &[Model] = &[
     super::inzone::H9_II,
     super::inzone::BUDS,
     super::inzone::H5,
+    super::razer::HYPERSPEED,
+    super::razer::CHROMA,
+    super::razer::KRAKEN,
 ];
 
 impl Model {

@@ -68,7 +68,8 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::NovaPro
         | Family::AudezeMaxwell
         | Family::Inzone
-        | Family::InzoneBuds => return None,
+        | Family::InzoneBuds
+        | Family::Razer => return None,
         Family::NovaPercent
         | Family::CorsairVoid
         | Family::ArctisOne

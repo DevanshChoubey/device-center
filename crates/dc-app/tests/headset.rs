@@ -1129,6 +1129,7 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_inzone_h9_wait", h9(pending(1, 2))),
         ("headset_inzone_buds", buds),
         ("headset_maxwell2", second),
+        ("headset_razer", blackshark()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
@@ -1141,4 +1142,45 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
             results.extend(rig.take_snapshot_results());
         }
     }
+}
+
+/// A `BlackShark` V2 `HyperSpeed` as in design/mock/brands/headsets.js, `headset-razer`.
+fn blackshark() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 0565"), percent(68), false);
+    s.sidetone = read(WriteState::Confirmed(6));
+    s.power_off = read(WriteState::Confirmed(15));
+    for (extra, value) in s.extras.iter_mut().zip([7, 0, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+#[test]
+fn a_razer_headset_has_the_rows_of_its_mock() {
+    let rig = tall(blackshark(), ThemeMode::Dark);
+    shows(
+        "headset-razer",
+        &rig,
+        &[
+            "6 of 15",
+            "Block Bluetooth calls",
+            "Light on the dongle",
+            "Shows",
+            "Warnings",
+        ],
+    );
+    assert_eq!(rig.selected("Equalizer: Game"), Some(true));
+    assert_eq!(rig.selected("Shows: Connection"), Some(true));
+}
+
+// It has presets, so it is no "battery only" page, and it says why the other two are not there.
+#[test]
+fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
+    let mut s = charged(model("1532 0568"), percent(90), false);
+    s.extras[0].reading = read(WriteState::Confirmed(8));
+    let rig = tall(s, ThemeMode::Dark);
+    assert_eq!(rig.selected("Equalizer: Music"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("does not say what it is set to"), "{shown}");
+    assert!(!shown.contains("only reads the battery"), "{shown}");
 }

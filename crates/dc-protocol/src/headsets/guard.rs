@@ -12,6 +12,7 @@ use super::models::{Family, Model};
 
 pub mod inzone;
 pub mod maxwell;
+pub mod razer;
 
 /// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
 pub(crate) const SOFTWARE_ID: u8 = 0x0D;
@@ -1240,8 +1241,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::NovaPro => nova_pro(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
-        // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`].
-        Family::AudezeMaxwell | Family::Inzone | Family::InzoneBuds => None,
+        // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`].
+        Family::AudezeMaxwell | Family::Inzone | Family::InzoneBuds | Family::Razer => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging
