@@ -330,3 +330,69 @@ async fn a_yes_can_be_taken_back_and_a_cut_off_trial_forgotten() {
     assert!(rig1.manager.buds_trial().is_none());
     assert!(on_disk(dir.path()).contains("\"running\":null"));
 }
+
+/// The next start with a file that holds both: a trial that was cut off, and a setting opened with the firmware of now.
+#[tokio::test(start_paused = true)]
+async fn a_start_takes_up_a_cut_off_trial_and_tells_the_session_what_is_open() {
+    let (dir, fake) = (dir(), Fake::new(Brand::Edifier, 0));
+    let rig1 = rig(&fake, dir.path()).await;
+    rig1.try_it().await.unwrap();
+    rig1.manager.answer_buds_trial(true).unwrap();
+    assert_eq!(rig1.over().await, TrialStage::Kept);
+    rig1.end().await;
+    // With other firmware it is closed, and tried again; the band goes away in the middle.
+    fake.it().firmware = 2;
+    let rig2 = rig(&fake, dir.path()).await;
+    let old = rig2.trials().now.unwrap();
+    rig2.try_it().await.unwrap();
+    fake.go_away();
+    assert_eq!(rig2.over().await, TrialStage::Stuck(StuckBy::Away));
+    rig2.end().await;
+    let kept = on_disk(dir.path());
+    assert!(
+        kept.contains("\"running\":{") && kept.contains("\"opened\":[{"),
+        "{kept}"
+    );
+
+    fake.come_back();
+    fake.it().firmware = 1;
+    fake.it().sent.clear();
+    let rig3 = rig(&fake, dir.path()).await;
+    let view = rig3.view();
+    assert_eq!((view.stage, view.old), (TrialStage::Unfinished, old));
+    assert_eq!(
+        fake.it().sent,
+        Vec::<Vec<u8>>::new(),
+        "nothing goes out by itself"
+    );
+    let trials = rig3.trials();
+    assert!(trials.opened.is_some(), "{trials:?}");
+    // The session takes the change without a question of ours before it: it was told at connect.
+    let other = trials.values.iter().find(|(_, has)| !has).unwrap().0;
+    assert_eq!(rig3.set(other).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig3.trials().now, Some(other));
+    assert_eq!(on_disk(dir.path()), kept);
+    rig3.end().await;
+}
+
+/// It can hold an old value, so it stays as it is, and nothing is tried.
+#[tokio::test(start_paused = true)]
+async fn a_file_that_cannot_be_read_is_left_as_it_is() {
+    for text in ["{\"running\":{\"device\"", "", "[1, 2]"] {
+        let (dir, fake) = (dir(), Fake::new(Brand::Edifier, 0));
+        let file = dir.path().join("buds-trials.json");
+        std::fs::write(&file, text).unwrap();
+        let rig = rig(&fake, dir.path()).await;
+        assert!(rig.trials().opened.is_none() && rig.manager.buds_trial().is_none());
+        let tried = rig.try_it().await;
+        assert!(
+            matches!(tried, Err(ApiError::Refused { .. })),
+            "{text:?}: {tried:?}"
+        );
+        assert!(answered(rig.manager.put_buds_trial_back()).await.is_err());
+        assert!(rig.manager.leave_buds_trial().is_err());
+        assert_eq!(fake.it().sent, Vec::<Vec<u8>>::new(), "{text:?}");
+        rig.end().await;
+        assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes(), "{text:?}");
+    }
+}

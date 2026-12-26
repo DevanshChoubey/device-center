@@ -5,14 +5,14 @@ use std::time::Instant;
 
 use dc_api::DeviceSnapshot;
 use dc_api::buds_trials::{
-    BudsOpened, BudsTrial, BudsTrialView, BudsTrials, BudsValue, buds_trial_words,
+    BudsOpened, BudsTrial, BudsTrialView, BudsTrials, BudsValue, buds_trial_words, buds_value_now,
 };
 use dc_core::DeviceClass;
 
 use super::device::link_is_connected;
 use super::galaxy::WriteLine;
 use super::input::trial::{About, Around, Ran, TrialPage, Which, page_of};
-use super::kit::{Choice, Opt, sentence};
+use super::kit::{Choice, Opt, Page, Row, sentence};
 use crate::buds_trials::Change;
 
 /// Under the values of an opened setting.
@@ -41,7 +41,8 @@ pub fn row(s: &DeviceSnapshot, trial: BudsTrial) -> (&'static str, String) {
     (buds_trial_words(trial).title, sub)
 }
 
-/// The setting that a trial opened, with its values. Nothing is marked that the device did not say.
+/// The setting that a trial opened, with its values. What is marked is what `s` says, as on the rest of the page; nothing while
+/// that is not known.
 #[must_use]
 pub fn opened(
     s: &DeviceSnapshot,
@@ -53,9 +54,10 @@ pub fn opened(
         Some(Change::Waits(value)) => Some(*value),
         Some(Change::NotConfirmed(_) | Change::Refused(_)) | None => None,
     };
-    let options = values.iter().map(|(value, on)| Opt {
+    let now = buds_value_now(s).filter(|_| link_is_connected(s));
+    let options = values.iter().map(|(value, _)| Opt {
         label: upper(value.word()),
-        on: *on,
+        on: now == Some(*value),
         pending: waits == Some(*value),
         target: *value,
     });
@@ -83,6 +85,61 @@ pub fn opened(
         notes: Vec::new(),
         line,
         retry,
+    }
+}
+
+/// The brand's page without what the group of the opened setting now says better: the row that shows the same setting, and the
+/// line that the model has nothing to change.
+#[must_use]
+pub fn beside(page: Page, opened: &BudsOpened) -> Page {
+    let title = match opened.trial {
+        // The strip of the CMF Buds sets more than this trial opened, and shows the same reading.
+        BudsTrial::WeakerCancelling => None,
+        BudsTrial::NoiseMode | BudsTrial::Equalizer => Some(buds_trial_words(opened.trial).title),
+    };
+    let Page::Groups {
+        mut groups,
+        footnote,
+    } = page
+    else {
+        return page;
+    };
+    for group in &mut groups {
+        group
+            .rows
+            .retain(|r| title.is_none() || title_of(r) != title);
+    }
+    groups.retain(|g| !g.rows.is_empty());
+    let changes = groups.iter().flat_map(|g| &g.rows).any(can_change);
+    // How old the values are stays.
+    let dated = |note: String| {
+        let (from, _) = note.split_once(". ")?;
+        let dated = from.starts_with("Values from ") && !groups.is_empty();
+        dated.then(|| format!("{from}."))
+    };
+    let footnote = if changes {
+        footnote
+    } else {
+        footnote.and_then(dated)
+    };
+    Page::Groups { groups, footnote }
+}
+
+fn title_of(row: &Row) -> Option<&str> {
+    match row {
+        Row::ModeStrip(_) => Some("Noise control"),
+        Row::Choice(c) => Some(&c.title),
+        Row::Switch(s) => Some(&s.title),
+        Row::Slider(s) => Some(&s.title),
+        Row::Value(v) => Some(&v.title),
+        Row::Reason(_) => None,
+    }
+}
+
+fn can_change(row: &Row) -> bool {
+    match row {
+        Row::ModeStrip(_) | Row::Choice(_) | Row::Switch(_) | Row::Slider(_) => true,
+        Row::Value(_) | Row::Reason(_) => false,
     }
 }
 

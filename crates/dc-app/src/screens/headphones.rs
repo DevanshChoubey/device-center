@@ -97,8 +97,8 @@ pub fn show(
         if crate::view::brands::has_page(device) {
             let put_right = super::buds_trial::banner(ui, core, Some(device), svgs, pal);
             let write = super::kit::show(ui, core, device, svgs, pal);
-            let tried = super::buds_trial::on_page(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
+            let tried = super::buds_trial::on_page(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             let asked = open.or(put_right).or(write).or(tried);
             return asked.or(go).or(forget);

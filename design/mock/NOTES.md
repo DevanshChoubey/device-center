@@ -1935,6 +1935,7 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 - **"Did it work?"** has no main button, and nothing has the focus: the device that is tried can be the keyboard, so Enter or Space alone never keep a value.
 - **Try it:** only a click on "Yes, keep it", or moving the focus to it and pressing it, keeps the value. No, no answer, leaving the page and closing the app put the old one back.
 - **"The old value is back"** is said only after the device was asked again and named it.
+- **A setting that was opened on earbuds** is on the page once: the row that only shows it goes, and so does the line that settings for this model are not supported yet (coordinator, 2026-12-26).
 - **A trial that was cut off** stays on Home until the device has its old value again, or the person chooses "Leave it as it is".
 - **Send:** a value is marked only while it is chosen and being sent. Afterwards the page says when it was sent, and marks none.
 - **Keep in the mouse** and **another computer** ask first, and name the way back.

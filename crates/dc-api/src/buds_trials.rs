@@ -169,6 +169,13 @@ fn known(s: &DeviceSnapshot) -> Option<(&'static Tried, &str)> {
     Some((tried(s.model?)?, firmware))
 }
 
+/// What the setting that can be tried or was opened on the model of `s` has now, as `s` says it; `None` while it is not known.
+#[must_use]
+pub fn buds_value_now(s: &DeviceSnapshot) -> Option<BudsValue> {
+    let (tried, _) = known(s)?;
+    values::now(tried, s).map(|(value, _)| value)
+}
+
 fn lock(store: &Store) -> Result<File, ApiError> {
     let lock = store.lock().map_err(|_| refused(NOT_KEPT))?;
     lock.ok_or(refused(OTHER))

@@ -158,6 +158,14 @@ fn asking() -> TrialStage {
 fn the_row_leads_to_a_page_that_says_what_will_happen_and_sends_nothing_yet() {
     let (mut rig, fake, id) = page(can());
     shows("row", &rig, &["Not certain on this model"]);
+    // Its place in the mock: after "More", before the group that disconnects and forgets.
+    let boxes = rig.painted_text_boxes();
+    let top = |text: &str| {
+        let found = boxes.iter().find(|(t, ..)| t == text).unwrap();
+        found.1.top()
+    };
+    let row = top("Not certain on this model");
+    assert!(top("More") < row && row < top("Forget This Device\u{2026}"));
     rig.click("Try it\u{2026}");
     assert_eq!(rig.route(), Route::Sub(id, SubPage::TryIt));
     shows(
@@ -307,6 +315,24 @@ fn an_opened_setting_marks_only_what_the_device_said() {
     fake.0.lock().unwrap().set_ends = None;
     rig.click("Try again");
     assert_eq!(fake.0.lock().unwrap().sets, [ROCK, ROCK]);
+}
+
+/// The page never shows two values of one setting, and does not say that nothing can be set.
+#[test]
+fn an_opened_setting_is_on_the_page_once_with_the_value_of_the_device() {
+    let not_yet = "Settings for this model aren't supported yet; what it reports is shown.";
+    let equalizers = |rig: &Rig| painted(rig).iter().filter(|t| *t == "Equalizer").count();
+    let (rig, ..) = page(can());
+    // The row that only shows it, and the row that leads to the trial.
+    assert!(all(&rig).contains(not_yet) && equalizers(&rig) == 2);
+    // The service says classical, and the device, as the page shows it, classic.
+    let (mut rig, fake, _) = page(open());
+    assert!(!all(&rig).contains("supported yet"), "{}", all(&rig));
+    assert_eq!(equalizers(&rig), 1, "{}", all(&rig));
+    rig.click("Equalizer: Classic");
+    assert_eq!(fake.0.lock().unwrap().sets, [], "it has that one already");
+    rig.click("Equalizer: Classical");
+    assert_eq!(fake.0.lock().unwrap().sets, [NEW]);
 }
 
 #[test]
