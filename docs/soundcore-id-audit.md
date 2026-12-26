@@ -5,10 +5,10 @@ it. Written 2026-12-05; the other earbuds and the headphones added 2026-12-18, a
 `OTHER_SENT_IDS`, `MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 7 models take some settings, each
-with two sources for that model: the Space A40, P30i / R50i NC, Liberty 4, Liberty 4 Pro, Life Q30 / Q30, Q20i and Space One Pro ("Settings that can be
-changed"). 8 models are read only: the P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune and Space 2
-are sent the state request (`0x0101`) and nothing else. 24 more model codes have no
+**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 16 models take some settings, each
+with the evidence of rule H2 for that model: the Space A40, Liberty 3 Pro, P30i / R50i NC, Liberty 4, Liberty 5, Sport X20, Liberty 4 Pro, Life P3, V20i, Life Q30 / Q30, Q20i, Space One, Space Q45, Space One Pro, Space 2 and R60i NC ("Settings that can be
+changed" and "Changes opened since 2026-12-25"). 11 models are read only: the P40i, Life P2 Mini, A20i, P20i / P25i / R50i, AeroClip, C50i, Liberty 2 Pro, Life Tune, Q11i, P31i and Sleep A30
+are sent the state request (`0x0101`) and nothing else. 12 more model codes have no
 published recording: they are recognised and sent nothing, and so is the Liberty 5 Pro. Touch lock (`0x0486`) and, on
 the earbuds, one equalizer preset (Rock) are shown but not set. The low battery prompt is off on firmware that does
 not have it. 16 ids or ranges are never sent, and any id that is on no list is refused. No device of ours has answered
@@ -37,6 +37,17 @@ others were read on 2026-12-05. Only names, values and captured frames were take
 | PairFree `data/soundcore/reports/A3388_02.49.txt` and `A3959_01.65.txt`, `SoundcoreA3953Test.kt`, `docs/soundcore/PROTOCOL.md` | `46e760b` | GPL-3.0 | The two reports and the A3953 layout, yes: users' recordings, and the vendor's parser. Its other layouts come from OpenSCQ30. Used to look for contradictions. Read 2026-12-18 |
 | PairFree `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`, `PROTOCOL.md`, `VIRTUAL_TESTING.md`, `data/soundcore/emulator_vectors.json`, `devices.json`, `reports/A3029_03.50.txt` | `0ebba78` | GPL-3.0 | Per part, see "Five models without a recording of the vendor's app". Read 2026-12-21 |
 | ncr/omarchy-headphones `docs/captures/soundcore-life-q30.txt`, `soundcore-life-q30-bluetoothctl.txt`, `tests/pins/soundcore/life-q30.json`, `PROTOCOL.md` | `a342576` | MIT | An owner's Q30 with firmware 05.24, 2026-09-18: the services, two states and a change of the mode. Its own bytes; its field names are partly OpenSCQ30's. Read 2026-12-22 |
+| Owners' states in OpenSCQ30's issues [177](https://github.com/Oppzippy/OpenSCQ30/issues/177), [198](https://github.com/Oppzippy/OpenSCQ30/issues/198), [204](https://github.com/Oppzippy/OpenSCQ30/issues/204), [205](https://github.com/Oppzippy/OpenSCQ30/issues/205), [206](https://github.com/Oppzippy/OpenSCQ30/issues/206), [213](https://github.com/Oppzippy/OpenSCQ30/issues/213), [237](https://github.com/Oppzippy/OpenSCQ30/issues/237), [249](https://github.com/Oppzippy/OpenSCQ30/issues/249), [268](https://github.com/Oppzippy/OpenSCQ30/issues/268), [311](https://github.com/Oppzippy/OpenSCQ30/issues/311), [363](https://github.com/Oppzippy/OpenSCQ30/issues/363), [449](https://github.com/Oppzippy/OpenSCQ30/issues/449) | | | Real devices' bytes. Read 2026-12-25 |
+| Gadgetbridge (mirror pschmitt/Gadgetbridge), the Soundcore coordinators and protocols | `a96c488` | AGPL-3.0 | Its Soundcore code does not name OpenSCQ30, and it has other shapes for some blocks. Whether each model was tried is not said. Read 2026-12-25 |
+| ncr/omarchy-headphones, the Liberty 5, Space 2 and Liberty 4 Pro | `beb14a2` | MIT | Owners' frames. Read 2026-12-25 |
+| Hazaru65/soundcore-liberty5-windows `docs/protocol-notes.md` | `66b6848` | none stated, facts only | A recording of the vendor's app, and an own Liberty 5, firmware 04.90. Read 2026-12-25 |
+| dewly-justice/r60i-control `docs/protocol.md` | `2719f54` | none stated, facts only | **Its bytes are OpenSCQ30's**; its section 7.5 sets each on a real R60i NC, firmware 03.89, and reads it back. Read 2026-12-25 |
+| ikramulkayes/HeadphoneCatalyst `Sources/SoundcoreDriver.swift` | `943c229` | GPL-3.0 | **Its bytes are OpenSCQ30's**; its author confirmed the state, the noise modes and the presets on a real Space One, firmware 05.94. Read 2026-12-25 |
+| gmallios/SoundcoreManager | `131ac40` | GPL-3.0-or-later | Its own states of a Space Q45, firmware 06.34, and its own encoder. Read 2026-12-25 |
+| binoverfl0w/SoundCoreLifeP3 `src/LifeP3Client.py` | `1709b0b` | none stated, facts only | Recorded frames of the vendor's app with a Life P3. Read 2026-12-25 |
+| MHMTTPRLK/tuneport | `4a80140` | GPL-3.0 | An own Life P3, firmware 12.14: a state, and an equalizer frame it took and played. Read 2026-12-25 |
+| DamienStaebler/SoundcoreDesktop `SoundcoreAPI.py` | `afbcb0c` | GPL-3.0 | The program of an owner of a Life Q30. Read 2026-12-25 |
+| SckraT/SoundcoreNext | `c1bf3e6` | GPL-3.0 | An own Liberty 4 Pro, firmware 04.29, and Space One Pro, 04.39: each setting written, read back and restored. Read 2026-12-25 |
 | `derived-private: PN-SC-1` to `PN-SC-6` | | | **No** for the byte layouts: it takes them from OpenSCQ30. Used to look for contradictions |
 | chaika1h/DeskHub, gauss256/soundcore-easychat-pause | `27befc9`, `7bab934` | AGPL-3.0, none stated | Used only for the Liberty 5 Pro |
 
@@ -163,7 +174,7 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   the product does not settle it: PairFree's `docs/soundcore/PROTOCOL.md` (`46e760b`, line 831) gives a D series
   charging case, the D1204-Box, `…d6832e7b395d`. So a D series model is recognised only when a source gives its own UUID. For the Space 2 (D1402) that is a device file of
   OpenSCQ30's simulator ([`d1402.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1402.toml#L3), `…d6832e7d1402`). It is weak: the file also has a made-up address, and
-  no recording shows the UUID. The same folder has files for three more earbuds, which are recognised and sent nothing, as the Space 2 was first:
+  no recording shows the UUID. The same folder has files for three more earbuds, whose states owners have posted since (issues 205, 237, 268 and 311), without a list of services:
   [`d1202.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1202.toml#L3)
   (P31i, `0CF12D31-FAC3-4553-BD80-D6832E7D1202`),
   [`d1202c.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1202c.toml#L3)
@@ -461,10 +472,98 @@ recording changes the field. A field with one source is shown, and refused befor
 - **The other models** stay read only: see "What is missing for the others". Find device (`0x1089`) is in the P30i's recording and on the never-sent list: it plays a loud sound, and OpenSCQ30 does not
   have it.
 
+### Changes opened since 2026-12-25
+
+The owner's rule since 2026-12-25 (H2 in `engineering-rules.md`): one **official** source is enough, the maker's app or a published reading of it that names the app and the
+place in it. Only where nothing official exists, two **separate** sources must agree on the command, its values and that this model takes it. What a real device does beats both.
+Each entry of `guard/lists.rs` names its kind (`SourceKind`: `Official` with the app and the place, `Seen` on a real device, `Separate`), and
+`every_entry_says_what_kind_of_source_it_has` fails without it. `captures/sources.rs` compares our bytes with those of the sources, opened again at the line.
+
+**One judgement to know about** (accepted by the coordinator, 2026-12-25). r60i-control and HeadphoneCatalyst took their bytes from OpenSCQ30. They count only for what they
+name on that model and say a real one took: the device answered, and the state showed it. A general "works" does not count.
+
+OpenSCQ30 alone is an ordinary source. Only its Liberty 4 notes name the place in the maker's app, and they are official for that model.
+
+| Model | Opened | Second source, and its kind | Tried on a real one? |
+| :--- | :--- | :--- | :--- |
+| Liberty 4 (A3953) | wind noise | **official**: Soundcore 6.4.0, `A3953CmdService.G1` (OpenSCQ30 `a3953/structures.rs:14-46`), and 3.3.0, `q1` (PairFree, below): the same six bytes | not said |
+| | touch controls (single, double, triple press) | **official**: Soundcore 6.4.0, `CmmBtCmdService.t2` called by `BaseControllerSelectVM.sendClickTypeCmd` (OpenSCQ30 `a3953.rs:30-39`) | yes, 2026-09-14 |
+| Liberty 5 (A3957) | noise control mode | omarchy-headphones: an owner's frames, read back | yes, 03.97 |
+| | gaming mode, `10 85` | soundcore-liberty5-windows: the vendor's app recorded, and sent to an own pair. It found that `01 87` is not known to them | yes, 04.90 |
+| Space 2 (D1402) | noise control mode | omarchy-headphones: an owner's frames | yes |
+| Space Q45 (A3040) | noise control mode | SoundcoreManager: an own encoder, by someone with the states of a real one | the author had one; [an owner](https://github.com/maniacx/Bluetooth-Battery-Meter/issues/121) confirms the command |
+| Liberty 4 Pro (A3954) | wind noise, automatic power off, wearing detection; the low battery prompt on 04.29 | SoundcoreNext: set, read back and restored | yes, 04.29 |
+| | equalizer: 22 presets and an own curve, only when byte 66 of the state is `ff` (below: no state we know of has that) | **official**: two `03 87` frames of the maker's app are recorded; SoundcoreNext set two presets and a curve and read them back | yes, 04.29 |
+| Space One Pro (A3062) | equalizer: 21 presets and an own curve | SoundcoreNext: the state before and after a write is recorded | yes, 04.39 |
+| | automatic power off | SoundcoreNext: moved, read back and restored | yes, 04.39 |
+| Life P3 (A3939) | noise control mode, kind of place, transparency kind | SoundCoreLifeP3: recorded frames of the vendor's app | yes |
+| | 21 presets and an own curve, `02 83` with two channels | SoundCoreLifeP3 and tuneport. OpenSCQ30 sends `02 81`: tuneport's real one keeps that and plays nothing of it, so OpenSCQ30 is no source here | yes, 12.14 |
+| Life Q30 / Q30 (A3028) | kind of place; 21 presets and an own curve, `02 81` | SoundcoreDesktop: its owner's program | yes, firmware not said |
+| R60i NC (D1202C) | noise control (every part), touch controls, automatic power off, touch tone; the low battery prompt on 03.89 | r60i-control | yes, 03.89 |
+| | equalizer: 21 presets and an own curve, only when byte 60 of the state is 0 (below) | r60i-control | yes, 03.89 |
+| Space One (A3035) | noise control mode, type, level | HeadphoneCatalyst | yes, 05.94 |
+| | equalizer: 21 presets, no own curve, only when bytes 35 and 36 of the state are `ff` (below: neither published state has that) | HeadphoneCatalyst: its author chose presets on a real one and does not name a curve | yes, 05.94 |
+| Liberty 3 Pro (A3952) | noise control (every part), touch controls, touch tone, wearing detection, wearing tone | Gadgetbridge lists the model with each | **not known** |
+| Sport X20 (A3968) | touch controls, touch tone, surround sound, automatic power off | Gadgetbridge lists the model with each | **not known** |
+| V20i (A3876) | touch controls, gaming mode, automatic power off | Gadgetbridge lists the model with each | **not known** |
+
+The app and `dcx` say on the last three that nobody has tried the changes on the model yet (`NOT_TRIED`).
+
+- **Automatic power off "off"** carries a time index that means nothing. Each model gets the one its second source sent: 3 for the Sport X20 and the V20i, 2 for the Liberty 4 Pro, 0 for the others.
+- **Options that need a mode** (the type, the level, the place) are held back until the device is in that mode, as on the P30i: a Space One refuses them otherwise.
+- **While HearID is on**, the equalizer of the Life P3 and the Life Q30 is not changed: no source shows what they play then.
+- **Rock** stays off on both: +3 and +3 dB at its end in the recorded frames, +4 and +5 dB in OpenSCQ30.
+- **Gadgetbridge has another shape for the Life P3's and the Sport X20's noise control** (five bytes). It marks its Life P3 as experimental, and three sources agree on four bytes. For the Sport X20 it stands against
+  OpenSCQ30 alone, so its noise control stays closed.
+- **Models read since then:** the Life P2 Mini, A20i, P20i / P25i / R50i, C50i, Q11i, P31i and Sleep A30 are read only, and the Life P3, V20i, Space One, Space Q45 and R60i NC are read too. The question and the
+  layout are OpenSCQ30's, and the state is an owner's (`captures/issues.rs`); a state of another length, or whose serial number names another model, shows nothing. One owner's Life P2 Mini
+  ([issue 386](https://github.com/Oppzippy/OpenSCQ30/issues/386)) sends another state, which is not read. The equalizer of the V20i is not named: its presets have other numbers.
+
+#### The equalizer that carries HearID
+
+The write `03 87` of these four models holds the `HearID` bytes, the result of a hearing test, as that of the Space A40 does. The rules, in `eq/hearing.rs`:
+
+- From the switch to the genre every `HearID` byte goes back as it was read. `nothing_but_the_bands_differs_and_no_hearing_test_is_written_over` compares two writes on one state for each model, and changes every byte of the state from the end of the curves to the genre in turn.
+- Nothing is sent when `HearID` is on, when there is a hearing test (any curve, time or genre), or when the block is too short to read whole: the page says that it is not known how
+  to send that data back. The write also has a byte that no state reports, so a profile could not be kept whole.
+- The byte before the switch is in the state and in the write, and the write has a constant there. Where the state has another value, nothing is sent. On the
+  **Liberty 4 Pro** the maker's app sends `ff` and every state we know of has 0 (SoundcoreNext's, omarchy-headphones' and those of cetio/soundcore-a3954-dump `73196a5`). SoundcoreNext wrote `ff` to a real one, and its notes do
+  not say what byte 66 was afterwards. In cetio's states it is still 0 after five presets chosen in the maker's app, but those earbuds have a hearing test and what the app sent there is not recorded. So no
+  Liberty 4 Pro we know of can have its equalizer changed yet. One state read after such a write settles it. On the **R60i NC** both sources send 0, and the state has `ff`
+  until the first such write (r60i-control saw it change to 0). The one recorded state has `ff`, so many owners will see the reason instead of the control. A recording of
+  the maker's app choosing a preset on an R60i NC would settle what it sends there.
+- The Space One and the Space One Pro have both bytes in the state (35 and 36), and both are compared, with one exception: byte 35 of the **Space One Pro**. The write sends 0 there, and a real
+  one had `1e` before it and after it (SoundcoreNext `core/data/a3062-eq-custom.json`), so it keeps its own. On the **Space One** the write sends `ff`, both published states have another value in byte 35
+  (OpenSCQ30's `a3035.rs`, firmware 06.87, and its issue 206, 06.90, where our copy has `ff` because the byte may be personal), and no source shows it after a write. So no Space One we know of can
+  have its equalizer changed yet. One state read after such a write settles it. The Space A40, the Liberty 4 Pro and the R60i NC report only the byte before the switch, and nobody can compare the other.
+- On the Liberty 4 Pro and the R60i NC an equalizer change turns **spatial audio** off. The app has no reading for it, so nothing is sent while the state has it on.
+- With one earbud in the case nothing is sent, as on the Space A40.
+- An own curve of the Space One Pro ends in 0 for a band that is not shown; OpenSCQ30 has 120, and the real headphones decide.
+- Rock is set on the Liberty 4 Pro: the maker's app sent it there, with +4 and +5 dB at its end.
+
+Stays closed, and why:
+
+| Model | Setting | Why |
+| :--- | :--- | :--- |
+| Liberty 4 Pro | sound leak compensation | `10 9A` in SoundcoreNext, which turned it on and off on a real one and read it back; `10 86` in OpenSCQ30. `10 9A` is not on the list of ids we send: adding it is a decision of its own |
+| | the modes a touch goes through | both sources write 0 for one earbud alone, where the state has a set: that would drop it |
+| | the strength on the scale | omarchy-headphones names `A3954CmdService.M0` for it and set it on a real one; OpenSCQ30 has the scale the other way round. The mode and the strength are one scale of 11, so it needs a mock first |
+| Space Q45 | type and level | the owner in issue 121 found other values than OpenSCQ30; wind noise: that owner alone |
+| Space One | wind noise, automatic power off, play and pause | no source says that a real one took them |
+| Liberty 5 | the other parts of noise control, touch controls | OpenSCQ30 alone |
+| Space 2, Space One Pro | level, type, wind noise | OpenSCQ30 alone |
+| R60i NC | the modes a touch goes through | r60i-control alone: OpenSCQ30's module for it has no such write |
+| Space One | an own equalizer curve | OpenSCQ30 alone |
+| Liberty 4 | equalizer | the maker's app sends the longer body there too (`Cmm2CmdData.p1`); not built |
+| P31i | any change | OpenSCQ30 alone; the R60i NC is a sister model and no source for it |
+| P40i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30 | any change | OpenSCQ30 alone |
+| Life Tune | any change | Gadgetbridge sends three bytes of noise control, OpenSCQ30 four |
+
 ### Four models without a recording of the vendor's app
 
 The three models above have a recording of the vendor's app changing a setting of a real device. The Liberty 4, the Life Q30 and the Space One Pro
-do not, and the one of the Liberty 4 Pro lacks the answers. They take one setting all the same: the noise control mode, `0x0681`. That is a lower bar, used only where all of this holds:
+do not, and the one of the Liberty 4 Pro lacks the answers. They were the first to take a setting without it, the noise control mode, `0x0681`. The section above has what was added since, and
+these points still hold for it:
 
 1. two sources that did not take it from each other have the id and every byte of the body for this model;
 2. a real state shows the byte that changes, and the state is read again after the write, so a write that does nothing is `Not confirmed`;
@@ -492,12 +591,12 @@ do not, and the one of the Liberty 4 Pro lacks the answers. They take one settin
   (`a3953.rs:33-38`). A look at OpenSCQ30's issues and pull requests on 2026-12-21 found no report of one refusing it either.
 - **Wind noise on the Liberty 4** goes back as the setting alone, 0 or 1, as both sources have it, and not as reported.
 - **A transparency kind of 2 on the Life Q30** is allowed by the vendor's app and becomes 0 in OpenSCQ30. They differ, so such a block is not sent.
-- **Not done, with two sources:** on the Life Q30 the kind of place (0 to 2; the vendor's app hides 3 on this model) and the 22 presets, which it takes
-  with `0x0281`, an id this app does not have; on the Liberty 4 wind noise. The recording of 05.24 changes nothing here: its owner did not try the kind of place or the
+- **Open since** (above): wind noise on the Liberty 4. The kind of place (0 to 2; the vendor's app hides 3 on this model) and the presets of the Life Q30 are open too.
+  The recording of 05.24 changes nothing here: its owner did not try the kind of place or the
   equalizer. A write of six bytes there did put `1f ff` in the kind of place and the transparency kind, so the headphones store what they are sent without checking it.
   That is one more reason to carry back known values only.
 
-**The Space One Pro, which is open, and the Space 2, which is not** (looked at again on 2026-12-25):
+**The Space One Pro and the Space 2** (looked at again on 2026-12-25; the Space 2 is open since, with another source: above):
 
 | | Space One Pro (A3062) | Space 2 (D1402) |
 | :--- | :--- | :--- |
@@ -508,9 +607,8 @@ do not, and the one of the Liberty 4 Pro lacks the answers. They take one settin
 
 - **How independent they are.** The author of SoundcoreNext knew OpenSCQ30, so the shape of the body may be from there. The place, the three values and the answer were
   measured on their own headphones, and the five other bytes stayed. The mode is a single byte that real states show, and it is read again after the write.
-- **The Space 2 is read only.** Both sources give the shape of the write, and neither shows a real Space 2 taking it: PairFree says so itself, and OpenSCQ30 has only states. Headphones
-  need a record of a change on a real one. What would settle it: `06 81` with `[mode, 5f, ff, 00, 00, 01]` on a Space 2, the state read again with the new mode at byte 71, and the firmware.
-- **Only the mode** is changed on the Space One Pro. The empty answer proves nothing, so the state decides.
+- **The Space 2** needed a record of a change on a real one: neither source of this table has it, and omarchy-headphones does.
+- **Of noise control only the mode** is changed on the Space One Pro. The empty answer proves nothing, so the state decides.
 
 **The Liberty 4 Pro (A3954)** (2026-12-25; until then it was recognised only):
 
@@ -537,19 +635,7 @@ its sound curves were switched, and PairFree sends `ff` in the compressed copy o
 
 ### What is missing for the others
 
-Looked for on 2026-12-21 in PairFree `0ebba78` and OpenSCQ30 `b9d2bab`, for the noise control mode first. Each needs a recording of the vendor's app
-changing the mode, or a second source that gives every byte of the body for the model.
-
-| Model | What there is |
-| :--- | :--- |
-| P40i | the bytes in OpenSCQ30 only. PairFree names the vendor's class and gives no body |
-| Liberty 3 Pro | the bytes in OpenSCQ30 only |
-| Liberty 5 | the bytes in OpenSCQ30 only |
-| Sport X20 | the bytes in OpenSCQ30 only. The two sources differ on the noise control cycle with one earbud (PairFree `PROTOCOL.md:674`) |
-| Space One Pro | the mode is open (above). The type, the level and wind noise: the bytes in OpenSCQ30 only |
-| Space 2 | the mode: nobody showed a real one taking it (above). The level: OpenSCQ30 only |
-| AeroClip, Liberty 2 Pro | no noise control in either source; the switches and touch controls in OpenSCQ30 only |
-| Life Tune | OpenSCQ30 has the Life Q30's bytes for it, and PairFree the app's family of models; no frame for this model |
+For every change in "Stays closed" above: a recording of the vendor's app making it, or a second source that lists the model with it and gives the same bytes.
 
 ### Eight models that may never be recognised
 
@@ -613,16 +699,9 @@ published recording shows how the model answers. The state is where OpenSCQ30 lo
 
 | Model | OpenSCQ30 | State |
 | :--- | :--- | :--- |
-| Life P2 Mini (A3944) | [`a3944`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3944.rs) | 88 bytes |
 | Life Note 3S (A3945) | [`a3945`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3945.rs) | 72 bytes |
-| A20i (A3948) | [`a3948`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3948.rs) | 88 bytes |
-| P20i / P25i / R50i (A3949) | [`a3949`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3949.rs) | 88 bytes. Two packets are named after the vendor's app, not marked as recordings |
-| Life Note 3 (A3933) and Life P3 (A3939) | [`a3933`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3933.rs) | 122 or 132 bytes, one layout for both |
+| Life Note 3 (A3933) | [`a3933`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3933.rs) | 122 or 132 bytes, the layout of the Life P3 |
 | C30i (A3330) | [`a3330`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3330.rs) | starts as the AeroClip's |
-| V20i (A3876) | [`a3876`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3876.rs) | starts as the AeroClip's. One test packet is called known, not a recording |
-| C50i (D1101) | [`d1101`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1101.rs) | starts as the AeroClip's |
-| P31i (D1202) and R60i NC (D1202C) | [`d1202`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1202.rs) | one module for both; its test state is 152 bytes and no source says a device sent it |
-| Sleep A30 (D1301) | [`d1301`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1301.rs) | three states are called captured on firmware 01.91, so this row can become a layout: what each byte says and which are personal is not worked out yet. It also reads alarms and a sleep timer with other commands |
 | Liberty 2 Pro+ (A3930) | [`a3930`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3930.rs) | 82 or 84 bytes, no firmware or serial number. OpenSCQ30 opens the plain serial port for it, not the vendor service, so a recording has to show which one answers |
 | Liberty Air 2 Pro (A3951) | [`a3951`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3951.rs) | 84, 86 or 88 bytes, no firmware or serial number |
 | Life Dot 2S (A3926) | [`a3926`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3926.rs) | 59 bytes, no firmware or serial number |
@@ -630,8 +709,6 @@ published recording shows how the model answers. The state is where OpenSCQ30 lo
 | Life Q35 (A3027) and Life Tune Pro (A3030) | [`a3027`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3027.rs) | one layout for both |
 | Life 2 Neo (A3033) | [`a3033`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3033.rs) | its own layout |
 | Vortex (A3031) | [`a3031`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3031.rs) | read there as two earbuds, with two levels, although these are headphones |
-| Q11i (A3005) | [`a3005`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3005.rs) | a test packet is named after the vendor's app, not marked as a recording |
-| Space One (A3035) and Space Q45 (A3040) | [`a3035`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3035.rs), [`a3040`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3040.rs) | a test packet of each is called known, not a recording |
 
 **Shared codes.** The P20i, P25i and R50i have one code (A3949), and so have the P30i and R50i NC (A3959), and the Life
 Q30 and Q30 (A3028). The UUID
@@ -645,7 +722,7 @@ cannot tell them apart, so the row and the app name them all.
 | Changing touch lock (`0x0486`) | The id is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's table; Gadgetbridge uses `0x0483`. The captured earbuds answer `0x0486`, but no capture shows the setting change. BudsLink's independence of OpenSCQ30 is not shown for it |
 | Setting the Rock preset (17), except on the Q20i | The last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and +3 dB in the vendor's app 3.3.0. The name is shown. The other 21 presets agree |
 | The low battery prompt of the Liberty 4 NC, except on firmware 03.81 to 03.99 and 04.81 or newer | The vendor's app has it only there |
-| The low battery prompt of the P30i / R50i NC, except on firmware 01.65 | A recording changes it there, and no source says which other firmware has it |
+| The low battery prompt of the P30i / R50i NC, except on firmware 01.65, of the Liberty 4 Pro except on 04.29, and of the R60i NC except on 03.89 | It was changed there on a real one, and no source says which other firmware has it |
 | Volume limit, LDAC, dual connection and paired devices | Read only (owner ruling, 2026-11-30) |
 
 ## Never sent
@@ -677,7 +754,8 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 - **The model code in the state.** The serial number in a state starts with the model code (PairFree
   `docs/soundcore/PROTOCOL.md:118`, `46e760b`, for the Space A40; the packets in OpenSCQ30's tests, `b9d2bab`, for that model and
   ten others). A state that starts it with another code is not read, and nothing is written, as two models can have states of one
-  length (the P40i and the Liberty 3 Pro, 153 bytes). This holds for 13 of the 14 models with a recorded state that BudsLink does not have.
+  length (the P40i and the Liberty 3 Pro, 153 bytes). This holds for every model with a recorded state that BudsLink does not have, but for the Liberty 2 Pro.
+  - **R60i NC:** its serial number starts with `1202`, as the P31i's, and not with the digits of its code: two owners' states have it so.
   - **Q20i:** the code itself is not seen. Its one report has the 16 characters masked, so only their place is known (after the firmware, as
     OpenSCQ30's order has it). If its serial number starts otherwise, every reading says that the device reports another model number.
   - **Life Tune:** the same: its one report has the 16 characters masked.

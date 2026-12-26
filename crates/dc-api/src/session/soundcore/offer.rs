@@ -8,8 +8,10 @@
 //! action for one earbud alone, the noise control mode it is in) is.
 
 use dc_core::{Brand, Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::eq::{EQ_BLOCK_LENGTH, EqBlock, EqState, HearingBytes, PRESETS};
-use dc_protocol::soundcore::guard::{MODE_FIELDS, mode_only, nothing_sent, read_only};
+use dc_protocol::soundcore::eq::{
+    EQ_BLOCK_LENGTH, EqBlock, EqLayout, EqState, HearingBytes, PRESETS,
+};
+use dc_protocol::soundcore::guard::{MODE_FIELDS, mode_only, not_tried, nothing_sent, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, NcMode, SOUND_MODES_LENGTH, SoundModes,
     SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
@@ -18,6 +20,7 @@ use dc_protocol::soundcore::models::{Button, SOUNDCORE_MODELS, SoundcoreModel};
 
 use super::mode_gap::option_off;
 use super::write::{Carry, request_for};
+use crate::input_devices::NOT_TRIED_START;
 use crate::soundcore::{EqPreset, ReportedOff, SoundcoreReadings, SoundcoreSetting, not_available};
 use crate::{ApiError, DeviceSnapshot};
 
@@ -141,6 +144,16 @@ impl SoundcoreOffer {
         mode_only(self.model)
     }
 
+    /// That nobody has tried the changes of this model, where that is so.
+    #[must_use]
+    pub fn not_tried(&self) -> Option<String> {
+        not_tried(self.model).then(|| {
+            format!(
+                "{NOT_TRIED_START} these changes on this model yet. A change counts only when the earbuds confirm it."
+            )
+        })
+    }
+
     /// Whether changing the noise control mode also changes how strong it is: on a Liberty 4 Pro both are one scale.
     #[must_use]
     pub fn mode_moves_strength(&self) -> bool {
@@ -169,10 +182,14 @@ impl SoundcoreOffer {
     /// # Errors
     /// The error the session answers with, before a byte is sent.
     pub fn takes(&self, setting: SoundcoreSetting) -> Result<(), ApiError> {
+        let hearing = match self.model.layout.equalizer {
+            Some((_, EqLayout::ShownWithHearing(_, write))) => Some(write),
+            Some((_, EqLayout::Block | EqLayout::Shown(_))) | None => None,
+        };
         let carry = Carry {
             sound_modes: self.sound_modes.as_ref(),
             equalizer: self.equalizer.as_ref(),
-            hearing: Some((HearingBytes::untested(), true)),
+            hearing: hearing.map(|write| (HearingBytes::untested(write), None)),
             cycle: Some(0),
         };
         request_for(setting, &self.readings, carry, self.model).map(drop)

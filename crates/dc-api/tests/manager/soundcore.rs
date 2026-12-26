@@ -346,11 +346,11 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
         let s = h.first("listing", |_| true).await;
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
-        // these three have settings with two sources (guard::MODEL_SENDS)
-        let settings = if ["Space A40", "P30i / R50i NC", "Liberty 4"].contains(&model) {
-            SettingsSupport::CliOnly
-        } else {
+        // the others have settings with two sources (guard::MODEL_SENDS)
+        let settings = if ["P40i", "AeroClip", "Liberty 2 Pro"].contains(&model) {
             SettingsSupport::ReadingsOnly
+        } else {
+            SettingsSupport::CliOnly
         };
         assert_eq!(s.settings, settings, "{model}");
         assert_eq!(s.parts, parts, "{model}");
@@ -358,17 +358,11 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
     }
 }
 
-// our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. Those with a capture are
-// read only but for the Q20i, the Life Q30 and the Space One Pro, the others have no settings at all.
+// our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. The
+// Life Tune and the Q11i are only read, and four with no state of a real one have no settings at all.
 #[tokio::test(start_paused = true)]
 async fn headphones_are_listed_as_headphones() {
-    let read = [
-        "Life Q30 / Q30",
-        "Life Tune",
-        "Q20i",
-        "Space One Pro",
-        "Space 2",
-    ];
+    let silent = ["Life Q35", "Life Tune Pro", "Life 2 Neo", "Vortex"];
     let all: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.body == Body::Headband)
@@ -385,43 +379,45 @@ async fn headphones_are_listed_as_headphones() {
         assert_eq!(s.parts, [Part::Single], "{}", model.name);
         let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
         assert_eq!(shown, [Part::Single], "{}", model.name);
-        let settings = if ["Q20i", "Life Q30 / Q30", "Space One Pro"].contains(&model.name) {
-            SettingsSupport::CliOnly
-        } else if read.contains(&model.name) {
+        let settings = if silent.contains(&model.name) {
+            SettingsSupport::NotSupported
+        } else if ["Life Tune", "Q11i"].contains(&model.name) {
             SettingsSupport::ReadingsOnly
         } else {
-            SettingsSupport::NotSupported
+            SettingsSupport::CliOnly
         };
         assert_eq!(s.settings, settings, "{}", model.name);
     }
 }
 
 // derived-upstream: OpenSCQ30 tools/soundcore-device-faker/devices/d1202.toml:3, d1202c.toml:3 and d1301.toml:3, b9d2bab. The P31i, the
-// R60i NC and the Sleep A30 are recognised by their own UUID, listed as earbuds, and sent nothing (our rule H2: one source, a simulator).
+// R60i NC and the Sleep A30 are recognised by their own UUID and listed as earbuds. Their states are of real ones (dc-protocol captures/issues.rs).
 // The R60i NC's UUID has no `d` before its code (`71202c`), so the helper above, which builds A series UUIDs, cannot make it.
 #[tokio::test(start_paused = true)]
-async fn the_d_series_earbuds_with_a_simulator_uuid_are_listed_and_sent_nothing() {
-    for (uuid, model) in [
-        ("0cf12d31-fac3-4553-bd80-d6832e7d1202", "P31i"),
-        ("0cf12d31-fac3-4553-bd80-d6832e71202c", "R60i NC"),
-        ("0cf12d31-fac3-4553-bd80-d6832e7d1301", "Sleep A30"),
+async fn the_d_series_earbuds_are_listed_by_their_own_uuid() {
+    use SettingsSupport::{CliOnly, ReadingsOnly};
+    for (uuid, model, settings) in [
+        ("0cf12d31-fac3-4553-bd80-d6832e7d1202", "P31i", ReadingsOnly),
+        ("0cf12d31-fac3-4553-bd80-d6832e71202c", "R60i NC", CliOnly),
+        (
+            "0cf12d31-fac3-4553-bd80-d6832e7d1301",
+            "Sleep A30",
+            ReadingsOnly,
+        ),
     ] {
         let transport = transport(PairedDevice {
             uuids: vec![SPP_UUID, Uuid128::parse(uuid).expect("a UUID")],
             ..soundcore_device([0, 0])
         });
-        let mut h = start(transport.clone());
+        let mut h = start(transport);
         let s = h.first("listing", |_| true).await;
-        h.at(70_000).await;
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
         assert_eq!(s.class, Some(DeviceClass::Earbuds), "{model}");
-        assert_eq!(s.settings, SettingsSupport::NotSupported, "{model}");
+        assert_eq!(s.settings, settings, "{model}");
         assert!(
             s.battery.iter().all(|b| b.reading.value().is_none()),
             "{model}"
         );
-        // no recorded frame exists, so any frame sent would be a mismatch
-        assert_eq!(transport.mismatches(), Vec::<String>::new(), "{model}");
     }
 }

@@ -15,9 +15,9 @@
 mod hearing;
 mod shown;
 
-pub use hearing::HearingBytes;
-pub(super) use hearing::{TEST_IN_BLOCK, untested_write};
-pub use shown::{EqFormat, EqLayout, Equalizer, HearIdAt};
+pub(super) use hearing::untested_write;
+pub use hearing::{HearingBytes, HearingWrite};
+pub use shown::{EqFormat, EqLayout, EqSet, Equalizer, HearIdAt};
 
 use std::fmt;
 
@@ -58,7 +58,7 @@ pub enum EqError {
     #[error("the byte that says whether HearID is on has an unknown value ({0})")]
     HearIdSwitch(u8),
     /// The earbuds report `HearID` data that no recording shows how to send back.
-    #[error("the earbuds report HearID data that no recording shows how to send back")]
+    #[error("the device reports HearID data, and it is not known how to send that back")]
     HearingTest,
     /// The preset is not one of the known presets (upstream falls back to preset 0).
     #[error("the equalizer preset is not one this app knows")]

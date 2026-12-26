@@ -3,7 +3,8 @@
 //! one of them has a write by another project's program.
 
 use super::super::eq::{
-    Channel, EqBlock, EqChange, EqError, EqFormat, EqPreset, HearingBytes, PRESETS,
+    Channel, EqBlock, EqChange, EqError, EqFormat, EqLayout, EqPreset, HearingBytes, HearingWrite,
+    PRESETS,
 };
 use super::super::frame::{Direction, Frame, encode};
 use super::super::guard::{MODE_FIELDS, Refusal};
@@ -420,15 +421,18 @@ fn a_hearing_test_is_never_written_over() {
     let pop = EqChange::Preset(EqPreset::Pop);
     let body = super::states::state_frame(A3936).body;
     let block = &body[32..103];
-    let unchanged = HearingBytes::decode(block).unwrap();
+    let unchanged = HearingBytes::decode(&HearingWrite::SPACE_A40, block).unwrap();
     assert!(a40_equalizer(pop, unchanged).frame(model).is_ok());
     for at in 22..71 {
         let mut other = block.to_vec();
         other[at] ^= 0x01;
-        let hearing = HearingBytes::decode(&other).unwrap();
+        let hearing = HearingBytes::decode(&HearingWrite::SPACE_A40, &other).unwrap();
         assert_eq!(a40_equalizer(pop, hearing).frame(model), refused, "{at}");
     }
-    assert_eq!(HearingBytes::decode(&block[..70]), None);
+    assert_eq!(
+        HearingBytes::decode(&HearingWrite::SPACE_A40, &block[..70]),
+        None
+    );
     let older = hearing(A3936_OLDER);
     assert_eq!(a40_equalizer(pop, older).frame(model), refused);
     // the bytes are a test result, so they are not printed
@@ -446,7 +450,15 @@ fn the_space_a40_takes_every_preset_but_the_disputed_one() {
     }
 }
 
-// Two arrangements share 03 87 (93 bytes on the Liberty 4 NC, 92 on the Space A40), so neither model takes the other's.
+const WRITES: [&HearingWrite; 5] = [
+    &HearingWrite::SPACE_A40,
+    &HearingWrite::LIBERTY_4_PRO,
+    &HearingWrite::R60I_NC,
+    &HearingWrite::SPACE_ONE_PRO,
+    &HearingWrite::SPACE_ONE,
+];
+
+// Six arrangements share 03 87 (93 bytes on the Liberty 4 NC, 92 on the Space A40, 114 and 53 on the others), so no model takes another's.
 #[test]
 fn an_equalizer_write_of_another_model_is_refused() {
     let what = "equalizer";
@@ -455,9 +467,23 @@ fn an_equalizer_write_of_another_model_is_refused() {
         Request::SetEqualizer(Box::new(block)).frame(row(0x3936)),
         Err(MessageError::NotOnModel { what })
     );
-    let request = a40_equalizer(EqChange::Custom([0; 8]), hearing(A3936));
-    for model in SOUNDCORE_MODELS.iter().filter(|m| m.name != "Space A40") {
-        assert!(request.frame(model).is_err(), "{}", model.name);
+    // five models have a write that carries HearID, each with its own bytes
+    for write in WRITES {
+        let request = a40_equalizer(
+            EqChange::Preset(EqPreset::Pop),
+            HearingBytes::untested(write),
+        );
+        let takes = |m: &&SoundcoreModel| request.frame(m).is_ok();
+        let layout = |m: &SoundcoreModel| m.layout.equalizer.map(|(_, l)| l);
+        let of = |m: &&SoundcoreModel| matches!(layout(m), Some(EqLayout::ShownWithHearing(_, w)) if w == write);
+        let names: Vec<_> = SOUNDCORE_MODELS
+            .iter()
+            .filter(takes)
+            .map(|m| m.name)
+            .collect();
+        let own: Vec<_> = SOUNDCORE_MODELS.iter().filter(of).map(|m| m.name).collect();
+        assert_eq!(names, own);
+        assert_eq!(own.len(), 1);
     }
 }
 

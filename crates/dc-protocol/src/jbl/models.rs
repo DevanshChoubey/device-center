@@ -15,6 +15,7 @@ use dc_core::{DeviceClass, Part};
 
 use super::messages::NoiseMode;
 use crate::model::{DeviceFacts, Uuid128};
+use crate::wire::{Basis, Source};
 
 /// The characteristic the device notifies frames on.
 pub const NOTIFY: Uuid128 = Uuid128(*b"excelpoint.com\x00\x01");
@@ -61,6 +62,8 @@ pub struct JblModel {
     pub balance: bool,
     /// Whether the automatic power off is read and set.
     pub power_off: bool,
+    /// The changes offered that nobody is known to have tried on the model, for a sentence.
+    pub untried: Option<&'static str>,
 }
 
 const BUDS: &[Part] = &[Part::Left, Part::Right, Part::Case];
@@ -89,6 +92,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         voice_aware: true,
         balance: true,
         power_off: true,
+        untried: None,
     },
     // Two owners' programs (jbl-tune-flex-ctrl, OpenHeadphones) with frames of their earbuds.
     JblModel {
@@ -102,10 +106,11 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: true,
         spatial: false,
         low_volume_eq: false,
-        voice_prompts: false,
+        voice_prompts: true,
         voice_aware: false,
-        balance: false,
+        balance: true,
         power_off: false,
+        untried: Some("the voice prompts and the balance"),
     },
     // One owner's program with frames of the earbuds (AhmadRun/jbl-control), another owner's
     // capture (ncr/omarchy-headphones) and PairFree's reading of the maker's app. Both owners switch
@@ -121,28 +126,182 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: false,
         spatial: false,
         low_volume_eq: false,
-        voice_prompts: false,
+        voice_prompts: true,
         voice_aware: false,
-        balance: false,
+        balance: true,
         power_off: false,
+        untried: Some("the balance"),
     },
-    // One device report (PairFree `data/jbl/reports`): read only.
+    // One device report (PairFree `data/jbl/reports`) for what is read; the changes are the maker's app's ([`BASES`]).
     JblModel {
         name: "JBL TUNE BUDS",
         product_id: 0x20B9,
         class: DeviceClass::Earbuds,
         parts: BUDS,
-        noise_modes: &[],
+        noise_modes: ALL_MODES,
         off_in_pairs: false,
         anc_level: false,
         equalizer: false,
         spatial: false,
         low_volume_eq: false,
-        voice_prompts: false,
+        voice_prompts: true,
         voice_aware: false,
-        balance: false,
+        balance: true,
         power_off: false,
+        untried: Some("a change"),
     },
+    // The maker's app ([`BASES`]). An owner changed the modes, the equalizer and the balance (gijogadds/JBL-Headphones
+    // `docs/model-compatibility.md:118`, 797cb5a), and Gadgetbridge has the model (a96c488).
+    JblModel {
+        name: "JBL Tune Buds 2",
+        product_id: 0x210C,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        noise_modes: ALL_MODES,
+        off_in_pairs: false,
+        anc_level: true,
+        equalizer: true,
+        spatial: false,
+        low_volume_eq: false,
+        voice_prompts: true,
+        voice_aware: false,
+        balance: true,
+        power_off: false,
+        untried: Some("the noise cancelling level and the voice prompts"),
+    },
+];
+
+/// What a change of a model rests on, where the maker's app is the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingBasis {
+    /// The product id.
+    pub product_id: u16,
+    /// The id of the change on [`super::guard::SENT`].
+    pub id: u16,
+    /// The app and the place in it.
+    pub basis: Basis,
+}
+
+/// A card of the maker's app: its file for the model, which says that the model has the setting. The commands of the card are in the classes that
+/// `earshot` names (`guard::SENT`).
+macro_rules! card {
+    ($product:literal, $id:literal, $file:literal, $line:literal, $card:literal) => {
+        SettingBasis {
+            product_id: $product,
+            id: $id,
+            basis: Basis::Official {
+                app: "JBL Headphones 5.38.2",
+                place: concat!($file, ", ", $card),
+                read_in: Source::Command {
+                    name: $card,
+                    id: $id,
+                    url: concat!(
+                        "https://github.com/gijogadds/JBL-Headphones/blob/797cb5afce7ace7bab9b6454c73e9a825fb71016/data/",
+                        $file,
+                        "#L",
+                        $line
+                    ),
+                    date: "2026-12-25",
+                },
+            },
+        }
+    };
+}
+
+/// The changes that rest on the maker's app. The others have two owners' programs or captures (`docs/jbl-id-audit.md`, "Evidence by model").
+pub static BASES: &[SettingBasis] = &[
+    card!(
+        0x210E,
+        0x9303,
+        "models/jbl_tune_flex_2.json",
+        "19",
+        "VoicePromptCard"
+    ),
+    card!(
+        0x210E,
+        0xA800,
+        "models/jbl_tune_flex_2.json",
+        "25",
+        "LeftRightBalanceCard"
+    ),
+    card!(
+        0x2100,
+        0x9303,
+        "models/jbl_wave_buds_2.json",
+        "14",
+        "VoicePromptCard"
+    ),
+    card!(
+        0x2100,
+        0xA800,
+        "models/jbl_wave_buds_2.json",
+        "18",
+        "LeftRightBalanceCard"
+    ),
+    card!(
+        0x20B9,
+        0x9110,
+        "models/jbl_tune_buds.json",
+        "6-8",
+        "ANC, AA and TT"
+    ),
+    card!(
+        0x20B9,
+        0x9113,
+        "models/jbl_tune_buds.json",
+        "6-8",
+        "ANC, AA and TT"
+    ),
+    card!(
+        0x20B9,
+        0x9303,
+        "models/jbl_tune_buds.json",
+        "19",
+        "VoicePromptCard"
+    ),
+    card!(
+        0x20B9,
+        0xA800,
+        "models/jbl_tune_buds.json",
+        "17",
+        "LeftRightBalanceCard"
+    ),
+    card!(
+        0x210C,
+        0x9110,
+        "models/jbl_tune_buds_2.json",
+        "7-9",
+        "ANC, AA and TT"
+    ),
+    card!(
+        0x210C,
+        0x9113,
+        "models/jbl_tune_buds_2.json",
+        "7-9",
+        "ANC, AA and TT"
+    ),
+    card!(
+        0x210C,
+        0x9120,
+        "models/jbl_tune_buds_2.json",
+        "15",
+        "AscHaveAncLevelCard"
+    ),
+    card!(0x210C, 0xA203, "product_feature.json", "57-61", "eq_preset"),
+    card!(
+        0x210C,
+        0x9303,
+        "models/jbl_tune_buds_2.json",
+        "19",
+        "VoicePromptCard"
+    ),
+    card!(
+        0x210C,
+        0xA800,
+        "models/jbl_tune_buds_2.json",
+        "25",
+        "LeftRightBalanceCard"
+    ),
 ];
 
 /// The model a device's name points at. The device can have called itself by its LE address's name
@@ -208,6 +367,7 @@ mod tests {
             "JBL Live 770",
             "JBL Tune Flex",
             "JBL TUNE BUDS 2",
+            "JBL Tune Buds 3",
             "JBL Tune 780NC",
             "JBL Live Buds 3",
             "JBL",

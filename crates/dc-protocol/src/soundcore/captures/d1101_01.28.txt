@@ -1,0 +1,9 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore C50i (D1101)
+# firmware: 01.28
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/249
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 00 00 09 00 30 31 2e 32 38 00 00 00 00 00 31 31 30 31 46 49 43 54 49 4f 4e 30 30 30 30 31 02 00 ff ff ff ff ff ff ff ff ff ff 09 66 f6 32 f3 ff ff f1 f0 31 01 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00

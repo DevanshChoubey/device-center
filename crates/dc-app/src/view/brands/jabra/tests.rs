@@ -198,43 +198,10 @@ fn an_elite_8_active_has_every_setting() {
     let to = |switch, on| Some(set(JabraSetting::Switch(switch, on)));
     assert_eq!(
         switches,
-        [("Pause when taken out", to(Switch::AutoPause, true))]
-    );
-}
-
-// `jabra`: these two have a value and the reason, and no control.
-#[test]
-fn an_elite_8_active_shows_two_settings_without_a_control() {
-    let (g, _) = groups(&device(ELITE_8, all()));
-    let read: Vec<_> = g
-        .iter()
-        .flat_map(|g| &g.rows)
-        .filter_map(|r| match r {
-            Row::Value(v) => Some((v.title.as_str(), v.value.as_deref(), v.sub.as_deref())),
-            Row::ModeStrip(_)
-            | Row::Choice(_)
-            | Row::Slider(_)
-            | Row::Switch(_)
-            | Row::Reason(_) => None,
-        })
-        .collect();
-    assert_eq!(
-        read,
         [
-            (
-                "Reduce wind",
-                Some("On"),
-                Some(
-                    "Device Center only reads this setting: one source alone shows it changed on this model."
-                )
-            ),
-            (
-                "In-ear detection",
-                Some("On"),
-                Some(
-                    "Device Center only reads this setting: the sources disagree on where a change of it is sent."
-                )
-            ),
+            ("Reduce wind", to(Switch::ReduceWind, false)),
+            ("In-ear detection", to(Switch::InEarDetection, false)),
+            ("Pause when taken out", to(Switch::AutoPause, true))
         ]
     );
 }
@@ -280,21 +247,23 @@ fn a_curve_that_is_no_preset_selects_none() {
     );
 }
 
-// `jabra-10`
+// `jabra-10`: with the level and the pause since 2026-12-25 (docs/jabra-id-audit.md)
 #[test]
-fn an_elite_10_has_no_level() {
-    let rows = rows(&device("Jabra Elite 10", fewer()));
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(matches!(
-        (&rows[0], &rows[1]),
-        (Row::ModeStrip(_), Row::Choice(_))
-    ));
+fn an_elite_10_has_a_level_and_the_pause() {
+    let mut r = fewer();
+    r.hear_through_level = live(level(3));
+    r.auto_pause = live(false);
+    let rows = rows(&device("Jabra Elite 10", r));
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(slider(&rows).enabled && choice(&rows).enabled);
+    assert!(matches!(&rows[0], Row::ModeStrip(_)));
+    assert!(values(&rows).is_empty(), "each has a control: {rows:?}");
 }
 
 // `jabra-read`
 #[test]
 fn a_model_that_is_only_read_shows_values() {
-    let s = device("Jabra Elite Active 75t", fewer());
+    let s = device("Jabra Elite 7 Active", fewer());
     let (_, note) = groups(&s);
     assert_eq!(note, READ_ONLY_NOTE);
     let rows = rows(&s);
@@ -306,6 +275,38 @@ fn a_model_that_is_only_read_shows_values() {
             ("EQ preset", Some("Neutral"))
         ]
     );
+}
+
+// Of these the noise mode can be changed, and on the Elite 85t the equalizer too (docs/jabra-id-audit.md). Our rule A2: the page says where nobody was seen
+// to try it.
+#[test]
+fn a_model_with_the_noise_mode_shows_the_rest() {
+    for (model, modes, untried) in [
+        ("Jabra Elite Active 75t", 3, true),
+        ("Jabra Elite 85t", 3, false),
+        ("Jabra Evolve2 55", 2, false),
+    ] {
+        let mut readings = fewer();
+        if modes == 2 {
+            readings.equalizer = no("not asked");
+        }
+        let s = device(model, readings);
+        let (_, note) = groups(&s);
+        assert_eq!(
+            note.contains("nobody has tried"),
+            untried,
+            "{model}: {note}"
+        );
+        assert!(note.starts_with("Every setting shows"), "{note}");
+        let rows = rows(&s);
+        let Some(Row::ModeStrip(strip)) = rows.first() else {
+            panic!("{model}: {rows:?}");
+        };
+        assert_eq!(strip.targets.len(), modes, "{model}");
+        let presets = rows.iter().any(|r| matches!(r, Row::Choice(_)));
+        assert_eq!(presets, model == "Jabra Elite 85t", "{model}");
+        assert_eq!(rows.len(), modes - 1, "{model}: {rows:?}");
+    }
 }
 
 fn nothing(reason: &str) -> JabraReadings {

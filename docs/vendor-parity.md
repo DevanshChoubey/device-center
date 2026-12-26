@@ -233,14 +233,14 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | partly: three models, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | three protocols, few recordings; Bluetooth LE is not built on Windows and macOS |
+| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | partly: five models, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | three protocols, few recordings; Bluetooth LE is not built on Windows and macOS |
 | Equalizer presets | high | partly: two models; `protocol/jbl/messages.rs` | device | the same |
 | Own equalizer (not verified for the ordinary app) | medium | no; `protocol/jbl/guard.rs` | device | not built |
 | Personi-Fi, with a hearing test [JB1, JB2] | low | no | app, then device | left out: hearing |
 | Gestures [JB1] | medium | no; `protocol/jbl/guard.rs` | device | not read yet |
 | Audio or video mode [JB1] | low | no; `protocol/jbl/guard.rs` | device | drops the link |
 | Find My Buds, fit test [JB3] | low | no; `protocol/jbl/guard.rs` | device | never sent: a loud sound |
-| Voice messages, power-off time, balance (not verified for the app) | low | no; [jbl-id-audit.md](jbl-id-audit.md) names two sources | device | not built: small |
+| Voice messages, power-off time, balance | low | voice messages and balance on five models, power-off time on the Live 770NC; `protocol/jbl/models.rs` | device | the power-off time of the others has another command |
 | Relax sounds, alarm [JB1, JB3] | low | no | app | left out |
 
 ### Jabra Sound+
@@ -253,7 +253,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
 | SmartSound: changes by the surroundings [JA2] | low | no | app `?` | needs the phone |
-| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection shown on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
+| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
 | Find my Jabra, soundscapes [JA2, JA3] | low | no | app | left out |
 
 ### Sennheiser Smart Control Plus
@@ -423,7 +423,7 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 6 | Light up to version 10 | VIA, older Keychron and others | `07 80` to `83`, one real (Keychron K8 Pro) | the owner (d). That it is kept after unplugging has one source |
 | 7 | Knobs | **Vial** keyboards | **new second source, see below** | the owner (d) |
 | 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md)) | nothing: built on 2026-12-25 |
-| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one; the maker's app's table for this model has the pause alike, in-ear detection at another address, and no wind ([jabra-id-audit.md](jabra-id-audit.md)) | the pause: nothing, built on 2026-12-25. The other two are shown; a second recording of the maker's app changing each |
+| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | the maker's app recorded switching each on a real one, and read back ([jabra-id-audit.md](jabra-id-audit.md)) | nothing: built on 2026-12-25 and 26 |
 | 10 | Two devices at once | Bose QuietComfort 45 | an owner changed it both ways, and it is in the maker's app ([bose-id-audit.md](bose-id-audit.md)) | nothing: built on 2026-12-25 |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | nothing: built on 2026-12-25 |
 | 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | nothing: built on 2026-12-25, for the PRO X 2 with sidetone and power-off timer. The Arctis 9 is not settled |
@@ -494,22 +494,22 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Noise cancelling level | Bose QC Ultra models, QC45, QC Headphones | (e) no effect, or refused without the maker's key | nothing: the mode sets it | the same |
 | Power-off time | Bose QC Headphones | (e) two owners changed it; one pair went away 38 seconds later and nobody knows why | the owner, or a second report that nothing happens | the same |
 | Making and changing modes | Bose | (g) on the never-sent list with deleting modes; BudsLink changed its way since | a new look at the sources, then the owner | the same |
-| Any change | JBL Tune Buds | (a) reading only | the usual recording: noise control first | `jbl/models.rs` |
+| VoiceAware, automatic power off; the equalizer | JBL TUNE BUDS | (b) two forms in the readings of the app; its own curves are not published | the usual recording | `jbl/models.rs` |
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
-| HearThrough level | Jabra Elite 10 | (a) for this model | the usual recording | `jabra/models.rs` |
-| Any change | Jabra Elite Active 75t, Elite 7 Active | (a) readings only | the usual recording | the same |
-| Anything | Jabra, 29 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
+| Any change; for the others all but the noise mode | Jabra Elite 7 Active; Elite Active 75t, Evolve2 55 | (a) one source names the model | the usual recording | the same |
+| Anything | Jabra, 27 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
 | Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
 | Equalizer | Sennheiser Momentum Sport | (f) read back only with `1002`, which changes older firmware | a real one that sends `1082` after a change | `sennheiser/models.rs` |
 | Equalizer, bass boost | Sennheiser Accentum | (b) an older form of the equalizer; the maker's file has no bass boost | the usual recording | the same |
-| The strength, wind noise, power off and the rest | Soundcore Liberty 4 Pro | (b) SoundcoreNext set and read back most of them; the maker's app is described for a part | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
-| Any change but the noise control mode of the Space One Pro | Soundcore Space One Pro, Space 2 | (a) OpenSCQ30 | the usual recording: the level, the type and wind noise (`06 81`); for the Space 2 also the mode, on a real one | `soundcore/guard/lists.rs` |
-| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
-| Anything | Soundcore, 25 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
+| The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
+| The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |
+| Any change | Soundcore P40i, P31i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |
+| Noise control | Soundcore Sport X20 | (b) five bytes or six | the usual recording (`06 81`), all modes | the same |
+| Anything | Soundcore, 12 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
 | Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
-| Kind of place, 22 presets (Life Q30); wind (Liberty 4) | Soundcore | (c) for the presets and the wind; one byte of the Q30 is stored unchecked | one change of each on a real one, read back | `soundcore/guard.rs` |
+| Wind noise | Soundcore Liberty 4 | (c) two readings of the maker's app | one change on a real one, read back | `soundcore/guard.rs` |
 | Equalizer with a hearing test stored | Soundcore Space A40 | (b) on one byte (gender) | the app changing the equalizer on earbuds **with** a HearID result | the same |
 | Surround sound | Soundcore Space A40 | (f) where it is reported is not known | two statuses, with it on and off | the same |
 | Kind and level of noise cancelling, power-off time | Soundcore Space A40 | (a) OpenSCQ30 | the usual recording | the same |

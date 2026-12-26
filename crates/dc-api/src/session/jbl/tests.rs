@@ -208,6 +208,8 @@ async fn a_tune_flex_2_is_read_part_by_part() {
     assert_eq!(j.noise_control, read_at(NoiseMode::AmbientAware, 600));
     assert_eq!(j.noise_cancelling_level, read_at(6, 1050));
     assert_eq!(j.equalizer, read_at(Equalizer::Off, 1500));
+    assert_eq!(j.voice_prompts, read_at(true, 1950));
+    assert_eq!(j.balance, read_at(0, 2400));
     assert!(matches!(j.spatial_sound, Reading::Unsupported { .. }));
     d.check();
 }
@@ -419,6 +421,10 @@ async fn a_read_that_is_refused_or_not_answered_says_so_and_the_next_goes_on() {
             (4550, "out aa 91 01 21"),
             (4600, "in aa 91 09 22 01 01 04 06 05 01 a1 06"),
             (5000, "out aa a2 02 01 ff"),
+            (9000, "out aa 93 01 04"),
+            (9050, "in aa 93 02 05 01"),
+            (9450, "out aa a8 01 01"),
+            (9500, "in aa a8 05 02 01 01 02 64"),
         ]),
     )
     .await;
@@ -542,6 +548,120 @@ async fn the_balance_the_prompts_voice_aware_and_the_power_off_are_changed_and_r
     d.check();
 }
 
+/// The start of a link of earbuds, up to the report of their noise control. Synthetic, in the layouts of the frames above; no real address.
+fn earbuds(name: &str, product: &str) -> Vec<(u32, String)> {
+    let mut text: Vec<u8> = name.bytes().collect();
+    text.resize(16, 0);
+    let text: Vec<_> = text.iter().map(|b| format!("{b:02x}")).collect();
+    let text = text.join(" ");
+    vec![
+        (
+            100,
+            format!("in aa 12 1d {text} {product} 00 64 01 00 00 00 00 02 06 01 00"),
+        ),
+        (100, "out aa 25 01 00".into()),
+        (
+            150,
+            "in aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00".into(),
+        ),
+        (550, ASK_NOISE.into()),
+        (600, AMBIENT.into()),
+    ]
+}
+
+async fn connect_earbuds(name: &str, product: &str, rest: &[(u32, &str)]) -> Device {
+    let mut lines = earbuds(name, product);
+    lines.extend(rest.iter().map(|(at, line)| (*at, (*line).to_owned())));
+    let lines: Vec<_> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    connect(name, &text_of(&lines)).await
+}
+
+// provenance: derived-doc, read 2026-12-25: the commands of `u3.bes.TuneBudsControl` and the cards of `jbl_tune_buds.json` in the maker's app
+// (`jbl::models::BASES`); the answers are synthetic. Until then every change of this model was refused.
+#[tokio::test(start_paused = true)]
+async fn the_tune_buds_take_the_modes_the_prompts_and_the_balance() {
+    let d = connect_earbuds(
+        "JBL TUNE BUDS",
+        "b9 20",
+        &[
+            (1000, "out aa 93 01 04"),
+            (1050, "in aa 93 02 05 01"),
+            (1450, "out aa a8 01 01"),
+            (1500, "in aa a8 05 02 01 01 02 64"),
+            (2000, "out aa 91 01 13"),
+            (2050, "in aa 91 07 12 01 00 02 00 03 00"),
+            (2450, "out aa 93 02 03 00"),
+            (2500, "in aa 93 02 05 00"),
+            (2900, "out aa a8 05 00 01 01 02 67"),
+            (2950, "in aa 00 02 a8 00"),
+            (3350, "out aa a8 01 01"),
+            (3400, "in aa a8 05 02 01 01 02 67"),
+        ],
+    )
+    .await;
+    d.at(2000).await;
+    for setting in [
+        JblSetting::NoiseControl(NoiseMode::Off),
+        JblSetting::VoicePrompts(false),
+        JblSetting::Balance(3),
+    ] {
+        assert_eq!(d.set(Setting::Jbl(setting)).await, CONFIRMED, "{setting:?}");
+    }
+    for setting in [
+        JblSetting::NoiseCancellingLevel(3),
+        JblSetting::Equalizer(Equalizer::Bass),
+        JblSetting::VoiceAware(VoiceAware::Low),
+        JblSetting::PowerOff(PowerOff::Never),
+    ] {
+        assert_eq!(
+            d.set(Setting::Jbl(setting)).await,
+            Err(ApiError::NotSupported { reason: NOT_PROVEN })
+        );
+    }
+    d.check();
+}
+
+// provenance: as above, `u3.protocol3.TuneBuds2Control` and `jbl_tune_buds_2.json`. Earbuds that leave a question unanswered, or answer it in another
+// form, show nothing there and take no change.
+#[tokio::test(start_paused = true)]
+async fn a_reading_that_does_not_come_as_expected_offers_no_change() {
+    let d = connect_earbuds(
+        "JBL Tune Buds 2",
+        "0c 21",
+        &[
+            (1000, "out aa 91 01 21"),
+            (1050, "in aa 91 07 22 01 01 04 05 a1 03"),
+            (1450, "out aa a2 02 01 ff"),
+            // the form with a finer width, which this app does not read, so it counts as no answer
+            (1500, "in aa a2 03 00 02 ff 00"),
+            (5450, "out aa 93 01 04"),
+            (5500, "in aa ee 02 93 01"),
+            (5900, "out aa a8 01 01"),
+            (5950, "in aa a8 05 02 01 01 02 64"),
+            (6500, "out aa 91 03 20 04 02"),
+            (6550, "in aa 91 03 22 04 02"),
+        ],
+    )
+    .await;
+    d.at(6500).await;
+    let j = d.jbl();
+    assert_eq!(j.noise_cancelling_level, read_at(5, 1050));
+    assert_eq!(j.balance, read_at(0, 5950));
+    for setting in [
+        JblSetting::Equalizer(Equalizer::Bass),
+        JblSetting::VoicePrompts(true),
+    ] {
+        let answer = d.set(Setting::Jbl(setting)).await;
+        assert!(
+            matches!(answer, Err(ApiError::StateUnknown { .. })),
+            "{setting:?}: {answer:?}"
+        );
+    }
+    let level = Setting::Jbl(JblSetting::NoiseCancellingLevel(2));
+    assert_eq!(d.set(level).await, CONFIRMED);
+    d.check();
+}
+
 // our rule A1: a status that does not say the automatic power off is "not reported", not a value
 #[tokio::test(start_paused = true)]
 async fn a_status_without_the_power_off_says_so() {
@@ -589,12 +709,17 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
             (150, "in aa 25 0d 01 00 00 64 ff 00 64 f2 64 64 00 28 00"),
             (550, ASK_NOISE),
             (600, AMBIENT),
-            (1050, "out aa 91 07 10 01 00 02 00 03 00"),
-            (1660, "in aa 91 07 12 01 00 02 00 03 00"),
+            (1000, "out aa 93 01 04"),
+            (1050, "in aa 93 02 05 01"),
+            (1450, "out aa a8 01 01"),
+            // refused, so there is no balance to change
+            (1500, "in aa ee 02 a8 01"),
+            (2050, "out aa 91 07 10 01 00 02 00 03 00"),
+            (2660, "in aa 91 07 12 01 00 02 00 03 00"),
         ]),
     )
     .await;
-    d.at(1050).await;
+    d.at(2050).await;
     assert_eq!(d.batteries()[1], (Part::Right, Err(ReadError::NotReported)));
     // provenance: observed (Wave Buds 2, 2026-09-17; ncr/omarchy-headphones a342576
     // docs/captures/jbl-wave-buds-2.txt:65-66): off, and the report of it 610 ms later. Until
@@ -610,9 +735,7 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
         (JblSetting::Equalizer(Equalizer::Bass), NOT_PROVEN),
         (JblSetting::SpatialSound(SpatialSound::Music), NOT_PROVEN),
         (JblSetting::LowVolumeEqualizer(true), NOT_PROVEN),
-        (JblSetting::VoicePrompts(true), NOT_PROVEN),
         (JblSetting::VoiceAware(VoiceAware::Low), NOT_PROVEN),
-        (JblSetting::Balance(1), NOT_PROVEN),
         (JblSetting::PowerOff(PowerOff::Never), NOT_PROVEN),
     ] {
         assert_eq!(
@@ -620,6 +743,8 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
             Err(ApiError::NotSupported { reason })
         );
     }
+    let unknown = d.set(Setting::Jbl(JblSetting::Balance(1))).await;
+    assert!(matches!(unknown, Err(ApiError::StateUnknown { .. })));
     assert_eq!(
         d.set(Setting::Dsee(true)).await,
         Err(ApiError::FeatureNotOnModel {

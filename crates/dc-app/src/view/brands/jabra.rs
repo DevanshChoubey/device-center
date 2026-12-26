@@ -6,11 +6,13 @@
 
 use dc_api::jabra::{
     EqPreset, Equalizer, HearThroughLevel, JabraFeature, JabraModel, JabraReadings, JabraSetting,
-    NoiseMode, Switch, change_refused, model_of, nothing_sent,
+    NoiseMode, Switch, change_refused, model_of, not_tried, nothing_sent,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
-use crate::view::kit::{Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has};
+use crate::view::kit::{
+    CONFIRMED_NOTE, Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has,
+};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -67,10 +69,14 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
     let changes = |feature| change_refused(model, feature).is_none();
     k.group("Noise control");
     if changes(JabraFeature::NoiseMode) {
+        let offered: Vec<_> = MODES
+            .into_iter()
+            .filter(|segment| model.modes().contains(&segment.value))
+            .collect();
         k.modes(
             "Noise control",
             &r.noise_mode,
-            &MODES,
+            &offered,
             |m| mode(*m).to_owned(),
             |m| Setting::Jabra(JabraSetting::NoiseMode(m)),
         );
@@ -91,8 +97,25 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
 
     switch(&mut k, model, r, Switch::ReduceWind);
 
+    if has(&r.equalizer) {
+        sound(&mut k, model, r);
+    }
+    k.group("Controls");
+    switch(&mut k, model, r, Switch::InEarDetection);
+    switch(&mut k, model, r, Switch::AutoPause);
+    if !changes(JabraFeature::NoiseMode) {
+        k.values_only(READ_ONLY_NOTE);
+    } else if let Some(untried) = not_tried(model) {
+        k.footnote(format!("{CONFIRMED_NOTE} {untried}"));
+    }
+    k.finish()
+}
+
+/// The equalizer, on a model that is asked for it.
+fn sound(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings) {
+    let refused = change_refused(model, JabraFeature::Equalizer);
     k.group("Sound");
-    if changes(JabraFeature::Equalizer) {
+    if refused.is_none() {
         k.choice(
             "EQ preset",
             &r.equalizer,
@@ -108,16 +131,13 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
         )
         .sub("Choosing one also turns the equalizer on");
     } else {
-        k.value("EQ preset", &r.equalizer, curve);
+        let row = k.value("EQ preset", &r.equalizer, curve);
+        // a model that takes no change at all says so once, under the page
+        if change_refused(model, JabraFeature::NoiseMode).is_none() {
+            row.read_only(refused);
+        }
     }
     k.group_note(EQ_NOTE);
-    k.group("Controls");
-    switch(&mut k, model, r, Switch::InEarDetection);
-    switch(&mut k, model, r, Switch::AutoPause);
-    if !changes(JabraFeature::NoiseMode) {
-        k.values_only(READ_ONLY_NOTE);
-    }
-    k.finish()
 }
 
 /// The row of an on/off setting, on a model that has it.
