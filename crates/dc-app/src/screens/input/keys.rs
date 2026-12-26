@@ -621,7 +621,7 @@ impl Page<'_> {
         if kind == ActionKind::Macros
             && let Some(macros) = &view.macros
         {
-            let given = self.macro_chips(ui, chosen, macros, view.enabled, svgs);
+            let given = self.macro_chips(ui, core, chosen, macros, view.enabled, svgs);
             return given.or(asked);
         }
         let chips = view.chips(kind);

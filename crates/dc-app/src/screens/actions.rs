@@ -744,7 +744,7 @@ fn where_it_is(
 }
 
 /// The key of an action in words: "Shift F16".
-pub(super) fn key_words(key: actions::ActionKey) -> String {
+pub(crate) fn key_words(key: actions::ActionKey) -> String {
     key.stroke()
         .map_or_else(|| key.to_text(), crate::view::input::stroke_words)
 }

@@ -4,6 +4,7 @@
 //! What only the page itself keeps (the light that is open, a list of stages or a colour that is not sent
 //! yet) is in egui's memory, by device; the device is asked about none of it.
 
+pub(crate) mod both;
 mod depth;
 mod dpi;
 mod keys;

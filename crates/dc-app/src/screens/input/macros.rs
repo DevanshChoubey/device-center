@@ -4,7 +4,7 @@
 use dc_api::input_devices::{KeyPosition, MACRO_NAME, MOST_TIMES, MOST_WAIT_MS, MacroId};
 use egui::{Align, Color32, FontId, Sense, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::{Page, notice, opened_key, plain, recorder};
+use super::{Page, both, notice, opened_key, plain, recorder};
 use crate::core::AppCore;
 use crate::input_macros::{MacroIntent, next_wait};
 use crate::paint::svg::Svgs;
@@ -262,7 +262,10 @@ pub fn new(
     let id = device.peripheral.id;
     let hub = &core.input_devices;
     let draft = hub.draft(id)?;
-    let view = macros::new_page(device, draft, hub.ask_macros(id));
+    let mut view = macros::new_page(device, draft, hub.ask_macros(id));
+    let map = device.keys.as_ref().and_then(|k| k.map.value());
+    let now = map.zip(draft.position).and_then(|(map, p)| map.action(p));
+    both::name(&mut view, core, now, &draft.steps);
     ui.add_space(HEAD_PAD_TOP);
     head(ui, NEW, pal);
     // While it is stored the page only shows it.
@@ -623,6 +626,7 @@ impl Page<'_> {
     pub(super) fn macro_chips(
         &self,
         ui: &mut Ui,
+        core: &AppCore,
         chosen: &ChosenKey,
         m: &MacroChips,
         enabled: bool,
@@ -633,6 +637,10 @@ impl Page<'_> {
         let position: KeyPosition = chosen.position;
         let ask = |intent| Some(Intent::Macro(self.device, intent));
         let mut asked = None;
+        note_line(ui, KIND, pal);
+        if let Some(text) = both::instead_of_action(core, chosen.now) {
+            note_line(ui, &text, pal);
+        }
         if let Some((text, wait)) = &m.instead {
             if *wait {
                 waiting(ui, text, pal);
@@ -668,13 +676,17 @@ impl Page<'_> {
                 );
             }
         }
-        note_line(ui, KIND, pal);
         if let Some((id, name, what)) = &m.has {
             row_with(ui, svgs, &plain(name, Some(what), None), pal, |ui| {
                 if btn(ui, "Open\u{2026}", BtnKind::Plain, true, true, pal).clicked() {
                     asked = Some(Intent::Go(Route::Input(self.device, InputSub::Macro(*id))));
                 }
             });
+            let device = core.input_devices.get(self.device);
+            let has = device.and_then(|s| s.macro_on(position));
+            if let Some((title, sub)) = has.and_then(|m| both::also_does(core, m.made_of.steps())) {
+                row_with(ui, svgs, &plain(&title, Some(&sub), None), pal, |_| {});
+            }
         }
         asked
     }

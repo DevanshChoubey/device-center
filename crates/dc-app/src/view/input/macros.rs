@@ -555,7 +555,7 @@ fn what_is_wrong(there: MacroThere) -> Option<Banner> {
         ),
         MacroThere::Damaged => (
             "Its place in the mouse is damaged.",
-            "Nobody can tell what is there, and it does not go by itself. The maker's program can write it again.",
+            "The macro can't be read there, and that won't change by itself. You can store it again in a new place.",
         ),
         MacroThere::Unsure => (
             "It could not be read now.",

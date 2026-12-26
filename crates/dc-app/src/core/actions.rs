@@ -16,7 +16,7 @@ use dc_api::actions::{Action, ActionKey, Button, Does, Ended, Seen};
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::shortcuts::ShortcutError;
 use dc_api::input_devices::{
-    InputSnapshot, InputState, KeyAction, KeyChange, KeyPosition, KeyRequest,
+    InputSnapshot, InputState, KeyAction, KeyChange, KeyPosition, KeyRequest, MacroPress,
 };
 use dc_api::scenes::{By, Group};
 use dc_core::{DeviceId, Freshness, Reading, Timestamp};
@@ -461,6 +461,19 @@ impl AppCore {
         used.extend(self.actions.copies.iter().flatten());
         used.extend(self.actions.library().keys());
         used.extend(&self.actions.taken);
+        // Else a button with that macro would do the action too.
+        let macros = self
+            .input_devices
+            .list()
+            .iter()
+            .filter_map(|s| s.macros.as_ref()?.value());
+        let steps = macros
+            .flat_map(|m| &m.stored)
+            .flat_map(|m| m.made_of.steps());
+        used.extend(steps.filter_map(|step| match step.press {
+            MacroPress::Key(key) => ActionKey::of_stroke(key),
+            MacroPress::Mouse(_) | MacroPress::Media(_) => None,
+        }));
         // A device that was never read since can still have the key of a deleted action on a button: the last choice.
         let library = self.actions.library();
         let old = |k: &ActionKey| library.deleted.contains(k) || library.replaced.contains_key(k);

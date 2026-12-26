@@ -1739,7 +1739,7 @@ owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene ch
 | One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-damaged`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
 | Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-choose`, `mc-record` |
 | Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-kept-3`, `-pulled`, `-button-failed` |
-| On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi` |
+| On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi`, `-action`, `-both` |
 
 **Beside "Actions".** The recorder, its rows and its words are the same. The difference is said on both: an action works only while Device Center is running; a macro is stored in
 the mouse and works without it, also on another computer. On the page of a button both are kinds in the same strip, "Actions" and then "Macros". `mc-button*` shows both.
@@ -1759,8 +1759,8 @@ the mouse and works without it, also on another computer. On the page of a butto
 - **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
   sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
   button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
-- **A place that is damaged** (`mc-damaged`, Logitech): read twice alike, and its checksum is wrong. It does not go by itself, so it has "Hide", and no "Try again". (Added after the third
-  review.)
+- **A place that is damaged** (`mc-damaged`, Logitech): read twice alike, and its checksum is wrong. It does not go by itself, so it has "Hide", and no "Try again". (Approved 2026-12-25 by the
+  coordinator, under the owner's delegation, with this text.)
 - **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Approved 2026-12-25 by
   the coordinator, under the owner's delegation.)
 - **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays
@@ -1777,6 +1777,9 @@ the mouse and works without it, also on another computer. On the page of a butto
 - **What the pages say at their end:** all of it on "New macro" (it works without the app; some games forbid macros; the maker's program may write over it; no passwords; and on
   a model nobody tried, that); elsewhere one line.
 - **In the strip,** "Macros" has the line "Stored in the mouse, works without Device Center" under it, and "Actions" has "Done by Device Center, while it runs".
+- **A button does one thing.** When it has an action, "Macros" says which one goes (`mc-button-action`); when it plays a macro, "Actions" says that (`ac-button-macro`). Both stay
+  where they are kept. Only a macro that presses the key of an action does two things, and the page says so (`mc-button-both`). A new action never gets a key that a macro of
+  ours presses. (Not approved yet: these three scenes, and the line over the chips in place of under them.)
 - **Left and right button** can't be changed, as before.
 - Every page is one column, with "‹ Home" at the top left.
 

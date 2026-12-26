@@ -79,7 +79,7 @@ const MAC = (() => {
     one: d => one(d, "Copy and paste", BTN(d)), held: d => one(d, "Rapid fire V", "", true), half: d => half(d), halfhere: d => half(d, true),
     changed: d => away(d, "Something else is in its place now.", "Another program wrote there. Device Center leaves it alone and does not delete it."),
     gone: d => away(d, "It is not in this mouse any more.", "Another program deleted it, or this is another mouse of the same model."),
-    damaged: d => away(d, "Its place in the mouse is damaged.", "Nobody can tell what is there, and it does not go by itself. The maker's program can write it again."),
+    damaged: d => away(d, "Its place in the mouse is damaged.", "The macro can't be read there, and that won't change by itself. You can store it again in a new place."),
     unsure: d => `${head("Rapid fire V")}${banner("warn", "It could not be read now.", "What is in its place is not known, so it is not given to a button and not deleted.")}
       ${grp("What to do", [line("Read the macros again", "It can be over in a moment.", go("reading", "Try again"))])}${does(true)}<p class="footnote">${SHORT}</p>`,
     roomunknown: d => list(d, banner("warn", "Nothing can be stored now.", "Which places of this mouse are free is not known.", go("reading", "Try again"))).replace(line("Room", AGAIN, val(left(d))), line("Room", "Not everything in the memory of the mouse could be read, so nobody can tell which places are free.", val("Not known now"))),
@@ -102,8 +102,8 @@ const MAC = (() => {
   const btn = () => { const k = at(); return k && k.startsWith("b-") ? k.slice(2) : ""; };
   const pick = d => { const k = btn(), wait = k === "wait";
     const chip = (n, has) => `<button class="chip ${wait && n === LIST[0][0] ? "pending" : ""}" aria-pressed="${!!has}" ${wait ? "disabled" : ""} data-fx="mac::b-wait:" aria-label="${BTN(d)}: the macro ${n}">${n}</button>`;
-    return `<div class="f-pick"><span class="chips">${LIST.map(([n]) => chip(n, k === "has" && n === LIST[0][0])).join("")}<button class="chip" aria-pressed="false" ${wait ? "disabled" : ""} data-fx="mac::newnone:">New macro…</button></span></div>
-      <div class="f-text">Stored in the mouse, works without Device Center</div>${k === "has" ? line(LIST[0][0], LIST[0][1], go("one", "Open…")) : ""}`; };
+    return `<div class="f-text">Stored in the mouse, works without Device Center</div>${k === "action" ? `<div class="f-text">It does the action Open Files now. A macro takes its place; the action stays in Device Center.</div>` : ""}<div class="f-pick"><span class="chips">${LIST.map(([n]) => chip(n, ["has", "both"].includes(k) && n === LIST[0][0])).join("")}<button class="chip" aria-pressed="false" ${wait ? "disabled" : ""} data-fx="mac::newnone:">New macro…</button></span></div>
+      ${["has", "both"].includes(k) ? line(LIST[0][0], LIST[0][1], go("one", "Open…")) : ""}${k === "both" ? line("It also does the action Open Files", "It presses F16, the key of that action. While Device Center runs, both happen.", "") : ""}`; };
   const wrap = (name, f) => { const was = INP[name]; INP[name] = d => at() ? f(d, was) : was(d); };
   const onButtons = (d, was) => {
     const k = btn(), html = was(d); if (!k) return html;
@@ -111,7 +111,7 @@ const MAC = (() => {
     const end = rest.indexOf('<div class="f-pick">'), after = rest.indexOf("</div>", end) + 6;
     const cats = rest.slice(0, end).replace(/class="on" aria-pressed="true"/, 'class="" aria-pressed="false"').replace(/<button[^>]*>Media<\/button>/, m => `<button class="" aria-pressed="false">Actions</button><button class="on" aria-pressed="true">Macros</button>${m}`);
     const told = { wait: spin(`Waiting for ${d.name} to confirm the macro ${LIST[0][0]} on the ${BTN(d).toLowerCase()}…`), failed: `<div class="status-line err" role="status">${d.name} did not confirm the macro ${LIST[0][0]} on the ${BTN(d).toLowerCase()}. Still changes the DPI.</div>` }[k] || "";
-    const name = t => t.replaceAll("Plays a macro · changed", `${LIST[0][0]} · changed`).replaceAll("Does now: plays a macro", `Does now: the macro ${LIST[0][0]}`);
+    const name = t => t.replaceAll("Plays a macro · changed", `${LIST[0][0]} · changed`).replaceAll("Does now: plays a macro", `Does now: the macro ${LIST[0][0]}`).replaceAll("F16 · changed", "Open Files · changed").replaceAll("Does now: F16", "Does now: the action Open Files");
     return name(`${top}${told}<div class="in-cats">${cats}${pick(d)}${rest.slice(after)}`).replace(/<\/p>\s*$/, ` ${SHORT}</p>`);
   };
   wrap("sub", (d, was) => S.sub === "in-macros" ? (pages[at()] || pages.list)(d) : onButtons(d, was));
@@ -127,7 +127,7 @@ const MAC = (() => {
 
   const V = (dev, f, o = {}) => ({ view: "device", dev, sub: "in-macros", ...o, f: { bat: "bat-inputs", "in.dev": dev, ...(dev === LG ? {} : { "mac.seen": o.seen || "" }), mac: f } });
   const P = (dev, f) => ({ view: "device", dev, f: { bat: "bat-inputs", "in.dev": dev, mac: f } });
-  const B = (dev, f) => { const key = dev === LG ? "shift" : "thumb", has = f === "has"; return { view: "device", dev, sub: "in-map", f: { bat: "bat-inputs", "in.dev": dev, "in.key": key, [`${dev}.map`]: has ? `${key}=Plays a macro` : "-", mac: "b-" + f } }; };
+  const B = (dev, f) => { const key = dev === LG ? "shift" : "thumb", has = ["has", "both"].includes(f), act = f === "action"; return { view: "device", dev, sub: "in-map", f: { bat: "bat-inputs", "in.dev": dev, "in.key": key, [`${dev}.map`]: has ? `${key}=Plays a macro` : act ? `${key}=F16` : "-", mac: "b-" + f } }; };
   Object.assign(INP.scenes, {
     "Macros in the mouse: the pages": { "mc-row": ["The row on the page of the mouse", P(RZ, "row")], "mc-row-no": ["A mouse without a memory for them", P(RZ, "rowno")], "mc-list": ["Razer: its macros", V(RZ, "list")], "mc-list-seen": ["A model somebody stored macros on", V(RZ, "list", { seen: "1" })], "mc-list-logi": ["Logitech: its macros", V(LG, "list")], "mc-empty": ["None yet", V(RZ, "empty")],
       "mc-reading": ["Not read yet", V(RZ, "reading")], "mc-none": ["The mouse has no memory for them", V(RZ, "none")], "mc-unread": ["Could not be read", V(RZ, "unread")], "mc-uncertain": ["Could not be read again", V(LG, "uncertain")], "mc-room-unknown": ["Which places are free is not known", V(LG, "roomunknown")], "mc-full": ["No room left (Razer)", V(RZ, "full")], "mc-full-logi": ["No room left (Logitech)", V(LG, "full")], "mc-untold": ["A mouse that does not tell its free places", V(LG, "untold")], "mc-list-half": ["One is only half there", V(RZ, "listhalf")] },
@@ -135,7 +135,7 @@ const MAC = (() => {
       "mc-delete": ["Delete?", V(RZ, "held", { dialog: "in-macro-del" })], "mc-delete-wait": ["Deleting", V(RZ, "delwait")], "mc-deleted": ["Deleted", V(RZ, "deleted")], "mc-delete-no": ["A button in another profile has it", V(RZ, "delrefused")] },
     "Macros in the mouse: making one": { "mc-new": ["Keys, a number of times", V(RZ, "new")], "mc-new-none": ["No keys yet", V(RZ, "newnone")], "mc-record": ["Recording", V(RZ, "record")], "mc-new-held": ["While the button is held", V(RZ, "newheld")], "mc-new-logi": ["Logitech", V(LG, "new")], "mc-new-long": ["Too long (Logitech)", V(LG, "newlong")], "mc-new-choose": ["From the page of a macro: which button", V(RZ, "newchoose")],
       "mc-store": ["Storing", V(RZ, "storing")], "mc-store-check": ["Reading it back", V(RZ, "checking")], "mc-store-button": ["The button", V(RZ, "binding")], "mc-store-kept": ["The mouse did not keep it", V(RZ, "kept")], "mc-store-kept-3": ["Three times in a row", V(RZ, "kept3")], "mc-store-pulled": ["Unplugged meanwhile", V(RZ, "pulled")], "mc-store-button-failed": ["The button did not take it", V(RZ, "nobutton")] },
-    "Macros in the mouse: on a button": { "mc-button": ["Choose a macro", B(RZ, "pick")], "mc-button-has": ["It has one", B(RZ, "has")], "mc-button-wait": ["Waiting for the mouse", B(RZ, "wait")], "mc-button-failed": ["Not confirmed", B(RZ, "failed")], "mc-button-logi": ["Logitech", B(LG, "has")] }
+    "Macros in the mouse: on a button": { "mc-button": ["Choose a macro", B(RZ, "pick")], "mc-button-has": ["It has one", B(RZ, "has")], "mc-button-wait": ["Waiting for the mouse", B(RZ, "wait")], "mc-button-failed": ["Not confirmed", B(RZ, "failed")], "mc-button-logi": ["Logitech", B(LG, "has")], "mc-button-action": ["It has an action, which goes", B(RZ, "action")], "mc-button-both": ["Its macro presses the key of an action", B(RZ, "both")] }
   });
   /* "Delete…" opens the dialog. */
   document.addEventListener("click", e => { const t = e.target.closest && e.target.closest('[data-fx="mac::del:"]'); if (!t) return; e.stopImmediatePropagation(); S.dialog = { kind: "in-macro-del", dev: S.dev }; render(); }, true);
