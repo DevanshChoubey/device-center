@@ -39,7 +39,7 @@ const NO_ORIGINAL: &str = "nothing was changed here, so there is nothing to put 
 pub struct ExtraView {
     /// Which one.
     pub which: Extra,
-    /// What the keyboard's own definition calls it; empty for one with a name of ours ([`super::extra_words`]).
+    /// What the keyboard's own definition calls it; empty for one with a name of ours (`super::extra_words`).
     pub label: String,
     /// The values it takes.
     pub takes: Takes,

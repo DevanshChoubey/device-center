@@ -28,7 +28,7 @@
 //! neither.
 //!
 //! The answer to a change only says that it arrived, so the setting is asked for after every change. The command that
-//! saves is sent only when the person asks for it ([`super::unread`]), so what a device does not keep by itself is lost when it is unplugged ([`Offer::kept`]).
+//! saves is sent only when the person asks for it (`super::unread`), so what a device does not keep by itself is lost when it is unplugged ([`Offer::kept`]).
 
 use std::collections::VecDeque;
 use std::time::Duration;

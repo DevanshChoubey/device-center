@@ -104,8 +104,7 @@ pub struct BudsHub {
     sets: BTreeMap<DeviceId, (BudsValue, Answer<WriteOutcome>)>,
     /// How the last one of a device ended, unless the device confirmed it.
     ended: BTreeMap<DeviceId, Change>,
-    /// A test's own trials, in place of the manager's.
-    #[cfg(any(test, feature = "test-seams"))]
+    /// A test's own trials, in place of the manager's. Always `None` in the app.
     instead: Option<Box<dyn BudsService>>,
 }
 
@@ -132,7 +131,6 @@ impl BudsHub {
     }
 
     fn service<'a>(&'a self, manager: Option<&'a DeviceManager>) -> Option<&'a dyn BudsService> {
-        #[cfg(any(test, feature = "test-seams"))]
         if let Some(instead) = &self.instead {
             return Some(instead.as_ref());
         }
