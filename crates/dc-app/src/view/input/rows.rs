@@ -439,6 +439,8 @@ pub(super) fn title(field: InputField) -> String {
         InputField::WheelAcceleration => "Acceleration",
         InputField::SmartReel => "Smart reel",
         InputField::StraightLines => "Straight lines",
+        InputField::MotionSync => "Motion sync",
+        InputField::RippleControl => "Ripple control",
         InputField::WheelRelease => "A fast turn frees the wheel",
         InputField::WheelForce => "Wheel force",
         InputField::PerformanceMode => "Performance mode",
@@ -535,6 +537,8 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::MotionSync(on)
+        | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::PerformanceMode(on)

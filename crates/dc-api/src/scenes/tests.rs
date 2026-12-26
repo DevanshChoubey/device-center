@@ -837,6 +837,8 @@ fn the_newer_settings_are_set_after_the_stages_they_count() {
             "Medium",
         ),
         (InputSetting::StraightLines(true), "Straight lines", "On"),
+        (InputSetting::MotionSync(true), "Motion sync", "On"),
+        (InputSetting::RippleControl(false), "Ripple control", "Off"),
         (
             InputSetting::WheelRelease(NEVER_FREED),
             "A fast turn frees the wheel",

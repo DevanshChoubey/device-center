@@ -14,6 +14,9 @@
 # A Logitech Unifying receiver that the kernel's own driver runs gets no access: what is typed reaches that
 # interface.
 #
+# A mouse is missing here on purpose when no source shows that what is typed stays off its interface:
+# docs/input-id-audit.md.
+#
 # Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
 # device or its receiver and plug it in again.
 
@@ -62,6 +65,14 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c547", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c54d", TAG+="uaccess"
+
+# MCHOSE
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="2023", ATTRS{idProduct}=="f015", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3837", ATTRS{idProduct}=="1001", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3837", ATTRS{idProduct}=="418c", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3837", ATTRS{idProduct}=="4245", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="5253", ATTRS{idProduct}=="1020", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="5253", ATTRS{idProduct}=="1021", TAG+="uaccess"
 
 # MonsGeek
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5038", TAG+="uaccess"

@@ -242,6 +242,15 @@ impl HidCaps {
         length.checked_add(1) == Some(self.feature) && self.feature_numbers.iter().all(|n| *n == 0)
     }
 
+    /// Whether it has each of the numbered feature `reports` (number, length without it). Windows tells the length
+    /// of the longest one only.
+    #[must_use]
+    pub fn has_numbered_features(&self, reports: &[(u8, usize)]) -> bool {
+        let longest = reports.iter().map(|r| r.1).max();
+        longest.is_some_and(|l| l.checked_add(1).is_some_and(|l| l <= self.feature))
+            && reports.iter().all(|r| self.feature_numbers.contains(&r.0))
+    }
+
     /// Whether it takes output report `number` (0: its reports have no numbers).
     #[must_use]
     pub fn takes_output(&self, number: u8) -> bool {

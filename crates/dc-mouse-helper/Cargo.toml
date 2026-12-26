@@ -14,6 +14,8 @@ thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dc-protocol.workspace = true
+# The two calls for feature reports, with the only `unsafe` there is; it brings nothing but rustix.
+dc-transport-linux.workspace = true
 rustix = { version = "1", features = ["event", "fs", "process", "thread"] }
 # Closes a file by its number, which rustix has only as an unsafe function. The version that `bluer` brings anyway.
 nix = { version = "0.29", default-features = false }

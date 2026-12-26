@@ -20,8 +20,10 @@ use super::{HidError, InputLink};
 const PKEXEC: &str = "/usr/bin/pkexec";
 /// How long the first answer may take: the service that knows the policy may have to start.
 const START: Duration = Duration::from_secs(10);
-/// How long any other may take. The helper itself waits half a second for the mouse.
+/// How long any other may take. The helper itself waits for the mouse up to [`dc_mouse_helper::LONGEST`].
 const LIMIT: Duration = Duration::from_secs(3);
+/// What is said of a helper that was not installed with this program.
+const OTHER: &str = "the helper program is of another version";
 /// How long it is left alone after it was not allowed to start: each try is a line in the log of the system.
 const REFUSED: Duration = Duration::from_mins(10);
 /// After how long, and after how long without a question, another one is started for the next question. It ends by itself a
@@ -122,7 +124,9 @@ fn error(why: Refusal) -> HidError {
     match why {
         Refusal::Unplugged => HidError::Unplugged,
         Refusal::NotListed | Refusal::NotAllowed => HidError::NotTheListedInterface,
-        Refusal::Failed | Refusal::Unknown => HidError::Os(why.to_string()),
+        Refusal::Failed => HidError::Os(why.to_string()),
+        // It did not know the first byte of what it was told, or not the lengths.
+        Refusal::Unknown => HidError::Os(OTHER.to_owned()),
     }
 }
 
@@ -165,13 +169,15 @@ impl Link {
                 Err(e) => return Err(HidError::Os(e.to_string())),
             }
             match self.running.from.read(rest) {
+                // It said something, and less than an answer has here.
+                Ok(0) if read > 0 => return Err(HidError::Os(OTHER.to_owned())),
                 Ok(0) => return Err(HidError::PermissionDenied),
                 Ok(n) => read = read.saturating_add(n),
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(e) => return Err(HidError::Os(e.to_string())),
             }
         }
-        let unknown = |_| HidError::Os("the helper program is of another version".to_owned());
+        let unknown = |_| HidError::Os(OTHER.to_owned());
         self.heard = Instant::now();
         read_answer(&bytes).map_err(unknown)?.map_err(error)
     }
@@ -268,7 +274,7 @@ mod tests {
     }
 
     /// An answer: nothing, and as many zeros as belong to it.
-    const NOTHING: &str = "head -c 66 /dev/zero";
+    const NOTHING: &str = "head -c 67 /dev/zero";
 
     /// Starts `script` each time, and counts that.
     fn counted(script: String) -> (Start, Arc<Mutex<Vec<tempfile::TempDir>>>) {
@@ -285,7 +291,7 @@ mod tests {
     #[test]
     fn one_that_ends_in_the_middle_was_not_reached_and_nothing_is_sent_again() {
         // It greets, takes one question and ends without a word.
-        let (start, starts) = counted(format!("head -c 37 >&2; {NOTHING}; head -c 65 >&2"));
+        let (start, starts) = counted(format!("head -c 37 >&2; {NOTHING}; head -c 66 >&2"));
         let helper = Helper::started_by(start);
         let mut link = helper.open((0x373B, 0x101B), "1-4").unwrap();
         let mut change = vec![8, 7, 0, 0, 0, 2, 2, 0x53];
@@ -301,11 +307,25 @@ mod tests {
         assert_eq!(starts.lock().unwrap().len(), 2);
     }
 
+    // The first version read the same greeting, said 66 bytes, "asked in a way it does not know", and ended.
+    #[test]
+    fn a_helper_of_another_version_is_said_in_so_many_words() {
+        let said = Some(HidError::Os(
+            "the helper program is of another version".to_owned(),
+        ));
+        for (state, rest) in [("005", 65), ("005", 66), ("000", 65), ("011", 66)] {
+            let script = format!("head -c 37 >&2; printf '\\{state}'; head -c {rest} /dev/zero");
+            let (start, _starts) = counted(script);
+            let opened = Helper::started_by(start).open((0x373B, 0x101B), "1-4");
+            assert_eq!(opened.err(), said, "{state} {rest}");
+        }
+    }
+
     #[test]
     fn an_answer_of_before_is_never_that_of_a_question_that_failed() {
         // It answers the first question with one byte, and ends at the second.
-        let one = "printf '\\000\\001\\010'; head -c 63 /dev/zero";
-        let script = format!("head -c 37 >&2; {NOTHING}; head -c 65 >&2; {one}; head -c 65 >&2");
+        let one = "printf '\\000\\001\\010'; head -c 64 /dev/zero";
+        let script = format!("head -c 37 >&2; {NOTHING}; head -c 66 >&2; {one}; head -c 66 >&2");
         let (start, _starts) = counted(script);
         let mut link = Helper::started_by(start)
             .open((0x373B, 0x101B), "1-4")
@@ -322,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_long_conversation_goes_on_with_a_new_helper() {
-        let take = "head -c 65 >&2";
+        let take = "head -c 66 >&2";
         let (start, starts) = counted(format!(
             "head -c 37 >&2; {NOTHING}; {take}; {NOTHING}; {take}; {NOTHING}; cat >&2"
         ));
@@ -342,5 +362,7 @@ mod tests {
         assert_eq!(starts.lock().unwrap().len(), 3);
         let limits = dc_mouse_helper::Limits::default();
         assert!(OLD + LIMIT < limits.whole && IDLE < limits.idle);
+        // Twice as long as the helper waits for the slowest mouse: what it says always comes in time.
+        assert!(dc_mouse_helper::LONGEST * 2 < LIMIT);
     }
 }

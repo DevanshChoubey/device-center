@@ -668,6 +668,8 @@ impl Has {
             | InputSetting::ArrowSwap(_)
             | InputSetting::LiftOff(_)
             | InputSetting::StraightLines(_)
+            | InputSetting::MotionSync(_)
+            | InputSetting::RippleControl(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
             | InputSetting::DpiShift(_)
@@ -929,7 +931,7 @@ impl Talk {
     fn listens(&self) -> bool {
         match self.model.channel {
             Channel::Interrupt { .. } => true,
-            Channel::Feature(_) | Channel::Both { .. } => false,
+            Channel::Feature(_) | Channel::Both { .. } | Channel::Numbered(_) => false,
         }
     }
 

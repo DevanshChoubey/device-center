@@ -11,13 +11,15 @@
 use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{Channel, find};
 #[cfg(target_os = "macos")]
-use dc_protocol::input::{Frame, ReportKind, sends_keys_too};
+use dc_protocol::input::{Frame, ReportKind};
 use dc_transport_macos::{HidFailure, HidUse, RawHid};
 #[cfg(target_os = "macos")]
 use dc_transport_macos::{HidLink, hid_device, hid_devices};
 
 #[cfg(target_os = "macos")]
 use super::listed::answer_with_number;
+#[cfg(any(target_os = "macos", test))]
+use super::listed::keys_come_along;
 use super::listed::{is_the_listed_one, layout};
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
@@ -67,7 +69,7 @@ fn problem(failure: HidFailure) -> HidError {
 /// What a device is opened for.
 fn purpose(channel: Channel) -> HidUse {
     match channel {
-        Channel::Feature(_) => HidUse::Features,
+        Channel::Feature(_) | Channel::Numbered(_) => HidUse::Features,
         // Output reports can only be sent to a device that is listened to; what it sends is dropped.
         Channel::Interrupt { .. } | Channel::Both { .. } => HidUse::Reports,
     }
@@ -105,12 +107,16 @@ impl InputBus for MacInput {
         // A registry entry never becomes another device, so nothing can change between this and opening it.
         same(hid_device(entry).as_ref().and_then(inspect), interface)?;
         // macOS has one device for all collections of an interface, also the keys.
-        if sends_keys_too(interface.model) {
+        if keys_come_along(interface) {
             return Err(HidError::PermissionDenied);
         }
         let channel = interface.model.channel;
         let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
-        Ok(Box::new(Device { link, channel }))
+        Ok(Box::new(Device {
+            link,
+            channel,
+            asked: 0,
+        }))
     }
 }
 
@@ -119,6 +125,8 @@ impl InputBus for MacInput {
 struct Device {
     link: HidLink,
     channel: Channel,
+    /// The number of the feature report that was last sent, for a channel that numbers them.
+    asked: u8,
 }
 
 #[cfg(target_os = "macos")]
@@ -127,6 +135,10 @@ impl InputLink for Device {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature if matches!(self.channel, Channel::Numbered(_)) => {
+                self.asked = bytes.first().copied().unwrap_or(0);
+                self.link.set_numbered_feature(bytes)
+            }
             ReportKind::Feature => self.link.set_feature(bytes),
             ReportKind::Output => self.link.write(bytes),
         }
@@ -139,6 +151,11 @@ impl InputLink for Device {
             | Channel::Both {
                 feature: length, ..
             } => self.link.feature(length),
+            Channel::Numbered(reports) => {
+                let longest = reports.iter().map(|r| r.1).max().unwrap_or(0);
+                self.link
+                    .numbered_feature(self.asked, longest.saturating_add(1))
+            }
             Channel::Interrupt { reports, limit } => self
                 .link
                 .read(limit)
@@ -173,6 +190,30 @@ mod tests {
             descriptor: descriptor(90),
             usages: vec![(1, 2)],
         }
+    }
+
+    // macOS gives the keys of an interface to who opens its other collections.
+    #[test]
+    fn a_mouse_with_keys_beside_its_settings_says_what_is_on_its_interface() {
+        let descriptor = [
+            [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0].as_slice(),
+            &[0x06, 0x01, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08],
+            &[0x85, 0x11, 0x95, 0x14, 0x09, 0x02, 0xB1, 0x02],
+            &[0x85, 0x12, 0x95, 0x40, 0x09, 0x03, 0xB1, 0x02, 0xC0],
+        ]
+        .concat();
+        let mut device = RawHid {
+            vendor: 0x3837,
+            product: 0x4019,
+            interface: Some(2),
+            descriptor,
+            ..mouse()
+        };
+        let found = inspect(&device).unwrap();
+        assert!(keys_come_along(&found));
+        assert_eq!(found.layout.unwrap().collections, [(1, 6), (0xFF01, 1)]);
+        device.descriptor.drain(..7);
+        assert!(!keys_come_along(&inspect(&device).unwrap()));
     }
 
     #[test]

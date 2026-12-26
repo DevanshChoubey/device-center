@@ -20,7 +20,8 @@ Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below a
 **Mice and keyboards** are not in the table below; their brands, ids and sources are in [input-id-audit.md](input-id-audit.md) and
 [popular-mice.md](popular-mice.md). New on 2026-12-26: **ATK, VXE and VGN** mice (Supported, Untested): battery, settings and buttons by cable and by
 receiver on Windows and Linux; on macOS only the VXE R1 NK by its cable, because the others send the keys of their buttons together with their settings. On Linux a helper program
-that the `.deb` installs asks them.
+that the `.deb` installs asks them. **MCHOSE** mice (Supported, Untested): battery on all listed ones, settings on most and buttons on some, by cable and by receiver on Windows and macOS. On Linux
+the helper program asks most of them and the app itself some; the A7e and two receivers are not opened there ([popular-mice.md](popular-mice.md#mchose)).
 
 ## Status values
 
