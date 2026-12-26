@@ -5,7 +5,7 @@
 use dc_api::ApiError;
 use dc_core::{Brand, Freshness, LinkState, Timestamp};
 
-use super::super::tests::{NAME, live, not_confirmed, of, oppo, pending, readings, trail};
+use super::super::tests::{NAME, live, not_confirmed, of, oppo, pending, readings, row_of, trail};
 use super::*;
 use crate::view::fixtures::now;
 
@@ -165,10 +165,10 @@ fn an_action_this_app_cannot_set_is_still_shown() {
     );
 }
 
-// The OnePlus Buds Pro 2 is not on `guard::GESTURE_WRITES`: its owner line names no gestures. The Buds 4 is since 2026-12-24.
+// The OPPO Enco X4 is not on `guard::GESTURE_WRITES`: its owner says that gestures do not work yet.
 #[test]
 fn a_model_not_named_has_values_and_no_control() {
-    let mut s = of(Brand::OnePlus, "Buds Pro 2");
+    let mut s = of(Brand::Oppo, "Enco X4");
     readings(&mut s).gestures = OppoGestures::each(|_, _| live(GestureAction::PlayPause));
     let p = page_of(&s);
     for row in p.sides.iter().flat_map(|g| &g.rows) {
@@ -184,8 +184,32 @@ fn a_model_not_named_has_values_and_no_control() {
     }
     assert_eq!(
         p.note.as_deref(),
+        Some("Device Center only shows the gestures of this model. Change them in the OPPO app.")
+    );
+}
+
+// Two public sources open the gestures of the OPPO Enco Air, and neither says that somebody tried one there
+// (`guard::two_sources`): the chips of a confirmed model, only the functions both list, and the sentence that mice
+// and keyboards have for it.
+#[test]
+fn gestures_nobody_is_known_to_have_tried_say_so() {
+    let mut s = row_of(dc_api::oppo::model_by_product_id(0x06_1810).expect("in the table"));
+    readings(&mut s).gestures = OppoGestures::each(|_, _| live(GestureAction::None));
+    let p = page_of(&s);
+    let labels = |gesture| -> Vec<&str> {
+        let chips = chips_of(&p, 0, gesture);
+        assert!(chips.enabled);
+        chips.chips.iter().map(|c| c.label).collect()
+    };
+    // derived-upstream: Omega-Destroyer/PairFree 629c134, data/oneplus/devices.json L1165-L1244, and Gadgetbridge's
+    // OppoEncoAirCoordinator.java L52-L77 (05de261): none, play/pause, previous, next; none, game mode; none, volume.
+    assert_eq!(labels(Gesture::DoubleTap).len(), 4);
+    assert_eq!(labels(Gesture::TripleTap).len(), 2);
+    assert_eq!(labels(Gesture::LongPress).len(), 3);
+    assert_eq!(
+        p.note.as_deref(),
         Some(
-            "Device Center only shows the gestures of this model. Change them in the OnePlus app."
+            "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried to change a gesture of this model yet. A change counts only when the earbuds confirm it."
         )
     );
 }

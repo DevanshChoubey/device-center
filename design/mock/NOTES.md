@@ -668,6 +668,11 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
   other device."; while off, "The earbuds keep one connection at a time." No prompt (owner ruling 3 of 2026-11-30). Every other
   model shows the value with the reason. The old line "Read only: changing it can disconnect your other device." is gone. The Nord
   Buds 4 and the Buds Air 7 are drawn once the earbuds have said how they switch it. Scene `oppo-dual-wait`.
+- **What only the maker's own list opens** (approved 2026-12-26 by the coordinator, under the owner's delegation): the usual control, and in the
+  footnote "As far as we know, nobody has tried these changes on this model yet: {settings}. They come from the maker's own list for this model. A
+  change counts only when the earbuds confirm it." Where dual connection is one of them, also "When dual connection is changed, the earbuds may disconnect for a
+  moment." The Nord Buds 4 shows it for dynamic bass, which is a switch there now. On a model nobody confirmed the footnote starts with what an owner confirmed, if
+  anything ("Only {settings} are confirmed on the {model}."), and ends "Device Center shows the other settings and does not change them. Change them in the {brand} app."
 - **An equalizer whose presets this app does not know** is not read: a dash, and why.
 - **No noise control, or no equalizer:** no row, and no group without a row.
 - **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
@@ -675,8 +680,9 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
 - **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
 
 States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-nord3pro-link`
-(both switches), `-nord3pro-link-wait`, `-nord3pro-link-phone` (3D audio left to the phone), `-t500` (noise control read
-only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
+(both switches), `-nord3pro-link-wait`, `-nord3pro-link-phone` (3D audio left to the phone), `-t500` (what only the
+maker's list opens: the footnote says that nobody is known to have tried it, and that a change of dual connection may cut the link for a moment;
+approved 2026-12-26 by the coordinator, under the owner's delegation), `-t500-link` (the same, before the link is read), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
 (gestures only), `-battery` (nothing to set), `-t01-nc`.
 
 **New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the
@@ -708,7 +714,7 @@ set to Adaptive elsewhere: the reading is shown, no segment is selected).
 
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
 Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
-`galaxy-latency-readonly` (Buds Pro): a model that dc-api refuses the change for. The row shows the value and no switch, and the
+`galaxy-latency-readonly` (Buds4 Pro; the Buds Pro until 2026-12-26): a model that dc-api refuses the change for. The row shows the value and no switch, and the
 card says why. The other low latency scenes are drawn on the Buds Pro too, as examples of the switch only.
 
 **Ambient level of the Buds2.** The approved ambient slider with that model's own top, 0 to 2 (a real one acknowledges those three:
@@ -1074,9 +1080,9 @@ mode, because a change of the mode has to send the level back. Review pictures: 
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
-Data: `brands/xiaomi.js`, drawn by the page kit. Four demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
-**Loft Buds** (6 Pro, noise control and most gestures, low latency and touch and hold only shown), **Quay Buds** (6 Lite, every gesture
-only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
+Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
+**Loft Buds** (6 Pro, all but low latency), **Pond Buds** (6 Lite) and **Brook Buds** (Redmi Buds 5), both changed, **Quay Buds** (3 Pro, every
+gesture only shown) and **Mill Buds** (Xiaomi Buds 5 Pro, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
 - **Groups:** Noise control, Sound (EQ preset, Low latency), Left earbud, Right earbud. A setting the model does not list has no row.
 - **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
   right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
@@ -1084,6 +1090,8 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
   this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
   Earbuds app."
+- Touch and hold of the 6 Play has "Nothing" and "Voice assistant" after the five others (approved 2026-12-26 by the coordinator, under the owner's
+  delegation).
 - Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
   without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
   says that, and the reason is under each earbud's card.
@@ -1118,7 +1126,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
   segments and a line that said why). This change was approved 2026-12-22 by the coordinator, under the owner's delegation.
 - **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
   JBL's app are only named ("Equalizer: Custom. No option is selected.").
-- **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
+- **A change nobody is known to have tried** (since 2026-12-26: the TUNE BUDS, and single settings of the other earbuds): the ordinary rows, and the footnote says so. Until then the TUNE BUDS were
+  only read.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
@@ -1439,6 +1448,12 @@ at the top left. The line under the name says "Bluetooth" in place of "USB recei
 - **By Bluetooth** there is no receiver to plug in: "The mouse is not connected. … It is asleep, off, out of reach or with another computer."
 Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in-office-taken`, `in-office-gone`, `in-office-ergo`, `in-office-keys`.
 
+**Three more rows of Logitech (approved 2026-12-25 by the coordinator, under the owner's delegation).** Rows of the kit in groups that are there already, each only for a device that says it has the setting:
+- **Wheel:** "Wheel force", a slider from 1% to 100%, below "A fast turn frees the wheel".
+- **Lighting:** "Light of the keys", a switch, on a keyboard whose light has no level that can be chosen. One with levels keeps its row of levels.
+- **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
+Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
@@ -1630,7 +1645,7 @@ device already has. Nothing else on that page moves.
   not change them. Change them in the {brand} app." Where the presets were read back too and the maker names them (`oppo-unconf-eq`, the Enco X3 and the OnePlus Buds
   Pro), the preset row has its chips, and the footnote begins "Only noise control and the EQ preset are confirmed on the {model}".
 - **Jabra Elite 8 Active** (`jabra`, `jabra-pause-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
-  Only the pause has a switch. The other two show their value and why it is not changed.
+  Each has a switch (until 2026-12-26 only the pause had one). The Elite 10 has the level and the pause since then.
 - **JBL Live 770NC** (`jbl`, `jbl-balance-wait`, `jbl-poweroff-failed`): "Balance" is a slider at the end of "Sound", from 15 steps to the left to 15 to the right. A new
   group "More settings" has VoiceAware ("How much of your own voice you hear in a call"), voice prompts ("Off leaves tones") and the automatic power off (never, 30
   minutes, 1 hour, 2 hours).
@@ -1855,6 +1870,19 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
 - **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
 - "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.
+
+## Pages brought in line with 0.1.29 (approved 2026-12-26 by the coordinator, under the owner's delegation)
+
+Many settings that the drawn pages only showed can be changed since the maker's own app or data is enough as a source. The pages have the app's rows now,
+with rows and controls that were there before. Where nobody is known to have tried a change, the footnote says so, in the app's words.
+
+- **Xiaomi:** Redmi Buds 6 Pro, 6 Lite and 5 (`xiaomi-pro`, `xiaomi-6lite`, `xiaomi-5`). **Sennheiser:** `senn`, `senn-buds`, `senn-tw3`. **Nothing and CMF:** `nothing`,
+  `nothing-ear2`, `nothing-pro2`, `nothing-cmf2a`, `nothing-ear-open`, `nothing-clip-pro`. **Sony:** `sonyv2-xm6`, `sonyv2-xm6-earbuds`, `sonyv2-xm4c`. **Bose:** `bose-ultra-headphones`, `bose-nc700`,
+  `bose-qc2`. **vivo:** `vivo-air`. **OPPO family:** `oppo-buds4`, `oppo-nord3pro`, `oppo-air5pro-open`, `oppo-unconf-open`, `oppo-unconf-noise`, `oppo-unconf-eq`, `oppo-t500`. **Galaxy:** the
+  Buds Pro's equalizer and both footnotes (`galaxy-eq-pro`).
+- **States that no model has any more** stay drawn, because the app still has them: `senn-none`, `nothing-open`, `nothing-clip`, `sonyv2-xm6-buds`, `oppo-unconf`, `oppo-battery`.
+- **Examples that are another model now:** `sonyv2-readonly` (LinkBuds Clip), `bose-reads-headphones` (Sport Open Earbuds), `xiaomi-lite` (Redmi Buds 3 Pro), `xiaomi-read` (Xiaomi Buds 5 Pro),
+  `oppo-air5pro` (realme Buds Air 3 Neo), `galaxy-eq-readonly` (Buds3 FE), `galaxy-latency-readonly` (Buds4 Pro).
 
 ## One colour on all devices (approved 2026-12-25 by the coordinator, under the owner's delegation)
 

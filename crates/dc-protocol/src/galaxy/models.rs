@@ -268,6 +268,14 @@ const STANDARD_TOUCH: TouchTable = TouchTable(&[
     (6, TouchAction::OtherRight),
 ]);
 
+/// The Buds3 Pro: only the two options every source agrees on. Samsung's own plugin has 3 interpreter, 4 mindfulness and 5
+/// Spotify (shu-vro/openbuds 80cc97a, `re/vendors/samsung/PROTOCOL.md`, "Touch & hold action"); `BudsLink`,
+/// `GalaxyBudsClient` and Pinna have 3 volume and 4 Spotify. The others read back as [`TouchAction::Unknown`].
+const BUDS3_PRO_TOUCH: TouchTable = TouchTable(&[
+    (1, TouchAction::VoiceAssistant),
+    (2, TouchAction::NoiseControl),
+]);
+
 /// Touch options of models whose numbering has actions we do not name yet. Only the options that
 /// map cleanly onto [`TouchAction`] are listed; the others read back as [`TouchAction::Unknown`].
 const LEGACY_TOUCH: TouchTable = TouchTable(&[
@@ -516,7 +524,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: STANDARD_TOUCH,
+        touch: BUDS3_PRO_TOUCH,
     },
     // derived-upstream: deviceConfigs/GalaxyBuds3Fe.js (ambientCustomize is commented out upstream), c7d169b
     GalaxyModel {

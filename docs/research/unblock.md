@@ -4,9 +4,11 @@ Work list of 2026-12-24. **Nothing here was tried on a device by us.** Every fac
 was opened before the row was opened in the code. The exact sources of each command are beside it in the code (`SENT` lists, `has.rs`,
 `models.rs`, `send_gate.rs`, `lists.rs`) and in the audits.
 
-**Rule.** Mice, keyboards, USB headsets: two separate sources that agree; the device answers the question first, the change is read back,
-the original is kept, and "nobody has tried it" is shown where that is so. Earbuds and headphones: two independent sources, one of them from
-real hardware, and the read-back.
+**Rule** (owner, 2026-12-25, for every kind of device; full text: H2 in `docs/engineering-rules.md`). One official source is enough: the maker's own
+app, its data files, documents, published source or firmware, or a published reading that names the app and the place in it. Two separate sources
+that agree only where nothing official exists. A real device beats both, and readings that disagree close the setting. The device answers the question first,
+the change is confirmed, the original is kept, and "nobody has tried it" is shown where that is so. The rows below were looked for under the
+older rules of 2026-12-21 and 2026-12-24.
 
 **Results.** *Open*: in the app and `dcx`. *Ready*: the sources pass, it is not built. *Asks the owner*: passes, but it is on our own
 closed list. *Closed*: with the record that would open it.
@@ -76,7 +78,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Battery | Arctis 1 Wireless, Arctis 7 | HeadsetControl 580e62d `steelseries_arctis_1.hpp` L59-L74, `_7.hpp` L65-L80 (owners); Linux-Arctis-Manager 1ccd4e4 `base_arctis_1_wireless.yaml` L24-L33, `base_arctis_7.yaml` L60-L76; the Linux driver | **Open**, reading only |
 | Battery | Arctis Pro Wireless | the Linux driver, HeadsetControl 580e62d, Linux-Arctis-Manager 1ccd4e4 (an owner's answer) | **Open**, reading only, in five steps |
 | Battery, sidetone, timer | Logitech PRO X 2 (0AF7) | a real one in csmarvz/g-lite 584433c (read, set, heard, read again), HeadsetControl, Solaar, the Linux driver | **Open**. Its equalizer: ready, not built |
-| Battery | Arctis 9 | interface 0 against 2 | Closed. Opens: its descriptors and the answer to `20` |
+| Sidetone, timer | Arctis 9 | steelmc 7f97b20b: a real transmitter on interface 0, each setting changed and read back | **Open** since 2026-12-25. Its battery is a voltage: closed |
 | Read-back | Nova 7 first firmware, 7P | nobody shows an answer | Closed. Opens: the answers to `20` and `A0` of a 2202 |
 | 2258, 22A4 | Nova 7X | percentage against five steps | Closed. Opens: one `B0` answer with the headset more than half full |
 | Timer | Corsair HS80 RGB Wireless, Virtuoso XT | sources agree | Closed: a change needs software mode |
@@ -155,7 +157,7 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Voice assistant gesture | realme | 04 in captures of four models, 03 in the maker's data for 57 | Closed. Opens, for each model: a phone's log of setting it, and the tap that starts it |
 | Noise control | OPPO Enco X3, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
 | Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same; the names are the maker's own, in PairFree 629c134 `data/oneplus/devices.json` L597-L614, L8398-L8419 | **Open**, five and four presets by name |
-| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id | Closed. Opens: the same record from a pair that answers `0103` with `00 10 8C 06` |
+| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id; Xocks/Enco-Free4-Control-for-macOS 0a665dc `docs/Feature_Status.md`: every mode set and read back, with the product id | **Open**. This and what else two public sources open for OnePlus, OPPO and realme: `docs/oppo-id-audit.md`, "Opened with two public sources" |
 | Enco Free4 Dynaudio, `18` `1B` `0422` | | **Known harm: they drop the link** | Closed |
 | Equalizer | Galaxy Buds Core, Buds3, Buds FE | Mr-L3gne/buds-studio a0ef0a2 L455, Sliv3er/Silverbud fd579bb L117, agentsc07/buds-sidekick 0c9cc51 L16; GalaxyBudsClient | **Open** |
 | Low latency | Galaxy Buds Core | buds-studio L489; Samsung's app in PairFree | **Open** |
@@ -167,13 +169,13 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
 | Noise mode | Soundcore Space One Pro | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab | **Open**: `06 81` with six bytes, five carried back |
-| Noise mode | Soundcore Space 2 | OpenSCQ30 b9d2bab, PairFree 629c134 ("not tried on the headphones") | Closed. Opens: `06 81` on a real one, and the state read after it |
+| Noise mode | Soundcore Space 2 | OpenSCQ30 b9d2bab, PairFree 629c134 ("not tried on the headphones"); ncr/omarchy-headphones beb14a2, an owner's frames | **Open** (later on 2026-12-25) |
 | Pause when taken out | Jabra Elite 8 Active | Kindleshard/unofficial-jabra-elite-8-active cb19218 L339-L346 (real); PairFree 0ebba78 `docs/jabra/SETTINGS.md` L56, the form of this model | **Open** |
-| In-ear detection | Jabra Elite 8 Active | the same, L272-L277 (sent to `04`); L81, the form of this model (sent to `08`) | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it, `13 92 00` and `13 92 01` with the address and the answers |
-| Wind noise | Jabra Elite 8 Active | the same, L255-L264; the form of this model does not have it, L209 is the Gen 2's | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it on this model, `13 EF 00 00` and `13 EF 00 01` with the answers |
+| In-ear detection | Jabra Elite 8 Active | the same, L272-L280: Jabra Sound+ 5.21.0 recorded switching it on a real one, sent to `04` and read back; L81, the form of this model, has `08` | **Open** since 2026-12-26: official, and a real device beats a reading |
+| Wind noise | Jabra Elite 8 Active | the same, L255-L264: the app recorded switching it on a real one, and read back | **Open** since 2026-12-26: official |
 | Balance, VoiceAware, voice prompts, automatic power off | JBL Live 770NC | mauricioprado00/jbl-ctl 0927c9f `jbl.py:148-181`, `:221-278` (real); PairFree 0ebba78 L119-135, L197, L211-213 (the maker's app) | **Open** |
 | Battery, firmware, settings shown; noise mode | Soundcore Liberty 4 Pro | SoundcoreNext c1bf3e6 (capture, set and read back), PairFree 629c134 L709-719 | **Open**: the mode goes to its end of the scale |
-| The other settings | Soundcore Liberty 4 Pro | the same | Ready one by one: strength, wind noise, spatial audio, easy chat, power off, limit |
+| The other settings | Soundcore Liberty 4 Pro | the same | **Open** since: wind noise, power off, wearing detection, low battery prompt on 04.29 (`docs/soundcore-id-audit.md`). The equalizer since 2026-12-26. Not yet: strength, spatial audio, easy chat |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |
 | Two devices at once | Bose QuietComfort 45 | xinutec/volume db0bd5a `docs/bose-settings.md` L61-74 (its own pair: switched, read back, restored); the maker's command and its one byte: [bose-id-audit.md](../bose-id-audit.md), `0x010A` | Ready. Turning it off can end our own link: it needs a question first, then a new connection and a reading before it counts as done. That is a kind of confirmation the app does not have yet |

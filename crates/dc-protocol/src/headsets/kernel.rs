@@ -61,7 +61,8 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         }),
         // The driver for a PRO X 2 has it as discharging in one of the two states that mean charging
         // (torvalds/linux 204d9a6, `hid-logitech-headset.c` L36), so its dongle is asked.
-        Family::NovaFive | Family::Centurion => return None,
+        // It makes a percentage out of the voltage of an Arctis 9, and has no step of a Nova Pro.
+        Family::NovaFive | Family::Centurion | Family::ArctisNine | Family::NovaPro => return None,
         Family::NovaPercent
         | Family::CorsairVoid
         | Family::ArctisOne

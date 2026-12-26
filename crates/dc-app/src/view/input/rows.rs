@@ -396,8 +396,10 @@ pub(super) fn title(field: InputField) -> String {
         InputField::SmartReel => "Smart reel",
         InputField::StraightLines => "Straight lines",
         InputField::WheelRelease => "A fast turn frees the wheel",
+        InputField::WheelForce => "Wheel force",
+        InputField::PerformanceMode => "Performance mode",
         InputField::WheelStage => "Wheel stage",
-        InputField::KeyLight => "Light of the keys",
+        InputField::KeyLight | InputField::KeysLit => "Light of the keys",
         InputField::ScrollReversed => "Scroll the other way",
         InputField::ThumbWheelReversed => "Thumb wheel the other way",
         InputField::PointerSpeed => "Pointer speed",
@@ -485,6 +487,8 @@ pub(super) fn words(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
@@ -493,7 +497,9 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Layers(n) => n.to_string(),
         InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),
-        InputSetting::Brightness(_, percent) => format!("{percent}%"),
+        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+            format!("{percent}%")
+        }
     }
 }
 

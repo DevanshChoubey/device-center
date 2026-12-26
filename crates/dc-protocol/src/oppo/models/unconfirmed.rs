@@ -185,12 +185,10 @@ pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows
-/// list no preset. OPPO Enco X2, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
-/// and Buds3s (PN-OPPO-187, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
-/// PN-OPPO-95, PN-OPPO-152).
-const EQ_NOT_PORTED: [u32; 8] = [
-    0x06_3C10, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810, 0x06_F450,
-];
+/// list no preset. OPPO Enco X2 (PN-OPPO-187; copies of the maker's list differ); realme Buds Air 3 ("Balanced",
+/// "Bass Boost+" and "Bright" in `Omega-Destroyer/PairFree` 629c134, `data/oneplus/realme.json`
+/// L10861-L10878).
+const EQ_NOT_PORTED: [u32; 2] = [0x06_3C10, 0x06_0812];
 
 /// The switches an unconfirmed entry lists that its row leaves out on purpose: they read "not
 /// ported yet", never "not on" the model.
@@ -203,8 +201,9 @@ const EQ_NOT_PORTED: [u32; 8] = [
 /// - Auto answer with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145): realme
 ///   Buds Wireless 3 Neo, Wireless 6 Neo, Wireless 6, Wireless 6 ANC, N1 Pro, T500 Pro Harry Potter
 ///   Edition, `TechLife` Buds T500 Pro (PN-OPPO-218 to PN-OPPO-221, PN-OPPO-224, PN-OPPO-227,
-///   PN-OPPO-228).
-const SWITCHES_NOT_PORTED: [(u32, Feature); 19] = [
+///   PN-OPPO-228); and the realme Buds Air 3 (`Omega-Destroyer/PairFree` 629c134,
+///   `data/oneplus/realme.json` L10881).
+const SWITCHES_NOT_PORTED: [(u32, Feature); 20] = [
     (0x06_6054, Feature::GameMode),
     (0x06_6414, Feature::GameMode),
     (0x06_7414, Feature::GameMode),
@@ -224,6 +223,7 @@ const SWITCHES_NOT_PORTED: [(u32, Feature); 19] = [
     (0x06_3812, Feature::AutoAnswer),
     (0x06_7452, Feature::AutoAnswer),
     (0x06_7852, Feature::AutoAnswer),
+    (0x06_0812, Feature::AutoAnswer),
 ];
 
 /// The unconfirmed rows whose entry has `bassEngine`, the bass level's only source (`0x041B`,

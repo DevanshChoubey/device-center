@@ -71,8 +71,8 @@ This exact set of blocks is in no capture.
 
 ## Models
 
-A setting is changed on a model only where two independent sources show it, one of them from a real device of that
-model. Checked for every row on 2026-12-21; the two that missed it are off (sidetone and voice prompts on the QC Ultra
+A setting is changed on a model only where two independent sources show it. Until 2026-12-25 one of them had to be from a
+real device of that model. Checked for every row on 2026-12-21; what came later is under "Opened on 2026-12-25"; the two that missed it are off (sidetone and voice prompts on the QC Ultra
 Earbuds).
 
 "Read" and "changed" beyond the battery and firmware. The product ids and names are the vendor's (bose-rfcomm
@@ -91,7 +91,8 @@ second source of every payload. The QC35 family and the QC Ultra Earbuds are cov
 | QC Earbuds of 2020 (402F) | bosectl `qc_earbuds.py` | Noise cancelling level, mode: the same file and bosectl's README ("CNC 0-10 via direct SETGET", "4 fixed modes", verified on that device, firmware 2.0.7), and vendor |
 | Ultra Open Earbuds (4068) | bosectl `ultra_open.py`, from an owner's report | Equalizer, mode: the same file, and vendor. bosectl issue 25 names its modes: 0 Stereo, 1 Immersion (firmware 4.0.22; one report, read through a summary of the page, not the page itself) |
 | Sport Earbuds (402D) | bose-rfcomm `PROTOCOL.md` lines 291 to 301 | Nothing |
-| QC Headphones 2 (4083), Sport Open Earbuds (403A), Ultra Open Earbuds 2 (4089), Sport Open Earbuds of 2025 (4097) | Battery and firmware only: every model above answers both the same way. No source shows one of these four | Nothing |
+| QC Headphones 2 (4083) | Battery, firmware and the mode (audiovek, bosectl) | Mode, see "Opened on 2026-12-25" |
+| Sport Open Earbuds (403A), Ultra Open Earbuds 2 (4089), Sport Open Earbuds of 2025 (4097) | Battery and firmware only: every model above answers both the same way. No source shows one of these three | Nothing |
 | SoundSport (4012), SoundSport Pulse (4013), QuietControl 30 (4014), SoundSport Free (4018) | Nothing is sent. They are recognised by product id | Nothing |
 
 - The QC Earbuds of 2020 list no standard serial port, only Bose's own service (PairFree `PROTOCOL.md` line 23, tried
@@ -103,14 +104,46 @@ second source of every payload. The QC35 family and the QC Ultra Earbuds are cov
   no answer comes, or an error, the change ends as not confirmed and nothing more is sent. A new level while it is off is
   refused. The switch is seen on this model only, so it is off on the QC Earbuds of 2020 (`CNC_SWITCHED`).
 - The QC Ultra Headphones answer auto power off with three bytes (`05 00 00`). The vendor's app reads the first as the
-  low and the third as the high byte; a reply whose high byte is not 0 is refused. Offered: never, 5 minutes and
-  1 hour, the values seen on that model.
+  low and the third as the high byte; a reply whose high byte is not 0 is refused. Offered since 2026-12-25: never, 5, 20, 40 minutes, 1 and
+  3 hours (above).
 - The QC Ultra Headphones 2 and QC Ultra Earbuds 2 have eleven modes (0 to 10). `dcx` takes the limit from the
   model.
 
 **No public source**, so not recognised: the QuietComfort Earbuds of 2024 (0023), which do not speak this protocol
 (earshot), Hearphones (4015, 402B) and ProFlight (4021), and the Frames (402C, 404C, 4060, 4061). Speakers are out of
 scope.
+
+## Opened on 2026-12-25
+
+Two separate sources for the model, the command and the values (`docs/engineering-rules.md`). "Real" is an owner who changed it on that model and saw it reported back; "app" is a reading of the maker's own app; "program" is
+another program's code for that model that nobody says was tried. Two readings of the same app count as one source.
+The rows are data at `bose/guard/rests_on.rs`, each of the kind "two separate sources": no published reading of Bose's app says which model has which.
+Our bytes are compared in `crates/dc-protocol/src/bose/guard/tests.rs`. Nothing was tried by us.
+
+| Model | Setting | Request | Source A | Source B |
+| :--- | :--- | :--- | :--- | :--- |
+| QC45 (4039) | equalizer | `01 07 02 02 value band` | xinutec/volume `f4b8631` `docs/bose-settings.md` L25-41 (real: both ends, read back) | airvzxf/audiovek `e8ec809` (AGPL-3.0) `docs/protocol.md` L564 (real) |
+| QC45 | two devices at once | `01 0A 02 01`, `01` or `00` | the same, L62-73 (real: on and off, answered `07` and `06`) | earshot `docs/bmap-from-bose-app-13.3.4.md` L142 (app). The app shows its switch only with bit 2 set, and bosectl's QC45 reads `07` |
+| QC Ultra Earbuds 2 (4062) | equalizer | `01 07 02 02 value band` | guilleml/BoseMenuBar `1c4dd40` (GPL-3.0) `docs/protocol.md` L140-156 (real, and a capture of the app) | depau/bosectl-android `README.md` L39, L54 (an owner; its bytes come from bosectl) |
+| QC Ultra Headphones (4066) | Immersive Audio | `05 0F 02 01`, `01` still, `02` motion, `00` off | audiovek L1750-1760 (real) | narendran-kannan/quietcontrol `0030dd9` (MIT) `docs/hardware-notes.md` L178-187 (real) |
+| QC Ultra Headphones | power-off times 20, 40, 180 | `01 04 02 01 minutes` | audiovek L440-452 (real) | earshot `docs/bose-models.md` L307 (app) |
+| NC 700 (4024) | auto power off | the same: 0, 5, 20, 40, 60, 180 | audiovek L2160-2161 (an owner's: 20 and never) | xarmaq/airbose `1f55708` (AGPL-3.0) `README.md` L78, `Commands.kt` L104 (real; format from Gadgetbridge) |
+| QC Headphones 2 (4083) | choosing Quiet, Aware or Immersion | `1F 03 05 02 slot 00` | audiovek L1860-1870 (real, 10.12.14) | aaronsb/bosectl pull request 37 (real, 8.3.0) |
+
+- The "error 6" bosectl met on a QC45's equalizer was its own two bytes in the wrong order (`docs/quietcomfort-45-duran.md`, as it says now).
+- Immersive Audio "off" was read on real ones and is in the app's list; neither log shows it being written alone. After a change
+  of its own the mode reads as "no saved mode active".
+- A gain out of range locks the equalizer of a QC Ultra until it is switched off and on (audiovek L567). The range is checked before anything is sent.
+- **Two devices at once, off:** a 4066 and 4082 drop the second device. On a 4075 one owner's computer, the one that had asked, was cut
+  off after the answer (Jaisalrathi1829/Void-Controller `ed40f91` `docs/protocol-notes.md` L983). The answer decides; a link that
+  closes without one confirms nothing.
+  So turning it off is a sensitive action (rule A4): the app and `dcx` name the device, the model and what is disconnected, and
+  ask before anything is sent; on the 4075 with what happened there (`bose_asks_first`, `crates/dc-api/src/bose_offer.rs`).
+- **Seen and left closed:** auto power off on the QC Headphones (4075). Two owners changed it, but 38 seconds after a short time was set and taken
+  back one pair went away (mzbali/quietcontrol `docs/HARDWARE_CHECK.md` L244-252); its author asks not to repeat it. Equalizer and self voice on the
+  4083: one real source. QC45 auto power off: not shown by Bose's app, and the second source does not log a change.
+- **In doubt:** that the QC Earbuds of 2020 have no serial port rests on PairFree issue 69, whose services are those of the 2024
+  model. If so a real 2020 pair is not read. An owner's list of services settles it.
 
 ## What confirms a write
 
@@ -153,11 +186,9 @@ corrects the value shown.
 | Changing multipoint; it is still shown | QC Ultra Earbuds, both generations | No source shows a form of the write that the first generation accepts, and the sources disagree on the second (see "Not settled") |
 | Changing sidetone and voice prompts; they are still shown | QC Ultra Earbuds | BudsLink and the vendor's app agree on the bytes, and no source shows a pair accepting them: their owner's report (issue 36) names other settings |
 | Changing voice prompts; they are still shown | QC45, QC Headphones | The change is applied and never answered, so it cannot be confirmed (xinutec/volume, mzbali/quietcontrol). On the QC45 the first one also cleared bit 6 for good |
-| Changing auto power off; it is still shown | QC Headphones | No source changed it on this model |
+| Changing auto power off; it is still shown | QC Headphones | See "Opened on 2026-12-25": one pair went away after it |
 | Changing the equalizer; it is still shown | QC Earbuds of 2020 | bosectl's file says that settings writes work in general and names no equalizer change |
 | Switching noise cancelling on or off | QC Earbuds of 2020 | In no source; bosectl only sends a level with "on" |
-| Changing the equalizer; it is still shown | QC45 | bosectl reports that it works in one place and error 6 in another |
-| Changing spatial audio; it is still shown | QC Ultra Headphones | bose-rfcomm saw 0, 1 and 2 as the mode changed. Nobody wrote it |
 | Every other change not named under "Models"; the value is still shown | 4024, 4039, 402D, 402F, 4062, 4064, 4068 | No source shows it on that model |
 | Charging (`0x0205`) | QC35, QC35 II | Both refuse it with error 4 (captures) |
 | Charging (`0x0205`) | every earbuds model | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen; bose-rfcomm, Sport Earbuds) |
@@ -239,8 +270,6 @@ reports, stays not recognised even when another service of it names its brand. N
 - The multipoint byte. The vendor's app sends a bare `00` or `01`, and a 4066, 4075, 4082 and QC45 accept that. On one QC
   Ultra Earbuds (2nd Gen) it did nothing, and the write had to keep bits 1 and 2 (`06`, `07`; depau/bosectl-android,
   `docs/PROTOCOL.md` section 4). Neither form is shown on the first generation, so both generations are only read.
-- On the QC45, xinutec/volume (`docs/bose-settings.md`) shows the vendor's app changing the equalizer (`[gain, band]`) and
-  multipoint (one byte), and the device answering both. That would settle two rows of "Off". They are not turned on yet.
 - On macOS one author did not find the `deca-fade` service among the records the system keeps for a QuietComfort Ultra
   Headphones (2nd Gen) (NightMachinery/bosectl `f6d9966`, `docs/protocol.org`). We need it to recognise a Bose, so
   such a device may not be recognised there. That is one source, so recognition is not loosened.

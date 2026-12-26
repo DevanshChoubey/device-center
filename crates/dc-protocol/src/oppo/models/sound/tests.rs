@@ -23,6 +23,10 @@ const HEARING: [u32; 39] = [
     0x06_C010, 0x06_C410, 0x06_C810, 0x06_D810, 0x06_E810, 0x06_EC10, 0x06_F010,
 ];
 
+// derived-upstream: Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L10879-L10885: the realme
+// Buds Air 3's switches are 4, 8, 11, 17 and 26.
+const PUBLIC_HEARING: [u32; 1] = [0x06_0812];
+
 // BudsLink, opoBuds/deviceConfigs (`customEqSupport: true`), c7d169b: Buds 4 (OnePlusBuds4.js:16),
 // Buds Air 7 (RealmeBudsAir7.js:17), Air 7 Pro (RealmeBudsAir7Pro.js:17), Air 8
 // (RealmeBudsAir8.js:17).
@@ -38,7 +42,8 @@ fn the_lists_are_the_sources() {
             .iter()
             .all(|id| CUSTOM_EQ_MODELS.contains(id))
     );
-    assert_eq!(HEARING_PROFILE_MODELS, HEARING);
+    assert_eq!(HEARING_PROFILE_MODELS[..39], HEARING);
+    assert_eq!(HEARING_PROFILE_MODELS[39..], PUBLIC_HEARING);
     // Every id is a row of the table.
     for id in CUSTOM_EQ.iter().chain(&HEARING) {
         assert!(model_by_product_id(*id).is_some(), "{id:#08x}");
@@ -56,7 +61,7 @@ fn a_row_has_them_by_its_lists_only() {
         );
         assert_eq!(
             m.has(Feature::HearingProfile),
-            HEARING.contains(&m.product_id),
+            HEARING.contains(&m.product_id) || PUBLIC_HEARING.contains(&m.product_id),
             "{}",
             m.name
         );

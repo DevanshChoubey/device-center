@@ -22,7 +22,8 @@ use tracing::debug;
 use super::{Fit, Session, observed};
 use crate::session::reading::{observe, time_out, update};
 use crate::vivo::{
-    VivoReadings, VivoSetting, noise_control_refused, noise_level_refused, transparency_refused,
+    VivoReadings, VivoSetting, equalizer_refused, noise_control_refused, noise_level_refused,
+    transparency_refused,
 };
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -174,7 +175,16 @@ impl Session {
                     what: feature(setting),
                 })
             }
-            VivoSetting::Equalizer(preset) => Ok(Request::SetEqualizer(preset)),
+            VivoSetting::Equalizer(preset) => {
+                let current = self
+                    .state
+                    .borrow()
+                    .vivo
+                    .as_ref()
+                    .and_then(|v| v.equalizer.value().map(|w| *w.shown()));
+                refuse(current.and_then(|c| equalizer_refused(self.model, c)))?;
+                Ok(Request::SetEqualizer(preset))
+            }
             VivoSetting::GameMode(on) => Ok(Request::SetGameMode(on)),
             VivoSetting::WearDetection(on) => Ok(Request::SetWearDetection(on)),
             VivoSetting::NoiseControl(mode) => {
@@ -409,6 +419,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
         | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

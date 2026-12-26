@@ -1231,23 +1231,32 @@ mod recognise_tests {
         assert_eq!(
             with_settings,
             [
+                "Liberty 3 Pro",
                 "Liberty 4",
                 "Liberty 4 NC",
                 "Liberty 4 Pro",
+                "Liberty 5",
+                "Life P3",
                 "Life Q30 / Q30",
                 "P30i / R50i NC",
                 "Q20i",
+                "R60i NC",
+                "Space 2",
                 "Space A40",
-                "Space One Pro"
+                "Space One",
+                "Space One Pro",
+                "Space Q45",
+                "Sport X20",
+                "V20i"
             ]
         );
     }
 
-    // our rule A1: these headphones have no setting in the CLI (only read), so pairing does not promise one.
+    // our rule A1: these earbuds have no setting in the CLI (only read), so pairing does not promise one.
     #[test]
     fn pairing_promises_no_settings_for_a_bose_model_without_any() {
         let model = dc_protocol::bose::models::model_by_id(
-            dc_protocol::bose::models::BoseModelId::QcHeadphones2,
+            dc_protocol::bose::models::BoseModelId::SportOpen,
         );
         assert!(matches!(
             recognise(Kind::Bose(model)),
@@ -1470,7 +1479,8 @@ mod huawei_tests {
                 Brand::Honor,
                 Support::CliOnly,
             ),
-            ("HUAWEI FreeClip", Brand::Huawei, Support::NotPorted),
+            ("HUAWEI FreeClip", Brand::Huawei, Support::CliOnly),
+            ("HUAWEI FreeBuds 3", Brand::Huawei, Support::NotPorted),
             ("HONOR Earbuds X9", Brand::Honor, Support::NotPorted),
         ] {
             let kind = Kind::Huawei(model_by_name(name).unwrap());

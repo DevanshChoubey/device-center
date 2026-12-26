@@ -29,7 +29,7 @@ use crate::peripherals::{
     Charge, Kind, Level, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
-use crate::sennheiser::{AntiWind, SennheiserReadings};
+use crate::sennheiser::{AntiWind, SennheiserReadings, SoundMode};
 use crate::soundcore::{
     AmbientMode, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode, Press, RefreshRate,
     Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
@@ -347,6 +347,7 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
+    SoundMode { Off: "off", Equalizer: "equalizer", SpeechClarity: "speech_clarity", Personal: "personal" };
     VivoNoise {
         NoiseCancelling: "noise-cancelling", Off: "off", Transparency: "transparency",
     };
@@ -409,11 +410,14 @@ words! {
     } Unknown;
     XiaomiEqPreset {
         Standard: "standard", Voice: "voice", Bass: "bass", Treble: "treble",
-        BoostVolume: "boost-volume", Custom: "custom",
+        BoostVolume: "boost-volume", Custom: "custom", Harman: "harman",
+        HarmanMaster: "harman-master", Balanced: "balanced", Classic: "classic",
+        Audiophile: "audiophile", LessBass: "less-bass",
     } Unknown;
     XiaomiAction {
         PlayPause: "play-pause", Previous: "previous-track", Next: "next-track",
         VolumeUp: "volume-up", VolumeDown: "volume-down", NoAction: "none",
+        VoiceAssistant: "voice-assistant", NoiseControl: "noise-control",
     } Unknown;
     XiaomiGestureKind { Single: "single-tap", Double: "double-tap", Triple: "triple-tap", Hold: "touch-and-hold" };
     PixelEqPreset {
@@ -423,7 +427,10 @@ words! {
     };
     OppoEqPreset {
         Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass", Bold: "bold", UltimateSound: "ultimate-sound", HdClarity: "hd-clarity", ThunderingBass: "thundering-bass", Dynaudio: "dynaudio",
-        Bass: "bass",
+        Bass: "bass", BassBoost: "bass-boost", NaturalInspiration: "natural-inspiration", Classic: "classic", DynamicBass: "dynamic-bass", Clear: "clear",
+        Vibrant: "vibrant", CrispHighs: "crisp-highs", DynaudioOriginal: "dynaudio-original", DynaudioHighRes: "dynaudio-high-res",
+        Default: "default", DynaudioSimpleClear: "dynaudio-simple-clear", DynaudioWarmSoft: "dynaudio-warm-soft",
+        Gentle: "gentle", RenoDawn: "reno-dawn", RenoSunriseGlow: "reno-sunrise-glow", RenoPurpleGalaxy: "reno-purple-galaxy", GalacticMonologue: "galactic-monologue",
     } Unknown;
     NothingNoise {
         Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",
@@ -983,6 +990,11 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
         "auto_power_off",
         reading(&h.auto_power_off, |w| written(w, power_off)),
     );
+    r.put(
+        "sidetone",
+        reading(&h.sidetone, |w| written(w, |v| json!(v))),
+    );
+    r.setting("sound_mode", &h.sound_mode);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(
         "equalizer",

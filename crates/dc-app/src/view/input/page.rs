@@ -131,7 +131,8 @@ pub fn page(
             Some(_) | None if old => note,
             Some(_) | None => {
                 let all = format!("Every setting shows what the {it} last confirmed.");
-                with(all, s.settings_not_tried())
+                let all = with(all, s.settings_not_tried());
+                with(all, settings.left_out.map(str::to_owned))
             }
         },
     }
@@ -354,14 +355,22 @@ const RESOLUTION: [InputField; 5] = [
     InputField::LiftOff,
 ];
 /// The rows about the wheel, in their order.
-const WHEEL: [InputField; 7] = [
+const WHEEL: [InputField; 8] = [
     InputField::Wheel,
     InputField::WheelStage,
     InputField::WheelRelease,
+    InputField::WheelForce,
     InputField::SmartReel,
     InputField::WheelAcceleration,
     InputField::ScrollReversed,
     InputField::ThumbWheelReversed,
+];
+
+/// The rows about the connection and the battery, in their order.
+const CONNECTION: [InputField; 3] = [
+    InputField::PollingRate,
+    InputField::PerformanceMode,
+    InputField::SleepAfter,
 ];
 
 fn is_dpi(field: InputField) -> bool {
@@ -378,7 +387,10 @@ fn is_dpi(field: InputField) -> bool {
 fn is_light(field: InputField) -> bool {
     matches!(
         field,
-        InputField::Light(_) | InputField::Brightness(_) | InputField::KeyLight
+        InputField::Light(_)
+            | InputField::Brightness(_)
+            | InputField::KeyLight
+            | InputField::KeysLit
     )
 }
 
@@ -427,7 +439,7 @@ impl Rows<'_> {
             .collect();
         let connection = match (
             self.has(InputField::PollingRate),
-            self.has(InputField::SleepAfter),
+            self.has(InputField::SleepAfter) || self.has(InputField::PerformanceMode),
         ) {
             (true, true) => "Connection and power",
             (true, false) => "Connection",
@@ -482,7 +494,7 @@ impl Rows<'_> {
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
-                all(&[InputField::PollingRate, InputField::SleepAfter]),
+                all(&CONNECTION),
                 lost(|f| matches!(f, InputField::PollingRate | InputField::SleepAfter)),
             ),
         ];
@@ -583,6 +595,13 @@ impl Rows<'_> {
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
+            InputField::WheelForce => "How strongly the wheel holds between its steps",
+            InputField::KeysLit => {
+                "Off: the keys stay dark, and the light keys of the keyboard do nothing."
+            }
+            InputField::PerformanceMode => {
+                "Reacts as fast as it can and uses more battery. Off saves the battery."
+            }
             InputField::WheelStage => {
                 "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing."
             }
@@ -678,6 +697,8 @@ impl Rows<'_> {
             InputField::StraightLines => self.switch(field, title, InputSetting::StraightLines),
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
             InputField::WheelRelease => self.release(offer, title),
+            InputField::KeysLit => self.switch(field, title, InputSetting::KeysLit),
+            InputField::PerformanceMode => self.switch(field, title, InputSetting::PerformanceMode),
             InputField::ScrollReversed => self.switch(field, title, InputSetting::ScrollReversed),
             InputField::ThumbWheelReversed => {
                 self.switch(field, title, InputSetting::ThumbWheelReversed)
@@ -698,6 +719,7 @@ impl Rows<'_> {
             | InputField::LayoutOptions
             | InputField::PointerSpeed
             | InputField::WheelStage
+            | InputField::WheelForce
             | InputField::KeyLight
             | InputField::Brightness(_) => self.number(offer, title),
         }]
@@ -746,8 +768,11 @@ impl Rows<'_> {
             | InputField::DpiStart
             | InputField::LiftOff
             | InputField::SmartReel
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -1059,6 +1084,7 @@ impl Rows<'_> {
         // The order of the parts, whatever the order of the offers.
         zones.sort_unstable();
         let mut rows = self.rows(InputField::KeyLight);
+        rows.extend(self.rows(InputField::KeysLit));
         if !zones.is_empty() {
             let zones = zones.into_iter().map(|zone| self.zone(zone));
             rows.push(InputRow::Lights(zones.collect()));
@@ -1318,6 +1344,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
+        InputField::WheelForce => small().map(InputSetting::WheelForce),
         InputField::WheelStage => small().map(InputSetting::WheelStage),
         InputField::KeyLight => KeyLight::of_number(value).map(InputSetting::KeyLight),
         InputField::Profile => small().map(InputSetting::Profile),
@@ -1331,6 +1358,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::SmartReel
         | InputField::StraightLines
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::FnKeysFirst
         | InputField::ArrowSwap
@@ -1350,6 +1379,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
+        | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
         | InputSetting::Profile(v)
@@ -1363,6 +1393,8 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::SmartReel(_)
         | InputSetting::StraightLines(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::ArrowSwap(_)
@@ -1391,6 +1423,8 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
+        | InputSetting::KeysLit(on)
+        | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
@@ -1401,6 +1435,7 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::Debounce(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)

@@ -641,14 +641,18 @@ mod tests {
         assert_eq!(n.choices.noise, []);
         assert_eq!(n.off_reason(NothingFeature::Spatial), None);
         assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
+        // A CMF Buds Neo (B193). A CMF Buds 2 stood here until 2026-12-25: `guard::OFF_PRESETS`.
+        let neo = NothingReadings::for_model(model_by_id(0xB193), &ReadError::NotReadYet);
+        assert!(neo.choices.eq_off.contains(&NothingEq::Dirac));
+        assert!(!neo.choices.eq.contains(&NothingEq::Dirac));
         let buds_2 = NothingReadings::for_model(model_by_id(0xB179), &ReadError::NotReadYet);
-        assert_eq!(buds_2.choices.eq_off, [NothingEq::Dirac]);
-        assert!(!buds_2.choices.eq.contains(&NothingEq::Dirac));
+        assert_eq!(buds_2.choices.eq_off, []);
+        assert!(buds_2.choices.eq.contains(&NothingEq::Dirac));
     }
 
     // A reading no source shows on this model says so and is not on the list of disputes; a model
-    // that is only recognised says it of every setting, never "has no". Rows:
-    // `guard::READS_BY_MODEL`, `models::EXTRA_MODELS`.
+    // that came after upstream's list has what its sources open, and says of the rest why not. Rows:
+    // `guard::READS_BY_MODEL`, `guard::RESTS_ON`.
     #[test]
     fn an_unchecked_feature_says_it_is_not_supported_yet() {
         let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not confirmed on this model yet, so Device Center does not show it"));
@@ -657,24 +661,34 @@ mod tests {
         assert_eq!(ear.off_reason(NothingFeature::Gestures), None);
         assert!(!ear.choices.custom_eq && ear.choices.gestures.is_empty());
         let clip = NothingReadings::for_model(model_by_id(0xB189), &ReadError::NotReadYet);
-        for reading in [&clip.low_latency, &clip.in_ear_detection] {
-            assert!(
-                matches!(reading, Reading::Unsupported { reason }
-                    if reason.contains("not confirmed yet")),
-                "{reading:?}"
-            );
-        }
-        assert!(clip.turned_off.is_empty() && clip.read_only.is_empty());
+        assert_eq!(clip.low_latency, Reading::Error(ReadError::NotReadYet));
+        assert!(
+            matches!(&clip.spatial_audio, Reading::Unsupported { reason }
+                if reason.contains("not confirmed on this model yet")),
+            "{:?}",
+            clip.spatial_audio
+        );
+        let off: Vec<_> = clip
+            .turned_off
+            .iter()
+            .map(|(feature, _)| *feature)
+            .collect();
+        assert_eq!(off, [NothingFeature::Bass, NothingFeature::Spatial]);
+        assert_eq!(clip.read_only, []);
     }
 
     // Rows: `guard::WRITES_BY_MODEL` and `gesture::accepted`.
     #[test]
     fn gesture_and_curve_choices_follow_the_guard() {
         let of = |id| NothingReadings::for_model(model_by_id(id), &ReadError::NotReadYet);
-        // Read, not written.
+        // Four presses of each earbud (only read until 2026-12-25).
         let ear_2 = of(0xB155);
-        assert!(ear_2.choices.custom_eq && ear_2.choices.gestures.is_empty());
-        assert!(ear_2.read_only_reason(NothingFeature::Gestures).is_some());
+        assert!(ear_2.choices.custom_eq);
+        assert_eq!(ear_2.choices.gestures.len(), 8);
+        // Read, not written.
+        let plus = of(0xB184);
+        assert!(!plus.choices.custom_eq);
+        assert!(plus.read_only_reason(NothingFeature::CustomEq).is_some());
         let headphone = of(0xB170);
         assert!(!headphone.choices.custom_eq);
         assert_eq!(headphone.choices.gestures.len(), 3);

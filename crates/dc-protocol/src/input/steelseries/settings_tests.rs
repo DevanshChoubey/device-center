@@ -7,7 +7,7 @@ use proptest::prelude::*;
 
 use super::*;
 
-/// Changes the report rate of a Rival 3 Gen 2.
+/// Changes the report rate of a Prime Mini and of a Rival 3 Gen 2.
 const SET_RATE: u8 = 0x2B;
 use crate::input::settings::{Settings, change, read};
 
@@ -120,13 +120,14 @@ fn the_rate_is_read() {
     // `ab 04` at 125 Hz. 2 and 3: the firmware takes 1 to 4 (rival_re), in rivalcfg's order.
     for (code, rate) in [(1, 1000), (2, 500), (3, 250), (4, 125)] {
         let settings = asked(0x1870, &[input(&[RATE, code])]);
-        assert_eq!(only(&settings), Ok(InputSetting::PollingRate(rate)));
+        let said = said(&settings, InputField::PollingRate);
+        assert_eq!(said, Ok(InputSetting::PollingRate(rate)));
         assert_eq!(settings.offers[0].read_only, None);
     }
     for code in [0, 5, 0xFF] {
         let settings = asked(0x1870, &[input(&[RATE, code])]);
         assert!(matches!(
-            only(&settings),
+            said(&settings, InputField::PollingRate),
             Err(ReadError::InvalidValue { .. })
         ));
     }
@@ -338,16 +339,22 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
     ] {
         let [dpi, rate, light] = commands;
         for product in products {
-            let before = aerox_9(commands);
+            let wow = WOW.contains(&product);
+            let mut before = aerox_9(commands).to_vec();
+            if wow {
+                before.remove(1);
+            }
             let settings = asked(product, &before);
             assert_eq!(
                 said(&settings, InputField::DpiStages),
                 Ok(stages(&[400, 800, 1600], 1))
             );
-            assert_eq!(
-                said(&settings, InputField::PollingRate),
-                Ok(InputSetting::PollingRate(1000))
-            );
+            if !wow {
+                assert_eq!(
+                    said(&settings, InputField::PollingRate),
+                    Ok(InputSetting::PollingRate(1000))
+                );
+            }
             assert_eq!(
                 said(&settings, InputField::Brightness(LightZone::Whole)),
                 Ok(whole(100))
@@ -375,7 +382,9 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
                 input(&[rate, 1]),
             ];
             let half = InputSetting::PollingRate(500);
-            confirms(product, &before, &half, &[rate & 0x7F, 1], &after);
+            if !wow {
+                confirms(product, &before, &half, &[rate & 0x7F, 1], &after);
+            }
             let after = [
                 input(&[light & 0x7F, 0]),
                 input(&[light, 6, 1, 1, 0, 0x30, 0x75, 0, 0]),
@@ -389,6 +398,74 @@ fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
             }
             assert!(change(known(product), 0, &settings, &apart).is_none());
         }
+    }
+}
+
+// derived-upstream: milescoviello/steelmc 7f97b20b, `aerox/README.md` L46: in the firmware 1.5.2 of the WoW Edition the handlers for
+// the report rate and the buttons are not those of the plain model.
+#[test]
+fn the_wow_edition_1874_and_1876_is_not_asked_for_its_report_rate_and_buttons() {
+    for (product, commands) in [(0x1874, [0xED, 0xEB, 0xE3]), (0x1876, [0xAD, 0xAB, 0xA3])] {
+        let model = known(product);
+        let [dpi, _, light] = aerox_9(commands);
+        let (settings, asked_for) = play(read(model, 0).unwrap(), &[dpi, light]);
+        let fields: Vec<_> = settings.offers.iter().map(|o| o.field).collect();
+        assert_eq!(
+            fields,
+            [
+                InputField::DpiStages,
+                InputField::Brightness(LightZone::Whole)
+            ]
+        );
+        assert!(settings.values.iter().all(|(_, v)| v.is_ok()));
+        // Two questions, and none for the rate.
+        let numbers: Vec<_> = asked_for.iter().map(|b| b[0]).collect();
+        assert_eq!(numbers, [commands[0], commands[2]]);
+        let plain = asked(0x1858, &aerox_9([0xED, 0xEB, 0xE3]));
+        let half = InputSetting::PollingRate(500);
+        assert!(change(model, 0, &plain, &half).is_none());
+        assert!(super::buttons::Buttons::read(model).is_none());
+        assert!(super::buttons::layout(model).is_none());
+        assert!(super::left_out(model).is_some());
+    }
+    for product in [0x1858, 0x185A] {
+        assert_eq!(super::left_out(known(product)), None);
+    }
+}
+
+/// Made up, in the layout of steelmc 7f97b20b, `aerox/src/device.rs` L324-L327 and L389-L395: milliseconds, 32 bits, low byte first.
+#[test]
+fn the_sleep_time_of_an_aerox_9_is_changed_by_receiver_alone() {
+    let mut before = aerox_9([0xED, 0xEB, 0xE3]).to_vec();
+    before.push(input(&[0xE9, 0xE0, 0x93, 4, 0]));
+    let settings = asked(0x1858, &before);
+    let sleep = InputSetting::SleepAfter;
+    assert_eq!(said(&settings, InputField::SleepAfter), Ok(sleep(300)));
+    assert_eq!(settings.not_tried, [] as [InputField; 0]);
+    for (seconds, bytes) in [
+        (0, [0, 0, 0, 0]),
+        (60, [0x60, 0xEA, 0, 0]),
+        (1200, [0x80, 0x4F, 0x12, 0]),
+    ] {
+        let after = [input(&[0x69, 0]), input(&[&[0xE9][..], &bytes].concat())];
+        confirms(
+            0x1858,
+            &before,
+            &sleep(seconds),
+            &[&[0x69][..], &bytes].concat(),
+            &after,
+        );
+    }
+    for wrong in [30, 90, 1260] {
+        assert!(change(known(0x1858), 0, &settings, &sleep(wrong)).is_none());
+    }
+    // By cable nobody has read it, and the WoW Edition has other handlers for it.
+    for product in [0x185A, 0x1874, 0x1876] {
+        let offers = read(known(product), 0).unwrap().settings().offers;
+        assert!(
+            offers.iter().all(|o| o.field != InputField::SleepAfter),
+            "{product:04X}"
+        );
     }
 }
 
@@ -641,9 +718,206 @@ fn only_these_have_settings() {
     assert_eq!(
         products,
         [
-            0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1830, 0x1872, 0x1870, 0x1880, 0x1622
+            0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1830, 0x1872, 0x1870, 0x184D, 0x1880,
+            0x1622
         ]
     );
+}
+
+/// The whole of a Rival 3 Gen 2 in one go. Made up, in the layouts of its firmware (`rival_re` 4f5a3e12, `input/decomp.c`): the
+/// rate L3328-L3333; count, active from 0, then five times left-right and forward-back L3543-L3565; brightness L3655-L3660.
+fn rival_3_gen_2() -> [Vec<u8>; 3] {
+    [
+        input(&[RATE, 1]),
+        input(&[
+            0xB4, 3, 1, 8, 8, 0x12, 0x12, 0x24, 0x24, 0x37, 0x37, 0x49, 0x49,
+        ]),
+        input(&[0xA3, 100]),
+    ]
+}
+
+#[test]
+fn a_rival_3_gen_2_is_read_and_changed() {
+    let before = rival_3_gen_2();
+    let settings = asked(0x1870, &before);
+    let whole = |p| InputSetting::Brightness(LightZone::Whole, p);
+    assert_eq!(
+        said(&settings, InputField::DpiStages),
+        Ok(stages(&[400, 800, 1600], 1))
+    );
+    assert_eq!(said(&settings, whole(0).field()), Ok(whole(100)));
+    assert!(
+        settings
+            .offers
+            .iter()
+            .all(|o| o.read_only.is_none() && o.kept == (o.field == InputField::DpiStages))
+    );
+    // The report rate and the DPI were changed on a real one, which kept the DPI (steelseriesgg-rs,
+    // `.claude/rules/experimental-protocol.md` L85-L88); the brightness on none.
+    assert_eq!(settings.not_tried, [whole(0).field()]);
+    // The unused stages go back as they are.
+    let new = [4, 3, 8, 8, 0x12, 0x12, 0x24, 0x24, 0x49, 0x49, 0x49, 0x49];
+    let after = [input(&[0x34, 0]), input(&[&[0xB4][..], &new].concat())];
+    let report = [&[0x34][..], &new].concat();
+    confirms(
+        0x1870,
+        &before,
+        &stages(&[400, 800, 1600, 3200], 3),
+        &report,
+        &after,
+    );
+    // Its sensor takes one number for each direction.
+    let apart = InputSetting::DpiStages(DpiStages {
+        stages: vec![Dpi { x: 400, y: 8500 }],
+        active: 0,
+    });
+    let new = [
+        1, 0, 8, 0xC5, 0x12, 0x12, 0x24, 0x24, 0x37, 0x37, 0x49, 0x49,
+    ];
+    let after = [input(&[0x34, 0]), input(&[&[0xB4][..], &new].concat())];
+    confirms(
+        0x1870,
+        &before,
+        &apart,
+        &[&[0x34][..], &new].concat(),
+        &after,
+    );
+    for (percent, level) in [(0, 0), (37, 37), (99, 99)] {
+        let after = [input(&[0x23, 0]), input(&[0xA3, level])];
+        confirms(0x1870, &before, &whole(percent), &[0x23, level], &after);
+    }
+    for wrong in [
+        stages(&[100], 0),
+        stages(&[450], 0),
+        stages(&[8600], 0),
+        whole(101),
+    ] {
+        assert!(change(known(0x1870), 0, &settings, &wrong).is_none());
+    }
+}
+
+#[test]
+fn a_rival_3_gen_2_with_unknown_stages_is_not_written() {
+    let mut before = rival_3_gen_2();
+    // No resolution of the table, a stage in use that is not there, and none at all.
+    for odd in [[0xB4, 1, 0, 1, 1], [0xB4, 1, 1, 8, 8], [0xB4, 0, 0, 8, 8]] {
+        before[1] = input(&odd);
+        let (settings, written) = changed(0x1870, &before, &stages(&[400], 0), &[]);
+        assert_eq!(written.len(), 0, "{odd:X?}");
+        assert!(only(&settings).is_err());
+    }
+    before[2] = input(&[0xA3, 101]);
+    let dark = InputSetting::Brightness(LightZone::Whole, 0);
+    let (_, written) = changed(0x1870, &before, &dark, &[]);
+    assert_eq!(written.len(), 0);
+}
+
+// derived-doc: both tables, read on 2026-12-25: OpenMouse mouse-protocol da38edb5 `src/steelseries/rival-3-v2.ts` L62-L77 (from GG's
+// `rival-3-v2.lisp`), and rivalcfg 189ff05f `rivalcfg/devices/dpi/truemove_core.py`, equal in all 84 values.
+#[test]
+fn the_sensor_values_of_a_rival_3_gen_2_are_those_of_both_sources() {
+    let settings = asked(0x1870, &rival_3_gen_2());
+    let offer = settings
+        .offers
+        .iter()
+        .find(|o| o.field == InputField::DpiStages)
+        .unwrap();
+    for (dpi, value) in [
+        (200, 0x04),
+        (300, 0x06),
+        (500, 0x0B),
+        (1000, 0x16),
+        (1200, 0x1B),
+        (2400, 0x37),
+        (3200, 0x49),
+        (4000, 0x5C),
+        (5000, 0x73),
+        (6000, 0x8B),
+        (7500, 0xAD),
+        (8000, 0xB9),
+        (8100, 0xBC),
+        (8500, 0xC5),
+    ] {
+        assert!(offer.takes(&stages(&[dpi], 0)), "{dpi}");
+        let mut said_so = rival_3_gen_2();
+        said_so[1] = input(&[0xB4, 1, 0, value, value]);
+        assert_eq!(
+            said(&asked(0x1870, &said_so), InputField::DpiStages),
+            Ok(stages(&[dpi], 0))
+        );
+    }
+}
+
+// Known harm: a wrong write of the DPI made a Rival 3 Wireless Gen 2 unusable (rivalcfg 189ff05f, README.rst, 4.16.1). Its name is
+// nearly that of the Rival 3 Gen 2 with a cable, so neither may ever get what is for the other.
+#[test]
+fn the_wireless_rival_3_gen_2_takes_nothing_of_the_one_with_a_cable() {
+    let with_cable = asked(0x1870, &rival_3_gen_2());
+    let light = InputSetting::Brightness(LightZone::Whole, 50);
+    for wanted in [stages(&[800], 0), light] {
+        assert!(change(known(0x1870), 0, &with_cable, &wanted).is_some());
+        assert!(change(known(0x1872), 0, &with_cable, &wanted).is_none());
+    }
+    let offers = read(known(0x1872), 0).unwrap().settings().offers;
+    assert!(offers.iter().all(|o| o.field != InputField::DpiStages));
+    assert!(Frame::steelseries_own(0x1872, packet(&[0x23, 50])).is_err());
+    assert!(super::buttons::layout(known(0x1872)).is_none());
+}
+
+#[test]
+fn a_prime_mini_has_its_report_rate() {
+    // Made up, in the layout of GG's `prime_mini.lisp` (OpenMouse `prime-mini.ts` L27-L28): 1 to 4 are 1000 to 125 Hz.
+    let before = [input(&[RATE, 1])];
+    let settings = asked(0x184D, &before);
+    assert_eq!(only(&settings), Ok(InputSetting::PollingRate(1000)));
+    assert_eq!(settings.not_tried, [InputField::PollingRate]);
+    let after = [input(&[0x2B, 0]), input(&[RATE, 3])];
+    confirms(
+        0x184D,
+        &before,
+        &InputSetting::PollingRate(250),
+        &[0x2B, 3],
+        &after,
+    );
+}
+
+#[test]
+fn the_brightness_of_a_rival_3_gen_2_passes_for_that_mouse_alone() {
+    let level = |v| packet(&[0x23, v]);
+    // Others stop at 16.
+    assert!(Frame::new(Family::SteelSeries, level(17)).is_err());
+    for v in 0..=u8::MAX {
+        assert_eq!(Frame::steelseries_own(0x1870, level(v)).is_ok(), v <= 100);
+        assert!(Frame::steelseries_own(0x1622, level(v)).is_err());
+    }
+    let mut more = level(50);
+    more[3] = 1;
+    assert!(Frame::steelseries_own(0x1870, more).is_err());
+    assert!(Frame::steelseries_own(0x1870, packet(&[0x11, 0])).is_err());
+}
+
+// The command 34 and its question are the same for a Rival Pro, whose stages have another layout. A wrong write of the DPI made a
+// sister mouse unusable (rivalcfg 189ff05f, README.rst, 4.16.1).
+#[test]
+fn what_is_for_a_rival_3_gen_2_reaches_no_other_mouse_and_the_other_way_round() {
+    let own = [
+        packet(&[0x34, 2, 0, 0x12, 0x12, 0x24, 0x24]),
+        packet(&[0x23, 50]),
+    ];
+    let pro = packet(&[&[0x34, 1, 0][..], &[0x20, 3, 0x20, 3, 1, 1, 1, 1]].concat());
+    assert!(Frame::new(Family::SteelSeries, pro.clone()).is_ok());
+    assert!(Frame::steelseries_own(0x1870, pro).is_err());
+    let all = super::MODELS.iter().map(|m| m.product);
+    for product in all.chain([0x1872, 0x1880]) {
+        for bytes in &own {
+            let passes = Frame::steelseries_own(product, bytes.clone()).is_ok();
+            assert_eq!(passes, product == 0x1870, "{product:04X}");
+        }
+    }
+    // Nor without saying for which mouse.
+    for bytes in own {
+        assert!(Frame::new(Family::SteelSeries, bytes).is_err());
+    }
 }
 
 proptest! {
@@ -671,7 +945,8 @@ fn what_nobody_was_seen_to_change_says_so() {
         let settings = talk.settings();
         let expected = match model.product {
             0x1872 | 0x1874 | 0x1876 => settings.offers.iter().map(|o| o.field).collect(),
-            0x1892 => vec![InputField::PollingRate],
+            0x1892 | 0x184D => vec![InputField::PollingRate],
+            0x1870 => vec![InputField::Brightness(LightZone::Whole)],
             _ => Vec::new(),
         };
         assert_eq!(settings.not_tried, expected, "{:04X}", model.product);

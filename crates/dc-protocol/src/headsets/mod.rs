@@ -6,6 +6,7 @@
 //! `docs/headset-id-audit.md`. No code was copied from any of them.
 
 pub mod arctis;
+pub mod arctis_nine;
 pub mod centurion;
 pub mod corsair;
 pub mod descriptor;
@@ -15,6 +16,7 @@ pub mod hyperx;
 pub mod kernel;
 pub mod models;
 pub mod nova;
+pub mod nova_pro;
 
 /// How full a battery is, in the words of a headset that does not report a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

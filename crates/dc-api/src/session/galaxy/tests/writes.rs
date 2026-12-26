@@ -172,36 +172,108 @@ async fn touch_confirmed_by_0x92() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// galaxy-rf-hotfix: equalizer writes are turned off on the Buds Pro. BudsLink's id (0x56) is
-// Samsung's RF test command, and 0x86 is not checked on a Buds Pro, so no equalizer request may
-// reach its wire, whatever the readings say. The answer says
-// why, nothing is sent (the fixture has no `out` line after the init) and the reading is kept.
+// The equalizer of the Buds Pro, off from the RF test incident until 2026-12-25 (docs/galaxy-id-audit.md, "0x86"). A preset is
+// one 0x86 frame with one byte, sent once, and the acknowledgement that names it confirms it. BudsLink's id (0x56), Samsung's
+// RF test command, is in no frame. provenance: derived-doc, the sources at dc-protocol
+// `the_buds_pro_equalizer_is_what_its_sources_send`; the answer is made up in the form pygalaxybuds waits for (`device.py`
+// L122-L131).
 #[tokio::test(start_paused = true)]
-async fn equalizer_write_is_refused_and_nothing_is_sent() {
-    let h = session("").await;
-    for eq in [
-        GalaxyEq::Off,
-        GalaxyEq::BassBoost,
-        GalaxyEq::TrebleBoost,
-        GalaxyEq::Unknown(9),
-    ] {
-        refused(
-            &h,
-            Setting::Galaxy(GalaxySetting::Eq(eq)),
-            ApiError::NotSupported {
-                reason: crate::GALAXY_EQ_OFF,
-            },
-        )
+async fn an_equalizer_preset_is_confirmed_by_its_acknowledgement() {
+    let tail = format!(
+        "1000 out fd 04 00 86 01 1f a1 dd\n1000 out {OUT_STATUS}\n1040 in {}\n",
+        frame_hex(0x42, &[0x86, 1])
+    );
+    let h = session(&tail).await;
+    let before = h.state.borrow().clone();
+    assert_eq!(g(&before).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
+    let answer = h
+        .set(Setting::Galaxy(GalaxySetting::Eq(GalaxyEq::BassBoost)))
         .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let after = h.state.borrow().clone();
+    assert_eq!(
+        g(&after).eq.value(),
+        Some(&WriteState::Confirmed(GalaxyEq::BassBoost))
+    );
+    nothing_else_sent(&h, 10_000).await;
+}
+
+// The three models nobody is known to have tried it on: no preset goes out before the earbuds' own status has said which one
+// is on, nor while that reading is of a link that is gone.
+#[tokio::test(start_paused = true)]
+async fn an_untried_equalizer_waits_for_the_preset_in_the_status() {
+    use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModelId};
+    let h = session("").await;
+    let read = g(&h.state.borrow().clone()).clone();
+    let setting = GalaxySetting::Eq(GalaxyEq::BassBoost);
+    let unknown = Err(ApiError::StateUnknown {
+        feature: "equalizer",
+    });
+    for id in [
+        GalaxyModelId::BudsPro,
+        GalaxyModelId::BudsLive,
+        GalaxyModelId::BudsPlus,
+    ] {
+        let model = GALAXY_MODELS.iter().find(|m| m.id == id).unwrap();
+        let mut now = read.clone();
+        assert!(request_for(&setting, &now, model).is_ok(), "{id:?}");
+        for why in [
+            ReadError::NotReadYet,
+            ReadError::NoReply,
+            ReadError::NotReported,
+        ] {
+            now.eq = Reading::Error(why);
+            assert_eq!(request_for(&setting, &now, model), unknown, "{id:?}");
+        }
+        now.eq = Reading::Value {
+            value: WriteState::Confirmed(GalaxyEq::Dynamic),
+            freshness: Freshness::Stale { since: ms(40) },
+        };
+        assert_eq!(request_for(&setting, &now, model), unknown, "{id:?}");
     }
-    // Reading it stays as it was: read-only and safe.
+}
+
+// The same frame with no answer, and with an answer that names another preset: never shown as applied, never sent again.
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_preset_without_its_acknowledgement_is_not_confirmed() {
+    for answer in [None, Some([0x86, 3])] {
+        let heard = answer.map_or(String::new(), |a| {
+            format!("1040 in {}\n", frame_hex(0x42, &a))
+        });
+        let tail = format!("1000 out fd 04 00 86 01 1f a1 dd\n1000 out {OUT_STATUS}\n{heard}");
+        let h = session(&tail).await;
+        let outcome = h
+            .set(Setting::Galaxy(GalaxySetting::Eq(GalaxyEq::BassBoost)))
+            .await;
+        assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+        let s = h.state.borrow().clone();
+        assert_eq!(
+            g(&s).eq.value(),
+            Some(&WriteState::NotConfirmed {
+                requested: GalaxyEq::BassBoost,
+                last_confirmed: GalaxyEq::Dynamic,
+            })
+        );
+        nothing_else_sent(&h, 10_000).await;
+    }
+}
+
+// A preset nobody names is refused before a byte is sent, and the reading stays.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_equalizer_preset_is_refused_and_nothing_is_sent() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Galaxy(GalaxySetting::Eq(GalaxyEq::Unknown(9))),
+        ApiError::InvalidValue { what: "equalizer" },
+    )
+    .await;
     let s = h.state.borrow().clone();
     assert_eq!(g(&s).eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
 }
 
 // plan call 1 and risk 4: the reply still holds the old ambient level (byte 23 = 2): the write is
 // not confirmed, the reply's value is what is shown, and the SET went out exactly once.
-// (Converted from the equalizer version of this test, which cannot run: EQ writes are off on the Buds Pro.)
 #[tokio::test(start_paused = true)]
 async fn old_value_in_reply_is_not_confirmed() {
     let tail = format!(
@@ -677,21 +749,19 @@ async fn anc_level_confirmed_by_extended_status() {
     assert_eq!(g(&after).anc_level, confirmed(0, snapshot_at(1100)));
 }
 
-// derived-upstream: setNcCycleLegacy :794-813 and GalaxyBudsClient 9896f5e
-// TouchAndHoldNoiseControlsEncoder.cs:47-53 send three bytes a side, left first (0x79), and give the
-// same bytes for this cycle (left all three, right off and noise cancelling). Byte 21 (:619, bits 4-6
-// left, 0-2 right, :382-406) is then 0x75; c7d169b. Until 2026-12-22 this test wrote left off and
-// ambient, which the two write in another order and is refused now.
+// derived-upstream: three bytes a side, left first (0x79), each side noise cancelling, ambient, off (the sources are at
+// dc-protocol mode_tests.rs `noise_cycle_per_model`). Byte 21 (BudsLink :619, bits 4-6 left, 0-2 right, :382-406, c7d169b) is
+// then 0x35 (left off and ambient, right off and noise cancelling).
 #[tokio::test(start_paused = true)]
 async fn noise_cycle_confirmed_by_extended_status() {
     let cycle = NoiseCycle {
-        left: cycle_set(true, true, true),
+        left: cycle_set(true, true, false),
         right: cycle_set(true, false, true),
     };
     let (before, after) = confirmed_by_status(
         GalaxySetting::NoiseCycle(cycle),
-        "fd 09 00 79 01 01 01 01 00 01 f9 11 dd",
-        &[(21, 0x75)],
+        "fd 09 00 79 00 01 01 01 00 01 59 54 dd",
+        &[(21, 0x35)],
     )
     .await;
     assert_ne!(
@@ -710,32 +780,37 @@ fn cycle_set(off: bool, ambient: bool, anc: bool) -> CycleSet {
     }
 }
 
-// The sources give the bytes of these in another order (dc-protocol mode_tests.rs
-// `noise_cycle_per_model`): nothing is sent, the Buds Pro says what the Buds2 says, and the cycle the
-// earbuds reported (byte 21 is 0x56: left off and noise cancelling, right ambient and noise
-// cancelling) is still shown.
+// Byte 21 after a change decides it, not the bytes that went out: earbuds that took the three flags of a side the other way
+// round (BudsLink's order) report off where noise cancelling was asked, and the change is "not confirmed" with what they report.
 #[tokio::test(start_paused = true)]
-async fn a_cycle_of_open_byte_order_is_refused_as_on_the_buds2_and_the_reported_one_stays() {
-    let ambient_off = cycle_set(true, true, false);
-    let set = GalaxySetting::NoiseCycle(NoiseCycle {
-        left: ambient_off,
-        right: ambient_off,
-    });
-    let h = session("").await;
-    let shown = g(&h.state.borrow()).clone();
+async fn a_cycle_the_earbuds_took_the_other_way_round_is_not_confirmed() {
     let cycle = NoiseCycle {
-        left: cycle_set(true, false, true),
+        left: cycle_set(true, true, false),
+        right: cycle_set(true, true, false),
+    };
+    let reported = NoiseCycle {
+        left: cycle_set(false, true, true),
         right: cycle_set(false, true, true),
     };
-    assert_eq!(shown.noise_cycle, confirmed(cycle, snapshot_at(40)));
-    let buds2 = GALAXY_MODELS
-        .iter()
-        .find(|m| m.id == GalaxyModelId::Buds2)
-        .unwrap();
-    let expected = request_for(&set, &shown, buds2).unwrap_err();
-    assert!(matches!(expected, ApiError::NotSupported { .. }));
-    refused(&h, Setting::Galaxy(set), expected).await;
-    assert_eq!(g(&h.state.borrow()).noise_cycle, shown.noise_cycle);
+    let mut reply = status_payload();
+    reply[21] = 0x66;
+    let tail = format!(
+        "1000 out fd 09 00 79 00 01 01 00 01 01 58 50 dd\n1000 out {OUT_STATUS}\n1100 in {}\n",
+        frame_hex(0x61, &reply)
+    );
+    let h = session(&tail).await;
+    let answer = h
+        .set(Setting::Galaxy(GalaxySetting::NoiseCycle(cycle)))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let shown = h.state.borrow().clone();
+    assert_eq!(
+        g(&shown).noise_cycle.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: cycle,
+            last_confirmed: reported,
+        })
+    );
 }
 
 // derived-upstream: setDetectConversations :850-854 sends [enabled] (0x7A); byte 26 (:625) is 1.

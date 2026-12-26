@@ -16,7 +16,7 @@
 use dc_core::{LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::guard::{
-    CAPS_NOT_READ, every_change_off, set_eq_preset, write_off, write_off_on_link,
+    CAPS_NOT_READ, every_change_off, set_eq_preset, untried, write_off, write_off_on_link,
 };
 use dc_protocol::oppo::messages::Request;
 
@@ -31,6 +31,7 @@ pub use dc_protocol::oppo::models::{
 
 use crate::DeviceSnapshot;
 use crate::find_sound::FindSound;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::time_out;
 
 /// The readings only OPPO-family earbuds have. Battery, parts and firmware are in the generic
@@ -538,6 +539,94 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
     // The guard also refuses a function byte it does not send (voice assistant).
     let sent = !matches!(setting, OppoSetting::Gesture(..)) || request.encode(0).is_ok();
     sent && write_off(model, &request).is_none()
+}
+
+/// Whether this app changes `setting` on `model` on some link: at once ([`changes`]), or once the
+/// earbuds' capabilities read on the link allow it.
+#[must_use]
+pub fn may_change(model: &OppoModel, setting: OppoSetting) -> bool {
+    changes(model, setting) || change_refusal(model, setting) == Some(CAPS_NOT_READ)
+}
+
+/// The settings of `model`, gestures aside, with a change this app offers though, as far as we know,
+/// nobody has tried it on this model: the maker's app lists it for the model. Each is named as on the
+/// page, and "some" says that other values of it were tried.
+#[must_use]
+pub fn not_tried(model: &OppoModel) -> Vec<&'static str> {
+    let new = |setting| request_of(model, setting).is_some_and(|r| untried(model, &r));
+    let split = |settings: Vec<OppoSetting>, every: &'static str, some: &'static str| {
+        let offered = settings.into_iter().filter(|s| changes(model, *s));
+        let (new, tried): (Vec<OppoSetting>, Vec<OppoSetting>) = offered.partition(|s| new(*s));
+        match (new.is_empty(), tried.is_empty()) {
+            (true, _) => None,
+            (false, true) => Some(every),
+            (false, false) => Some(some),
+        }
+    };
+    let noise = model.noise.iter();
+    let noise = noise.map(|n| OppoSetting::NoiseControl(n.mode)).collect();
+    let presets = model.eq_presets.iter();
+    let presets = presets.map(|(p, _)| OppoSetting::EqPreset(*p)).collect();
+    let switches = Feature::ALL.into_iter().filter(|f| {
+        let switch = OppoSetting::Switch(*f, true);
+        new(switch) && may_change(model, switch)
+    });
+    split(noise, "noise control", "some noise control modes")
+        .into_iter()
+        .chain(split(presets, "the EQ preset", "some EQ presets"))
+        .chain(switches.map(|f| match f {
+            Feature::HearingProfile => "the hearing profile",
+            Feature::InEarDetection
+            | Feature::GameMode
+            | Feature::DualConnection
+            | Feature::WindNoise
+            | Feature::VocalEnhancement
+            | Feature::SpatialAudio
+            | Feature::HighRes
+            | Feature::DynamicBass
+            | Feature::AutoAnswer => f.name(),
+        }))
+        .collect()
+}
+
+/// That, as far as we know, nobody has tried the changes of [`not_tried`] on `model`, though the maker's
+/// app lists them, and that a change of dual connection may cut the link for a moment. `None` where there is none.
+#[must_use]
+pub fn settings_not_tried(model: &OppoModel) -> Option<String> {
+    let new = not_tried(model);
+    let what = match new.as_slice() {
+        [] => return None,
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    // Turning it on restarted one model (docs/oppo-id-audit.md, "What stays closed, and why").
+    let dual = if new.contains(&Feature::DualConnection.name()) {
+        " When dual connection is changed, the earbuds may disconnect for a moment."
+    } else {
+        ""
+    };
+    Some(format!(
+        "{NOT_TRIED_START} these changes on this model yet: {what}. They come from the maker's own list for this \
+         model. A change counts only when the earbuds confirm it.{dual}"
+    ))
+}
+
+/// That, as far as we know, nobody has tried to change a gesture of `model`, though two separate
+/// sources agree how and this app offers it. `None` for every other model.
+#[must_use]
+pub fn gestures_not_tried(model: &OppoModel) -> Option<String> {
+    let new = Gesture::ALL.into_iter().any(|gesture| {
+        offered(model, gesture).into_iter().any(|action| {
+            gesture_request(model, Side::Left, gesture, action, 0b10)
+                .is_some_and(|request| untried(model, &request))
+        })
+    });
+    new.then(|| {
+        format!(
+            "{NOT_TRIED_START} to change a gesture of this model yet. A change counts only when the earbuds \
+             confirm it."
+        )
+    })
 }
 
 /// Why this app only reads `setting` on `model`, as a sentence without its capital and full stop.

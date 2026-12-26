@@ -651,7 +651,7 @@ fn depth_of(board: &Board, place: usize) -> u16 {
 #[test]
 fn every_model_with_known_places_is_changed_and_put_back() {
     let models: Vec<u32> = all_boards().flat_map(|b| b.ids).copied().collect();
-    assert_eq!(models.len(), 158);
+    assert_eq!(models.len(), 182);
     for (id, firmware) in models.iter().flat_map(|id| [(*id, 0x0306), (*id, 0x0501)]) {
         let mut board = Board::of(id, firmware);
         let before = (board.keys.clone(), board.depths.clone());

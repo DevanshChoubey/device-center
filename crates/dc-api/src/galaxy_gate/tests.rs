@@ -74,14 +74,17 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
 #[test]
 fn adaptive_is_offered_on_the_buds4_family_and_the_buds3_pro_only() {
     for model in &GALAXY_MODELS {
-        let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
+        let takes = matches!(
+            model.name,
+            "Galaxy Buds3 Pro" | "Galaxy Buds4" | "Galaxy Buds4 Pro"
+        );
         assert_eq!(
             modes(model.name).contains(&NoiseControl::Adaptive),
-            takes || model.name == "Galaxy Buds3 Pro",
+            takes,
             "{}",
             model.name
         );
-        // A cycle with Adaptive is taken on the Buds4 family (send_gate.rs `writes_new_cycle`).
+        // A cycle with Adaptive is taken on the same three (send_gate.rs `writes_new_cycle`).
         let side = CycleSet {
             off: false,
             ambient: false,
@@ -165,14 +168,14 @@ fn double_tap_for_volume_is_not_offered_on_the_buds4_family() {
 }
 
 // provenance: observed for the Buds2 and Buds4 Pro (dc-protocol galaxy/captures/*_equalizer.txt),
-// derived-doc for the others (docs/galaxy-id-audit.md, "0x86"). Every other model is off, the
-// Buds Pro among them.
+// derived-doc for the others (docs/galaxy-id-audit.md, "0x86"). The Buds Pro, Buds Live and Buds+ since 2026-12-25.
 #[test]
 fn the_equalizer_is_off_except_on_the_models_it_is_shown_to_work_on() {
     for model in &GALAXY_MODELS {
         let expected = match model.name {
             "Galaxy Buds2" | "Galaxy Buds2 Pro" | "Galaxy Buds3 Pro" | "Galaxy Buds4"
-            | "Galaxy Buds4 Pro" | "Galaxy Buds Core" | "Galaxy Buds3" | "Galaxy Buds FE" => Ok(()),
+            | "Galaxy Buds4 Pro" | "Galaxy Buds Core" | "Galaxy Buds3" | "Galaxy Buds FE"
+            | "Galaxy Buds Pro" | "Galaxy Buds Live" | "Galaxy Buds+" => Ok(()),
             _ => Err(GalaxyRefusal::EqualizerOff),
         };
         let s = snapshot_of(Some(model.name));
@@ -191,9 +194,7 @@ fn the_equalizer_is_off_except_on_the_models_it_is_shown_to_work_on() {
 
 #[test]
 fn the_buds_pro_settings_are_unchanged() {
-    // The Buds Pro has two disputes in send_gate.rs: low latency (tested on its own) and the byte
-    // order of some noise cycles (`session/galaxy/tests/writes.rs`), whose feature stays allowed.
-    // Every other feature its table lists is allowed, except the equalizer.
+    // The Buds Pro has no dispute in send_gate.rs since 2026-12-25: every feature its table lists is allowed.
     let s = snapshot_of(Some("Galaxy Buds Pro"));
     for feature in [
         GalaxyFeature::NoiseControl,
@@ -209,19 +210,23 @@ fn the_buds_pro_settings_are_unchanged() {
         GalaxyFeature::OneEarbud,
         GalaxyFeature::OutsideDoubleTap,
         GalaxyFeature::AmbientCustom,
+        GalaxyFeature::Eq,
+        GalaxyFeature::LowLatency,
     ] {
         assert_eq!(galaxy_can_set_feature(&s, feature), Ok(()), "{feature:?}");
     }
 }
 
-// send_gate.rs `Disputes::low_latency`, from GalaxyBudsClient (9896f5e) and PairFree's reading of
-// Samsung's apps (0ebba78): both have it for the Buds2, one of them for the Buds Pro and Buds4,
-// neither for the first Buds.
+// send_gate.rs `Disputes::low_latency`, from GalaxyBudsClient (9896f5e) or Gadgetbridge (a0948ee, the Buds Pro) and
+// PairFree's reading of Samsung's apps (0ebba78): two have it for the Buds2 and Buds Pro; Samsung's app alone for the
+// Buds FE, which is enough since 2026-12-26; only another client for the Buds4; none for the first Buds.
 #[test]
-fn low_latency_is_taken_only_where_both_sources_have_it() {
+fn low_latency_is_taken_only_where_samsungs_app_has_it() {
     let ask = |name| galaxy_can_set_feature(&snapshot_of(Some(name)), GalaxyFeature::LowLatency);
     assert_eq!(ask("Galaxy Buds2"), Ok(()));
-    for model in ["Galaxy Buds Pro", "Galaxy Buds4"] {
+    assert_eq!(ask("Galaxy Buds Pro"), Ok(()));
+    assert_eq!(ask("Galaxy Buds FE"), Ok(()));
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         assert_eq!(
             ask(model),
             Err(GalaxyRefusal::NotSupportedYet { model }),

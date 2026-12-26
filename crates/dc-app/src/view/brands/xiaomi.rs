@@ -10,13 +10,13 @@
 
 use dc_api::xiaomi::{
     EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiFeature, XiaomiModel,
-    XiaomiReadings, XiaomiSetting, gesture_actions, model_of, presets, read_only_reason,
-    reads_only,
+    XiaomiReadings, XiaomiSetting, gesture_actions, model_of, no_way_back, noise_modes, presets,
+    read_only_reason, reads_only, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{ReadError, Reading, WriteState};
 
-use crate::view::kit::{Face, Field, Kit, Page, Segment, has, unrecognised};
+use crate::view::kit::{CONFIRMED_NOTE, Face, Field, Kit, Page, Segment, has, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -50,6 +50,8 @@ fn settings(
 ) -> Page {
     if said_once {
         k.footnote(ONLY_SHOWN);
+    } else if let Some(not_tried) = settings_not_tried(model) {
+        k.footnote(format!("{CONFIRMED_NOTE} {not_tried}"));
     }
     // On such a model every setting has the same reason.
     let any = XiaomiFeature::NoiseControl;
@@ -86,25 +88,27 @@ fn noise(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
         return;
     }
     k.group("Noise control");
+    let mut segments = vec![Segment::new(Face::Off, "Off", NoiseControl::Off)];
+    if noise_modes(model).contains(&NoiseControl::Transparency) {
+        segments.push(Segment::new(
+            Face::Transparency,
+            "Transparency",
+            NoiseControl::Transparency,
+        ));
+    }
+    segments.push(Segment::new(
+        Face::NoiseCancelling,
+        "Noise Cancelling",
+        NoiseControl::NoiseCancelling,
+    ));
     k.modes(
         "Noise control",
         answered(&r.noise_control),
-        &[
-            Segment::new(Face::Off, "Off", NoiseControl::Off),
-            Segment::new(
-                Face::Transparency,
-                "Transparency",
-                NoiseControl::Transparency,
-            ),
-            Segment::new(
-                Face::NoiseCancelling,
-                "Noise Cancelling",
-                NoiseControl::NoiseCancelling,
-            ),
-        ],
+        &segments,
         |m| noise_words(*m),
         |m| Setting::Xiaomi(XiaomiSetting::NoiseControl(m)),
     )
+    .locked(no_way_back(model, XiaomiFeature::NoiseControl, Side::Left, r).map(sentence))
     .read_only(row_reason(model, XiaomiFeature::NoiseControl));
 }
 
@@ -122,6 +126,7 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
             |p| eq_words(*p),
             |p| Setting::Xiaomi(XiaomiSetting::EqPreset(p)),
         )
+        .locked(no_way_back(model, XiaomiFeature::EqPreset, Side::Left, r).map(sentence))
         .read_only(row_reason(model, XiaomiFeature::EqPreset));
     }
     if has(&r.low_latency) {
@@ -171,7 +176,8 @@ fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings, said_once:
                     // `Unknown` before anything is sent.
                     action: a.unwrap_or(GestureAction::Unknown(0)),
                 })
-            });
+            })
+            .locked(no_way_back(model, XiaomiFeature::Gesture(kind), side, r).map(sentence));
         }
         // On a model that takes no change at all, the page's footnote is the reason too.
         if fixed
@@ -244,6 +250,8 @@ fn action_words(action: GestureAction) -> String {
         GestureAction::VolumeUp => "Volume up".to_owned(),
         GestureAction::VolumeDown => "Volume down".to_owned(),
         GestureAction::NoAction => "Nothing".to_owned(),
+        GestureAction::VoiceAssistant => "Voice assistant".to_owned(),
+        GestureAction::NoiseControl => "Noise control".to_owned(),
         GestureAction::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
@@ -265,6 +273,12 @@ fn eq_words(preset: EqPreset) -> String {
         EqPreset::Treble => "Treble".to_owned(),
         EqPreset::BoostVolume => "Boost volume".to_owned(),
         EqPreset::Custom => "Custom".to_owned(),
+        EqPreset::Harman => "Harman".to_owned(),
+        EqPreset::HarmanMaster => "Harman Master".to_owned(),
+        EqPreset::Balanced => "Balanced".to_owned(),
+        EqPreset::Classic => "Classic".to_owned(),
+        EqPreset::Audiophile => "Audiophile".to_owned(),
+        EqPreset::LessBass => "Less bass".to_owned(),
         EqPreset::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }

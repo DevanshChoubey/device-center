@@ -34,13 +34,13 @@ use crate::pair::{Interrupt, Terminal};
 use clap::Parser as _;
 
 /// Answers from a script; reading past it never answers (a test that needs an answer gives one).
-pub(super) struct Fake {
+pub(crate) struct Fake {
     lines: VecDeque<io::Result<String>>,
-    pub(super) out: String,
+    pub(crate) out: String,
 }
 
 impl Fake {
-    pub(super) fn answering(lines: Vec<io::Result<String>>) -> Self {
+    pub(crate) fn answering(lines: Vec<io::Result<String>>) -> Self {
         Self {
             lines: lines.into(),
             out: String::new(),
@@ -82,7 +82,7 @@ fn buds() -> DeviceSnapshot {
     s
 }
 
-pub(super) fn never() -> Interrupt<'static> {
+pub(crate) fn never() -> Interrupt<'static> {
     Interrupt::new(pending())
 }
 
@@ -205,7 +205,7 @@ async fn air7() -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
 }
 
 /// A manager on the device of `text`, every frame it sends recorded, after one second.
-pub(super) async fn replayed(text: &str) -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
+pub(crate) async fn replayed(text: &str) -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
     let records = Arc::new(Mutex::new(Vec::new()));
     let into = Arc::clone(&records);
     let sink = FrameSink::new(move |r: &FrameRecord| into.lock().unwrap().push(r.clone()));

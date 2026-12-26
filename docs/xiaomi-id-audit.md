@@ -1,14 +1,14 @@
 # Xiaomi and Redmi message audit
 
 Every message the Xiaomi and Redmi port sends or reads, checked against a second source. Written 2026-12-05,
-widened 2026-12-21. The lists
+widened 2026-12-21 and 2026-12-25. The lists
 are in `crates/dc-protocol/src/xiaomi/guard.rs` (`SENT`, `REPORT_ANSWERS`, `NEVER_SENT`); that file is the authority and its tests
 check it.
 
 **Result.** 38 models are recognised: the 32 of BudsLink's table and six only the vendor's lists name. 36 read their
-batteries, and all read their firmware. 24 also read some settings. Eight have settings that can be changed, and only
-those two independent sources agree on, or a real pair was seen to take: the Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play,
-6 Pro, 8 Lite and 8 Pro and the Xiaomi OpenWear Pro ("Changes per model" below). The owner has tested none of this.
+batteries, and all read their firmware. 24 also read some settings. 22 have settings that can be changed: what
+the maker's own list gives the model, what two independent sources agree on, or what a real pair was seen to take ("Changes
+per model" and "Opened since 2026-12-25" below). The Xiaomi Buds 5 Pro and the Xiaomi Clip are only read. The owner has tested none of this.
 
 ## Sources
 
@@ -33,6 +33,20 @@ Gadgetbridge. CesurPolat/MiBudsClient (`fcce0e7`) holds the same vendor list as 
 **Not used as second sources.** Gadgetbridge beside BudsLink, which took its Redmi ids from it (rule H2). web1n/XiaomiTWS,
 because BudsLink credits it. FallenLeeee, HansZC, SKVhacks and BudsTray, because their ids trace to
 Gadgetbridge or BudsLink. WearEars, because it says it was written by an AI from many of the projects above.
+
+Read on 2026-12-25, for "Opened since 2026-12-25". The vendor's list is official; the others show what was tried on a real pair:
+
+| Source | Commit | Licence | What kind of source |
+| :--- | :--- | :--- | :--- |
+| PairFree, `data/xiaomi/products.json` | `629c134` | GPL-3.0 | The vendor's list, newer copy. No earbuds. web1n's table and redmi-buds-linux's list are the same list |
+| Gadgetbridge, `devices/redmibuds/`, in Alessio-Olivieri/gadgetbridge-gear-s3 | `06b2c44` | AGPL-3.0 | A class per model with the modes, presets and actions it takes. Its own site could not be reached, so a copy was read; two other copies (`35aeaa3`, `463c4ea`) are the same. One family with BudsLink; it names neither the vendor's list nor PairFree |
+| SKVhacks/Xiaomi-Buds | `bc2f29e` | AGPL-3.0 | A real Redmi Buds 5 (`README.md` L48). Its ids are Gadgetbridge's, so it counts beside the vendor's list only |
+| ChristianVeneko/redmi-buds-bar | `8c2bedb` | AGPL-3.0 | A real Redmi Buds 8: recorded noise control frames. Its table is Gadgetbridge's, so it counts beside the vendor's list only |
+| cancng/BudsPanel | `7aead4c` | AGPL-3.0 | A real Redmi Buds 8 Lite (`README.md` L32) |
+| 403bug/XiaomiPods | `39577a9` | MIT | A real Xiaomi OpenWear, product id `507F`, firmware 1.0.4.7 (`README.md` L46-L55). Its values stand in the order of the vendor's list; its run on the pair is the separate part |
+| BudsLink, `XiaomiOpenWearStereoPro.js` | `583a2a9` | GPL-3.0-or-later | Pull request 186, by the owner of an OpenWear Pro |
+| paradox-ng/mebuds | `7028e23` | GPL-3.0 | A real Redmi Buds 8 Active (`README.md` L120): the taps, and that it answers a noise control change without having noise control |
+| web1n/android_packages_apps_XiaomiTWS | `0927e57` | Apache-2.0 | "Fully tested" on a Redmi Buds 6 (`README.md` L25). BudsLink credits it, and its presets are the vendor's list, so it only shows that somebody tried them |
 
 ## Handshake
 
@@ -118,34 +132,99 @@ values:
   `fedcbac408000401020402ef` to a Redmi Buds 8 Pro (xiaomi-buds-watch-control `ProtocolSelfTest.java` L56).
 - **Equalizer preset:** `00` Standard, `01` Voice, `05` Bass, `06` Treble, `07` Boost volume (6 Play,
   `RedmiBuds6Play.js`), `0A` Custom, the curve set in the Xiaomi app (Komimi `docs/PROTOCOL.md` L267 and the vendor's
-  list). Which of them a model takes is in "Changes per model".
+  list), and on the OpenWear Pro `0E` Harman, `0F` Harman Master and `15` Balanced. Which of them a model takes is in "Changes per model".
 - **Low latency:** `00` or `01`.
 - **Gesture:** `kind left right`, kind `04` single tap, `01` double tap, `02` triple tap, `03` touch and hold. One side
   is the new action and the other is `FF`, which leaves that earbud as it is (OpenXia's captured triple tap change,
   `fedcbac4f200073605000202ff02ef`). Tap actions: `01` play/pause, `02` previous, `03` next, `04` volume up, `05`
-  volume down, `08` none. Touch and hold: `01` to `05` only. BudsLink swaps `00` and `08` for touch and hold, so the
-  sources disagree on what "none" is there, and neither is sent.
+  volume down, `08` none. Touch and hold also takes `00` voice assistant and `06` noise control.
 
 A change goes only to the models of the next section. On every other model `dcx set` says the model is read only.
 
 ## Changes per model
 
-Each needs two independent sources for that model, or a real pair seen taking it. "List" is the vendor's list
+These were there before 2026-12-25: each has two independent sources for that model, or a real pair seen taking it. "List" is the vendor's list
 (PairFree `products.json`, the line of the function); "BL" is BudsLink's model file (`a7fce99`, the line).
 
 | Model | Noise control | Equalizer presets | Low latency | Gestures |
 | :--- | :--- | :--- | :--- | :--- |
 | Redmi Buds 3 Pro | Real pair: accepted, and `09` with one earbud worn (RedmiBuds3Pro_controller `src/frame.rs` L252-L257, `README.md` L89-L91) | None | No | Read only: BL alone |
 | Redmi Buds 5 Pro | Gadgetbridge `RedmiBuds5ProProtocol.java` L230; list L534 with PairFree `PROTOCOL.md` L40 | `00 01 05 06 0A`: BL L12, list L509 | Read only: not in the list | Single `01`-`05 08` (BL L60, list L499); double `01`-`05` (BL L71, list L547); triple `01`-`05` (BL L81, list L556, which has no `08`) |
-| Redmi Buds 6 Lite | Real pairs: redmi-buds-linux `PROTOCOL.md` L317-L319, Komimi `docs/PROTOCOL.md` L164-L167 | `00 01 05 06 0A`: Komimi L263-L267, list L676 | No | Read only: the list alone |
+| Redmi Buds 6 Lite | Real pairs: redmi-buds-linux `PROTOCOL.md` L317-L319, Komimi `docs/PROTOCOL.md` L164-L167 | `00 01 05 06 0A`: Komimi L263-L267, list L676 | No | In the next table |
 | Redmi Buds 6 Play | None on the model | `00 01 05 06 07`: BL, OpenXia, redmi-buds-linux | OpenXia, redmi-buds-linux | All four, hold `01`-`05`: OpenXia, redmi-buds-linux |
 | Redmi Buds 6 Pro | Reports of a real pair, and the vendor app 1.38.0 (`docs/noise-strength.md` L29-L32); list L1168 | `00 01 05 06 0A`: BL L13, list L1213 | Read only: not in the list | Single and triple `01`-`05 08` (BL L67, L88; list L1222, L1242); double `01`-`05` (BL L78, list L1232) |
-| Redmi Buds 8 Lite | Read only: the list alone | Read only: BL calls `00` the standard preset, the list `15` | No | Taps `01`-`05 08`: BL L43-L66, list L1726-L1758 |
+| Redmi Buds 8 Lite | In the next table | Read only: BL calls `00` the standard preset, the list `15` | No | Taps `01`-`05 08`: BL L43-L66, list L1726-L1758 |
 | Redmi Buds 8 Pro | The official app's frame, and tried on a real pair (`ProtocolSelfTest.java` L56, `README.md` L17-L20) | `00 01 05 06 0A`: BL L13, list L1362; `05` in the official app's log (`ProtocolSelfTest.java` L46) | No | Single and triple `01`-`05 08` (BL L64, L85; list L1272, L1292); double `01`-`05` (BL L75, list L1282) |
-| Xiaomi OpenWear Pro | None on the model | Read only: this app has no name for the standard preset (`15`), so there would be no way back | No | Taps `01`-`05 08`: BL L35-L57, list L1459-L1494 |
+| Xiaomi OpenWear Pro | None on the model | In the next table | No | Taps `01`-`05 08`: BL L35-L57, list L1459-L1494 |
 
-Touch and hold changes on the 6 Play only. On the others it offers the voice assistant, noise control and none, and the
-sources swap the first and the last.
+### Opened since 2026-12-25
+
+Since that day one official source is enough, or two separate ones where nothing official exists. Every row here rests on something
+official: the product list of the maker's app (Xiaomi Earbuds 1.39.0), which says for each model, by its ids, the presets, the
+actions of each gesture and the noise control it has. The entries are data in `xiaomi/evidence.rs`, each with the model's code and
+the function in that list and the line of the public copy, and a test fails one that has neither. How a change is written was
+settled on real pairs of the family ("Sent" above) and is the same in the app (PairFree `docs/xiaomi/PROTOCOL.md`, sections 5 and
+6: `FunctionConfigImpl.updateNoise`, `DeviceConfigSoundEffect`, `GestureType`).
+
+"Tried" names the project that made the change on a real pair of that model. Where it says "no", nobody that we know of has, and
+the app and `dcx` say so and that the change comes from Xiaomi's own list.
+
+| Model (code in the list) | Noise control | Presets | Taps (double; triple) | Touch and hold | Tried |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Redmi Buds 4 (`l77g`) | Three modes | None on the model | `01 02 03`; `02`-`05` | `00 06` | No |
+| Redmi Buds 4 Pro (`l76g`) | Three modes | `00 06 05 01` | `01 02 03`; `02`-`05` | `00 06` | No |
+| Redmi Buds 4 Active (`m79arg`) | None on the model | None | None | None | Low latency (function 3011): no |
+| Redmi Buds 5 (`n77g`) | Three modes | `00 06 05 01` | single all; `01 02 03`; `02`-`05` | `00 06` | Noise control and presets: Xiaomi-Buds. The rest: no |
+| Redmi Buds 5 Pro (`n76g`) | Above | Above | Above | `00 06` | No |
+| Redmi Buds 6 (`o77g`) | Three modes | `00 06 05 01` | All | `00 06` | web1n: "fully tested" |
+| Redmi Buds 6 Active (`n79g`) | None on the model | `00 06 05 01 07` | All | Shown only: one action beside a photo | No |
+| Redmi Buds 6 Lite (`n79ag`) | Above | Above | All | `00 06` | No |
+| Redmi Buds 6 Play (`n79bg`) | None on the model | Above | Above | `00 08`, and `01`-`05` as before | redmi-buds-linux `PROTOCOL.md` L381 |
+| Redmi Buds 6 Pro (`o76gl`) | Above | Above | `08` on the double tap | `00 06` | No |
+| Redmi Buds 8 (`p77g`) | Three modes | Closed | All | `08 00 06` | Noise control and a tap: redmi-buds-bar's recording. Touch and hold: no |
+| Redmi Buds 8 Active (`p79g`) | None on the model | Closed | All | `08 00` | mebuds, whose list was checked against the app's screens |
+| Redmi Buds 8 Lite (`p79ag`) | Three modes | Closed | Above | `08 00 06` | BudsPanel |
+| Redmi Buds 8 Pro (`p76gl`) | Above | Above | `08` on the double tap | `08 00 06` | xiaomi-buds-watch-control `README.md` L22: each gesture changed and read back |
+| Xiaomi Buds 3 (`k75g`), 3T Pro (`k73ag`) | Three modes | None | `03 04`; `02 05` | `00 06` | No |
+| Xiaomi Buds 4 Pro (`l71g`) | Three modes | Shown only: by firmware | `03 04`; `02 05` | `00 06` | No |
+| Xiaomi Buds 5 (`n75g`) | Off and noise cancelling | Shown only: by firmware | All | `00 06` | No |
+| Xiaomi Buds 6 (`p75g`) | Off and noise cancelling | `15 0E 0F 0D 01 06 0A` | All | `08 00 06` | No |
+| Xiaomi OpenWear (`n74ag`) | None on the model | `00 06 01` | All | `00 06` | XiaomiPods |
+| Xiaomi OpenWear Pro (`o74g`) | None on the model | `15 0E 0F 01 06` | Above | `08 00` | BudsLink `583a2a9`, by the owner of a pair |
+
+"All" is `01`-`05` and `08` on the single, double and triple tap. Presets: `0B` Classic, `0C` Audiophile, `0D` less bass, `0E`
+Harman, `0F` Harman Master, `15` balanced.
+
+- **Touch and hold.** `00` is the voice assistant, `06` noise control and `08` nothing. The app's `GestureType` says so
+  (PairFree L60, redmi-buds-linux `src/settings.rs` L168-L189). OpenXia's reading of it (L204-L220) has `06` and `08` alike and
+  calls `00` "unset"; real pairs settle that: the app shows "none" and "voice assistant" for the two values a real 8 Active has
+  (mebuds `features.py` L155-L166), and `00` to `05` and `08` work on a real 6 Play. BudsLink's model files swap `00` and `08`
+  on some models, so they are wrong there.
+- **Left out.** `09`, a photo: on a real 6 Play it changes the other gesture of the earbud too. `0A`, a recording, and `0C`,
+  subtitles, need the Xiaomi app. A list with one action beside these is shown only (6 Active touch and hold, 4 Pro single press).
+- **Transparency.** The list gives the Xiaomi Buds 5 and 6 function 1002 (noise cancelling) and neither 1004 nor 1005
+  (transparency), so they are offered off and noise cancelling.
+- **Presets by firmware.** The list gives the Xiaomi Buds 5 `00` before firmware 3.0.7.6 and `0E` after it, the Redmi Buds 6
+  `0A` from 1.1.5.1, and the Xiaomi Buds 4 Pro its presets from 2.5.6.4 (MiBudsClient `assets/device_catalog.json`, `fcce0e7`,
+  the server's reply; PairFree joins the lists of all firmwares, and has the one of the 4 Pro empty). Earbuds of this family
+  store and confirm presets they do not have (redmi-buds-linux `PROTOCOL.md` L400-L425), so a read-back would not show the
+  mistake. The presets of the Xiaomi Buds 5 and 4 Pro are therefore shown and not changed, and the Redmi Buds 6 is not offered `0A`.
+- **What the earbuds list themselves.** They list their gestures (config `0002`), and only those they list have a control. No
+  message of this family that a source describes lists the presets, the modes or the actions they offer.
+- **A value the app could not set again** is not replaced on these models: a preset or an action outside the model's list stays
+  until it is changed in the Xiaomi app.
+
+**Stays closed, although the list has it.**
+
+- The presets of the Redmi Buds 8, 8 Active and 8 Lite: the list calls the standard one `15`, a real 8 Active has `00` (mebuds),
+  and so has BudsLink's file of the 8 Lite.
+- Everything on the Xiaomi Buds 5 Pro: a real pair closed the link on frames of this protocol and took its noise control in
+  another one (ncr/omarchy-headphones `PROTOCOL.md` L1017-L1048, `beb14a2`, on its serial port service).
+- Everything on the Xiaomi Clip: a real one answered nothing after the handshake (JackWPP/MiPods `research/record/findings.md`).
+- The Redmi Headphones Neo: no source shows what its battery bytes are, and its button is another message.
+
+**Not in the list:** low latency of the Redmi Buds 5 Pro and 6 Pro; the gestures of the Redmi Buds 3 Pro; every setting of the
+models that read their battery only.
 
 ## Never sent
 
@@ -211,12 +290,11 @@ updates nobody asked for.
 
 - **Silence check.** None (rule H6): nobody has shown that idle earbuds of every model answer a request. Quiet earbuds
   stay connected.
-- **Models without a capture.** Only the 3 Pro, 6 Lite, 6 Play, 6 Pro and 8 Pro were seen with a real pair. The other
+- **Models without a capture.** Only the models marked in the tables above were seen with a real pair. The other
   models' handshake and target info are the family's. If some firmware answers differently, `dcx status` shows the
   handshake error or "not reported".
-- **Changes with one source.** Noise control, presets and gestures of the models that only read them (Redmi Buds 4,
-  4 Pro, 5, 6, 6 Active, 8, 8 Active; Xiaomi Buds 3, 3T Pro, 4 Pro, 5, 5 Pro, 6; OpenWear, Clip) are in the vendor's
-  list alone. A capture of the official app changing one of them would do.
+- **Changes nobody tried.** Those marked "no" above. A recording of the official app changing noise control or touch and hold on
+  one of these models would settle it.
 - **Not done yet.** Noise control levels, automatic noise cancelling, spatial audio, dual connection and automatic
   answering are in several of the sources above. The app has no setting for them on these earbuds.
 - **One connection.** The earbuds accept one control connection. The Xiaomi Earbuds app must be closed.

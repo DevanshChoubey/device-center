@@ -63,7 +63,8 @@ fn the_listing_names_the_model_and_what_can_be_done() {
     for (name, parts, settings) in [
         ("JBL Live 770NC", 1, SettingsSupport::CliOnly),
         ("JBL Wave Buds 2", 3, SettingsSupport::CliOnly),
-        ("JBL TUNE BUDS", 3, SettingsSupport::ReadingsOnly),
+        ("JBL TUNE BUDS", 3, SettingsSupport::CliOnly),
+        ("JBL Tune Buds 2", 3, SettingsSupport::CliOnly),
     ] {
         let s = kind(name, &[]).snapshot(id, None, None);
         assert_eq!((s.model, s.brand), (Some(name), Some(Brand::Jbl)));

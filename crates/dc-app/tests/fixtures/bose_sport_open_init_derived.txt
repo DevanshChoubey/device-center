@@ -1,0 +1,12 @@
+# provenance: derived-upstream
+# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one), commit c7d169b
+# model: Sport Open Earbuds
+# address: 02:00:00:00:00:01
+# name: Gym Buds
+# note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, and subscribes notification block 2 and not block 4 (docs/bose-id-audit.md)
+0 out 09 02 02 05 01 00 00 02 27
+20 in 09 02 03 04 00 00 02 27
+21 out 00 05 01 00
+41 in 00 05 03 05 37 2e 38 2e 39
+42 out 02 02 01 00
+62 in 02 02 03 0c 46 00 00 02 41 00 00 01 32 00 00 03

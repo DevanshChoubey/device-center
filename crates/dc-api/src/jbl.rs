@@ -16,6 +16,7 @@ pub use dc_protocol::jbl::messages::{
     Equalizer, NoiseMode, POWER_OFF_MINUTES, PowerOff, SpatialSound, VoiceAware,
 };
 
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, DeviceSnapshot, SettingsSupport};
 
@@ -273,6 +274,20 @@ fn model_of(s: &DeviceSnapshot) -> Option<&'static JblModel> {
 #[must_use]
 pub fn settable_modes(s: &DeviceSnapshot) -> &'static [NoiseMode] {
     model_of(s).map_or(&[], |m| m.noise_modes)
+}
+
+/// Which of the changes offered on `s` nobody is known to have tried on its model, in a sentence.
+#[must_use]
+pub fn not_tried(s: &DeviceSnapshot) -> Option<String> {
+    // over Fast Pair none of them is offered
+    if s.jbl.as_ref()?.link_refused.is_some() {
+        return None;
+    }
+    let what = model_of(s)?.untried?;
+    let verb = if what == "a change" { "" } else { "to change " };
+    Some(format!(
+        "{NOT_TRIED_START} {verb}{what} on this model yet. A change counts only when the earbuds confirm it."
+    ))
 }
 
 /// What a front end can do with the settings of `model`.

@@ -344,9 +344,9 @@ impl Request {
             Self::SetBass { on, level } => vec![u8::from(*on), level.saturating_mul(2)],
             Self::SetLatency(on) => vec![if *on { 1 } else { 2 }, 0],
             Self::SetInEar(on) => vec![1, 1, u8::from(*on)],
-            Self::SetPersonalizedAnc(on) | Self::SetSpatial(on) | Self::SetDual(on) => {
-                vec![u8::from(*on)]
-            }
+            Self::SetPersonalizedAnc(on) | Self::SetDual(on) => vec![u8::from(*on)],
+            // The second byte is head tracking, which this app does not switch.
+            Self::SetSpatial(on) => vec![u8::from(*on), 0],
             Self::SetCustomEq { curve, bands } => custom_eq::payload(*curve, *bands),
             Self::SetGesture(write) => write.payload(),
         }

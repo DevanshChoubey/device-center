@@ -27,6 +27,14 @@ const SPECTRUM: u8 = 3;
 const WAVE: u8 = 4;
 const REACTIVE: u8 = 5;
 
+/// Which way a wave goes, and how fast: from left to right, and the speed that `OpenRazer` always sends and the maker's app
+/// calls medium.
+const WAVE_WAY: [u8; 2] = [1, 0x28];
+/// How long a key stays lit after it was pressed: medium, of 1 to 3.
+const REACTIVE_SPEED: u8 = 2;
+/// The keys of a keyboard: the only light with these two effects here.
+const KEYS_LED: u8 = 5;
+
 /// The mouse's number of a light.
 pub(super) fn led(zone: LightZone) -> Option<u8> {
     LEDS.iter().find(|l| l.0 == zone).map(|l| l.1)
@@ -76,6 +84,14 @@ pub(super) fn set_light(profile: u8, zone: LightZone, light: Light) -> Option<Co
         (LightEffect::Spectrum, None, None) => plain(SPECTRUM),
         (LightEffect::Static, Some(colour), None) => coloured(STATIC, 0, colour),
         (LightEffect::Breathing, Some(colour), None) => coloured(BREATHING, 1, colour),
+        (LightEffect::Wave, None, None) if led == KEYS_LED => {
+            let [way, speed] = WAVE_WAY;
+            (6, vec![profile, led, WAVE, way, speed])
+        }
+        (LightEffect::Reactive, Some(c), None) if led == KEYS_LED => (
+            9,
+            vec![profile, led, REACTIVE, 0, REACTIVE_SPEED, 1, c.r, c.g, c.b],
+        ),
         (
             LightEffect::Off
             | LightEffect::Static
@@ -100,6 +116,10 @@ pub(super) fn may_be_sent(length: u8, a: &[u8]) -> bool {
         (6, OFF | SPECTRUM) => end(3),
         (9, STATIC) => (at(3), at(4), at(5)) == (0, 0, 1) && end(9),
         (9, BREATHING) => (at(3), at(4), at(5)) == (1, 0, 1) && end(9),
+        (6, WAVE) => at(1) == KEYS_LED && [at(3), at(4)] == WAVE_WAY && end(5),
+        (9, REACTIVE) => {
+            at(1) == KEYS_LED && (at(3), at(4), at(5)) == (0, REACTIVE_SPEED, 1) && end(9)
+        }
         // An open list: the effects that are not sent.
         _ => false,
     };

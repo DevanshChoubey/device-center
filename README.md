@@ -46,23 +46,23 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 
 | Brand | Models recognised | Settings can be changed on |
 | :--- | :--- | :--- |
-| Sony | 25 | 23: noise control, equalizer and more |
-| Samsung Galaxy Buds | 13 | 13: noise cancelling or ambient sound; the equalizer on 8 |
+| Sony | 26 | 25: noise control, equalizer and more |
+| Samsung Galaxy Buds | 13 | 13: noise cancelling or ambient sound; the equalizer on 11 |
 | Apple AirPods, Beats (Linux only) | 31 | 15: the noise control mode |
-| Bose | 21, of these 4 by name only | 11 |
-| Nothing, CMF | 21 | 19: noise control, equalizer and more, by model |
-| OnePlus | 32 | 18, and noise control on 1 more |
-| OPPO | 58 | 13, and noise control on 2 more |
-| realme | 45 | 21 |
-| Soundcore | 41, of these 25 by name only | 8 |
-| Xiaomi, Redmi | 38 | 8 |
+| Bose | 21, of these 4 by name only | 12 |
+| Nothing, CMF | 21 | 21: noise control, equalizer and more, by model |
+| OnePlus | 32 | 18, and some settings on 13 more |
+| OPPO | 58 | 13, and some settings on 37 more |
+| realme | 45 | 23, and some settings on 11 more |
+| Soundcore | 41, of these 13 by name only | 17 |
+| Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | Pro, Pro 2, 2a | all 3: noise control, equalizer |
-| Sennheiser | 9 | 6 |
-| Huawei | 32, of these 11 by name only | 14 |
-| Honor | 13, of these 10 by name only | 2: noise control |
+| Sennheiser | 9 | 9 |
+| Huawei | 32, of these 1 by name only | 26 |
+| Honor | 13, of these 8 by name only | 2: noise control |
 | vivo, iQOO | 43, of these 38 by name only | 5 |
-| Jabra | 33, of these 29 by name only | 2: noise control, equalizer |
-| JBL (Linux only) | 4 | 3: noise control |
+| Jabra | 33, of these 27 by name only | 5: noise control, and the equalizer on 3 |
+| JBL (Linux only) | 5 | 5: noise control |
 | Edifier | 42, of these 28 by name only | 11: noise control |
 | Cambridge Audio | 8, of these 7 by name only | 1: the Melomania A100 |
 | Others with Google Fast Pair | No list | Noise control, if the device takes it |
@@ -78,11 +78,11 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
 | Razer keyboards, keypads | 41 | 41: lights, polling rate or keys |
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
-| SteelSeries mice, keyboards | 18 | 9: DPI, polling rate, buttons, keys or brightness |
+| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel. Mice by receiver: DPI, polling rate, sleep time |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
 | Corsair mice, keyboards | 9 | 2: the DPI steps of the Ironclaw RGB and Nightsword RGB |
-| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair (not on macOS) | 19 | 13: sidetone or power-off time |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair (not on macOS) | 24 | 16: sidetone or power-off time |
 
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 

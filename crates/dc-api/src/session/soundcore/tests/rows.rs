@@ -161,7 +161,40 @@ const TRIED: [SoundcoreSetting; 13] = [
     }),
 ];
 
-/// What each model answers to [`TRIED`], written out here. `None` is a setting it takes, which `recorded.rs` writes and confirms.
+/// The settings of [`TRIED`] that a model takes on the word of two sources without a recording of the vendor's app, written out here
+/// (docs/soundcore-id-audit.md, "Changes opened under the rule of two sources"). `opened.rs` writes and confirms them. A prompt or a type that its
+/// recorded firmware or mode does not take is not here.
+fn opened(name: &str) -> Option<&'static [usize]> {
+    // the places in `TRIED`
+    const TONE: usize = 0;
+    const GAMING: usize = 1;
+    const SURROUND: usize = 2;
+    const PROMPT: usize = 3;
+    const OFF: usize = 4;
+    const TYPE: usize = 5;
+    const LEVEL: usize = 6;
+    const KIND: usize = 7;
+    const WIND: usize = 9;
+    const PRESET: usize = 10;
+    const CURVE: usize = 11;
+    Some(match name {
+        "Space 2" | "Space Q45" => &[],
+        "Liberty 4" => &[WIND],
+        "Liberty 5" => &[GAMING],
+        "Liberty 4 Pro" => &[PROMPT, OFF, WIND],
+        "Space One Pro" => &[OFF],
+        "Liberty 3 Pro" => &[TONE, KIND],
+        "Sport X20" => &[TONE, SURROUND, OFF],
+        "V20i" => &[GAMING, OFF],
+        "R60i NC" => &[TONE, OFF, TYPE, LEVEL, KIND, WIND],
+        "Space One" => &[TYPE, LEVEL],
+        "Life P3" => &[KIND, PRESET, CURVE],
+        "Life Q30 / Q30" => &[PRESET, CURVE],
+        _ => return None,
+    })
+}
+
+/// What each other model answers to [`TRIED`], written out here. `None` is a setting it takes, which `recorded.rs` writes and confirms.
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
     use SoundcoreSetting as S;
     const NO_COMMAND: &str = "not confirmed on this model yet, so Device Center only shows it";
@@ -190,8 +223,8 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Space A40", S::Transport(_)) => return lacks("transport mode"),
         // the state these tests read, a3936_05.33.txt, has 0 where the recorded earbuds have ff (`recorded.rs` has their writes)
         ("Space A40", S::EqPreset(_) | S::EqCustom(_)) => {
-            "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
-             their equalizer: that could damage a hearing profile"
+            "this device reports HearID data, and it is not known how to send that back, so this app does not change its \
+             equalizer: that could damage a hearing profile"
         }
         ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
         ("P30i / R50i NC", S::Transparency(_)) => {
@@ -205,10 +238,6 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::AutoPowerOff(_)) => return lacks("auto power off"),
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
-        // two sources have the mode for these, and no recording of a write (docs/soundcore-id-audit.md)
-        ("Liberty 4" | "Life Q30 / Q30" | "Space One Pro" | "Liberty 4 Pro", _) => {
-            "the noise control mode is the only setting of this model that this app changes yet"
-        }
         _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })
@@ -225,7 +254,18 @@ pub(super) async fn read_session(model: &'static SoundcoreModel, capture: &str) 
     );
     let mut h = start_model(model, &text, None).await;
     let s = h.until("the state", |s| read_at(s, snapshot_at(140))).await;
-    for setting in TRIED {
+    for (i, setting) in TRIED.into_iter().enumerate() {
+        if let Some(taken) = opened(model.name) {
+            if !taken.contains(&i) {
+                let answer = h.set(Setting::Soundcore(setting)).await.await.unwrap();
+                let refused = matches!(
+                    answer,
+                    Err(ApiError::NotSupported { .. } | ApiError::FeatureNotOnModel { .. })
+                );
+                assert!(refused, "{} {setting:?}: {answer:?}", model.name);
+            }
+            continue;
+        }
         let Some(refused) = refusal_of(model, setting) else {
             continue;
         };
@@ -301,7 +341,7 @@ async fn a_space_a40_is_read() {
 
 // observed, second hand: dc-protocol captures/a3952_04.96.txt, the values of its `the_liberty_3_pro_state`.
 #[tokio::test(start_paused = true)]
-async fn a_liberty_3_pro_is_read_and_not_written() {
+async fn a_liberty_3_pro_is_read() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3952_04.96.txt");
     let s = read_session(row([0x39, 0x52]), capture).await;
     let at = snapshot_at(140);
@@ -332,6 +372,43 @@ async fn a_liberty_3_pro_is_read_and_not_written() {
     let none = Some("not available on Liberty 3 Pro");
     assert_eq!(unsupported(&r.multipoint), none);
     assert_eq!(unsupported(&r.hosts), none);
+}
+
+// observed, second hand: the states that owners posted, from dc-protocol; its `captures/issues.rs` has their values. Each session asks for the state
+// alone and shows the level.
+#[tokio::test(start_paused = true)]
+async fn every_state_of_an_owner_is_read() {
+    macro_rules! capture {
+        ($file:literal) => {
+            include_str!(concat!(
+                "../../../../../dc-protocol/src/soundcore/captures/",
+                $file
+            ))
+        };
+    }
+    for (code, capture, part, percent) in [
+        ([0x39, 0x44], capture!("a3944_02.27.txt"), Part::Left, 100),
+        ([0x39, 0x48], capture!("a3948_24.56.txt"), Part::Right, 100),
+        ([0x39, 0x49], capture!("a3949_19.43.txt"), Part::Left, 60),
+        ([0x39, 0x39], capture!("a3939_12.14.txt"), Part::Left, 80),
+        ([0x38, 0x76], capture!("a3876_03.15.txt"), Part::Right, 60),
+        ([0x11, 0x01], capture!("d1101_01.28.txt"), Part::Left, 100),
+        ([0x12, 0x02], capture!("d1202_01.83.txt"), Part::Case, 40),
+        ([0x20, 0x2c], capture!("d1202c_04.89.txt"), Part::Case, 100),
+        ([0x13, 0x01], capture!("d1301_01.88.txt"), Part::Left, 50),
+        ([0x30, 0x05], capture!("a3005_01.21.txt"), Part::Single, 80),
+        ([0x30, 0x35], capture!("a3035_06.90.txt"), Part::Single, 80),
+        ([0x30, 0x40], capture!("a3040_06.34.txt"), Part::Single, 60),
+    ] {
+        let model = row(code);
+        let s = read_session(model, capture).await;
+        assert_eq!(
+            level(part_battery(&s, part)),
+            Some(percent),
+            "{}",
+            model.name
+        );
+    }
 }
 
 // observed, second hand: dc-protocol captures/a3955_01.61.txt, the values of its `the_p40i_state`. The low

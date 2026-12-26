@@ -42,7 +42,8 @@ pub enum NameMatch {
 // from deviceConfigs/<model>.js at c7d169b). The upstream files were not re-read for this list.
 // LinkBuds Clip: observed, its protocol info reply is a v2 one (mos9527 tests/WF-LC900-2.0.3).
 // WH-1000XM4C: observed, a real one offers the v2 service (duckysilicon/BudsLink 61fb995).
-const SONY_V2_NAMES: [&str; 12] = [
+// WH-CH520: two owners' programs speak v2 to a real one (docs/sony-id-audit.md).
+const SONY_V2_NAMES: [&str; 13] = [
     "LinkBuds Clip",
     "LinkBuds Fit",
     "LinkBuds S",
@@ -54,6 +55,7 @@ const SONY_V2_NAMES: [&str; 12] = [
     "WH-1000XM4C",
     "WH-1000XM5",
     "WH-1000XM6",
+    "WH-CH520",
     "WH-CH720N",
 ];
 

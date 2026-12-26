@@ -65,13 +65,31 @@ const LAYOUT_NOT_PORTED: &str =
 /// the action for both, so it would not show up.
 const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
 
-/// The same for the equalizer of the Space A40: the recording has both earbuds connected, and `OpenSCQ30` offers no change without them.
-pub(super) const EQUALIZER_ONE_EARBUD: &str =
+/// The same for the equalizer of a model whose write carries `HearID`: the recording has both earbuds connected, and `OpenSCQ30` offers no
+/// change without them.
+const EQUALIZER_ONE_EARBUD: &str =
     "take both earbuds out of the case to change the equalizer of this model";
 
-/// Why the equalizer of the Space A40 is not changed when its `HearID` bytes are not the recorded ones.
-pub(super) const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
-                            change their equalizer: that could damage a hearing profile";
+/// A change of the equalizer while `HearID` is on: no source shows what the device plays then.
+pub(super) const HEAR_ID_ON: &str =
+    "HearID is on, and this app does not change the equalizer while it is";
+
+/// The earbuds turn spatial audio off when the equalizer changes (`OpenSCQ30` `d1202/modules/equalizer/state_modifier.rs:113-117`, and seen on a real
+/// R60i NC), and this app has no reading for it, so the change would do more than it says.
+const SPATIAL_AUDIO_ON: &str = "spatial audio is on, and a change of the equalizer would turn it off: turn it off in the Soundcore app first";
+
+/// Why the equalizer is not changed when the `HearID` bytes are not those of a device without a test.
+pub(super) const HEARING_TEST: &str = "this device reports HearID data, and it is not known how to send that back, so this app does not change its \
+                            equalizer: that could damage a hearing profile";
+
+/// Why no equalizer write that carries `HearID` is built on `state`, whatever those bytes are.
+pub(super) fn hearing_off(state: &State) -> Option<&'static str> {
+    match (state.earbud_link, state.spatial_audio) {
+        (Some((_, connected)), _) if connected != 1 => Some(EQUALIZER_ONE_EARBUD),
+        (_, Some(on)) if on != 0 => Some(SPATIAL_AUDIO_ON),
+        _ => None,
+    }
+}
 
 /// Why the equalizer is not changed when its block has no channel to carry the change on.
 pub(super) const NO_CHANNEL: &str = "these earbuds report no equalizer channel to carry the change";
@@ -122,8 +140,8 @@ pub(super) struct Carry<'a> {
     pub(super) sound_modes: Option<&'a SoundModes>,
     /// The equalizer block as the state reported it.
     pub(super) equalizer: Option<&'a EqBlock>,
-    /// The `HearID` bytes as the state reported them, and whether both earbuds were connected, on a model whose write needs them.
-    pub(super) hearing: Option<(HearingBytes, bool)>,
+    /// The `HearID` bytes as the state reported them, and why no write is built on that state, on a model whose write needs them.
+    pub(super) hearing: Option<(HearingBytes, Option<&'static str>)>,
     /// The noise control cycle byte as the state reported it.
     pub(super) cycle: Option<u8>,
 }
@@ -395,21 +413,23 @@ fn equalizer(
     change: EqChange,
 ) -> Result<(Request, Want), ApiError> {
     usable(&r.equalizer, EQUALIZER)?;
-    if let Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
+    if let Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(..))) = model.layout.equalizer {
         let want = change
             .state()
             .map_err(|e| refusal(&MessageError::Equalizer(e), model.name))?;
-        let request = if let Some((_, EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
-            let (hearing, both) = carry
+        let request = if let Some((_, EqLayout::ShownWithHearing(..))) = model.layout.equalizer {
+            let (hearing, off) = carry
                 .hearing
                 .ok_or(ApiError::StateUnknown { feature: EQUALIZER })?;
-            if !both {
-                return Err(ApiError::NotSupported {
-                    reason: EQUALIZER_ONE_EARBUD,
-                });
+            if let Some(reason) = off {
+                return Err(ApiError::NotSupported { reason });
             }
             Request::SetEqualizerWithHearing { change, hearing }
         } else {
+            let on = |r: &WriteState<EqState>| matches!(r.shown(), EqState::HearId { .. });
+            if r.equalizer.value().is_some_and(on) {
+                return Err(ApiError::NotSupported { reason: HEAR_ID_ON });
+            }
             Request::SetEqualizerDrc(change)
         };
         return Ok((request, Want::Equalizer(want)));
@@ -694,6 +714,7 @@ impl Session {
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
             | Setting::TenBandEqBands(_)
+            | Setting::TenBandEqPreset(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

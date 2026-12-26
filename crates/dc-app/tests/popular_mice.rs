@@ -116,6 +116,39 @@ fn a_second_layer_that_no_button_reaches_says_so() {
     assert!(told);
 }
 
+// The coordinator's decision of 2026-12-26 for the WoW Edition of the Aerox 9; the sentence is that of the protocol crate.
+#[test]
+fn what_is_left_out_of_a_model_is_said_once() {
+    let mut s = superlight_2();
+    let why = "The polling rate and the buttons are not shown: a made-up reason.";
+    let (rig, _) = page(s.clone());
+    assert!(!painted(&rig).iter().any(|t| t.contains(why)));
+    s.settings.as_mut().unwrap().left_out = Some(why);
+    let (rig, _) = page(s.clone());
+    let shown = painted(&rig);
+    assert_eq!(
+        shown.iter().filter(|t| t.contains(why)).count(),
+        1,
+        "{shown:?}"
+    );
+    assert!(dc_api::input_devices::json_device(&s).contains("\"left_out\""));
+}
+
+// The sentence: the coordinator's decision of 2026-12-26 for most Razer Vipers.
+#[test]
+fn a_second_layer_that_is_left_alone_says_why() {
+    let mut s = superlight_2();
+    let buttons = s.keys.as_mut().unwrap();
+    buttons.layer_not_tried = false;
+    buttons.layer_unsure = true;
+    let (rig, _) = buttons_of(&s);
+    let shown = painted(&rig);
+    let why = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked \
+               about layer 2.";
+    assert!(shown.iter().any(|t| t.contains(why)), "{shown:?}");
+    assert!(dc_api::input_devices::json_device(&s).contains("\"layer_unsure\""));
+}
+
 #[test]
 fn everything_that_goes_back_is_named() {
     let (mut rig, _) = buttons_of(&g502_hero());

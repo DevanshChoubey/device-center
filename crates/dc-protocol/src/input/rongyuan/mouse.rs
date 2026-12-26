@@ -200,10 +200,13 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
@@ -604,10 +607,13 @@ impl Talk {
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::WheelStage
             | InputField::KeyLight
             | InputField::ScrollReversed
+            | InputField::KeysLit
+            | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
@@ -690,6 +696,7 @@ impl Dialog for Talk {
         let seen = self.mouse.is_some_and(|m| mice::SEEN.contains(&m.id));
         let new = |o: &&Offer| o.read_only.is_none() && !seen && self.goal == Goal::Read;
         Settings {
+            new_effects: Vec::new(),
             values: due.into_iter().map(|f| (f, self.value(f))).collect(),
             not_tried: offers.iter().filter(new).map(|o| o.field).collect(),
             offers,

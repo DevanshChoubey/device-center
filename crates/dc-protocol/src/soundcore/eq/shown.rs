@@ -8,7 +8,7 @@
 
 use super::{
     Channel, EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqChange, EqError, EqPreset, EqState,
-    HearIdKind, HearingBytes, PRESET_CUSTOM, band_byte, drc_channel,
+    HearIdKind, HearingBytes, HearingWrite, PRESET_CUSTOM, band_byte, drc_channel,
 };
 
 /// Where the `HearID` bytes are, from the start of the equalizer.
@@ -18,6 +18,20 @@ pub struct HearIdAt {
     pub switch: usize,
     /// The type and the favourite genre. `None`: there is only the result of the test.
     pub kind_and_genre: Option<(usize, usize)>,
+    /// `ff` in the switch says that the model has no test: recorded states of the Life P3 and the P31i have `ff` in the whole block. On
+    /// any other model it says nothing.
+    pub ff_is_none: bool,
+}
+
+/// The set command of the equalizer of a model that carries nothing back, and what its body has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqSet {
+    /// `02 83`: the preset, one channel of ten bands, and the bands after compression.
+    Compressed,
+    /// The same with two channels: both curves, then both compressed ones. The Life P3.
+    CompressedTwice,
+    /// `02 81`: the preset and the eight bands. The Life Q30.
+    Plain,
 }
 
 /// How a state holds an equalizer.
@@ -31,6 +45,8 @@ pub struct EqFormat {
     pub hear_id: Option<HearIdAt>,
     /// The id of Bass Booster.
     pub bass_booster: u16,
+    /// How it is set, on a model the guard lets the command to.
+    pub set: EqSet,
 }
 
 /// The id of Bass Booster on some models, in place of 2.
@@ -44,8 +60,10 @@ impl EqFormat {
         hear_id: Some(HearIdAt {
             switch: 23,
             kind_and_genre: Some((48, 69)),
+            ff_is_none: false,
         }),
         bass_booster: 2,
+        set: EqSet::CompressedTwice,
     };
     /// One channel of ten bands: the P30i and the `AeroClip`.
     pub const ONE_CHANNEL: Self = Self {
@@ -53,6 +71,7 @@ impl EqFormat {
         channels: 1,
         hear_id: None,
         bass_booster: 2,
+        set: EqSet::Compressed,
     };
     /// The Q20i.
     pub const Q20I: Self = Self {
@@ -64,6 +83,25 @@ impl EqFormat {
         hear_id: Some(HearIdAt {
             switch: 14,
             kind_and_genre: Some((29, 40)),
+            ff_is_none: false,
+        }),
+        ..Self::Q20I
+    };
+    /// The same two channels on a model whose recorded state has `ff` where `HearID` is: the Life P3, the P31i and the R60i NC.
+    pub const MAYBE_HEAR_ID: Self = Self {
+        hear_id: Some(HearIdAt {
+            switch: 23,
+            kind_and_genre: Some((48, 69)),
+            ff_is_none: true,
+        }),
+        ..Self::TWO_CHANNELS
+    };
+    /// One channel of ten bands, its compressed copy, and `HearID` with two channels further on: the Space Q45.
+    pub const SPACE_Q45: Self = Self {
+        hear_id: Some(HearIdAt {
+            switch: 54,
+            kind_and_genre: Some((79, 110)),
+            ff_is_none: false,
         }),
         ..Self::Q20I
     };
@@ -74,8 +112,10 @@ impl EqFormat {
         hear_id: Some(HearIdAt {
             switch: 12,
             kind_and_genre: None,
+            ff_is_none: false,
         }),
         bass_booster: 2,
+        set: EqSet::Plain,
     };
 
     /// The id of a preset on this model; `None` for an unknown one.
@@ -101,7 +141,7 @@ impl EqFormat {
         out
     }
 
-    /// The body of the short set command for a change. The two bands that are not shown are 0 and -12 dB with a
+    /// The body of the set command ([`EqSet`]) for a change. The two bands that are not shown are 0 and -12 dB with a
     /// preset, and 0 with a custom curve, as the vendor's app sends them (`PairFree`
     /// `data/soundcore/reports/A3004_05.08.txt`, 46e760b).
     ///
@@ -109,7 +149,26 @@ impl EqFormat {
     /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
     pub fn set_body(&self, change: EqChange) -> Result<Vec<u8>, EqError> {
         let (id, channel) = self.id_and_channel(change)?;
-        Ok(Self::body(id, &channel))
+        Ok(match self.set {
+            EqSet::Compressed => Self::body(id, &channel),
+            EqSet::CompressedTwice => {
+                let mut out = id.to_le_bytes().to_vec();
+                for curve in [
+                    channel,
+                    channel,
+                    drc_channel(&channel),
+                    drc_channel(&channel),
+                ] {
+                    out.extend_from_slice(&curve);
+                }
+                out
+            }
+            EqSet::Plain => {
+                let mut out = id.to_le_bytes().to_vec();
+                out.extend(channel.iter().take(EDITABLE));
+                out
+            }
+        })
     }
 
     /// The preset id and the channel of a change, as in [`Self::set_body`].
@@ -146,6 +205,7 @@ impl EqFormat {
         if let Some(hear_id) = self.hear_id {
             match *bytes.get(hear_id.switch)? {
                 0 => {}
+                EQ_ABSENT if hear_id.ff_is_none => {}
                 1 => {
                     let (kind, genre) = match hear_id.kind_and_genre {
                         Some((kind, genre)) => (
@@ -195,8 +255,8 @@ pub enum EqLayout {
     Block,
     /// Read field by field. A write needs nothing of it.
     Shown(&'static EqFormat),
-    /// Read field by field, with the `HearID` bytes kept because a write carries them back: the Space A40.
-    ShownWithHearing(&'static EqFormat),
+    /// Read field by field, with the `HearID` bytes kept because a write carries them back.
+    ShownWithHearing(&'static EqFormat, &'static HearingWrite),
 }
 
 /// The equalizer of a state.
@@ -217,9 +277,9 @@ impl EqLayout {
         match self {
             Self::Block => EqBlock::decode(bytes).map(Equalizer::Block),
             Self::Shown(format) => format.decode(bytes).map(Equalizer::Shown),
-            Self::ShownWithHearing(format) => Some(Equalizer::ShownWithHearing(
+            Self::ShownWithHearing(format, write) => Some(Equalizer::ShownWithHearing(
                 format.decode(bytes)?,
-                HearingBytes::decode(bytes)?,
+                HearingBytes::decode(write, bytes)?,
             )),
         }
     }

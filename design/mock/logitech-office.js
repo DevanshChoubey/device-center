@@ -8,24 +8,38 @@ globalThis.OFFICE = (() => {
     inmaster: { name: "Logitech MX Master 3S", kind: "mouse", by: "bluetooth", tone: "#5b8def", pct: 60, office: true, dpi: { min: 200, max: 8000, step: 50, stages: 1 },
       zones: {}, effects: [], speeds: 0, vals: { dpi: "1000", wheel: "steps", release: "16", scroll: "off", thumb: "off" } },
     inergo: { name: "Logitech MX Ergo", kind: "mouse", by: "receiver", tone: "#8f6be8", pct: 45, office: true, zones: {}, effects: [], speeds: 0, vals: { pointer: "105" } },
-    inmxkeys: { name: "Logitech MX Keys S", kind: "keyboard", by: "bluetooth", tone: "#3a9fd0", pct: 75, office: true, zones: {}, effects: [], speeds: 0, vals: { fn: "off" } }
+    inmxkeys: { name: "Logitech MX Keys S", kind: "keyboard", by: "bluetooth", tone: "#3a9fd0", pct: 75, office: true, zones: {}, effects: [], speeds: 0, vals: { fn: "off" } },
+    /* The three rows of 2026-12-25: how strongly the wheel holds, the light of the keys as a whole, and performance mode. */
+    inforce: { name: "Logitech MX Anywhere 3", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 60, office: true, dpi: { min: 200, max: 4000, step: 50, stages: 1 },
+      zones: {}, effects: [], speeds: 0, vals: { dpi: "1000", wheel: "steps", release: "16", force: "50", scroll: "off" } },
+    inlit: { name: "Logitech MX Keys", kind: "keyboard", by: "receiver", tone: "#3a9fd0", pct: 75, office: true, zones: {}, effects: [], speeds: 0, vals: { fn: "off", lit: "on" } },
+    inperf: { name: "Logitech G305", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 82, office: true, dpi: { min: 200, max: 12000, step: 50, stages: 1 },
+      zones: {}, effects: [], speeds: 0, vals: { dpi: "800", poll: "1000", perf: "on" } }
   };
   const page = (d, x, { kr, dpiRows, foot }) => {
     const v = x.vals, taken = fv("in.taken", "") ? { readOnly: "Another program has taken this wheel over, so its direction can only be read here." } : {};
     const wheel = !v.wheel ? [] : [
       ...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: v.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
       ...kr({ type: "slider", key: "release", title: "A fast turn frees the wheel", sub: "How fast it must be. The wheel then turns freely until it stops.", value: v.release, min: 2, max: 50, words: speed }),
+      ...(v.force ? kr({ type: "slider", key: "force", title: "Wheel force", sub: "How strongly the wheel holds between its steps", value: v.force, min: 1, max: 100, words: p => p + "%" }) : []),
       ...kr({ type: "switch", key: "scroll", title: "Scroll the other way", sub: "A page moves the other way when the wheel turns. Your system can have a setting for it, too.", value: v.scroll, ...taken }),
-      ...kr({ type: "switch", key: "thumb", title: "Thumb wheel the other way", sub: "The same for the wheel at the thumb", value: v.thumb, ...taken })];
+      ...(!v.thumb ? [] : kr({ type: "switch", key: "thumb", title: "Thumb wheel the other way", sub: "The same for the wheel at the thumb", value: v.thumb, ...taken }))];
+    const lit = !v.lit ? "" : fgrp("Lighting", kr({ type: "switch", key: "lit", title: "Light of the keys", sub: "Off: the keys stay dark, and the light keys of the keyboard do nothing.", value: v.lit }));
+    const power = !v.perf ? "" : fgrp("Connection and power", [
+      ...kr({ type: "choice", key: "poll", title: "Polling rate", sub: "How often the mouse reports to the computer, in times a second", value: v.poll, options: ["125", "250", "500", "1000"].map(r => [r, r]), words: r => `${r} a second` }),
+      ...kr({ type: "switch", key: "perf", title: "Performance mode", sub: "Reacts as fast as it can and uses more battery. Off saves the battery.", value: v.perf })]);
     return `${v.pointer ? fgrp("Pointer", kr({ type: "slider", key: "pointer", title: "Pointer speed", sub: "How far the pointer goes when your hand moves. 100% is the usual speed.", value: v.pointer, min: 20, max: 195, words: p => p + "%" })) : ""}
       ${x.dpi ? fgrp("DPI", dpiRows) : ""}
       ${v.fn ? fgrp("Keys", kr({ type: "switch", key: "fn", title: "F1 to F12 without Fn", sub: "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other way round.", value: v.fn })) : ""}
-      ${UNB.keyLight(v, kr)}${wheel.length ? fgrp("Wheel", wheel, fv("in.taken", "") ? "" : "A change here can be lost when it is switched off.") : ""}<p class="footnote">${foot}</p>`;
+      ${UNB.keyLight(v, kr)}${lit}${power}${wheel.length ? fgrp("Wheel", wheel, fv("in.taken", "") ? "" : "A change here can be lost when it is switched off.") : ""}<p class="footnote">${foot}</p>`;
   };
   const scenes = sc => ({ "Mice and keyboards: Logitech for the office": {
     "in-office": ["MX Master 3S by Bluetooth", sc("inmaster")], "in-office-never": ["No turn frees the wheel", sc("inmaster", { "inmaster.release": "50" })],
     "in-office-wait": ["The wheel waits", sc("inmaster", { "inmaster.release": "16>30" })], "in-office-failed": ["The wheel did not confirm", sc("inmaster", { "inmaster.release": "16!30" })],
     "in-office-taken": ["Another program has the wheels", sc("inmaster", { "in.taken": "1" })], "in-office-gone": ["Not connected", sc("inmaster", { "in.state": "unplugged" })],
-    "in-office-ergo": ["MX Ergo: a pointer speed in place of DPI", sc("inergo")], "in-office-keys": ["MX Keys S by Bluetooth", sc("inmxkeys")] } });
+    "in-office-ergo": ["MX Ergo: a pointer speed in place of DPI", sc("inergo")], "in-office-keys": ["MX Keys S by Bluetooth", sc("inmxkeys")],
+    "in-office-force": ["MX Anywhere 3: how strongly the wheel holds", sc("inforce")], "in-office-force-wait": ["Wheel force waiting", sc("inforce", { "inforce.force": "50>75" })], "in-office-force-failed": ["Wheel force not confirmed", sc("inforce", { "inforce.force": "50!75" })],
+    "in-office-lit": ["MX Keys: the light on and off", sc("inlit")], "in-office-lit-wait": ["The light waits", sc("inlit", { "inlit.lit": "on>off" })], "in-office-lit-failed": ["The light did not confirm", sc("inlit", { "inlit.lit": "on!off" })],
+    "in-office-perf": ["G305: performance mode", sc("inperf")], "in-office-perf-wait": ["Performance mode waiting", sc("inperf", { "inperf.perf": "on>off" })], "in-office-perf-failed": ["Performance mode not confirmed", sc("inperf", { "inperf.perf": "on!off" })] } });
   return { devices, page, scenes };
 })();

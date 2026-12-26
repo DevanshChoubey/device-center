@@ -168,15 +168,13 @@ async fn v2_pause_write_confirmed() {
 
 #[tokio::test(start_paused = true)]
 async fn v2_voice_notifications_write_is_refused() {
-    // Turned off by the wire guard (rule H): BudsLink writes `48 03`, the other sources `48 01`, so
-    // the write is refused before any byte goes out (lockstep holds no exchange).
+    // The list of this device does not name them, so the write is refused before any byte goes out
+    // (lockstep holds no exchange). On a list that does: `super::voice`.
     let h = ready("").await;
     let outcome = h.set(Setting::VoiceNotifications(false)).await;
     assert_eq!(
         outcome.await.unwrap(),
-        Err(ApiError::NotSupported {
-            reason: disabled_reason(MessageType::Command2, 0x48, 0x03)
-        })
+        Err(ApiError::NotSupported { reason: NO_VOICE })
     );
     assert_eq!(h.state.borrow().voice_notifications, voice_off());
     settled(&h).await;
@@ -316,14 +314,16 @@ async fn v2_wind_refused_on_dual_type() {
 async fn v2_ten_band_eq_write_refused() {
     let mut h = start_v2(&xm6_init(), model("WH-1000XM6"), None).await;
     hosts_done(&mut h).await;
-    let refused = Err(ApiError::NotSupported { reason: TEN_BANDS });
+    let refused = Err(ApiError::NotSupported {
+        reason: TEN_BANDS_APART,
+    });
     let outcome = h.set(Setting::EqPreset(EqPreset::Bright)).await;
     assert_eq!(outcome.await.unwrap(), refused);
     let outcome = h.set(Setting::EqBands([0, 2, 3, 0, -1, 1])).await;
     assert_eq!(outcome.await.unwrap(), refused);
     // no frame went out (lockstep holds none), and the reading still says why
     quiet_after(&h, 1000).await;
-    assert_eq!(h.state.borrow().equalizer, unsupported(TEN_BANDS));
+    assert_eq!(h.state.borrow().equalizer, unsupported(TEN_BANDS_APART));
 }
 
 #[tokio::test(start_paused = true)]
@@ -457,6 +457,35 @@ async fn v2_ten_bands_are_written_and_confirmed_on_the_xm6() {
             TenBandEqualizer {
                 preset: TenBandPreset::Custom,
                 bands: TEN_GAINS,
+            },
+            1030
+        )
+    );
+}
+
+// provenance: as `TEN_BANDS_SET` for the exchange; `58 04 30 00` from the sources at `sony::v2::opened_tests`, the
+// curve of Heavy as a real one reported it (andreabedini/overheard 91b42ca
+// docs/protocol/10-live-device-readout.md L401). Framed by refit.py, not by our encoder.
+const HEAVY_SET: &str = "1000 out 3e 0c 01 00 00 00 04 58 04 30 00 9d 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 56 04 68 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 0e 57 04 30 0a 0a 0a 05 05 06 06 06 06 06 06 f2 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+#[tokio::test(start_paused = true)]
+async fn v2_a_ten_band_preset_is_chosen_and_confirmed_on_the_xm6() {
+    let text = format!("{}{HEAVY_SET}", xm6_init());
+    let mut h = start_v2(&text, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    let outcome = h.set(Setting::TenBandEqPreset(TenBandPreset::Heavy)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        ten_bands_of(&h),
+        value(
+            TenBandEqualizer {
+                preset: TenBandPreset::Heavy,
+                bands: [4, 4, -1, -1, 0, 0, 0, 0, 0, 0],
             },
             1030
         )

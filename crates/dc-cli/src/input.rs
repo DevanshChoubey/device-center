@@ -346,6 +346,9 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
         if let Some(text) = device.settings_not_tried() {
             say(&text)?;
         }
+        if let Some(why) = device.settings.as_ref().and_then(|s| s.left_out) {
+            say(why)?;
+        }
     }
     read.map_err(|e| failed(&e))?;
     Ok(0)
@@ -470,10 +473,13 @@ fn word(offer: &Offer) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst

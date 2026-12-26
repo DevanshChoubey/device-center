@@ -41,8 +41,11 @@
   const ACT = { play: "Play or pause", prev: "Previous track", next: "Next track", assist: "Voice assistant", none: "Nothing", cycle: "Noise control", ncoff: "Noise cancelling or off", troff: "Transparency or off", nctr: "Noise cancelling or transparency", up: "Volume up", down: "Volume down", vol: "Volume", lat: "Low latency", mute: "Mute microphone", hang: "Hang up", spatial: "Spatial audio", nexteq: "Next EQ preset" };
   const press = (key, title, value, acts, sub) => ({ type: "choice", key, title, value, sub, options: acts.split(" ").map(a => [a, ACT[a]]) });
   const BOTH = "One setting for both earbuds", HOLD = "cycle ncoff troff nctr assist none", BTN = "none cycle ncoff troff nctr assist spatial mute nexteq";
-  const side = (k, name) => [press(`${k}2`, `${name}: double press`, "next", "play prev next assist none"), press(`${k}3`, `${name}: triple press`, "prev", "prev next assist none"),
-    press(`${k}h`, `${name}: press and hold`, "cycle", HOLD, BOTH), press(`${k}d`, `${name}: double press and hold`, "none", "up down assist none")];
+  const side = (k, name, hold = HOLD, one = BOTH) => [press(`${k}2`, `${name}: double press`, "next", "play prev next assist none"), press(`${k}3`, `${name}: triple press`, "prev", "prev next assist none"),
+    press(`${k}h`, `${name}: press and hold`, "cycle", hold, one), press(`${k}d`, `${name}: double press and hold`, "none", "up down assist none")];
+  /* The presses and the hold of a model that names its own actions; `none`: a press can do nothing (approved 2026-12-26 by the coordinator, under the owner's delegation). */
+  const STEM = (k, name, hold, none = "", triple = true) => [press(`${k}2`, `${name}: double press`, "next", `prev next assist${none}`),
+    ...(triple ? [press(`${k}3`, `${name}: triple press`, "prev", `prev next assist${none}`)] : []), press(`${k}h`, `${name}: press and hold`, hold.split(" ")[0], hold + none)];
   const DIAL = "play next prev assist lat none";
   const paired = (word, list) => ({ title: "Paired devices", rows: list.map(([title, value]) => ({ type: "value", title, value })), note: `The list comes from the ${word}. Device Center only reads it.` });
 
@@ -52,8 +55,7 @@
       { id: "ntear", name: "Pocket Buds", model: "Nothing Ear", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "2.0.9.98" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [...noise(f), dash("Personalised noise cancelling", OFF)] },
-          { title: "Sound", rows: [eq("balanced", BASIC.filter(o => o[0] !== "voice" && o[0] !== "morebass")),
-            { type: "reason", text: "Voice and More bass are turned off for this model until they are checked on a real device." }, ...bass(f)] },
+          { title: "Sound", rows: [eq("balanced", BASIC), ...bass(f)] },
           { title: "Controls", rows: [wear, latency(), multi(f)] }] }) },
       { id: "ntear2", name: "Desk Buds", model: "Ear (2)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.101" },
         page: (d, f) => ({ groups: [
@@ -61,14 +63,13 @@
           { title: "Sound", rows: [eq("voice", BASIC)] },
           curve,
           { title: "Controls", rows: [wear, latency(), multi(f, RESTARTS)] },
-          { title: "Gestures", rows: [["Left: double press", "Next track"], ["Left: triple press", "Previous track"], ["Left: press and hold", "Noise control"], ["Right: double press", "Next track"], ["Right: triple press", "Previous track"], ["Right: press and hold", "Noise control"]].map(([title, value]) => ({ type: "value", title, value })),
-            note: ONLY }] }) },
+          { title: "Gestures", rows: [...STEM("l", "Left", "cycle ncoff troff nctr up down assist"), ...STEM("r", "Right", "cycle ncoff troff nctr up down assist")] }] }) },
       { id: "ntpro2", name: "Studio Buds", model: "CMF Buds Pro 2", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.70" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: noise(f) },
           { title: "Sound", rows: [eq("custom", CMF), ...bass(f), dash("Spatial audio", OFF)] },
           curve,
-          { title: "Controls", rows: [wear, latency(ONLY), multi(f, RESTARTS)] },
+          { title: "Controls", rows: [wear, latency(), multi(f, RESTARTS)] },
           { title: "Gestures", rows: [...side("l", "Left"), ...side("r", "Right"), press("c1", "Case dial: single press", "play", DIAL), press("c2", "Case dial: double press", "next", DIAL), press("c3", "Case dial: triple press", "prev", DIAL),
             press("ch", "Case dial: press and hold", "assist", "cycle ncoff troff nctr assist lat none"), press("ct", "Case dial: turn", "vol", "vol none"), press("cc2", "Case dial in a call: double press", "mute", "mute none"), press("cc3", "Case dial in a call: triple press", "hang", "hang none")] },
           paired("earbuds", [["Laptop", "This computer"], ["Work phone", "Paired"]])] }) },
@@ -84,18 +85,28 @@
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [noise3] },
           { title: "Sound", rows: [eq("pop", CMF), ...bass(f)] },
-          { title: "Controls", rows: [latency(), multi(f)] }] }) },
+          curve,
+          { title: "Controls", rows: [latency(), multi(f)] },
+          { title: "Gestures", rows: [...side("l", "Left", HOLD, ""), ...side("r", "Right", HOLD, "")] }] }) },
       { id: "ntneo", name: "Bus Buds", model: "CMF Buds Neo", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.69" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: noise(f) },
           { title: "Sound", rows: [eq("pop", CMF.filter(o => o[0] !== "dirac" && o[0] !== "custom")), sw("bass", "Enhanced bass", "on", undefined, ONLY), dash("Bass level", "Not known on this model yet"), dash("Spatial audio", OFF)] },
           { title: "Controls", rows: [latency(), multi(f)] },
-          { title: "Gestures", rows: [...side("l", "Left"), ...side("r", "Right")] }] }) },
+          { title: "Gestures", rows: [...side("l", "Left", "cycle nctr assist none", ""), ...side("r", "Right", "cycle nctr assist none", "")] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
-        page: () => ({ readOnly: "Device Center only shows the settings of this model. Change them in the Nothing X app.", groups: [
+        /* `kit.model: "shown"`: a model of which everything is only shown. None is left; the app still has the state. */
+        page: (d, f) => fv("kit.model") !== "shown" ? { groups: [
+          { title: "Sound", rows: [eq("balanced", BASIC)] }, { title: "Controls", rows: [latency(), multi(f)] },
+          { title: "Gestures", rows: [...STEM("l", "Left", "up down assist"), ...STEM("r", "Right", "up down assist")] }] } : ({ readOnly: "Device Center only shows the settings of this model. Change them in the Nothing X app.", groups: [
           { title: "Sound", rows: [eq("balanced", BASIC)] }] }) },
       { id: "ntclip", name: "Clip Buds", model: "CMF Clip Pro", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.4" },
-        page: () => ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
+        /* `kit.model: "named"`: a model that is only recognised. None is left; the app still has the state. */
+        page: (d, f) => fv("kit.model") !== "named" ? { groups: [
+          { title: "Sound", rows: [eq("pop", CMF.filter(o => o[0] !== "dirac" && o[0] !== "custom")),
+            { type: "reason", text: "Dirac and Custom are turned off for this model until they are checked on a real device." }, dash("Enhanced bass", OFF), dash("Spatial audio", OFF)] },
+          { title: "Controls", rows: [latency(), multi(f)] },
+          { title: "Gestures", rows: [...STEM("l", "Left", "up down assist", " none", false), ...STEM("r", "Right", "up down assist", " none", false)] }] } : ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
     ],
     scenes: {
       "nothing": ["Nothing Ear", { dev: "ntear" }],
@@ -115,14 +126,16 @@
       "nothing-busy": ["Channel in use", { dev: "ntear", f: { "kit.state": "busy" } }],
       "nothing-earlier": ["Values from earlier", { dev: "ntear", f: { "kit.state": "earlier" } }],
       "nothing-lost": ["Link lost", { dev: "ntear", f: { "kit.link": "stale" } }],
-      "nothing-ear2": ["Ear (2): multipoint and gestures only read", { dev: "ntear2" }],
+      "nothing-ear2": ["Ear (2): multipoint only read", { dev: "ntear2" }],
       "nothing-pro2": ["CMF Buds Pro 2: curve, gestures, paired devices", { dev: "ntpro2" }],
       "nothing-curve-wait": ["Curve waiting", { dev: "ntpro2", f: { cbass: "3>5" } }],
       "nothing-gesture-wait": ["Gesture waiting", { dev: "ntpro2", f: { l2: "next>play" } }],
       "nothing-gesture-failed": ["Gesture not confirmed", { dev: "ntpro2", f: { l2: "next!play" } }],
       "nothing-headphone": ["Headphone (1): curve only read", { dev: "nthead" }],
-      "nothing-open": ["Ear (open) that told only its preset: nothing can be changed", { dev: "ntopen" }],
-      "nothing-clip": ["CMF Clip Pro: only recognised", { dev: "ntclip" }],
+      "nothing-ear-open": ["Ear (open)", { dev: "ntopen" }],
+      "nothing-open": ["Nothing can be changed (no model is left)", { dev: "ntopen", f: { "kit.model": "shown" } }],
+      "nothing-clip-pro": ["CMF Clip Pro", { dev: "ntclip" }],
+      "nothing-clip": ["Only recognised (no model is left)", { dev: "ntclip", f: { "kit.model": "named" } }],
       "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels", { dev: "ntcmf" }],
       "nothing-neo": ["CMF Buds Neo: bass only read, its level not known", { dev: "ntneo" }]
     }

@@ -168,6 +168,7 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::EqPreset(p) => of(EQUALIZER, said(p)),
         Setting::EqBands(b) => of(BANDS, gains(*b)),
         Setting::TenBandEqBands(b) => of(BANDS, gains(*b)),
+        Setting::TenBandEqPreset(p) => of(EQUALIZER, said(p)),
         Setting::SpeakToChat(on) => of("Speak-to-chat", on_off(*on)),
         Setting::Dsee(on) => of("DSEE", on_off(*on)),
         Setting::PauseWhenTakenOff(on) => of("Pause when taken off", on_off(*on)),
@@ -419,7 +420,9 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
             | Switch::ComfortCall,
             _,
         )
-        | SennheiserSetting::AutoPowerOff(_) => other(),
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::SoundMode(_) => other(),
     }
 }
 
@@ -508,6 +511,9 @@ fn input(setting: &InputSetting) -> Words {
             };
             of("A fast turn frees the wheel", value)
         }
+        InputSetting::WheelForce(percent) => of("Wheel force", format!("{percent}%")),
+        InputSetting::KeysLit(on) => of("Light of the keys", on_off(*on)),
+        InputSetting::PerformanceMode(on) => of("Performance mode", on_off(*on)),
         InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
         InputSetting::KeyLight(light) => of("Light of the keys", plain(&key_light_words(*light))),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),

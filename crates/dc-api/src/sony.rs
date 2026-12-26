@@ -112,9 +112,9 @@ pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
     if fault.is_some() {
         return fault;
     }
-    let written = SONY_MODELS
-        .iter()
-        .any(|m| Some(m.name) == s.model && m.caps.adaptive_ambient_writes);
+    let written = SONY_MODELS.iter().any(|m| {
+        Some(m.name) == s.model && (m.caps.adaptive_ambient_writes || m.caps.dual_single_writes)
+    });
     if !written {
         return Some(v2::ADAPTIVE_AMBIENT);
     }
@@ -135,6 +135,7 @@ pub fn refuses_ten_bands(model: &str) -> Option<&'static str> {
     // A device with any other type has no reading, so there is nothing to change.
     let context = v2::Context {
         eq_inquiry: 0x00,
+        equalizer: v2::Listing::Listed,
         ten_bands: true,
         ..v2::Context::default()
     };
@@ -143,6 +144,27 @@ pub fn refuses_ten_bands(model: &str) -> Option<&'static str> {
         Err(MessageError::NotPorted { what }) => Some(what),
         Err(_) => Some(v2::TEN_BANDS_READ_ONLY),
     }
+}
+
+/// Why a preset of `model`'s ten-band equalizer is shown and cannot be chosen. `None` when it can,
+/// and for a model without a ten-band equalizer.
+#[must_use]
+pub fn refuses_ten_band_presets(model: &str) -> Option<&'static str> {
+    SONY_MODELS
+        .iter()
+        .find(|m| m.name == model && m.caps.equalizer_ten_bands)
+        .filter(|m| m.caps.read_only || m.caps.ten_band_preset_types.is_empty())
+        .map(|_| v2::TEN_BANDS_READ_ONLY)
+}
+
+/// Why `model`'s pause when taken off is read and cannot be changed: one source has the command on
+/// it. `None` when it can be set, and for a model without the setting.
+#[must_use]
+pub fn refuses_pause(model: &str) -> Option<&'static str> {
+    SONY_MODELS
+        .iter()
+        .any(|m| m.name == model && m.caps.pause_read_only)
+        .then_some(READ_ONLY_MODEL)
 }
 
 /// Why the automatic power off of a protocol v2 device is read and cannot be changed: it is a
@@ -205,27 +227,36 @@ mod tests {
         assert_eq!(settings_of("Galaxy Buds Pro"), None);
     }
 
-    // provenance: ours (rule H2), docs/sony-id-audit.md: the ten-band write has two sources on the
-    // WH-1000XM6 alone.
+    // provenance: ours (rule H2), docs/sony-id-audit.md: the ten-band write has two sources on
+    // three models, the presets on two of them (dc-protocol `sony::v2::opened_tests`).
     #[test]
-    fn the_ten_bands_are_changed_on_the_xm6_headphones_only() {
-        assert_eq!(refuses_ten_bands("WH-1000XM6"), None);
-        assert_eq!(
-            refuses_ten_bands("WF-1000XM6"),
-            Some(v2::TEN_BANDS_READ_ONLY)
-        );
+    fn the_ten_bands_are_changed_where_two_sources_agree() {
+        for model in ["WH-1000XM6", "WF-1000XM6", "WH-1000XM4C"] {
+            assert_eq!(refuses_ten_bands(model), None, "{model}");
+        }
+        assert_eq!(refuses_ten_band_presets("WH-1000XM6"), None);
+        assert_eq!(refuses_ten_band_presets("WF-1000XM6"), None);
+        assert_eq!(refuses_ten_band_presets("WH-1000XM5"), None, "it has none");
+        for model in ["WH-1000XM4C", "LinkBuds Clip"] {
+            assert_eq!(
+                refuses_ten_band_presets(model),
+                Some(v2::TEN_BANDS_READ_ONLY)
+            );
+        }
+        assert_eq!(refuses_pause("WH-1000XM4C"), Some(READ_ONLY_MODEL));
+        assert_eq!(refuses_pause("WH-1000XM5"), None);
         assert!(refuses_ten_bands("LinkBuds Clip").is_some());
         assert_eq!(refuses_ten_bands("WH-1000XM5"), None, "it has none");
     }
 
-    // provenance: ours (rule H2), docs/sony-id-audit.md: one source has the settings of these two
-    // models. Both offer protocol v2 (observed, the comments of the model table).
+    // provenance: ours (rule H2), docs/sony-id-audit.md: one source has the settings of this
+    // model. It offers protocol v2 (observed, the comments of the model table).
     #[test]
     fn a_model_that_is_only_read_is_a_v2_device_and_says_why() {
         let mut s = DeviceSnapshot::not_connected(
             dc_core::DeviceId::from_bytes([1; 16]),
             None,
-            Some("WH-1000XM4C"),
+            Some("LinkBuds Clip"),
             None,
         );
         s.brand = Some(Brand::Sony);
@@ -247,9 +278,9 @@ mod tests {
             },
         };
         assert_eq!(refuses_listening(&s), Some(READ_ONLY_MODEL));
-        assert_eq!(refuses_ten_bands("WH-1000XM4C"), Some(READ_ONLY_MODEL));
-        s.model = Some("LinkBuds Clip");
-        assert!(is_v2(&s));
+        assert_eq!(refuses_ten_bands("LinkBuds Clip"), Some(READ_ONLY_MODEL));
+        // The WH-1000XM4C was one until 2026-12-25.
+        assert!(!reads_only("WH-1000XM4C"));
         // A model that takes changes is never `ReadingsOnly`; another brand's is not Sony's.
         s.model = Some("WH-1000XM5");
         assert!(!is_v2(&s));

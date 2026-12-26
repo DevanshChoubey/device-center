@@ -1,0 +1,10 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore Sleep A30 (D1301)
+# firmware: 01.88
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/205
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+#   Every byte that this app does not read is 0: the state also has alarm times.
+< 0101 00 01 04 04 30 31 2e 38 38 30 31 2e 38 38 31 33 30 31 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 66 dd 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

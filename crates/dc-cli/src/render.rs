@@ -398,7 +398,10 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             let why = reading(&soundcore.ambient, |_| String::new());
             return vec![("Settings".to_owned(), why)];
         }
-        return crate::render_soundcore::lines(soundcore);
+        let mut lines = crate::render_soundcore::lines(soundcore);
+        let untried = dc_api::soundcore::SoundcoreOffer::of(s).and_then(|o| o.not_tried());
+        lines.extend(untried.map(|text| ("Note".to_owned(), text)));
+        return lines;
     }
     if let Some(oppo) = &s.oppo {
         if s.settings == dc_api::SettingsSupport::NotSupported {
@@ -408,6 +411,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         }
         let mut lines = crate::render_oppo::by_name(s);
         lines.extend(crate::render_oppo::lines(oppo));
+        lines.extend(crate::render_oppo::not_tried(s));
         return lines;
     }
     if let Some(cambridge) = &s.cambridge {
@@ -419,7 +423,10 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_cambridge::lines(cambridge);
     }
     if let Some(xiaomi) = &s.xiaomi {
-        return crate::render_xiaomi::lines(xiaomi);
+        let mut lines = crate::render_xiaomi::lines(xiaomi);
+        let not_tried = dc_api::xiaomi::model_of(s).and_then(dc_api::xiaomi::settings_not_tried);
+        lines.extend(not_tried.map(|text| ("Changes".to_owned(), text)));
+        return lines;
     }
     if let Some(sennheiser) = &s.sennheiser {
         return crate::render_sennheiser::lines(s, sennheiser);
@@ -436,16 +443,24 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             let why = reading(&huawei.noise_control, |_| String::new());
             return vec![("Settings".to_owned(), why)];
         }
-        return crate::render_huawei::lines(huawei);
+        let mut lines = crate::render_huawei::lines(huawei);
+        let not_tried = dc_api::huawei::model_of(s).and_then(dc_api::huawei::settings_not_tried);
+        lines.extend(not_tried.map(|text| ("Changes".to_owned(), text)));
+        return lines;
     }
     if let Some(jabra) = &s.jabra {
-        return crate::render_jabra::lines(jabra);
+        let mut lines = crate::render_jabra::lines(jabra);
+        let untried = dc_api::jabra::model_of(s).and_then(dc_api::jabra::not_tried);
+        lines.extend(untried.map(|text| ("Note".to_owned(), text)));
+        return lines;
     }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
     }
     if let Some(jbl) = &s.jbl {
-        return crate::render_jbl::lines(jbl);
+        let mut lines = crate::render_jbl::lines(jbl);
+        lines.extend(dc_api::jbl::not_tried(s).map(|text| ("Note".to_owned(), text)));
+        return lines;
     }
     sony_lines(s)
 }
@@ -764,6 +779,29 @@ mod tests {
         }
     }
 
+    // our rule A2, and the words of `dc-api`: said for a model whose changes nobody was seen to try, and for no other
+    #[test]
+    fn a_change_that_nobody_tried_has_a_note() {
+        let note = |s: &DeviceSnapshot| {
+            let lines = settings_lines(s);
+            lines.into_iter().find(|(label, _)| label == "Note")
+        };
+        for (model, untried) in [
+            ("Liberty 3 Pro", true),
+            ("V20i", true),
+            ("Liberty 5", false),
+        ] {
+            let mut s = snapshot();
+            s.brand = Some(dc_core::Brand::Soundcore);
+            s.model = Some(model);
+            s.settings = dc_api::SettingsSupport::CliOnly;
+            s.soundcore = Some(unread_soundcore());
+            let told = note(&s).map(|(_, text)| text);
+            assert_eq!(told.is_some(), untried, "{model}");
+            assert!(told.is_none_or(|t| t.contains("nobody has tried")));
+        }
+    }
+
     // derived-doc: the review of the Soundcore headphones (M2, 2026-12-18): headphones are not earbuds.
     #[test]
     fn a_busy_soundcore_device_is_called_what_it_is() {
@@ -779,6 +817,35 @@ mod tests {
                 format!("Another app is using the {what}' control channel; close it and try again")
             );
         }
+    }
+
+    // provenance: derived-doc docs/xiaomi-id-audit.md "Opened since 2026-12-25": nobody is known to have
+    // tried touch and hold on the Redmi Buds 8, and somebody to have tried everything on the Buds 6.
+    #[test]
+    fn xiaomi_earbuds_say_what_nobody_tried() {
+        let said = |model| {
+            let mut s = snapshot();
+            s.model = Some(model);
+            s.xiaomi = Some(dc_api::xiaomi::XiaomiReadings {
+                noise_control: Reading::Error(dc_core::ReadError::NoReply),
+                eq_preset: Reading::Error(dc_core::ReadError::NoReply),
+                low_latency: Reading::Error(dc_core::ReadError::NoReply),
+                gestures: Reading::Error(dc_core::ReadError::NoReply),
+            });
+            settings_lines(&s)
+                .into_iter()
+                .find(|(label, _)| label == "Changes")
+                .map(|(_, text)| text)
+        };
+        assert_eq!(
+            said("Redmi Buds 8").as_deref(),
+            Some(
+                "As far as we know, nobody has tried these changes on this model yet: touch and \
+                 hold. They come from Xiaomi's own list for this model. A change counts only when the \
+                 earbuds confirm it."
+            )
+        );
+        assert_eq!(said("Redmi Buds 6"), None);
     }
 
     // A connected device that stopped answering reads "not responding" with its last frame time,

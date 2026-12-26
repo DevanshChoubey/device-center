@@ -229,8 +229,8 @@ struct Session {
     sound_modes: Option<SoundModes>,
     /// The equalizer block of the last state that decoded, which an equalizer write is built on.
     equalizer: Option<EqBlock>,
-    /// The same for a model whose write carries the hearing test alone, with whether both earbuds were connected.
-    hearing: Option<(HearingBytes, bool)>,
+    /// The same for a model whose write carries the hearing test alone, with why no write is built on that state.
+    hearing: Option<(HearingBytes, Option<&'static str>)>,
     /// The noise control cycle byte of that state, for the half a write keeps as reported.
     cycle: Option<u8>,
     /// The write in flight, if any.
@@ -718,9 +718,9 @@ impl Session {
         // an equalizer that does not decode is not a base for a write
         self.cycle = state.cycle;
         self.sound_modes = state.sound_modes;
-        let both = matches!(state.earbud_link, Some((_, 1)));
+        let off = write::hearing_off(&state);
         let hearing = state.equalizer.as_ref().and_then(Equalizer::hearing);
-        self.hearing = hearing.map(|bytes| (bytes, both));
+        self.hearing = hearing.map(|bytes| (bytes, off));
         self.equalizer = state
             .equalizer
             .and_then(Equalizer::into_block)

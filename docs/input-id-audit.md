@@ -10,13 +10,20 @@ sources, is in `docs/research/input/remapping.md`.
 
 ## When something can be changed
 
-Decided by the owner on 2026-12-24, for mice and keyboards. It replaces "one of the two sources must be a real device of that model",
-here and in `docs/research/input/`:
+Decided by the owner on 2026-12-25, for every kind of device: "if we have some official app or official docs then that is also act as
+a source, the only way we need two is when there is nothing official". It replaces "two separate sources" of 2026-12-24, here and in
+`docs/research/input/`. Full text: H2 in `docs/engineering-rules.md`.
 
-- **Two separate sources that say the same are enough.** They must not come from each other. They agree on the command, its
-  bytes and its limits, for that model or for the family that the model demonstrably belongs to. Nobody has to have tried it on that model.
-- One source, or two that disagree: read only, or not shown.
-- **Known not to work, or known to do harm, on a model:** stays closed there, however many sources there are.
+- **One official source is enough:** the maker's own app, its data files, documents, published source code or firmware. A published
+  reading of the maker's app counts when it names the app and the place in it (file, table, class or constant), or is the
+  maker's data file itself. It says that this model has the setting, and the command and its values, for this model or for the
+  protocol the app uses for it.
+- **Two separate sources that say the same, only where nothing official exists.** They must not come from each other. They agree on the
+  command, its bytes and its limits, for that model or for the family that the model demonstrably belongs to.
+- One ordinary source, or two that disagree: read only, or not shown. Two readings of the same app that disagree: closed until settled.
+- **Known not to work, or known to do harm, on a model:** stays closed there, whatever the sources say. A real device beats the official
+  source.
+- Each entry says in the code and here which kind its source is. A test fails for an entry with neither.
 - The device must answer the reading of the same thing in the expected form first. Without that nothing is written.
 - Every change is read back. What was not confirmed is not shown as done.
 - Buttons and keys, and all that is stored in the device: a backup of the whole map comes first, it can be put back, and the
@@ -302,12 +309,22 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
   `LightZone`, so they are left out. A light is only offered on a model that has it: I warns of reports that light 05
   makes a DeathAdder V2 drop off the bus.
 - **Effects** that can be chosen: off (0), static (1, one colour), breathing (2, one colour), spectrum (3). H saw static and
-  spectrum, U breathing; off is in O and S. Wave and reactive are shown and not offered: the V3 Pro does not list wave
-  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S. Two breathing colours and pictures sent by a
+  spectrum, U breathing; off is in O and S. On mice wave and reactive are shown and not offered: the V3 Pro does not list wave
+  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S; keyboards: below. Two breathing colours and pictures sent by a
   program are not described in full, so they are reported as not understood.
 - An effect without colours can be followed by bytes of an earlier one (S,
   `captures/usb/2026-11-08-basilisk-v4-hyperspeed`): they are ignored.
 - The first byte of an effect's answer is 0 whatever profile was asked (S, H), so only the light is compared.
+
+- **Wave and light when pressed on keyboards** (since 2026-12-25): O (d2ef6275 `razerkbd_driver.c` L2510-L2590, L2886-L2950, bytes in `razerchromacommon.c` L531-L544, L639-L652) and RT (6518c4db `docs/protocol.md` L437-L438,
+  `catalog/gen/keyboards.rs`, and `verified.rs` L153-L154 for 025A and 025C) both have them for 42 ids; OpenSnek did both on a real 0257. RT is an ordinary source: it says "from the app" and names no place. Wave is
+  `p 05 04 01 28`, light when pressed `p 05 05 00 02 01 r g b`. RT calls the light 00, as for the other effects. Where one colour was seen on a real one and these two were not, the page and `dcx` name them as not tried. **Not** on 023F, 028F, 0294, 02A1, 02A2, 02A3, 02B3, 02C9, 02CC: the
+  sources have another direction or command, or only one has it. Not on mice: O sends `03:0D` there, RT `0F:02`.
+- **Second layer of buttons (Hypershift)** (since 2026-12-25 on most mice whose buttons are changed): the third byte of `02:0C` and `02:8C` is 1. OM changed it on a Naga V2 HyperSpeed, RT on a Viper V4 Pro (`docs/protocol.md` L353), FN on
+  a Viper V3 Pro, its SE and a Basilisk V3 (`FEATURES.md` L99-L121). RT lists every mouse with it. **Not** on 0067, and not on these Vipers: 008A, 0078, 007A, 007B, 0091, 00A5, 00A6, 00B8, 009E, 009F, 00C0, 00C1: a real Viper Mini answers with the layer that was written last, whichever is asked
+  for, and OM says the same of a Viper V3 Pro (da38edb5 `src/razer/codec.ts` L120-L127), against FN's owner. An answer does not say which layer it is about, so nothing is shown for it
+  either; the copy made before a change still holds what was read, and that layer never goes back. The Viper V3 Pro was open from 0.1.26 and closed on 2026-12-26, because the two reports disagree; the V2 Pro and the
+  Ultimate had only RT's list and their kinship. The V3 Pro SE and the V4 Pro stay open: their owners changed both layers. What opens the others: on a real one, both layers of a button read before and after a change of the second.
 
 ### Profiles
 
@@ -653,7 +670,10 @@ a 4211 with firmware 5.01 wrote a driver for it and tried it there (D). What can
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
-Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (only the maker's lists have them);
+**38EE:0001, 0003, 0009, 000A, 0016 and 0046** (since 2026-12-25): from the maker's own list of models, which is official (sharkfin 5402ec28 `app/src-tauri/data/devices.json`, monsgeek-akko-linux b9bce32b
+`data/devices.json`). The keyboard must first answer `8F` with a model that is known. An Akko TAC75 HE shares 0016 and speaks another protocol (`docs/BACKENDS.md` L8-L11 there): it has another usage page and is not opened.
+
+Not listed: the other 3151 ids (only the maker's lists have them, and nobody looked at each);
 3151:4002 and 4003, and 05AC:024F (some of these keyboards answer on the interface that carries the typing, F); 379A:1806
 (a keyboard on its cable for F, a receiver for W).
 
@@ -1074,7 +1094,17 @@ Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every r
   OL found a fourth time and a third bit of the mode in Options+; the paper calls both reserved. So a keyboard with any of them set is not offered, nor one on which a program cannot choose a level
   (versions 1 and 2: MX Keys, MX Mechanical). Everything else goes back as it was read. Automatic is always a way back; "set with its own keys" cannot be written, but ends by itself at the next start. A light
   that is switched off altogether is only read.
-- **Their other keys** (1B04) and 1983 are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
+- **Their other keys** (1B04) and 1983 are not here.
+
+Added 2026-12-25 from Logitech's own papers, which are official and enough (`research/drive-download.zip` of mevdschee/logirgb 210216ec; one file for each feature). Nobody was seen to change them, and it is said:
+
+- **Force of the wheel** (`x2111_smartshift_tunable_torque_v0.pdf`, tables 1 to 3): f0, byte 0 bit 0 says that it can be chosen; f1 gives mode, speed, force; f2 `mode 00 force`, 1 to 100 percent of the most it can. 0 would leave
+  the mode as it is, but an MX Master 4 wants its mode beside the force (S `settings_templates.py` L762-L764), so the mode it has just told goes back. MX Anywhere 3, MX Master 4 and others with 2111.
+- **Light of the keys, on or off** (`x1982_backlight_v2.pdf`, tables 1 and 2): for versions 1 and 2, on which no program can choose a level. f0 gives on, options and what it can; f1 writes on, the same options and FF, "leave the effect".
+  Version 1 has no effect; S sends it the same byte (`hidpp20.py` L1156-L1161). A real MX Keys (version 1) answered `01 05 05 00`, a real MX Mechanical Mini (version 2) `01 05 05 7F` (AprilNEA/OpenLogi de4fc413, `backlight-state.json` of
+  each): reading only. A bit nobody names: not offered.
+- **Performance mode** (`x8090_modestatus_v1.pdf`, tables 1 to 3): f2 says whether a program can change it (bit 1), f0 gives it (byte 0 bit 0), f1 writes `on 00 01 00`, where the third byte names the one bit that changes. **Only version 1**, which
+  a G304 and G305 have (S dumps). Newer mice have version 2 or 3 with other bits in the second byte (OpenMouse da38edb5 `mode-status.ts` L7-L20, the four bytes seen on real ones): those are left alone.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -1155,7 +1185,8 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | Built on 2026-12-24: automatic and levels, version 3. Not built: the three times, and versions 1 and 2, which have on and off alone |
+| 0x1982 keyboard backlight | Built: automatic and levels (version 3), on and off (versions 1 and 2). Not built: the three times |
+| Profile formats 6 and 8 of 0x8100 | No paper of Logitech's on 0x8100 is published, and two sources on the layout were not found |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 how finely the wheel counts | The kernel sets it |
@@ -1204,14 +1235,15 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | --- | --- | --- | --- | --- |
 | 1838, 183A; 1878, 187A | Aerox 3 Wireless; CS2 Dragon Lore | yes | none | G; Q 87-88 (`d2 15`, `92 95`); D for the Dragon Lore |
 | 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
-| 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed** | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both) |
-| 1874, 1876 | the same, WoW | yes | the same, **changed; nobody was seen to do it** | the row above only |
+| 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed**; sleep, **changed** by the receiver alone | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both); sleep S 7f97b20b `aerox/src/device.rs` 324-327, 389-395 |
+| 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it** | the row above only. The battery is shown because R names this edition for it: `aerox9_wireless_wired.py` L16-L21 (1876) with L137-L143, and `aerox9_wireless_wireless.py` L39 (1874) |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
 | 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
 | 1892 | the same, cable | yes | DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
 | 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, **changed** | L 526-545 and its README (all three, firmware 1.04), W |
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
-| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, **changed** | V |
+| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
+| 184D (cable only) | Prime Mini | has none | report rate, **changed; nobody was seen to do it** | none |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
@@ -1219,7 +1251,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
 **Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
-same family with the same table of commands, and S found the same command handlers in its firmware 1.5.2. Rival 3 Wireless Gen 2 (1872): W
+same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are not asked for. Rival 3 Wireless Gen 2 (1872): W
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
 
@@ -1294,7 +1326,8 @@ A 0 percent without steps is not taken for a level: it is also what an empty ans
 brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
 working memory), the Aerox 9 Wireless (C 43: the report rate was back at 1000 Hz) and the Rival Pro, with their buttons. For the Aerox 3
 R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that would save writes the
-device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
+device's memory and is not sent. **A Rival 3 Gen 2 stores its DPI without it:** a real one came back with it after it was unplugged, and its report rate did not
+(Ven0m0/steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85-L93). Its buttons are in the same part of its memory (F `types.h`, `runtime_cfg_t`), so a change of them can stay, too. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
 (`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
 
 **Not settled: whether these mice store several profiles** (Aerox 9 Wireless, Aerox 3 Wireless Gen 2, Rival Pro). They are asked what their buttons do now, not which profile that is, and there is one copy for each mouse.
@@ -1302,17 +1335,31 @@ No source read here shows several, or a way to choose one on the mouse, so "Put 
 (`KeyBackup::is_other`). The maker's pages could not be opened from here (2026-12-25). What would settle it, for each of the three: the maker's own page or manual on how many profiles the mouse stores and whether one is
 chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by receiver) before and after the maker's app stores a second profile with other buttons and the mouse is switched to it. If there are several, the guard is needed here too.
 
+### Opened with one official source, 2026-12-25
+
+| Model | Setting | Question, change | Official source, and what else |
+| --- | --- | --- | --- |
+| Rival 3 Gen 2 | DPI stages | `B4`; `34 n i`, then five sensor values and five again | its firmware (F `input/decomp.c` L3543-L3606; numbers in `AGENTS.md` L16-L33) and GG's own file `rival-3-v2.lisp` (Q `rival-3-v2.ts` L139-L159). GG and R have the same 84 values, 200 to 8500 |
+| the same | brightness | `A3`; `23 v`, 0 to 100 | F L3655-L3669; R `rival3_gen2.py` L86-L96 |
+| the same | 8 buttons | `AA`; `2A` | F L3391-L3407; Q L198-L291 |
+| Prime Mini | report rate | `AB`; `2B`, 1 to 4 | GG's own file `prime_mini.lisp` (Q `prime-mini.ts` L27-L28, L74-L79); R `prime_mini.py`. Whether its answer starts with the command is not known: without that nothing is offered |
+| Aerox 9 Wireless, receiver | sleep | `E9`; `69`, milliseconds (32 bits, low byte first), 0 is never, to 20 minutes | the firmware 1.2.4 (S 7f97b20b); R `aerox9_wireless_wired.py` L89-L100 |
+
+`crate::sources` lists what counts as official and the place each one names.
+
 ### What stays closed
 
 | Model | What | Why |
 | --- | --- | --- |
 | Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Whether to offer changes that nobody can confirm is the owner's decision |
-| Aerox 9 Wireless | sleep `E9`, `69` | the question is in S only |
+| Aerox 9 Wireless by its cable, and the WoW ones | sleep `E9`, `69` | the firmware that was read is that of the receiver and of the plain one; in the WoW firmware these handlers are others (S 7f97b20b `aerox/README.md` L46) |
+| Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons: not asked, not shown (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree, and a wrong value in the right form would not be noticed. Both read on a real one, compared with GG, and changed, opens them |
 | the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
 | Aerox 3 Wireless Gen 2 | high efficiency, dimming, lights | no two sources on a question and its answer, or no setting here that fits |
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
 | Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
-| Rival 3 Gen 2 | DPI, brightness, debounce, buttons | the questions are in F only, and A says that they do not answer; R and Q disagree on 23 of 84 sensor values |
+| Rival 3 Gen 2 | debounce; colours | no setting here that fits, or they cannot be read back |
+| Rival 5 (183C, 183E) | everything | the page of its interface 0 is not known. A record of its descriptors opens it |
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |

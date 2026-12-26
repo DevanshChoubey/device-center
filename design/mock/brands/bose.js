@@ -24,16 +24,19 @@
   const EQS = [["flat", "Flat"], ["bass", "Bass boost"], ["bass-less", "Bass reducer"], ["treble", "Treble boost"], ["treble-less", "Treble reducer"]];
   const eq = (f, max) => { const g = PRESET[f("eq")] || PRESET.flat, b = (k, t, v) => ({ ...band(k, t, v), min: -max, max }); return [
     { type: "choice", key: "eq", title: "EQ preset", value: "flat", options: EQS, words: v => (EQS.find(o => o[0] === v) || [0, "Custom"])[1] }, b("low", "Bass", g[0]), b("mid", "Mid", g[1]), b("high", "Treble", g[2])]; };
+  /* Spatial audio and all times of the QuietComfort Ultra Headphones, the times of the 700 and the mode of the QuietComfort Headphones (2nd Gen):
+     approved 2026-12-26 by the coordinator, under the owner's delegation. */
+  const SLEEP = [["0", "Never"], ["5", "5 min"], ["20", "20 min"], ["40", "40 min"], ["60", "1 hour"], ["180", "3 hours"]];
   const cans = (d, f) => ({ groups: [
     { title: "Noise control", rows: [
       { type: "choice", key: "mode", title: "Mode", value: "Quiet", options: [["Quiet"], ["Aware"], ["Immersion"]] }, only("nc", "Noise cancelling level", "10", MODE_SETS)] },
-    { title: "Sound", rows: [...eq(f, 10), only("spatial", "Spatial audio", "Off", SHOWN)] },
+    { title: "Sound", rows: [...eq(f, 10), { type: "choice", key: "spatial", title: "Spatial audio", value: "Off", options: [["Off"], ["Still"], ["Motion"]] }] },
     { title: "On calls", rows: [sidetone("medium"), { type: "switch", key: "answer", title: "Auto answer", sub: "Answers calls while you wear the headphones", value: "off" }] },
     { title: "Wearing", rows: [{ type: "switch", key: "pause", title: "Auto pause", sub: "The headphones pause music when you take them off", value: "on" }] },
     prompts(LANG, true),
     { title: "Connected devices", rows: [{ type: "switch", key: "two", title: "Connect to two devices", value: "on",
       sub: f("two") === "off" ? "The headphones keep one connection at a time." : "Turning it off disconnects the other device." }] },
-    { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "60", options: [["0", "Never"], ["5", "5 min"], ["60", "1 hour"]] }] }] });
+    { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "60", options: SLEEP }] }] });
   /* The Noise Cancelling Headphones 700 has no modes: its level is a setting, and changes only while noise cancelling is on. */
   const nc700 = (d, f) => ({ groups: [
     { title: "Noise control", rows: [{ type: "switch", key: "anc", title: "Noise cancelling", value: "on" },
@@ -41,7 +44,7 @@
     { title: "Sound", rows: eq(f, 10) },
     { title: "On calls", rows: [sidetone("medium")] },
     { title: "Connected devices", rows: [only("two", "Connect to two devices", "On", "This model does not let multipoint be switched.")] },
-    { title: "Power", rows: [only("sleep", "Auto power off", "3 hours", SHOWN)] }] });
+    { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "180", options: SLEEP }] }] });
   const ultra = (d, f) => { const g = PRESET[f("eq")] || PRESET.flat; return { groups: [
     { title: "Noise control", rows: [
       { type: "choice", key: "mode", title: "Mode", value: "Quiet", options: [["Quiet"], ["Aware"], ["Immersion"]] },
@@ -83,7 +86,9 @@
       { ...B, id: "bosebuds", name: "Pier Buds", model: "Bose QuietComfort Earbuds II", cls: "earbuds", parts: buds, about: { firmware: "2.0.0" }, page: shows },
       { ...B, id: "bosehead", name: "Harbour Cans", model: "Bose QuietComfort Ultra Headphones", cls: "headphones", parts: one, about: { firmware: "1.2.3" }, page: cans },
       { ...B, id: "bose700", name: "Desk Cans", model: "Bose Noise Cancelling Headphones 700", cls: "headphones", parts: one, about: { firmware: "1.2.3" }, page: nc700 },
-      { ...B, id: "boseqc2", name: "Pier Cans", model: "Bose QuietComfort Headphones (2nd Gen)", cls: "headphones", parts: one, about: { firmware: "7.8.9" }, page: reads }],
+      { ...B, id: "boseqc2", name: "Pier Cans", model: "Bose QuietComfort Headphones (2nd Gen)", cls: "headphones", parts: one, about: { firmware: "7.8.9" },
+        page: () => ({ groups: [{ title: "Noise control", rows: [{ type: "choice", key: "mode", title: "Mode", value: "Quiet", options: [["Quiet"], ["Aware"], ["Immersion"]] }] }] }) },
+      { ...B, id: "bosesport", name: "Track Buds", model: "Bose Sport Open Earbuds", cls: "earbuds", parts: buds, about: { firmware: "7.8.9" }, page: reads }],
     scenes: {
       "bose": ["QuietComfort Ultra Earbuds", { dev: "bose" }],
       "bose-mode-wait": ["Mode waiting", { dev: "bose", f: { mode: "Quiet>Aware" } }],
@@ -103,7 +108,8 @@
       "bose-qc35ii": ["QuietComfort 35 II", { dev: "bose35" }],
       "bose-qc35": ["QuietComfort 35", { dev: "bose35a" }],
       "bose-reads": ["Read only: QuietComfort Earbuds II", { dev: "bosebuds" }],
-      "bose-reads-headphones": ["Read only: QuietComfort Headphones (2nd Gen)", { dev: "boseqc2" }],
+      "bose-reads-headphones": ["Read only: Sport Open Earbuds", { dev: "bosesport" }],
+      "bose-qc2": ["QuietComfort Headphones (2nd Gen)", { dev: "boseqc2" }],
       "bose-left-out": ["Left earbud not reported", { dev: "bose", f: { "left.read": "none:The earbuds do not reliably report when this one is out." } }],
       "bose-ultra-headphones": ["QuietComfort Ultra Headphones", { dev: "bosehead" }],
       "bose-nc700": ["Noise Cancelling Headphones 700", { dev: "bose700" }],

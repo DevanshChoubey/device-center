@@ -200,7 +200,7 @@ fn every_control_is_one_the_session_takes() {
         (LIBERTY_4, true),
         (LIFE_Q30, true),
         (SPACE_ONE_PRO, true),
-        (SPACE_2, false),
+        (SPACE_2, true),
         (LIBERTY_4_PRO, true),
         (P40I, false),
     ] {
@@ -375,6 +375,20 @@ fn a_curve_with_parts_of_a_decibel_is_shown_and_not_changed() {
     }));
 }
 
+// The write sends `ff` where the recorded Liberty 4 Pro has 0, so its equalizer is shown with the reason and not offered, as in the mock.
+#[test]
+fn the_equalizer_of_the_recorded_liberty_4_pro_is_only_shown() {
+    let (groups, _) = drawn(&device(LIBERTY_4_PRO));
+    let (now, why) = shown(&groups, "Equalizer");
+    assert_eq!(now, Some("Custom"));
+    let why = why.expect("a reason");
+    assert!(why.starts_with("This device reports HearID data"), "{why}");
+    assert!(!targets(&groups).iter().any(|t| matches!(
+        t,
+        Setting::Soundcore(SoundcoreSetting::EqPreset(_) | SoundcoreSetting::EqCustom(_))
+    )));
+}
+
 // The task's case: the equalizer of a Space A40 with a hearing test is not changed, and the page
 // says why. The reason is the session's (`HEARING_TEST` in write.rs).
 #[test]
@@ -383,7 +397,7 @@ fn hearing_test_data_keeps_the_equalizer_of_a_space_a40() {
     let (now, why) = shown(&groups, "Equalizer");
     assert!(now.is_some(), "what plays is still shown");
     let why = why.expect("a reason");
-    assert!(why.starts_with("These earbuds report HearID data"), "{why}");
+    assert!(why.starts_with("This device reports HearID data"), "{why}");
     assert!(!targets(&groups).iter().any(|t| matches!(
         t,
         Setting::Soundcore(SoundcoreSetting::EqPreset(_) | SoundcoreSetting::EqCustom(_))
@@ -465,28 +479,89 @@ fn a_q20i_takes_rock() {
 // guard.rs MODE_ONLY: one control, the rest values, and the reason once, at the end of the page.
 #[test]
 fn a_model_that_takes_the_mode_only_says_so_once() {
-    for (which, confirmed) in [
-        (LIBERTY_4, CONFIRMED_NOTE),
-        (LIFE_Q30, CONFIRMED_NOTE_HEADPHONES),
-        (SPACE_ONE_PRO, CONFIRMED_NOTE_HEADPHONES),
-        (LIBERTY_4_PRO, CONFIRMED_NOTE),
+    let (groups, footnote) = drawn(&device(SPACE_2));
+    assert!(
+        targets(&groups)
+            .iter()
+            .all(|t| matches!(t, Setting::Soundcore(SoundcoreSetting::Ambient(_))))
+    );
+    let reason =
+        "The noise control mode is the only setting of this model that this app changes yet.";
+    assert_eq!(
+        footnote,
+        Some(format!("{CONFIRMED_NOTE_HEADPHONES} {reason}"))
+    );
+    let again = groups.iter().any(|g| {
+        g.note.as_deref().is_some_and(|n| n.contains(reason))
+            || g.rows
+                .iter()
+                .any(|r| matches!(r, Row::Value(v) if v.sub.as_deref() == Some(reason)))
+    });
+    assert!(!again);
+}
+
+// guard.rs `MODEL_SENDS` and `NOT_TRIED`: what two separate sources have is a control, and the page says where neither saw a real one take it.
+#[test]
+fn a_model_with_two_sources_has_controls_and_says_if_nobody_tried() {
+    macro_rules! capture {
+        ($file:literal) => {
+            include_str!(concat!(
+                "../../../../../dc-protocol/src/soundcore/captures/",
+                $file
+            ))
+        };
+    }
+    let flag = |f| SoundcoreSetting::Flag(f, true);
+    for (which, setting, untried) in [
+        (
+            ("Liberty 5", capture!("a3957_03.90.txt")),
+            flag(Flag::GamingMode),
+            false,
+        ),
+        (
+            ("Liberty 3 Pro", capture!("a3952_04.96.txt")),
+            flag(Flag::WearingTone),
+            true,
+        ),
+        (
+            ("Sport X20", capture!("a3968_01.65.txt")),
+            // it is on in the capture
+            SoundcoreSetting::Flag(Flag::SurroundSound, false),
+            true,
+        ),
+        (
+            ("V20i", capture!("a3876_03.15.txt")),
+            flag(Flag::GamingMode),
+            true,
+        ),
+        (
+            ("Life P3", capture!("a3939_12.14.txt")),
+            SoundcoreSetting::EqPreset(EqPreset::BassBooster),
+            false,
+        ),
+        (LIFE_Q30, SoundcoreSetting::EqPreset(EqPreset::Jazz), false),
+        (
+            SPACE_ONE_PRO,
+            SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Minutes(120)),
+            false,
+        ),
+        (LIBERTY_4_PRO, SoundcoreSetting::WindNoise(false), false),
     ] {
         let (groups, footnote) = drawn(&device(which));
+        let targets = targets(&groups);
         assert!(
-            targets(&groups)
-                .iter()
-                .all(|t| matches!(t, Setting::Soundcore(SoundcoreSetting::Ambient(_))))
+            targets.contains(&Setting::Soundcore(setting)),
+            "{}: {setting:?} in {targets:?}",
+            which.0
         );
-        let reason =
-            "The noise control mode is the only setting of this model that this app changes yet.";
-        assert_eq!(footnote, Some(format!("{confirmed} {reason}")));
-        let again = groups.iter().any(|g| {
-            g.note.as_deref().is_some_and(|n| n.contains(reason))
-                || g.rows
-                    .iter()
-                    .any(|r| matches!(r, Row::Value(v) if v.sub.as_deref() == Some(reason)))
-        });
-        assert!(!again, "{}: said twice", which.0);
+        let note = footnote.unwrap();
+        assert_eq!(
+            note.contains("nobody has tried"),
+            untried,
+            "{}: {note}",
+            which.0
+        );
+        assert!(note.starts_with("Every setting shows"), "{note}");
     }
 }
 
