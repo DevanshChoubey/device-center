@@ -1193,6 +1193,17 @@ New copy: "Hear your own voice" with "Also called sidetone or microphone monitor
 the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes
 are off while the headset is off." and its three siblings; and dc-api's reasons as sentences.
 
+### More makers (proposed 2026-12-26, waiting for approval)
+
+Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `headset-inzone-h9-wait`, `headset-inzone-h9-failed`, `headset-inzone-buds`, `headset-inzone-h5` and
+`headset-razer`; pictures `review/<scene>.png`. No new kind of row: noise control is the strip of the earbud pages, the rest are the choice, slider, switch and value rows. New on a headset's page:
+
+- **Balance** can be a slider where the headset takes a change: "Left is more game, right is more chat", with "Even", "Game +2", "Chat +2" (steps from the middle).
+- **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
+- **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
+- **INZONE Buds** have three batteries. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
+- The footnote of each says that nobody is known to have tried the changes, in dc-api's words.
+
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 
 The KDE Plasma 6 widget (`widgets/plasma`) and the Waybar module (`dcx waybar`). Not in `index.html`: the two pictures
