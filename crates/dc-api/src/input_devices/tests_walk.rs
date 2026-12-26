@@ -370,7 +370,8 @@ impl<M: Walked> Walk<M> {
 
     /// What a store left at this place in this mouse is not in the list any more, nor in one that cannot be told apart.
     fn not_told(&mut self, place: u16) {
-        let (alike, here) = (self.alike, self.here());
+        // Until the service looks again, one has the name of the other here too.
+        let (alike, here) = (self.alike || self.unnoticed, self.here());
         for (at, book) in self.books.iter_mut().enumerate() {
             if at == here || alike {
                 book.begun.remove(&place);
