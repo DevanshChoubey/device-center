@@ -91,3 +91,9 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVICE_CENTER_USB_INTERFACE}="00"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="057d", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0a5b", TAG+="uaccess"
+
+# Astro A50 of generation 4 and 3: only interface 6, where nothing but its settings is. Not here: generation 5 and the A50 X,
+# 0b1c and 0b0b. No source quotes what passes their interface.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="06", ENV{DEVICE_CENTER_USB_INTERFACE}="06"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="002c", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="0015", TAG+="uaccess"

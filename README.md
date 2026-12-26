@@ -83,7 +83,7 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux you first [write a rule](docs/input-id-audit.md#access-on-linux) |
 | ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
 | Corsair mice, keyboards | 9 | 2: the DPI steps of the Ironclaw RGB and Nightsword RGB |
-| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer (not on macOS) | 35 | 26: sidetone or power-off time |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 39 | 28: sidetone or power-off time |
 
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 

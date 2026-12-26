@@ -17,7 +17,7 @@ how a model gets marked tested.
 | OnePlus, OPPO and realme | A settings page for every model, values only for the unconfirmed ones (untested) |
 | Also with a settings page, untested | Sony protocol v2 (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, vivo, Huawei and Honor, Jabra, JBL (Linux only), Edifier, the Melomania A100 and Fast Pair devices |
 | Mice and keyboards | Razer, Logitech, MonsGeek, Akko and related keyboards, VIA and Vial keyboards, and some by SteelSeries and Corsair, by their own receiver or cable: battery and settings (DPI, polling rate, lights, keys). [What was tried](devices.md#mice-and-keyboards-on-usb), [every model](input-id-audit.md) |
-| Gaming headsets with a USB dongle | SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony (INZONE) and Razer, on Linux and Windows: [headset-id-audit.md](headset-id-audit.md) (untested) |
+| Gaming headsets with a USB dongle | SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony (INZONE), Razer and Astro, on Linux and Windows: [headset-id-audit.md](headset-id-audit.md) (untested) |
 | Also | The sound codec (Linux), the headset microphone, global shortcuts, Connect and Disconnect, and Add device (Linux) |
 | `dcx` command line | Reads and changes what the app does for a device. `dcx scan` and `dcx pair` add a device (Linux), `dcx connect` and `dcx disconnect` connect one, and `dcx shortcut` does what the app's shortcuts do, on desktops that offer apps none. [How to use it](command-line.md) |
 | Linux | Tested on real hardware (WH-1000XM4, Galaxy Buds Pro) on Ubuntu 26.04 with GNOME on Wayland |

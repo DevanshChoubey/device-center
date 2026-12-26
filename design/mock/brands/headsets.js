@@ -122,7 +122,20 @@ KIT.brand({
       parts: HEADSET.one(92, { charging: false }),
       page: () => ({ note: HEADSET.untried, groups: [
         { title: "Microphone", rows: [HEADSET.own(5, 15), { type: "switch", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "on" }] },
-        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) }
+        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) },
+    { id: "hsa50", name: "Astro A50 (generation 4)", model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(64, { charging: false }),
+      page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read once a minute. A change lasts until the base loses power. To keep it, save it in the maker's app."), groups: [
+        { title: "Microphone", rows: [HEADSET.own(30, 100), { type: "slider", key: "miclevel", title: "Microphone level", value: 80, min: 0, max: 100, words: v => `${v} of 100` },
+          { type: "choice", key: "gate", title: "Noise gate", sub: "How loud you must be before the microphone sends", value: "2", options: [["0", "Streaming"], ["1", "Night"], ["2", "Home"], ["3", "Tournament"]] }] },
+        { title: "Game and chat", rows: [{ type: "value", title: "Balance", sub: "Turn the dial on the headset to change it", value: "Game 50% · Chat 50%" }] },
+        { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "1", options: [["1", "Preset 1"], ["2", "Preset 2"], ["3", "Preset 3"]] }] },
+        { title: "What the stream port carries", rows: [{ type: "slider", key: "smic", title: "Microphone", value: 0, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "schat", title: "Chat", value: 70, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "sgame", title: "Game", value: 90, min: 0, max: 100, words: v => `${v} of 100` }, { type: "slider", key: "saux", title: "Aux", value: 0, min: 0, max: 100, words: v => `${v} of 100` }] },
+        { title: "Power", rows: [HEADSET.no("Turn off when not used", "What is known about changing it on this model is contradictory, so Device Center does not try.")] }] }) },
+    { id: "hsa505", name: "Astro A50 (generation 5)", baseonly: true, model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(88, { charging: false }),
+      page: () => ({ readOnly: "This headset does not say what it is set to, so a change could not be checked. Change it in the maker's app. The base does not say whether the headset is on: while it is off, these are its last values.", groups: [
+        { title: "Game and chat", rows: [{ type: "value", title: "Balance", value: "Game 50% · Chat 50%" }] }] }) }
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
@@ -159,6 +172,8 @@ KIT.brand({
     "headset-razer": ["BlackShark V2 HyperSpeed", { dev: "hsv2hs" }],
     "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
     "headset-razer-v3x": ["BlackShark V3 X: power saving", { dev: "hsv3x" }],
+    "headset-astro-a50": ["Astro A50, generation 4", { dev: "hsa50" }],
+    "headset-astro-a50-gen5": ["Astro A50, generation 5: battery and balance", { dev: "hsa505" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
     "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
     "headset-hyperx-unsaid": ["Cloud III S that does not answer for its sidetone", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]

@@ -174,8 +174,23 @@ pub struct HeadsetSnapshot {
     pub tried_by_others: bool,
     /// How often it is asked.
     pub asked: Asked,
+    /// What its base cannot do.
+    pub base: Base,
     /// What to do when the system does not let this user open its dongle.
     pub no_access: &'static str,
+}
+
+/// What must be said of the base of a headset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// Nothing: it tells when its headset is off, and changes are kept.
+    Plain,
+    /// It loses a change when it loses power.
+    Forgets,
+    /// It answers the same while its headset is off.
+    CannotTell,
+    /// Both.
+    ForgetsAndCannotTell,
 }
 
 /// How often a headset is asked for what it has.
@@ -352,6 +367,12 @@ impl HeadsetSnapshot {
             } else {
                 Asked::EveryMinute
             },
+            base: match (model.forgets(), model.tells_when_off()) {
+                (false, true) => Base::Plain,
+                (true, true) => Base::Forgets,
+                (false, false) => Base::CannotTell,
+                (true, false) => Base::ForgetsAndCannotTell,
+            },
             no_access: no_access(model),
         }
     }
@@ -368,6 +389,30 @@ impl HeadsetSnapshot {
     pub fn waits(&self) -> bool {
         self.settings()
             .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })))
+    }
+
+    /// Whether "on" is only that its base answers: the headset itself may be off.
+    #[must_use]
+    pub const fn may_be_off(&self) -> bool {
+        matches!(self.base, Base::CannotTell | Base::ForgetsAndCannotTell)
+    }
+
+    /// What must be said of its base, if anything.
+    #[must_use]
+    pub const fn about_its_base(&self) -> Option<&'static str> {
+        match self.base {
+            Base::Plain => None,
+            Base::Forgets => Some(
+                "A change lasts until the base loses power. To keep it, save it in the maker's app.",
+            ),
+            Base::CannotTell => Some(
+                "The base does not say whether the headset is on: while it is off, these are its last values.",
+            ),
+            Base::ForgetsAndCannotTell => Some(
+                "The base does not say whether the headset is on: while it is off, its battery is the last one it \
+                 had. A change lasts until the base loses power. To keep it, save it in the maker's app.",
+            ),
+        }
     }
 
     /// That nobody has tried its changes, or nobody with this app, where that is so.

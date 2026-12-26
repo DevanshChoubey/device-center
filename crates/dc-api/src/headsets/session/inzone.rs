@@ -99,7 +99,13 @@ impl Talk<'_> {
             | Extra::NoiseLevel
             | Extra::CallSound
             | Extra::FunctionKey
-            | Extra::PowerSaving => Err(Fault::Missing),
+            | Extra::PowerSaving
+            | Extra::MicrophoneLevel
+            | Extra::NoiseGate
+            | Extra::StreamMicrophone
+            | Extra::StreamChat
+            | Extra::StreamGame
+            | Extra::StreamAux => Err(Fault::Missing),
             Extra::NoiseControl => self.sony_noise().map(|n| n.mode),
             Extra::AmbientLevel => self.sony_noise().map(|n| n.level),
             Extra::VoiceFocus => self.sony_noise().map(|n| u8::from(n.voices)),
@@ -153,7 +159,13 @@ impl Talk<'_> {
             | Extra::NoiseLevel
             | Extra::CallSound
             | Extra::FunctionKey
-            | Extra::PowerSaving => {
+            | Extra::PowerSaving
+            | Extra::MicrophoneLevel
+            | Extra::NoiseGate
+            | Extra::StreamMicrophone
+            | Extra::StreamChat
+            | Extra::StreamGame
+            | Extra::StreamAux => {
                 return Err(Fault::Missing);
             }
             Extra::NoiseControl => Ask::SetNoise(Noise {

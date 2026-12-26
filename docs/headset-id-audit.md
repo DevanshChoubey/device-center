@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Thirty-five models are read. Since 2026-12-26 sidetone can be changed on twenty-four, the power-off timer on twenty-four, noise control on three. The game and chat
+**Result.** Thirty-nine models are read. Since 2026-12-26 sidetone can be changed on twenty-six, the power-off timer on twenty-four, noise control on three. The game and chat
 balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds and the Razer BlackShark V3 Pro, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -196,9 +196,44 @@ asked again. It has the same counter, class and number. A headset that is off an
 - **Linux** opens interface 0 only. On it are also media keys, telephone buttons and a second page of the maker's (FF90), where we send nothing; no keyboard (EV L6-L11).
 - **Left out:** the presets, because the sources name them differently, and the bands of the equalizer.
 
+## Astro
+
+Bases of the A50: generation 4 (`9886:002C`, switch on "PC"), generation 3 (`9886:0015`), generation 5 (`046D:0B1C`) and A50 X (`046D:0B0B`). Facts collected on 2026-12-26 in [sources.md](research/headsets/sources.md) by another session; the session that built this
+read that file, not the projects.
+
+- **EF** tdryer/eh-fifty `57066cc` (`eh_fifty.py`) and **AC** demoriaan/astro-a50-control `97312e5` (`docs/PROTOCOL.md`): real ones of generation 4; AC has the codes of EF, so the two count as one. **HA** Sapd/HeadsetControl `580e62d` (`lib/devices/logitech_astro_a50_gen4.hpp`): another real one.
+- **OA** BenStein1/OpenAstroCC `0d5857f` (`docs/A50-PROTOCOL.md`): a reading of Astro Command Center 1.0.226 with addresses, every change tried on a real generation 3. **Official.**
+- **HG** Sapd/HeadsetControl `580e62d` (`lib/devices/logitech_astro_a50.hpp`): captures of Logitech G HUB with a generation 5. **Official.** **AB** nichtlegacy/AstroBar `2791fd6`: an A50 X.
+
+**Generations 3 and 4**, interface 6, page FF32 usage 0074, report 2, 64 bytes: `02 command n values`; the upper two bits of `n` are a counter that comes back. Answer: `02 status n data`, status 2 good, 0 accepted without data, 1 an error with a text; `HID_ERROR_SLAVE_...` means that the
+headset does not answer (HA L46-L47).
+
+| What | Read, change | On | Data |
+| :--- | :--- | :--- | :--- |
+| is the headset on | `54` | 4 | bit 1; bit 0: it stands in the base |
+| battery | `7C` | 4 | seven bits percent, bit 7 charging |
+| balance | `72` | 4 | 0 all chat, 255 all game |
+| preset, balance, battery | `72` with `01` | 3 | groups `02 field value 00`; field 3 the balance, 4 the battery |
+| level 0 to 5: stream port microphone, chat, game, aux; microphone; sidetone | `68`, `62` | 3, 4 | `68 number live saved`, 0 to 100 |
+| noise gate | `6A`, `64` | 4 | `6A live saved`: 0 streaming, 1 night, 2 home, 3 tournament |
+| equalizer preset | `6C`, `67` | 4 | 1 to 3 |
+
+- **A generation 4 is asked first whether its headset is on:** its base keeps the last level (HA L270-L291).
+- **A generation 3, a generation 5 and an A50 X do not say that the headset is off.** So the app says "Base answers", never "On", and that the values may be the last ones.
+- **An answer does not name its question**, only the counter and, for some, the first bytes; and every open program sees every answer. EF always sends counter 0, so we use 1 to 3.
+- **A change is live only:** it lasts until the base loses power. The page and `dcx` say so. Before a change the value is read; if that fails, nothing is sent. After it, it is read again, the preset up to eight times, because the base says the old one for a while (HA L410-L422).
+- **Never sent:** `61` (it saves everything, also what other programs changed); `63` (bands; the short form is that of an A20); `64` on a generation 3, which wants 12 bytes; `74` and `75` on a generation 4 (the sources do not agree what they do); `DA`. Levels above 100 are refused, because the base takes them.
+- **Linux** opens interface 6 of a generation 3 and 4. Its descriptor has one report and nothing else, no keyboard and no media keys (AC L9-L11; OA `evidence/hid-report-descriptor.hex`).
+
+**Generation 5 and A50 X**, interface 8, the same page: `02 0C 03 00 command 0C`; the answer has the command at byte 4 and a length above 3. Our number does not come back in it (HG L53-L54). `06` battery: byte 6 percent, byte 8 not 0 while it stands in the base. `0A` balance: byte 6, 0 chat, 6 even, 12
+game. No Linux rule: nobody quotes the descriptor.
+
+**Left out:** the bands (the sources differ on their range); the volume of the alerts (it is how loud sounds are in the ear); the balance after switching on (`77`, `73`: what it does is not said); the equalizer of the microphone (`7B`, `71`: no names for a generation 4, and where the value is on a generation 3
+is not noted); the power-off timer and the light of the base; every setting of a generation 5 (nobody has shown it read back) and of an A50 X (one project). Astro A20 and A30 have no good source; the A20 X has one.
+
 ## Not built yet on 2026-12-26
 
-The other Razer Barracuda and BlackShark models; Astro A50. **None of these is recognised yet.** Astro A20 and A30 have no good source. What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
+The other Razer Barracuda and BlackShark models. **None of these is recognised yet.** What public projects say of each is in [sources.md](research/headsets/sources.md); they are built step by step from it.
 
 ## Models
 
@@ -239,6 +274,10 @@ The other Razer Barracuda and BlackShark models; Astro A50. **None of these is r
 | Razer Kraken V4 Pro | 1532:0568 | read, % | not offered: cannot be read back | not offered: no source | – | KD: battery and presets |
 | Razer BlackShark V3 Pro, V3 | 1532:0577, 057A | read once, then told, % | **change**, 0 to 15 | **change**, the same | **change** (V3 Pro) | OR: both; 30 minutes written and read on a V3 |
 | Razer BlackShark V3 X | 1532:057D, 0A5B | read, % | **change**, 0 to 15 | **change**, 30, 45 or 60 minutes | – | OX: every change on a `057D`; EV: on a `0A5B` |
+| Astro A50, generation 4 | 9886:002C | read, % | **change**, 0 to 100 | not offered: contradictory | read | EF, AC and HA: every change |
+| Astro A50, generation 3 | 9886:0015 | read, % | **change**, 0 to 100 | not offered: no source | read | OA: every change, put back |
+| Astro A50, generation 5 | 046D:0B1C | read, % | not offered: not shown to be read back | not offered, same | read | HG: battery |
+| Astro A50 X | 046D:0B0B | read, % | not offered: one source | not offered, same | read | AB: battery |
 | Audeze Maxwell 2, PlayStation dongle | 3329:4B29 | read, % | **change**, not tried | not offered, same | – | none |
 
 Known disagreements, and what we do:
@@ -269,6 +308,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
+| Astro A50 | 6 (generations 3 and 4), 8 (5 and A50 X) | FF32:0074 | 02 | EF, AC, OA; HG |
 | Razer BlackShark V3 X | 0 | FF82:0001 | 07, a feature report | EV, OX |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
@@ -395,7 +435,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, and the Razer Kraken V4 Pro, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds and the other Razer headsets only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro, the Astro A50 of generation 5 and the A50 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

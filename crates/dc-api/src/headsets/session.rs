@@ -24,6 +24,7 @@ use super::{
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
 
+mod astro;
 mod inzone;
 mod maxwell;
 mod razer;
@@ -302,6 +303,9 @@ impl Talk<'_> {
         if self.model.family == Family::RazerFeature {
             return self.razer_x_sidetone();
         }
+        if self.model.is_astro() {
+            return self.astro_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -356,7 +360,10 @@ impl Talk<'_> {
                 | Family::InzoneBuds
                 | Family::Razer
                 | Family::RazerListening
-                | Family::RazerFeature => nova::sidetone(family, max, r),
+                | Family::RazerFeature
+                | Family::AstroThree
+                | Family::AstroFour
+                | Family::AstroFive => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -373,6 +380,9 @@ impl Talk<'_> {
         if self.model.family == Family::RazerFeature {
             return self.razer_x_extra(what);
         }
+        if self.model.is_astro() {
+            return self.astro_extra(what);
+        }
         if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
             return self.maxwell_filter();
         }
@@ -386,6 +396,8 @@ impl Talk<'_> {
             Family::Inzone | Family::InzoneBuds => self.inzone_power_off(),
             Family::Razer | Family::RazerListening => self.razer_power_off(),
             Family::RazerFeature => self.razer_x_power_off(),
+            // None of them has it here.
+            Family::AstroThree | Family::AstroFour | Family::AstroFive => Err(Fault::Missing),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -479,6 +491,7 @@ impl Talk<'_> {
             // The three of the Buds are read by [`Talk::buds_battery`].
             Family::Inzone | Family::InzoneBuds => self.inzone_battery().map(|b| (Some(b), None)),
             Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
+            Family::AstroThree | Family::AstroFour | Family::AstroFive => self.astro_status(),
             Family::RazerFeature => self.razer_x_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
@@ -975,6 +988,9 @@ impl Talk<'_> {
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
             Family::Razer | Family::RazerListening => self.razer_change(setting),
             Family::RazerFeature => self.razer_x_change(setting),
+            Family::AstroThree | Family::AstroFour | Family::AstroFive => {
+                self.astro_change(setting)
+            }
             Family::NovaPercent
             | Family::NovaSteps
             | Family::NovaFive
@@ -993,6 +1009,22 @@ impl Talk<'_> {
         }
     }
 
+    fn change_centurion(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<(), Fault> {
+        self.is_on(features)?;
+        let feature = match setting {
+            HeadsetSetting::Sidetone(_) => features.sidetone,
+            HeadsetSetting::PowerOff(_) => features.timer,
+            HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
+        };
+        self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
+        Ok(())
+    }
+
     /// The same for the headsets that are asked in [`Request`]s.
     fn change_by_request(
         &mut self,
@@ -1002,15 +1034,7 @@ impl Talk<'_> {
         let request = request_of(setting)?;
         match self.model.family {
             Family::HidPp => self.change_hidpp(features, setting, request)?,
-            Family::Centurion => {
-                self.is_on(features)?;
-                let feature = match setting {
-                    HeadsetSetting::Sidetone(_) => features.sidetone,
-                    HeadsetSetting::PowerOff(_) => features.timer,
-                    HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => return Err(Fault::Missing),
-                };
-                self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
-            }
+            Family::Centurion => self.change_centurion(features, setting, request)?,
             Family::CloudThreeS => {
                 self.is_on(features)?;
                 if matches!(setting, HeadsetSetting::Sidetone(_)) {
@@ -1076,7 +1100,10 @@ impl Talk<'_> {
             | Family::InzoneBuds
             | Family::Razer
             | Family::RazerListening
-            | Family::RazerFeature => {
+            | Family::RazerFeature
+            | Family::AstroThree
+            | Family::AstroFour
+            | Family::AstroFive => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

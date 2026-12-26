@@ -100,6 +100,36 @@ pub(crate) enum HeadsetChange {
         /// `on` or `off`.
         state: String,
     },
+    /// How loud the microphone is.
+    MicrophoneLevel {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// From which loudness on the microphone sends, in the words `status` shows.
+    NoiseGate {
+        /// Such as `night` or `home`.
+        mode: String,
+    },
+    /// How loud the microphone is on the stream port.
+    StreamMicrophone {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the chat is on the stream port.
+    StreamChat {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the game is on the stream port.
+    StreamGame {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
+    /// How loud the aux input is on the stream port.
+    StreamAux {
+        /// A number up to the one `status` shows.
+        level: String,
+    },
     /// How strong noise cancelling or ambient sound is.
     NoiseLevel {
         /// A number up to the one `status` shows.
@@ -158,6 +188,9 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             say(&line(&s))?;
             for (label, text) in lines(&s) {
                 say(&render::value_line(label, &text))?;
+            }
+            if let Some(text) = s.about_its_base() {
+                say(text)?;
             }
             if let Some(text) = s.settings_not_tried() {
                 say(&text)?;
@@ -267,6 +300,16 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
         },
         HeadsetChange::BlockCalls { state } => extra_setting(&s, Extra::BlockCalls, state)?,
         HeadsetChange::PowerSaving { state } => extra_setting(&s, Extra::PowerSaving, state)?,
+        HeadsetChange::MicrophoneLevel { level } => {
+            extra_setting(&s, Extra::MicrophoneLevel, level)?
+        }
+        HeadsetChange::NoiseGate { mode } => extra_setting(&s, Extra::NoiseGate, mode)?,
+        HeadsetChange::StreamMicrophone { level } => {
+            extra_setting(&s, Extra::StreamMicrophone, level)?
+        }
+        HeadsetChange::StreamChat { level } => extra_setting(&s, Extra::StreamChat, level)?,
+        HeadsetChange::StreamGame { level } => extra_setting(&s, Extra::StreamGame, level)?,
+        HeadsetChange::StreamAux { level } => extra_setting(&s, Extra::StreamAux, level)?,
         HeadsetChange::NoiseLevel { level } => extra_setting(&s, Extra::NoiseLevel, level)?,
         HeadsetChange::CallSound { sound } => extra_setting(&s, Extra::CallSound, sound)?,
         HeadsetChange::FunctionKey { does } => extra_setting(&s, Extra::FunctionKey, does)?,
@@ -341,7 +384,11 @@ fn line(s: &HeadsetSnapshot) -> String {
         "{}  {}  {}  {}",
         s.peripheral.id.short(),
         s.peripheral.name.as_deref().unwrap_or("Headset"),
-        state(&s.state),
+        if s.state == HeadsetState::On && s.may_be_off() {
+            "its base answers"
+        } else {
+            state(&s.state)
+        },
         battery(s)
     )
 }

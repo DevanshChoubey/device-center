@@ -10,6 +10,7 @@ use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
+pub mod astro;
 pub mod inzone;
 pub mod maxwell;
 pub mod razer;
@@ -1243,13 +1244,16 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
         // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`],
-        // [`razer_x::encode`].
+        // [`razer_x::encode`], [`astro::encode`].
         Family::AudezeMaxwell
         | Family::Inzone
         | Family::InzoneBuds
         | Family::Razer
         | Family::RazerListening
-        | Family::RazerFeature => None,
+        | Family::RazerFeature
+        | Family::AstroThree
+        | Family::AstroFour
+        | Family::AstroFive => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging

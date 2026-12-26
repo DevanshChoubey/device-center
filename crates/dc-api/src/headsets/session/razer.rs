@@ -223,6 +223,12 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::StartNoise
         | Extra::StartBluetooth
         | Extra::VoicePrompts
-        | Extra::PowerSaving => None,
+        | Extra::PowerSaving
+        | Extra::MicrophoneLevel
+        | Extra::NoiseGate
+        | Extra::StreamMicrophone
+        | Extra::StreamChat
+        | Extra::StreamGame
+        | Extra::StreamAux => None,
     }
 }

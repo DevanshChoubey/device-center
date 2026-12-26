@@ -48,6 +48,12 @@ pub enum Family {
     RazerListening,
     /// Razer `BlackShark` V3 X: a frame of its own, in a feature report.
     RazerFeature,
+    /// Astro A50 of generation 3, over its base: the preset, the balance and the battery in one answer.
+    AstroThree,
+    /// Astro A50 of generation 4: the same frame with other commands.
+    AstroFour,
+    /// Astro A50 of generation 5, and A50 X: another frame.
+    AstroFive,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -102,6 +108,18 @@ pub enum Extra {
     FunctionKey,
     /// It saves power when it is not used.
     PowerSaving,
+    /// How loud the microphone is.
+    MicrophoneLevel,
+    /// From which loudness on the microphone sends.
+    NoiseGate,
+    /// How loud the microphone is on the stream port of a base.
+    StreamMicrophone,
+    /// The same of the chat.
+    StreamChat,
+    /// The same of the game.
+    StreamGame,
+    /// The same of what is plugged into its aux input.
+    StreamAux,
 }
 
 impl Extra {
@@ -124,6 +142,12 @@ impl Extra {
             Self::CallSound => "Game sound during a call",
             Self::FunctionKey => "Function key",
             Self::PowerSaving => "Power saving",
+            Self::MicrophoneLevel => "Microphone level",
+            Self::NoiseGate => "Noise gate",
+            Self::StreamMicrophone => "Stream, microphone",
+            Self::StreamChat => "Stream, chat",
+            Self::StreamGame => "Stream, game",
+            Self::StreamAux => "Stream, aux",
         }
     }
 }
@@ -296,7 +320,7 @@ pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confi
 /// No source has a command for it.
 pub(super) const NOT_KNOWN: &str = "how to change it on this model is not known";
 /// The sources contradict each other.
-const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
+pub(super) const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
                         does not try";
 
 /// 10, 25 and 60 % of the curves, in mV. `docs/headset-id-audit.md`, "Battery words".
@@ -690,6 +714,10 @@ pub static MODELS: &[Model] = &[
     super::razer::V3_PRO,
     super::razer::V3,
     super::razer::V3_X,
+    super::astro::FOUR,
+    super::astro::THREE,
+    super::astro::FIVE,
+    super::astro::X,
 ];
 
 impl Model {
@@ -697,6 +725,28 @@ impl Model {
     #[must_use]
     pub const fn asks_in_a_feature(&self) -> bool {
         matches!(self.family, Family::RazerFeature)
+    }
+
+    /// Whether it is an Astro A50.
+    #[must_use]
+    pub const fn is_astro(&self) -> bool {
+        matches!(
+            self.family,
+            Family::AstroThree | Family::AstroFour | Family::AstroFive
+        )
+    }
+
+    /// Whether it says that the headset is off. The base of some answers the same when it is.
+    #[must_use]
+    pub const fn tells_when_off(&self) -> bool {
+        !matches!(self.family, Family::AstroThree | Family::AstroFive)
+    }
+
+    /// Whether a change is lost when the base loses power. Saving is a command of its own that saves everything, also what
+    /// other programs changed, so it is not sent.
+    #[must_use]
+    pub const fn forgets(&self) -> bool {
+        matches!(self.family, Family::AstroThree | Family::AstroFour)
     }
 
     /// Whether a collection with this page and usage is the listed one.

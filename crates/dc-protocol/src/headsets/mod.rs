@@ -7,6 +7,7 @@
 
 pub mod arctis;
 pub mod arctis_nine;
+pub mod astro;
 pub mod centurion;
 pub mod corsair;
 pub mod descriptor;

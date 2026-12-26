@@ -65,6 +65,24 @@ const UNTIL_IT_ANSWERS: &str = "Changes are off until the headset answers.";
 /// A setting that was never read.
 const NOT_READ: &str = "Not read";
 
+/// The groups before "Power", each with its rows.
+const LATER_GROUPS: [(&str, &[Extra]); 3] = [
+    (
+        "When it is switched on",
+        &[Extra::StartNoise, Extra::StartBluetooth],
+    ),
+    (
+        "What the stream port carries",
+        &[
+            Extra::StreamMicrophone,
+            Extra::StreamChat,
+            Extra::StreamGame,
+            Extra::StreamAux,
+        ],
+    ),
+    ("Voice prompts", &[Extra::VoicePrompts]),
+];
+
 /// What was last asked of a headset here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ask<'a> {
@@ -164,6 +182,7 @@ pub fn fresh(s: &HeadsetSnapshot, now: &Now, short: bool) -> FreshLine {
     let live = is_live(s);
     let word = match &s.state {
         HeadsetState::NotReadYet => "Reading\u{2026}",
+        HeadsetState::On if s.may_be_off() => "Base answers",
         HeadsetState::On => "On",
         HeadsetState::Off => "Off",
         HeadsetState::SeemsOff => "Seems off",
@@ -443,6 +462,10 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
     } else {
         note
     };
+    let note = match s.about_its_base() {
+        Some(more) if s.state == HeadsetState::On => format!("{note} {more}"),
+        Some(_) | None => note,
+    };
     let note = match s.settings_not_tried() {
         Some(more) => format!("{note} {more}"),
         None => note,
@@ -513,20 +536,21 @@ impl Rows<'_> {
                 Some(BATTERY_ONLY.to_owned()),
             );
         }
-        let noise: Vec<_> = [
+        let noise = self.extras(&[
             Extra::NoiseControl,
             Extra::NoiseLevel,
             Extra::AmbientLevel,
             Extra::VoiceFocus,
-        ]
-        .into_iter()
-        .filter_map(|what| self.extra(what))
-        .collect();
+        ]);
         if !noise.is_empty() {
             groups.push(group("Noise control", noise));
         }
         let mut microphone = vec![self.sidetone()];
-        microphone.extend(self.extra(Extra::NoiseFilter));
+        microphone.extend(self.extras(&[
+            Extra::MicrophoneLevel,
+            Extra::NoiseFilter,
+            Extra::NoiseGate,
+        ]));
         groups.push(group("Microphone", microphone));
         if has_balance {
             groups.push(group("Game and chat", vec![self.balance(true)]));
@@ -552,20 +576,21 @@ impl Rows<'_> {
                 groups.push(group(title, vec![row]));
             }
         }
-        let start: Vec<_> = [Extra::StartNoise, Extra::StartBluetooth]
-            .into_iter()
-            .filter_map(|what| self.extra(what))
-            .collect();
-        if !start.is_empty() {
-            groups.push(group("When it is switched on", start));
-        }
-        if let Some(prompts) = self.extra(Extra::VoicePrompts) {
-            groups.push(group("Voice prompts", vec![prompts]));
+        for (title, all) in LATER_GROUPS {
+            let rows = self.extras(all);
+            if !rows.is_empty() {
+                groups.push(group(title, rows));
+            }
         }
         let mut power = vec![self.power_off()];
         power.extend(self.extra(Extra::PowerSaving));
         groups.push(group("Power", power));
         (groups, None)
+    }
+
+    /// The rows of those of `all` that the headset has.
+    fn extras(&self, all: &[Extra]) -> Vec<Row<HeadsetSetting>> {
+        all.iter().filter_map(|what| self.extra(*what)).collect()
     }
 
     fn dash<T>(&self, title: &str, reading: &Reading<T>) -> Row<HeadsetSetting> {
@@ -752,7 +777,13 @@ impl Rows<'_> {
             | Extra::DongleLight
             | Extra::CallSound
             | Extra::FunctionKey
-            | Extra::PowerSaving => false,
+            | Extra::PowerSaving
+            | Extra::MicrophoneLevel
+            | Extra::NoiseGate
+            | Extra::StreamMicrophone
+            | Extra::StreamChat
+            | Extra::StreamGame
+            | Extra::StreamAux => false,
         }
     }
 
@@ -988,7 +1019,13 @@ const fn extra_title(what: Extra) -> &'static str {
         | Extra::NoiseLevel
         | Extra::CallSound
         | Extra::FunctionKey
-        | Extra::PowerSaving => what.title(),
+        | Extra::PowerSaving
+        | Extra::MicrophoneLevel
+        | Extra::NoiseGate => what.title(),
+        Extra::StreamMicrophone => "Microphone",
+        Extra::StreamChat => "Chat",
+        Extra::StreamGame => "Game",
+        Extra::StreamAux => "Aux",
     }
 }
 
@@ -1008,7 +1045,13 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::DongleLight
         | Extra::NoiseLevel
         | Extra::FunctionKey
-        | Extra::PowerSaving => None,
+        | Extra::PowerSaving
+        | Extra::MicrophoneLevel
+        | Extra::StreamMicrophone
+        | Extra::StreamChat
+        | Extra::StreamGame
+        | Extra::StreamAux => None,
+        Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
         Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),
     }
 }

@@ -1132,6 +1132,8 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_razer", blackshark()),
         ("headset_razer_v3", v3_pro()),
         ("headset_razer_v3x", v3_x()),
+        ("headset_astro_a50", a50()),
+        ("headset_astro_a50_gen5", a50_newest()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
@@ -1185,6 +1187,64 @@ fn a_kraken_shows_its_presets_and_why_the_rest_is_missing() {
     let shown = painted(&rig).join(" ");
     assert!(shown.contains("does not say what it is set to"), "{shown}");
     assert!(!shown.contains("only reads the battery"), "{shown}");
+}
+
+/// An A50 of generation 4 as in design/mock/brands/headsets.js, `headset-astro-a50`.
+fn a50() -> HeadsetSnapshot {
+    let mut s = charged(model("9886 002c"), percent(64), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.balance = read(Balance { game: 50, chat: 50 });
+    for (extra, value) in s.extras.iter_mut().zip([80, 2, 1, 0, 70, 90, 0]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+/// One of generation 5 as in the same file, `headset-astro-a50-gen5`.
+fn a50_newest() -> HeadsetSnapshot {
+    let mut s = charged(model("046d 0b1c"), percent(88), false);
+    s.balance = read(Balance { game: 50, chat: 50 });
+    s
+}
+
+#[test]
+fn an_a50_has_the_rows_of_its_mock_and_says_what_its_base_forgets() {
+    let rig = tall(a50(), ThemeMode::Dark);
+    shows(
+        "headset-astro-a50",
+        &rig,
+        &[
+            "Microphone level",
+            "80 of 100",
+            "Noise gate",
+            "What the stream port carries",
+            "Aux",
+        ],
+    );
+    assert_eq!(rig.selected("Noise gate: Home"), Some(true));
+    assert_eq!(rig.selected("Equalizer: Preset 1"), Some(true));
+    let shown = painted(&rig).join(" ");
+    assert!(
+        shown.contains("lasts until the base loses power"),
+        "{shown}"
+    );
+}
+
+// Its base answers the same while the headset is off, so nothing here says that it is on.
+#[test]
+fn an_a50_of_generation_5_is_never_said_to_be_on() {
+    let rig = tall(a50_newest(), ThemeMode::Dark);
+    shows(
+        "headset-astro-a50-gen5",
+        &rig,
+        &["Base answers \u{b7} read 14:32"],
+    );
+    let shown = painted(&rig).join(" ");
+    assert!(!shown.contains("On \u{b7}"), "{shown}");
+    assert!(
+        shown.contains("does not say whether the headset is on"),
+        "{shown}"
+    );
 }
 
 /// A `BlackShark` V3 X as in design/mock/brands/headsets.js, `headset-razer-v3x`.

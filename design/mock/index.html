@@ -972,7 +972,8 @@ function freshness(d, short) {
     if (x === "unplugged") return F("off", short ? "Dongle unplugged" : "Dongle unplugged · last read 14:29");
     if (x === "off") return F("off", short ? "Off" : "Off · last read 14:29");
     if (fv("kit.state") === "reading") return F("", "Reading…");
-    return F("", short ? "On" : "On · read 14:32");
+    const on = d.baseonly ? "Base answers" : "On";
+    return F("", short ? on : `${on} · read 14:32`);
   }
   switch (d.link) {
     case "live": return `<span class="fresh live"><i></i>${short ? "Connected" : "Connected · live, updated just now"}</span>`;
