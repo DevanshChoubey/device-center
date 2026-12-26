@@ -265,7 +265,7 @@ fn a_momentum_4_has_every_setting() {
             ("Connected devices", vec!["Work laptop", "Unnamed device"]),
         ]
     );
-    // Sidetone rests on the maker's file alone (`dc_protocol::sennheiser::rests_on`).
+    // Sidetone rests on the maker's file alone (`rests_on` of the Sennheiser protocol).
     assert_eq!(
         note,
         "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: \

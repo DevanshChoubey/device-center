@@ -116,7 +116,7 @@ fn a_second_layer_that_no_button_reaches_says_so() {
     assert!(told);
 }
 
-// The coordinator's decision of 2026-12-26 for the WoW Edition of the Aerox 9; the sentence is that of `dc_protocol`.
+// The coordinator's decision of 2026-12-26 for the WoW Edition of the Aerox 9; the sentence is that of the protocol crate.
 #[test]
 fn what_is_left_out_of_a_model_is_said_once() {
     let mut s = superlight_2();
