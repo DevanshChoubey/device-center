@@ -48,7 +48,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
 | Headset: equalizer | medium | no; `protocol/headsets/guard.rs` | device or app `?` | no source checked by us; G HUB's side not verified |
-| Headset: sidetone, power-off time | low | yes: sidetone on five models, the time on two; `protocol/headsets/models.rs` | device | G HUB's side not verified |
+| Headset: sidetone, power-off time | low | yes: both on six models; `protocol/headsets/models.rs` | device | G HUB's side not verified |
 | Microphone effects (Blue VO!CE): noise reduction, gate, equalizer [GH4] | medium | no; `desktop/mic.rs` only mutes | app | not built; a sound engine of its own |
 | Store a profile in the mouse [GH5] | medium | partly: the profile in use is changed; no new one is made; `protocol/input/logitech/sector.rs` | device | writing the list of profiles is not allowed |
 | Share profiles, take over others' [GH1, GH3] | low | no | cloud | network rule; export to a file would do |
@@ -183,14 +183,14 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, Ambient, Adaptive [SA1] | high | yes; Adaptive on Buds3 Pro, Buds4, Buds4 Pro; `protocol/galaxy/messages/noise.rs` | device | one model tried |
-| Equalizer [SA4] | high | partly: presets on five models, off on eight; `protocol/galaxy/messages/send_gate.rs` | device | off after the wrong command was once sent; no second source for each model |
+| Equalizer [SA4] | high | partly: presets on eight models, off on five; `protocol/galaxy/messages/send_gate.rs` | device | off after the wrong command was once sent; no second source for each model |
 | Touch controls [SA4] | medium | partly: not on Buds3, Buds3 FE, Buds4, Buds4 Pro; `protocol/galaxy/messages/send_gate.rs` | device | the sources disagree |
 | Voice Detect [SA1] | medium | yes where the model has it, not on the Buds3 FE; `api/galaxy_snapshot.rs` | device | hardly tried |
 | Siren Detect, Adaptive Equalizer [SA1] | medium | no; `api/galaxy_snapshot.rs` | device | not built |
 | 360 Audio [SA6] | medium | no; `api/galaxy_snapshot.rs` | phone | needs the phone's part |
 | Fit test [SA2] | low | no | device and app | not built |
 | Ring the earbuds; map [SA3] | low | partly: ring on five models; `api/session/galaxy/find.rs` | device; map: cloud | the start that is known also rings earbuds in the ear |
-| Gaming mode (low latency) | low | yes on seven models; `api/galaxy_snapshot.rs` | device | one source for the others |
+| Gaming mode (low latency) | low | yes on eight models; `api/galaxy_snapshot.rs` | device | one source for the others |
 | Change over to the device that plays; translation [SA6: translation] | medium | no | cloud and phone | Samsung account |
 
 Samsung has a small Windows app with battery, noise control, equalizer and touch [SA4, SA5]. Which models it takes today is not verified.

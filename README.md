@@ -52,7 +52,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | Bose | 21, of these 4 by name only | 11 |
 | Nothing, CMF | 21 | 19: noise control, equalizer and more, by model |
 | OnePlus | 32 | 18, and noise control on 1 more |
-| OPPO | 58 | 13, and noise control on 3 more |
+| OPPO | 58 | 13, and noise control on 2 more |
 | realme | 45 | 21 |
 | Soundcore | 41, of these 25 by name only | 8 |
 | Xiaomi, Redmi | 38 | 8 |
