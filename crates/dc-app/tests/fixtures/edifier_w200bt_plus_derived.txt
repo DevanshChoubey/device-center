@@ -1,0 +1,12 @@
+# provenance: derived-doc
+# device: Edifier W200BT Plus, made up: the frames of the W820NB Double Gold (mEDIFIER 10056b5 W820NB_Double_Gold.txt L172-L194),
+# note: it speaks the same version 1, without the questions the W200BT Plus is not asked. Not observed on a W200BT Plus.
+# model: W200BT Plus
+# address: 02:00:00:00:00:01
+# name: W200BT Plus
+0 out aa 01 c6 21 8a
+50 in bb 04 c6 03 00 02 21 a3
+350 out aa 01 d0 21 94
+400 in bb 02 d0 4d 21 f3
+700 out aa 01 d5 21 99
+750 in bb 02 d5 00 21 ab

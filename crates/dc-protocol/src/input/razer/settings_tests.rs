@@ -65,7 +65,7 @@ pub(super) enum Mood {
 pub(super) struct Mouse {
     mood: Mood,
     /// The profile it uses.
-    used: u8,
+    pub(super) used: u8,
     /// The profiles it has.
     pub(super) has: Vec<u8>,
     /// The arguments of the answer to each question, by command, profile and light.
@@ -77,7 +77,12 @@ pub(super) struct Mouse {
 
 fn key(id: u16, a: &[u8]) -> (u16, u8, u8) {
     let profile = match id {
-        wire::POLLING | wire::HIGH_POLLING | wire::SLEEP | wire::SLEEPS | wire::PROFILE => 0,
+        wire::POLLING
+        | wire::HIGH_POLLING
+        | wire::SLEEP
+        | wire::SLEEPS
+        | wire::PROFILE
+        | wire::FIRMWARE => 0,
         _ => a[0],
     };
     let led = match id {
@@ -100,6 +105,7 @@ fn table(profile: u8, active: u8, first: u8, values: &[u16]) -> Vec<u8> {
 impl Mouse {
     pub(super) fn new(mood: Mood, used: u8) -> Self {
         let mut says = BTreeMap::new();
+        says.insert((wire::FIRMWARE, 0, 0), vec![2, 0x53]);
         says.insert((wire::POLLING, 0, 0), vec![1]);
         says.insert((wire::HIGH_POLLING, 0, 0), vec![0, 8]);
         says.insert((wire::SLEEP, 0, 0), vec![0x01, 0x2C]);

@@ -370,6 +370,36 @@ impl Page<'_> {
 
     // ---- The mouse
 
+    /// `.in-list` alone, in one column: the entry that was clicked.
+    pub(super) fn list(
+        &self,
+        ui: &mut Ui,
+        keys: &[KeyCell],
+        chosen: Option<KeyPosition>,
+    ) -> Option<KeyPosition> {
+        let height = |text| {
+            galley(ui, "Mg", text, Color32::WHITE, f32::INFINITY)
+                .size()
+                .y
+        };
+        let line = height(LIST_NAME) + height(LIST_DOES) + 2.0 * LIST_PAD.y;
+        let width = ui.available_width();
+        let all = count(keys.len()) * (line + LIST_GAP) - LIST_GAP;
+        let size = vec2(width, DRAW_PAD_BOTTOM + all.max(0.0) + DRAW_PAD);
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        not_a_row(ui);
+        let mut picked = None;
+        for (index, key) in keys.iter().enumerate() {
+            let top = area.top() + DRAW_PAD_BOTTOM + count(index) * (line + LIST_GAP);
+            let at = pos2(area.left() + DRAW_PAD, top);
+            let rect = Rect::from_min_size(at, vec2(width - 2.0 * DRAW_PAD, line));
+            if self.list_row(ui, rect, index, key, &cell_of(key, chosen)) {
+                picked = Some(key.position);
+            }
+        }
+        picked
+    }
+
     /// `.in-pair`: the drawing with the numbers, and the list. A device without a drawing has two lists.
     fn pair(
         &self,

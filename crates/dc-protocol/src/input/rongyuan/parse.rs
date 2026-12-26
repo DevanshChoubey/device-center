@@ -46,6 +46,13 @@ pub(super) fn read(board: Board, command: u8, report: &[u8]) -> Vec<Read> {
         (Commands::New, wire::GET_SLEEP) => timers(report, 8),
         (Commands::Old, wire::GET_SLEEP_OLD) => timers(report, 1),
         (_, wire::GET_LIGHT) => light(board, wire::raw_light(report)),
+        (Commands::New, wire::GET_SIDES) => {
+            let bright = wire::raw_light(report).and_then(|l| percent(l.brightness));
+            let value = bright.ok_or(ReadError::NotReported);
+            let zone = LightZone::Sides;
+            let value = value.map(|percent| InputSetting::Brightness(zone, percent));
+            vec![(InputField::Brightness(zone), value)]
+        }
         (Commands::New | Commands::Old, _) => Vec::new(),
     }
 }
@@ -182,7 +189,7 @@ fn light(board: Board, raw: Option<RawLight>) -> Vec<Read> {
 }
 
 /// A brightness step in percent.
-fn percent(step: u8) -> Option<u8> {
+pub(super) fn percent(step: u8) -> Option<u8> {
     (step <= BRIGHTEST).then(|| step.checked_mul(25)).flatten()
 }
 

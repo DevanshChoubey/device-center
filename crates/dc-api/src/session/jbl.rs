@@ -225,7 +225,7 @@ impl Session {
                             Err(error) => error,
                         }));
                     }
-                    Some(SessionCommand::Refresh) => {}
+                    Some(SessionCommand::Refresh | SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = sleep_until(due) => {
@@ -295,6 +295,7 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
                     Some(SessionCommand::Refresh) => self.ask_all(),
+                    Some(SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due) => self.timer(),

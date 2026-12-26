@@ -55,5 +55,6 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     unported: &[not_yet(Flag::SurroundSound)],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };

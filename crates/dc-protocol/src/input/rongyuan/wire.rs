@@ -30,6 +30,8 @@ pub(super) const GET_PROFILE_OLD: u8 = 0x85;
 pub(super) const GET_DEBOUNCE: u8 = 0x86;
 /// Main light.
 pub(super) const GET_LIGHT: u8 = 0x87;
+/// The light at the sides, laid out as the main light (newer boards).
+pub(super) const GET_SIDES: u8 = 0x88;
 /// Options (newer boards).
 pub(super) const GET_OPTIONS: u8 = 0x89;
 /// Sleep timers on newer boards, debounce on older ones.
@@ -48,6 +50,10 @@ pub(super) const SET_DEBOUNCE: u8 = 0x06;
 pub(super) const SET_OPTIONS: u8 = 0x09;
 /// Sets the main light.
 pub(super) const SET_LIGHT: u8 = 0x07;
+/// Sets the light at the sides (newer boards). Only in a trial, or where one showed that it works.
+pub(super) const SET_SIDES: u8 = 0x08;
+/// The last effect of the light at the sides that needs nothing from the computer.
+const LAST_SIDES: u8 = 5;
 /// Sets the sleep timers (newer boards), the debounce (older boards).
 pub(super) const SET_SLEEP: u8 = 0x11;
 
@@ -203,6 +209,25 @@ pub(super) fn set_light(light: RawLight) -> Option<Vec<u8>> {
     Some(report)
 }
 
+/// Sets the light at the sides, laid out and checked as the main one, with fewer effects.
+pub(super) fn set_sides(light: RawLight) -> Option<Vec<u8>> {
+    if light.effect > LAST_SIDES || light.speed > BRIGHTEST {
+        return None;
+    }
+    let mut report = set_light(light)?;
+    report.truncate(8);
+    *report.first_mut()? = SET_SIDES;
+    report.push(check(&report));
+    report.resize(REPORT, 0);
+    Some(report)
+}
+
+/// Whether `bytes` is exactly a report of [`set_sides`]. [`command_of`] does not know it.
+pub(in crate::input) fn is_set_sides(bytes: &[u8]) -> bool {
+    let built = raw_light(bytes).and_then(set_sides);
+    built.is_some_and(|b| bytes == b)
+}
+
 /// The light in bytes 1 to 7 of `report`.
 pub(super) fn raw_light(report: &[u8]) -> Option<RawLight> {
     let &[_, effect, speed, brightness, kind, r, g, b] = report.first_chunk::<8>()?;
@@ -238,7 +263,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
                 .then(|| packet(command, place))
         }
         STATUS | FETCH | INFO | GET_RATE | GET_PROFILE | GET_PROFILE_OLD | GET_DEBOUNCE
-        | GET_LIGHT | GET_OPTIONS | GET_SLEEP | GET_SLEEP_OLD => Some(packet(command, 0)),
+        | GET_LIGHT | GET_SIDES | GET_OPTIONS | GET_SLEEP | GET_SLEEP_OLD => {
+            Some(packet(command, 0))
+        }
         SET_PROFILE => set_profile_new(*bytes.get(1)?),
         SET_PROFILE_OLD => set_profile_old(*bytes.get(1)?),
         SET_DEBOUNCE => set_debounce(*bytes.get(1)?),

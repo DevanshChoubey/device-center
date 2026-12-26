@@ -28,7 +28,7 @@
 //! neither.
 //!
 //! The answer to a change only says that it arrived, so the setting is asked for after every change. The command that
-//! saves is never sent, so what a device does not keep by itself is lost when it is unplugged ([`Offer::kept`]).
+//! saves is sent only when the person asks for it (`super::unread`), so what a device does not keep by itself is lost when it is unplugged ([`Offer::kept`]).
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -482,7 +482,7 @@ impl Has {
             field: self.field(),
             limits,
             read_only: None,
-            // The command that saves is never sent. A real Rival 3 Gen 2 kept its DPI without it, not its report rate
+            // Without the command that saves. A real Rival 3 Gen 2 kept its DPI without it, not its report rate
             // (steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85, L93).
             kept: self == Self::CoreStages,
         }
@@ -778,7 +778,7 @@ fn brightness(value: u8, highest: u8, zone: LightZone) -> Result<InputSetting, R
 }
 
 /// The sensor value of a resolution that is the same in both directions.
-fn sensor_value(dpi: Dpi) -> Option<u8> {
+pub(super) fn sensor_value(dpi: Dpi) -> Option<u8> {
     let at = dpi.x.checked_div(100)?.checked_sub(1)?;
     let value = SENSOR.get(usize::from(at)).copied();
     value.filter(|_| dpi.x == dpi.y && within(dpi.x, SENSOR_DPI))

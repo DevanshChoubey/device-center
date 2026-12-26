@@ -273,6 +273,26 @@ what we may send is data, checked in production.
    - Each entry says in the code which kind its source is (official, with the app and the place in it; or the two separate
      ones), and so does the brand's audit. A test fails for an entry with neither.
 
+   **Try it** (the owner, 2026-12-26: "Build all three"). A setting that only one ordinary source describes, or on whose value the
+   sources disagree, may be tried by the person on their own device, when no harm from it is known on the model or a sister model:
+   - The person starts it, after reading what is not certain, what will happen and that the old value goes back.
+   - The old value is read and is on the disk before anything is sent. What cannot be read cannot be tried. Where the sources disagree on
+     how to read it, a trial proves nothing: closed.
+   - One value is written and read back. If it is not that value, or no answer comes, the old one goes back and is read again.
+   - Then the person is asked whether it worked, for 30 seconds. Only a yes keeps it. After a crash the next start offers the old value.
+   - A yes opens the setting on this device alone, for this model and firmware, and can be taken back.
+   - What may be tried is a list of its own, apart from the allowlist. Each entry has its source and why it is uncertain. The guard lets
+     such a command through only with a permit for a trial, for putting back, or for a device whose person said yes. A test fails for an
+     entry without a source, and for one on a never-sent list.
+   - Never a block that holds more than the setting, unless the rest goes back byte for byte.
+   - Only one trial runs at a time, and while it runs nothing else is written to that device: no scene, action, One colour or other page.
+   - Setting changes that cannot be seen or heard within the time are not tried.
+   - The result goes into a report that only the person can send. It never has a serial number or an address.
+
+   **Send** (the owner, the same day). A device that cannot say how a setting is may be sent a value, when the command itself has the source
+   that this rule asks for. The page and `dcx` show no state, say that the result cannot be checked, and never show what was sent as what the
+   device has. This is the one exception to A5 and H5. Not where harm is known.
+
    The source (the official one, or the second one: GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
    a test per brand fails if an entry lacks it or two disagree. `docs/galaxy-id-audit.md` and

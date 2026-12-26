@@ -24,8 +24,10 @@ use crate::session::reading::update;
 
 mod service;
 mod session;
+mod unread;
 
 pub use service::Headsets;
+pub use unread::{HeadsetOffers, HeadsetSent, HeadsetUnread, headset_levels, headset_unread_line};
 
 /// What to do when the system does not let this user open a dongle.
 #[cfg(windows)]
@@ -150,6 +152,12 @@ pub struct HeadsetSnapshot {
     pub balance: Reading<Balance>,
     /// Nobody was seen to change a setting on this very model.
     pub not_tried: bool,
+    /// What can be sent to a headset that never says what it is set to; `None` for every other one.
+    pub sends: Option<&'static HeadsetOffers>,
+    /// What was sent last while its dongle is plugged in. It is not what the headset has.
+    pub last_sent: Option<HeadsetSent>,
+    /// Whether it can be told to keep what it has now: only after something was sent.
+    pub can_keep: bool,
 }
 
 /// A setting of a headset that can be changed.
@@ -181,7 +189,7 @@ fn unsupported<T>(reason: &str) -> Reading<T> {
 }
 
 impl HeadsetSnapshot {
-    fn new(id: dc_core::DeviceId, model: &Model) -> Self {
+    fn new(id: dc_core::DeviceId, model: &Model, product: u16) -> Self {
         Self {
             peripheral: Peripheral {
                 id,
@@ -207,6 +215,9 @@ impl HeadsetSnapshot {
                 unsupported(NO_BALANCE)
             },
             not_tried: model.untried,
+            sends: unread::offers(product),
+            last_sent: None,
+            can_keep: false,
         }
     }
 

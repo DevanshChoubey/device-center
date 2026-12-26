@@ -7,11 +7,14 @@
 pub(crate) mod both;
 mod depth;
 mod dpi;
+pub mod extras;
 mod keys;
 pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+pub mod trial;
+pub(crate) mod unread;
 
 use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
@@ -28,16 +31,24 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
+use crate::view::input::trial::{Open, TrialIntent, TrialRow};
 use crate::view::input::{self, Battery, InputGroup, InputPage, InputRow, KeysRead, Opened, Shown};
 use crate::view::kit::{Choice, Opt};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
 
 /// The widths of the skeleton's values while it is not known which settings there are.
 const SKELETON: [f32; 5] = [70.0, 110.0, 60.0, 130.0, 90.0];
+
+/// Where a row leads.
+enum To {
+    Page(InputSub),
+    Trial(TrialRow),
+}
 
 /// What the drawing of a row needs.
 struct Page<'a> {
@@ -91,13 +102,38 @@ pub fn show(
         KeysRead::Ended(hub.keys_read_ended(id))
     };
     let read = (hub.read_ended(id), keys_read);
-    let page = input::page(device, read, hub.ask(id), &now);
+    let mut page = input::page(device, read, hub.ask(id), &now);
+    if let InputPage::Groups { groups, .. } = &mut page {
+        let (trials, closed) = (hub.trials(id), hub.closed_again(id));
+        groups.extend(input::trial::trial_groups(device, &trials, closed));
+    }
+    let put_right = trial::banner(ui, core, Some(device), svgs, pal);
     let mut go = None;
-    let write = ui
-        .push_id(("input", id), |ui| draw.settings(ui, &page, &mut go, svgs))
+    let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
+    let (sent, write) = ui
+        .push_id(("input", id), |ui| match &sends {
+            Some(sends) => (draw.unread(ui, sends, svgs), None),
+            None => (None, draw.settings(ui, &page, &mut go, svgs)),
+        })
         .inner;
+    let sent = sent.map(|step| Intent::Unread(id, step));
+    let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
+    let sent = draw.extras(ui, core, svgs).or(sent);
+    // Below everything, also what is not of the page.
+    let footnote = sends.as_ref().map(|s| s.footnote.as_str());
+    if let Some(footnote) = footnote.or_else(|| page.footnote()) {
+        footnote_of(ui, footnote, pal);
+    }
     let asked = go
-        .map(|page| Intent::Go(Route::Input(id, page)))
+        .map(|to| match to {
+            To::Page(page) => Intent::Go(Route::Input(id, page)),
+            To::Trial(TrialRow::Open(trial)) => Intent::Go(Route::Input(id, InputSub::Try(trial))),
+            To::Trial(TrialRow::Close(opened)) => {
+                Intent::Trial(TrialIntent::Close(id, Open::Input(opened)))
+            }
+        })
+        .or(put_right)
+        .or(sent)
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
     let confirmed = dc_api::works::confirmed::of_input(device);
     super::check::check_group(ui, id, confirmed, svgs, pal).or(asked)
@@ -242,7 +278,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         page: &InputPage,
-        go: &mut Option<InputSub>,
+        go: &mut Option<To>,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
         #[cfg(feature = "test-seams")]
@@ -262,12 +298,11 @@ impl Page<'_> {
                 let write = self.group(ui, group, go, svgs);
                 self.settings(ui, rest, go, svgs).or(write)
             }
-            InputPage::Groups { groups, footnote } => {
+            InputPage::Groups { groups, .. } => {
                 let mut write = None;
                 for g in groups {
                     write = self.group(ui, g, go, svgs).or(write);
                 }
-                footnote_of(ui, footnote, pal);
                 write
             }
         }
@@ -277,7 +312,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         g: &InputGroup,
-        go: &mut Option<InputSub>,
+        go: &mut Option<To>,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
         let mut write = None;
@@ -320,7 +355,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         rows: &[InputRow],
-        go: &mut Option<InputSub>,
+        go: &mut Option<To>,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
         let mut write = None;
@@ -339,7 +374,10 @@ impl Page<'_> {
                         InputSub::Keys
                         | InputSub::Macros
                         | InputSub::Macro(_)
-                        | InputSub::NewMacro => Icon::Hand,
+                        | InputSub::NewMacro
+                        | InputSub::Knobs
+                        | InputSub::OwnKeys
+                        | InputSub::Try(_) => Icon::Hand,
                     };
                     let spec = RowSpec {
                         icon: Some((icon, self.tone)),
@@ -347,8 +385,21 @@ impl Page<'_> {
                         ..plain(title, Some(sub), None)
                     };
                     if row(ui, svgs, &spec, self.pal).clicked() {
-                        *go = Some(*page);
+                        *go = Some(To::Page(*page));
                     }
+                    None
+                }
+                InputRow::Button {
+                    title,
+                    sub,
+                    label,
+                    does,
+                } => {
+                    row_with(ui, svgs, &plain(title, Some(sub), None), self.pal, |ui| {
+                        if btn(ui, label, BtnKind::Plain, true, true, self.pal).clicked() {
+                            *go = Some(To::Trial(does.clone()));
+                        }
+                    });
                     None
                 }
                 InputRow::Line { line, retry } => write_line(ui, line, retry.as_ref(), self.pal),

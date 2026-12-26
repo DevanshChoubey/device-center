@@ -1,6 +1,6 @@
 //! Where the window is.
 
-use dc_api::input_devices::MacroId;
+use dc_api::input_devices::{MacroId, Trial};
 use dc_core::DeviceId;
 
 /// A page of one device.
@@ -39,6 +39,8 @@ pub enum SubPage {
     SonyTouch,
     /// An OPPO-family device's Touch Controls page: what each gesture of each earbud does (G142).
     OppoTouch,
+    /// Trying what the sources leave open on earbuds or headphones.
+    TryIt,
 }
 
 /// A page about the keys or the macros of a mouse or keyboard on USB.
@@ -54,6 +56,12 @@ pub enum InputSub {
     Macro(MacroId),
     /// A new one.
     NewMacro,
+    /// What each knob of a keyboard does.
+    Knobs,
+    /// What the keys do that a keyboard keeps by itself.
+    OwnKeys,
+    /// Trying what the sources leave open.
+    Try(Trial),
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

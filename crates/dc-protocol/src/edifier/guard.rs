@@ -215,6 +215,55 @@ pub static SENT: &[Sent] = &[
     },
 ];
 
+/// A change of one model that rests on the maker's own app alone (rule H2: one official source is enough).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FromTheApp {
+    /// The model, by its name in the catalogue.
+    pub model: &'static str,
+    /// The command that changes it.
+    pub command: u8,
+    /// The published reading of the app, and the class and address in it.
+    pub source: Source,
+    /// Its link.
+    pub url: &'static str,
+}
+
+const fn from_the_app(
+    model: &'static str,
+    command: u8,
+    name: &'static str,
+    url: &'static str,
+) -> FromTheApp {
+    let source = Source::Command {
+        name,
+        id: command as u16,
+        url,
+        date: "2026-12-26",
+    };
+    FromTheApp {
+        model,
+        command,
+        source,
+        url,
+    }
+}
+
+/// The changes that rest on it. Nobody is known to have tried them on the model (`catalog::not_tried`).
+pub static FROM_THE_APP: &[FromTheApp] = &[
+    from_the_app(
+        "NeoBuds Evo",
+        EQ_SET,
+        "CommandManager.setEq, classes4.dex 0x004f34c4: 00 classic, 01 dynamic, 02 clear voice, 03 the person's own",
+        "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md#L144",
+    ),
+    from_the_app(
+        "NeoBuds Evo",
+        SOUND_SET,
+        "CommandManager.setSceneModeState, classes4.dex 0x004f46dc: 00 off, 01 on",
+        "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md#L145",
+    ),
+];
+
 /// A line of `marcwgls/earbuds-tray-windows` `docs/PROTOCOLS_EDIFIER.md`.
 const DANGER: &str = "marcwgls/earbuds-tray-windows docs/PROTOCOLS_EDIFIER.md L95-L106";
 
@@ -489,6 +538,64 @@ mod tests {
         }
     }
 
+    // provenance: derived-doc: NeoBuds-Connect MECHANICS.md (302ec81) L144 and L145, from Edifier's app 8.5.6; the frame is that of
+    // the Evo Pro with these bytes, the sums added up by hand.
+    #[test]
+    fn what_the_makers_app_alone_shows_has_its_place_in_the_app() {
+        for model in super::super::catalog::MODELS {
+            let p = model.protocol;
+            let of = |command| {
+                let mut all = FROM_THE_APP.iter();
+                all.find(|a| (a.model, a.command) == (model.name, command))
+            };
+            let official = |a: &FromTheApp| {
+                assert!(a.source.agrees_id(u16::from(a.command)), "{a:?}");
+                crate::sources::official(a.url).is_some()
+            };
+            for command in [SOUND_SET, EQ_SET] {
+                assert!(
+                    of(command).is_none_or(official),
+                    "{} {command:02X}",
+                    model.name
+                );
+            }
+            if model.name == "NeoBuds Evo" {
+                assert!(
+                    p.equalizer.is_some_and(|c| !c.settable.is_empty()) && of(EQ_SET).is_some()
+                );
+                assert!(
+                    p.sound_modes.is_some_and(|c| !c.settable.is_empty())
+                        && of(SOUND_SET).is_some()
+                );
+            }
+        }
+        let evo = by_name(Some("NeoBuds Evo")).unwrap().protocol;
+        for (request, bytes) in [
+            (
+                Request::SetEqualizer(EqPreset::Classic),
+                "aa ec c4 00 01 a5 00",
+            ),
+            (
+                Request::SetEqualizer(EqPreset::Dynamic),
+                "aa ec c4 00 01 a4 ff",
+            ),
+            (
+                Request::SetEqualizer(EqPreset::Vocal),
+                "aa ec c4 00 01 a7 02",
+            ),
+            (
+                Request::SetSoundMode(SoundMode::Music),
+                "aa ec 09 00 01 a5 45",
+            ),
+            (
+                Request::SetSoundMode(SoundMode::Game),
+                "aa ec 09 00 01 a4 44",
+            ),
+        ] {
+            assert_eq!(encode_for(evo, request).unwrap(), hex(bytes), "{request:?}");
+        }
+    }
+
     /// The command of a frame of either version: both have it third.
     fn bytes_command(frame: &[u8]) -> u8 {
         frame[2]
@@ -517,7 +624,9 @@ mod tests {
             ("W830NB", Request::SetNoiseControl(NoiseMode::Ambient)),
             ("Atom Max", Request::SetNoiseControl(NoiseMode::Comfort)),
             ("NeoBuds Pro 3", Request::NoiseControl),
-            ("NeoBuds Evo", Request::SetEqualizer(EqPreset::Dynamic)),
+            ("NeoBuds Evo", Request::SetEqualizer(EqPreset::Custom)),
+            ("NeoBuds Evo", Request::SetSoundMode(SoundMode::Spatial)),
+            ("W200BT Plus", Request::SetEqualizer(EqPreset::Rock)),
             ("WH950NB", Request::Battery),
             ("WH950NB", Request::SetNoiseControl(NoiseMode::Deep)),
         ] {

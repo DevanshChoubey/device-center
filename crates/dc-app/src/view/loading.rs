@@ -90,7 +90,8 @@ pub fn more_row_loading(snapshot: &DeviceSnapshot, page: SubPage, now: &Now) -> 
         // `stSub` says "Reading…" in words (`view::sony_touch::row_sub`).
         | SubPage::SonyTouch
         // Its line names the model's gestures, which need no read (`view::oppo::touch::row_sub`).
-        | SubPage::OppoTouch => false,
+        | SubPage::OppoTouch
+        | SubPage::TryIt => false,
     }
 }
 
@@ -108,7 +109,8 @@ pub fn more_row_width(page: SubPage) -> f32 {
         | SubPage::SoundPresets
         | SubPage::Connection
         | SubPage::SonyTouch
-        | SubPage::OppoTouch => 100.0,
+        | SubPage::OppoTouch
+        | SubPage::TryIt => 100.0,
     }
 }
 

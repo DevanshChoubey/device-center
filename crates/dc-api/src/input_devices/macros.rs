@@ -515,6 +515,7 @@ impl Worker {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let copies = self.shared.macro_copies().ok_or(refused(NO_FOLDER))?;
         let shared = Arc::clone(&self.shared);
+        shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
         known.is_for_macros(id)?;
         let slot = desk.awake(known, id)?;

@@ -152,7 +152,8 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
-            | SubPage::OppoTouch,
+            | SubPage::OppoTouch
+            | SubPage::TryIt,
         ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
@@ -236,7 +237,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
-            | SubPage::OppoTouch,
+            | SubPage::OppoTouch
+            | SubPage::TryIt,
         ) => Vec::new(),
     }
 }

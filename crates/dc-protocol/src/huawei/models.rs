@@ -584,6 +584,36 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     },
 ];
 
+/// The presets of `OpenFreebuds` for the models below (`handler/config_eq` `KNOWN_BUILT_IN_PRESETS`, `driver/per_model/buds_se_2.py`
+/// L17-L22, eeac9cd): the numbers and meanings that Huawei's app has for other models.
+const TRIED_PRESETS: &[(EqPreset, u8)] = &[(Default, 1), (Bass, 2), (Treble, 3), (Voice, 9)];
+
+/// The models whose equalizer a person may try (`crate::buds_trial`).
+static TRIED: &[HuaweiModel] = &[
+    HuaweiModel {
+        evidence: Evidence::Used,
+        presets: TRIED_PRESETS,
+        others: &[WearDetection, LowLatency],
+        ..named("HUAWEI FreeBuds SE 2", &["000147"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        one_battery: true,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        presets: TRIED_PRESETS,
+        others: &[LowLatency],
+        ..named("HUAWEI FreeLace Pro 2", &["00014D"])
+    },
+];
+
+/// The row of the model with this name: the one everybody has, or the one a trial uses.
+#[must_use]
+pub fn row(name: &str, tried: bool) -> Option<&'static HuaweiModel> {
+    let rows = if tried { TRIED } else { HUAWEI_MODELS };
+    rows.iter().find(|m| m.name == name)
+}
+
 /// Recognises a Huawei or Honor device: the serial port service and one of the table's names, whole.
 #[must_use]
 pub fn match_huawei(facts: &DeviceFacts<'_>) -> Option<&'static HuaweiModel> {

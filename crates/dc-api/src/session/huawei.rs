@@ -24,7 +24,7 @@ use dc_protocol::huawei::guard::encode;
 use dc_protocol::huawei::messages::{
     Batteries, EQ_SET, LATENCY, Message, NOISE_SET, Request, WEAR_SET, decode,
 };
-use dc_protocol::huawei::models::OTHER_MODEL;
+use dc_protocol::huawei::models::{OTHER_MODEL, row};
 use dc_transport::Link;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
@@ -159,6 +159,7 @@ impl Session {
                             self.send(Request::Info).await?;
                         }
                     }
+                    Some(SessionCommand::Allow(tried)) => self.allow(tried).await?,
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer(),
@@ -220,6 +221,27 @@ impl Session {
             if self.model.lacks(feature).is_none() {
                 self.send(request).await?;
             }
+        }
+        Ok(())
+    }
+
+    /// Uses the other row of the model, if it has one. The two differ in the equalizer alone.
+    async fn allow(&mut self, tried: bool) -> Result<(), Stop> {
+        let Some(model) = row(self.model.name, tried) else {
+            return Ok(());
+        };
+        self.model = model;
+        self.readings(|h| match model.lacks(Feature::Equalizer) {
+            Some(reason) => {
+                h.eq_preset = Reading::Unsupported {
+                    reason: reason.to_owned(),
+                };
+            }
+            None => not_read_yet(&mut h.eq_preset, None),
+        });
+        if self.identity == Identity::Same {
+            self.wait();
+            self.ask_settings().await?;
         }
         Ok(())
     }

@@ -73,6 +73,7 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -163,6 +164,7 @@ pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
     unported: &[SOUND_MODES],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -194,6 +196,7 @@ pub(in super::super) const Q11I: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -237,6 +240,7 @@ pub(in super::super) const SPACE_ONE: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -276,6 +280,7 @@ pub(in super::super) const SPACE_Q45: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -319,6 +324,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -368,5 +374,6 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
     unported: &[SOUND_MODES],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };

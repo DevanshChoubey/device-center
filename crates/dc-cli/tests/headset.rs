@@ -143,3 +143,31 @@ fn what_is_no_recording_is_refused() {
         (2, "This is not a headset recording.\n")
     );
 }
+
+#[test]
+fn send_never_says_that_the_headset_has_it() {
+    let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
+    let old = format!("dongle 1038 220e\n{is_on}{is_on}out 00 a3 1e\n{is_on}out 00 09\n");
+    let name = "SteelSeries Arctis 7+";
+    let (code, out, _) = dcx(&old, &["send", name]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("sidetone: off, low, medium, high\npower-off: never, 10, 30, 60, 90"),
+        "{out}"
+    );
+    let (code, out, err) = dcx(&old, &["send", name, "power-off", "30", "--keep"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.contains(
+            "Sent: switch off after 30 minutes. The headset does not say whether it took it."
+        ),
+        "{out}"
+    );
+    assert!(out.contains("Sent: keep what it has now."), "{out}");
+    let (code, _, err) = dcx(&old, &["send", name, "sidetone", "loud"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Give off, low, medium, high."), "{err}");
+    let (code, _, err) = dcx(NOVA, &["send", NAME, "power-off", "30"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("status"), "{err}");
+}

@@ -197,6 +197,15 @@ const BRIGHT_INFO: u16 = 0xF080;
 const BRIGHT_GET: u16 = 0xF081;
 const BRIGHT_SET: u16 = 0xF082;
 const HOST_NOW: u16 = 0xF090;
+pub(super) const FIND_KEYS: u16 = 0xF100;
+pub(super) const KEYS_CAN: u16 = 0xF101;
+pub(super) const KEYS_COUNT: u16 = 0xF102;
+pub(super) const KEY_NUMBER: u16 = 0xF103;
+pub(super) const KEY_GET: u16 = 0xF104;
+pub(super) const KEY_SET: u16 = 0xF105;
+pub(super) const KEY_RESET: u16 = 0xF106;
+pub(super) const HOST_INFO: u16 = 0xF107;
+pub(super) const FIND_SWITCH: u16 = 0xF108;
 const FN_GET: u16 = 0xF091;
 const FN_SET: u16 = 0xF092;
 const FN2_GET: u16 = 0xF093;
@@ -652,6 +661,63 @@ pub static SENT: &[Sent] = &[
         "which of its computers it is with",
         dump!("MX%20Keys%20S%20B378.text#L39-L42"),
         openlogi!("hosts_info.rs#L235-L245"),
+    ),
+    // What a keyboard keeps for its own keys, and its other computers: only `extra_command` makes these.
+    ask(
+        FIND_KEYS,
+        "find the keys it keeps",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L158-L175"),
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+    ),
+    ask(
+        KEYS_CAN,
+        "what these keys can be given",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L158-L175"),
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+    ),
+    ask(
+        KEYS_COUNT,
+        "how many of these keys it has",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L158-L175"),
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+    ),
+    ask(
+        KEY_NUMBER,
+        "the number of one of these keys",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L158-L175"),
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+    ),
+    ask(
+        KEY_GET,
+        "what one of these keys does",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L158-L175"),
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+    ),
+    official(
+        KEY_SET,
+        "set what one of these keys does",
+        Purpose::Change { read_back: KEY_GET },
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+        solaar!("hidpp20.py#L667-L678"),
+    ),
+    official(
+        KEY_RESET,
+        "give one of these keys back what it did",
+        Purpose::Change { read_back: KEY_GET },
+        paper!("x1c00_persistentremappableaction_v0.pdf"),
+        solaar!("hidpp20.py#L667-L678"),
+    ),
+    ask(
+        HOST_INFO,
+        "whether a place for a computer is taken",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L38-L41"),
+        paper!("x1815_hostsinfo_v2.pdf"),
+    ),
+    ask(
+        FIND_SWITCH,
+        "find the way to another computer",
+        dump!("Craft%20Advanced%20Keyboard%204066.txt#L36-L41"),
+        paper!("x1814_change_host_v0.pdf"),
     ),
     ask(
         FN_GET,
@@ -1195,6 +1261,35 @@ fn exact_command(feature: u16, bytes: &[u8]) -> Option<u16> {
         [a, b, c] => short_command(feature, number, [a, b, c]),
         _ => long_command(feature, number, params),
     }
+}
+
+/// The number in [`SENT`] of `bytes`, a report to `feature` about the keys a keyboard keeps or its computers. [`command_of_feature`] knows
+/// none of these.
+pub(in crate::input) fn extra_command(feature: u16, bytes: &[u8]) -> Option<u16> {
+    of_feature(feature, bytes, super::extras::command)
+}
+
+/// The number in [`super::extras::LEAVES`] of `bytes`, a report to `feature` that sends the device to another computer.
+pub(in crate::input) fn leaving_command(feature: u16, bytes: &[u8]) -> Option<u16> {
+    of_feature(feature, bytes, super::extras::leaving)
+}
+
+/// Checks the parts of a report to `feature`, in its short form too where Bluetooth made it a long one.
+fn of_feature(
+    feature: u16,
+    bytes: &[u8],
+    check: impl Fn(u16, u8, &[u8]) -> Option<u16>,
+) -> Option<u16> {
+    let command = |bytes: &[u8]| {
+        let (_, index, number, params) = parts(bytes)?;
+        let fits = if feature == ROOT_FEATURE {
+            index == ROOT
+        } else {
+            (1..=LAST_INDEX).contains(&index)
+        };
+        fits.then(|| check(feature, number, params))?
+    };
+    command(bytes).or_else(|| command(&shortened(bytes)?))
 }
 
 /// The number in [`SENT`] of `bytes` for any feature it can be a report of.

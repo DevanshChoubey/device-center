@@ -142,7 +142,7 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
 - **Noise control and equalizer of the FreeBuds Pro and Studio**: the old app has them, but PairFree does not say in which of the two
   layouts, and OpenFreebuds marks its own as untested. Wearing detection there is a setting of a Huawei phone, not of the earbuds.
 - **Equalizer of the FreeBuds SE 2, FreeClip and FreeLace Pro 2**: OpenFreebuds alone. The reading of Huawei's app gives no list for
-  them that can be followed: none for two, and for the SE 2 the one it had before.
+  them that can be followed: none for two, and for the SE 2 the one it had before. On the SE 2 and the FreeLace Pro 2 a person can try it (`docs/try-it.md`).
 - **Presets the earbuds do not list**: only those a pair lists itself are offered. On the models of `huawei/evidence.rs` a pair that
   lists none gets no choice, since nothing shows then what it takes.
 - **FreeLace**: in Huawei's catalogue only, without a file in either app. **HONOR Earbuds 3 Pro**: one recording (PairFree issue 443)

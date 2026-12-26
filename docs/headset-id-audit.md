@@ -63,16 +63,16 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 | SteelSeries Arctis Nova 7 Gen 2 | 1038:227E | read, % | **change**, 4 levels | **change** | read | HC: an owner read the sidetone back |
 | SteelSeries Arctis Nova 7, 7X, newer firmware | 1038:22A1, 22A5, 22A9, 22AB, 22AD, 229E | read, % | **change**, not tried on these | **change**, not tried on these | read | L: capture of a `22A1`; the maker's description gives them the protocol of the `227E`, where a change was read back |
 | SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
-| SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | not offered: cannot be read back (L) | not offered, same | read | HC and K |
-| SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | not offered, same | not offered, same | read | HC; L: capture of the sibling `2212` |
-| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | not offered, same | not offered, same | – | HC: made with an owner's headset; L |
-| SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | not offered, same | not offered, same | not read yet | HC and K; L: an owner's log of a `12AD` |
-| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | not offered, same | not offered, same | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
+| SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | sent without a check | the same | read | HC and K |
+| SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | sent without a check | the same | read | HC; L: capture of the sibling `2212` |
+| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | sent without a check | the same | – | HC: made with an owner's headset; L |
+| SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | sent without a check | the same | not read yet | HC and K; L: an owner's log of a `12AD` |
+| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | sent without a check | the same | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
 | SteelSeries Arctis 9 | 1038:12C2 | connected or off; no level | **change**, 4 levels, nobody heard it | **change**, to 90 minutes, nobody tried it with the headset on | – | steelmc 7f97b20b: every setting changed, read back and put back on a real transmitter, with the headset off |
 | SteelSeries Arctis Nova Pro Wireless | 1038:12E0, 12E5, 225D | read, 9 steps | **change**, 4 levels, not tried | **change**, 7 choices, not tried | – | none for the changes |
 | SteelSeries Arctis Nova 3P, 3X Wireless | 1038:2269, 226D | read, % | **change**, 0 to 10, not tried | **change**, not tried | – | none |
-| SteelSeries Arctis 7P+, 7X+ | 1038:2212, 2216 | read, 5 steps | not offered, cannot be read back | not offered, same | – | L: an owner's capture of a `2212` |
-| SteelSeries Arctis Nova 7P | 1038:220A | read, 5 steps | not offered, same | not offered, same | not shown: a real one always says 64 (HC `steelseries_arctis_nova_7p.hpp` L11-L12) | HC issue 450 |
+| SteelSeries Arctis 7P+, 7X+ | 1038:2212, 2216 | read, 5 steps | sent without a check (7X+ alone) | the same | – | L: an owner's capture of a `2212` |
+| SteelSeries Arctis Nova 7P | 1038:220A | read, 5 steps | it has none | sent without a check | not shown: a real one always says 64 (HC `steelseries_arctis_nova_7p.hpp` L11-L12) | HC issue 450 |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
@@ -84,6 +84,8 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
 | HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
+
+"Sent without a check": the headset never says what it is set to. Since 2026-12-26 a value can be sent, and is never shown as the state (owner; `docs/try-it.md`).
 
 Known disagreements, and what we do:
 

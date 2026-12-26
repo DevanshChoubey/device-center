@@ -27,6 +27,9 @@ pub enum Purpose {
         /// Its number, as in [`Sent::command`].
         read_back: u16,
     },
+    /// It changes something that no question reads back. Only [`super::unread`] has such ones, and nothing that is sent this way is
+    /// shown as what the device has.
+    Unread,
 }
 
 /// A command we send.
@@ -37,7 +40,7 @@ pub struct Sent {
     pub command: u16,
     /// What it asks or changes.
     pub name: &'static str,
-    /// Which of the two.
+    /// Which of these.
     pub purpose: Purpose,
     /// Two independent sources. One of them is official ([`crate::sources`]), or at least one is from a real device.
     pub proofs: [Proof; 2],
@@ -85,6 +88,28 @@ impl Frame {
     pub fn logitech(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = logitech::command_of_feature(feature, &bytes);
         let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a Logitech report to `feature` about the keys a keyboard keeps or its computers. [`Self::logitech`] refuses them.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_extra(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::extra_command(feature, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks the report that sends a Logitech device to another computer, which nothing confirms. The owner allowed it on 2026-12-26,
+    /// after a question to the person and never from a scene or an action.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_leaving(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::leaving_command(feature, &bytes);
+        let mut all = logitech::extras::LEAVES.iter();
+        let listed = command.and_then(|c| all.find(|s| s.command == c));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
@@ -140,6 +165,48 @@ impl Frame {
     pub fn razer_macro(bytes: Vec<u8>, by: &razer::MacroUse) -> Result<Self, Refused> {
         let command = razer::macro_command(&bytes, by);
         let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a report of something that a person tries on their own device, or of the old value that goes back, against the
+    /// permit for exactly that report. The owner allowed trials on 2026-12-26.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` is for anything else, and for every command that is never sent.
+    pub fn trial(
+        family: Family,
+        bytes: Vec<u8>,
+        by: &super::trial::Permit,
+    ) -> Result<Self, Refused> {
+        // What is on no list but that of the trials.
+        let tried =
+            || rongyuan::settings::trial::listed(&bytes).filter(|_| family == Family::RongYuan);
+        let never = |c: u16| never_sent(family).iter().any(|n| n.command == c);
+        let listed = listed(family, &bytes).or_else(tried);
+        let listed = listed.filter(|l| by.allows(family, l.command, &bytes) && !never(l.command));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a change that nothing can confirm, for the one model that it is offered on ([`super::unread`]). The owner allowed
+    /// these on 2026-12-26. [`Self::new`] refuses all of them.
+    ///
+    /// # Errors
+    /// [`Refused`] for another model or value, and for every command that is never sent.
+    pub fn unread(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = match model.family {
+            Family::SteelSeries => steelseries::unread::command_of(model, &bytes).map(u16::from),
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Atk
+            | Family::Mchose
+            | Family::Via => None,
+        };
+        let never = |c: u16| never_sent(model.family).iter().any(|n| n.command == c);
+        let mut all = super::unread::sent(model.family).iter();
+        let listed = command.and_then(|c| all.find(|s| s.command == c && !never(c)));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
@@ -274,6 +341,19 @@ mod tests {
                     let asks = |o: &Sent| o.command == read_back && o.purpose == Purpose::Ask;
                     assert!(sent(family).iter().any(asks), "{}", s.name);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_read_back_is_only_on_its_own_list_and_has_a_source() {
+        for family in FAMILIES {
+            assert!(sent(family).iter().all(|s| s.purpose != Purpose::Unread));
+            for s in super::super::unread::sent(family) {
+                assert_eq!(s.purpose, Purpose::Unread);
+                let basis = basis(s.command, s.name, s.proofs.map(|p| p.url));
+                assert_eq!(basis.lacks(s.command), None, "{}", s.name);
+                assert!(never_sent(family).iter().all(|n| n.command != s.command));
             }
         }
     }

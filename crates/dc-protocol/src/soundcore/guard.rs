@@ -325,7 +325,7 @@ pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
         Some(Sends::Only(list)) => list.iter().any(|s| s.id == id),
         None => false,
     };
-    if listed {
+    if listed || (model.tried.is_some() && id == SET_SOUND_MODES) {
         Ok(())
     } else {
         let general = if id == GET_HOSTS {
@@ -366,6 +366,9 @@ pub fn mode_only(model: &SoundcoreModel) -> Option<&'static str> {
 /// second byte marks one).
 #[must_use]
 pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
+    if model.tried.is_some() {
+        return None;
+    }
     let writes = match sends(model) {
         Some(Sends::EveryListedId) => true,
         Some(Sends::Only(list)) => list.iter().any(|s| s.id & SET_BIT != 0),
@@ -455,7 +458,8 @@ pub fn mode_field_off(model: &SoundcoreModel, field: ModeField) -> Option<&'stat
             .any(|m| m.fields.iter().any(|f| f.field == field)),
     };
     let sent = check_model(model, SET_SOUND_MODES).is_ok();
-    (has && sent && !two_sources).then_some(mode_only(model).unwrap_or(ONE_SOURCE))
+    let sure = two_sources || model.tried == Some(field);
+    (has && sent && !sure).then_some(mode_only(model).unwrap_or(ONE_SOURCE))
 }
 
 /// Checks a request for the connected model: that the model, an equalizer preset or an on/off

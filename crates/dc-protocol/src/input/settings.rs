@@ -8,6 +8,7 @@ use dc_core::input::{Colour, InputField, InputSetting, LightEffect, LightTraits,
 use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
+use super::trial::{Opened, Trial};
 use super::{
     Exchange, Family, Kind, Model, Plug, atk, corsair, logitech, mchose, razer, rongyuan,
     steelseries, via,
@@ -45,6 +46,20 @@ pub trait Dialog: Send {
     /// keeps only a part of a colour. It is then the value in [`Self::settings`].
     fn taken_as(&self) -> Option<InputSetting> {
         None
+    }
+
+    /// Tells it, before the first [`Self::next`], what the person found out on this device. It counts only when the device then
+    /// names the same model and firmware.
+    fn open(&mut self, _opened: &[Opened]) {}
+
+    /// What a person may try on this device, because the sources leave it open. Only after [`read`].
+    fn trials(&self) -> Vec<Trial> {
+        Vec::new()
+    }
+
+    /// What is open on this device because of [`Self::open`], and for no other reason.
+    fn opened_here(&self) -> Vec<Opened> {
+        Vec::new()
     }
 
     /// What the device said of its light byte by byte, where what one of them means is not settled for every model. Only

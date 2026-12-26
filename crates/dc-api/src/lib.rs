@@ -15,6 +15,7 @@ pub mod airpods;
 pub mod alerts;
 mod bose_offer;
 mod bose_snapshot;
+pub mod buds_trials;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {

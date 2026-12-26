@@ -207,6 +207,12 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L246-L263"),
         keydous!("keydous/protocol.py#L320-L331"),
     ),
+    sent(
+        wire::GET_SIDES,
+        "light at the sides (newer boards)",
+        sharkfin!("docs/PROTOCOL.md#L404-L412"),
+        monsgeek!("docs/PROTOCOL.md#L458"),
+    ),
     // Older boards: the sources of `keymap::SET_OLD` below.
     sent(
         wire::GET_OPTIONS,

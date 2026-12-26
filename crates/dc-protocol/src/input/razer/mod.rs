@@ -21,6 +21,7 @@ mod lists;
 pub mod mice;
 mod offers;
 mod settings;
+pub(super) mod trial;
 pub mod wired;
 
 pub(super) use buttons::macros;

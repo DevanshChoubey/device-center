@@ -89,7 +89,13 @@ impl Read {
             | Ask::Vial(_)
             | Ask::SetKey(..)
             | Ask::SetLight(..)
-            | Ask::SaveLight(_) => None,
+            | Ask::SaveLight(_)
+            | Ask::Knob(..)
+            | Ask::Settings(_)
+            | Ask::Setting(_)
+            | Ask::SetKnob(..)
+            | Ask::SetLayout(_)
+            | Ask::SetSetting(..) => None,
         }
     }
 

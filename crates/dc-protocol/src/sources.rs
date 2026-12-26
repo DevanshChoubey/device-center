@@ -34,6 +34,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "apps/engine/install/deviceSpecifications/rival-3-v2.lisp",
     },
     Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/aerox-3-wireless-gen2.ts",
+        app: "SteelSeries GG 121.0.0",
+        place: "apps/engine/install/deviceSpecifications/aerox_3_wireless_gen2_mouse.lisp, _dongle.lisp and _shared.lisp",
+    },
+    Official {
         starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/prime-mini.ts",
         app: "SteelSeries GG 121.0.0",
         place: "apps/engine/install/deviceSpecifications/prime_mini.lisp",
@@ -57,6 +62,11 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/drive-download.zip#",
         app: "Logitech's own papers on the features of HID++ 2.0",
         place: "the file named in the link",
+    },
+    Official {
+        starts: "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md",
+        app: "Edifier's app 8.5.6",
+        place: "the class and the address in classes4.dex that it names for each command",
     },
     Official {
         starts: "https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md",

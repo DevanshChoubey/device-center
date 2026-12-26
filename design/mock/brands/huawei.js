@@ -25,6 +25,11 @@
             wear,
             { type: "value", title: "Left earbud in your ear", value: "Yes" },
             { type: "value", title: "Right earbud in your ear", value: "No" } ] } ] }) },
+      // Its equalizer is in one source only: tried in try-it.js.
+      { id: "hwse", name: "Demo SE 2", model: "HUAWEI FreeBuds SE 2", brand: "Huawei", cls: "earbuds", parts, about: { firmware: "5.0.0.110" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [{ type: "switch", key: "latency", title: "Low latency", value: "off" }] },
+          { title: "Wearing", rows: [wear] } ] }) },
       { id: "honor", name: "Demo X5s", model: "HONOR CHOICE Earbuds X5s Pro", brand: "Honor", cls: "earbuds", parts, about: { firmware: "1.0.0.1" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [modes("nc", "off", "aware")] },

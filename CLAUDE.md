@@ -27,6 +27,10 @@ screen is built before its mock is approved, and every screen matches the mock p
   real device beats the official source; readings that disagree: closed. Each entry names its source in the code, and a
   test fails without it. Never-sent lists stay closed without a new yes from the owner. Where nobody is known to have tried
   a change on the model, the app and `dcx` say so. Full text: H2.
+- **Try it and Send** (owner, 2026-12-26). A setting with one ordinary source, or with sources that disagree on its value, may be tried by the
+  person on their own device: old value on disk first, read back, 30 seconds for a yes, else the old value goes back. A yes opens it on that
+  device and firmware only. A setting that no read confirms may be sent, without ever showing it as the device's state. Never what is on a
+  never-sent list, never where harm is known. Full text: H2.
 - **Never delete, ignore or loosen a test to get green.** Bug fixes start with a failing test.
 - Library crates: no `unwrap`/`expect`/`panic!`/`todo!`, no `unsafe` (except the named platform
   FFI crates), `thiserror` errors, documented public items. Headless crates never depend on UI

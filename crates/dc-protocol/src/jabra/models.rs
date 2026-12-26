@@ -281,6 +281,28 @@ pub static JABRA_MODELS: &[JabraModel] = &[
     named("Jabra Evolve2 85", Body::Headband),
 ];
 
+/// The Elite 7 Active while a person tries its noise mode (`crate::buds_trial`). `HearThrough` lets sound in, so it is not
+/// among the modes.
+static TRIED: JabraModel = known(
+    "Jabra Elite 7 Active",
+    9447,
+    Access::Mode {
+        modes: &[NoiseMode::Off, NoiseMode::Anc],
+        equalizer_read: true,
+        equalizer: false,
+        not_tried: true,
+    },
+);
+
+/// The row of the model with this name: the one everybody has, or the one a trial uses.
+#[must_use]
+pub fn row(name: &str, tried: bool) -> Option<&'static JabraModel> {
+    if tried {
+        return Some(&TRIED).filter(|m| m.name == name);
+    }
+    JABRA_MODELS.iter().find(|m| m.name == name)
+}
+
 /// What a change of a model rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingBasis {

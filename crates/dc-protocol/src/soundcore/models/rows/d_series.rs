@@ -53,6 +53,7 @@ pub(in super::super) const P31I: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };
 
@@ -114,5 +115,6 @@ pub(in super::super) const SLEEP_A30: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };

@@ -325,10 +325,19 @@ impl Checks {
         let Stage::Done(report) = self.stage() else {
             return;
         };
+        self.save_text(report.text.clone(), file_name(day));
+    }
+
+    /// The page says that its report was copied.
+    pub(crate) fn note_copied(&mut self) {
+        self.note = Some(Note::Copied);
+    }
+
+    /// Writes the report of another page as [`Self::save`] does; [`Self::note`] says how that went.
+    pub(crate) fn save_text(&mut self, text: String, name: String) {
         if self.saving.is_some() {
             return;
         }
-        let (text, name) = (report.text.clone(), file_name(day));
         let (downloads, repaint) = (self.downloads, self.repaint.clone());
         let (tx, saving) = sync_channel(1);
         self.note = None;

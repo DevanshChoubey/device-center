@@ -159,6 +159,15 @@ pub static SENT: &[Sent] = &[
         ],
     },
     Sent {
+        command: settings::FIRMWARE,
+        name: "firmware version",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("PARITY.md#L77")),
+            code(openrazer!("razerchromacommon.c#L67-L70")),
+        ],
+    },
+    Sent {
         command: settings::PROFILE,
         name: "used profile",
         purpose: Purpose::Ask,

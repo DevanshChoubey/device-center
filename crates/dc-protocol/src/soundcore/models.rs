@@ -17,7 +17,7 @@ mod rows;
 pub use personal::{Personal, PersonalRange};
 
 use super::eq::EqLayout;
-use super::messages::{ButtonFormat, ModesFormat};
+use super::messages::{ButtonFormat, ModeField, ModesFormat};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// The first 14 bytes of the vendor UUID of a model of the A series,
@@ -398,8 +398,33 @@ pub struct SoundcoreModel {
     /// link, so a missing answer means that they do not respond (rule H6). Without one the
     /// session has no silence check.
     pub silence_check: bool,
+    /// The one part of noise control that this row, which only a trial uses, lets out ([`row`]). `None` in every
+    /// row of [`SOUNDCORE_MODELS`].
+    pub tried: Option<ModeField>,
     /// Timing, see [`Timing`].
     pub timing: Timing,
+}
+
+/// The models whose noise control mode a person may try (`crate::buds_trial`).
+static TRIED_ROWS: [SoundcoreModel; 2] = [
+    SoundcoreModel {
+        tried: Some(ModeField::Ambient),
+        ..rows::P31I
+    },
+    SoundcoreModel {
+        tried: Some(ModeField::Ambient),
+        ..rows::P40I
+    },
+];
+/// The row of the model with this id: the one everybody has, or the one a trial uses.
+#[must_use]
+pub fn row(id: SoundcoreModelId, tried: bool) -> Option<&'static SoundcoreModel> {
+    let rows: &[SoundcoreModel] = if tried {
+        &TRIED_ROWS
+    } else {
+        &SOUNDCORE_MODELS
+    };
+    rows.iter().find(|m| m.id == id)
 }
 
 /// Firmware versions from the first to the last, both included, each as (major, minor).
@@ -677,6 +702,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 41] = [
         unported: &[],
         low_battery_firmware: Some(LOW_BATTERY_FIRMWARE),
         silence_check: true,
+        tried: None,
         timing: TIMING,
     },
     SoundcoreModel {
@@ -699,6 +725,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 41] = [
         unported: &[],
         low_battery_firmware: Some(LOW_BATTERY_FIRMWARE),
         silence_check: false,
+        tried: None,
         timing: TIMING,
     },
     rows::SPACE_A40,

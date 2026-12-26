@@ -408,8 +408,13 @@ fn every_scene_says_what_the_mock_says() {
                 "Normal",
                 "Headset \u{b7} battery",
                 "Game 100% \u{b7} Chat 100%",
-                "This headset does not say what it is set to, so a change could not be checked. Change \
-                 it in the maker's app.",
+                // It can be sent values since 2026-12-26 (the owner: "Build all three"); design/mock/try-it.js, `headPage`.
+                "This headset never says what it is set to. Choose a value and send it. Device Center can't check whether \
+                 the headset took it, and shows no value as the one it has.",
+                "Hear your own voice",
+                "Turn off when not used",
+                "There is no old value to put back, because the headset does not tell it. Changes are sent only while \
+                 the headset is on.",
             ],
         ),
         (
@@ -889,6 +894,46 @@ fn a_slider_asks_once_when_it_is_let_go() {
             "30 of 100",
         ],
     );
+}
+
+/// The service on an Arctis 7+, which never says what it is set to and can keep it.
+fn arctis_seven_plus(more: &str) -> Rig {
+    let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
+    played(&format!("dongle 1038 220e\n{is_on}{is_on}{more}"))
+}
+
+/// Draws frames until `text` is there.
+fn until_shown(rig: &mut Rig, text: &str) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !painted(rig).iter().any(|t| t.contains(text)) {
+        assert!(std::time::Instant::now() < until, "{:#?}", painted(rig));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.step();
+    }
+}
+
+#[test]
+fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
+    let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
+    let mut rig = arctis_seven_plus(&format!("out 00 39 02\n{is_on}out 00 09\n"));
+    rig.resize(1140.0, 1400.0, 1.0);
+    let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t.contains(text));
+    assert!(!has(&rig, "Keep in the headset"));
+    rig.click("Hear your own voice: Medium");
+    rig.click("Send Hear your own voice");
+    until_shown(
+        &mut rig,
+        ": sidetone medium. The headset does not say whether it took it.",
+    );
+    assert_eq!(selected(&rig, VOICE, &LEVELS), Vec::<String>::new());
+    // Keeping asks first.
+    rig.click("Keep\u{2026}");
+    assert!(has(&rig, "Keep what the headset has now?"));
+    rig.click("Cancel");
+    assert!(!has(&rig, "Keep what the headset has now?"));
+    rig.click("Keep\u{2026}");
+    rig.click("Keep");
+    until_shown(&mut rig, "The headset does not say whether it kept them.");
 }
 
 /// Every scene against `tests/snapshots/<scene>_<theme>.png`, and Home with headsets.

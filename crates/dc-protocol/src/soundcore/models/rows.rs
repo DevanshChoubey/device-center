@@ -184,6 +184,7 @@ const fn recognised(
         unported: &[],
         low_battery_firmware: None,
         silence_check: false,
+        tried: None,
         timing: TIMING,
     }
 }

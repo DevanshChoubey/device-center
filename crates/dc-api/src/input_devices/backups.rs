@@ -31,7 +31,7 @@ const MADE: &str = "made";
 
 /// Why a copy could not be read or written. The reason is in the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     /// The file is there and is not a copy this version can read.
     Unreadable,
     /// The system reported an error.

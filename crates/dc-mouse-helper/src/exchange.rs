@@ -67,6 +67,10 @@ pub(crate) fn exchange(
     }
     let frame = Frame::new(mouse.model.family, question.report().to_vec());
     let frame = frame.map_err(|_| Refusal::NotAllowed)?;
+    // Nothing goes out that no answer could confirm. The guard refuses such a report above, too.
+    if frame.command().purpose == Purpose::Unread {
+        return Err(Refusal::NotAllowed);
+    }
     let mut node = door.open(hello)?;
     // Which of the two ways it is, the list says.
     if let Channel::Numbered(_) | Channel::Feature(_) = mouse.model.channel {
@@ -75,7 +79,7 @@ pub(crate) fn exchange(
     node.send(frame.bytes())?;
     match frame.command().purpose {
         // What counts is what is read back afterwards, with a question of its own.
-        Purpose::Change { .. } => Ok(Vec::new()),
+        Purpose::Change { .. } | Purpose::Unread => Ok(Vec::new()),
         Purpose::Ask => answer(&mut *node, mouse, frame.bytes(), mouse.patience(limit)),
     }
 }
