@@ -153,3 +153,62 @@ fn colours_that_are_not_whole_or_of_a_mouse_without_the_light_are_not_shown() {
     let known = second.read(NK_RECEIVER);
     assert_eq!(limits(&known, InputField::StageColours), None);
 }
+
+// A program with more rights opens an interface with keys on it for these, so each must say why no keyboard is behind it.
+#[test]
+fn each_receiver_says_why_it_is_a_mouses_own() {
+    let receivers = || MODELS.iter().filter(|m| m.plug == Plug::Receiver);
+    for m in receivers() {
+        let mut named = RECEIVERS
+            .iter()
+            .filter(|r| (r.0, r.1) == (m.vendor, m.product));
+        let why = named.next().map_or("", |r| r.2);
+        assert!(
+            why.contains('`') && why.len() > 30,
+            "{:04X}: {why}",
+            m.product
+        );
+        assert!(named.next().is_none(), "{:04X} twice", m.product);
+        assert!(is_only_for_mice(m));
+        // One that nothing is said of is not taken for one.
+        let unknown = Model {
+            product: 0x1159,
+            ..*m
+        };
+        assert!(!is_only_for_mice(&unknown));
+    }
+    assert_eq!(RECEIVERS.len(), receivers().count());
+}
+
+// `hid-kysona` and `hid-pulsar` read the battery of some of them: then the mouse is asked only who it is.
+#[test]
+fn where_the_system_reads_the_battery_the_mouse_is_not_asked_for_it() {
+    let ask = |ids: (u16, u16), reply: &mut dyn FnMut(&[u8]) -> Vec<u8>| {
+        let mut talk = crate::input::ask_without_battery(listed(ids));
+        let (mut waiting, mut commands) = (Vec::new(), Vec::new());
+        while let Some(next) = talk.next() {
+            if let Some(frame) = next.frame {
+                commands.push(frame.command().command);
+                waiting = reply(frame.bytes());
+            }
+            if next.read {
+                talk.answer(&std::mem::take(&mut waiting));
+            }
+        }
+        (talk.found().remove(0), commands)
+    };
+    let mut first = First::x1();
+    let (found, asked) = ask(RECEIVER, &mut |f| first.reply(f));
+    assert_eq!(found.name.as_deref(), Some("ATK X1 PRO MAX"));
+    assert_eq!((found.presence, found.percent), (Presence::On, None));
+    assert!(!asked.contains(&number(V1, 4)), "{asked:x?}");
+    let mut second = Second::nk();
+    let (found, asked) = ask(NK_RECEIVER, &mut |f| second.reply(f));
+    assert_eq!((found.presence, found.percent), (Presence::On, None));
+    let level = [BATTERY_V2, 0x0F].map(|c| number(V2, c));
+    assert!(!asked.iter().any(|a| level.contains(a)), "{asked:x?}");
+    // One that is off is still off.
+    first.online = false;
+    let (found, _) = ask(RECEIVER, &mut |f| first.reply(f));
+    assert_eq!(found.presence, Presence::Off);
+}

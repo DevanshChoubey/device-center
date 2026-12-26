@@ -287,8 +287,8 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
 }
 
 /// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
-/// that it does not. Where the system hands over everything an interface sends, such a one is not opened: what is typed
-/// is never read.
+/// that it does not. Where the system hands over everything an interface sends, the app does not open such a one: what is typed
+/// is never read by it.
 #[must_use]
 pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
@@ -309,13 +309,13 @@ pub fn sends_keys_too(model: &Model) -> bool {
 pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Atk => Box::new(atk::Battery::without_battery(model)),
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via
-        | Family::Atk => ask(model),
+        | Family::Via => ask(model),
     }
 }
 

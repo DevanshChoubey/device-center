@@ -41,8 +41,8 @@ const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
 const LOGITECH: u16 = 0x046D;
 
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
-/// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and is not
-/// opened on Linux. One of them has it on an interface of its own by its cable.
+/// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
+/// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
 fn models() -> impl Iterator<Item = &'static Model> {
     dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m))
 }

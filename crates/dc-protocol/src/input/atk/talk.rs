@@ -329,6 +329,18 @@ fn second(command: u8, behind: bool, lengths: (u8, u8), data: &[u8]) -> Vec<u8> 
     report
 }
 
+/// Whether `report` answers the question `asked`: the same command and place, the right length and checksum. For the program that
+/// lets nothing else through (`dc-mouse-helper`).
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    let ask = match asked.len() {
+        V1_LENGTH => of_first(asked),
+        V2_LENGTH => of_second(asked),
+        _ => None,
+    };
+    ask.is_some_and(|ask| !matches!(ask.reply(report), Reply::Other))
+}
+
 /// The number of the command of `bytes`, when it is exactly a report built here.
 pub(crate) fn command_of(bytes: &[u8]) -> Option<u16> {
     let (command, ask) = match bytes.len() {

@@ -10,8 +10,9 @@
 //! pairing, reset, firmware, profile change or macro.
 //!
 //! **Linux and macOS** hand over everything an interface sends, and the one with the settings nearly always also
-//! carries the media keys and keys that the mouse's buttons press. What is typed is never read, so there it is not
-//! opened ([`is_shared`]). Windows makes a device of every collection, and the keys are another one.
+//! carries the media keys and keys that the mouse's buttons press. There the app does not
+//! open it ([`is_shared`]); on Linux a program of its own does, for one question at a time, and gives on nothing but the
+//! answer (`dc-mouse-helper`). Windows makes a device of every collection, and the keys are another one.
 //!
 //! Sources: `docs/input-id-audit.md`, "ATK, VXE and VGN".
 
@@ -37,8 +38,9 @@ mod talk;
 mod tests;
 
 pub use battery::Battery;
-pub use products::MODELS;
+pub use products::{MODELS, RECEIVERS};
 pub(crate) use talk::command_of;
+pub use talk::is_answer;
 
 /// The first protocol, as in [`Model::variant`].
 const V1: u8 = 0;
@@ -181,6 +183,13 @@ const ALONE: (u16, u16) = (0x373B, 0x124C);
 #[must_use]
 pub fn is_shared(model: &Model) -> bool {
     model.family == Family::Atk && (model.vendor, model.product) != ALONE
+}
+
+/// Whether nothing but a mouse is behind `model`: it is one, or a receiver of which [`RECEIVERS`] says why.
+#[must_use]
+pub fn is_only_for_mice(model: &Model) -> bool {
+    let listed = |r: &(u16, u16, &str)| (r.0, r.1) == (model.vendor, model.product);
+    model.family == Family::Atk && (model.plug == Plug::Cable || RECEIVERS.iter().any(listed))
 }
 
 /// The interface of `model` that a Linux rule gives access to: only the one that [`is_shared`] is not said of.

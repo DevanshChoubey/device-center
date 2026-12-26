@@ -11,6 +11,8 @@ use crate::input::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 /// Its battery counts only after it has said who it is: that is the sign that it speaks this protocol and is there.
 pub struct Battery {
     model: &'static Model,
+    /// Whether it is asked for its battery, too: not where the system reads it.
+    level: bool,
     pending: Option<Pending>,
     identity: Option<Identity>,
     presence: Presence,
@@ -24,12 +26,30 @@ impl Battery {
     pub fn new(model: &'static Model) -> Self {
         Self {
             model,
+            level: true,
             pending: Some(Pending::new(first_question(model))),
             identity: None,
             presence: Presence::NoAnswer,
             percent: None,
             charging: None,
         }
+    }
+
+    /// Asks only which mouse it is and whether it is there: the system reads its battery.
+    #[must_use]
+    pub fn without_battery(model: &'static Model) -> Self {
+        Self {
+            level: false,
+            ..Self::new(model)
+        }
+    }
+
+    /// `ask`, or nothing more when the battery is not asked for.
+    fn unless_known(&mut self, ask: Ask) -> Option<Ask> {
+        if !self.level {
+            self.presence = Presence::On;
+        }
+        self.level.then_some(ask)
     }
 
     fn behind(&self) -> bool {
@@ -51,7 +71,8 @@ impl Battery {
             },
             Ask::Identity => {
                 self.identity = first_identity(value);
-                self.identity.map(|_| Ask::Battery)
+                self.identity?;
+                self.unless_known(Ask::Battery)
             }
             // The receiver answers some questions for a sleeping mouse from what it saw last; the one for the settings
             // it cannot (`hw-re-docs`, "Events").
@@ -59,7 +80,7 @@ impl Battery {
                 self.identity = second_identity(value);
                 self.identity.map(|_| Ask::Config { behind })
             }
-            Ask::Config { .. } => Some(Ask::BatteryAt { behind }),
+            Ask::Config { .. } => self.unless_known(Ask::BatteryAt { behind }),
             Ask::Battery => {
                 self.presence = Presence::On;
                 self.percent = percent(value.first());

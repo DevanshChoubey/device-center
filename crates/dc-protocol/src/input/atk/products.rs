@@ -5,16 +5,55 @@
 //!   `OpenMouse-Project/mouse-protocol` `da38edb5`, `src/drivers/atk/device-catalog.generated.ts` (ATK HUB 3.2.27,
 //!   `filter-CiOHKzlh.js`, `filter-btqgwI7e.js`), and `NasirA1991/atk-control` `72a98010`, `docs/audit/catalog.md`
 //!   (3.2.37, `filter-WLBxHWcC.js`, `filter-Bb91Xg54.js`);
-//! - receivers of the second protocol: `cobanov/atkctl` `1755d851`, `Sources/ATKKit/Catalog.swift` (3.2.27);
-//! - receivers of the first, and their highest rate: `atk-control`, `atk_control/protocol.py`, `RECEIVER_CEILINGS`, those
-//!   that a second project names or an owner used.
+//! - receivers: [`RECEIVERS`] has the source of each, and why it is a mouse's own. Their highest rate: `atk-control`,
+//!   `atk_control/protocol.py`, `RECEIVER_CEILINGS`, and `atkctl` `1755d851`, `Sources/ATKKit/Catalog.swift` (3.2.27).
 //!
-//! Left out: 373B:12AF, a receiver in 3.2.27 and a mouse in 3.2.37; the receivers 373B:111B, 3554:F400, F50B and F58D, which only
-//! one project lists without saying where from; and the mice of the maker that speak neither protocol (usage pages FF10,
-//! FFA0, FFB2).
+//! Left out: 373B:12AF, a receiver in 3.2.27 and a mouse in 3.2.37; the receivers that only `RECEIVER_CEILINGS` has, a number
+//! with no name, place or mouse (373B:111B, 1159, 115E, 11A7, 11A9, 11C8, 11CD, 11CE, 11D8, 11FD, 1279, 127A, 12CC, 12E9
+//! and 1303, 3554:F400, F50B and F58D); and the mice of the maker that speak neither protocol (usage pages FF10, FFA0, FFB2).
 
 use super::{cable, receiver};
 use crate::input::Model;
+
+/// Each receiver, and what shows that it is a mouse's own and not one that keyboards use, too. The program that opens an
+/// interface with keys on it takes no receiver that is not here (`dc-mouse-helper`).
+#[rustfmt::skip]
+pub static RECEIVERS: &[(u16, u16, &str)] = &[
+    (0x3554, 0xF505, "its name, \"VGN Dragonfly 4K Receiver\", and an R1 Pro used behind it: `atk-control` `docs/PROTOCOL.md`, \"VXE 4K receiver\""),
+    (0x3554, 0xF58A, "\"VXE NordicMouse 1K Dongle\": `vxe-mouse-battery` `7cc012f`, `PROTOCOL.md`; an R1 Pro recorded behind it: `OpenMouse`, `captures/vxe-r1-pro`"),
+    (0x3554, 0xF58E, "\"VXE Mouse 1K Dongle\", an R1 SE+ behind it: `OpenMouse` `docs/atk-testing.md` 427-434; `ATK_tray` `7a5d9e3`, `models.py`"),
+    (0x373B, 0x101A, "\"ATK Mouse 1K Dongle\", an A9 Ultra used behind it: `OpenMouse` `docs/atk-testing.md` 39; `atk-a9-driver` `a320060`"),
+    (0x373B, 0x101B, "\"ATK Mouse 8K Dongle\": `OpenMouse` `docs/atk-testing.md` 52; `atk-a9-driver` `a320060`, `catalog.py`"),
+    (0x373B, 0x1031, "of an F1 Ultimate: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS`"),
+    (0x373B, 0x1040, "a MAD R+ used behind it: `atk-control` `docs/PROTOCOL.md` 156; of a MAD R Major+: `ATK_tray` `7a5d9e3`, `models.py`"),
+    (0x373B, 0x104D, "of a MAD R: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS`"),
+    (0x373B, 0x1085, "\"Wireless mouse -1k dongle\": `vxe-battery-tray` `19c0c64`, `README.md`; two mice used behind it: `atk-control` `docs/PROTOCOL.md` 284, 294"),
+    (0x373B, 0x10C9, "\"Nearlink Mouse Dongle\" and \"NK mouse NANO dongle\", an A9 Plus NK used behind it: `OpenMouse` `docs/atk-testing.md` 114-128"),
+    (0x373B, 0x111A, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1155, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-L1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x11D9, "\"Wireless mouse 8k dongle-L\", an A9 Ultimate used behind it: `OpenMouse` `docs/atk-testing.md` 219-240"),
+    (0x373B, 0x11DC, "ATK HUB 3.2.27 names it \"NK mouse 8K NANO dongle\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x11F4, "an A9 NB Ultra behind it, by its owner's report: `atk-control` `atk_control/devices.py` 211"),
+    (0x373B, 0x11FE, "a mouse (1,37) used behind it: `atk-control` `docs/PROTOCOL.md` 410; `atk-a9-driver` `a320060`, `catalog.py`"),
+    (0x373B, 0x1216, "ATK HUB 3.2.27 names it \"NK mouse NANO dongle\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x124F, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-L0\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1278, "an A9 Ultimate+ used behind it: `gryzon` `6146f2fa`, `README.md` 48"),
+    (0x373B, 0x1290, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1291, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x12CD, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x12D1, "ATK HUB 3.2.27 names it \"Wireless mouse -8K TOWER dongle\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x12EA, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-G\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x12F5, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1302, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-O\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1315, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1332, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-G\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x133E, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-A1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x133F, "ATK HUB 3.2.27 names it \"Wireless mouse -1k dongle\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1346, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1347, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x1348, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
+    (0x373B, 0x134B, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle\": `atkctl` `Catalog.swift`"),
+];
 
 /// Every mouse and receiver.
 #[rustfmt::skip]
@@ -84,25 +123,17 @@ pub static MODELS: &[Model] = &[
     receiver(0x373B, 0x1155, "ATK", "mouse receiver", super::V2, 8000),
     cable(0x373B, 0x1157, "ATK", "A9", super::V1),
     cable(0x373B, 0x1158, "ATK", "U2 Pro Max", super::V1),
-    receiver(0x373B, 0x1159, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x115B, "ATK", "Y9 Plus NK", super::V1),
     cable(0x373B, 0x115C, "ATK", "Y9 NK", super::V1),
     cable(0x373B, 0x115D, "ATK", "Y9 SE NK", super::V1),
-    receiver(0x373B, 0x115E, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x11A0, "ATK", "A9 X", super::V1),
     cable(0x373B, 0x11A6, "ATK", "Duckbill Ultra", super::V1),
-    receiver(0x373B, 0x11A7, "ATK", "mouse receiver", super::V1, 8000),
-    receiver(0x373B, 0x11A9, "ATK", "mouse receiver", super::V1, 4000),
     cable(0x373B, 0x11AA, "ATK", "U2", super::V1),
     cable(0x373B, 0x11AB, "ATK", "DRAGONFLY F1 V2 PRO MAX", super::V1),
     cable(0x373B, 0x11B6, "ATK", "A9 Ultimate", super::V1),
-    receiver(0x373B, 0x11C8, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x11CC, "ATK", "ZERO EX", super::V1),
-    receiver(0x373B, 0x11CD, "ATK", "mouse receiver", super::V1, 8000),
-    receiver(0x373B, 0x11CE, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x11CF, "ATK", "Y9 Ultimate", super::V1),
     cable(0x373B, 0x11D2, "VXE", "R1 ULTRA", super::V1),
-    receiver(0x373B, 0x11D8, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x11D9, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x11DB, "ATK", "A9 Pro Max 2.0 NK", super::V2),
     receiver(0x373B, 0x11DC, "ATK", "mouse receiver", super::V2, 8000),
@@ -121,7 +152,6 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x11F6, "ATK", "U2 Mini 2.0", super::V1),
     cable(0x373B, 0x11F7, "ATK", "U2 Ultra Max 2.0", super::V1),
     cable(0x373B, 0x11F9, "VXE", "R1 Ultra", super::V1),
-    receiver(0x373B, 0x11FD, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x11FE, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x1201, "ATK", "Z1 Ultimate 2.0", super::V1),
     cable(0x373B, 0x120A, "ATK", "A9 Air", super::V1),
@@ -165,8 +195,6 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x1273, "VXE", "R1 PRO MAX", super::V1),
     cable(0x373B, 0x1274, "ATK", "X1 Ultra Max 2.0", super::V1),
     receiver(0x373B, 0x1278, "ATK", "mouse receiver", super::V1, 8000),
-    receiver(0x373B, 0x1279, "ATK", "mouse receiver", super::V1, 8000),
-    receiver(0x373B, 0x127A, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x127B, "VXE", "V3 PRO Max", super::V2),
     cable(0x373B, 0x127C, "ATK", "X1 Air+", super::V1),
     cable(0x373B, 0x127E, "ATK", "A9 Ultimate+", super::V1),
@@ -205,7 +233,6 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x12B4, "ATK", "X1 Ultimate 2.0 Silent", super::V1),
     cable(0x373B, 0x12BF, "VXE", "R1 SE+ Silent", super::V1),
     cable(0x373B, 0x12C6, "ATK", "A9 Wireless Charging", super::V1),
-    receiver(0x373B, 0x12CC, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x12CD, "ATK", "mouse receiver", super::V2, 8000),
     cable(0x373B, 0x12CE, "ATK", "PHANTOM ULTIMATE", super::V2),
     cable(0x373B, 0x12D0, "ATK", "A9 NB ULTRA", super::V2),
@@ -218,7 +245,6 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x12DE, "ATK", "X1 Ultra Max 2.0+ Tri-Mode", super::V2),
     cable(0x373B, 0x12E1, "VXE", "T1", super::V2),
     cable(0x373B, 0x12E3, "ATK", "U2 Plus NK", super::V2),
-    receiver(0x373B, 0x12E9, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x12EA, "ATK", "mouse receiver", super::V2, 8000),
     cable(0x373B, 0x12EC, "ATK", "X1 Air+", super::V2),
     cable(0x373B, 0x12F1, "ATK", "A9 Ultimate+", super::V2),
@@ -231,7 +257,6 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x1300, "ATK", "A9 Plus NK", super::V2),
     cable(0x373B, 0x1301, "ATK", "A9 Pro Max 2.0 NK", super::V2),
     receiver(0x373B, 0x1302, "ATK", "mouse receiver", super::V2, 8000),
-    receiver(0x373B, 0x1303, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x1304, "ATK", "F1 V3 ULTIMATE+", super::V2),
     cable(0x373B, 0x1305, "ATK", "A9 3.0 NK", super::V2),
     cable(0x373B, 0x1306, "VXE", "V3 PRO NK", super::V2),
