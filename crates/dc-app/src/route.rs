@@ -1,6 +1,6 @@
 //! Where the window is.
 
-use dc_api::input_devices::MacroId;
+use dc_api::input_devices::{MacroId, Trial};
 use dc_core::DeviceId;
 
 /// A page of one device.
@@ -54,6 +54,8 @@ pub enum InputSub {
     Macro(MacroId),
     /// A new one.
     NewMacro,
+    /// Trying what the sources leave open.
+    Try(Trial),
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

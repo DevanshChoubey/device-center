@@ -190,7 +190,10 @@ impl InputHub {
                 };
                 gone.then_some((id, InputSub::Macros))
             }
-            Route::Input(_, InputSub::Keys | InputSub::Depth | InputSub::Macros)
+            Route::Input(
+                _,
+                InputSub::Keys | InputSub::Depth | InputSub::Macros | InputSub::Try(_),
+            )
             | Route::Home
             | Route::Batteries
             | Route::Device(_)
@@ -209,7 +212,7 @@ impl InputHub {
         self.macros.page = match route {
             Route::Input(id, InputSub::NewMacro) => MacroPage::New(id),
             Route::Input(id, InputSub::Macros | InputSub::Macro(_)) => MacroPage::Stored(id),
-            Route::Input(_, InputSub::Keys | InputSub::Depth)
+            Route::Input(_, InputSub::Keys | InputSub::Depth | InputSub::Try(_))
             | Route::Home
             | Route::Batteries
             | Route::Device(_)

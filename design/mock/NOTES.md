@@ -1909,7 +1909,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
   the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
 - "‹ Home" is at the top left; one column in every width.
 
-## Try it, Send and nine settings (waits for approval, 2026-12-26)
+## Try it, Send and nine settings (approved 2026-12-26 by the coordinator, under the owner's delegation)
 
 Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "Try it", "Send: a device that never answers" and "Nine settings". Values are made up.
 
@@ -1925,7 +1925,8 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 
-- **Try it:** only a click on "Yes, keep it" keeps the value. No, no answer, leaving the page and closing the app put the old one back.
+- **"Did it work?"** has no main button, and nothing has the focus: the device that is tried can be the keyboard, so Enter or Space alone never keep a value.
+- **Try it:** only a click on "Yes, keep it", or moving the focus to it and pressing it, keeps the value. No, no answer, leaving the page and closing the app put the old one back.
 - **"The old value is back"** is said only after the device was asked again and named it.
 - **A trial that was cut off** stays on Home until the device has its old value again, or the person chooses "Leave it as it is".
 - **Send:** a value is marked only while it is chosen and being sent. Afterwards the page says when it was sent, and marks none.

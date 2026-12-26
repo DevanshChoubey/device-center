@@ -11,6 +11,7 @@
 //! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
 mod macros;
+mod trials;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
     self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
-    KeyRequest, KeyWrite, Macro, MacroEnd, MacroId,
+    KeyRequest, KeyWrite, Macro, MacroEnd, MacroId, Opened, Trial, TrialView, Trials,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
@@ -75,6 +76,33 @@ pub trait InputService: Send {
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
     /// Checks which step between this computer and a device fails.
     fn check(&self, id: DeviceId) -> Answer<Report>;
+    /// What can be tried on a device, and what a trial opened there.
+    fn trials(&self, _id: DeviceId) -> Trials {
+        Trials::default()
+    }
+    /// The trial that runs, how the last one ended, or one that was cut off.
+    fn trial(&self) -> Option<TrialView> {
+        None
+    }
+    /// Asks for a step of a trial.
+    fn ask_trial(&self, _asked: TrialAsk) -> Answer<()> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+}
+
+/// A step of a trial, as the service takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrialAsk {
+    /// Start it with this value.
+    Start(DeviceId, Trial, u8),
+    /// Whether it worked.
+    Answer(bool),
+    /// Put the old value back that is not back yet.
+    PutBack,
+    /// Forget it.
+    Leave,
+    /// Close again what a trial opened.
+    Close(Opened),
 }
 
 /// The two services of dc-api together.
@@ -175,6 +203,18 @@ impl InputService for Services {
     fn check(&self, id: DeviceId) -> Answer<Report> {
         InputService::check(&self.devices, id)
     }
+
+    fn trials(&self, id: DeviceId) -> Trials {
+        self.devices.trials(id)
+    }
+
+    fn trial(&self) -> Option<TrialView> {
+        self.devices.trial()
+    }
+
+    fn ask_trial(&self, asked: TrialAsk) -> Answer<()> {
+        InputService::ask_trial(&self.devices, asked)
+    }
 }
 
 impl InputService for InputDevices {
@@ -256,6 +296,25 @@ impl InputService for InputDevices {
 
     fn check(&self, id: DeviceId) -> Answer<Report> {
         let ticket = InputDevices::check(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn trials(&self, id: DeviceId) -> Trials {
+        InputDevices::trials(self, id)
+    }
+
+    fn trial(&self) -> Option<TrialView> {
+        InputDevices::trial(self)
+    }
+
+    fn ask_trial(&self, asked: TrialAsk) -> Answer<()> {
+        let ticket = match asked {
+            TrialAsk::Start(id, trial, way) => self.try_it(id, trial, way),
+            TrialAsk::Answer(worked) => self.answer_trial(worked),
+            TrialAsk::PutBack => self.put_trial_back(),
+            TrialAsk::Leave => self.leave_trial(),
+            TrialAsk::Close(opened) => self.close_opened(opened),
+        };
         Box::new(move || ticket.poll())
     }
 }
@@ -343,6 +402,7 @@ pub struct InputHub {
     /// The same for its macros.
     macros_read: BTreeMap<DeviceId, Result<(), ApiError>>,
     macros: MacroDesk,
+    trial: trials::TrialDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
@@ -863,6 +923,7 @@ impl InputHub {
             }
         }
         changed |= self.poll_reads();
+        changed |= self.poll_trial();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();

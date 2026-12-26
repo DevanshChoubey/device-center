@@ -779,7 +779,7 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 - **Debounce, old set:** 69, 138, 447, 768, 909, 946, 983, 1025, 1042, 1192, 1259, 1466, 1549, 1604, 1637, 1694, 1721, 1748, 1778, 1951, 2399, 2567, 3160,
   3161. F does not list the setting for them.
 - **Colour elsewhere.** 7 or 8 is one fixed colour, depending on the board, and only the maker's app says which. On 2268 firmware and app differ; on 4211 and
-  4212 D says 7 and F says 8.
+  4212 D says 7 and F says 8. Since 2026-12-26 the owner of such a keyboard can find it out: [try-it.md](try-it.md).
 - **Light of 1151** (known harm): it stores each colour at 40 % of what it was given, so every write makes it darker (F).
 - **Light of 2299:** the maker calls the board "no light". That is from its name alone.
 - **Report rate.** 03 is never sent. The FUN60 Ultra stores the rate and does not use it (O).

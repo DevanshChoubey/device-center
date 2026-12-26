@@ -21,6 +21,7 @@ pub mod razer;
 pub mod rongyuan;
 pub mod settings;
 pub mod steelseries;
+pub mod trial;
 pub mod via;
 
 pub use guard::Frame;

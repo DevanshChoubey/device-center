@@ -209,6 +209,8 @@ pub enum Intent {
     Disconnect(DeviceId),
     /// "Check my device": a step of it.
     Check(check::CheckIntent),
+    /// A step of "Try it".
+    Trial(crate::view::input::trial::TrialIntent),
     /// Something on a page of the scenes, or their line on Home.
     Scene(scenes::SceneIntent),
     /// Something on the page of one colour on all devices.

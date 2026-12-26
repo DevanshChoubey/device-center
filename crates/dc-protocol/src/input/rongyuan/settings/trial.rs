@@ -1,0 +1,258 @@
+//! Finding out on one keyboard which number means one fixed colour. The rules are in [`crate::input::trial`].
+//!
+//! The report of the light holds the effect, the speed, the brightness, the colour and that number, and nothing else. The old
+//! one goes back byte for byte.
+
+use dc_core::input::{InputField, InputSetting, LightEffect};
+
+use super::super::boards::{self, Board, Lights};
+use super::super::parse;
+use super::super::wire::{self, RawLight};
+use super::{Goal, Stage, Talk, getter, new_talk};
+use crate::input::guard::Frame;
+use crate::input::trial::{self, Before, Heard, NotSent, Opened, Permit, Send, Trial, ways};
+use crate::input::{Exchange, Family, Model, Plug};
+
+/// The one colour that is tried, and the one that takes its place where the keyboard has it already.
+const BLUE: [u8; 3] = [0, 0, 0xFF];
+const RED: [u8; 3] = [0xFF, 0, 0];
+/// One fixed colour without movement.
+const STILL: u8 = 1;
+/// The brightness for a light that is dark: nobody could see the answer.
+const HALF: u8 = 2;
+
+/// The number for the colours in an old value.
+pub(in crate::input) fn colours_of(old: &[u8]) -> u8 {
+    old.get(3).map_or(0, |kind| kind & 0x0F)
+}
+
+/// What can be tried on `board`. Its light must be one that is changed here already: a board that has none, or whose light is
+/// known to take harm, has no effects ([`Board::may`]).
+pub(super) fn of(board: Board, plug: Plug) -> Vec<Trial> {
+    let Lights {
+        colours, effects, ..
+    } = board.may.lights;
+    let open = colours.is_none() && effects.contains(&LightEffect::Static);
+    if open && plug == Plug::Cable {
+        vec![Trial::LightColour]
+    } else {
+        Vec::new()
+    }
+}
+
+/// What the person found out on the model `id` with this firmware, where it is not known anyway.
+pub(super) fn found(id: u32, firmware: u16, opened: &[Opened]) -> Option<&Opened> {
+    let is_open = boards::board(id).is_some_and(|b| of(b, Plug::Cable) == [Trial::LightColour]);
+    let ours = |o: &&Opened| {
+        o.trial == Trial::LightColour
+            && (o.model, o.firmware) == (id, firmware)
+            && ways(o.trial).contains(&o.way)
+    };
+    opened.iter().rev().filter(|_| is_open).find(ours)
+}
+
+/// `board` with what the person found out on it. Nothing changes for another firmware, or where it is known anyway.
+pub(super) fn with_opened(mut board: Board, firmware: u16, opened: &[Opened]) -> Board {
+    if let Some(found) = found(board.id, firmware, opened) {
+        // For all colours, what the keyboard itself used before. When that was the same number, nothing else was seen.
+        let all = if found.was <= 8 { found.was } else { found.way };
+        board.may.lights.colours = Some((found.way, all));
+    }
+    board
+}
+
+/// What is asked before a trial, the last one first. The light comes last, right before it is changed.
+pub(super) fn questions(board: Board) -> Vec<u8> {
+    let profile = getter(board.commands, InputField::Profile);
+    std::iter::once(wire::GET_LIGHT).chain(profile).collect()
+}
+
+/// How far a trial is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Step {
+    /// What is sent, and for which old value. `None` only looks.
+    wanted: Option<(Before, Send)>,
+    profile: Option<u8>,
+    light: Option<RawLight>,
+    change: Option<Vec<u8>>,
+    heard: Heard,
+}
+
+fn bytes_of(light: RawLight) -> Vec<u8> {
+    let RawLight {
+        effect,
+        speed,
+        brightness,
+        kind,
+        rgb,
+    } = light;
+    [&[effect, speed, brightness, kind][..], &rgb].concat()
+}
+
+/// The light in the bytes of an old value.
+fn light_of(old: &[u8]) -> Option<RawLight> {
+    (old.len() == 7).then(|| wire::raw_light(&[&[wire::GET_LIGHT], old].concat()))?
+}
+
+/// `now` as one still colour, with `way` for the number.
+fn with_way(now: RawLight, way: u8) -> RawLight {
+    let is_blue = now.effect == STILL && now.rgb == BLUE;
+    RawLight {
+        effect: STILL,
+        brightness: if now.brightness == 0 {
+            HALF
+        } else {
+            now.brightness
+        },
+        kind: way,
+        rgb: if is_blue { RED } else { BLUE },
+        ..now
+    }
+}
+
+impl Step {
+    fn new(wanted: Option<(Before, Send)>) -> Self {
+        Self {
+            wanted,
+            profile: None,
+            light: None,
+            change: None,
+            heard: Heard::default(),
+        }
+    }
+
+    /// The answer to one of [`questions`].
+    pub(super) fn hear(&mut self, board: Board, command: u8, report: Option<&[u8]>) {
+        let Some(report) = report else { return };
+        if command == wire::GET_LIGHT {
+            self.light = wire::raw_light(report);
+            return;
+        }
+        for (_, value) in parse::read(board, command, report) {
+            if let Ok(InputSetting::Profile(profile)) = value {
+                self.profile = Some(profile);
+            }
+        }
+    }
+
+    /// Everything was asked: the report to send, if there is one.
+    fn decide(&mut self, board: Board, firmware: u16) -> Option<Vec<u8>> {
+        let (light, profile) = (self.light?, self.profile?);
+        let now = Before {
+            trial: Trial::LightColour,
+            model: board.id,
+            firmware,
+            profile,
+            old: bytes_of(light),
+        };
+        // One that the guard would not take back is no old value.
+        let can_go_back = wire::set_light(light).is_some();
+        self.heard.before = can_go_back.then(|| now.clone());
+        let (before, what) = self.wanted.clone()?;
+        let same_device = (before.model, before.firmware) == (now.model, now.firmware);
+        let wanted = match what {
+            Send::Back => light_of(&before.old)?,
+            Send::Try(way) => with_way(light, way),
+        };
+        self.heard.refused = if !same_device {
+            Some(NotSent::AnotherDevice)
+        } else if before.profile != now.profile {
+            Some(NotSent::AnotherProfile)
+        } else if what != Send::Back && (before.old != now.old || !can_go_back) {
+            Some(NotSent::Changed)
+        } else {
+            None
+        };
+        if self.heard.refused.is_some() {
+            return None;
+        }
+        if light == wanted {
+            self.heard.has_it = true;
+            return None;
+        }
+        self.change = wire::set_light(wanted);
+        self.change.clone()
+    }
+
+    /// The light after the change; `None` when the keyboard did not say it.
+    pub(super) fn hear_again(&mut self, report: Option<&[u8]>) {
+        self.heard.after = report.and_then(wire::raw_light).map(bytes_of);
+        let sent = self.change.as_deref().and_then(wire::raw_light);
+        let sent = sent.map(bytes_of);
+        self.heard.has_it = sent.is_some() && self.heard.after == sent;
+    }
+
+    pub(super) fn is_change(&self, report: &[u8]) -> bool {
+        self.change.as_deref() == Some(report)
+    }
+
+    pub(super) fn frame(&self) -> Option<Frame> {
+        let permit = Permit::new(Trial::LightColour, self.change.clone()?);
+        permit.frame(Family::RongYuan).ok()
+    }
+}
+
+impl Talk {
+    /// Everything of [`Stage::Read`] was asked.
+    pub(super) fn after_reading(&mut self, board: Board) -> Stage {
+        let firmware = self.firmware;
+        let Goal::Trial(step) = &mut self.goal else {
+            return Stage::Done;
+        };
+        step.decide(board, firmware)
+            .map_or(Stage::Done, Stage::Rest)
+    }
+}
+
+impl trial::Talk for Talk {
+    fn next(&mut self) -> Option<Exchange> {
+        // A board on which it is not open gets no further than its proof.
+        if self
+            .board
+            .is_some_and(|b| of(b, self.line.model.plug).is_empty())
+        {
+            return None;
+        }
+        let writes = matches!(self.stage, Stage::Write(_));
+        let next = super::Dialog::next(self)?;
+        if let (true, Goal::Trial(step)) = (writes, &mut self.goal) {
+            step.heard.sent.clone_from(&step.change);
+        }
+        Some(next)
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        super::Dialog::answer(self, report);
+    }
+
+    fn heard(&self) -> Heard {
+        match &self.goal {
+            Goal::Trial(step) => step.heard.clone(),
+            Goal::Read | Goal::Profile | Goal::Change(_) => Heard::default(),
+        }
+    }
+}
+
+fn start(model: &'static Model, slot: u8, step: Step) -> Option<Box<dyn trial::Talk>> {
+    let by_cable = model.plug == Plug::Cable;
+    let talk = by_cable.then(|| new_talk(model, slot, Goal::Trial(step)))??;
+    Some(Box::new(talk))
+}
+
+/// See [`trial::look`].
+pub(in crate::input) fn look(model: &'static Model, slot: u8) -> Option<Box<dyn trial::Talk>> {
+    start(model, slot, Step::new(None))
+}
+
+/// See [`trial::send`].
+pub(in crate::input) fn send(
+    model: &'static Model,
+    slot: u8,
+    before: &Before,
+    what: Send,
+) -> Option<Box<dyn trial::Talk>> {
+    start(model, slot, Step::new(Some((before.clone(), what))))
+}
+
+#[cfg(test)]
+mod tests;

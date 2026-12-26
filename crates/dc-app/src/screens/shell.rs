@@ -346,6 +346,14 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_action(step)
         }
+        Some(Intent::Trial(step)) => {
+            ui.ctx().request_repaint();
+            let (route, copied) = core.apply_trial(step);
+            if let Some(text) = copied {
+                ui.ctx().copy_text(text);
+            }
+            route
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -423,6 +431,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                     InputSub::Depth => input::has_depths(s, read),
                     InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
                     InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
+                    // How it ended is shown also when there is nothing to try any more.
+                    InputSub::Try(_) => true,
                 })
             });
             match (now, there) {
@@ -778,6 +788,7 @@ fn screen(
             InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
             InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
             InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),
+            InputSub::Try(trial) => super::input::trial::show(ui, core, s, trial, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),

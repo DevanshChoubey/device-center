@@ -22,6 +22,7 @@ dcx set <id-or-name> voice-notifications on       # or off
 dcx watch <id-or-name>            # a line per change, until Ctrl-C
 dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
+dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
 dcx check <id-or-name>            # "Check my device": which step fails, as a report without names or addresses
 dcx report <id-or-name>           # "Report that it works": writes the text and a link, sends nothing
 dcx record <id-or-name> --out capture.txt

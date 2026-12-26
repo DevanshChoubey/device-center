@@ -21,6 +21,7 @@ use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
+use crate::input_try::{self, TryCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, lights_all, say};
@@ -84,6 +85,14 @@ pub(crate) enum InputCommand {
         device: String,
         #[command(subcommand)]
         command: Option<MacrosCommand>,
+    },
+    /// What is not certain on this model, and can be tried on yours: the old value is saved and goes back unless you say that it
+    /// worked. Without a command, lists what can be tried.
+    Try {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<TryCommand>,
     },
     /// Turn rapid trigger of a magnetic key on or off: it then also reacts when it changes direction further down. Waits
     /// for the device to confirm it. `dcx input depth <device> <key> original` puts this back, too.
@@ -192,6 +201,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             };
             lights_all::run(cli, &devices, *light, &options)
         }
+        InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
         InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
     }
 }

@@ -25,7 +25,10 @@ use super::parse::{self, SPEEDS, TIMERS};
 use super::wire::{self, INFO, packet};
 use crate::input::guard::Frame;
 use crate::input::settings::{Dialog, Glance, InUse, LightBytes, Settings};
+use crate::input::trial::{Opened, Trial};
 use crate::input::{Exchange, Family, Kind, Model, Plug};
+
+pub(in crate::input) mod trial;
 
 /// How often a question is asked before it is given up.
 const TRIES: u8 = 4;
@@ -126,7 +129,18 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
         checking: false,
         values: Vec::new(),
         light: Vec::new(),
+        firmware: 0,
+        opened: Vec::new(),
     })
+}
+
+/// The version in an answer to `8F` that has a model id. The highest digits come last
+/// (`docs/research/input/rongyuan-settings.md`, "Identify").
+fn firmware(report: &[u8]) -> u16 {
+    match report.get(7..9) {
+        Some(&[low, high]) => u16::from_le_bytes([low, high]),
+        _ => 0,
+    }
 }
 
 /// The settings `board` has, by this way of connecting it.
@@ -425,6 +439,8 @@ enum Goal {
     /// Only which profile is in use.
     Profile,
     Change(InputSetting),
+    /// Something that is only tried on this one device.
+    Trial(trial::Step),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -465,6 +481,10 @@ struct Talk {
     values: Vec<parse::Read>,
     /// What it answered to the question for its light, without the command.
     light: Vec<u8>,
+    /// The version of its firmware, once it said it.
+    firmware: u16,
+    /// What the person found out on this device.
+    opened: Vec<Opened>,
 }
 
 impl Talk {
@@ -505,7 +525,10 @@ impl Talk {
         };
         if self.stage == Stage::Identify {
             return match model_id(report) {
-                Some(id) => self.identified(id),
+                Some(id) => {
+                    self.firmware = firmware(report);
+                    self.identified(id);
+                }
                 None => self.again(),
             };
         }
@@ -538,7 +561,7 @@ impl Talk {
     }
 
     fn identified(&mut self, id: u32) {
-        self.board = board(id);
+        self.board = board(id).map(|b| trial::with_opened(b, self.firmware, &self.opened));
         self.go_to(if self.board.is_some() {
             Stage::Prove
         } else {
@@ -559,20 +582,26 @@ impl Talk {
             Stage::Prove => self.proved(board),
             Stage::Read(mut left) => {
                 let command = left.pop();
-                if let (Some(report), Some(command)) = (report, command) {
+                if let (Goal::Trial(step), Some(command)) = (&mut self.goal, command) {
+                    step.hear(board, command, report);
+                } else if let (Some(report), Some(command)) = (report, command) {
                     if command == wire::GET_LIGHT {
                         self.light = report.get(1..LIGHT_TOLD).unwrap_or_default().to_vec();
                     }
                     self.values.extend(parse::read(board, command, report));
                 }
-                self.go_to(if left.is_empty() {
-                    Stage::Done
+                let next = if left.is_empty() {
+                    self.after_reading(board)
                 } else {
                     Stage::Read(left)
-                });
+                };
+                self.go_to(next);
             }
             Stage::Before(command) => self.before(board, command, report),
             Stage::After(command) => {
+                if let Goal::Trial(step) = &mut self.goal {
+                    step.hear_again(report);
+                }
                 self.keep_changed(board, command, report);
                 self.go_to(Stage::Done);
             }
@@ -603,6 +632,7 @@ impl Talk {
                     .into_iter()
                     .collect(),
             ),
+            Goal::Trial(_) => Stage::Read(trial::questions(board)),
             Goal::Change(setting) => {
                 let same = self.known.as_ref().is_none_or(|known| *known == offers);
                 let takes = same && offers.iter().any(|o| o.takes(setting));
@@ -648,6 +678,7 @@ impl Talk {
             Goal::Read => offers.iter().map(|o| o.field).collect(),
             Goal::Profile => vec![InputField::Profile],
             Goal::Change(setting) => vec![setting.field()],
+            Goal::Trial(_) => Vec::new(),
         }
     }
 }
@@ -670,6 +701,7 @@ impl Dialog for Talk {
                     Goal::Change(setting) => {
                         self.board.and_then(|b| getter(b.commands, setting.field()))
                     }
+                    Goal::Trial(_) => Some(wire::GET_LIGHT),
                     Goal::Read | Goal::Profile => None,
                 };
                 self.go_to(command.map_or(Stage::Done, Stage::After));
@@ -685,7 +717,12 @@ impl Dialog for Talk {
                 self.line.next(packet(command, 0), self.tries > 0)
             }
         };
-        let frame = Frame::new(Family::RongYuan, report).ok()?;
+        let frame = match &self.goal {
+            Goal::Trial(step) if step.is_change(&report) => step.frame()?,
+            Goal::Trial(_) | Goal::Read | Goal::Profile | Goal::Change(_) => {
+                Frame::new(Family::RongYuan, report).ok()?
+            }
+        };
         Some(Exchange {
             frame: Some(frame),
             wait,
@@ -702,6 +739,22 @@ impl Dialog for Talk {
             Heard::Answer(report) => self.weigh(&report),
             Heard::Away => self.go_to(Stage::Done),
         }
+    }
+
+    fn open(&mut self, opened: &[Opened]) {
+        self.opened = opened.to_vec();
+    }
+
+    fn trials(&self) -> Vec<Trial> {
+        let read = self.goal == Goal::Read && self.stage != Stage::Prove;
+        let board = self.board.filter(|_| read);
+        board.map_or_else(Vec::new, |b| trial::of(b, self.line.model.plug))
+    }
+
+    fn opened_here(&self) -> Vec<Opened> {
+        let id = self.board.map(|b| b.id);
+        let found = id.and_then(|id| trial::found(id, self.firmware, &self.opened));
+        found.cloned().into_iter().collect()
     }
 
     fn light_bytes(&self) -> Option<LightBytes> {

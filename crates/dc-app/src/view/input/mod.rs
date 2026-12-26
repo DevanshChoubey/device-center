@@ -11,6 +11,7 @@ mod page;
 mod rows;
 #[cfg(test)]
 mod tests;
+pub mod trial;
 
 pub use keys::{
     ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,

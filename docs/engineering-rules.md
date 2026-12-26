@@ -285,6 +285,8 @@ what we may send is data, checked in production.
      such a command through only with a permit for a trial, for putting back, or for a device whose person said yes. A test fails for an
      entry without a source, and for one on a never-sent list.
    - Never a block that holds more than the setting, unless the rest goes back byte for byte.
+   - Only one trial runs at a time, and while it runs nothing else is written to that device: no scene, action, One colour or other page.
+   - Setting changes that cannot be seen or heard within the time are not tried.
    - The result goes into a report that only the person can send. It never has a serial number or an address.
 
    **Send** (the owner, the same day). A device that cannot say how a setting is may be sent a value, when the command itself has the source

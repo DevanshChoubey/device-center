@@ -58,6 +58,10 @@ pub use macros::{
     MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
+pub use trials::{
+    ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
+    trial_file_name, trial_old_value, trial_ways, trial_words,
+};
 pub use words::{
     distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
     unknown_distances, wheel_word, zone_word,
@@ -81,6 +85,7 @@ pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
+mod trials;
 mod turns;
 mod words;
 
@@ -235,6 +240,11 @@ enum Order {
         asked: MacroOrder,
         done: Completer<MacroEnd>,
     },
+    Trial {
+        id: Option<DeviceId>,
+        asked: trials::Asked,
+        done: Completer<()>,
+    },
 }
 
 struct Shared {
@@ -249,6 +259,7 @@ struct Shared {
     has_turn: Arc<AtomicBool>,
     /// The file that lets one Device Center at a time talk about macros and change keys.
     turns: Mutex<Option<std::path::PathBuf>>,
+    trials: Mutex<trials::Table>,
     /// The device whose page is open.
     followed: Mutex<Option<DeviceId>>,
     /// How many orders wait for the thread.
@@ -352,6 +363,7 @@ impl InputDevices {
             macro_copies: Mutex::default(),
             has_turn: Arc::default(),
             turns: Mutex::default(),
+            trials: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
@@ -368,6 +380,7 @@ impl InputDevices {
             dialogs,
             changes: BTreeMap::new(),
             follow: None,
+            trial: None,
         };
         #[cfg(test)]
         let quick = talk::QUICK.get();
@@ -490,6 +503,12 @@ impl InputDevices {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
+            Order::Trial { id, done, .. } => {
+                if let Some(id) = id {
+                    self.shared.changing().remove(&id);
+                }
+                done.complete(Err(ApiError::TooManyRequests));
+            }
         }
     }
 }
@@ -499,7 +518,7 @@ impl Drop for InputDevices {
         self.shared.stop.store(true, Ordering::Relaxed);
         self.orders = None;
         if let Some(thread) = self.thread.take() {
-            // Not longer than `SLICE` and one report.
+            // Not longer than `SLICE` and one report; with a trial, until its old value is back.
             let _ = thread.join();
         }
     }
@@ -565,11 +584,14 @@ struct Worker {
     /// The last change asked of each device, for [`InputDevices::check`].
     changes: BTreeMap<DeviceId, ChangeNote>,
     follow: Option<Follow>,
+    /// The trial that waits for the person.
+    trial: Option<trials::Going>,
 }
 
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
+            self.end_late_trial();
             self.rescan();
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
@@ -583,9 +605,11 @@ impl Worker {
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
-                    return;
+                    return self.end_trial();
                 }
+                self.end_late_trial();
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
+                let left = self.trial_left().map_or(left, |trial| trial.min(left));
                 let wait = self.look_in().map_or(left, |look| look.min(left));
                 match inbox.recv_timeout(wait) {
                     Ok(order) => {
@@ -601,7 +625,7 @@ impl Worker {
                             break;
                         }
                     }
-                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Disconnected) => return self.end_trial(),
                 }
             }
         }
@@ -673,6 +697,7 @@ impl Worker {
                 done.complete(end);
                 self.macros_again(id);
             }
+            Order::Trial { id, asked, done } => done.complete(self.serve_trial(id, asked)),
         }
         false
     }
@@ -833,6 +858,8 @@ mod tests_one_entry;
 mod tests_razer;
 #[cfg(test)]
 mod tests_settings;
+#[cfg(test)]
+mod tests_trials;
 #[cfg(test)]
 mod tests_via;
 #[cfg(test)]

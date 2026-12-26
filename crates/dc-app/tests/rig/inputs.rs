@@ -17,12 +17,12 @@ use dc_api::input_devices::{
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
     LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
     MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
-    WheelMode,
+    TrialView, Trials, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, WriteOutcome};
-use dc_app::input_devices::{Answer, InputHub, InputService};
+use dc_app::input_devices::{Answer, InputHub, InputService, TrialAsk};
 use dc_app::route::Route;
 use dc_core::input::SleepTimer;
 use dc_core::{
@@ -404,6 +404,10 @@ pub struct State {
     pub macro_read_ends: Option<Result<(), ApiError>>,
     pub macro_asks: Vec<AskedMacro>,
     pub macro_ends: Option<Result<MacroEnd, ApiError>>,
+    pub trials: Trials,
+    pub trial: Option<TrialView>,
+    pub trial_asks: Vec<TrialAsk>,
+    pub trial_ends: Option<Result<(), ApiError>>,
 }
 
 /// What the app asked of the macros of a mouse.
@@ -489,6 +493,20 @@ impl InputService for Fake {
     fn check(&self, _id: DeviceId) -> Answer<dc_api::check::Report> {
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().check_ends.clone())
+    }
+
+    fn trials(&self, _id: DeviceId) -> Trials {
+        self.0.lock().unwrap().trials.clone()
+    }
+
+    fn trial(&self) -> Option<TrialView> {
+        self.0.lock().unwrap().trial.clone()
+    }
+
+    fn ask_trial(&self, asked: TrialAsk) -> Answer<()> {
+        self.0.lock().unwrap().trial_asks.push(asked);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().trial_ends.clone())
     }
 }
 

@@ -33,47 +33,47 @@ const TRY = (() => {
   const REPORT_NO = REPORT.replace("yes, it worked", "no, it did not work").replace("yes, after 9 s", "no, after 12 s").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
   const REPORT_NOT = REPORT.replace("yes, it worked", "the keyboard did not take it").replace("Answered: 87 01 02 03 07 00 00 FF", "Answered: 87 02 02 03 08 FF 95 00").replace("The person said: yes, after 9 s", "The person was not asked").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
   const report = t => `<div class="group-title">Report</div><div class="group"><div class="chk-text">${t}</div></div>
-    <p class="footnote">It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to us, this setting can be opened for everybody with this model.</p>`;
+    <p class="footnote">It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to us, it helps to open this setting for everybody with this model.</p>`;
   const files = first => [go("saved", "Save report", first ? "primary" : ""), go("copied", "Copy report")];
-  const backTo = `<button class="btn" data-go="dev:${KEYS}">Back to the keyboard</button>`;
+  const backTo = `<button class="btn" data-go="dev:${KEYS}">Back to the device</button>`;
   const step = (n, t, s) => `<div class="row noicon"><span class="try-no" aria-hidden="true">${n}</span><span class="row-main"><span class="row-title">${t}</span><span class="row-sub">${s}</span></span></div>`;
   const start = none => `${head}<p class="chk-lead">You can find out on your own keyboard whether Device Center can set this. No harm from it is known on this keyboard or one like it.</p>
-    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">One program says that the number 7 means one colour on this keyboard, another says 8. The wrong one gives changing colours instead.</span></span></div>`])}
+    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. Which of the two this model uses is not known for certain.</span></span></div>`])}
     ${fgrp("What will happen", [step(1, "The old value is saved", none ? "" : `The keyboard says: ${T.old}. That is kept on this computer.`).replace(none ? '<span class="row-sub"></span>' : "\0", ""),
-      step(2, "One change is sent", `The keys are to shine in ${T.now}.`),
-      step(3, "The keyboard is asked whether it has it", "If not, the old value goes back at once."),
+      step(2, "One change is sent", "All keys are to shine in one colour: blue, or red if they are blue already."),
+      step(3, "The device is asked whether it has it", "If not, the old value goes back at once."),
       step(4, "You say whether it worked", "You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.")])}
     ${none ? `${note("warn", "<b>It can't be tried now.</b> The keyboard did not say what its light does, so there would be nothing to put back. Nothing was sent.")}${acts([go("start", "Ask it again"), backTo])}`
       : acts([go("sending:ask:", "Try it", "primary"), `<button class="btn" data-go="dev:${KEYS}">Cancel</button>`])}
     <p class="footnote">If the cable or the computer fails in the middle, Device Center offers to put the old value back the next time it starts.</p>`;
-  const ask = () => `${head}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Do all keys shine in one colour, blue?</span><span class="row-sub">The keyboard says that it has the new value. Only you can see whether it does what it should.</span></span></div>`,
+  const ask = () => `${head}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Do all keys shine in one colour, blue or red, without changing?</span><span class="row-sub">The device says that it has the new value. Only you can see whether it does what it should.</span></span></div>`,
       `<div class="status-line" role="timer"><span>The old value goes back in 21 seconds.</span></div>`])}
-    ${acts([go("yes", "Yes, keep it", "primary"), go("back:no:", "No, put it back")])}
+    ${acts([go("yes", "Yes, keep it"), go("back:no:", "No, put it back")])}
     <p class="footnote">Not sure? Choose No. You can try it again.</p>`;
   const pages = {
     start: () => start(false), none: () => start(true),
-    sending: () => `${head}${busy("Saving the old value, sending the change and asking the keyboard…")}<p class="footnote">Leave the cable in.</p>`,
+    sending: () => `${head}${busy("Saving the old value, sending the change and asking the device…")}<p class="footnote">Leave the device connected.</p>`,
     ask,
-    back: () => `${head}${busy("Putting the old value back…")}<p class="footnote">Leave the cable in.</p>`,
+    back: () => `${head}${busy("Putting the old value back…")}<p class="footnote">Leave the device connected.</p>`,
     no: () => `${head}${note("info", `<b>The old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NO)}`,
     late: () => `${head}${note("info", `<b>No answer in 30 seconds, so the old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("start", "Try it again", "primary"), backTo])}`,
     nottaken: () => `${head}${note("warn", `<b>The keyboard did not take the change.</b> It was asked again and has its old value: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NOT)}`,
-    yes: () => `${head}${note("info", "<b>It works, and it stays.</b> You can now choose a colour on the page of this keyboard. This is for your keyboard with the firmware it has now, 5.01: after an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${KEYS}">Back to the keyboard</button>`, ...files(false)])}${report(REPORT)}`,
+    yes: () => `${head}${note("info", "<b>It works, and it stays.</b> You can now choose a colour on the page of this keyboard. This is for your keyboard with the firmware it has now, 5.01: after an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${KEYS}">Back to the device</button>`, ...files(false)])}${report(REPORT)}`,
     saved: () => pages.yes().replace(`<div class="group-title">Report`, `<div class="chk-note">Saved in your Downloads folder as device-center-try-2026-12-26.txt.</div><div class="group-title">Report`),
-    stuck: () => `${head}${note("warn", `<b>The old value is not back yet.</b> The keyboard does not answer. It may still have the value that was tried: ${T.now}. Plug it in again, then put the old value back.`)}${acts([go("back:no:", "Put it back", "primary"), ...files(false)])}
-      <p class="footnote">The old value is kept on this computer until the keyboard says that it has it again. It was: ${T.old}.</p>`,
-    other: () => start(false).replace("One program says that the number 7 means one colour on this keyboard, another says 8. The wrong one gives changing colours instead.", "You tried 7, and it did not work. Now 8 is sent, which another program says.")
+    stuck: () => `${head}${note("warn", `<b>The old value is not back yet.</b> It may still have the value that was tried: one colour. The device does not answer. Connect it again, then put the old value back.`)}${acts([go("back:no:", "Put it back", "primary"), ...files(false)])}
+      <p class="footnote">The old value is kept on this computer until the device says that it has it again. It was: ${T.old}.</p>`,
+    other: () => start(false).replace("On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. Which of the two this model uses is not known for certain.", "The first number did not work. Now the other one is sent.")
   };
   /* A trial that was cut off: on Home and on the page of the device, until it is settled. */
   const crash = () => ({
-    crash: note("warn", `<b>A trial on MonsGeek M1 V5 TMR was not finished.</b> Its light may still have the value that was tried. Put the old value back? <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}${go("row", "Leave it as it is", "small")}</span>`),
+    crash: note("warn", `<b>A trial on MonsGeek M1 V5 TMR was not finished.</b> The colour of the light may still have the value that was tried. Put the old value back? <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}${go("row", "Leave it as it is", "small")}</span>`),
     crashback: note("info", `<b>Putting the old value back…</b> MonsGeek M1 V5 TMR, colour of the light.`),
-    crashstuck: note("warn", `<b>The old value of MonsGeek M1 V5 TMR can't be put back now.</b> The keyboard is not connected. Connect it, then try again. <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}</span>`)
+    crashstuck: note("warn", `<b>The old value of MonsGeek M1 V5 TMR is not back yet.</b> It is the colour of the light. The device does not answer. Connect it again, then put the old value back. <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}${go("row", "Leave it as it is", "small")}</span>`)
   })[at()] || "";
   /* On the page of the device. */
-  const tryRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Two programs disagree on how to set it on this model. Find out on your keyboard: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`;
-  const openRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Opened by you on 26 December, for this keyboard with firmware 5.01.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`;
-  const closed = `<div class="status-line" role="status">Closed again. The keyboard keeps the colour it has.</div>`;
+  const tryRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">It is not certain how to set it on this model. Find out on your keyboard: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`;
+  const openRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Opened by you, for this keyboard with firmware 5.01.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`;
+  const closed = `<div class="status-line" role="status">Closed again. The device keeps the value it has.</div>`;
 
   /* ---------- Send: a device that never says how it is set ---------- */
   const ROWS = [["Polling rate", "How often the mouse reports to the computer, in times a second", ["125", "250", "500", "1000"], "500", "500 a second"],

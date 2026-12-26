@@ -143,6 +143,20 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a report of something that a person tries on their own device, or of the old value that goes back, against the
+    /// permit for exactly that report. The owner allowed trials on 2026-12-26.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` is for anything else, and for every command that is never sent.
+    pub fn trial(
+        family: Family,
+        bytes: Vec<u8>,
+        by: &super::trial::Permit,
+    ) -> Result<Self, Refused> {
+        let listed = listed(family, &bytes).filter(|l| by.allows(family, l.command, &bytes));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {

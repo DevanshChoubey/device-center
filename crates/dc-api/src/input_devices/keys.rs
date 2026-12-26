@@ -159,6 +159,7 @@ impl InputDevices {
             .unwrap_or_else(PoisonError::into_inner);
         *backups = Some(Backups::in_data_dir(dir));
         drop(backups);
+        self.shared.keep_trials_in(dir);
         self.keep_macros_in(dir);
     }
 
@@ -479,6 +480,7 @@ impl Worker {
     ) -> Result<WriteOutcome, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let shared = Arc::clone(&self.shared);
+        shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
         let keys = known.find(id).and_then(|(_, s)| s.keys.as_ref());
         if let Some(KeyWrite::OtherChanged { .. }) = keys.and_then(|k| k.change.as_ref()) {

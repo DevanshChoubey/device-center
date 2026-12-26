@@ -33,6 +33,7 @@ use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
+use crate::view::input::trial::TrialIntent;
 use crate::view::time::Now;
 use crate::view::tray_batteries::TrayList;
 use crate::writes::Writes;
@@ -555,6 +556,7 @@ impl AppCore {
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
             Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            // The settings were read on the page before it, and are read again by the trial.
             Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
                 if seen =>
             {
@@ -1359,6 +1361,10 @@ impl AppCore {
             if matches!(self.route, Route::Check(_)) {
                 self.checks.leave();
             }
+            if matches!(self.route, Route::Input(_, InputSub::Try(_))) {
+                self.input_devices.leave_trial_page();
+                self.checks.leave();
+            }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
             }
@@ -1422,6 +1428,34 @@ impl AppCore {
     pub(crate) fn save_check(&mut self) {
         let day = crate::view::time::day(self.clock.now(), &self.tz);
         self.checks.save(&day);
+    }
+
+    /// Does a step of "Try it": the page to go to, and a text to copy.
+    pub(crate) fn apply_trial(&mut self, step: TrialIntent) -> (Option<Route>, Option<String>) {
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, self.input_devices.trial_report());
+            }
+            TrialIntent::Save => {
+                if let Some(text) = self.input_devices.trial_report() {
+                    let day = crate::view::time::day(self.clock.now(), &self.tz);
+                    let name = dc_api::input_devices::trial_file_name(&day);
+                    self.checks.save_text(text, name);
+                }
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.input_devices.apply_trial(step);
+            }
+        }
+        (None, None)
     }
 
     /// What the pages call device `id`.
