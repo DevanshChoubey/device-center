@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Family, Model, Plug, logitech};
+use dc_protocol::input::{Model, Plug, atk, logitech, sends_keys_too};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -41,17 +41,22 @@ const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
 const LOGITECH: u16 = 0x046D;
 
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
-/// The ATK, VXE and VGN mice get no rule for the same reason: the interface with their settings also carries media
-/// keys, on some keys and the pointer, so it is never opened on Linux.
+/// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and is not
+/// opened on Linux. One of them has it on an interface of its own by its cable.
 fn models() -> impl Iterator<Item = &'static Model> {
-    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && m.family != Family::Atk)
+    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m))
+}
+
+/// The interface that gets access.
+fn interface(model: &Model) -> u8 {
+    atk::linux_interface(model).unwrap_or(model.interface)
 }
 
 /// The whole rule file.
 fn rules() -> String {
     let mut out = String::from(HEADER);
     out.push_str("\n# The interface number.\n");
-    let interfaces: BTreeSet<u8> = models().map(|m| m.interface).collect();
+    let interfaces: BTreeSet<u8> = models().map(interface).collect();
     for n in interfaces {
         writeln!(
             out,
@@ -66,7 +71,7 @@ fn rules() -> String {
     )
     .unwrap_or_default();
     let devices: BTreeSet<(&str, u16, u16, u8)> = models()
-        .map(|m| (m.maker, m.vendor, m.product, m.interface))
+        .map(|m| (m.maker, m.vendor, m.product, interface(m)))
         .collect();
     let mut maker = "";
     for (name, vendor, product, n) in devices {
@@ -162,9 +167,12 @@ fn no_rule_is_for_a_device_on_bluetooth() {
 }
 
 #[test]
-fn no_rule_is_for_an_interface_that_an_atk_mouse_types_on() {
+fn no_rule_is_for_an_interface_that_a_mouse_types_on() {
     let rules = rules();
-    let mice = dc_protocol::input::models().filter(|m| m.family == Family::Atk);
+    let mice: Vec<_> = dc_protocol::input::models()
+        .filter(|m| sends_keys_too(m))
+        .collect();
+    assert_ne!(mice.len(), 0);
     for model in mice {
         let ids = format!(
             r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
@@ -172,4 +180,11 @@ fn no_rule_is_for_an_interface_that_an_atk_mouse_types_on() {
         );
         assert!(!rules.contains(&ids), "{}", model.name);
     }
+}
+
+#[test]
+fn every_rule_names_an_interface_by_its_number() {
+    assert!(!rules().contains(r#"=="ff""#));
+    let alone = r#"=="01", ATTRS{idVendor}=="373b", ATTRS{idProduct}=="124c""#;
+    assert!(rules().contains(alone));
 }

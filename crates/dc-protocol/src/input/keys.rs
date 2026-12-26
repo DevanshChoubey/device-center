@@ -23,6 +23,7 @@ use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::atk::buttons as atk;
 use super::logitech::buttons as logitech;
 use super::razer::buttons;
 use super::rongyuan::keymap;
@@ -89,6 +90,15 @@ pub enum Layout {
         /// How many columns a row has.
         cols: u8,
     },
+    /// An ATK, VXE or VGN mouse, by the two numbers it gives itself.
+    Atk {
+        /// Whether it speaks the second protocol, in which the numbers mean another mouse.
+        second: bool,
+        /// The first number.
+        cid: u8,
+        /// The second.
+        mid: u32,
+    },
     /// A stored profile of a Logitech mouse.
     Logitech {
         /// The name the mouse gives itself, as a number.
@@ -122,6 +132,7 @@ fn family(layout: Layout) -> Family {
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
         Layout::Logitech { .. } => Family::Logitech,
+        Layout::Atk { .. } => Family::Atk,
     }
 }
 
@@ -208,7 +219,8 @@ pub struct KeyReading {
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
     pub(super) raw_depths: Vec<RawDepth>,
-    /// The whole stored profile of a Logitech mouse, which is stored as one piece; empty for others.
+    /// The whole stored profile of a Logitech mouse, which is stored as one piece; the keys that the buttons of an ATK
+    /// mouse press; empty for others.
     pub(super) stored: Vec<u8>,
     /// What a Logitech mouse calls itself; empty for others.
     pub(super) name: String,
@@ -340,9 +352,11 @@ impl TryFrom<Stored> for KeyBackup {
             Family::SteelSeries => {
                 depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
             }
-            Family::Corsair | Family::CorsairNxp | Family::Atk => false,
+            Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
+            Family::Corsair | Family::CorsairNxp => false,
         };
-        let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
+        let has_bytes = matches!(family(layout), Family::Logitech | Family::Atk);
+        let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
         if !whole || written.len() > MOST || unknown.len() > keys.len() {
             return Err(NotChanged::BadBackup);
@@ -498,7 +512,8 @@ impl KeyBackup {
         is_silent(self.layout) && !buttons::differing(now, &self.keys).iter().all(ours)
     }
 
-    /// The whole stored profile of a Logitech mouse, byte for byte; empty for others.
+    /// The whole stored profile of a Logitech mouse, or the keys that the buttons of an ATK mouse press, byte for byte;
+    /// empty for others.
     #[must_use]
     pub fn stored(&self) -> &[u8] {
         &self.stored
@@ -703,7 +718,8 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
-        Family::Corsair | Family::CorsairNxp | Family::Atk => None,
+        Family::Atk => Some(Box::new(atk::Buttons::read(model))),
+        Family::Corsair | Family::CorsairNxp => None,
     }
 }
 
@@ -735,12 +751,15 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
-        Family::RongYuan | Family::Via | Family::Logitech => family(backup.layout) == model.family,
+        // Such a mouse, too, says which one it is only in the dialog.
+        Family::RongYuan | Family::Via | Family::Logitech | Family::Atk => {
+            family(backup.layout) == model.family
+        }
         Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
-        Family::Corsair | Family::CorsairNxp | Family::Atk => {
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -780,7 +799,8 @@ pub fn change(
         Family::SteelSeries => Box::new(steelseries::Buttons::change(
             model, backup, position, change,
         )?),
-        Family::Corsair | Family::CorsairNxp | Family::Atk => {
+        Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -834,7 +854,8 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             apex::plan(&backup.keys, &current.raw)
         }
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
-        Family::Corsair | Family::CorsairNxp | Family::Atk => {
+        Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     })
@@ -882,7 +903,11 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Logitech => Meaning::Of(logitech::decode),
         Family::SteelSeries if layout == Layout::ApexProTkl2023 => Meaning::Of(apex::decode),
         Family::SteelSeries => Meaning::Of(steelseries::decode),
-        Family::Corsair | Family::CorsairNxp | Family::Atk => Meaning::Unknown,
+        Family::Atk if matches!(layout, Layout::Atk { second: true, .. }) => {
+            Meaning::Of(atk::decode_second)
+        }
+        Family::Atk => Meaning::Of(atk::decode_first),
+        Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
     }
 }
 
@@ -1057,7 +1082,8 @@ pub fn restore(
         Family::SteelSeries => {
             Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }
-        Family::Corsair | Family::CorsairNxp | Family::Atk => {
+        Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };

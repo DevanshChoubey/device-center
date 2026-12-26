@@ -127,6 +127,9 @@ impl Channel {
     }
 }
 
+/// Instead of the number of an interface: the usage page and usage alone say which one it is.
+pub const ANY_INTERFACE: u8 = u8::MAX;
+
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
@@ -145,7 +148,8 @@ pub struct Model {
     pub plug: Plug,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none.
+    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none; [`ANY_INTERFACE`] where
+    /// it differs between devices of the family.
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
@@ -157,6 +161,14 @@ pub struct Model {
     pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
+}
+
+impl Model {
+    /// Whether interface `number` can be the one that is opened. What it must have is in [`Self::usage`].
+    #[must_use]
+    pub fn is_on(&self, number: u8) -> bool {
+        self.interface == ANY_INTERFACE || self.interface == number
+    }
 }
 
 /// The next thing to do on the open interface.
@@ -272,6 +284,23 @@ pub fn has_battery(model: &Model) -> bool {
 #[must_use]
 pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
+}
+
+/// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
+/// that it does not. Where the system hands over everything an interface sends, such a one is not opened: what is typed
+/// is never read.
+#[must_use]
+pub fn sends_keys_too(model: &Model) -> bool {
+    match model.family {
+        Family::Atk => atk::is_shared(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
 }
 
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose

@@ -156,7 +156,7 @@ pub fn change(
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => None,
-        Family::Atk => Some(atk::settings::change(model, setting)),
+        Family::Atk => atk::settings::change(model, known, setting),
     }
 }
 

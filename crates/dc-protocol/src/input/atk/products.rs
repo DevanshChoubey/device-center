@@ -1,12 +1,17 @@
 //! The USB ids that are opened. Each is only where a mouse is looked for: which mouse it is, the device says.
 //!
-//! Sources, both published readings of the maker's web app (`hub.atk.pro`), facts only:
+//! Sources, all published readings of the maker's web app (`hub.atk.pro`), facts only:
 //! - mice by their cable and which of the two protocols each speaks (usage page FF04 or FF05 in the maker's list):
-//!   `OpenMouse-Project/mouse-protocol` `da38edb5`, `src/drivers/atk/device-catalog.generated.ts` (ATK Hub 3.2.27,
-//!   `filter-CiOHKzlh.js`, `filter-btqgwI7e.js`);
-//! - receivers of the second protocol: `cobanov/atkctl` `1755d851`, `Sources/ATKKit/Catalog.swift` (ATK Hub 3.2.27);
-//! - receivers of the first, and their highest rate: `NasirA1991/atk-control` `b4959f86`,
-//!   `atk_control/protocol.py`, `RECEIVER_CEILINGS`.
+//!   `OpenMouse-Project/mouse-protocol` `da38edb5`, `src/drivers/atk/device-catalog.generated.ts` (ATK HUB 3.2.27,
+//!   `filter-CiOHKzlh.js`, `filter-btqgwI7e.js`), and `NasirA1991/atk-control` `72a98010`, `docs/audit/catalog.md`
+//!   (3.2.37, `filter-WLBxHWcC.js`, `filter-Bb91Xg54.js`);
+//! - receivers of the second protocol: `cobanov/atkctl` `1755d851`, `Sources/ATKKit/Catalog.swift` (3.2.27);
+//! - receivers of the first, and their highest rate: `atk-control`, `atk_control/protocol.py`, `RECEIVER_CEILINGS`, those
+//!   that a second project names or an owner used.
+//!
+//! Left out: 373B:12AF, a receiver in 3.2.27 and a mouse in 3.2.37; the receivers 373B:111B, 3554:F400, F50B and F58D, which only
+//! one project lists without saying where from; and the mice of the maker that speak neither protocol (usage pages FF10,
+//! FFA0, FFB2).
 
 use super::{cable, receiver};
 use crate::input::Model;
@@ -67,6 +72,7 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x1116, "ATK", "A9 NK", super::V1),
     cable(0x373B, 0x1117, "ATK", "A9 Pro Max", super::V1),
     cable(0x373B, 0x1119, "ATK", "A9 Ultra", super::V1),
+    receiver(0x373B, 0x111A, "ATK", "mouse receiver", super::V1, 8000),
     cable(0x373B, 0x1135, "ATK", "A9 SE NK", super::V1),
     cable(0x373B, 0x113E, "ATK", "X1 Lite", super::V1),
     cable(0x373B, 0x113F, "ATK", "X1E", super::V1),
@@ -161,6 +167,7 @@ pub static MODELS: &[Model] = &[
     receiver(0x373B, 0x1278, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x1279, "ATK", "mouse receiver", super::V1, 8000),
     receiver(0x373B, 0x127A, "ATK", "mouse receiver", super::V1, 8000),
+    cable(0x373B, 0x127B, "VXE", "V3 PRO Max", super::V2),
     cable(0x373B, 0x127C, "ATK", "X1 Air+", super::V1),
     cable(0x373B, 0x127E, "ATK", "A9 Ultimate+", super::V1),
     cable(0x373B, 0x127F, "ATK", "A9 Air+", super::V1),
@@ -287,5 +294,8 @@ pub static MODELS: &[Model] = &[
     cable(0x373B, 0x1374, "ATK", "mouse", super::V2),
     cable(0x373B, 0x1376, "ATK", "X1 V3 SE NK", super::V2),
     cable(0x373B, 0x137E, "ATK", "PHANTOM ULTIMATE", super::V2),
+    cable(0x373B, 0x1383, "VXE", "V3 Silent NK", super::V2),
+    cable(0x373B, 0x1384, "VXE", "V3 Pro Tact NK", super::V2),
     cable(0x373B, 0x1385, "ATK", "mouse", super::V2),
+    cable(0x373B, 0x1387, "ATK", "Flux 9 EX", super::V2),
 ];

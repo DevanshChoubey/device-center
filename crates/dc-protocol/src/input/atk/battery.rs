@@ -22,15 +22,9 @@ impl Battery {
     /// Starts with `model`.
     #[must_use]
     pub fn new(model: &'static Model) -> Self {
-        let first = match (protocol(model), model.plug) {
-            (V1, Plug::Receiver) => Ask::Online,
-            (V1, _) => Ask::Identity,
-            (_, Plug::Receiver) => Ask::Link,
-            _ => Ask::IdentityAt { behind: false },
-        };
         Self {
             model,
-            pending: Some(Pending::new(first)),
+            pending: Some(Pending::new(first_question(model))),
             identity: None,
             presence: Presence::NoAnswer,
             percent: None,
@@ -59,7 +53,8 @@ impl Battery {
                 self.identity = first_identity(value);
                 self.identity.map(|_| Ask::Battery)
             }
-            // The receiver answers some questions for a sleeping mouse from what it saw last; this one it cannot.
+            // The receiver answers some questions for a sleeping mouse from what it saw last; the one for the settings
+            // it cannot (`hw-re-docs`, "Events").
             Ask::IdentityAt { .. } => {
                 self.identity = second_identity(value);
                 self.identity.map(|_| Ask::Config { behind })
@@ -80,14 +75,35 @@ impl Battery {
                 self.charging = flag(value.first());
                 None
             }
-            _ => None,
+            Ask::Profile
+            | Ask::Read { .. }
+            | Ask::Write { .. }
+            | Ask::Memory { .. }
+            | Ask::SetRate { .. }
+            | Ask::SetStage { .. }
+            | Ask::SetLift { .. }
+            | Ask::SetStraight { .. }
+            | Ask::SetSleep { .. }
+            | Ask::SetDebounce { .. }
+            | Ask::SetButton { .. } => None,
         }
     }
 }
 
-/// The two numbers in an answer of the first protocol.
+/// How every conversation begins: whether the receiver reaches its mouse, or by cable, which mouse it is.
+pub(super) fn first_question(model: &Model) -> Ask {
+    match (protocol(model), model.plug) {
+        (V1, Plug::Receiver) => Ask::Online,
+        (V1, Plug::Cable | Plug::Bluetooth) => Ask::Identity,
+        (_, Plug::Receiver) => Ask::Link,
+        (_, Plug::Cable | Plug::Bluetooth) => Ask::IdentityAt { behind: false },
+    }
+}
+
+/// The two numbers in an answer of the first protocol. A receiver whose mouse sleeps can say 0 and 0.
 pub(super) fn first_identity(value: &[u8]) -> Option<Identity> {
     match value {
+        [0, 0, ..] => None,
         [cid, mid, ..] => Some(Identity {
             cid: *cid,
             mid: u32::from(*mid),
@@ -99,6 +115,7 @@ pub(super) fn first_identity(value: &[u8]) -> Option<Identity> {
 /// And of the second.
 pub(super) fn second_identity(value: &[u8]) -> Option<Identity> {
     match value {
+        [_, 0, 0, 0, 0, 0, ..] => None,
         [_, cid, a, b, c, d, ..] => Some(Identity {
             cid: *cid,
             mid: u32::from_le_bytes([*a, *b, *c, *d]),
@@ -132,7 +149,7 @@ impl Conversation for Battery {
         self.pending = match pending.answer(report) {
             Heard::NotYet => Some(pending),
             Heard::Value(value) => self.take(pending.ask(), &value).map(Pending::new),
-            Heard::Silence => None,
+            Heard::Refused | Heard::Silence => None,
         };
     }
 
