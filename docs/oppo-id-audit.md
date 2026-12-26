@@ -243,10 +243,9 @@ and the next link's switch read says what holds.
   goes out once (rbc L45, L80; PairFree `docs/oneplus/CATALOG_MAPPING.md` L43; BudsLink `DUAL_DEVICE`); the switch read
   confirms it, and where the link reads the device list (bit 29) the list is read again after the answer. The maker's
   app also sends the phone state `0413` after the switch (PN-OPPO-419); only the private notes give its bytes, so it
-  is never sent, and BudsLink switches without it. Not named, so read only: Buds 4 (PN-OPPO-257), Buds Pro 2, Buds
-  Pro 2R, Enco Free3, realme Buds Air 5 Pro, Clip, T200 Lite ("every feature except find my earbuds" names none by
-  name), T500 (PN-OPPO-10, PN-OPPO-75, PN-OPPO-92, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137, PN-OPPO-140). The Air6's
-  line names it (PN-OPPO-128), but its row has no switch `11`. The app's page
+  is never sent, and BudsLink switches without it. Rows no owner
+  line names are changed where public sources open them (the sections "Opened with two public sources" and "Opened by the maker's
+  own list"). The Air6's line names it (PN-OPPO-128), but its row has no switch `11`. The app's page
   has the switch on the named rows since 2026-12-22.
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
   game sound or the byte-3 push keep game mode "not supported yet" (`oppo/models/not_ported.rs`).
@@ -290,26 +289,16 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | :--- | :--- |
 | Every setting of the Buds Wireless 3 | Nothing shows how they confirm a change, and they report switches they do not have |
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
-| Dual connection `11`, every model not in section "Changed only where the link's bitmap settles it" | No owner line names it. On the rows whose owner line does, `dcx` (since 2026-12-17) and the app (since 2026-12-22) change it where the link's bitmap lists switch changes; the switch read confirms it |
-| Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data lists it (`bassEngine`, PN-OPPO-27); the owner's test does not name it and no firmware note covers it |
-| Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
-| Equalizer, Nord Buds 3 | Its preset ids are 3 to 5 (PN-OPPO-4); the guard sends `0406` ids 0 to 3, and no owner has shown 4 and 5 working on it. The Nord Buds 3 Pro has its own id list (section "Owners' recordings") |
-| Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
-| Dynamic bass `1D`, Buds Ace, Buds Pro 4, Buds Pro 2R, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2 | No owner confirmation names bass boost (PN-OPPO-72 to PN-OPPO-81) |
+| Dual connection `11`, OPPO Enco X2 | Turning it on restarted a real pair ("What stays closed, and why") |
+| Game mode `06`, Buds Pro 2 | Its owner says low latency does not work yet (PN-OPPO-10) |
 | Game mode `06`, Buds Pro 2R | Its owner says low latency does not work yet (PN-OPPO-75) |
-| In-ear detection `04`, Buds Pro 2R | Its owner confirmation does not name it (PN-OPPO-75) |
-| Game mode `06`, Enco Air2 Pro, Buds2 Pro, Free2 | The Air2 Pro's and Buds2 Pro's owner lines do not name low latency (PN-OPPO-82, PN-OPPO-89); the Free2's owner says the source app shows it off (PN-OPPO-91) |
-| Dynamic bass `1D`, Enco Air5 Pro and Enco X4 | No owner confirmation names bass boost (PN-OPPO-86, PN-OPPO-93) |
+| Game mode `06`, Enco Free2 | Its owner says the source app shows it off (PN-OPPO-91) |
 | 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
 | 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
-| In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
-| Game mode `06`, realme Buds Air 3S, Air 5 Pro, Clip, T200 Lite | Their owner lines do not name low latency (PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137) |
-| Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
-| Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T310, T500, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141; `1D` is realme's dynamic sound, PN-OPPO-143) |
-| Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
+| Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T500, T500 Pro | The maker's list has a bass page for them and not switch 29; no owner confirmation names it (PN-OPPO-143) |
+| Vocal enhancement `09`, Buds T100 | The maker's list does not have it for the model |
 | Equalizer, Buds T01 | Its owner confirmation does not name it (PN-OPPO-132), and the sources disagree about its preset names (section "Extra sources") |
-| 3D audio `1B`, Buds T500 | Its owner confirmation does not name it (PN-OPPO-140) |
 
 `Target::Every` (the Buds Wireless 3 `200005` row of `OFF`) covers noise control too: since noise control has its own
 target, a noise control change to these earbuds is refused like every other change.
@@ -1442,24 +1431,25 @@ Notes on single rows:
 | Model | Setting | Why |
 | :--- | :--- | :--- |
 | OPPO Enco X2 `063C10` | dual connection | two sources agree, but turning it on restarted a real pair (FlymeEars `README.md` L147) |
-| OPPO Enco Free4 `068C10` | dual connection | only the value it already had was written (Enco-Free4-Control `Feature_Status.md` L21) |
 | OPPO Enco Free4, Free4 Dynaudio | 3D audio | it dropped the link of a real Free4 Dynaudio (oppo-enco-controller `docs/VERIFIED.md` L83) |
 | OPPO Enco Air5s, Clip2 | 3D audio, game mode of the Air5s | they switch it with `0422` and `0423`, which are not sent |
-| OPPO Enco X3, Air5s | gestures | the records write the whole table at once, this app writes one gesture |
 | realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
 | realme Buds Air 5 | auto answer, dynamic bass | the earbuds do not report the first; the maker's data does not list switch `1D` for the model |
 | realme Buds T500 Pro `066452` | dynamic bass | an owner's program offers `1D` (codeRisshi25/realme-t500-control `01be41e` `app.js` L49), but no record shows a real pair taking the change |
-| realme Buds Air6 Pro | vocal enhancement | a real pair lists it (buds-lite), but no record of a change |
-| OPPO Enco Buds2 Pro, Air2 Pro, Free2; OnePlus Buds Pro 2, Pro 2R | game mode | no owner's test names it, or the owner says that it does not work |
+| OPPO Enco Free2; OnePlus Buds Pro 2, Pro 2R | game mode | their owners say that it does not work, which beats the maker's list |
+| OPPO Enco X4 | gestures | its owner says that they do not work yet, which beats the maker's list |
+| OnePlus and OPPO models but those in "Changed only where the link's bitmap settles it" | 3D audio | HeyMelody writes `0422` for it, which is not sent |
+| OnePlus Nord Buds, Buds N | game mode | the maker's list does not have it for them |
+| realme Buds Wireless 6 Neo, 6, 6 ANC, N1, T500 Pro Harry Potter Edition, TechLife Buds T500 Pro | dynamic bass | the list has a bass page for them and not switch 29 |
+| OnePlus Bullets Wireless Z3 | gestures | the list does not say which side byte a neckband takes |
 | every model | high-res audio | it drops the link or is refused |
 | every model not on the list before | find my earbuds | a sound in the ear; no model was added |
-| the other unconfirmed models | switches and gestures | read from the maker's list, not checked against every copy yet |
 | models without data in any list, DIZO included | every setting | no source |
 
 ## Opened by the maker's own list
 
 Read 2026-12-25, under the owner's rule of that day (`docs/engineering-rules.md` H2): one official source is enough. The kind of every source here
-is **official**: the maker's own app lists the setting for the model. Rows: `OFFICIAL` in `guard/official.rs`, each with the app, the place in it
+is **official**: the maker's own app lists the setting for the model. Rows: `official()` in `guard/official.rs`, each with the app, the place in it
 and the pinned public reading (`wire::Basis`). Its tests type every byte out from the list and compare it with what the encoder
 writes; an entry without an app, a place or a pinned reading fails. **As far as we know, nobody has tried any of these on the model**, and the app and
 `dcx status` say so, in other words than for what an owner confirmed.
@@ -1535,6 +1525,149 @@ writes; an entry without an app, a place or a pinned reading fails. **As far as 
 | realme TechLife Buds | `066012` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L440 to L470 |
 | realme Buds T500 Pro Harry Potter Edition | `067452` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L5547 to L5580 and L5582 to L5612 |
 | realme TechLife Buds T500 Pro | `067852` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L1186 to L1219 and L1221 to L1251 |
+
+### Switches
+
+Since 2026-12-26. Rows: `guard/official/switches.rs`. `0403 <id> <0|1>`, each read back. HeyMelody's flags and their ids: PairFree
+`docs/oneplus/CATALOG_MAPPING.md` L15 and L36 to L43 (`PollCommandManager`, `setSwitchFeature`); the flags of every raw copy that has them agree.
+realme Link's ids: `PROTOCOL.md` L253. Game mode, dual connection and the hearing profile go out only on a link that lists switch changes (bit 7), game
+mode also only with bits 41 and 49 clear; every other switch not where the earbuds' list leaves the command out.
+
+| Model | Id | Switches | Where |
+| :--- | :--- | :--- | :--- |
+| OnePlus Nord Buds 4 | `067014` | `1D` dynamic bass | PairFree `devices.json` L8312 to L8331 |
+| OnePlus Buds Pro 2 | `062014` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L1948 to L1966 |
+| OnePlus Buds 3 | `063C14` | `1D` dynamic bass | PairFree `devices.json` L4006 to L4026 |
+| OnePlus Buds Ace | `062814` | `1D` dynamic bass | PairFree `devices.json` L2559 to L2566 |
+| OnePlus Buds Pro 4 | `067814` | `1D` dynamic bass | PairFree `devices.json` L9317 to L9347 |
+| OnePlus Buds Pro 2R | `063414` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L3383 to L3401 |
+| OnePlus BulletsWireless Z2 ANC | `050C14` | `1D` dynamic bass | PairFree `devices.json` L229 to L235 |
+| OnePlus Bullets Wireless Z3 | `051014` | `1D` dynamic bass | PairFree `devices.json` L348 to L357 |
+| OnePlus Nord Buds 2 | `062414` | `1D` dynamic bass | PairFree `devices.json` L2262 to L2269 |
+| OPPO Enco Air2 Pro | `063810` | `06` game mode | PairFree `devices.json` L3550 to L3557 |
+| OPPO Enco Air5 Pro | `06C410` | `04` in-ear detection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L13087 to L13108 |
+| OPPO Enco Buds2 Pro | `068010` | `06` game mode | PairFree `devices.json` L9734 to L9737 |
+| OPPO Enco Free3 | `066010` | `11` dual connection | PairFree `devices.json` L6836 to L6854 |
+| OPPO Enco X4 | `06EC10` | `1D` dynamic bass | PairFree `devices.json` L14555 to L14585 |
+| realme Buds Air 3S | `061012` | `06` game mode | PairFree `realme.json` L2089 to L2095 |
+| realme Buds Air 5 Pro | `061C12` | `11` dual connection | PairFree `realme.json` L1843 to L1859 |
+| realme Buds Air6 | `063412` | `09` vocal enhancement | PairFree `realme.json` L2421 to L2432 |
+| realme Buds Air6 Pro | `063012` | `09` vocal enhancement | PairFree `realme.json` L2706 to L2722 |
+| realme Buds Air8 Pro | `066C12` | `1A` wind noise reduction, `09` vocal enhancement | PairFree `realme.json` L3926 to L3942 |
+| realme Buds Clip | `065C12` | `06` game mode, `11` dual connection | PairFree `realme.json` L4205 to L4213 |
+| realme Buds T500 | `067052` | `11` dual connection, `1B` 3D audio | PairFree `realme.json` L966 to L974 |
+| realme Buds T500 Pro | `066452` | `09` vocal enhancement | PairFree `realme.json` L5304 to L5317 |
+| OnePlus Buds Pro | `060C14` | `04` in-ear detection, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L671 to L682 |
+| OnePlus Nord Buds CE | `061C14` | `06` game mode | PairFree `devices.json` L1588 to L1590 |
+| OnePlus Buds Pro 2（轻享版） | `063014` | `04` in-ear detection, `06` game mode, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L3065 to L3083 |
+| OnePlus Buds V | `064814` | `06` game mode | PairFree `devices.json` L5130 to L5133 |
+| OnePlus Buds Ace 2 | `064C14` | `06` game mode, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L5463 to L5478 |
+| OnePlus Buds 3V | `066054` | `11` dual connection | PairFree `devices.json` L7036 to L7047 |
+| OnePlus Buds Ace 3 | `066414` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L7280 to L7301 |
+| OnePlus Flow Buds | `067414` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L8852 to L8873 |
+| OPPO Enco M33 | `050C10` | `1D` dynamic bass | PairFree `devices.json` L112 to L118 |
+| OPPO Enco W51 | `060C10` | `04` in-ear detection | PairFree `devices.json` L551 to L557 |
+| OPPO Enco Play | `061C10` | `09` vocal enhancement | PairFree `devices.json` L1470 to L1475 |
+| OPPO Enco X2 | `063C10` | `04` in-ear detection, `0B` hearing profile | PairFree `devices.json` L3772 to L3788 |
+| OPPO Enco Free2i | `064010` | `04` in-ear detection, `06` game mode, `11` dual connection | PairFree `devices.json` L4175 to L4184 |
+| OPPO Enco Air2i | `064410` | `06` game mode | PairFree `devices.json` L4595 to L4597 |
+| OPPO Enco Air3 | `064C10` | `06` game mode, `11` dual connection | PairFree `devices.json` L5263 to L5274 |
+| OPPO Enco R Pro | `065010` | `04` in-ear detection, `06` game mode | PairFree `devices.json` L5626 to L5633 |
+| OPPO Enco R2 | `065810` | `06` game mode, `11` dual connection | PairFree `devices.json` L6249 to L6260 |
+| OPPO Enco X3i | `066810` | `04` in-ear detection, `06` game mode, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L7514 to L7534 |
+| OPPO Enco Air2（新声版） | `066C10` | `06` game mode | PairFree `devices.json` L7933 to L7939 |
+| OPPO Enco X3 | `067410` | `04` in-ear detection, `0B` hearing profile | PairFree `devices.json` L8596 to L8617 |
+| OPPO Enco Air3s | `067810` | `06` game mode, `11` dual connection | PairFree `devices.json` L9008 to L9019 |
+| OPPO Enco Air4 Pro | `067C10` | `04` in-ear detection, `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L9560 to L9577 |
+| OPPO Enco R3 | `068410` | `06` game mode | PairFree `devices.json` L9867 to L9873 |
+| OPPO Enco Air 3i | `068810` | `06` game mode | PairFree `devices.json` L10042 to L10044 |
+| OPPO Enco Free4 | `068C10` | `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10335 to L10353 |
+| OPPO Enco Air4 | `069010` | `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10539 to L10552 |
+| OPPO Enco Air4i | `069850` | `11` dual connection | PairFree `devices.json` L10732 to L10743 |
+| OPPO Enco R3 Pro | `069C10` | `04` in-ear detection, `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L10954 to L10971 |
+| OPPO Enco Buds3 Pro+ | `06A010` | `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L11153 to L11166 |
+| OPPO Enco Buds3 | `06A450` | `06` game mode, `11` dual connection | PairFree `devices.json` L11337 to L11348 |
+| OPPO Enco R4 | `06AC50` | `11` dual connection | PairFree `devices.json` L11725 to L11736 |
+| OPPO Enco Air4（新声版） | `06B050` | `06` game mode, `11` dual connection | PairFree `devices.json` L11910 to L11921 |
+| OPPO Enco R5 | `06B450` | `06` game mode, `11` dual connection | PairFree `devices.json` L12096 to L12107 |
+| OPPO Enco Clip | `06B810` | `04` in-ear detection, `06` game mode, `11` dual connection | PairFree `devices.json` L12269 to L12284 |
+| OPPO Enco X3s | `06BC10` | `04` in-ear detection, `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L12545 to L12563 |
+| OPPO Enco Air5s | `06C810` | `1D` dynamic bass | PairFree `devices.json` L13348 to L13369 |
+| OPPO Enco Clip2 | `06E010` | `04` in-ear detection, `06` game mode | PairFree `devices.json` L13800 to L13817 |
+| OPPO Enco Air5s（星光版） | `06E810` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L14231 to L14252 |
+| OPPO Enco Air4s | `06F010` | `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L14771 to L14784 |
+| OPPO Enco Buds3s | `06F450` | `06` game mode, `11` dual connection | PairFree `devices.json` L14964 to L14975 |
+| realme Buds Wireless 3 Neo | `050C12` | `06` game mode, `11` dual connection | PairFree `realme.json` L7586 to L7593 |
+| realme Buds Wireless 6 Neo | `051812` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L8085 to L8094 |
+| realme Buds Wireless 6 | `051C52` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L46 to L55 |
+| realme Buds Wireless 6 ANC | `052052` | `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L275 to L285 |
+| realme Buds Air 3 | `060812` | `1A` wind noise reduction | PairFree `realme.json` L10879 to L10889 |
+| realme Buds N1 Pro | `063812` | `04` in-ear detection, `06` game mode, `1A` wind noise reduction, `09` vocal enhancement | PairFree `realme.json` L8586 to L8597 |
+| realme Buds N1 | `064012` | `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L8310 to L8320 |
+| realme TechLife Buds | `066012` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L471 to L479 |
+| realme Buds T500 Pro Harry Potter Edition | `067452` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L5613 to L5626 |
+| realme TechLife Buds T500 Pro | `067852` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L1252 to L1265 |
+
+### Gestures
+
+Since 2026-12-26. Rows: `guard/official/gestures.rs`. `0401` with one gesture of one bud, only on a link that lists gesture changes (bit 3), each read back.
+The functions a gesture has in the list, and their numbers: `CATALOG_MAPPING.md` L19 to L33 (`Ha.a`, `N.e`). Left out: the voice assistant and
+switching devices (disputed numbers), and a gesture with one function left, since what it did before could not be put back (Enco Free double tap, Enco W51 and Buds Pro
+triple tap). Our own menus of these models agree with the list for every gesture here.
+
+| Model | Id | Gestures and functions | Where |
+| :--- | :--- | :--- | :--- |
+| OnePlus Buds | `060414` | double tap `01`, `05` | PairFree `devices.json` L412 to L438 |
+| OnePlus Buds Z | `060814` | double tap `01`, `05` | PairFree `devices.json` L460 to L486 |
+| OPPO Enco W51 | `060C10` | double tap `00`, `01`, `05`, `06` | PairFree `devices.json` L499 to L550 |
+| OnePlus Nord Buds | `061414` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `05`, `06` | PairFree `devices.json` L1063 to L1152 |
+| OnePlus Buds N | `061814` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `05`, `06` | PairFree `devices.json` L1288 to L1377 |
+| OPPO Enco Play | `061C10` | double tap `00`, `01`, `05`, `06`; triple tap `00`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L1390 to L1469 |
+| OnePlus Nord Buds CE | `061C14` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L1507 to L1587 |
+| OnePlus Buds Pro 2 | `062014` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L1834 to L1947 |
+| OPPO Enco Air Lite | `062810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L2279 to L2371 |
+| OnePlus Buds Ace | `062814` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L2428 to L2558 |
+| OPPO Enco R | `063010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L2762 to L2863 |
+| OnePlus Buds Pro 2（轻享版） | `063014` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L2951 to L3064 |
+| realme Buds N1 Pro | `063812` | double tap `00`, `01`, `06`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11`; hold `00`, `08`, `11` | PairFree `realme.json` L8601 to L8784 |
+| OPPO Enco X2 | `063C10` | single tap `00`, `01`, `05`, `06`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `01`, `05`, `06` | PairFree `devices.json` L3633 to L3771 |
+| OPPO Enco Free2i | `064010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `11` | PairFree `devices.json` L4082 to L4174 |
+| realme Buds N1 | `064012` | double tap `00`, `01`, `06`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11`; hold `00`, `08`, `11` | PairFree `realme.json` L8324 to L8499 |
+| OPPO Enco Air2i | `064410` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L4493 to L4594 |
+| OnePlus Buds V | `064814` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L5006 to L5129 |
+| OPPO Enco Air3 | `064C10` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L5161 to L5262 |
+| OnePlus Buds Ace 2 | `064C14` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L5328 to L5462 |
+| OPPO Enco R Pro | `065010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`; triple tap `00`, `11` | PairFree `devices.json` L5529 to L5625 |
+| OPPO Enco R2 | `065810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L6147 to L6248 |
+| realme TechLife Buds | `066012` | double tap `00`, `01`, `06`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11` | PairFree `realme.json` L481 to L606 |
+| OnePlus Buds 3V | `066054` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L6894 to L7035 |
+| OnePlus Buds Ace 3 | `066414` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L7137 to L7279 |
+| OPPO Enco X3i | `066810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L7379 to L7513 |
+| OPPO Enco Air2（新声版） | `066C10` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L7831 to L7932 |
+| OPPO Enco X3 | `067410` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L8430 to L8595 |
+| OnePlus Flow Buds | `067414` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L8701 to L8851 |
+| realme Buds T500 Pro Harry Potter Edition | `067452` | double tap `00`, `01`, `06`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11`; hold `00`, `08`, `11` | PairFree `realme.json` L5630 to L5837 |
+| OPPO Enco Air3s | `067810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L8906 to L9007 |
+| realme TechLife Buds T500 Pro | `067852` | double tap `00`, `01`, `06`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11`; hold `00`, `08`, `11` | PairFree `realme.json` L1269 to L1476 |
+| OPPO Enco Air4 Pro | `067C10` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L9425 to L9559 |
+| OPPO Enco R3 | `068410` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L9765 to L9866 |
+| OPPO Enco Air 3i | `068810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L9940 to L10041 |
+| OPPO Enco Air4 | `069010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L10404 to L10538 |
+| OPPO Enco Air4i | `069850` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L10590 to L10731 |
+| OPPO Enco R3 Pro | `069C10` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L10819 to L10953 |
+| OPPO Enco Buds3 Pro+ | `06A010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L11018 to L11152 |
+| OPPO Enco Buds3 | `06A450` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L11195 to L11336 |
+| OPPO Enco R4 | `06AC50` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L11583 to L11724 |
+| OPPO Enco Air4（新声版） | `06B050` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L11768 to L11909 |
+| OPPO Enco R5 | `06B450` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L11954 to L12095 |
+| OPPO Enco Clip | `06B810` | double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11`; hold `00`, `0B`, `0C` | PairFree `devices.json` L12139 to L12268 |
+| OPPO Enco X3s | `06BC10` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L12379 to L12544 |
+| OPPO Enco Free4 Dynaudio | `06C010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L12659 to L12824 |
+| OPPO Enco Air5s | `06C810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L13197 to L13347 |
+| OPPO Enco Clip2 | `06E010` | double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `0B`, `0C`, `11` | PairFree `devices.json` L13669 to L13799 |
+| OPPO Enco Air5s（星光版） | `06E810` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L14088 to L14230 |
+| OPPO Enco Air4s | `06F010` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L14636 to L14770 |
+| OPPO Enco Buds3s | `06F450` | single tap `00`, `01`; double tap `00`, `01`, `05`, `06`, `11`; triple tap `00`, `05`, `06`, `11` | PairFree `devices.json` L14822 to L14963 |
 
 What the maker's list does not settle:
 
