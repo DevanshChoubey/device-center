@@ -92,13 +92,12 @@ pub const MAY_SEND_KEYS_TOO: &str = "Device Center needs its helper program to a
                                       installs it, and so do the packages made from that; the Flatpak, the plain \
                                       archive and a build of your own do not. It is needed because no source shows \
                                       whether the keys that the buttons of this mouse press come together with its \
-                                      settings. Should they, the helper overwrites them, and they never reach \
-                                      Device Center";
+                                      settings. Should they, they never reach Device Center";
 
 /// [`THROUGH_HELPER`], of a mouse of which it is not known whether its settings come with its keys.
 pub const THROUGH_HELPER_IN_CASE: &str = "No source shows whether the keys that the buttons of this mouse press come \
                                            together with its settings, so a small helper program asks it. Should they, \
-                                           the helper overwrites them, and they never reach Device Center.";
+                                           they never reach Device Center.";
 
 /// Why a mouse is not opened on a system that hands over everything its interface sends, while no source shows what that
 /// is ("The interface with the keys" in `docs/input-id-audit.md`).

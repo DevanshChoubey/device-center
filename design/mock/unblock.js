@@ -7,8 +7,8 @@ const UNB = (() => {
   const base = { kind: "mouse", by: "receiver", tone: "#3a9fd0", dpi: { min: 50, max: 26000, step: 50, stages: 8 }, zones: {}, effects: [], speeds: 0 };
   const vals = { dpi: "1600", stages: "800,1600,3200@2", poll: "1000", sleep: "120", debounce: "4", lift: "low", straight: "off", map: "-" };
   /* The words are those of `access.rs` (`MAY_SEND_KEYS_TOO`, `THROUGH_HELPER_IN_CASE`). */
-  const MISSING = "<b>Device Center needs its helper program to ask this mouse, and the program is not installed or was not allowed to start.</b> The .deb package of Device Center installs it, and so do the packages made from that; the Flatpak, the plain archive and a build of your own do not. It is needed because no source shows whether the keys that the buttons of this mouse press come together with its settings. Should they, the helper overwrites them, and they never reach Device Center.";
-  const THROUGH = "No source shows whether the keys that the buttons of this mouse press come together with its settings, so a small helper program asks it. Should they, the helper overwrites them, and they never reach Device Center.";
+  const MISSING = "<b>Device Center needs its helper program to ask this mouse, and the program is not installed or was not allowed to start.</b> The .deb package of Device Center installs it, and so do the packages made from that; the Flatpak, the plain archive and a build of your own do not. It is needed because no source shows whether the keys that the buttons of this mouse press come together with its settings. Should they, they never reach Device Center.";
+  const THROUGH = "No source shows whether the keys that the buttons of this mouse press come together with its settings, so a small helper program asks it. Should they, they never reach Device Center.";
   const devices = {
     [MOVE]: { ...base, name: "AJAZZ AJ179 Pro", pct: 85, vals },
     /* Its sensor has three heights. */
