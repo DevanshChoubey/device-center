@@ -289,9 +289,11 @@ const OLD_TRACK_BYTES: [u32; 2] = [0x06_0414, 0x06_0814];
 /// The rows whose gestures are not ported: the neckbands with one button (realme Buds Wireless 3
 /// Neo, 5 ANC, 6 Neo, 6, 6 ANC; PN-OPPO-251, PN-OPPO-362 to PN-OPPO-366), and the realme Buds Air
 /// Pro, whose table answers only a read with a payload of its own and leaves out a gesture set to
-/// none (PN-OPPO-248, PN-OPPO-367).
-const NOT_PORTED: [u32; 6] = [
-    0x05_0C12, 0x05_1412, 0x05_1812, 0x05_1C52, 0x05_2052, 0x20_0006,
+/// none (PN-OPPO-248, PN-OPPO-367); and the realme Buds Air 3 and Air 3 Neo, whose gestures only the
+/// maker's data lists (`Omega-Destroyer/PairFree` 629c134, `data/oneplus/realme.json` L10892-L11136 and
+/// L11176-L11416).
+const NOT_PORTED: [u32; 8] = [
+    0x05_0C12, 0x05_1412, 0x05_1812, 0x05_1C52, 0x05_2052, 0x20_0006, 0x06_0812, 0x06_1812,
 ];
 
 impl OppoModel {

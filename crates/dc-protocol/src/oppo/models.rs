@@ -17,6 +17,7 @@ use dc_core::Brand;
 
 mod added;
 mod enco;
+mod named;
 mod not_ported;
 mod oneplus;
 mod realme;
@@ -91,6 +92,40 @@ pub enum OppoEqPreset {
     ThunderingBass,
     /// "Dynaudio featured" (the same).
     Dynaudio,
+    /// "Bass boost" (several OPPO Enco).
+    BassBoost,
+    /// "Natural Inspiration" (OPPO Enco Air3 Pro and Free3).
+    NaturalInspiration,
+    /// "Classic" (OPPO Enco Free2).
+    Classic,
+    /// "Dynamic bass" (the same): a preset, not the switch [`Feature::DynamicBass`].
+    DynamicBass,
+    /// "Clear" (the same).
+    Clear,
+    /// "Vibrant" (OPPO Enco Clip2).
+    Vibrant,
+    /// "Crisp highs" (OPPO Enco X4).
+    CrispHighs,
+    /// "Dynaudio original sound" (the same).
+    DynaudioOriginal,
+    /// "Dynaudio high-resolution" (the same).
+    DynaudioHighRes,
+    /// "Default" (OPPO Enco X).
+    Default,
+    /// "Dynaudio Simple & Clear" (the same).
+    DynaudioSimpleClear,
+    /// "Dynaudio Warm & Soft" (the same).
+    DynaudioWarmSoft,
+    /// "Gentle" (the `OnePlus` Nord Buds CE and OPPO Enco R).
+    Gentle,
+    /// "Reno Featured (Dawn)" (OPPO Enco R Pro).
+    RenoDawn,
+    /// "Reno Featured (Sunrise Glow)" (OPPO Enco R2).
+    RenoSunriseGlow,
+    /// "Reno Featured (Purple Galaxy)" (OPPO Enco R3).
+    RenoPurpleGalaxy,
+    /// "Galactic Monologue" (OPPO Enco R3 Pro).
+    GalacticMonologue,
     /// An id with no name: one the model's table does not list (a custom EQ, for example), or lists
     /// without a name.
     Unknown(u8),
@@ -725,6 +760,25 @@ pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
         .find(|(second, _)| *second == id)
         .map_or(id, |(_, row)| *row);
     all_models().find(|m| m.product_id == id)
+}
+
+/// A model whose real earbuds answer with another model's product id: that id, the exact Bluetooth name
+/// that tells them apart, and the id of their own row.
+///
+/// derived-upstream: OPPO Enco Buds2 answer `060C12`, the realme Buds Q2s' id:
+/// JASSIJAWA/oppo-enco-buds2-windows-dashboard 345bf5c, `opov1_client.py` L41, and seen on a real pair by an owner, in another
+/// public project.
+const ANSWERS_ANOTHER_ID: [(u32, &str, u32); 1] = [(0x06_0C12, "OPPO Enco Buds2", 0x06_4810)];
+
+/// The model of earbuds that answered with product id `id` and whose Bluetooth name is `name`: the model
+/// of the id, but for the one model whose earbuds answer with another's (`ANSWERS_ANOTHER_ID`).
+#[must_use]
+pub fn model_by_answer(id: u32, name: Option<&str>) -> Option<&'static OppoModel> {
+    let own = ANSWERS_ANOTHER_ID
+        .iter()
+        .find(|(answered, full, _)| *answered == id && name == Some(*full))
+        .map_or(id, |(.., row)| *row);
+    model_by_product_id(own)
 }
 
 /// The model with this brand and name (the snapshot's `brand` and `model`). `None` when two rows

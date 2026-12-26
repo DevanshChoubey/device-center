@@ -4,7 +4,7 @@
 //! The owner-confirmed OPPO (Enco) models: rows as data (rule A10).
 //!
 //! The same mapping as the `OnePlus` rows ([`super::ONEPLUS_MODELS`]). Most OPPO presets have
-//! names no preset of ours has (PN-OPPO-95): those rows list only the presets that map, or none.
+//! names of their own (PN-OPPO-95): the rows have them from two public sources ([`super::named`]).
 //! The transparency with voice mode (6) and the Adaptive children (modes 11 to 13) have no mode of
 //! ours and are left out (PN-OPPO-97).
 
@@ -16,20 +16,8 @@ use super::Feature::{
 use super::added::NOISE_FLAT;
 use super::oneplus::NOISE_LIGHT_DEEP;
 use super::{
-    AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel,
-    SessionRules,
+    AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoModel, SessionRules, named,
 };
-
-/// Clear Vocals at 2 and no preset of ours besides (Enco Air2 Pro, Air3i, Buds2, Free2;
-/// PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-68).
-const PRESETS_VOCAL_2: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Vocal, 0x02)];
-
-/// Balanced 0, Bass 2 (Enco Buds2 Pro; PN-OPPO-66).
-const PRESETS_BUDS2_PRO: [(OppoEqPreset, u8); 2] =
-    [(OppoEqPreset::Balanced, 0x00), (OppoEqPreset::Bass, 0x02)];
-
-/// Clear Vocals (mode 32) at 1 (Enco Buds3 Pro; PN-OPPO-67).
-const PRESETS_BUDS3_PRO: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Vocal, 0x01)];
 
 /// Enco Air5 (`06D810`, firmware `116.116.101`): the Buds 4 style tree, and the buds report each mode
 /// with the byte they were set with: Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light `40`,
@@ -73,7 +61,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_FLAT,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_2,
+        eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[InEarDetection, GameMode],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -86,7 +74,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_2,
+        eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[GameMode, SpatialAudio],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -99,7 +87,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::NATURE_BASS_INSPIRATION,
         features: &[
             InEarDetection,
             DualConnection,
@@ -119,7 +107,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_AIR5,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::ULTIMATE_VOCALS_BASS,
         features: &[InEarDetection, DualConnection, SpatialAudio],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -132,7 +120,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::ULTIMATE_BASS_VOCALS,
         features: &[
             InEarDetection,
             DualConnection,
@@ -165,7 +153,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_2,
+        eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[GameMode],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -178,7 +166,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_BUDS2_PRO,
+        eq_presets: &named::BOLD_1,
         features: &[GameMode],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -191,7 +179,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_BUDS3_PRO,
+        eq_presets: &named::NATURE_VOCALS_BASS,
         features: &[DualConnection],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -204,7 +192,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_FLAT,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_VOCAL_2,
+        eq_presets: &named::CLASSIC,
         features: &[InEarDetection, DualConnection, GameMode],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -217,7 +205,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::NATURE_BASS_INSPIRATION,
         features: &[
             InEarDetection,
             DualConnection,
@@ -236,7 +224,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::X4,
         features: &[
             InEarDetection,
             DualConnection,
@@ -255,19 +243,17 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         left_right_case: true,
         noise: &NOISE_LIGHT_DEEP,
         noise_report: NoiseReport::Value,
-        eq_presets: &[],
+        eq_presets: &named::X,
         features: &[InEarDetection, HighRes],
         bass_level: false,
         session: SessionRules::Lockstep,
     },
 ];
 
-/// The rows that have an equalizer whose presets have no name of ours yet (derived-private:
-/// PN-OPPO-61 to PN-OPPO-63, PN-OPPO-69 to PN-OPPO-71, PN-OPPO-95): Enco Air3 Pro, Air5, Air5 Pro,
-/// Free3, X4 and X. Their rows list no preset, so the equalizer is not read.
-const EQ_NOT_PORTED: [u32; 6] = [
-    0x06_5C10, 0x06_D810, 0x06_C410, 0x06_6010, 0x06_EC10, 0x06_1410,
-];
+/// The realme Buds Air 3 Neo: the maker's data has "Balanced", "Bass Boost+" and "Bright" for it
+/// (`Omega-Destroyer/PairFree` 629c134, `data/oneplus/realme.json` L11154-L11171), which this app does
+/// not name.
+const EQ_NOT_PORTED: [u32; 1] = [0x06_1812];
 
 impl OppoModel {
     /// Whether the model has an equalizer whose presets this app cannot name yet. Such a model

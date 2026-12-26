@@ -427,7 +427,10 @@ words! {
     };
     OppoEqPreset {
         Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass", Bold: "bold", UltimateSound: "ultimate-sound", HdClarity: "hd-clarity", ThunderingBass: "thundering-bass", Dynaudio: "dynaudio",
-        Bass: "bass",
+        Bass: "bass", BassBoost: "bass-boost", NaturalInspiration: "natural-inspiration", Classic: "classic", DynamicBass: "dynamic-bass", Clear: "clear",
+        Vibrant: "vibrant", CrispHighs: "crisp-highs", DynaudioOriginal: "dynaudio-original", DynaudioHighRes: "dynaudio-high-res",
+        Default: "default", DynaudioSimpleClear: "dynaudio-simple-clear", DynaudioWarmSoft: "dynaudio-warm-soft",
+        Gentle: "gentle", RenoDawn: "reno-dawn", RenoSunriseGlow: "reno-sunrise-glow", RenoPurpleGalaxy: "reno-purple-galaxy", GalacticMonologue: "galactic-monologue",
     } Unknown;
     NothingNoise {
         Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",

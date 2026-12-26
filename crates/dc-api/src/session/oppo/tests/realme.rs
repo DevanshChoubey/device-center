@@ -509,10 +509,15 @@ impl Script {
     }
 
     /// A Buds Air 3 Neo (`061812`, reply `00 12 18 06`; derived-private: PN-OPPO-106): no noise
-    /// control, preset or switch data, so the session asks for the battery only.
+    /// control or preset of ours, so the session asks for the battery and game mode (`06`, on).
     fn air3_neo() -> Self {
         Self::head("Realme Buds Air 3 Neo", [0x12, 0x18, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06]),
+                &feature_reply(&[(0x06, 1)]),
+            ))
             .with_gestures()
     }
 }
@@ -612,43 +617,65 @@ async fn t310_dual_connection_is_switched_where_the_bitmap_lists_switch_changes(
     refused(&Script::t310(), off, CAPS_NOT_READ).await;
 }
 
-// The `OFF` rows a T310 owner's line leaves out (derived-private: PN-OPPO-139, PN-OPPO-143): voice
-// boost and dynamic sound are read, and a change is refused before any byte.
+// Two public sources open voice boost and dynamic sound on the T310 (`guard::TWO_SOURCES`): an owner wrote `09` and `1D`
+// off and on and read each back (pnagasaisamith/sammy-buds-ai 8d16c0d,
+// `test-runs/2026-12-15_campaign-1/REPORT.md` L72 and L75). Here the earbuds go on reporting them on: not confirmed.
 #[tokio::test(start_paused = true)]
-async fn t310_voice_boost_and_dynamic_sound_are_not_written() {
-    for feature in [Feature::VocalEnhancement, Feature::DynamicBass] {
-        let (h, outcome, _) = write(&Script::t310(), OppoSetting::Switch(feature, false)).await;
+async fn t310_voice_boost_and_dynamic_sound_need_the_read_back() {
+    for (feature, id) in [
+        (Feature::VocalEnhancement, 0x09),
+        (Feature::DynamicBass, 0x1D),
+    ] {
+        let still_on = t310_switches(1, 1);
+        let script = Script::t310()
+            .push_step(set_at(0x0403, &[id, 0], &[0], 1000))
+            .push_step(still_on);
+        let (_h, outcome, s) = write(&script, OppoSetting::Switch(feature, false)).await;
+        assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed), "{feature:?}");
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
-            "{feature:?}: {outcome:?}"
+            matches!(
+                oppo(&s).switch(feature),
+                Reading::Value {
+                    value: WriteState::NotConfirmed {
+                        last_confirmed: true,
+                        ..
+                    },
+                    ..
+                }
+            ),
+            "{feature:?}"
         );
-        h.at(3000).await;
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
     }
 }
 
-// derived-private: PN-OPPO-137 (its line names no feature): the T200 Lite's preset is read and never
-// changed.
+// Two public sources open the T200 Lite's equalizer (`guard::TWO_SOURCES`): "Clear Vocals" is 2 in
+// Omega-Destroyer/PairFree 629c134, `data/oneplus/realme.json` L4944-L4974.
 #[tokio::test(start_paused = true)]
-async fn t200_lite_equalizer_is_read_and_not_written() {
+async fn t200_lite_equalizer_is_changed_and_read_back() {
     let preset = OppoSetting::EqPreset(OppoEqPreset::Vocal);
-    let (h, outcome, s) = write(&Script::t200_lite(), preset).await;
-    assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
-        "{outcome:?}"
-    );
+    let script = Script::t200_lite()
+        .push_step(set_at(0x0406, &[2], &[0], 1000))
+        .push_step(step(0x010F, &[], &[0, 2]));
+    let (h, outcome, s) = write(&script, preset).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
     assert_eq!(
-        oppo(&s).eq_preset.value().map(|v| *v.shown()),
-        Some(OppoEqPreset::Balanced)
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::Vocal, snapshot_at(1030))
     );
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-private: PN-OPPO-106: a confirmed row with nothing to set reads its battery alone, and a
-// change is refused before any byte (the Enco Buds test, on a realme row).
+// derived-private: PN-OPPO-106: the row has the battery and game mode (`guard::TWO_SOURCES`), and a change of anything
+// else is refused before any byte. Its presets have no name here, so its equalizer is not said to be missing.
 #[tokio::test(start_paused = true)]
-async fn air3_neo_reads_the_battery_and_writes_nothing() {
+async fn air3_neo_reads_the_battery_and_game_mode_and_writes_nothing_else() {
+    let vocal = OppoSetting::EqPreset(OppoEqPreset::Vocal);
+    let (h, outcome, _) = write(&Script::air3_neo(), vocal).await;
+    let not_ported = "this model's equalizer presets are not supported yet";
+    assert_eq!(outcome, Err(ApiError::NotSupported { reason: not_ported }));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
     let transparency = OppoSetting::NoiseControl(NoiseMode::Transparency);
     let (h, outcome, s) = write(&Script::air3_neo(), transparency).await;
     assert!(
@@ -659,6 +686,7 @@ async fn air3_neo_reads_the_battery_and_writes_nothing() {
         "{outcome:?}"
     );
     assert_eq!(s.model, Some("Buds Air 3 Neo"));
+    assert_eq!(oppo(&s).game_mode.value().map(|v| *v.shown()), Some(true));
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
     assert!(matches!(
         &oppo(&s).noise_control,

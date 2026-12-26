@@ -4,9 +4,11 @@ Work list of 2026-12-24. **Nothing here was tried on a device by us.** Every fac
 was opened before the row was opened in the code. The exact sources of each command are beside it in the code (`SENT` lists, `has.rs`,
 `models.rs`, `send_gate.rs`, `lists.rs`) and in the audits.
 
-**Rule.** Mice, keyboards, USB headsets: two separate sources that agree; the device answers the question first, the change is read back,
-the original is kept, and "nobody has tried it" is shown where that is so. Earbuds and headphones: two independent sources, one of them from
-real hardware, and the read-back.
+**Rule** (owner, 2026-12-25, for every kind of device; full text: H2 in `docs/engineering-rules.md`). One official source is enough: the maker's own
+app, its data files, documents, published source or firmware, or a published reading that names the app and the place in it. Two separate sources
+that agree only where nothing official exists. A real device beats both, and readings that disagree close the setting. The device answers the question first,
+the change is confirmed, the original is kept, and "nobody has tried it" is shown where that is so. The rows below were looked for under the
+older rules of 2026-12-21 and 2026-12-24.
 
 **Results.** *Open*: in the app and `dcx`. *Ready*: the sources pass, it is not built. *Asks the owner*: passes, but it is on our own
 closed list. *Closed*: with the record that would open it.
@@ -155,7 +157,7 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Voice assistant gesture | realme | 04 in captures of four models, 03 in the maker's data for 57 | Closed. Opens, for each model: a phone's log of setting it, and the tap that starts it |
 | Noise control | OPPO Enco X3, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
 | Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same; the names are the maker's own, in PairFree 629c134 `data/oneplus/devices.json` L597-L614, L8398-L8419 | **Open**, five and four presets by name |
-| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id | Closed. Opens: the same record from a pair that answers `0103` with `00 10 8C 06` |
+| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id; Xocks/Enco-Free4-Control-for-macOS 0a665dc `docs/Feature_Status.md`: every mode set and read back, with the product id | **Open**. This and what else two public sources open for OnePlus, OPPO and realme: `docs/oppo-id-audit.md`, "Opened with two public sources" |
 | Enco Free4 Dynaudio, `18` `1B` `0422` | | **Known harm: they drop the link** | Closed |
 | Equalizer | Galaxy Buds Core, Buds3, Buds FE | Mr-L3gne/buds-studio a0ef0a2 L455, Sliv3er/Silverbud fd579bb L117, agentsc07/buds-sidekick 0c9cc51 L16; GalaxyBudsClient | **Open** |
 | Low latency | Galaxy Buds Core | buds-studio L489; Samsung's app in PairFree | **Open** |

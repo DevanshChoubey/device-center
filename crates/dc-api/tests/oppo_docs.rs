@@ -13,10 +13,12 @@
 
 use std::collections::BTreeSet;
 
-use dc_api::oppo::{OppoSetting, changes};
+use dc_api::oppo::{
+    Gesture, OppoSetting, Side, changes, changes_gesture, gestures_not_tried, not_tried,
+};
 use dc_core::Brand;
 use dc_protocol::oppo::bitmap::Capabilities;
-use dc_protocol::oppo::guard::{GESTURE_WRITES, write_off_on_link};
+use dc_protocol::oppo::guard::write_off_on_link;
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{Feature, OPPO_MODELS, OppoModel, all_models, on_shared_service};
 
@@ -65,6 +67,61 @@ fn settled_link() -> Capabilities {
     Capabilities::from_reply(&reply).expect("a zero status")
 }
 
+/// Whether a gesture of `m` can be changed.
+fn changes_gestures(m: &OppoModel) -> bool {
+    Gesture::ALL
+        .into_iter()
+        .any(|g| changes_gesture(m, Side::Left, g))
+}
+
+/// What is changed on an unconfirmed model, in the words and the order of its app page (G125).
+fn changed_words(m: &OppoModel) -> String {
+    let link = settled_link();
+    let mut what: Vec<&str> = Vec::new();
+    if m.noise
+        .iter()
+        .any(|n| changes(m, OppoSetting::NoiseControl(n.mode)))
+    {
+        what.push("noise control");
+    }
+    if m.eq_presets
+        .iter()
+        .any(|(p, _)| changes(m, OppoSetting::EqPreset(*p)))
+    {
+        what.push("the EQ preset");
+    }
+    for f in [
+        Feature::SpatialAudio,
+        Feature::DynamicBass,
+        Feature::HighRes,
+        Feature::VocalEnhancement,
+        Feature::InEarDetection,
+        Feature::GameMode,
+        Feature::WindNoise,
+        Feature::AutoAnswer,
+        Feature::DualConnection,
+        Feature::HearingProfile,
+    ] {
+        let set = Request::SetFeatureSwitch(f, true);
+        if m.has(f) && write_off_on_link(m, &set, Some(&link)).is_none() {
+            what.push(if f == Feature::HearingProfile {
+                "the hearing profile"
+            } else {
+                f.name()
+            });
+        }
+    }
+    if changes_gestures(m) {
+        what.push("gestures");
+    }
+    match what.as_slice() {
+        [] => String::new(),
+        ["gestures"] => "gestures are".to_owned(),
+        [one] => format!("{one} is"),
+        [first @ .., last] => format!("{} and {last} are", first.join(", ")),
+    }
+}
+
 /// Whether `dcx` changes anything on `m`, on a link that settles every gate.
 fn changes_something(m: &OppoModel) -> bool {
     let link = settled_link();
@@ -81,7 +138,7 @@ fn changes_something(m: &OppoModel) -> bool {
         m.has(f) && write_off_on_link(m, &Request::SetFeatureSwitch(f, true), Some(&link)).is_none()
     });
     let find = write_off_on_link(m, &Request::Find(true), Some(&link)).is_none();
-    let gestures = GESTURE_WRITES.contains(&m.product_id);
+    let gestures = changes_gestures(m);
     noise || eq || bass || switch || find || gestures
 }
 
@@ -144,22 +201,15 @@ fn each_devices_md_row_says_what_the_table_says() {
         assert_eq!(&c[3..8], ["🟡", "🟡", "🟡", "", ""], "{}", c[2]);
         let note = c[8];
         assert!(note.starts_with("not tested on hardware; "), "{note}");
-        let expected: &[&str] = if !confirmed(m) && m.has_no_data() {
+        // docs/oppo-id-audit.md, "Opened with two public sources" and "Equalizer of two unconfirmed models"
+        let some = format!(
+            "{} changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
+            changed_words(m)
+        );
+        let expected: &[&str] = if !confirmed(m) && changes_something(m) {
+            &[some.as_str()]
+        } else if !confirmed(m) && m.has_no_data() {
             &["not confirmed by an owner: the app and `dcx` read its battery only"]
-        } else if !confirmed(m) && changes_something(m) {
-            // the two of docs/oppo-id-audit.md, "Equalizer of two unconfirmed models"
-            if m.eq_presets
-                .iter()
-                .any(|(p, _)| changes(m, OppoSetting::EqPreset(*p)))
-            {
-                &[
-                    "noise control and the EQ preset are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
-                ]
-            } else {
-                &[
-                    "noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
-                ]
-            }
         } else if !confirmed(m) {
             &["not confirmed by an owner: the app and `dcx` read its settings and change none"]
         } else if !changes_something(m) {
@@ -176,6 +226,19 @@ fn each_devices_md_row_says_what_the_table_says() {
         let mut said = note.trim_start_matches("not tested on hardware; ");
         // What the row adds, exactly where the table has it: the models on the chip's shared service,
         // and the one whose real earbuds make no sound (docs/oppo-id-audit.md, "Find my earbuds").
+        let mut new = not_tried(m);
+        if gestures_not_tried(m).is_some() {
+            new.push("gestures");
+        }
+        let new = new.join(", ").replace("the ", "");
+        let new = match new.rsplit_once(", ") {
+            Some((first, last)) => format!("{first} and {last}"),
+            None => new,
+        };
+        let tried = format!(
+            "; nobody is known to have tried its {}",
+            new.replace("some ", "")
+        );
         for (applies, words) in [
             (
                 on_shared_service(&m.label()).is_some(),
@@ -185,6 +248,7 @@ fn each_devices_md_row_says_what_the_table_says() {
                 m.product_id == 0x06_5452,
                 "; no find my earbuds: they make no sound",
             ),
+            (!new.is_empty(), tried.as_str()),
         ] {
             let without = said.strip_suffix(words);
             assert_eq!(without.is_some(), applies, "{}: {said}", c[2]);

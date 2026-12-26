@@ -35,6 +35,20 @@ impl Script {
             .push_step(step(0x010F, &[], &[0x00, 0x03]))
             .with_gestures()
     }
+
+    /// A Buds Pro 2 (`062014`, reply `00 14 20 06`; PN-OPPO-5): Off (report child slot 3, `08`), preset id 0, every
+    /// switch on. Its owner line names neither gestures, the hearing profile nor dual connection (PN-OPPO-10), and no
+    /// two public sources open them.
+    pub(super) fn buds_pro_2() -> Self {
+        let ids = [0x04, 0x11, 0x18, 0x06, 0x1D];
+        let pairs: Vec<(u8, u8)> = ids.iter().map(|id| (*id, 1)).collect();
+        Self::head("OnePlus Buds Pro 2", [0x14, 0x20, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
+            .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
+            .push_step(step(0x010F, &[], &[0x00, 0x00]))
+            .with_gestures()
+    }
 }
 
 fn set_at(command: u16, payload: &[u8], ack: &[u8], at: u64) -> Step {
@@ -122,26 +136,17 @@ async fn nord3_equalizer_sends_its_own_number_and_confirms_on_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn nord3_bass_boost_and_game_mode_are_not_written() {
-    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
-    for (setting, why) in [
-        (
-            OppoSetting::Switch(Feature::DynamicBass, false),
-            "not confirmed on this model yet, so Device Center only shows it",
-        ),
-        (
-            OppoSetting::Switch(Feature::GameMode, false),
-            "the earbuds have not said yet how they switch it, so Device Center only shows it",
-        ),
-    ] {
-        let (h, outcome, _) = write(&Script::nord3(), setting).await;
-        assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
-            "{outcome:?}"
-        );
-        h.at(3000).await;
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-    }
+async fn nord3_game_mode_is_not_written_before_the_link_says_how() {
+    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved text).
+    let why = "the earbuds have not said yet how they switch it, so Device Center only shows it";
+    let game = OppoSetting::Switch(Feature::GameMode, false);
+    let (h, outcome, _) = write(&Script::nord3(), game).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
+        "{outcome:?}"
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 /// The handshake answer of a realme Buds Air7 Pro, captured (hakimifr/realme-buds
@@ -313,17 +318,33 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
     }
 }
 
-// The link opens nothing the guard's lists close: an unconfirmed model, the Buds Pro 2's game mode
-// (PN-OPPO-10), and dual connection of the Buds 4, whose owner line does not name it (PN-OPPO-257).
+// The link opens nothing the guard's lists close: an unconfirmed model, but for what two public sources open there
+// (`guard::two_sources` tests) or the maker's own list has (`guard::official` tests), and the Buds Pro 2's game mode,
+// whose owner says that it does not work (PN-OPPO-10).
 #[test]
 fn the_link_answers_only_for_the_switches_left_to_it() {
     let caps = dc_protocol::oppo::bitmap::Capabilities::from_reply(&AIR7_PRO_BITMAP).unwrap();
+    // Every one that has game mode or dual connection, but for the Nord Buds' and Buds N's game mode, which the list lacks.
     for model in crate::oppo::unconfirmed_models() {
-        assert_eq!(crate::oppo::link_switches(model, Some(&caps)), []);
+        let asks = !crate::oppo::link_switches(model, Some(&caps)).is_empty();
+        let has = model.has(Feature::GameMode) || model.has(Feature::DualConnection);
+        let lacks = [0x06_1414, 0x06_1814].contains(&model.product_id);
+        assert_eq!(asks, has && !lacks, "{}", model.name);
     }
+    // The Enco X2's dual connection, which restarted a real pair, is not among them.
+    let x2 = crate::oppo::model_by_product_id(0x06_3C10).unwrap();
+    let asked: Vec<Feature> = crate::oppo::link_switches(x2, Some(&caps))
+        .iter()
+        .map(|l| l.feature)
+        .collect();
+    assert_eq!(asked, [Feature::GameMode]);
     let pro2 = crate::oppo::model_by_product_id(0x06_2014).unwrap();
     assert!(pro2.has(Feature::GameMode));
-    assert_eq!(crate::oppo::link_switches(pro2, Some(&caps)), []);
+    let asked: Vec<Feature> = crate::oppo::link_switches(pro2, Some(&caps))
+        .iter()
+        .map(|l| l.feature)
+        .collect();
+    assert_eq!(asked, [Feature::DualConnection]);
     let nord3 = crate::oppo::model_by_product_id(0x06_5014).unwrap();
     assert!(nord3.has(Feature::DualConnection));
     let named: Vec<Feature> = crate::oppo::link_switches(nord3, Some(&caps))
@@ -338,7 +359,5 @@ fn the_link_answers_only_for_the_switches_left_to_it() {
             Feature::DualConnection
         ]
     );
-    let buds4 = crate::oppo::model_by_product_id(0x06_5414).unwrap();
-    assert!(buds4.has(Feature::DualConnection));
-    assert_eq!(crate::oppo::link_switches(buds4, Some(&caps)), []);
+    assert!(pro2.has(Feature::DualConnection));
 }

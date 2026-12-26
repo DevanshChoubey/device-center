@@ -668,6 +668,11 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
   other device."; while off, "The earbuds keep one connection at a time." No prompt (owner ruling 3 of 2026-11-30). Every other
   model shows the value with the reason. The old line "Read only: changing it can disconnect your other device." is gone. The Nord
   Buds 4 and the Buds Air 7 are drawn once the earbuds have said how they switch it. Scene `oppo-dual-wait`.
+- **What only the maker's own list opens** (approved 2026-12-26 by the coordinator, under the owner's delegation): the usual control, and in the
+  footnote "As far as we know, nobody has tried these changes on this model yet: {settings}. They come from the maker's own list for this model. A
+  change counts only when the earbuds confirm it." Where dual connection is one of them, also "When dual connection is changed, the earbuds may disconnect for a
+  moment." The Nord Buds 4 shows it for dynamic bass, which is a switch there now. On a model nobody confirmed the footnote starts with what an owner confirmed, if
+  anything ("Only {settings} are confirmed on the {model}."), and ends "Device Center shows the other settings and does not change them. Change them in the {brand} app."
 - **An equalizer whose presets this app does not know** is not read: a dash, and why.
 - **No noise control, or no equalizer:** no row, and no group without a row.
 - **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
