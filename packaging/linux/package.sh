@@ -10,7 +10,8 @@
 #
 # Installs /usr/bin/device-center and /usr/bin/dcx, the .desktop file, the icon (hicolor PNGs and
 # SVG), the udev rules for headset dongles and for mice and keyboards, and the licences, SOURCE and third-party licence texts under /usr/share/doc/device-center, and
-# /usr/share/device-center/installed-from (the update check).
+# /usr/share/device-center/installed-from (the update check). Also /usr/libexec/device-center/mouse-helper and its policy
+# file: the program that pkexec starts for mice whose settings come with their keys (crates/dc-mouse-helper).
 # Needs dpkg-deb and objdump (both on Ubuntu runners). Nothing is downloaded.
 set -euo pipefail
 
@@ -27,12 +28,12 @@ case "$target" in
   aarch64-unknown-linux-gnu) arch=arm64 ;;
   *) echo "package: no Debian architecture for $target" >&2; exit 2 ;;
 esac
-for bin in device-center dcx; do
+for bin in device-center dcx mouse-helper; do
   [[ -x "$stage/$bin" ]] || { echo "package: missing $stage/$bin" >&2; exit 2; }
 done
 
 # The libc6 floor is read from the binaries (the newest GLIBC_ symbol version), not guessed.
-glibc=$(for bin in device-center dcx; do objdump -T "$stage/$bin"; done \
+glibc=$(for bin in device-center dcx mouse-helper; do objdump -T "$stage/$bin"; done \
   | { grep -o 'GLIBC_[0-9.]*' || true; } | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
 if [[ -z "$glibc" ]]; then
   echo "package: no GLIBC_ symbols in the binaries; the libc6 floor cannot be set" >&2
@@ -46,9 +47,15 @@ deb_root="$work/deb"
 doc="$deb_root/usr/share/doc/device-center"
 icons="$deb_root/usr/share/icons/hicolor"
 rules=(60-device-center-headsets.rules 60-device-center-input.rules)
+# The same place is in the policy file and in crates/dc-mouse-helper/src/lib.rs.
+helper=/usr/libexec/device-center/mouse-helper
+policy=/usr/share/polkit-1/actions/io.github.DevanshChoubey.device-center.mouse-helper.policy
 mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/lib/udev/rules.d" "$deb_root/usr/bin" "$deb_root/usr/share/applications" \
-  "$icons/scalable/apps" "$doc" "$deb_root/usr/share/device-center"
+  "$icons/scalable/apps" "$doc" "$deb_root/usr/share/device-center" \
+  "$deb_root${helper%/*}" "$deb_root${policy%/*}"
 cp "$stage/device-center" "$stage/dcx" "$deb_root/usr/bin/"
+cp "$stage/mouse-helper" "$deb_root$helper"
+cp "$here/${policy##*/}" "$deb_root$policy"
 cp "$here/device-center.desktop" "$deb_root/usr/share/applications/device-center.desktop"
 for size in 16 24 32 48 64 128 256 512; do
   mkdir -p "$icons/${size}x${size}/apps"
@@ -71,7 +78,7 @@ for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-L
 done
 find "$deb_root" -type d -exec chmod 0755 {} +
 find "$deb_root" -type f -exec chmod 0644 {} +
-chmod 0755 "$deb_root/usr/bin/device-center" "$deb_root/usr/bin/dcx"
+chmod 0755 "$deb_root/usr/bin/device-center" "$deb_root/usr/bin/dcx" "$deb_root$helper"
 size_kb="$(du -sk "$deb_root" | cut -f1)"
 sed -e "s/@VERSION@/$version/" -e "s/@ARCH@/$arch/" -e "s/@SIZE_KB@/$size_kb/" \
   -e "s/@GLIBC@/$glibc/" "$here/control.in" > "$deb_root/DEBIAN/control"
@@ -86,18 +93,22 @@ for want in ./usr/bin/device-center ./usr/bin/dcx ./usr/share/applications/devic
   ./usr/share/icons/hicolor/256x256/apps/device-center.png \
   ./usr/share/icons/hicolor/scalable/apps/device-center.svg \
   ./usr/share/doc/device-center/copyright ./usr/share/doc/device-center/SOURCE \
-  ./usr/share/device-center/installed-from \
+  ./usr/share/device-center/installed-from ".$helper" ".$policy" \
   "${rules[@]/#/./usr/lib/udev/rules.d/}" ./usr/share/doc/device-center/THIRD-PARTY-LICENSES.md; do
   if ! printf '%s\n' "$contents" | grep -E " ${want}\$" > /dev/null; then
     echo "package: the .deb is missing $want" >&2
     exit 1
   fi
 done
-for bin in device-center dcx; do
-  if ! printf '%s\n' "$contents" | grep -E " \./usr/bin/${bin}\$" | grep '^-rwxr-xr-x' > /dev/null; then
-    echo "package: /usr/bin/$bin is not executable in the .deb" >&2
+# <mode> <path>: that mode, and root's. The helper runs with all rights, so nobody else may be able to change it.
+has_mode() {
+  if ! printf '%s\n' "$contents" | grep -E "^$1 root/root .* \.$2\$" > /dev/null; then
+    echo "package: $2 is not $1 root/root in the .deb" >&2
     exit 1
   fi
-done
+}
+for bin in /usr/bin/device-center /usr/bin/dcx "$helper"; do has_mode -rwxr-xr-x "$bin"; done
+has_mode -rw-r--r-- "$policy"
+for dir in "${helper%/*}" "${policy%/*}"; do has_mode drwxr-xr-x "$dir/"; done
 echo "package: $(dpkg-deb --field "$deb" Package Version Architecture Depends | tr '\n' ' ')" >&2
 echo "$deb"

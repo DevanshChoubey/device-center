@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 export STAGE_SKIP_THIRD_PARTY=1
 
 mkdir "$tmp/bin"
-for b in device-center dcx device-center.exe dcx.exe; do
+for b in device-center dcx device-center.exe dcx.exe mouse-helper; do
   printf '#!/bin/sh\n' > "$tmp/bin/$b"
   chmod 0755 "$tmp/bin/$b"
 done
@@ -39,10 +39,14 @@ done
 
 stage x86_64-unknown-linux-gnu "$tmp/lin"
 [ -f "$tmp/lin/device-center" ] && [ -f "$tmp/lin/dcx" ] || fail "linux stage lacks binaries"
-for rules in 60-device-center-headsets.rules 60-device-center-input.rules; do
+for rules in 60-device-center-headsets.rules 60-device-center-input.rules mouse-helper \
+  io.github.DevanshChoubey.device-center.mouse-helper.policy; do
   [ -f "$tmp/lin/$rules" ] || fail "linux stage lacks $rules"
   [ ! -e "$tmp/win/$rules" ] && [ ! -e "$tmp/mac/$rules" ] || fail "$rules is for Linux only"
 done
+[ -x "$tmp/lin/mouse-helper" ] || fail "the helper cannot be run"
+grep -q -- "-p dc-mouse-helper" "$tmp/lin/SOURCE" || fail "linux SOURCE lacks the command for the helper"
+! grep -q "dc-mouse-helper" "$tmp/win/SOURCE" "$tmp/mac/SOURCE" || fail "the helper is for Linux only"
 grep -q libdbus-sys "$tmp/lin/SOURCE" || fail "linux SOURCE lacks libdbus-sys"
 
 echo "stage-release: ok"

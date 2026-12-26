@@ -15,6 +15,7 @@ makedepends=('cargo' 'python')
 optdepends=('vulkan-driver: draw the window with Vulkan'
             'vulkan-icd-loader: needed by the Vulkan driver'
             'opengl-driver: draw the window with OpenGL'
+            'polkit: settings of ATK, VXE and VGN mice'
             'pipewire: default output, headset microphone, codec and sound correction'
             'wireplumber: change the headset microphone and codec'
             'upower: batteries of other devices'
@@ -42,6 +43,8 @@ build() {
   cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}" CARGO_TARGET_DIR=target
   cargo build --frozen --release --no-default-features --features update -p dc-app -p dc-cli
+  # By itself, so that it has only the features it needs. Releases up to 0.1.29 do not have it.
+  [[ ! -d crates/dc-mouse-helper ]] || cargo build --frozen --release -p dc-mouse-helper
 }
 
 check() {
@@ -58,6 +61,11 @@ package() {
   scripts/stage-release.sh "$pkgver" "$CARCH-unknown-linux-gnu" target/release "$stage"
 
   install -Dm755 -t "$pkgdir/usr/bin" "$stage"/{device-center,dcx}
+  # Not in /usr/lib, where Arch has such programs: its policy file and the app name this place.
+  if [[ -e "$stage/mouse-helper" ]]; then
+    install -Dm755 -t "$pkgdir/usr/libexec/device-center" "$stage/mouse-helper"
+    install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$stage"/*.policy
+  fi
   install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$stage"/60-device-center-*.rules
   install -Dm644 -t "$pkgdir/usr/share/applications" packaging/linux/device-center.desktop
   install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" packaging/icon/device-center.svg

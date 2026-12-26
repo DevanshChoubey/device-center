@@ -22,6 +22,7 @@ pkgbase = device-center
 	optdepends = vulkan-driver: draw the window with Vulkan
 	optdepends = vulkan-icd-loader: needed by the Vulkan driver
 	optdepends = opengl-driver: draw the window with OpenGL
+	optdepends = polkit: settings of ATK, VXE and VGN mice
 	optdepends = pipewire: default output, headset microphone, codec and sound correction
 	optdepends = wireplumber: change the headset microphone and codec
 	optdepends = upower: batteries of other devices
