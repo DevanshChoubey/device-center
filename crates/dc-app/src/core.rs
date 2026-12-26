@@ -178,6 +178,8 @@ pub struct AppCore {
     pub headsets: HeadsetHub,
     /// The mice and keyboards on USB.
     pub input_devices: InputHub,
+    /// What can be tried on earbuds and headphones.
+    pub buds_trials: crate::buds_trials::BudsHub,
     /// "Check my device": the check of the open page.
     pub checks: Checks,
     /// Our own named sets of settings.
@@ -276,6 +278,7 @@ impl AppCore {
             // The app starts it (`run`); a test gives its own.
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
+            buds_trials: crate::buds_trials::BudsHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
             one_colour: OneColour::default(),
@@ -488,6 +491,8 @@ impl AppCore {
         changed |= self.headsets.tick();
         let system = self.batteries.others(&self.devices, &[], &[]);
         changed |= self.input_devices.tick(&system);
+        let listed = self.devices.iter().map(|d| d.id);
+        changed |= self.buds_trials.poll(self.manager.as_ref(), listed);
         self.follow_notices();
         let input_due = self.show_input();
         let booting = self.booting() || self.closing.is_some();
@@ -1366,6 +1371,10 @@ impl AppCore {
                 self.input_devices.leave_trial_page();
                 self.checks.leave();
             }
+            if matches!(self.route, Route::Sub(_, SubPage::TryIt)) {
+                self.buds_trials.leave_page();
+                self.checks.leave();
+            }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
             }
@@ -1439,11 +1448,7 @@ impl AppCore {
                 return (None, self.input_devices.trial_report());
             }
             TrialIntent::Save => {
-                if let Some(text) = self.input_devices.trial_report() {
-                    let day = crate::view::time::day(self.clock.now(), &self.tz);
-                    let name = dc_api::input_devices::trial_file_name(&day);
-                    self.checks.save_text(text, name);
-                }
+                self.save_trial(self.input_devices.trial_report());
             }
             TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
             TrialIntent::Start(..)
@@ -1457,6 +1462,48 @@ impl AppCore {
             }
         }
         (None, None)
+    }
+
+    fn save_trial(&mut self, report: Option<String>) {
+        if let Some(text) = report {
+            let day = crate::view::time::day(self.clock.now(), &self.tz);
+            let name = dc_api::input_devices::trial_file_name(&day);
+            self.checks.save_text(text, name);
+        }
+    }
+
+    /// Does a step of "Try it" on earbuds: the page to go to, and a text to copy.
+    pub(crate) fn apply_buds_trial(
+        &mut self,
+        step: TrialIntent,
+    ) -> (Option<Route>, Option<String>) {
+        let report = |core: &Self| core.buds_trials.view().and_then(|v| v.report.clone());
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, report(self));
+            }
+            TrialIntent::Save => {
+                let report = report(self);
+                self.save_trial(report);
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.buds_trials.apply(self.manager.as_ref(), step);
+            }
+        }
+        (None, None)
+    }
+
+    /// Changes a setting that a trial opened on earbuds.
+    pub(crate) fn set_opened(&mut self, id: DeviceId, value: dc_api::buds_trials::BudsValue) {
+        self.buds_trials.set(self.manager.as_ref(), id, value);
     }
 
     /// What the pages call device `id`.

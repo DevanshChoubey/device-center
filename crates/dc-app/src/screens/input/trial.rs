@@ -47,6 +47,16 @@ pub fn show(
         .input_devices
         .trial_state(id, trial, core.checks.note());
     let page = trial_page(device, trial, state, Instant::now());
+    page_of(ui, &page, svgs, pal).map(Intent::Trial)
+}
+
+/// Draws the page of a trial on any kind of device.
+pub(in crate::screens) fn page_of(
+    ui: &mut Ui,
+    page: &TrialPage,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<TrialIntent> {
     ui.add_space(HEAD_PAD_TOP);
     head_line(ui, &page.head, HOME_TITLE, pal.text, true);
     ui.add_space(CHECK_HEAD_BOTTOM);
@@ -60,9 +70,7 @@ pub fn show(
         page.question.is_some(),
         page.wait.is_some(),
     );
-    ui.push_id(place, |ui| body(ui, &page, svgs, pal))
-        .inner
-        .map(Intent::Trial)
+    ui.push_id(place, |ui| body(ui, page, svgs, pal)).inner
 }
 
 fn status(ui: &mut Ui, text: &str, spinning: bool, pal: &Palette) {
@@ -116,11 +124,10 @@ fn body(ui: &mut Ui, page: &TrialPage, svgs: &mut Svgs, pal: &Palette) -> Option
     if let Some(wait) = page.wait {
         group(ui, pal, |ui| status(ui, wait, true, pal));
     }
-    if let Some((question, left)) = &page.question {
+    if let Some((question, only_you, left)) = &page.question {
         group_title(ui, DID_IT, pal);
         group(ui, pal, |ui| {
-            let sub = "The device says that it has the new value. Only you can see whether it does what it should.";
-            row(ui, svgs, &plain(question, sub), pal);
+            row(ui, svgs, &plain(question, only_you), pal);
             status(ui, left, false, pal);
         });
     }
@@ -178,6 +185,17 @@ pub fn banner(
         return None;
     }
     let (note, does) = cut_off(view)?;
+    notice_of(ui, &note, does, svgs, pal).map(Intent::Trial)
+}
+
+/// Draws such a banner for any kind of device.
+pub(in crate::screens) fn notice_of(
+    ui: &mut Ui,
+    note: &crate::view::input::Banner,
+    does: Vec<(&'static str, TrialIntent)>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<TrialIntent> {
     let acts: Vec<BannerButton<'_>> = does
         .iter()
         .map(|(label, does)| BannerButton {
@@ -193,5 +211,5 @@ pub fn banner(
     let (title, text) = (&note.title, &note.text);
     let (_, clicked) = banner_with_actions(ui, BannerKind::Warn, title, text, &acts, svgs, pal);
     let (_, does) = does.into_iter().nth(clicked?)?;
-    Some(Intent::Trial(does))
+    Some(does)
 }

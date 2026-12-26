@@ -165,7 +165,8 @@ fn known(s: &DeviceSnapshot) -> Option<(&'static Tried, &str)> {
     if id.is_some_and(|id| id.is_none_or(|id| id != "B168")) {
         return None;
     }
-    Some((tried(s.model?)?, s.firmware.value()?))
+    let firmware = s.firmware.value().filter(|f| !f.trim().is_empty())?;
+    Some((tried(s.model?)?, firmware))
 }
 
 fn lock(store: &Store) -> Result<File, ApiError> {
@@ -305,5 +306,46 @@ impl DeviceManager {
         desk.table().opened = state.opened;
         run::tell_all(self.shared());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_core::{Freshness, Reading, Timestamp};
+    use dc_protocol::jabra::messages::NoiseMode;
+
+    use super::*;
+    use crate::nothing::NothingNoise;
+
+    #[test]
+    fn a_firmware_without_a_name_is_no_firmware() {
+        let mut s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
+        s.model = Some("W200BT Plus");
+        for (firmware, may) in [("3.0.2", true), ("", false), (" ", false)] {
+            s.firmware = Reading::Value {
+                value: firmware.to_owned(),
+                freshness: Freshness::Live {
+                    received_at: Timestamp::from_millis(1),
+                },
+            };
+            assert_eq!(known(&s).is_some(), may, "{firmware:?}");
+        }
+    }
+
+    /// Where this app can turn noise cancelling off itself, it does not send the person to the earbuds.
+    #[test]
+    fn only_a_model_that_this_app_cannot_change_is_turned_off_on_the_earbuds() {
+        let why = |old| values::not_from(old).unwrap_or_default();
+        let cmf = why(BudsValue::Nothing(NothingNoise::NoiseCancelling));
+        assert!(cmf.contains("Turn it off first,"), "{cmf}");
+        let jabra = why(BudsValue::Jabra(NoiseMode::Anc));
+        assert!(
+            jabra.contains("Turn it off on the earbuds first"),
+            "{jabra}"
+        );
+        assert_eq!(
+            values::not_from(BudsValue::Nothing(NothingNoise::Off)),
+            None
+        );
     }
 }

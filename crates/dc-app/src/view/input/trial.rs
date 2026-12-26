@@ -32,11 +32,29 @@ pub const NOT_CERTAIN: &str = "What is not certain";
 /// The title over the four steps.
 pub const WILL_HAPPEN: &str = "What will happen";
 
+/// What is tried, on which kind of device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    /// On a mouse or keyboard.
+    Input(Trial),
+    /// On earbuds or headphones: a model has at most one.
+    Buds,
+}
+
+/// What a trial opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Open {
+    /// On a mouse or keyboard.
+    Input(Opened),
+    /// On earbuds or headphones.
+    Buds(dc_api::buds_trials::BudsOpened),
+}
+
 /// What the page, the row and the banner ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrialIntent {
     /// Start it, with this one of the possible values.
-    Start(DeviceId, Trial, u8),
+    Start(DeviceId, Which, u8),
     /// Whether it worked.
     Answer(bool),
     /// Show the page as it is before a start, for this value.
@@ -46,7 +64,7 @@ pub enum TrialIntent {
     /// Forget it, and leave the device as it is.
     Leave,
     /// Close again what a trial opened on this device.
-    Close(DeviceId, Opened),
+    Close(DeviceId, Open),
     /// Go to the page of the device.
     Device(DeviceId),
     /// Copy the report.
@@ -105,8 +123,8 @@ pub struct TrialPage {
     pub steps: Vec<(&'static str, String)>,
     /// A line with a spinner.
     pub wait: Option<&'static str>,
-    /// The question, and how long there is to answer it.
-    pub question: Option<(&'static str, String)>,
+    /// The question, the line under it, and how long there is to answer it.
+    pub question: Option<(&'static str, &'static str, String)>,
     /// How it ended.
     pub notice: Option<Banner>,
     /// The buttons.
@@ -122,6 +140,64 @@ pub struct TrialPage {
 const LEAVE_IN: &str = "Leave the device connected.";
 const REPORT_NOTE: &str = "It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to \
                            us, it helps to open this setting for everybody with this model.";
+/// The same after anything but a yes.
+const REPORT_NOTE_NO: &str = "It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to \
+                              us, it helps to find out how this model is set.";
+
+/// The words of a trial, for its page.
+#[derive(Debug, Clone)]
+pub(crate) struct About {
+    /// The device.
+    pub(crate) id: DeviceId,
+    /// "keyboard", "earbuds": whatever comes after "your" and "every".
+    pub(crate) it: &'static str,
+    /// Whether that is a word for several: "the earbuds say".
+    pub(crate) many: bool,
+    pub(crate) which: Which,
+    pub(crate) title: &'static str,
+    pub(crate) unsure: &'static str,
+    /// What is left open once the first value did not work.
+    pub(crate) other: &'static str,
+    pub(crate) change: &'static str,
+    /// The value that is tried, in words.
+    pub(crate) value: &'static str,
+    pub(crate) question: &'static str,
+    /// The line under the question.
+    pub(crate) only_you: &'static str,
+    pub(crate) then: &'static str,
+    /// What can fail in the middle.
+    pub(crate) fails: &'static str,
+    /// Whether the device is there.
+    pub(crate) ready: bool,
+    /// What it has now, in words.
+    pub(crate) now: Option<String>,
+    /// The values that can be tried.
+    pub(crate) ways: &'static [u8],
+}
+
+/// How far a trial is, whatever kind of device it is on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ran<'a> {
+    pub(crate) stage: TrialStage,
+    pub(crate) old: &'a str,
+    pub(crate) report: Option<&'a String>,
+    pub(crate) way: u8,
+}
+
+/// What the hub knows besides.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Around<'a> {
+    pub(crate) way: Option<u8>,
+    pub(crate) waits: bool,
+    pub(crate) failed: Option<&'a str>,
+    pub(crate) note: Option<&'a Note>,
+}
+
+impl About {
+    fn says(&self) -> &'static str {
+        if self.many { "say" } else { "says" }
+    }
+}
 
 fn lower(title: &str) -> String {
     let mut letters = title.chars();
@@ -132,27 +208,72 @@ fn lower(title: &str) -> String {
 /// Builds the page.
 #[must_use]
 pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) -> TrialPage {
-    let head = format!("{TRY}: {}", lower(trial_words(trial).title));
-    let page = match state.view {
-        None => before(s, trial, state),
-        Some(view) => running(s, view, state, now),
+    let words = trial_words(trial);
+    let about = About {
+        id: s.peripheral.id,
+        it: word(s),
+        many: false,
+        which: Which::Input(trial),
+        title: words.title,
+        unsure: words.unsure,
+        other: words.other,
+        change: words.change,
+        value: words.value,
+        question: words.question,
+        only_you: "The device says that it has the new value. Only you can see whether it does what it should.",
+        then: words.then,
+        fails: "the cable or the computer",
+        ready: s.state == InputState::On,
+        now: trial_old_value(trial, s),
+        ways: trial_ways(trial),
+    };
+    let ran = state.view.map(|view| Ran {
+        stage: view.stage,
+        old: &view.old,
+        report: view.report.as_ref(),
+        way: view.way,
+    });
+    let around = Around {
+        way: state.way,
+        waits: state.waits,
+        failed: state.failed,
+        note: state.note,
+    };
+    page_of(&about, ran, around, now)
+}
+
+/// The page of a trial on any kind of device.
+pub(crate) fn page_of(
+    about: &About,
+    ran: Option<Ran<'_>>,
+    around: Around<'_>,
+    now: Instant,
+) -> TrialPage {
+    let head = format!("{TRY}: {}", lower(about.title));
+    let page = match ran {
+        None => before(about, around),
+        Some(ran) => running(about, ran, around, now),
     };
     TrialPage { head, ..page }
 }
 
-fn before(s: &Shown, trial: Trial, state: TrialState<'_>) -> TrialPage {
-    let (it, words, ways) = (word(s), trial_words(trial), trial_ways(trial));
-    let id = s.peripheral.id;
-    let first = ways.first().copied().unwrap_or_default();
-    let way = state.way.unwrap_or(first);
-    let old = trial_old_value(trial, s);
-    let saved = old.map_or_else(
-        || format!("What the {it} has now is kept on this computer."),
-        |old| format!("The {it} says: {old}. That is kept on this computer."),
+fn before(about: &About, around: Around<'_>) -> TrialPage {
+    let it = about.it;
+    let first = about.ways.first().copied().unwrap_or_default();
+    let way = around.way.unwrap_or(first);
+    let saved = about.now.as_ref().map_or_else(
+        || {
+            let has = if about.many { "have" } else { "has" };
+            format!("What the {it} {has} now is kept on this computer.")
+        },
+        |old| {
+            let says = about.says();
+            format!("The {it} {says}: {old}. That is kept on this computer.")
+        },
     );
     let steps = vec![
         ("The old value is saved", saved),
-        ("One change is sent", words.change.to_owned()),
+        ("One change is sent", about.change.to_owned()),
         (
             "The device is asked whether it has it",
             "If not, the old value goes back at once.".to_owned(),
@@ -167,38 +288,48 @@ fn before(s: &Shown, trial: Trial, state: TrialState<'_>) -> TrialPage {
         ),
     ];
     let start = TrialButton {
-        enabled: s.state == InputState::On && !state.waits,
-        ..button(TRY, true, TrialIntent::Start(id, trial, way))
+        enabled: about.ready && !around.waits,
+        ..button(TRY, true, TrialIntent::Start(about.id, about.which, way))
+    };
+    let like = if about.many {
+        format!("these {it} or ones like them")
+    } else {
+        format!("this {it} or one like it")
     };
     TrialPage {
         lead: Some(format!(
-            "You can find out on your own {it} whether Device Center can set this. No harm from it is known on this {it} or \
-             one like it."
+            "You can find out on your own {it} whether Device Center can set this. No harm from it is known on {like}."
         )),
-        unsure: Some(if way == first { words.unsure } else { words.other }),
+        unsure: Some(if way == first {
+            about.unsure
+        } else {
+            about.other
+        }),
         steps,
-        notice: state.failed.map(|why| Banner {
+        notice: around.failed.map(|why| Banner {
             warn: true,
             title: "It can't be tried now.".to_owned(),
             text: sentence(why),
         }),
-        buttons: vec![start, button("Cancel", false, TrialIntent::Device(id))],
-        footnote: Some(
-            "If the cable or the computer fails in the middle, Device Center offers to put the old value back the next time \
-             it starts."
-                .to_owned(),
-        ),
+        buttons: vec![
+            start,
+            button("Cancel", false, TrialIntent::Device(about.id)),
+        ],
+        footnote: Some(format!(
+            "If {} fails in the middle, Device Center offers to put the old value back the next time it starts.",
+            about.fails
+        )),
         ..TrialPage::default()
     }
 }
 
-fn running(s: &Shown, view: &TrialView, state: TrialState<'_>, now: Instant) -> TrialPage {
+fn running(about: &About, ran: Ran<'_>, around: Around<'_>, now: Instant) -> TrialPage {
     let waiting = |text| TrialPage {
         wait: Some(text),
         footnote: Some(LEAVE_IN.to_owned()),
         ..TrialPage::default()
     };
-    match view.stage {
+    match ran.stage {
         TrialStage::Sending => {
             waiting("Saving the old value, sending the change and asking the device\u{2026}")
         }
@@ -206,12 +337,13 @@ fn running(s: &Shown, view: &TrialView, state: TrialState<'_>, now: Instant) -> 
         TrialStage::Asking { until } => {
             let left = until.saturating_duration_since(now).as_secs();
             let answer = |label, worked| TrialButton {
-                enabled: !state.waits,
+                enabled: !around.waits,
                 ..button(label, false, TrialIntent::Answer(worked))
             };
             TrialPage {
                 question: Some((
-                    trial_words(view.trial).question,
+                    about.question,
+                    about.only_you,
                     format!("The old value goes back in {left} seconds."),
                 )),
                 buttons: vec![answer(YES, true), answer(NO, false)],
@@ -219,23 +351,24 @@ fn running(s: &Shown, view: &TrialView, state: TrialState<'_>, now: Instant) -> 
                 ..TrialPage::default()
             }
         }
-        TrialStage::Kept | TrialStage::Back(_) => ended(s, view, state),
-        TrialStage::Stuck(_) | TrialStage::Unfinished => stuck(view, state),
+        TrialStage::Kept | TrialStage::Back(_) => ended(about, ran, around),
+        TrialStage::Stuck(_) | TrialStage::Unfinished => stuck(about, ran, around),
     }
 }
 
-fn files(view: &TrialView) -> Vec<TrialButton> {
-    if view.report.is_none() {
+/// `main`: nothing else on the page is more likely wanted.
+fn files(ran: Ran<'_>, main: bool) -> Vec<TrialButton> {
+    if ran.report.is_none() {
         return Vec::new();
     }
     vec![
-        button("Save report", false, TrialIntent::Save),
+        button("Save report", main, TrialIntent::Save),
         button("Copy report", false, TrialIntent::Copy),
     ]
 }
 
-fn note(state: TrialState<'_>) -> Option<(String, bool)> {
-    state.note.map(|note| match note {
+fn note(around: Around<'_>) -> Option<(String, bool)> {
+    around.note.map(|note| match note {
         Note::Copied => ("Copied. Paste it into a message.".to_owned(), false),
         Note::Saved(file) => (format!("Saved in your Downloads folder as {file}."), false),
         Note::NotSaved => (
@@ -245,44 +378,56 @@ fn note(state: TrialState<'_>) -> Option<(String, bool)> {
     })
 }
 
-fn ended(s: &Shown, view: &TrialView, state: TrialState<'_>) -> TrialPage {
-    let (it, old) = (word(s), &view.old);
-    let kept = view.stage == TrialStage::Kept;
-    let (title, text) = match view.stage {
+/// How it ended, in words.
+fn end(about: &About, ran: Ran<'_>) -> (String, String) {
+    let (it, old, says) = (about.it, ran.old, about.says());
+    let has = format!("The {it} {says}: {old}.");
+    match ran.stage {
         TrialStage::Back(Because::Late) => (
             format!(
                 "No answer in {} seconds, so the old value is back.",
                 ANSWER_WITHIN.as_secs()
             ),
-            format!("The {it} says: {old}."),
+            has,
         ),
         TrialStage::Back(Because::NotTaken) => (
             format!("The {it} did not take the change."),
-            format!("It was asked again and has its old value: {old}."),
+            if about.many {
+                format!("They were asked again and have their old value: {old}.")
+            } else {
+                format!("It was asked again and has its old value: {old}.")
+            },
         ),
-        TrialStage::Back(Because::No | Because::CutOff) => (
-            "The old value is back.".to_owned(),
-            format!("The {it} says: {old}."),
-        ),
+        TrialStage::Back(Because::No | Because::CutOff) => {
+            ("The old value is back.".to_owned(), has)
+        }
         TrialStage::Kept
         | TrialStage::Sending
         | TrialStage::Asking { .. }
         | TrialStage::PuttingBack
         | TrialStage::Stuck(_)
-        | TrialStage::Unfinished => (
-            "It works, and it stays.".to_owned(),
-            format!(
-                "{} This counts for every {it} of this model with this firmware on this computer. After an update of the firmware it is \
-                 closed again.",
-                trial_words(view.trial).then
-            ),
-        ),
-    };
-    let ways = trial_ways(view.trial);
-    let next = ways.iter().skip_while(|w| **w != view.way).nth(1).copied();
-    let again = match view.stage {
+        | TrialStage::Unfinished => {
+            let every = if about.many { "all" } else { "every" };
+            (
+                "It works, and it stays.".to_owned(),
+                format!(
+                    "{} This counts for {every} {it} of this model with this firmware on this computer. After an update of the \
+                     firmware it is closed again.",
+                    about.then
+                ),
+            )
+        }
+    }
+}
+
+fn ended(about: &About, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
+    let kept = ran.stage == TrialStage::Kept;
+    let (title, text) = end(about, ran);
+    let mut ways = about.ways.iter().skip_while(|w| **w != ran.way);
+    let next = ways.nth(1).copied();
+    let again = match ran.stage {
         TrialStage::Back(Because::Late) => {
-            Some(button("Try it again", true, TrialIntent::Again(view.way)))
+            Some(button("Try it again", true, TrialIntent::Again(ran.way)))
         }
         TrialStage::Back(Because::No | Because::NotTaken) => {
             next.map(|way| button("Try the other number", true, TrialIntent::Again(way)))
@@ -295,23 +440,25 @@ fn ended(s: &Shown, view: &TrialView, state: TrialState<'_>) -> TrialPage {
         | TrialStage::Stuck(_)
         | TrialStage::Unfinished => None,
     };
-    let back = button("Back to the device", kept, TrialIntent::Device(view.device));
+    let back = button("Back to the device", kept, TrialIntent::Device(about.id));
     let buttons = if kept {
-        std::iter::once(back).chain(files(view)).collect()
+        std::iter::once(back).chain(files(ran, false)).collect()
     } else {
-        let first = again.into_iter().chain(files(view));
+        let main = again.is_none();
+        let first = again.into_iter().chain(files(ran, main));
         first.chain(std::iter::once(back)).collect()
     };
+    let about_report = if kept { REPORT_NOTE } else { REPORT_NOTE_NO };
     TrialPage {
         notice: Some(Banner {
-            warn: view.stage == TrialStage::Back(Because::NotTaken),
+            warn: ran.stage == TrialStage::Back(Because::NotTaken),
             title,
             text,
         }),
         buttons,
-        note: note(state),
-        report: view.report.clone(),
-        footnote: view.report.is_some().then(|| REPORT_NOTE.to_owned()),
+        note: note(around),
+        report: ran.report.cloned(),
+        footnote: ran.report.is_some().then(|| about_report.to_owned()),
         ..TrialPage::default()
     }
 }
@@ -337,8 +484,8 @@ fn todo(by: StuckBy) -> String {
     }
 }
 
-fn stuck(view: &TrialView, state: TrialState<'_>) -> TrialPage {
-    let by = match view.stage {
+fn stuck(about: &About, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
+    let by = match ran.stage {
         TrialStage::Stuck(by) => todo(by),
         TrialStage::Unfinished
         | TrialStage::Sending
@@ -348,7 +495,7 @@ fn stuck(view: &TrialView, state: TrialState<'_>) -> TrialPage {
         | TrialStage::Back(_) => "The trial was cut off.".to_owned(),
     };
     let back = TrialButton {
-        enabled: !state.waits,
+        enabled: !around.waits,
         ..button("Put it back", true, TrialIntent::PutBack)
     };
     TrialPage {
@@ -357,14 +504,14 @@ fn stuck(view: &TrialView, state: TrialState<'_>) -> TrialPage {
             title: "The old value is not back yet.".to_owned(),
             text: format!(
                 "It may still have the value that was tried: {}. {by}",
-                trial_words(view.trial).value
+                about.value
             ),
         }),
-        buttons: std::iter::once(back).chain(files(view)).collect(),
-        note: note(state),
+        buttons: std::iter::once(back).chain(files(ran, false)).collect(),
+        note: note(around),
         footnote: Some(format!(
             "The old value is kept on this computer until the device says that it has it again. It was: {}.",
-            view.old
+            ran.old
         )),
         ..TrialPage::default()
     }
@@ -373,8 +520,16 @@ fn stuck(view: &TrialView, state: TrialState<'_>) -> TrialPage {
 /// The banner on Home and on the page of the device while an old value is not back. Not while the trial itself runs.
 #[must_use]
 pub fn cut_off(view: &TrialView) -> Option<(Banner, Vec<(&'static str, TrialIntent)>)> {
-    let words = trial_words(view.trial);
-    let (name, title) = (&view.name, lower(words.title));
+    left_open(&view.name, trial_words(view.trial).title, view.stage)
+}
+
+/// The same for any kind of device.
+pub(crate) fn left_open(
+    name: &str,
+    title: &str,
+    stage: TrialStage,
+) -> Option<(Banner, Vec<(&'static str, TrialIntent)>)> {
+    let title = lower(title);
     let back = ("Put it back", TrialIntent::PutBack);
     let leave = ("Leave it as it is", TrialIntent::Leave);
     let banner = |title, text| Banner {
@@ -382,7 +537,7 @@ pub fn cut_off(view: &TrialView) -> Option<(Banner, Vec<(&'static str, TrialInte
         title,
         text,
     };
-    match view.stage {
+    match stage {
         TrialStage::Unfinished => Some((
             banner(
                 format!("A trial on {name} was not finished."),

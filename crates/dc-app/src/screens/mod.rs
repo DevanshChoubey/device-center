@@ -84,6 +84,7 @@ pub mod add;
 pub mod add_dialogs;
 mod bar;
 pub mod batteries;
+pub mod buds_trial;
 pub mod check;
 mod chrome;
 pub mod confirm;
@@ -219,6 +220,10 @@ pub enum Intent {
     Check(check::CheckIntent),
     /// A step of "Try it".
     Trial(crate::view::input::trial::TrialIntent),
+    /// A step of "Try it" on earbuds or headphones.
+    BudsTrial(crate::view::input::trial::TrialIntent),
+    /// Changes a setting that a trial opened on earbuds or headphones.
+    SetOpened(DeviceId, dc_api::buds_trials::BudsValue),
     /// Something on a page of the scenes, or their line on Home.
     Scene(scenes::SceneIntent),
     /// Something on the page of one colour on all devices.

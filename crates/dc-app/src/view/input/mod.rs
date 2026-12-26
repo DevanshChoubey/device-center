@@ -42,7 +42,7 @@ use dc_core::{
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
-use super::headset::Banner;
+pub use super::headset::Banner;
 use super::home::{Card, Standing, Via, tone};
 use super::kit::sentence;
 use super::nav::{NavItem, NavSub, ring};

@@ -31,7 +31,7 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::trial::{TrialIntent, TrialRow};
+use crate::view::input::trial::{Open, TrialIntent, TrialRow};
 use crate::view::input::{self, Battery, InputGroup, InputPage, InputRow, KeysRead, Opened, Shown};
 use crate::view::kit::{Choice, Opt};
 use crate::view::time::Now;
@@ -128,7 +128,9 @@ pub fn show(
         .map(|to| match to {
             To::Page(page) => Intent::Go(Route::Input(id, page)),
             To::Trial(TrialRow::Open(trial)) => Intent::Go(Route::Input(id, InputSub::Try(trial))),
-            To::Trial(TrialRow::Close(opened)) => Intent::Trial(TrialIntent::Close(id, opened)),
+            To::Trial(TrialRow::Close(opened)) => {
+                Intent::Trial(TrialIntent::Close(id, Open::Input(opened)))
+            }
         })
         .or(put_right)
         .or(sent)

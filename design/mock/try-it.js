@@ -32,8 +32,8 @@ const TRY = (() => {
   const REPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: MonsGeek M1 V5 TMR (3151:5030, model 4211)\nFirmware: 5.01\nSetting: colour of the light\nNot certain: the sources disagree on the number for one colour, 7 or 8\n\nBefore: 87 02 02 03 08 FF 95 00\nSent: 07 01 02 03 07 00 00 FF\nAnswered: 87 01 02 03 07 00 00 FF\nThe person said: yes, after 9 s\nPut back: no, it was kept`;
   const REPORT_NO = REPORT.replace("yes, it worked", "no, it did not work").replace("yes, after 9 s", "no, after 12 s").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
   const REPORT_NOT = REPORT.replace("yes, it worked", "the keyboard did not take it").replace("Answered: 87 01 02 03 07 00 00 FF", "Answered: 87 02 02 03 08 FF 95 00").replace("The person said: yes, after 9 s", "The person was not asked").replace("no, it was kept", "yes; read again: 87 02 02 03 08 FF 95 00");
-  const report = t => `<div class="group-title">Report</div><div class="group"><div class="chk-text">${t}</div></div>
-    <p class="footnote">It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to us, it helps to open this setting for everybody with this model.</p>`;
+  const report = (t, no) => `<div class="group-title">Report</div><div class="group"><div class="chk-text">${t}</div></div>
+    <p class="footnote">It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to us, it helps to ${no ? "find out how this model is set" : "open this setting for everybody with this model"}.</p>`;
   const files = first => [go("saved", "Save report", first ? "primary" : ""), go("copied", "Copy report")];
   const backTo = `<button class="btn" data-go="dev:${KEYS}">Back to the device</button>`;
   const step = (n, t, s) => `<div class="row noicon"><span class="try-no" aria-hidden="true">${n}</span><span class="row-main"><span class="row-title">${t}</span><span class="row-sub">${s}</span></span></div>`;
@@ -55,9 +55,9 @@ const TRY = (() => {
     sending: () => `${head}${busy("Saving the old value, sending the change and asking the device…")}<p class="footnote">Leave the device connected.</p>`,
     ask,
     back: () => `${head}${busy("Putting the old value back…")}<p class="footnote">Leave the device connected.</p>`,
-    no: () => `${head}${note("info", `<b>The old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NO)}`,
+    no: () => `${head}${note("info", `<b>The old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NO, 1)}`,
     late: () => `${head}${note("info", `<b>No answer in 30 seconds, so the old value is back.</b> The keyboard says: ${T.old}.`)}${acts([go("start", "Try it again", "primary"), backTo])}`,
-    nottaken: () => `${head}${note("warn", `<b>The keyboard did not take the change.</b> It was asked again and has its old value: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NOT)}`,
+    nottaken: () => `${head}${note("warn", `<b>The keyboard did not take the change.</b> It was asked again and has its old value: ${T.old}.`)}${acts([go("other", "Try the other number", "primary"), ...files(false), backTo])}${report(REPORT_NOT, 1)}`,
     yes: () => `${head}${note("info", "<b>It works, and it stays.</b> You can now choose a colour on the page of this keyboard. This counts for every keyboard of this model with this firmware on this computer. After an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${KEYS}">Back to the device</button>`, ...files(false)])}${report(REPORT)}`,
     saved: () => pages.yes().replace(`<div class="group-title">Report`, `<div class="chk-note">Saved in your Downloads folder as device-center-try-2026-12-26.txt.</div><div class="group-title">Report`),
     stuck: () => `${head}${note("warn", `<b>The old value is not back yet.</b> It may still have the value that was tried: one colour. The device does not answer. Connect it again, then put the old value back.`)}${acts([go("back:no:", "Put it back", "primary"), ...files(false)])}
@@ -99,21 +99,21 @@ const TRY = (() => {
       + `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`; };
 
   /* ---------- Try it on earbuds and headphones: the same pages, with their own words ---------- */
-  const BUDS = "hwse", bgo = go;
+  const BUDS = "hwse", LOUD = "jabra75", bgo = go;
   const bhead = `<div class="home-head chk-head"><h1>Try it: equalizer</h1></div>`;
   const BREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: HUAWEI FreeBuds SE 2\nFirmware: 5.0.0.110\nSetting: equalizer\nNot certain: only one project shows how to choose the presets\n\nBefore: default\nSent: 2B 49: 01 01 09\nAnswered: voices\nThe person said: yes, after 11 s\nPut back: no, it was kept`;
-  const bstart = loud => `${bhead}<p class="chk-lead">You can find out on your own earbuds whether Device Center can set this. No harm from it is known on these earbuds or ones like them.</p>
-    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">Only one project shows how to choose the equalizer presets of this model. No second source confirms it.</span></span></div>`])}
-    ${fgrp("What will happen", [step(1, "The old value is saved", "What the earbuds have now is kept on this computer."), step(2, "One change is sent", "Another of the device's own presets is to be chosen. Turn the volume down first: another equalizer preset can sound louder. Then play some music, so that you can hear it."),
+  const bstart = loud => `${loud ? bhead.replace("equalizer", "noise control") : bhead}<p class="chk-lead">You can find out on your own earbuds whether Device Center can set this. No harm from it is known on these earbuds or ones like them.</p>
+    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">${loud ? "Only one project shows how to change noise control on this model, and nobody is known to have seen it work." : "Only one project shows how to choose the equalizer presets of this model. No second source confirms it."}</span></span></div>`])}
+    ${fgrp("What will happen", [step(1, "The old value is saved", "What the earbuds have now is kept on this computer."), step(2, "One change is sent", loud ? "Noise cancelling is to go on." : "Another of the device's own presets is to be chosen. Turn the volume down first: another equalizer preset can sound louder. Then play some music, so that you can hear it."),
       step(3, "The device is asked whether it has it", "If not, the old value goes back at once."), step(4, "You say whether it worked", "You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.")])}
     ${loud ? note("warn", "<b>It can't be tried now.</b> Noise cancelling is on already. Turn it off on the earbuds first, then try again: a trial only ever makes it quieter. Nothing was sent.") : ""}
-    ${acts([bgo("sending:ask:", "Try it", "primary"), `<button class="btn" data-go="dev:${BUDS}">Cancel</button>`])}
+    ${acts([bgo("sending:ask:", "Try it", "primary"), `<button class="btn" data-go="dev:${loud ? LOUD : BUDS}">Cancel</button>`])}
     <p class="footnote">If the connection or the computer fails in the middle, Device Center offers to put the old value back the next time it starts.</p>`;
   const bpages = {
     start: () => bstart(false), loud: () => bstart(true),
     ask: () => `${bhead}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Does your music sound different now?</span><span class="row-sub">The device says that it has the new value. Only you can hear whether it does what it should.</span></span></div>`,
       `<div class="status-line" role="timer"><span>The old value goes back in 21 seconds.</span></div>`])}${acts([bgo("yes", "Yes, keep it"), bgo("no", "No, put it back")])}<p class="footnote">Not sure? Choose No. You can try it again.</p>`,
-    no: () => `${bhead}${note("info", "<b>The old value is back.</b> The earbuds say: default.")}${acts([...files(true), `<button class="btn" data-go="dev:${BUDS}">Back to the device</button>`])}${report(BREPORT.replace("yes, it worked", "no, it did not work").replace("yes, after", "no, after").replace("no, it was kept", "yes; read again: default"))}`,
+    no: () => `${bhead}${note("info", "<b>The old value is back.</b> The earbuds say: default.")}${acts([...files(true), `<button class="btn" data-go="dev:${BUDS}">Back to the device</button>`])}${report(BREPORT.replace("yes, it worked", "no, it did not work").replace("yes, after", "no, after").replace("no, it was kept", "yes; read again: default"), 1)}`,
     yes: () => `${bhead}${note("info", "<b>It works, and it stays.</b> You can now choose a preset on the page of this device. This counts for all earbuds of this model with this firmware on this computer. After an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${BUDS}">Back to the device</button>`, ...files(false)])}${report(BREPORT)}`
   };
   /* Below the settings: what can be tried; once it is open, its values, and the way to close it. */
@@ -171,7 +171,7 @@ const TRY = (() => {
     return extra[d.id] ? put(extra[d.id]()) : was;
   };
   const open = () => S.sub === "try" && !!at() || !!subs[S.sub];
-  const sub = d => subs[S.sub] ? subs[S.sub]() : d && d.id === BUDS ? (bpages[at()] || bpages.start)() : (pages[at()] || pages.start)();
+  const sub = d => subs[S.sub] ? subs[S.sub]() : d && (d.id === BUDS || d.id === LOUD) ? (bpages[at()] || bpages.start)() : (pages[at()] || pages.start)();
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${TITLES[S.sub] || "Try it"}</span>`;
   document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-sub=try]")) S.sub = "try"; }, true);
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
@@ -186,7 +186,7 @@ const TRY = (() => {
       "try-crash": ["After a crash: Home", sc(KEYS, { try: "crash" }, { view: "home" })], "try-crash-page": ["After a crash: the page of the keyboard", sc(KEYS, { try: "crash" })],
       "try-crash-back": ["After a crash: putting it back", sc(KEYS, { try: "crashback" }, { view: "home" })], "try-crash-stuck": ["After a crash: not connected", sc(KEYS, { try: "crashstuck", "in.state": "unplugged" }, { view: "home" })] },
     "Try it on earbuds and headphones": {
-      "try-buds": ["The row on their page", b("row")], "try-buds-start": ["Before it starts", b("start", 1)], "try-buds-loud": ["Noise cancelling is on: nothing is tried", b("loud", 1)], "try-buds-ask": ["Did it work?", b("ask", 1)],
+      "try-buds": ["The row on their page", b("row")], "try-buds-start": ["Before it starts", b("start", 1)], "try-buds-loud": ["Noise cancelling is on: nothing is tried", { ...b("loud", 1), dev: LOUD }], "try-buds-ask": ["Did it work?", b("ask", 1)],
       "try-buds-no": ["No: the old value is back", b("no", 1)], "try-buds-yes": ["Yes: open on these earbuds", b("yes", 1)], "try-buds-open": ["The setting is open", b("open")] },
     "Send: a device that never answers": {
       "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },

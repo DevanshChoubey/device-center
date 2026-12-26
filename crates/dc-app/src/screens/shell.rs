@@ -374,6 +374,19 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             }
             route
         }
+        Some(Intent::BudsTrial(step)) => {
+            ui.ctx().request_repaint();
+            let (route, copied) = core.apply_buds_trial(step);
+            if let Some(text) = copied {
+                ui.ctx().copy_text(text);
+            }
+            route
+        }
+        Some(Intent::SetOpened(id, value)) => {
+            ui.ctx().request_repaint();
+            core.set_opened(id, value);
+            None
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -546,6 +559,12 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         // computer's, the same for every family, and so is the codec.
         SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
         SubPage::About | SubPage::Microphone | SubPage::Connection => false,
+        // One whose trial is over, or was closed again, has the page too.
+        SubPage::TryIt => {
+            is_galaxy(device)
+                || (core.buds_trials.trials(id).can.is_none()
+                    && core.buds_trials.view_of(id).is_none())
+        }
     };
     if mismatched {
         core.go(Route::Device(id));
@@ -854,7 +873,8 @@ fn sub_screen(
         | SubPage::SoundCorrection
         | SubPage::SoundPresets
         | SubPage::SonyTouch
-        | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::OppoTouch
+        | SubPage::TryIt => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 

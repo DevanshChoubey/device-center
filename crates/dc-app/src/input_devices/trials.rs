@@ -10,7 +10,7 @@ use dc_core::DeviceId;
 
 use super::{Answer, InputHub, TrialAsk};
 use crate::checks::Note;
-use crate::view::input::trial::{TrialIntent, TrialState};
+use crate::view::input::trial::{Open, TrialIntent, TrialState, Which};
 
 #[derive(Default)]
 pub(super) struct TrialDesk {
@@ -101,7 +101,7 @@ impl InputHub {
         let asked = match intent {
             // One step at a time.
             _ if self.trial.asked.is_some() => return,
-            TrialIntent::Start(id, trial, way) => {
+            TrialIntent::Start(id, Which::Input(trial), way) => {
                 self.trial.left = false;
                 self.trial.closed = None;
                 TrialAsk::Start(id, trial, way)
@@ -109,7 +109,7 @@ impl InputHub {
             TrialIntent::Answer(worked) => TrialAsk::Answer(worked),
             TrialIntent::PutBack => TrialAsk::PutBack,
             TrialIntent::Leave => TrialAsk::Leave,
-            TrialIntent::Close(id, opened) => {
+            TrialIntent::Close(id, Open::Input(opened)) => {
                 self.trial.closed = Some(id);
                 TrialAsk::Close(opened)
             }
@@ -119,7 +119,12 @@ impl InputHub {
                 self.trial.failed = None;
                 return;
             }
-            TrialIntent::Device(_) | TrialIntent::Copy | TrialIntent::Save => return,
+            // Those of earbuds are `crate::buds_trials`.
+            TrialIntent::Start(_, Which::Buds, _)
+            | TrialIntent::Close(_, Open::Buds(_))
+            | TrialIntent::Device(_)
+            | TrialIntent::Copy
+            | TrialIntent::Save => return,
         };
         self.ask_trial(asked);
     }

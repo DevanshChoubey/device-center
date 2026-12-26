@@ -823,7 +823,8 @@ fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
             | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
-            | SubPage::OppoTouch => continue,
+            | SubPage::OppoTouch
+            | SubPage::TryIt => continue,
         }
         assert!(
             marked(&painted_galaxy(&rig, &device, page)),

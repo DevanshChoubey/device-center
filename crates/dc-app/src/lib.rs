@@ -11,6 +11,7 @@ pub mod args;
 pub mod bluetooth_settings;
 pub mod boot;
 pub mod browser;
+pub mod buds_trials;
 pub mod checks;
 pub mod core;
 pub mod desktop;

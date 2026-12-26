@@ -185,11 +185,23 @@ pub(super) fn ways(tried: &Tried) -> Vec<BudsValue> {
 
 /// Why a trial of noise control does not start from `old`: it only ever makes it quieter (the owner's rule for trials: never louder
 /// than before).
-pub(super) fn not_from(old: BudsValue) -> Option<&'static str> {
-    old.cancels().then_some(
-        "noise cancelling is on already. Turn it off on the earbuds first, then try again: a trial only ever makes it quieter. \
-         Nothing was sent",
-    )
+pub(super) const fn not_from(old: BudsValue) -> Option<&'static str> {
+    if !old.cancels() {
+        return None;
+    }
+    Some(match old {
+        // This app changes noise control of the CMF Buds itself.
+        BudsValue::Nothing(_) => {
+            "noise cancelling is on already. Turn it off first, then try again: a trial only ever makes it quieter. Nothing was sent"
+        }
+        BudsValue::Jabra(_)
+        | BudsValue::Soundcore(_)
+        | BudsValue::Huawei(_)
+        | BudsValue::Edifier(_) => {
+            "noise cancelling is on already. Turn it off on the earbuds first, then try again: a trial only ever makes it quieter. \
+             Nothing was sent"
+        }
+    })
 }
 
 /// What the device said it has, and when. `None` while it is not known, or not a value that can be set again.

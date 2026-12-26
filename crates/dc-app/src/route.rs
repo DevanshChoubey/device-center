@@ -39,6 +39,8 @@ pub enum SubPage {
     SonyTouch,
     /// An OPPO-family device's Touch Controls page: what each gesture of each earbud does (G142).
     OppoTouch,
+    /// Trying what the sources leave open on earbuds or headphones.
+    TryIt,
 }
 
 /// A page about the keys or the macros of a mouse or keyboard on USB.

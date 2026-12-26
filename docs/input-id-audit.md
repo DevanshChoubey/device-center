@@ -1257,6 +1257,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are not asked for. Rival 3 Wireless Gen 2 (1872): W
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
+"Keep in the mouse" is closed for 1890: the sources give two different commands for it (`docs/try-it.md`, "Send").
 
 ### Commands
 

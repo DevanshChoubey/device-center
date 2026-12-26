@@ -1,0 +1,132 @@
+//! "Try it" on earbuds and headphones (design/mock/try-it.js `budsPage` and `bpages`, approved 2026-12-26 by the coordinator, under
+//! the owner's delegation): the row on the page of the device, the setting once it is open, and the words of its page. No egui.
+
+use std::time::Instant;
+
+use dc_api::DeviceSnapshot;
+use dc_api::buds_trials::{
+    BudsOpened, BudsTrial, BudsTrialView, BudsTrials, BudsValue, buds_trial_words,
+};
+use dc_core::DeviceClass;
+
+use super::device::link_is_connected;
+use super::galaxy::WriteLine;
+use super::input::trial::{About, Around, Ran, TrialPage, Which, page_of};
+use super::kit::{Choice, Opt, sentence};
+use crate::buds_trials::Change;
+
+/// Under the values of an opened setting.
+pub const MARKED: &str = "The one that is marked is what the device last said it has.";
+/// The button that closes it.
+pub const CLOSE: &str = "Close it again";
+/// The button that leads to the page of the trial.
+pub const OPEN: &str = "Try it\u{2026}";
+
+fn it(s: &DeviceSnapshot) -> &'static str {
+    if s.class == Some(DeviceClass::Headphones) {
+        "headphones"
+    } else {
+        "earbuds"
+    }
+}
+
+/// The row of what can be tried: its title and the line under it.
+#[must_use]
+pub fn row(s: &DeviceSnapshot, trial: BudsTrial) -> (&'static str, String) {
+    let sub = format!(
+        "It is not certain how to set it on this model. Find out on your {}: the old value goes back unless you say that it \
+         worked.",
+        it(s)
+    );
+    (buds_trial_words(trial).title, sub)
+}
+
+/// The setting that a trial opened, with its values. Nothing is marked that the device did not say.
+#[must_use]
+pub fn opened(
+    s: &DeviceSnapshot,
+    opened: &BudsOpened,
+    values: &[(BudsValue, bool)],
+    change: Option<&Change>,
+) -> Choice<BudsValue> {
+    let waits = match change {
+        Some(Change::Waits(value)) => Some(*value),
+        Some(Change::NotConfirmed(_) | Change::Refused(_)) | None => None,
+    };
+    let options = values.iter().map(|(value, on)| Opt {
+        label: upper(value.word()),
+        on: *on,
+        pending: waits == Some(*value),
+        target: *value,
+    });
+    let (line, retry) = match change {
+        None => (WriteLine::None, None),
+        Some(Change::Waits(value)) => {
+            let text = format!("Asking for {}\u{2026}", value.word());
+            (WriteLine::Waiting(text), None)
+        }
+        Some(Change::NotConfirmed(value)) => {
+            let text = format!("The {} did not confirm the change.", it(s));
+            (WriteLine::NotConfirmed { text }, Some(*value))
+        }
+        Some(Change::Refused(why)) => (WriteLine::Refused(sentence(why)), None),
+    };
+    Choice {
+        title: buds_trial_words(opened.trial).title.to_owned(),
+        sub: Some(format!(
+            "For all {} of this model with firmware {}.",
+            it(s),
+            opened.firmware
+        )),
+        options: options.collect(),
+        enabled: link_is_connected(s) && waits.is_none(),
+        notes: Vec::new(),
+        line,
+        retry,
+    }
+}
+
+fn upper(word: &str) -> String {
+    let mut letters = word.chars();
+    let first = letters.next().map(char::to_uppercase);
+    first.into_iter().flatten().chain(letters).collect()
+}
+
+/// The page of the trial of this device. `None` when nothing can be tried on it, and no trial of it is under way or just over.
+#[must_use]
+pub(crate) fn page(
+    s: &DeviceSnapshot,
+    trials: &BudsTrials,
+    view: Option<&BudsTrialView>,
+    around: Around<'_>,
+    now: Instant,
+) -> Option<TrialPage> {
+    let trial = view.map(|v| v.trial).or(trials.can)?;
+    let words = buds_trial_words(trial);
+    let old = view.map(|v| v.old.word());
+    let about = About {
+        id: s.id,
+        it: it(s),
+        many: true,
+        which: Which::Buds,
+        title: words.title,
+        unsure: words.unsure,
+        other: words.unsure,
+        change: words.change,
+        value: view.map_or("another value", |v| v.value.word()),
+        question: words.question,
+        only_you: "The device says that it has the new value. Only you can hear whether it does what it should.",
+        then: words.then,
+        fails: "the connection or the computer",
+        ready: link_is_connected(s) && trials.can.is_some(),
+        now: None,
+        ways: &[0],
+    };
+    let ran = view.zip(old).map(|(view, old)| Ran {
+        stage: view.stage,
+        old,
+        report: view.report.as_ref(),
+        way: 0,
+    });
+    Some(page_of(&about, ran, around, now))
+}

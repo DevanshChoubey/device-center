@@ -61,7 +61,8 @@ with the plain row. What is on a list of commands that are never sent stays ther
 **Never louder than before:** a trial of noise control starts only while noise cancelling is off, and turns it on; an equalizer trial takes one of the device's own presets, none that
 boosts bass or treble, and asks to turn the volume down first, because the presets can sound louder at the same volume.
 
-After a yes the values are on the page of the device in "Opened by you", and `dcx try <device> set <value>` changes them.
+In the app it is a row on the page of the device, "Not certain on this model", with a page of its own (`crates/dc-app/src/buds_trials.rs`; the pages are drawn by the code of the mice and keyboards). Leaving that
+page is a no, and a trial that was cut off stays on Home until the old value is back. After a yes the values are on the page of the device in "Opened by you", and `dcx try <device> set <value>` changes them.
 
 **Left out, although one source has it:**
 
