@@ -8,7 +8,7 @@ mod rig;
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
     Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, LightEffect, LightZone,
-    Limits, NO_ACCESS, SENDS_KEYS_TOO,
+    Limits, NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -792,6 +792,8 @@ fn a_device_that_was_never_read_names_no_setting() {
 #[cfg(not(windows))]
 #[test]
 fn a_mouse_that_is_left_alone_says_why_and_nothing_to_do() {
+    use dc_api::input_devices::SENDS_KEYS_TOO;
+
     let mut s = unread(mouse(), InputState::NoAccess);
     s.ids = (0x373B, 0x101B);
     s.peripheral.batteries[0].reading = Reading::Unsupported {
