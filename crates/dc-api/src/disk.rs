@@ -148,7 +148,8 @@ mod tests {
             for _ in 0..2 {
                 scope.spawn(|| {
                     while !over.load(Ordering::Relaxed) {
-                        let read = read(&dir.path().join("a.json"), 10).map(Option::is_some);
+                        let read =
+                            read(&dir.path().join("a.json"), 10).map(|bytes| bytes.is_some());
                         assert!(matches!(read, Ok(true)), "{read:?}");
                     }
                 });
