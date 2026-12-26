@@ -11,7 +11,7 @@
 
 mod rig;
 
-use dc_api::input_devices::{InputField, InputSetting, InputSnapshot, InputState, LiftOff, Limits};
+use dc_api::input_devices::{InputField, InputSetting, InputSnapshot, LiftOff, Limits};
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
 use rig::ThemeMode;
@@ -26,6 +26,7 @@ fn dpi() -> Limits {
         max: 42_000,
         step: 1,
         stages: 6,
+        fewest: 1,
     }
 }
 
@@ -136,7 +137,7 @@ fn a_receiver_that_does_not_name_its_mouse_says_why_the_dpi_stays() {
 fn a_mouse_that_is_left_alone_says_why_on_its_page() {
     let mut s = device(9, "MCHOSE A7 V2 Ultra", Kind::Mouse, true);
     s.ids = (0x3837, 0x4019);
-    s.state = InputState::NoAccess;
+    s.state = dc_api::input_devices::InputState::NoAccess;
     let (rig, _) = page(s);
     let all = painted(&rig).join("\n");
     assert!(

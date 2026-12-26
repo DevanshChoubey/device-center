@@ -119,6 +119,7 @@ impl Item {
             Self::Input(setting) => match setting.field() {
                 InputField::Dpi
                 | InputField::DpiStages
+                | InputField::StageColours
                 | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
@@ -174,7 +175,8 @@ impl Item {
                 InputField::PollingRate => 2,
                 InputField::DpiStages => 3,
                 // They count the stages, or are kept with them.
-                InputField::DpiShift
+                InputField::StageColours
+                | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::StraightLines

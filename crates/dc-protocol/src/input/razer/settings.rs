@@ -148,6 +148,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         InputField::Profile => Some(ask_profile()),
         InputField::Debounce
         | InputField::Sleep(_)
+        | InputField::StageColours
         | InputField::ArrowSwap
         | InputField::StraightLines
         | InputField::MotionSync
@@ -184,6 +185,7 @@ pub(super) fn set(
         | InputSetting::DpiStages(_)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
+        | InputSetting::StageColours(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
@@ -258,6 +260,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         InputSetting::PollingRate(_)
         | InputSetting::Debounce(_)
         | InputSetting::Sleep(..)
+        | InputSetting::StageColours(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
@@ -573,6 +576,7 @@ pub(super) fn value(
         }
         InputField::Debounce
         | InputField::Sleep(_)
+        | InputField::StageColours
         | InputField::ArrowSwap
         | InputField::StraightLines
         | InputField::MotionSync

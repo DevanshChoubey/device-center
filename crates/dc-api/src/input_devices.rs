@@ -30,8 +30,9 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
 use access::why_no_access;
 pub use access::{
-    KEYS_NOT_KNOWN, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS,
-    ask_for_access,
+    KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
+    SENDS_KEYS_TOO, SYSTEM_BATTERY, THROUGH_HELPER, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
+    ask_for_access, says_no_access,
 };
 #[cfg(feature = "desktop")]
 pub(crate) use backups::keys_in_copies;
@@ -61,7 +62,7 @@ pub use macros::{
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
 pub use words::{
-    distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
+    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
     unknown_distances, wheel_word, zone_word,
 };
 
@@ -817,6 +818,8 @@ mod check_tests;
 mod tests;
 #[cfg(test)]
 mod tests_apex;
+#[cfg(test)]
+mod tests_atk;
 #[cfg(test)]
 mod tests_depth;
 #[cfg(test)]

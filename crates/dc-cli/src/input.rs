@@ -351,6 +351,9 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
             say(&setting_line(&device, offer))?;
             say(&crate::render::value_line("", &allowed(offer)))?;
         }
+        if let Some(text) = device.through_helper() {
+            say(text)?;
+        }
         if let Some(text) = device.settings_not_tried() {
             say(&text)?;
         }
@@ -475,6 +478,7 @@ fn word(offer: &Offer) -> String {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::PollingRate

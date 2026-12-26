@@ -135,6 +135,7 @@ pub fn percent_offer(zone: LightZone, step: u16) -> Offer {
 pub fn mouse() -> InputSnapshot {
     let mut s = charged(device(1, MOUSE, Kind::Mouse, false), 56);
     let dpi = |stages| Limits::Dpi {
+        fewest: 1,
         min: 100,
         max: 30_000,
         step: 1,
@@ -679,6 +680,7 @@ pub fn g502x() -> InputSnapshot {
         78,
     );
     let dpi = |stages| Limits::Dpi {
+        fewest: 1,
         min: 100,
         max: 25600,
         step: 50,

@@ -242,6 +242,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
@@ -295,6 +296,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
+        | InputField::StageColours
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
@@ -360,12 +362,11 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
                     *value = *seconds;
                 }
             }
+            let head = wire::sleep_head(now).ok_or(());
             return if new == old {
                 Ok(None)
             } else {
-                wire::set_sleep(wire::sleep_head(now).ok_or(())?, new)
-                    .map(Some)
-                    .ok_or(())
+                wire::set_sleep(head?, new).map(Some).ok_or(())
             };
         }
         InputSetting::Debounce(ms) if board.may.debounce => {
@@ -414,6 +415,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::StageColours(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)

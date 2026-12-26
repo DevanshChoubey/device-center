@@ -127,7 +127,8 @@ impl Group {
             InputField::Light(_)
             | InputField::Brightness(_)
             | InputField::KeyLight
-            | InputField::KeysLit => Self::Lights,
+            | InputField::KeysLit
+            | InputField::StageColours => Self::Lights,
             InputField::ArrowSwap
             | InputField::Layers
             | InputField::LayoutOptions

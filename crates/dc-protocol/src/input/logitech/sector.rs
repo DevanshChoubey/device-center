@@ -262,6 +262,8 @@ impl Shape {
             LiftOff::Low => 1,
             LiftOff::Medium => 2,
             LiftOff::High => 3,
+            // These have no scale, and none is offered.
+            LiftOff::Height(_) => return,
         };
         let stages = sector.get_mut(dpi..).unwrap_or_default();
         for place in stages.chunks_exact_mut(stage).take(used) {

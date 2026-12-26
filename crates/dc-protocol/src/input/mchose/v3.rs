@@ -113,6 +113,23 @@ pub(super) fn reply(command: u16, asked: &[u8], report: &[u8]) -> Reply {
     }
 }
 
+/// Whether `report` answers the question `asked`, both with their number: a report of the right length with the version and
+/// checksum of this protocol and nothing behind it, of the same command, with the data that belongs to it, and of the
+/// profile that was asked about. What the mouse says by itself has a command of its own (0600), and so has what follows a
+/// change.
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    let whole = |r: &[u8]| r.len() == LENGTH.saturating_add(1);
+    // The version, a checksum that is there, and after the command the byte that is 0 when nothing went wrong. The one behind
+    // it can differ (`mitsimi/mchose-tray` `f76a748b`, `PROTOCOL.md`).
+    let plain = report.get(1..3) == Some(&[VERSION, CHECKED]) && report.get(6) == Some(&0);
+    let Some(command) = command_of(asked).filter(|_| whole(asked)) else {
+        return false;
+    };
+    let answered = matches!(reply(command, asked, report), Reply::Value(_));
+    whole(report) && plain && answered
+}
+
 /// What the information says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Power {

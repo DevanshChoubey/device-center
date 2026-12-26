@@ -203,6 +203,7 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
+        | InputSetting::StageColours(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
@@ -513,6 +514,7 @@ impl Talk {
         let mut offers = Vec::new();
         if mouse.dpi > 0 || self.dpi.is_some() {
             let limits = Limits::Dpi {
+                fewest: 1,
                 min: DPI_MIN,
                 max: if mouse.dpi > 0 { mouse.dpi } else { DPI_MAX },
                 step: DPI_STEP,
@@ -612,6 +614,7 @@ impl Talk {
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::WheelStage
+            | InputField::StageColours
             | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::KeysLit

@@ -53,6 +53,7 @@ impl Mouse {
             max: highest.unwrap_or(26000),
             step,
             stages: STAGES,
+            fewest: 1,
         };
         let mut offer = offer(InputField::DpiStages, limits);
         let why = if self.traits.is_some() {

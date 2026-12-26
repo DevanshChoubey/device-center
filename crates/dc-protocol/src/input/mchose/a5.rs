@@ -98,7 +98,7 @@ pub fn report(command: u16, data: &[u8]) -> Vec<u8> {
     report
 }
 
-/// What the report `asked` got as its answer, from [`HEAD`] on; `None` for the answer to another one.
+/// What the report `asked` got as its answer, from the byte behind the command on; `None` for the answer to another one.
 #[must_use]
 pub fn answer<'a>(asked: &[u8], report: &'a [u8]) -> Option<&'a [u8]> {
     let ours = report.len() == LENGTH

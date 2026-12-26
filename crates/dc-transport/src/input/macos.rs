@@ -28,7 +28,7 @@ use super::{InputBus, InputLink};
 /// The listed interface that `device` is, if it is one.
 fn inspect(device: &RawHid) -> Option<Interface> {
     let model = find(device.vendor, device.product)?;
-    let number = device.interface.filter(|n| *n == model.interface)?;
+    let number = device.interface.filter(|n| model.is_on(*n))?;
     let descriptor = descriptor::parse(&device.descriptor)?;
     if !device.usb || !is_the_listed_one(model, &descriptor) {
         return None;
@@ -234,6 +234,35 @@ mod tests {
             change(&mut device);
             assert_eq!(inspect(&device), None, "{at}");
         }
+    }
+
+    // macOS gives the keys of an interface to who opens its other collections, so the settings must be alone.
+    #[test]
+    fn a_mouse_that_sends_keys_with_its_settings_says_what_is_on_its_interface() {
+        // `Usage Page, Usage, Collection, End` of a keyboard, then FF05:0001 with report 8 of 63 bytes.
+        let descriptor = [
+            [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0].as_slice(),
+            &[0x06, 0x05, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08],
+            &[0x85, 0x08, 0x95, 0x3F, 0x09, 0x01, 0x91, 0x02, 0xC0],
+        ]
+        .concat();
+        let mut device = RawHid {
+            vendor: 0x373B,
+            product: 0x1216,
+            interface: Some(2),
+            descriptor,
+            ..mouse()
+        };
+        let found = inspect(&device).unwrap();
+        assert!(dc_protocol::input::sends_keys_too(found.model));
+        let layout = found.layout.unwrap();
+        assert_eq!(
+            (layout.number, layout.collections),
+            (2, vec![(1, 6), (0xFF05, 1)])
+        );
+        // The one that is opened must have no keys beside them.
+        device.product = 0x124C;
+        assert_eq!(inspect(&device), None);
     }
 
     #[test]

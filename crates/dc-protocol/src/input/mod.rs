@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::headsets::descriptor::Descriptor;
 
+pub mod atk;
 pub mod corsair;
 pub mod guard;
 pub mod keys;
@@ -54,6 +55,8 @@ pub enum Family {
     CorsairNxp,
     /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
     Via,
+    /// ATK, VXE and VGN wireless mice ([`atk`]).
+    Atk,
     /// MCHOSE mice ([`mchose`]).
     Mchose,
 }
@@ -131,6 +134,9 @@ impl Channel {
     }
 }
 
+/// Instead of the number of an interface: the usage page and usage alone say which one it is.
+pub const ANY_INTERFACE: u8 = u8::MAX;
+
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
@@ -149,7 +155,8 @@ pub struct Model {
     pub plug: Plug,
     /// How it is talked to.
     pub family: Family,
-    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none.
+    /// The USB interface that is opened. No other is. 0 for one on Bluetooth, which has none; [`ANY_INTERFACE`] where
+    /// it differs between devices of the family.
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
@@ -161,6 +168,14 @@ pub struct Model {
     pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
+}
+
+impl Model {
+    /// Whether interface `number` can be the one that is opened. What it must have is in [`Self::usage`].
+    #[must_use]
+    pub fn is_on(&self, number: u8) -> bool {
+        self.interface == ANY_INTERFACE || self.interface == number
+    }
 }
 
 /// The next thing to do on the open interface.
@@ -231,6 +246,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(steelseries::MODELS)
         .chain(corsair::MODELS)
         .chain(corsair::nxp::MODELS)
+        .chain(atk::MODELS)
         .chain(mchose::MODELS)
 }
 
@@ -253,6 +269,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Corsair
             | Family::CorsairNxp
             | Family::Via
+            | Family::Atk
             | Family::Mchose,
             _,
         ) => None,
@@ -267,7 +284,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair | Family::Mchose => true,
+        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
     }
 }
 
@@ -278,13 +295,49 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
 }
 
-/// Whether no source shows that nothing that is typed comes on the interface of `model`. Where the system hands over
-/// everything an interface sends, no access is asked for one, and it is opened only if its descriptor has no keys.
+/// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
+/// that it does not. Where the system hands over everything an interface sends, the app does not open such a one: what is typed
+/// is never read by it.
+#[must_use]
+pub fn sends_keys_too(model: &Model) -> bool {
+    match model.family {
+        Family::Atk => atk::is_shared(model),
+        Family::Mchose => mchose::keys_not_known(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
+/// Whether on Linux the helper program asks `model`, because it [`sends_keys_too`]. It speaks numbered output and input
+/// reports, and takes no receiver of which nothing shows that it is a mouse's own.
+#[must_use]
+pub fn through_helper(model: &Model) -> bool {
+    match model.family {
+        Family::Atk => atk::is_shared(model),
+        Family::Mchose => mchose::through_helper(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
+    }
+}
+
+/// Of one that [`sends_keys_too`]: whether that is only not known. Then its descriptor says it, on a system that shows it
+/// before the interface is opened.
 #[must_use]
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
-        Family::Razer
+        Family::Atk
+        | Family::Razer
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
@@ -300,6 +353,7 @@ pub fn keys_not_known(model: &Model) -> bool {
 pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Atk => Box::new(atk::Battery::without_battery(model)),
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
@@ -322,6 +376,7 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Atk
         | Family::Mchose => None,
     }
 }
@@ -337,6 +392,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Corsair => Box::new(corsair::Battery::new(model)),
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
+        Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
     }
 }

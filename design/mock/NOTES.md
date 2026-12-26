@@ -1911,3 +1911,29 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 - **Put back** sends what was read before the first colour, and says from when that is. A second colour does not change it. What a device had is kept on disk until
   the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
 - "‹ Home" is at the top left; one column in every width.
+
+## ATK, VXE and VGN mice (approved 2026-12-26 by the coordinator, under the owner's delegation)
+
+`atk-mice.js` (`ATK` in `inputs.js`), eleven scenes "Mice and keyboards: ATK, VXE and VGN". Two new rows, both in the style of the DPI rows that exist, a
+list of stages without two of its buttons, and two sentences about the helper program on Linux. Nothing else on the page moves, and no approved scene changes. Pictures: `review/atk-*.png`.
+
+| What | Scenes |
+|---|---|
+| Lift-off distance of a sensor with eleven heights | `atk-height`, `atk-height-wait`, `atk-height-failed` |
+| Colours of the stages | `atk-colours`, `atk-colours-own`, `atk-colours-wait`, `atk-colours-failed` |
+| Stages whose number stays | `atk-stages-fixed`, `atk-stages-fixed-edit` |
+| Linux: the helper program asks the mouse, or is not there | `atk-helper`, `atk-helper-missing` |
+
+- **Lift-off distance** in the group "Movement", where the mouse of `unb-move` has two chips: a slider from 0.7 to 1.7 mm in steps of 0.1, with the value in words ("1.2 mm"). These are the
+  heights the maker's app has for that sensor. A sensor with two or three heights keeps its chips.
+- **Colours of the stages** in the group "DPI", below the stages. One tile for each stage, the size of the tiles above, with a dot of its colour. The tile of the stage in use is open at first; a click on
+  another only opens it and sends nothing. Below are the swatches of the lights, "Other colour…" and its card, for the open stage. The right end of the row says which stage is open and
+  its colour. Only for a mouse whose stages have a light that the app can change.
+- **Stages whose number stays:** where nobody was seen to add or remove one, there is no "Add a stage" and no bin, the button says "Change…", and the line says that the number stays. This is not the
+  profile that always has five (`in-mouse-profile-stages`), which keeps its greyed buttons with the reason.
+
+- **The helper program (Linux):** no new kind of row. Where it asks the mouse, the page ends with a sentence about the keys of the mouse's buttons, after the one that is
+  there on every page (`atk-helper`). Where it is not installed or was not allowed to start, the banner of "No access" says that, where it comes from and what happens to the
+  keys (`atk-helper-missing`), and nothing else is on the page. Both say exactly what happens to the keys and nothing softer.
+
+**Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).

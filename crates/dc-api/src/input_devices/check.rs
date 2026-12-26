@@ -17,7 +17,8 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -119,7 +120,11 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Layers(n)
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
-        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
+        InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::StageColours(all) => {
+            let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
+            all.join(" ")
+        }
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
@@ -150,6 +155,7 @@ fn name(field: InputField) -> String {
         }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -232,6 +238,8 @@ impl Worker {
             let (_, snapshot) = k.find(id)?;
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
+            let layout = k.interface.layout.as_ref();
+            let number = layout.map_or(model.interface, |l| l.number);
             let plug = match model.plug {
                 Plug::Cable => "by its cable, USB",
                 Plug::Receiver => "by its receiver, USB",
@@ -253,10 +261,10 @@ impl Worker {
             Some(Reached {
                 subject: subject.with_ids(k.interface.ids),
                 model: format!(
-                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
-                    model.maker, model.name, model.interface
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {number}",
+                    model.maker, model.name
                 ),
-                layout: k.interface.layout.clone(),
+                layout: layout.cloned(),
                 snapshot: snapshot.clone(),
             })
         });
@@ -352,7 +360,12 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     match &snapshot.state {
         InputState::Unplugged => {}
         InputState::NoAccess if let Some(why) = snapshot.left_alone() => {
-            refused(page, "this app leaves it alone".to_owned());
+            let what = if cfg!(target_os = "linux") && why != KEYS_NOT_KNOWN {
+                "the helper program is not installed, or was not allowed to start"
+            } else {
+                "this app leaves it alone"
+            };
+            refused(page, what.to_owned());
             if let Some(layout) = &reached.layout {
                 what_is_on(page, layout);
             }
@@ -364,6 +377,10 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
         }
         InputState::Failed(why) => {
             refused(page, personal.clean(why));
+            // The helper program refuses an interface with something nobody can name, and here is what that is.
+            if let (true, Some(layout)) = (snapshot.is_shared(), &reached.layout) {
+                what_is_on(page, layout);
+            }
             page.fail(
                 "The device is plugged in, but the system reported an error when this app opened or \
                  read it.",
@@ -401,8 +418,8 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
     }
 }
 
-/// Below step 2: what the interface with the settings of a device we leave alone holds beside them. One without keys can
-/// get its rule (`docs/input-id-audit.md`, "MCHOSE").
+/// Below step 2: what the interface with the settings of a device we leave alone holds beside them. One without keys could
+/// be opened, or get its rule (`docs/input-id-audit.md`, "ATK, VXE and VGN" and "MCHOSE").
 fn what_is_on(page: &mut Page, layout: &Layout) {
     let all = layout.collections.iter();
     let all: Vec<String> = all.map(|(p, u)| format!("{p:04x}:{u:04x}")).collect();

@@ -1,7 +1,7 @@
 //! What a device must look like, and what may go to it, on every system that shows its report descriptor.
 
 use dc_protocol::headsets::descriptor::Descriptor;
-use dc_protocol::input::{Channel, Family, Model, keys_not_known};
+use dc_protocol::input::{Channel, Family, Model, keys_not_known, sends_keys_too};
 
 use super::{Interface, Layout};
 
@@ -45,18 +45,20 @@ pub(super) fn layout(number: u8, d: &Descriptor) -> Layout {
     }
 }
 
-/// Whether the descriptor of an interface is that of `model`. One of which it is not known whether it sends keys is
-/// found also when it does, so that a report can say so; it is not opened then ([`keys_come_along`]).
+/// Whether the descriptor of an interface is that of `model`: with the listed reports, and nothing that is typed beside
+/// them. One that sends keys, too, or of which that is not known, is found also with them, so that a report can say so
+/// ([`sends_keys_too`]); it is not opened then ([`keys_come_along`]).
 pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
-    has_the_report(model, d) || (keys_not_known(model) && has_listed(model, d))
+    has_the_report(model, d) || (sends_keys_too(model) && has_listed(model, d))
 }
 
-/// Whether `interface` was found with something beside the maker's collections that must not be read.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Whether `interface` must not be opened by this program, because keys come with its settings. Where that is not known,
+/// its descriptor says it.
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub(super) fn keys_come_along(interface: &Interface) -> bool {
     let layout = interface.layout.as_ref();
-    must_be_alone(interface.model)
-        && layout.is_some_and(|l| l.collections.iter().any(|c| c.0 < OWN_PAGES))
+    let alone = layout.is_some_and(|l| l.collections.iter().all(|c| c.0 >= OWN_PAGES));
+    sends_keys_too(interface.model) && !(keys_not_known(interface.model) && alone)
 }
 
 /// Whether the descriptor has the maker's collection of `model` with its reports, whatever else is beside it. For a

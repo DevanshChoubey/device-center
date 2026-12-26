@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use super::{
     Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState, KeyAction,
     KeyBinding, KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits,
-    MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, effect_word, field_word, function_word,
-    key_action_word, lift_word, timer_word, wheel_word, zone_word,
+    MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, colour_word, effect_word, field_word,
+    function_word, key_action_word, lift_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -270,7 +270,13 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Profile(p) | InputSetting::DpiShift(p) | InputSetting::DpiStart(p) => {
             json!(counted(*p))
         }
+        // On a scale it is a number, in millimetres.
+        InputSetting::LiftOff(LiftOff::Height(tenths)) => json!(millimetres((*tenths).into())),
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
+        InputSetting::StageColours(all) => {
+            let all = all.iter().map(|c| format!("#{}", colour_word(*c)));
+            json!(all.collect::<Vec<_>>())
+        }
         InputSetting::Light(_, l) => light(*l),
         InputSetting::KeyLight(light) => match light {
             KeyLight::Automatic => json!("automatic"),
@@ -374,6 +380,15 @@ fn key_write(change: &KeyWrite) -> Value {
     }
 }
 
+/// A height that is kept in tenths.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "a number to show, not to reckon with"
+)]
+fn millimetres(tenths: u16) -> f64 {
+    f64::from(tenths) / 10.0
+}
+
 /// The values an offer takes.
 fn takes(offer: &Offer) -> Value {
     // A profile and a stage are counted from 1.
@@ -389,7 +404,11 @@ fn takes(offer: &Offer) -> Value {
         Limits::Fixed if offer.field == InputField::LiftOff => {
             json!({ "one_of": ["low", "medium", "high"] })
         }
+        Limits::Fixed if offer.field == InputField::StageColours => json!({ "colours": true }),
         Limits::Fixed => json!({ "one_of": [true, false] }),
+        Limits::Range { min, max, step } if offer.field == InputField::LiftOff => {
+            json!({ "min": millimetres(*min), "max": millimetres(*max), "step": millimetres(*step) })
+        }
         Limits::Choices(all) if offer.field == InputField::LiftOff => {
             let heights = all.iter().filter_map(|v| LiftOff::of_number(*v));
             json!({ "one_of": heights.map(lift_word).collect::<Vec<_>>() })
@@ -416,7 +435,10 @@ fn takes(offer: &Offer) -> Value {
             max,
             step,
             stages,
-        } => json!({ "min": min, "max": max, "step": step, "stages": stages }),
+            fewest,
+        } => {
+            json!({ "min": min, "max": max, "step": step, "stages": stages, "fewest_stages": fewest })
+        }
         Limits::Light {
             effects,
             speeds,
@@ -430,6 +452,7 @@ fn takes(offer: &Offer) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Colour;
     use super::*;
 
     // docs/json.md, "Settings of mice and keyboards".
@@ -448,6 +471,16 @@ mod tests {
         );
         assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
         for (setting, shown) in [
+            (InputSetting::LiftOff(LiftOff::High), json!("high")),
+            (InputSetting::LiftOff(LiftOff::Height(12)), json!(1.2)),
+            (
+                InputSetting::StageColours(vec![Colour {
+                    r: 255,
+                    g: 128,
+                    b: 0,
+                }]),
+                json!(["#ff8000"]),
+            ),
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
             (InputSetting::WheelStage(3), json!(3)),

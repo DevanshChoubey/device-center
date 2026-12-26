@@ -1,7 +1,7 @@
 # Maintainer: Device Center contributors <https://github.com/DevanshChoubey/device-center>
 # Version, checksums and .SRCINFO are written by scripts/aur.py of the project.
 pkgname=device-center
-pkgver=0.1.26
+pkgver=0.1.29
 pkgrel=1
 pkgdesc='Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line'
 arch=('x86_64' 'aarch64')
@@ -15,6 +15,7 @@ makedepends=('cargo' 'python')
 optdepends=('vulkan-driver: draw the window with Vulkan'
             'vulkan-icd-loader: needed by the Vulkan driver'
             'opengl-driver: draw the window with OpenGL'
+            'polkit: settings of ATK, VXE and VGN mice'
             'pipewire: default output, headset microphone, codec and sound correction'
             'wireplumber: change the headset microphone and codec'
             'upower: batteries of other devices'
@@ -25,7 +26,7 @@ optdepends=('vulkan-driver: draw the window with Vulkan'
 options=('!lto' '!debug')
 # This project's source with the sources of all crates: the build needs no network.
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver-vendor.tar.gz")
-sha256sums=('5604e25a9751a97923172e3ac308f37a186568e7fc3bb7492c25af967965f032')
+sha256sums=('c2591a401d6053a0b2e7bc73f9c3f9be4e3872a3e4af421eae631a98cedd2e52')
 
 prepare() {
   export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
@@ -42,6 +43,8 @@ build() {
   cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}" CARGO_TARGET_DIR=target
   cargo build --frozen --release --no-default-features --features update -p dc-app -p dc-cli
+  # By itself, so that it has only the features it needs. Releases up to 0.1.29 do not have it.
+  [[ ! -d crates/dc-mouse-helper ]] || cargo build --frozen --release -p dc-mouse-helper
 }
 
 check() {
@@ -58,6 +61,11 @@ package() {
   scripts/stage-release.sh "$pkgver" "$CARCH-unknown-linux-gnu" target/release "$stage"
 
   install -Dm755 -t "$pkgdir/usr/bin" "$stage"/{device-center,dcx}
+  # Not in /usr/lib, where Arch has such programs: its policy file and the app name this place.
+  if [[ -e "$stage/mouse-helper" ]]; then
+    install -Dm755 -t "$pkgdir/usr/libexec/device-center" "$stage/mouse-helper"
+    install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$stage"/*.policy
+  fi
   install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" "$stage"/60-device-center-*.rules
   install -Dm644 -t "$pkgdir/usr/share/applications" packaging/linux/device-center.desktop
   install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" packaging/icon/device-center.svg

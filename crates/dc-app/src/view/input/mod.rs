@@ -21,8 +21,8 @@ pub use keys::{
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
 pub use rows::{
-    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
-    dpi_words, hex, stage_words,
+    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch,
+    ZoneLights, colour_name, dpi_words, hex, stage_words,
 };
 
 use std::collections::BTreeMap;
@@ -30,6 +30,7 @@ use std::collections::BTreeMap;
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
     InputSetting, InputSettings, InputSnapshot, InputState, KEYS_NOT_KNOWN, LightTraits, NO_ACCESS,
+    says_no_access,
 };
 use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
@@ -372,11 +373,7 @@ pub fn battery(s: &InputSnapshot) -> Battery {
             };
             Battery::Shown(BatteryView { charging, ..known })
         }
-        Some(Reading::Unsupported { reason })
-            if [NO_ACCESS, KEYS_NOT_KNOWN].contains(&reason.as_ref()) =>
-        {
-            unknown("no access")
-        }
+        Some(Reading::Unsupported { reason }) if says_no_access(reason) => unknown("no access"),
         Some(Reading::Unsupported { .. }) if s.by_cable && !s.battery_from_system => {
             Battery::Line(BY_CABLE.to_owned())
         }
@@ -483,9 +480,9 @@ fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
         // The service's own words: what to do is not the same everywhere.
         let why = s.no_access.or(left).unwrap_or(NO_ACCESS);
         let (title, todo) = why.split_once(". ").unwrap_or((why, ""));
-        // Nothing is wrong with one that is left alone.
+        // Nothing is wrong with one that is left alone. On Linux it is the helper program that is missing.
         return (
-            left.is_none(),
+            left.is_none() || (cfg!(target_os = "linux") && left != Some(KEYS_NOT_KNOWN)),
             format!("{title}."),
             format!("{from}{todo}."),
         );

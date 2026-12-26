@@ -783,6 +783,10 @@ Device Center lists the mice and keyboards that are on USB, by their own wireles
 knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read. The one exception is a new macro: between "Record" and "Stop recording" the window
 hears the keys you press in it.
 
+On Linux, the settings of most **ATK, VXE and VGN mice** come together with the keys that the buttons of the mouse press. A small helper program of Device Center asks such a mouse, not the app.
+Keys that the mouse's own buttons press can reach the helper while it asks the mouse or changes it; it overwrites them, and they never reach the app. No keyboard is ever opened that way.
+The same program asks the V3 family of **MCHOSE** mice (such as the A7 V3 and K7 V2), because no source shows whether their keys come along.
+
 - **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
   changed. A setting can be changed only where the maker's own app, files, papers or firmware say how, or where two independent sources agree on it, and the
   device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
@@ -845,6 +849,16 @@ that interface too.
 
 The rule works for a person logged in at the computer itself, not over SSH. The Flatpak cannot read these
 devices.
+
+**ATK, VXE and VGN mice** and most **MCHOSE** mice have no rule: with one, every program you run could read the keys that the buttons of the mouse press. ATK, VXE and VGN mice and the V3 family of MCHOSE need the helper program instead. The `.deb` installs it, and it
+needs `pkexec`, which nearly every desktop has. With the `.tar.gz`, install the program and its policy file from the unpacked folder:
+
+```bash
+sudo install -D -m 755 mouse-helper /usr/libexec/device-center/mouse-helper
+sudo install -D -m 644 io.github.DevanshChoubey.device-center.mouse-helper.policy -t /usr/share/polkit-1/actions/
+```
+
+Install both again with each new version, and delete both to undo it. What the helper does and what it does not prevent: [input-id-audit.md](input-id-audit.md), "Linux: the helper program".
 
 #### On Windows
 

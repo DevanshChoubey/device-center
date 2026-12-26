@@ -9,7 +9,7 @@
 
 use dc_core::{LinkState, Percent, Timestamp};
 use dc_protocol::input::{Frame, find};
-use dc_transport::input::{HidError, InputLink, Layout, RecordedInput};
+use dc_transport::input::{HidError, InputLink, RecordedInput};
 
 use super::*;
 use crate::peripherals::Charge;
@@ -294,9 +294,11 @@ fn the_right_button_and_a_mouse_nobody_describes_take_nothing() {
 }
 
 /// An A7 V2 Ultra by its cable, on a system that has no rule for it.
+#[cfg(not(windows))]
 #[derive(Debug)]
 struct Shut;
 
+#[cfg(not(windows))]
 impl InputBus for Shut {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         Ok(vec![Interface {
@@ -305,7 +307,7 @@ impl InputBus for Shut {
             name: None,
             identity: b"made-up".to_vec(),
             node: "made-up".to_owned(),
-            layout: Some(Layout {
+            layout: Some(dc_transport::input::Layout {
                 number: 2,
                 collections: vec![(1, 6), (0xFF0B, 0x104), (0xFF01, 1)],
             }),
@@ -351,4 +353,32 @@ fn a_mouse_with_a_rule_that_is_not_installed_gets_the_usual_advice() {
     assert_eq!(one.left_alone(), None);
     let reason = NO_ACCESS.to_owned();
     assert_eq!(one.battery(), Some(&Reading::Unsupported { reason }));
+}
+
+/// A V3 mouse behind its receiver, by what the helper program gives for it.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_v3_mouse_is_asked_by_the_helper_program_and_says_why() {
+    let service = tests::devices(
+        &RecordedInput::parse("device 3837 1018\ndenied").unwrap(),
+        true,
+    );
+    tests::settle(&service);
+    let one = service.snapshots().remove(0);
+    assert_eq!(one.left_alone(), Some(MAY_SEND_KEYS_TOO));
+    assert_eq!(one.through_helper(), None);
+    let reason = MAY_SEND_KEYS_TOO.to_owned();
+    assert_eq!(one.battery(), Some(&Reading::Unsupported { reason }));
+    let report = service.check(one.peripheral.id).wait().unwrap();
+    assert!(report.text.contains("helper program"), "{}", report.text);
+
+    // `mitsimi/mchose-tray` `f76a748b`, `PROTOCOL.md`: the answer of a K7 V2 Ultra+.
+    let recording = "device 3837 1018\nout 4D 01 01 00 00 09 00 00 08 00*55\n\
+                     in 4D 01 01 10 00 09 00 00 37 38 26 40 04 00 00 00 00 10 02 00 53 00 08 E4 D8 00*39\n";
+    let service = tests::devices(&RecordedInput::parse(recording).unwrap(), true);
+    tests::settle(&service);
+    let one = service.snapshots().remove(0);
+    let level = one.battery().and_then(Reading::value).unwrap();
+    assert_eq!(level.charge, Charge::Percent(Percent::new(83).unwrap()));
+    assert_eq!(one.through_helper(), Some(THROUGH_HELPER_IN_CASE));
 }

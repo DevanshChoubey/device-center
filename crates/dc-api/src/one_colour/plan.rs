@@ -163,6 +163,7 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         InputField::Light(zone) | InputField::Brightness(zone) => Some(zone),
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff

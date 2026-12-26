@@ -1531,6 +1531,204 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
 | Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
+## ATK, VXE and VGN
+
+Vendors `373B` and `3554`; `3554` is shared by many makers. Wireless mice, by their cable or their own receiver. Read 2026-12-26; nothing
+was tried on hardware by us. The rule here is that of the owner of 2026-12-25 (H2 in `docs/engineering-rules.md`): one official source is enough,
+here the maker's web app ATK HUB, as published readings quote it. No app or firmware was downloaded for this; facts only, no code was taken.
+
+| Key | Project | Origin |
+| --- | --- | --- |
+| OM | OpenMouse-Project/mouse-protocol `da38edb5` | reads ATK HUB 3.2.27; `captures/` has recordings of real mice, one of them of ATK HUB itself while it changed an R1 Pro |
+| AC | NasirA1991/atk-control `72a98010` | reads ATK HUB 3.2.37 (`docs/audit/`); its author changed a MAD R+ and an R1 Pro, owners others |
+| AT | cobanov/atkctl `1755d851` | reads ATK Hub 3.2.27, second protocol; replies of an A9 Plus NK recorded |
+| RE | randalthor17/hw-re-docs `22f71ede`, `atk-vxe-r1-nk/PROTOCOL.md` | own work on a VXE R1 NK, written and read back |
+| VX | Konzumik/vxe-ctl `a3aeeb6d`, `ref/PROTOCOL.md` | reads ATK HUB 3.2.35 and names the class and byte |
+| GR | qwerpik/gryzon `6146f2fa` | an A9 Ultimate+, written and read back; the memory in our tests is its |
+| AH | yusgsysh/atk-hub `ce39b0c8` | second protocol, receiver 1216; lists of keys on buttons |
+
+### Which mouse it is
+
+A USB id only says where to look. An interface is taken for one of these only with the listed vendor and product, the listed usage page and usage, and
+report 8 of the right length; and the mouse must answer the question for its two numbers (CID, MID) with the right command, length and, in the
+first protocol, checksum. The 231 pairs that ATK HUB names are in `atk/identities.rs`. One that is not there shows its battery and has no settings.
+The same pair means another mouse in the other protocol; the vendor id plays no part (an R1 SE+, 2,31, was seen behind both, AC).
+
+The ids are in `atk/products.rs`. **Left out:** `373B:12AF` (a receiver in 3.2.27, a mouse in 3.2.37); receivers that are only a number in one project (`373B:111B`, `3554:F400`, `F50B`,
+`F58D` and the fourteen named below); mice of the maker on usage pages FF10, FFA0 and FFB2 (another protocol).
+
+### Where it can be opened
+
+Linux and macOS hand over everything an interface sends, and on nearly all of these mice the keys that their buttons press come through the interface with the
+settings. Windows makes a device of every collection, and only that of the settings is opened there. What the published descriptors show:
+
+| Id | What | On the interface with the settings | Linux | macOS | Read in |
+| --- | --- | --- | --- | --- | --- |
+| 373B:124C | VXE R1 NK, cable | interface 1: FFB1, FF05. Keyboard, mouse and media keys are on another | **opened by the app** | **opened** | OM `captures/vxe-r1-nk/wired.json`; RE, "USB Interfaces" |
+| 373B:1216 | receiver of the second protocol | interface 2: keyboard, media keys, FFB1, FF05 | by the helper | not opened | OM `captures/vxe-r1-nk/receiver.json`; AH `docs/hid.md`; RE |
+| 373B:1115 | A9 Plus NK, cable | interface 1: media keys, FF02 (report 13), FF02 (report 8), FF04 | by the helper | not opened | OM `docs/atk-testing.md` 117-128 and `captures/atk-a9-plus-nk` |
+| 373B:10C9 | its receiver | the same | by the helper | not opened | OM, the same |
+| 373B:1085 | receiver | the settings are collection 5 of interface 1, so four are beside them; which, nobody says | by the helper, if it can name them all | not opened | vxe-battery-tray (a path on Windows) |
+| all others | | **no descriptor published** | the same | not opened | "Check my device" prints the collections, so a report settles it |
+
+The number of the interface of 124C is read from the order of the nodes in OM's recording; RE has the same two collections. If it is wrong the mouse is not
+found: an interface with a keyboard on it is never taken, whatever its number. The rule file has 124C, interface 01, and no other id of this family.
+
+#### Linux: the helper program
+
+`drivers/hid/hidraw.c` (torvalds/linux `a79543c1`, `hidraw_report_event`) gives every open file every report of the interface, without a filter. A rule in
+`udev` would therefore give the keys to every program of the person, so there is none. Between the mouse and the app stands a small program,
+`/usr/libexec/device-center/mouse-helper` (`crates/dc-mouse-helper`), which `pkexec` starts with all rights by a policy file of its own:
+
+- **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
+- **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
+  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
+  the app. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
+- **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
+  not get around it. The makers this program serves are a table in `makers.rs`, with two entries: ATK (with VXE and VGN) and MCHOSE ("MCHOSE" below).
+- **What it is asked:** blocks of fixed length over a pipe. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
+  arguments: `pkexec` writes them into the log of the system.
+- **What it opens:** the program finds the interface itself and looks in `sysfs` at the bus, vendor, product, interface number and report descriptor, before and after opening. Every
+  collection must be one it can name: mouse, keyboard, system keys, media keys, or a page of the maker's own. The report with the settings must have the listed length, and nothing in it, in or out,
+  may be on another page than the maker's own. Otherwise the interface stays closed. This decides on the person's computer about 373B:1085 and all ids without a published
+  descriptor. The device it opened must have the numbers that `sysfs` has for that node of `hidraw`.
+- **What it keeps of its rights:** before it reads a byte it closes every file it inherited, gives away all capabilities (also from the bounding and ambient sets) and the way to get any
+  back (`no_new_privs`), and turns off core dumps. It needs none of them: the interface belongs to `root` with mode 0600, and the program is `root`.
+- **How long:** the interface is open for one question, at most half a second; the program ends when the app closes the pipe, after 10 seconds without a question and after 60 seconds in all.
+- **Where it is not installed** (AppImage, Flatpak, the plain archive, a build of one's own), or not allowed to start, the mouse is shown with that reason. One that ends in the middle
+  of a change means "not confirmed", never "not changed", and the change is not sent again.
+
+**What this does not prevent**
+- Any program of the person at the computer can start the helper too, and read or change these mouse settings. That is the same as for every mouse with a udev rule today. None of them gets the keys.
+
+**Tried (2026-12-26, Ubuntu 24.04 in a container, polkit 124, no mouse):** the policy file and the program with the real `pkexec` and `polkitd`, and a made-up session. It started for the person
+at the computer and answered; it was refused for a session that is not in use, for one over the network and for a user without a session. With an argument it said nothing.
+**Not tried:** a real mouse, a real `hidraw` node, a real desktop session.
+
+#### Why each receiver is a mouse's own
+
+The helper opens no receiver that a keyboard could use too. `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
+(atkctl `Sources/ATKKit/Catalog.swift`), all of vendor 373B: `111A` "Wireless mouse 8k dongle", `1155` "Wireless mouse 8k dongle-L1", `11DC` "NK mouse 8K NANO dongle", `1216` "NK mouse NANO dongle", `124F` "Wireless mouse 8k dongle-L0", `1290` "Wireless mouse 8k dongle-M1", `1291` "Wireless mouse 8k NANO dongle-M1", `12CD` "Wireless mouse 8k NANO dongle-M1", `12D1` "Wireless mouse -8K TOWER dongle", `12EA` "Wireless mouse 8k dongle-G", `12F5` "Wireless mouse 8k dongle-M1", `1302` "Wireless mouse 8k dongle-O", `1315` "Wireless mouse 8k NANO dongle-M1", `1332` "Wireless mouse 8k dongle-G", `133E` "Wireless mouse 8k NANO dongle-A1", `133F` "Wireless mouse -1k dongle", `1346` "Wireless mouse 8k dongle-M1", `1347` "Wireless mouse 8k NANO dongle-M1", `1348` "Wireless mouse 8k NANO dongle-M1", `134B` "Wireless mouse 8k dongle". The others:
+
+| Receiver | Why |
+| --- | --- |
+| `3554:F505` | its name, "VGN Dragonfly 4K Receiver", and an R1 Pro used behind it: `atk-control` `docs/PROTOCOL.md`, "VXE 4K receiver" |
+| `3554:F58A` | "VXE NordicMouse 1K Dongle": `vxe-mouse-battery` `7cc012f`, `PROTOCOL.md`; an R1 Pro recorded behind it: `OpenMouse`, `captures/vxe-r1-pro` |
+| `3554:F58E` | "VXE Mouse 1K Dongle", an R1 SE+ behind it: `OpenMouse` `docs/atk-testing.md` 427-434; `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:101A` | "ATK Mouse 1K Dongle", an A9 Ultra used behind it: `OpenMouse` `docs/atk-testing.md` 39; `atk-a9-driver` `a320060` |
+| `373B:101B` | "ATK Mouse 8K Dongle": `OpenMouse` `docs/atk-testing.md` 52; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1031` | of an F1 Ultimate: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1040` | a MAD R+ used behind it: `atk-control` `docs/PROTOCOL.md` 156; of a MAD R Major+: `ATK_tray` `7a5d9e3`, `models.py` |
+| `373B:104D` | of a MAD R: `ATK_tray` `7a5d9e3`, `models.py`; `atk-control` `RECEIVER_CEILINGS` |
+| `373B:1085` | "Wireless mouse -1k dongle": `vxe-battery-tray` `19c0c64`, `README.md`; two mice used behind it: `atk-control` `docs/PROTOCOL.md` 284, 294 |
+| `373B:10C9` | "Nearlink Mouse Dongle" and "NK mouse NANO dongle", an A9 Plus NK used behind it: `OpenMouse` `docs/atk-testing.md` 114-128 |
+| `373B:11D9` | "Wireless mouse 8k dongle-L", an A9 Ultimate used behind it: `OpenMouse` `docs/atk-testing.md` 219-240 |
+| `373B:11F4` | an A9 NB Ultra behind it, by its owner's report: `atk-control` `atk_control/devices.py` 211 |
+| `373B:11FE` | a mouse (1,37) used behind it: `atk-control` `docs/PROTOCOL.md` 410; `atk-a9-driver` `a320060`, `catalog.py` |
+| `373B:1278` | an A9 Ultimate+ used behind it: `gryzon` `6146f2fa`, `README.md` 48 |
+
+Until 2026-12-26 the list also had 373B:1159, 115E, 11A7, 11A9, 11C8, 11CD, 11CE, 11D8, 11FD, 1279, 127A, 12CC, 12E9 and 1303. They are only numbers in one table of AC (`RECEIVER_CEILINGS`), without
+a place in the maker's app and without a mouse that was seen behind them, so they are out on every system.
+
+#### macOS: closed
+
+`IOHIDQueue` could be given the elements of report 8 alone. Apple's source (apple-oss-distributions/IOHIDFamily `777ccd96`, `IOHIDElementPrivate.cpp`, `processReport`) shows that a queue
+gets only the elements added to it, but also that an element is queued only when its value changed: the same answer twice would be lost. The option that turns that off, and
+whether the whole report can be had through public functions, are in no document of Apple that was found. So it stays closed. A try on a real Mac has to show:
+
+1. With only the elements of report 8 in the queue, and the device opened without seizing it, pressing a button that types a key gives the app nothing at all: no value, no callback, no count.
+2. Each answer comes whole: all 16 or 63 bytes, in order, also those of a report whose elements are one array.
+3. The same question twice gives two answers with the same bytes.
+4. Whether the Input Monitoring permission is asked for, and that everything else works when it is refused.
+5. That macOS lets the app send report 8 while the system uses the same interface as a keyboard.
+
+An idea, not built: two different questions in turn, such as the battery and the two numbers of the mouse. The command is a byte of each answer, so consecutive answers always differ in that element. That
+does not help with elements that stayed the same, whose old value would have to be read from the element itself; whether that is safe only point 2 shows.
+
+**The battery without opening it.** Newer Linux kernels read it by themselves: `drivers/hid/hid-kysona.c` (in v6.15, not in v6.12) for `3554:F58A` and `F58C`,
+and `hid-pulsar.c` in the master branch also for `3554:F58F` and `373B:1085`. That entry of the system's list is then shown for the mouse, and the helper asks only which mouse it is and whether it is
+there. No other interface with a battery report is published.
+
+### Commands
+
+Report 8. **First protocol**, 16 bytes after the number: command, 0, address (two bytes, high first), length, data; the 17 bytes add up to 55.
+**Second**, 63 bytes: checksum (requests only), 72, target (1 behind a receiver), 0, 0, command, length, data. Sources of every command: `SENT` in `atk/mod.rs`.
+
+| First | Second | What |
+| --- | --- | --- |
+| `03` | `81` | whether the receiver reaches its mouse |
+| `10` | `4A` | CID and MID |
+| `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
+| `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
+| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `15`, `16` **change** | see below |
+
+**Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
+`83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
+address, length and check bytes of each write, and refuses the left and the right button.
+
+### Settings
+
+A change reads the mouse's numbers and settings, writes only what differs and reads again, up to three times; the change is never sent twice.
+
+| Setting | First protocol: place | Second: command | Rests on (first; second) |
+| --- | --- | --- | --- |
+| Polling rate | `00` | `01` | recording of ATK HUB, OM; ATK Hub, AT |
+| DPI stages | `02`, `04`, `0C`; PAW3955 `1B00` | `02` | the same; the same |
+| Colours of the stages | `2C`, two at a time | closed | recording of ATK HUB, OM |
+| Lift-off: Low, Medium, High | `0A` | `03` | the same as the rate; the same |
+| Lift-off: 0.7 to 1.7 mm | `0A`, 1 to 11 | `03`, 0 to 10 | two separate: GR and OM; ATK Hub, AT |
+| Debounce | `A9` | `16` | as the rate |
+| Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) only `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
+| Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
+| Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
+| Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
+| Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
+
+**Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
+**Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
+**Colours:** only of a mouse with the light that shows the stage, and only when every colour has its right check byte. The colour beside one that changes goes back byte for byte.
+**Lift-off on a scale:** the PAW3950 Ultra and the PAW3955 have numbers 1 to 11 for 0.7 to 1.7 mm. AC has two heights for them. Real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an
+A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
+**Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
+beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
+**A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
+
+**Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app
+and `dcx` say that nobody is known to have tried. What an owner tried is not always offered: see "What stays closed".
+
+| Mouse | CID, MID | Changed by its owner | Source |
+| --- | --- | --- | --- |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, light, buttons | AC, OM |
+| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
+| A9 Ultimate+ | 1,53 | everything it offers, keys on buttons too | GR |
+| VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
+| VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
+| VXE R1 SE+ | 2,31 | rate, stages | AC |
+| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
+| VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
+| VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
+| VXE R1 S NK (second) | 2,9 | everything but keys on buttons | AC |
+| VXE R1 SE+ (second) | 2,22 | rate, stages, buttons | AC |
+| A9 Plus 3.0 (second) | 2,34 | everything but straight lines and keys on buttons | AC |
+
+### What stays closed
+
+- **DPI on PAW3311 and PAW3315, first protocol:** the readings differ and no real mouse settles it.
+- **DPI and lift-off of 1,30:** two versions of ATK HUB name another sensor.
+- **PAW3395SE:** AC counts in steps of 50, OM by a list with gaps. A real R1 SE+ settles it for the list (`12`, `25`, `4B` are 800, 1600, 3200).
+- **PAW3955:** AC reads four bytes, OM, VX and GR six at `1B00`. GR's real mouse settles it.
+- **Lift-off on the PAW3395 Ultra, and on the PAW3950 in the second protocol:** one source has two or three heights, another eleven.
+- **Sleep of the A9 Ultimate+ with 1,39:** see "Sleep" above.
+- **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
+- **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
+- **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
+- **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+
+### Not certain
+
+- **Sleep on other mice of the first protocol:** they too can have a time at `BB`. Nobody measured which of the two counts there, and nothing disagrees with ATK HUB, so its place is used.
+- The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
+
 ## MCHOSE
 
 Mice only. Added 2026-12-26 from published sources; **nothing here was tried by us**. MCHOSE has four protocols; which one a mouse speaks is in
@@ -1605,12 +1803,31 @@ On Linux a rule gives access before anybody can look, and to every program of th
 | `3837:418C`, `3837:4245`, a G3 V2 and its receiver | R: what is on each of the three |
 | `2023:F015`, the 4K receiver of an A5 | W: the whole descriptor; interface 2 by [Klegus/mchose-macos](https://github.com/Klegus/mchose-macos/blob/7fd17a6664c59053de75facee3ee2fce7d631eea/README.md#L138) |
 
-**No rule yet**, because no source shows whether keys come along: `5253:0010`, `0011`, `1011`, `0020`, `0030`, `0031`, `0070`, `00A1`, `00B0`, `00B1`, `00C0`;
+**No rule**, because no source shows whether keys come along: `5253:0010`, `0011`, `1011`, `0020`, `0030`, `0031`, `0070`, `00A1`, `00B0`, `00B1`, `00C0`;
 `3837:1009`, `100A`, `100B`, `100C`, `1014`, `1016`, `1018`, `101C`, `101D`, `1101`, `4010` to `4013`, `4015`, `4016`, `4018`, `4019`, `4021` to `4023`, `4026` to
-`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. Of `3837:1018` a source names some reports of interface 2
-without saying that these are all, and of `3837:100B` one names the collections of the whole mouse but not their interfaces. On Linux the app and `dcx` say why such a mouse is
-not opened, and "Check my device" writes what its interface holds. **One such report without `0001:` or `000c:` in it is enough to add the id to the list.** The helper that ATK mice
-are to get on Linux could serve these ids, too.
+`402A`, `4030` to `4038`, `403A` to `4040`, `4110`, `4150`; `2023:F013`, `F017`, `F019`, `F022`, `F024`, `F026`. Those of protocol 3 are asked by the helper program (below). Of `3837:1018` a source names some reports of interface 2
+without saying that these are all, and of `3837:100B` one names the collections of the whole mouse but not their interfaces. Of the others the app and `dcx` say on Linux why they
+are not opened, and "Check my device" writes what the interface holds. **One such report without `0001:` or `000c:` in it is enough to add the id to the list.**
+
+### Linux: which of them the helper program asks
+
+The program of "Linux: the helper program" above has an entry for these mice (`crates/dc-mouse-helper/src/makers.rs`). It speaks output and input reports with a number, one question and one
+answer, and that is what the V3 mice speak (protocol 3).
+
+- **Cables:** `3837:4026` to `402A`, `4030` to `4038` and `403A` to `4040`, which M HUB lists as mice (H).
+- **Receivers:** `3837:1014`, `1016` and `1018`; `RECEIVERS` in `mchose/models.rs` has the reason of each. **Not `101C` and `101D`:** of those there is only the number in M HUB's list of receivers, with no
+  mouse. No source shows a keyboard behind any of them, and none says that there can be none.
+- **An answer** is report `4D` with 63 bytes, version 1, a checksum that is there and right, the error byte 0, the command of the question and the length that belongs to it; for the DPI also the profile that was
+  asked about. What the mouse says by itself has the command `0600` (A) and is overwritten like a key.
+- **Beside the settings** may be a mouse, a keyboard, system keys and media keys. A report `4D` with any of those in it keeps the interface closed.
+- The helper waits half a second for an answer. An A7 V3 Ultra+ gave all the answers used here in 1 to 3 ms by cable. Its receiver takes one second to say that the mouse is out of reach
+  (O, `src/drivers/mchose/v3-hid.ts` 80-90). That is not waited for: such a mouse is shown as "does not answer", with no level.
+
+| Not asked by the helper | Why |
+|---|---|
+| Protocol 1 by cable, and behind `3837:1009`, `100A`, `100B`, `100C` | feature reports: a question is written, and after 90 ms the answer is fetched while the interface stays open |
+| Protocol 4 by cable, and behind `2023:F013`, `F024` | the same, with 35 ms |
+| A7e and A7e Pro (`3837:4012`, `4013`) | reports without a number, so a key could not be told from an answer |
 
 ### Commands
 

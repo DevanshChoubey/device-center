@@ -8,7 +8,7 @@ mod rig;
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
     Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, LightEffect, LightZone,
-    Limits, NO_ACCESS,
+    Limits, NO_ACCESS, SENDS_KEYS_TOO,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -786,6 +786,34 @@ fn a_device_that_was_never_read_names_no_setting() {
             "Waiting for the mouse to say which settings it has.",
         ],
     );
+}
+
+// An ATK, VXE or VGN mouse on Linux and macOS. No rule file or permission would help, so none is named.
+#[cfg(not(windows))]
+#[test]
+fn a_mouse_that_is_left_alone_says_why_and_nothing_to_do() {
+    let mut s = unread(mouse(), InputState::NoAccess);
+    s.ids = (0x373B, 0x101B);
+    s.peripheral.batteries[0].reading = Reading::Unsupported {
+        reason: SENDS_KEYS_TOO.to_owned(),
+    };
+    let (rig, _) = page(s);
+    let (title, _) = SENDS_KEYS_TOO.split_once(". ").unwrap();
+    assert!(rig.has(&format!("{title}.")));
+    let told = |what: &str| painted(&rig).iter().any(|t| t.contains(what));
+    assert!(told("no access"), "{:#?}", painted(&rig));
+    // Not softer than it is: what happens to the keys on Linux, and that nothing is opened on macOS.
+    #[cfg(target_os = "linux")]
+    for said in [
+        "with the keys that its buttons press",
+        "Such keys can reach the helper",
+        "they never reach Device Center.",
+    ] {
+        assert!(told(said), "{said}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    assert!(told("what is typed is never read."));
+    assert!(!told("60-device-center-input.rules") && !told("Unplug"));
 }
 
 fn without_settings(mut s: InputSnapshot) -> InputSnapshot {

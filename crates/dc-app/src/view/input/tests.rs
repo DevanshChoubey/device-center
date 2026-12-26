@@ -78,6 +78,7 @@ fn removing_a_stage_keeps_the_one_in_use() {
         takes: RAZER,
         most: 5,
         always: None,
+        fixed: false,
         enabled: true,
         line: WriteLine::None,
         retry: None,
@@ -92,6 +93,11 @@ fn removing_a_stage_keeps_the_one_in_use() {
         ..row.clone()
     };
     assert_eq!((five.removed(&now, 0), five.added(&now)), (None, None));
+    let fixed = StagesRow {
+        fixed: true,
+        ..row.clone()
+    };
+    assert_eq!((fixed.removed(&now, 0), fixed.added(&now)), (None, None));
     assert_eq!(row.choose(1), None, "it is in use");
     assert_eq!(row.save(&now), None, "nothing is changed");
     let fast = list(&[20_000], 0);

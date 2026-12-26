@@ -341,6 +341,7 @@ impl Has {
             | InputField::Brightness(_) => true,
             InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::MotionSync
@@ -381,6 +382,7 @@ impl Has {
             | InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::MotionSync
@@ -426,6 +428,7 @@ impl Has {
                 | InputField::PollingRate
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
+                | InputField::StageColours
                 | InputField::ArrowSwap
                 | InputField::StraightLines
                 | InputField::MotionSync
@@ -453,6 +456,7 @@ impl Has {
 
     fn limits(&self, field: InputField) -> Limits {
         let dpi = |stages| Limits::Dpi {
+            fewest: 1,
             min: DPI_MIN,
             max: self.dpi_max,
             step: 1,
@@ -489,6 +493,7 @@ impl Has {
             },
             InputField::Debounce
             | InputField::Sleep(_)
+            | InputField::StageColours
             | InputField::ArrowSwap
             | InputField::StraightLines
             | InputField::MotionSync

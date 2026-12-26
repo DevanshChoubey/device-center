@@ -159,6 +159,28 @@ pub(super) const WITHOUT_KEYS: &[((u16, u16), &str)] = &[
     ((OWN, 0x4245), G3_INTERFACES),
     ((FIRST, 0xF015), wang!("PROTOCOL.md#L195")),
 ];
+/// The receivers of V3 mice, and what shows that each is a mouse's own and not one that keyboards use, too. The program
+/// that opens an interface which may have keys on it takes no receiver that is not here (`dc-mouse-helper`). Left out: 101C and
+/// 101D, of which there is no more than the number in the list of receivers of M HUB's page for mice.
+#[rustfmt::skip]
+pub static RECEIVERS: &[(u16, u16, &str)] = &[
+    (OWN, 0x1014, "M HUB has it for twelve mice: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 42-53; a K7 V2 Ultra+ used behind it: `mitsimi/mchose-tray` `f76a748b`, `PROTOCOL.md` 9"),
+    (OWN, 0x1016, "M HUB has it for the V7 and the G3 V3: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 54, 55; a V7 used behind it: `daenmax/mchose-v7-tray-battery` `68273e91`, `README.md` 177"),
+    (OWN, 0x1018, "M HUB has it for twelve mice: `Vex9th/mouse-control` `f59925ac`, `docs/MCHOSE_PROTOCOL.md` 42-53; an A7 V3 Ultra+ recorded behind it: `OpenMouse` `da38edb5`, `docs/mchose-protocol.md` 743"),
+];
+
+/// Whether on Linux the helper program asks `model`. Only V3 mice speak in numbered output and input reports, which is what
+/// it speaks; every other protocol of these mice has feature reports, or reports without a number.
+pub(super) fn through_helper(model: &Model) -> bool {
+    let ids = (model.vendor, model.product);
+    let a_mouse = match model.plug {
+        Plug::Cable => true,
+        Plug::Receiver => RECEIVERS.iter().any(|r| (r.0, r.1) == ids),
+        Plug::Bluetooth => false,
+    };
+    model.variant == V3 && a_mouse && keys_not_known(model)
+}
+
 /// What is on each of the three interfaces of a G3 V2 and of its receiver.
 const G3_INTERFACES: &str = "https://github.com/hadoooooouken/M-RustHub/blob/af046a5e94bd7a8bc1897c24fc2b1609f703a496/docs/protocol_buttons.md#L21";
 

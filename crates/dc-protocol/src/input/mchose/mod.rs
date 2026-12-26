@@ -19,7 +19,8 @@ mod talk;
 pub mod v3;
 
 pub use battery::Battery;
-pub use models::MODELS;
+pub use models::{MODELS, RECEIVERS};
+pub use v3::is_answer;
 
 use models::{linux, openmouse, wang};
 
@@ -48,6 +49,12 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
 #[must_use]
 pub fn keys_not_known(model: &Model) -> bool {
     models::keys_not_known(model)
+}
+
+/// Whether on Linux the helper program asks `model`.
+#[must_use]
+pub fn through_helper(model: &Model) -> bool {
+    models::through_helper(model)
 }
 
 macro_rules! l7 {

@@ -6,7 +6,7 @@
 //! there, or that nobody can read now, says from when it is and is never drawn as low.
 
 use dc_api::DeviceSnapshot;
-use dc_api::input_devices::{KEYS_NOT_KNOWN, NO_ACCESS, NO_ACCESS_SHORT};
+use dc_api::input_devices::{NO_ACCESS_SHORT, says_no_access};
 use dc_api::peripherals::{
     Charge, Kind, Level as Word, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
@@ -442,9 +442,7 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         .batteries
         .iter()
         .map(|b| match &b.reading {
-            Reading::Unsupported { reason }
-                if [NO_ACCESS, KEYS_NOT_KNOWN].contains(&reason.as_ref()) =>
-            {
+            Reading::Unsupported { reason } if says_no_access(reason) => {
                 no_access(b.part, several, reason)
             }
             reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {

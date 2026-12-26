@@ -137,6 +137,32 @@ buttons are there for all four in 0.1.25.
 - **Lights** have no brightness, period or power-saving light here. On a G502 X Plus the makers' own animation ends with the first change and comes back with "Put every original back".
 - **The lift-off distance** is one for all DPI stages. When they differ, or another program set another number, it is not shown.
 
+## ATK, VXE and VGN
+
+Added 2026-12-26. Which rows a mouse has comes from its sensor and from what ATK HUB, the maker's web app, lists for it; the sources, the numbers of
+each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "ATK, VXE and VGN". By cable and by receiver it is the same, but the
+system matters. **Windows:** all of it. **Linux:** all of it with the helper program that the `.deb` installs, because the settings come together with the keys that the buttons press; the VXE R1 NK
+by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of this was tried on a real mouse by us.
+
+| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Lift-off |
+|---|---|---|---|---|---|---|---|---|
+| VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes |
+| VXE R1 Pro Max | yes | yes | yes | yes\* | yes\* | yes [1] | yes | yes |
+| VXE R1 SE+ (2,31) | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* |
+| VXE R1 NK, second protocol | yes | yes | yes | yes | keys yes, media read | no | yes | yes |
+| ATK X1 Pro Max | yes | yes | yes | yes\* | yes\* | yes\* | yes | yes |
+| ATK A9 Ultimate+ (1,53) | yes | yes | yes | yes | yes | – | yes [6] | yes, 0.7 to 1.7 mm |
+| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | yes, 0.7 to 1.7 mm [3] |
+| Dragonfly F1 Pro and the rest of the list, first protocol | yes | yes\* [4] | yes\* | yes\* | yes\* | yes\*, where ATK HUB lists one | yes\* | yes\*, or no [2] |
+| the rest of the list, second protocol | yes | yes\* [5] | yes\* | yes\* | keys yes\*, media read | no | yes\* | yes\*, or no [2] |
+
+1. Not shown while the mouse says "breathing" and "off" at once.
+2. A PAW3395 Ultra, or a PAW3950 in the second protocol: the sources disagree on its heights.
+3. The mouse forgets it when it is switched off; the app says so.
+4. Not with a PAW3311 or PAW3315.
+5. The number of stages stays as it is, and there is no button to change it.
+6. The time after which its radio sleeps, 10 seconds to 4 minutes. The A9 Ultimate+ with the numbers 1,39 shows no sleep time.
+
 ## MCHOSE
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the
@@ -177,9 +203,13 @@ same unless a note says otherwise.
 6. The mouse does not say which model it is through its receiver. With the cable the DPI can be changed.
 7. The two sources for the first A5 ask for them with different commands; of the G3 V2 the source says that only the Pro has them.
 
-**On Linux** only these are opened today: an L7, M7, A7, A7 V2, K7 Ultra or A5 V3 through the receivers `5253:1020`, `5253:1021` and `3837:1001`, a G3 V2, and a first A5 through its 4K
-receiver. Of the others no source shows whether what their buttons type comes along with the settings, so they get no access rule. The app says so, and one report from "Check my device"
-is enough to add one. Windows and macOS have no such limit; macOS looks at each mouse before it opens it.
+**On Linux** these work today:
+
+- with the helper program that the `.deb` installs: the V3 family (A7 V3, A5 V3 Pro and Ultra+, K7 V2, K5, R7, V7, G3 V3) by cable, and through the receivers `3837:1014`, `1016` and `1018`;
+- without it: an L7, M7, A7, A7 V2, K7 Ultra or A5 V3 through the receivers `5253:1020`, `5253:1021` and `3837:1001`, a G3 V2, and a first A5 through its 4K receiver.
+
+Of the others no source shows whether what their buttons type comes along with the settings. The app says so, and one report from "Check my device" is enough to change it. Windows has no such
+limit, and macOS looks at each mouse before it opens it.
 
 ## What the makers' programs do beyond this
 

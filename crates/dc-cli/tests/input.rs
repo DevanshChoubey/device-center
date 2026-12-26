@@ -82,6 +82,7 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
         offer(
             InputField::Dpi,
             Limits::Dpi {
+                fewest: 1,
                 min: 100,
                 max: 30_000,
                 step: 50,
@@ -425,6 +426,48 @@ fn check_reports_a_mouse_on_usb_too() {
     let (code, report, _) = run("device 1532 00ab\ndenied\n", &["check", NAME]);
     assert_eq!(code, 1);
     assert!(report.contains("does not let this app open it"), "{report}");
+}
+
+// An ATK, VXE or VGN mouse on Linux and macOS: no rule file would help, so none is named.
+#[cfg(not(windows))]
+#[test]
+fn a_mouse_that_is_left_alone_says_why() {
+    let why = dc_api::input_devices::SENDS_KEYS_TOO;
+    for args in [
+        &["list"][..],
+        &["status", "VXE mouse receiver"],
+        &["set", "VXE mouse receiver", "polling-rate", "500"],
+    ] {
+        let (code, _, err) = dcx("device 3554 f58a\ndenied\n", args);
+        assert_eq!((code, err), (1, format!("{why}.\n")), "{args:?}");
+    }
+}
+
+// The mouse behind it answers who it is and its battery; the settings are made up.
+#[cfg(target_os = "linux")]
+#[test]
+fn status_says_what_happens_to_the_keys_of_such_a_mouse() {
+    let start = "made-up settings
+device 3554 f58a
+out 08 03 00*14 4a
+in 08 03 00*3 04 01 00*9 45
+out 08 10 00*14 3d
+in 08 10 00*3 03 02 08 00*8 30
+out 08 04 00*14 49
+in 08 04 00*3 04 50 00 0f a0 00*6 46
+";
+    let values = [is(InputSetting::PollingRate(500))];
+    let ask = "out 08 03 00*14 4a\n";
+    let recording = format!("{start}{ask}{}", answer(&values));
+    let (code, out, err) = dcx(&recording, &["status", "VXE R1 PRO"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = dc_api::input_devices::THROUGH_HELPER;
+    assert!(out.contains(text), "{out}");
+    let (_, out, _) = dcx(
+        &format!("{START}{ASK}{}", answer(&values)),
+        &["status", NAME],
+    );
+    assert!(!out.contains("helper"), "{out}");
 }
 
 #[test]
