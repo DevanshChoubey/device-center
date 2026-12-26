@@ -1202,7 +1202,8 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
 - **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
 - **INZONE Buds** have three batteries. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
-- The footnote of each says that nobody is known to have tried the changes, in dc-api's words.
+- The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "We know of nobody who has tried these
+  changes on this model yet." where none does (the PlayStation dongle of the Maxwell 2).
 
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 

@@ -15,8 +15,8 @@ const HEADSET = {
   no: (title, text) => ({ type: "value", title, value: null, sub: text }),
   /* Sidetone of a headset whose loudest level is max. */
   own: (value, max) => ({ ...HEADSET.loud(), value, min: 0, max, words: v => v === "0" ? "Off" : `${v} of ${max}` }),
-  /* Nobody is known to have tried a change on the model: dc-api's words, after the usual line. */
-  untried: "Every setting shows what the headset last confirmed. It is read once a minute. We know of nobody who has tried these changes on this model yet. A change counts only when the headset confirms it.",
+  /* Others changed these settings on a real one of the model, but nobody with this app: dc-api's words, after the usual line. */
+  untried: "Every setting shows what the headset last confirmed. It is read once a minute. Others have changed these settings on this model, but nobody has yet with Device Center. A change counts only when the headset confirms it.",
   /* The balance of game and chat as a slider: g is all game, c all chat, m the middle. */
   mix: (value, max, step) => ({ type: "slider", key: "mix", title: "Balance", sub: "Left is more game, right is more chat", value, min: 0, max, step,
 words: v => +v === max / 2 ? "Even" : `${+v < max / 2 ? "Game" : "Chat"} +${Math.abs(v - max / 2) / step}` }),
