@@ -1444,8 +1444,8 @@ function renderInner() {
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
     if (d.input) { bar.innerHTML = S.sub ? TRY.open() ? TRY.bar(d) : INP.bar(d) : devBar(d); page.innerHTML = S.sub ? TRY.open() ? TRY.sub(d) : INP.sub(d) : TRY.page(d, INP.page(d)); }
     else if (S.sub) {
-      bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
-      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
+      bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub] || "Try it"}</span>`;
+      page.innerHTML = TRY.open() ? TRY.sub(d) : d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = devBar(d);
       page.innerHTML = KIT.pages[d.id] ? TRY.headset(d, pageKit(d)) : d.id === "walk" ? pageWalk(d) : d.id === "oppo" ? pageOppo(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);

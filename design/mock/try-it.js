@@ -98,6 +98,30 @@ const TRY = (() => {
       + HROWS.map(([g, t, s, all]) => fgrp(g, [sendRow([t, s, all, "", ""], 1)])).join("") + was.slice(at, end)
       + `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`; };
 
+  /* ---------- Try it on earbuds and headphones: the same pages, with their own words ---------- */
+  const BUDS = "hwse", bgo = go;
+  const bhead = `<div class="home-head chk-head"><h1>Try it: equalizer</h1></div>`;
+  const BREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: HUAWEI FreeBuds SE 2\nFirmware: 5.0.0.110\nSetting: equalizer\nNot certain: only one project shows how to choose the presets\n\nBefore: default\nSent: 2B 49: 01 01 09\nAnswered: voices\nThe person said: yes, after 11 s\nPut back: no, it was kept`;
+  const bstart = loud => `${bhead}<p class="chk-lead">You can find out on your own earbuds whether Device Center can set this. No harm from it is known on these earbuds or ones like them.</p>
+    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">Only one project shows how to choose the equalizer presets of this model. No second source confirms it.</span></span></div>`])}
+    ${fgrp("What will happen", [step(1, "The old value is saved", "What the earbuds have now is kept on this computer."), step(2, "One change is sent", "Another of the device's own presets is to be chosen. Turn the volume down first: another equalizer preset can sound louder. Then play some music, so that you can hear it."),
+      step(3, "The device is asked whether it has it", "If not, the old value goes back at once."), step(4, "You say whether it worked", "You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.")])}
+    ${loud ? note("warn", "<b>It can't be tried now.</b> Noise cancelling is on already. Turn it off on the earbuds first, then try again: a trial only ever makes it quieter. Nothing was sent.") : ""}
+    ${acts([bgo("sending:ask:", "Try it", "primary"), `<button class="btn" data-go="dev:${BUDS}">Cancel</button>`])}
+    <p class="footnote">If the connection or the computer fails in the middle, Device Center offers to put the old value back the next time it starts.</p>`;
+  const bpages = {
+    start: () => bstart(false), loud: () => bstart(true),
+    ask: () => `${bhead}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Does your music sound different now?</span><span class="row-sub">The device says that it has the new value. Only you can hear whether it does what it should.</span></span></div>`,
+      `<div class="status-line" role="timer"><span>The old value goes back in 21 seconds.</span></div>`])}${acts([bgo("yes", "Yes, keep it"), bgo("no", "No, put it back")])}<p class="footnote">Not sure? Choose No. You can try it again.</p>`,
+    no: () => `${bhead}${note("info", "<b>The old value is back.</b> The earbuds say: default.")}${acts([...files(true), `<button class="btn" data-go="dev:${BUDS}">Back to the device</button>`])}${report(BREPORT.replace("yes, it worked", "no, it did not work").replace("yes, after", "no, after").replace("no, it was kept", "yes; read again: default"))}`,
+    yes: () => `${bhead}${note("info", "<b>It works, and it stays.</b> You can now choose a preset on the page of this device. This is for your earbuds with the firmware they have now: after an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${BUDS}">Back to the device</button>`, ...files(false)])}${report(BREPORT)}`
+  };
+  /* Below the settings: what can be tried; once it is open, its values, and the way to close it. */
+  const budsPage = was => { const k = at(); if (!k) return was;
+    const mine = k === "open" ? fgrp("Opened by you", [chips("Equalizer", "For these earbuds with firmware 5.0.0.110.", ["Default", "Bass", "Treble", "Voices"], "Voices"), `<div class="row noicon"><span class="row-main"><span class="row-sub">The one that is marked is what the device last said it has.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`])
+      : fgrp("Not certain on this model", [k === "close" ? closed : "", `<div class="row noicon"><span class="row-main"><span class="row-title">Equalizer</span><span class="row-sub">It is not certain how to set it on this model. Find out on your earbuds: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`]);
+    const end = was.lastIndexOf('<div class="group-title">'); return was.slice(0, end) + mine + was.slice(end); };
+
   /* ---------- Nine settings ---------- */
   const link = (title, sub, k) => row({ title, sub, link: true, go: k });
   const chips = (title, sub, all, cur) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div><div class="f-pick"><span class="chips">${all.map(v => `<button class="chip" aria-pressed="${v === cur}">${v}</button>`).join("")}</span></div>`;
@@ -147,10 +171,11 @@ const TRY = (() => {
     return extra[d.id] ? put(extra[d.id]()) : was;
   };
   const open = () => S.sub === "try" && !!at() || !!subs[S.sub];
-  const sub = () => subs[S.sub] ? subs[S.sub]() : (pages[at()] || pages.start)();
+  const sub = d => subs[S.sub] ? subs[S.sub]() : d && d.id === BUDS ? (bpages[at()] || bpages.start)() : (pages[at()] || pages.start)();
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${TITLES[S.sub] || "Try it"}</span>`;
   document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-sub=try]")) S.sub = "try"; }, true);
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
+  const b = (k, sub) => ({ view: "device", dev: BUDS, ...(sub ? { sub: "try" } : {}), f: { try: k } });
   const t = k => sc(KEYS, { try: k }, { sub: "try" }), n = (dev, f, o) => sc(dev, { nine: "1", ...f }, o);
   const scenes = {
     "Try it": {
@@ -160,6 +185,9 @@ const TRY = (() => {
       "try-open": ["The setting is open", sc(KEYS, { try: "open", [KEYS + ".light.keys"]: "static/2f6bff/2" })], "try-closed": ["Closed again", sc(KEYS, { try: "close" })],
       "try-crash": ["After a crash: Home", sc(KEYS, { try: "crash" }, { view: "home" })], "try-crash-page": ["After a crash: the page of the keyboard", sc(KEYS, { try: "crash" })],
       "try-crash-back": ["After a crash: putting it back", sc(KEYS, { try: "crashback" }, { view: "home" })], "try-crash-stuck": ["After a crash: not connected", sc(KEYS, { try: "crashstuck", "in.state": "unplugged" }, { view: "home" })] },
+    "Try it on earbuds and headphones": {
+      "try-buds": ["The row on their page", b("row")], "try-buds-start": ["Before it starts", b("start", 1)], "try-buds-loud": ["Noise cancelling is on: nothing is tried", b("loud", 1)], "try-buds-ask": ["Did it work?", b("ask", 1)],
+      "try-buds-no": ["No: the old value is back", b("no", 1)], "try-buds-yes": ["Yes: open on these earbuds", b("yes", 1)], "try-buds-open": ["The setting is open", b("open")] },
     "Send: a device that never answers": {
       "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },
     "Nine settings": {
@@ -169,5 +197,5 @@ const TRY = (() => {
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };
-  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : d.id === BUDS ? budsPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
 })();

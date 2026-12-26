@@ -1922,6 +1922,7 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | The old value could not be put back | `try-stuck` |
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
+| Try it on earbuds and headphones: the same pages with their words; a trial of noise control that does not start because noise cancelling is on; the open setting with its values | `try-buds*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 
