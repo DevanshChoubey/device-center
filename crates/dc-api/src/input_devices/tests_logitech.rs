@@ -751,6 +751,9 @@ fn the_same_keys_in_the_same_place_are_one_macro_with_the_newest_name() {
     store("Old");
     mouse.with(|m| (m.profile, m.macros) = before);
     rig.service.read_keys(rig.id).wait().unwrap();
+    // The macros may have been read by themselves before the memory changed. By that reading the place is not free, and "New"
+    // rightly goes to the next one.
+    rig.service.read_macros(rig.id).wait().unwrap();
     store("New");
     let all = stored();
     let names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
