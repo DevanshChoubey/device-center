@@ -115,7 +115,7 @@ fn hyperx_frames() -> [Taken; 5] {
 }
 
 /// The Maxwells, the INZONE and the Razer headsets: they have a guard of their own.
-const OTHER_FRAMES: [(u16, u16); 24] = [
+const OTHER_FRAMES: [(u16, u16); 25] = [
     (0x3329, 0x4B19),
     (0x3329, 0x4B18),
     (0x3329, 0x4B28),
@@ -136,6 +136,7 @@ const OTHER_FRAMES: [(u16, u16); 24] = [
     (0x1532, 0x053A),
     (0x1532, 0x0555),
     (0x1532, 0x0583),
+    (0x1532, 0x1014),
     (0x9886, 0x002C),
     (0x9886, 0x0015),
     (0x046D, 0x0B1C),
@@ -480,7 +481,7 @@ fn linux_opens_only_what_a_source_lists() {
             // Nor of the Razer receivers with remote mode, but for the 0552.
             [
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
-                | 0x0555,
+                | 0x0555 | 0x1014,
             ]
             | [0x0583, 0x0A49] => LinuxRule::Without,
             // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.

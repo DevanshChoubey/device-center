@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Forty-four models are read. Since 2026-12-26 sidetone can be changed on twenty-eight, the power-off timer on twenty-seven, noise control on three. The game and chat
+**Result.** Forty-five models are read. Since 2026-12-26 sidetone can be changed on twenty-eight, the power-off timer on twenty-seven, noise control on three. The game and chat
 balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds and the Razer BlackShark V3 Pro, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -164,7 +164,7 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 | function key | `6A` | 0577, 057A | 0 game and chat, 1 sidetone, 2 footsteps, 3 Bluetooth volume |
 
 - **One number does different things on different models** (`66` is the voice prompts of a V3), so each has a list of its own (`guard/razer.rs`, `LISTS`).
-- **A V3 and a V3 Pro are asked once.** Asking for the battery every two seconds broke the radio link of a real one and restarted the headset (OR L1749-L1752, L1857-L1870). So the dongle stays open and is only listened to; it is asked at the start, when the headset
+- **A V3 and a V3 Pro are asked once,** and for the battery at most once a minute, also when the link comes and goes or the dongle is opened again. A setting that says `FF` was read before the link was up and is not known (OR `razer_blackshark_v3_prime_caches`, which reads each setting without a value). Asking for the battery every two seconds broke the radio link of a real one and restarted the headset (OR L1749-L1752, L1857-L1870). So the dongle stays open and is only listened to; it is asked at the start, when the headset
   says that it is back, and for a setting that is changed. A refresh asks nothing. OR and another reader (WardenPro/blackshark-battery-tray `7b44256`) differ on whether a V3 answers the battery question at all: `FF` is "not known yet".
 - **A change** counts when it is read again. Sidetone gets its level before it is switched on.
 - **Linux** opens interface 3 of the HyperSpeed and the Barracuda X Chroma (HaloBattery `ee15d11`, `docs/protocols.md`, "Razer Barracuda X Chroma", two owners; what is on it: SY L5-L12) and interface 5 of a V3 and V3 Pro. Media keys, telephone buttons and the chip maker's service channel (page FF13, which writes the firmware) are on the same interface; no keyboard. Our guard sends nothing to that channel.
@@ -219,7 +219,7 @@ headset does not answer (HA L46-L47).
 | equalizer preset | `6C`, `67` | 4 | 1 to 3 |
 
 - **A generation 4 is asked first whether its headset is on:** its base keeps the last level (HA L270-L291).
-- **A generation 3, a generation 5 and an A50 X do not say that the headset is off.** So the app says "Base answers", never "On", and that the values may be the last ones.
+- **A generation 3, a generation 5 and an A50 X do not say that the headset is off.** So the app says "Base answers", never "On", and that the values may be the last ones; after the level stands "may be off". A low battery warns there only once the level went down since it was first read.
 - **An answer does not name its question**, only the counter and, for some, the first bytes; and every open program sees every answer. EF always sends counter 0, so we use 1 to 3.
 - **A change is live only:** it lasts until the base loses power. The page and `dcx` say so. Before a change the value is read; if that fails, nothing is sent. After it, it is read again, the preset up to eight times, because the base says the old one for a while (HA L410-L422).
 - **Never sent:** `61` (it saves everything, also what other programs changed); `63` (bands; the short form is that of an A20); `64` on a generation 3, which wants 12 bytes; `74` and `75` on a generation 4 (the sources do not agree what they do); `DA`. Levels above 100 are refused, because the base takes them.
@@ -250,18 +250,22 @@ receiver says after each report whether it took it (`O`) or is busy (`F`).
 | a value | `08`, `03 number 00 00` | all | `number 01 count values`; `02` in place of `01` is something nobody asked for |
 | changing one | `08`, `04 number+80 00 01 value` | see below | |
 
-Numbers: `21` battery in percent, `2A` charging, `13` equalizer preset (0 default, 7 game, 8 music, 9 movie, `FF` custom), `18` sidetone on, `19` its level, `27` block Bluetooth calls, `2C` power-off timer in minutes.
+Numbers: `21` battery in percent, `2A` charging, `13` equalizer preset (0 default, 7 game, 8 music, 9 movie, `FF` custom; on a V2 Pro no 0, and `FA` to `FE` for esports, which are shown and not offered), `18` sidetone on, `19` its level, `27` block Bluetooth calls, `2C` power-off timer in minutes.
 
-- **Remote mode is off again in every way out:** after the answers, after an error, after no answer, and when the app closes; a test checks each. Nothing reads whether it is on, so that it is off is not proven. If the app is killed in between, the next reading switches it off. While Synapse runs, too, this
-  can take the mode away from it; nobody has tried that.
+- **Remote mode is off again in every way out:** after the answers, after an error, after no answer, and when the app closes; a test checks each.
+- **Whether it is on cannot be read, but a headset answers only while it is.** So one question goes out before it is switched on. With an answer it is on already. When another program is heard as well, it is that program's and is left alone. When nobody is heard it may be left over from us (the app was killed): it is switched off once;
+  if it is on again at the next reading, it is not ours and stays. That a program that is silent at that moment uses it cannot be seen.
 - **It is asked seldom:** every five minutes, and when its page is opened, but not twice in a minute. All questions go in one remote mode. A Barracuda X is asked first whether its headset is there, which needs no remote mode; when it is not, the mode is not touched.
 - **A BlackShark V2 Pro loses its first frame after 0.3 seconds of silence** (OP `driver/razerblackshark_driver.c` L97-L235). So remote mode is switched on before every question, up to three times, and off twice.
+- **A preset of a V2 Pro** goes out in the order of Synapse, each frame after remote mode: ask `1E`, change `1D` to 1 (the ordinary family), change `13` (OP `blackshark_apply_preset_verified`; victor141516/razed `be0cf85`, `src/dev.rs` L212-L278). It can end on the last preset of the family; then all of it goes out again, four times at
+  most. Nothing reads `1D` back; it is sent only here, and the preset that is read confirms it.
 - **No answer is "no answer", not "off"**, but for a Barracuda X.
 - **Linux** opens interface 3 of the `0552` only: beside this it carries volume and other media keys, and no keyboard (RB `docs/FIRMWARE_ANALYSIS.md` L100-L116). Of the others nobody lists what is on the interface.
 - **Never sent:** every report that is not such a frame (`41` to `44`, `C2`, `D1`, `D2`: they restart the receiver or write its memory), the groups `06` and `07` (storage, reset, pairing), `F0` and `E5` of group `0E` (pairing), and of the headset `2D` (Bluetooth addresses), `14`, `15`, `16`, `56`, `66`.
-- **Left out:** the bands of the equalizer; sidetone of a Barracuda X (RB heard nothing); every setting of the `053C`, which cannot be read back; the switch of the sidetone and the microphone modes of the `0584`, the same; the presets of a BlackShark V2 Pro (two more commands go before, and neither can be read
-  back); every setting of the receiver `054E` and of a Barracuda Pro (no source).
-- **Not built:** the receiver `054E` (one project, only its level); BlackShark V2 Pro for PlayStation (`1014`: remote mode needs one more command, whose bytes were not noted); BlackShark V2 Pro of 2020 (`0528`: one source for what its states mean); Kraken V3 Pro (a serial port).
+- **Left out:** the bands of the equalizer; sidetone of a Barracuda X (RB heard nothing); every setting of the `053C`, which cannot be read back; the switch of the sidetone and the microphone modes of the `0584`, the same; every setting of the receiver `054E` and of a Barracuda Pro (no source).
+- **BlackShark V2 Pro for PlayStation** (`1014`; Sapd/HeadsetControl `580e62d`, `lib/devices/razer_blackshark_v2_pro_ps.hpp`, which names Razer's updater and the headset's firmware 1.0.7: **official**) is never put in remote mode: that needs a command of group `06`, which the updater uses. It tells its battery by itself, when it is
+  switched on and when the level changes. So its dongle stays open and is listened to, and only `0E`, `01 E6` goes out, once a minute: whether a headset is linked. Until it has told a level there is none.
+- **Not built:** the receiver `054E` (one project, only its level); BlackShark V2 Pro of 2020 (`0528`: one source for what its states mean); Kraken V3 Pro (a serial port).
 
 ## Not built yet on 2026-12-26
 
@@ -311,6 +315,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Razer Barracuda, newer receiver | 1532:0584 | read, % | **change**, 0 to 15 | **change**, never or 15 to 60 minutes | – | NM: both |
 | Razer Barracuda Pro | 1532:053A | read, % | not offered: no source | not offered, same | – | HB: battery |
 | Razer BlackShark V2 Pro (2023) | 1532:0555; 0583 and 0A49, not tried on these | read, % | **change**, 0 to 10 | **change**, never or 15 to 60 minutes | – | OP: every change |
+| Razer BlackShark V2 Pro for PlayStation | 1532:1014 | told, % | not offered: no source | not offered, same | – | HeadsetControl: battery |
 | Astro A50, generation 4 | 9886:002C | read, % | **change**, 0 to 100 | not offered: contradictory | read | EF, AC and HA: every change |
 | Astro A50, generation 3 | 9886:0015 | read, % | **change**, 0 to 100 | not offered: no source | read | OA: every change, put back |
 | Astro A50, generation 5 | 046D:0B1C | read, % | not offered: not shown to be read back | not offered, same | read | HG: battery |
@@ -347,7 +352,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
-| Razer with remote mode | 3; any (053A: not written down) | FF00:0001 (0552, 053C, 053A: any usage) | 01 (0552, 053C, 053A), 02 | RB, BX, TT, NM, HB, OP |
+| Razer with remote mode | 3; any (053A: not written down) | FF00:0001 (0552, 053C, 053A: any usage) | 01 (0552, 053C, 053A), 02 (the others, and 1014) | RB, BX, TT, NM, HB, OP |
 | Astro A50 | 6 (generations 3 and 4), 8 (5 and A50 X) | FF32:0074 | 02 | EF, AC, OA; HG |
 | Razer BlackShark V3 X | 0 | FF82:0001 | 07, a feature report | EV, OX |
 | HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |

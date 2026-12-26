@@ -151,6 +151,7 @@ fn one_in_the_systems_list_of_batteries_is_shown_there() {
 
     let address = "02:00:00:00:00:02";
     let entry = |id| Peripheral {
+        presence: crate::peripherals::Presence::Told,
         id,
         name: Some("Another Name".to_owned()),
         kind: Kind::Mouse,

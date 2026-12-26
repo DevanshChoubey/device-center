@@ -213,6 +213,9 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             for (label, text) in lines(&s) {
                 say(&render::value_line(label, &text))?;
             }
+            if let Some(text) = s.about_its_battery() {
+                say(text)?;
+            }
             if let Some(text) = s.about_its_base() {
                 say(text)?;
             }
@@ -570,7 +573,12 @@ fn batteries(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
 }
 
 fn battery(s: &HeadsetSnapshot) -> String {
-    s.battery().map_or_else(String::new, battery_text)
+    let text = s.battery().map_or_else(String::new, battery_text);
+    if s.state == HeadsetState::On && s.may_be_off() {
+        format!("{text} \u{b7} may be off")
+    } else {
+        text
+    }
 }
 
 fn battery_text(reading: &Reading<PeripheralBattery>) -> String {

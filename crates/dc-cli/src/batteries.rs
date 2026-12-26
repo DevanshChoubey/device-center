@@ -400,13 +400,13 @@ fn other_block(p: &Peripheral) -> Block {
         || format!("{} {}", kind(p.kind), p.id.short()),
         render::printable,
     );
-    block(
-        p.id,
-        name,
-        kind(p.kind),
-        &render::link(p.link),
-        &p.batteries,
-    )
+    let link = render::link(p.link);
+    let link = if p.may_be_off() && matches!(p.link, dc_core::LinkState::Connected { .. }) {
+        format!("{link} \u{b7} may be off")
+    } else {
+        link
+    };
+    block(p.id, name, kind(p.kind), &link, &p.batteries)
 }
 
 fn block(
@@ -530,6 +530,7 @@ mod tests {
 
     fn peripheral(n: u8, name: &str, reading: Reading<PeripheralBattery>) -> Peripheral {
         Peripheral {
+            presence: dc_api::peripherals::Presence::Told,
             id: DeviceId::from_bytes([n; 16]),
             name: (!name.is_empty()).then(|| name.to_owned()),
             kind: Kind::Mouse,

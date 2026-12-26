@@ -23,7 +23,7 @@ pub use dc_protocol::headsets::Balance;
 use crate::input_devices::NOT_TRIED_START;
 #[cfg(feature = "desktop")]
 use crate::peripherals::peripheral_id;
-use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
+use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Presence, Source};
 use crate::session::reading::update;
 
 mod service;
@@ -208,6 +208,8 @@ pub enum Asked {
     EveryFiveMinutes,
     /// Once when it is switched on. Then it tells its battery by itself: asking often breaks its radio link.
     Once,
+    /// Never: it tells its battery when it is switched on and when the level changes.
+    Never,
 }
 
 /// A further setting of a headset, and what it is set to.
@@ -324,6 +326,11 @@ impl HeadsetSnapshot {
     fn new(id: dc_core::DeviceId, model: &Model, product: u16) -> Self {
         Self {
             peripheral: Peripheral {
+                presence: if model.tells_when_off() {
+                    Presence::Told
+                } else {
+                    Presence::MayBeOff
+                },
                 id,
                 name: Some(name_of(model)),
                 kind: Kind::Headset,
@@ -373,6 +380,8 @@ impl HeadsetSnapshot {
                 Asked::Once
             } else if model.family == Family::RazerRemote {
                 Asked::EveryFiveMinutes
+            } else if model.family == Family::RazerTells {
+                Asked::Never
             } else {
                 Asked::EveryMinute
             },
@@ -407,6 +416,17 @@ impl HeadsetSnapshot {
     #[must_use]
     pub const fn may_be_off(&self) -> bool {
         matches!(self.base, Base::CannotTell | Base::ForgetsAndCannotTell)
+    }
+
+    /// Why its battery may be missing for a while, if that is so.
+    #[must_use]
+    pub const fn about_its_battery(&self) -> Option<&'static str> {
+        match self.asked {
+            Asked::Never => Some(
+                "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known.",
+            ),
+            Asked::EveryMinute | Asked::EveryFiveMinutes | Asked::Once => None,
+        }
     }
 
     /// What must be said of its base, if anything.
@@ -471,6 +491,14 @@ impl HeadsetSnapshot {
 
     fn set_battery(&mut self, reading: Reading<PeripheralBattery>) {
         if let Some(battery) = self.peripheral.batteries.first_mut() {
+            if let (Presence::MayBeOff, Some(Charge::Percent(was)), Some(Charge::Percent(now))) = (
+                self.peripheral.presence,
+                battery.reading.value().map(|b| b.charge),
+                reading.value().map(|b| b.charge),
+            ) && now < was
+            {
+                self.peripheral.presence = Presence::MayBeOffButUsed;
+            }
             battery.reading = reading;
         }
     }

@@ -82,6 +82,8 @@ pub struct BatteryRow {
     pub sub: String,
     /// Its batteries.
     pub charges: Vec<ChargeView>,
+    /// Its base does not say whether it is on.
+    pub(super) may_be_off: bool,
     /// "Mouse".
     pub(super) kind: &'static str,
     pub(super) place: Place,
@@ -315,6 +317,7 @@ pub(super) fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
         bits.extend(missing(&charges));
     }
     BatteryRow {
+        may_be_off: false,
         id: device.id,
         page: Some(device.id),
         name: display_name(device),
@@ -472,8 +475,13 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     }
     let (state, place) = other_standing(p, &charges, now);
     bits.extend(state);
+    let may_be_off = p.may_be_off() && charges.iter().any(|c| c.since.is_none() && c.why.is_none());
+    if may_be_off {
+        bits.push(MAY_BE_OFF.to_owned());
+    }
 
     BatteryRow {
+        may_be_off,
         id: p.id,
         page: match p.source {
             Source::HeadsetDongle => Some(p.id),
@@ -488,6 +496,9 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         place,
     }
 }
+
+/// Of a headset whose base does not say whether it is on.
+pub(crate) const MAY_BE_OFF: &str = "may be off";
 
 fn other_standing(p: &Peripheral, charges: &[ChargeView], now: &Now) -> (Vec<String>, Place) {
     let dates = || p.batteries.iter().filter_map(|b| freshness(&b.reading));

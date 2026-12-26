@@ -79,6 +79,18 @@ pub enum Source {
     InputDevice,
 }
 
+/// Whether a device that is connected is known to be on. The base of some headsets answers the same while its headset is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Presence {
+    /// It is on.
+    #[default]
+    Told,
+    /// It may be off, and its battery from when it was last on.
+    MayBeOff,
+    /// The same, but its battery went down since this program first read it, so it was used.
+    MayBeOffButUsed,
+}
+
 /// A wireless device that no Bluetooth session of ours runs.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Peripheral {
@@ -94,12 +106,24 @@ pub struct Peripheral {
     /// [`LinkState::NotConnected`] once it left, or [`LinkState::Lost`] when the source stopped
     /// answering.
     pub link: LinkState,
+    /// Whether it is known to be on.
+    #[serde(default)]
+    pub presence: Presence,
     /// One reading per battery. A device with one battery has one, of [`dc_core::Part::Single`]; a
     /// battery that is there and not known is an error reading, not a missing entry.
     pub batteries: Vec<PartReading<PeripheralBattery>>,
 }
 
 impl Peripheral {
+    /// Whether it may be off although it is connected.
+    #[must_use]
+    pub const fn may_be_off(&self) -> bool {
+        matches!(
+            self.presence,
+            Presence::MayBeOff | Presence::MayBeOffButUsed
+        )
+    }
+
     /// The device went away at `at`: its link says so, and every value is stale since then.
     #[must_use]
     pub fn gone(self, at: Timestamp) -> Self {
@@ -203,6 +227,7 @@ mod tests {
             charging: None,
         };
         let p = Peripheral {
+            presence: crate::peripherals::Presence::Told,
             id: DeviceId::from_bytes([1; 16]),
             name: None,
             kind: Kind::Mouse,

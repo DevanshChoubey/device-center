@@ -189,6 +189,8 @@ Settings (read ID / write ID). R9 wrote and read each one on hardware; the write
 
 Kept: R12 README.md:26 says settings stay in the headset. One only.
 Disagree: R11 calls 93 "volume". Its value 255 is the custom preset; R9 and R12 read it back as preset. Take preset.
+Order for a preset, looked up on 2026-12-26 by the coordinator (R12 src/dev.rs:212-278, "Synapse's selector sequence"; R9 driver/razerblackshark_driver.c, `blackshark_apply_preset_verified`), each after a remote-on frame: `03 1E 00 00`, `04 9D 00 01 01`, `04 93 00 01 VV`; then remote-on, 100 ms, read 13. All of it again when
+13 says another preset, four times at most.
 Closed: indicator light 66/E6, acknowledged but nothing happens (R9 .h:91-194).
 
 ## Razer BlackShark V2 Pro PlayStation (1532:1014)
@@ -202,6 +204,13 @@ Closed: indicator light 66/E6, acknowledged but nothing happens (R9 .h:91-194).
 | How often | at most every 300 s; always put local mode back | same | choice of R19 |
 | Side effect | asking percent while charging starts a 4 s timer in the headset, purpose unknown | same | one only |
 | Settings | none found | | not found |
+
+Bytes, looked up on 2026-12-26 by the coordinator (R19 lib/devices/razer_blackshark_v2_pro_ps.hpp). **Remote mode is not needed and not used:** the headset sends notices in either mode, on link-up, on every percent change and when the charger goes in or out. The extra command belongs to group 06, which its updater uses.
+
+- Question for the link: `02 80 LL CC CC 50 41 0E SEQ 01 E6`; CRC16 (polynomial 1021, start 0, not reflected) over all 64 bytes with its field zero, low byte first; SEQ 1-127.
+- Receipt: input report 02 by get-report; byte 1 `O` taken, `F` not taken: the same frame again after 20 and 60 ms, no more.
+- Answer: `02 LL 50 49 01`, seven bytes, `0E (80 or SEQ) SS`; SS at byte 14 must be 0; bytes 15, 16 = `50 49`; byte 25 = E6, byte 26 = the state, bit 3 = linked. LL counts what follows it; the rest is old.
+- Notice: `02 0E 50 49 08`, five bytes, `04 00 ID DIR 01 VALUE`; DIR 2 unasked, 1 an answer to another program. ID 21 percent, 2A 0 none, 1 charging, 2 full, 3 not known.
 
 ## Razer BlackShark V2 HyperSpeed (1532:0565)
 

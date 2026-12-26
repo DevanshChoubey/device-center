@@ -148,6 +148,7 @@ impl Shown {
         let own = system.iter().find(|p| c.shown_as.contains(&p.id));
         let snapshot = InputSnapshot {
             peripheral: Peripheral {
+                presence: dc_api::peripherals::Presence::Told,
                 id: c.id,
                 name: c.name,
                 kind: c.kind,

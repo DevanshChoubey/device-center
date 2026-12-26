@@ -32,9 +32,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Not checked on a real device.
 - Razer Barracuda X (2022), Barracuda, Barracuda Pro and BlackShark V2 Pro (2023), over their USB receiver: battery; on the Barracuda X, the Barracuda with the newer receiver and the V2 Pro also the power-off time, and depending on the model hearing your own voice, equalizer preset
   and blocking Bluetooth calls. Their receiver has to be put in another mode for each reading, so they are read every five minutes and when you open their page, and the mode is switched off again each time. On Linux you must give yourself access to the receiver, but for the Barracuda X with the
-  receiver 0552. Not checked on a real device.
+  receiver 0552. The BlackShark V2 Pro for PlayStation tells its battery by itself, when it is switched on and when the level changes. Not checked on a real device.
 - Astro A50, over its base: generation 4 (battery, hearing your own voice, microphone level, noise gate, equalizer preset, what the stream port carries), generation 3 (the same without the noise gate and the presets), generation 5 and A50 X (battery and balance;
-  on Linux you must give yourself access to the base). A change lasts until the base loses power. Only a generation 4 says whether the headset is on; for the others the app says "Base answers". Not checked on a real device.
+  on Linux you must give yourself access to the base). A change lasts until the base loses power. Only a generation 4 says whether the headset is on; for the others the app says "Base answers", and "may be off" after the level; a low battery warns there only once the level went down. Not checked on a real device.
 - `dcx headset set` knows `microphone-level`, `noise-gate`, `stream-microphone`, `stream-chat`, `stream-game` and `stream-aux`.
 - `dcx headset set <headset> equalizer game`, where the presets have words, and `block-calls`, `dongle-light`, `noise-level`, `call-sound`, `function-key` and `power-saving`.
 - `dcx headset set` knows `noise-control`, `ambient-level`, `voice-focus`, `balance`, `start-noise`, `start-bluetooth` and `voice-prompts`.

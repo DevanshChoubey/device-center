@@ -346,6 +346,7 @@ fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
             | Family::RazerListening
             | Family::RazerFeature
             | Family::RazerRemote
+            | Family::RazerTells
             | Family::AstroThree
             | Family::AstroFour
             | Family::AstroFive,

@@ -316,10 +316,52 @@ fn a_v3_that_comes_back_is_asked_again() {
         s.battery(),
         Some(&battery(percent(68), Some(false), 0).make_stale(at(1000)))
     );
-    let s = rig.again(&Script::at(2000).back(2, 0x20, 2, &[1]).v3(90).on(V3));
+    rig.clock.advance(60_000);
+    let s = rig.again(&Script::at(62_000).back(2, 0x20, 2, &[1]).v3(90).on(V3));
     assert_eq!(s.state, HeadsetState::On);
-    assert_eq!(s.battery(), Some(&battery(percent(90), Some(false), 2000)));
+    assert_eq!(
+        s.battery(),
+        Some(&battery(percent(90), Some(false), 62_000))
+    );
     assert!(rig.recorded.finished());
+}
+
+// The question for its battery can be what breaks the link, so a link that comes and goes does not bring it again.
+#[test]
+fn a_v3_whose_link_flaps_is_asked_for_its_battery_once_a_minute() {
+    let rig = Rig::new(&Script::at(0).wake().v3(68).on(V3));
+    let flap = |ms| Script::at(ms).back(2, 0x20, 2, &[0]).on(V3);
+    rig.again(&flap(1000));
+    let back = Script::at(2000).back(2, 0x20, 2, &[1]).v3_settings();
+    let s = rig.again(&back.on(V3));
+    assert_eq!(s.state, HeadsetState::On);
+    // Not the old level as if it were live.
+    assert_eq!(s.battery(), Some(&Reading::Error(ReadError::NotReported)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(6), 2000));
+    assert!(rig.recorded.finished());
+    // A level it tells by itself is taken, and brings it back as well.
+    rig.again(&flap(3000));
+    let back = Script::at(4000).back(2, 0x21, 2, &[67]).v3_settings();
+    let s = rig.again(&back.on(V3));
+    assert_eq!(s.battery(), Some(&battery(percent(67), None, 4000)));
+    assert!(rig.recorded.finished());
+}
+
+// openrazer pull request 2794, 3d48ab3, `razer_blackshark_v3_prime_caches`: read before the link is up, a setting says `FF`.
+#[test]
+fn a_setting_of_a_v3_that_says_ff_is_not_known() {
+    let script = Script::at(0)
+        .wake()
+        .says(0x80, 0x21, 68)
+        .says(0x80, 0x2A, 0)
+        .says(0x80, 0x19, 0xFF)
+        .says(0x80, 0x2C, 0xFF)
+        .says(0x80, 0x5D, 0xFF)
+        .says(0x80, 0x6A, 0xFF);
+    let s = Rig::new(&script.on(V3)).one();
+    let missing = Reading::Error(ReadError::NotReported);
+    assert_eq!((&s.sidetone, &s.power_off), (&missing, &missing));
+    assert!(s.extras.iter().all(|e| e.reading == missing));
 }
 
 // One reader says that a V3 always answers `FF` and only tells its level by itself: then it is not known yet, never 0.

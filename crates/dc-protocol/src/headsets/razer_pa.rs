@@ -16,6 +16,13 @@ const PRESETS: ExtraOffer = ExtraOffer {
         (0xFF, "Custom"),
     ]),
 };
+/// Those for esports can be set by another program, and are only shown.
+const PRO_PRESETS: ExtraOffer = ExtraOffer {
+    what: Extra::Preset,
+    values: Values::Named(&[(7, "Game"), (8, "Music"), (9, "Movie"), (0xFF, "Custom")]),
+};
+/// The presets for esports.
+pub const ESPORTS: std::ops::RangeInclusive<u8> = 0xFA..=0xFE;
 const CALLS: ExtraOffer = ExtraOffer {
     what: Extra::BlockCalls,
     values: Values::Switch,
@@ -100,7 +107,7 @@ pub(super) const V2_PRO: Model = Model {
     sidetone_max: SIDETONE_MAX,
     power_off_choices: PRO_MINUTES,
     linux_rule: LinuxRule::Without,
-    extras: &[CALLS],
+    extras: &[PRO_PRESETS, CALLS],
     ..X
 };
 /// Two more receivers with the same frames, the second for Xbox (`HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`
@@ -110,6 +117,85 @@ pub(super) const V2_PRO_OTHERS: Model = Model {
     tried: Tried::ByNobody,
     ..V2_PRO
 };
+
+/// `BlackShark` V2 Pro for `PlayStation` (`Sapd/HeadsetControl` 580e62d, `lib/devices/razer_blackshark_v2_pro_ps.hpp` L31-L203,
+/// L694-L806). It tells its battery by itself, when it is switched on and when the level changes. Media keys are on the
+/// same interface; whether anything else is, is not said.
+pub(super) const V2_PRO_PS: Model = Model {
+    products: &[0x1014],
+    name: "BlackShark V2 Pro for PlayStation",
+    family: Family::RazerTells,
+    interface: Some(3),
+    usage: (0xFF00, 1),
+    report: 2,
+    ..PRO
+};
+
+/// Whether the receiver says that a headset is linked, in its answer to the question sent with `number`.
+#[must_use]
+pub fn linked(number: u8, report: &[u8]) -> Option<bool> {
+    let (head, _) = report.split_at_checked(27)?;
+    let [
+        2,
+        length,
+        0x50,
+        0x49,
+        1,
+        ..,
+        0x50,
+        0x49,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        _,
+        0xE6,
+        state,
+    ] = head
+    else {
+        return None;
+    };
+    let named = head.get(12..15) == Some(&[0x0E, 0x80 | number, 0][..]);
+    (named && *length >= 25).then_some(state & 8 != 0)
+}
+
+/// What a headset tells by itself, or says to another program: the number and its value.
+#[must_use]
+pub fn told(report: &[u8]) -> Option<(u8, u8)> {
+    match report {
+        [
+            2,
+            0x0E,
+            0x50,
+            0x49,
+            8,
+            _,
+            _,
+            _,
+            _,
+            _,
+            4,
+            0,
+            id,
+            1 | 2,
+            1,
+            value,
+            ..,
+        ] => Some((*id, *value)),
+        _ => None,
+    }
+}
+
+/// Whether a report has an answer, not news: some program asked the headset, and it answered.
+#[must_use]
+pub fn is_an_answer(report: &[u8]) -> bool {
+    report
+        .windows(12)
+        .any(|w| w.starts_with(&[0x50, 0x49, 8]) && w.ends_with(&[1]))
+}
 
 /// What `report` says to `ask`: the values after the count. News that nobody asked for, and the answers to other questions,
 /// which other programs get, too, are `None`.
@@ -196,11 +282,32 @@ mod tests {
         assert_eq!(reply(Ask::Read(BATTERY), &two), None);
     }
 
+    // Typed from `docs/research/headsets/sources.md`, "Razer BlackShark V2 Pro PlayStation".
+    #[test]
+    fn a_v2_pro_for_playstation_says_its_link_and_tells_its_battery() {
+        let mut answer = vec![0; 64];
+        answer[..5].copy_from_slice(&[2, 25, 0x50, 0x49, 1]);
+        answer[12..17].copy_from_slice(&[0x0E, 0x85, 0, 0x50, 0x49]);
+        answer[25..27].copy_from_slice(&[0xE6, 0x08]);
+        assert_eq!(linked(5, &answer), Some(true));
+        assert_eq!(linked(6, &answer), None);
+        answer[26] = 0xF7;
+        assert_eq!(linked(5, &answer), Some(false));
+        // What follows the length is old.
+        answer[1] = 24;
+        assert_eq!(linked(5, &answer), None);
+        let news = [2, 0x0E, 0x50, 0x49, 8, 0, 0, 0, 0, 0, 4, 0, 0x21, 2, 1, 64];
+        assert_eq!(told(&news), Some((0x21, 64)));
+        assert_eq!(told(&news[..15]), None);
+        assert!(!is_an_answer(&news));
+        assert!(is_an_answer(&said(3, 8, &[0x21, 1, 1, 73])));
+    }
+
     proptest! {
         #[test]
         fn nothing_a_receiver_says_panics(bytes in proptest::collection::vec(any::<u8>(), 0..70)) {
             for ask in [Ask::Link, Ask::Read(BATTERY), Ask::Remote(true)] {
-                let _ = reply(ask, &bytes);
+                let _ = (reply(ask, &bytes), linked(1, &bytes), told(&bytes), is_an_answer(&bytes));
             }
         }
     }

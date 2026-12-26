@@ -1178,6 +1178,7 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_razer_v3", v3_pro()),
         ("headset_razer_v3x", v3_x()),
         ("headset_razer_remote", barracuda_x()),
+        ("headset_razer_ps", v2_pro_ps()),
         ("headset_astro_a50", a50()),
         ("headset_astro_a50_gen5", a50_newest()),
     ];
@@ -1257,6 +1258,21 @@ fn a_barracuda_x_has_the_rows_of_its_mock_and_says_how_often_it_is_read() {
     );
 }
 
+/// A `BlackShark` V2 Pro for `PlayStation` as in design/mock/brands/headsets.js, `headset-razer-ps`.
+fn v2_pro_ps() -> HeadsetSnapshot {
+    let mut s = charged(model("1532 1014"), percent(50), false);
+    s.peripheral.batteries[0].reading = Reading::Error(ReadError::NotReported);
+    s
+}
+
+#[test]
+fn a_headset_that_has_not_told_its_battery_has_none_and_says_when_it_will() {
+    let rig = tall(v2_pro_ps(), ThemeMode::Dark);
+    let shown = painted(&rig).join(" ");
+    assert!(shown.contains("Until then it is not known"), "{shown}");
+    assert!(!shown.contains("0%"), "{shown}");
+}
+
 /// An A50 of generation 4 as in design/mock/brands/headsets.js, `headset-astro-a50`.
 fn a50() -> HeadsetSnapshot {
     let mut s = charged(model("9886 002c"), percent(64), false);
@@ -1305,7 +1321,8 @@ fn an_a50_of_generation_5_is_never_said_to_be_on() {
     shows(
         "headset-astro-a50-gen5",
         &rig,
-        &["Base answers \u{b7} read 14:32"],
+        // The sidebar, and the page.
+        &["88% \u{b7} may be off", "Base answers \u{b7} read 14:32"],
     );
     let shown = painted(&rig).join(" ");
     assert!(!shown.contains("On \u{b7}"), "{shown}");

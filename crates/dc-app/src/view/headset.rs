@@ -9,11 +9,12 @@ use dc_api::headsets::{
     HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Values, headset_levels,
     headset_unread_line,
 };
-use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
+use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use egui::Color32;
 
+use super::batteries::MAY_BE_OFF;
 use super::device::{BatteryView, FreshKind, FreshLine, Level, level, read_error_note};
 use super::galaxy::WriteLine;
 use super::home::{Card, Standing, Via, tone};
@@ -469,6 +470,10 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         format!("{CASE_NOTE} {note}")
     } else {
         note
+    };
+    let note = match s.about_its_battery() {
+        Some(more) if s.state == HeadsetState::On => format!("{note} {more}"),
+        Some(_) | None => note,
     };
     let note = match s.about_its_base() {
         Some(more) if s.state == HeadsetState::On => format!("{note} {more}"),
@@ -1210,6 +1215,7 @@ pub(super) fn nav_item(s: &HeadsetSnapshot, position: usize, now: &Now) -> NavIt
     let (live, battery) = (is_live(s), battery(s));
     let sub = if live {
         NavSub::Battery(match (battery.percent, battery.word) {
+            (Some(percent), _) if s.may_be_off() => format!("{percent}% \u{b7} {MAY_BE_OFF}"),
             (Some(percent), _) => format!("{percent}%"),
             (None, Some(word)) => word.to_owned(),
             (None, None) => "\u{2014}".to_owned(),
@@ -1243,7 +1249,9 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
     };
     let mut out = Attention::default();
     let about = About::Battery(Part::Single);
+    // The level of one that may be off can be old, until it goes down.
     if view.level == Level::Low
+        && s.peripheral.presence != Presence::MayBeOff
         && let Some(reading @ Reading::Value { value, .. }) = s.battery()
         && let Some(at) = time_of(reading)
     {

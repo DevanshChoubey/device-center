@@ -173,6 +173,9 @@ pub(crate) fn peripheral_batteries(p: &Peripheral) -> Value {
     o.insert("kind".to_owned(), p.kind.json());
     o.insert("source".to_owned(), p.source.json());
     o.insert("link".to_owned(), link_state(p.link));
+    if p.may_be_off() {
+        o.insert("may_be_off".to_owned(), json!(true));
+    }
     let parts: Vec<Value> = p
         .batteries
         .iter()
@@ -1326,6 +1329,7 @@ mod tests {
         });
         let other =
             |n: u8, name: &str, kind, source, charge: Option<Charge>, charging| Peripheral {
+                presence: crate::peripherals::Presence::Told,
                 id: DeviceId::from_bytes([n; 16]),
                 name: Some(name.to_owned()),
                 kind,

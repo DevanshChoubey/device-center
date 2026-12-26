@@ -208,6 +208,7 @@ fn a_device_that_is_no_longer_listed_is_forgotten() {
 /// A connected mouse whose battery says this.
 fn mouse(reading: Reading<PeripheralBattery>) -> Vec<Peripheral> {
     vec![Peripheral {
+        presence: crate::peripherals::Presence::Told,
         id: DeviceId::from_bytes([3; 16]),
         name: None,
         kind: Kind::Mouse,
@@ -250,6 +251,21 @@ fn a_peripheral_percentage_warns_by_the_same_thresholds() {
     // Our own devices' list does not make it forget.
     assert_eq!(alerts.check(&cans(50)), []);
     assert_eq!(lows(&mut alerts, &seen[4..]), []);
+}
+
+// The base of some headsets says the last level while the headset is off (`docs/headset-id-audit.md`, "Astro").
+#[test]
+fn a_headset_that_may_be_off_warns_only_once_its_level_went_down() {
+    let mut alerts = BatteryAlerts::default();
+    let at_level = |n, presence| {
+        let mut all = says(Charge::Percent(Percent::new(n).unwrap()), None);
+        all[0].presence = presence;
+        all
+    };
+    let old = at_level(8, Presence::MayBeOff);
+    assert_eq!(lows(&mut alerts, &[old.clone(), old]), []);
+    let used = at_level(7, Presence::MayBeOffButUsed);
+    assert_eq!(lows(&mut alerts, &[used]).len(), 1);
 }
 
 #[test]

@@ -438,6 +438,7 @@ fn the_microphone_line_says_what_a_click_does_and_asks_for_the_other_value() {
 fn the_batteries_come_first_and_a_heading_does_nothing() {
     use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source};
     let mouse = Peripheral {
+        presence: dc_api::peripherals::Presence::Told,
         id: DeviceId::from_bytes([10; 16]),
         name: Some("Desk Mouse".to_owned()),
         kind: Kind::Mouse,

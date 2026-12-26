@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use dc_core::{DeviceId, Freshness, LinkState, Part, Percent, Reading};
 
-use crate::peripherals::{Charge, Level, Peripheral, Source};
+use crate::peripherals::{Charge, Level, Peripheral, Presence, Source};
 use crate::{DeviceSnapshot, Silence};
 
 /// The levels that warn, in percent, highest first.
@@ -212,6 +212,8 @@ impl BatteryAlerts {
         for (p, battery) in peripherals
             .iter()
             .filter(|p| is_up(p.link))
+            // Its base may still say the level from when it was last on, until that level goes down.
+            .filter(|p| p.presence != Presence::MayBeOff)
             .flat_map(|p| p.batteries.iter().map(move |b| (p, b)))
             // The case of earbuds with a dongle says a level from when an earbud was last put in.
             .filter(|(p, b)| p.source != Source::HeadsetDongle || b.part != Part::Case)

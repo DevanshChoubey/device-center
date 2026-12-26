@@ -50,6 +50,8 @@ pub enum Family {
     RazerFeature,
     /// Razer Barracuda and `BlackShark` V2 Pro (2023): the receiver passes questions on only in "remote mode".
     RazerRemote,
+    /// Razer `BlackShark` V2 Pro for `PlayStation`: it is only listened to, and asked whether it is linked.
+    RazerTells,
     /// Astro A50 of generation 3, over its base: the preset, the balance and the battery in one answer.
     AstroThree,
     /// Astro A50 of generation 4: the same frame with other commands.
@@ -208,10 +210,16 @@ impl ExtraOffer {
     #[must_use]
     pub fn words(&self, value: u8) -> String {
         match self.values {
-            Values::Named(all) => all
-                .iter()
-                .find(|(v, _)| *v == value)
-                .map_or_else(|| format!("Value {value}"), |(_, name)| (*name).to_owned()),
+            Values::Named(all) => all.iter().find(|(v, _)| *v == value).map_or_else(
+                || {
+                    if self.what == Extra::Preset && super::razer_pa::ESPORTS.contains(&value) {
+                        "Esports preset".to_owned()
+                    } else {
+                        format!("Value {value}")
+                    }
+                },
+                |(_, name)| (*name).to_owned(),
+            ),
             Values::Switch if value == 0 => "Off".to_owned(),
             Values::Switch => "On".to_owned(),
             Values::Level { max, .. } => format!("{value} of {max}"),
@@ -723,6 +731,7 @@ pub static MODELS: &[Model] = &[
     super::razer_pa::PRO,
     super::razer_pa::V2_PRO,
     super::razer_pa::V2_PRO_OTHERS,
+    super::razer_pa::V2_PRO_PS,
     super::astro::FOUR,
     super::astro::THREE,
     super::astro::FIVE,

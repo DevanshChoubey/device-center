@@ -1,16 +1,18 @@
 //! A Razer headset whose receiver passes questions on only in remote mode. That is a change, small and for a moment: it is
 //! switched on before the questions and off again after them, however they end.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use dc_protocol::headsets::guard::razer_pa::{
-    Ask, BATTERY, CALLS, CHARGING, PRESET, Pack, SIDETONE, SIDETONE_ON, SLEEP, encode, has, list,
+    Ask, BATTERY, CALLS, CHARGING, FAMILY, FAMILY_ASKED, ORDINARY, PRESET, Pack, SIDETONE,
+    SIDETONE_ON, SLEEP, encode, has, list,
 };
 use dc_protocol::headsets::models::{Extra, Family};
-use dc_protocol::headsets::razer_pa::reply;
+use dc_protocol::headsets::razer_pa::{ESPORTS, is_an_answer, reply};
 use dc_protocol::headsets::{Invalid, percent};
 
-use super::{Battery, Fault, HeadsetSetting, REPLY_SLICES, Talk, with_charging};
+use super::{Battery, Fault, Features, HeadsetSetting, REPLY_SLICES, Talk, with_charging};
 
 /// The pause after remote mode is switched on: 0.8 s on a Barracuda X (`leag/razer-barracuda` ba3c537,
 /// `docs/PROTOCOL.md`), and 35 and 50 ms on the others.
@@ -24,27 +26,64 @@ const TRY_SLICES: u32 = 6;
 const TAKEN: u8 = b'O';
 const BUSY: u8 = b'F';
 const SENDS: u32 = 5;
+const PRESET_TRIES: u32 = 4;
 const SAYS_AFTER: Duration = Duration::from_millis(50);
+
+/// Whose the remote mode is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Mode {
+    /// Not looked at yet.
+    #[default]
+    NotKnown,
+    /// Off when it was looked at, so we switch it on and off.
+    Ours,
+    /// On, and no other program was heard: it may be left over from us, from before. It was switched off once.
+    LeftOn,
+    /// Another program's. It is left alone.
+    Theirs,
+}
+
+/// What one question says about the mode.
+enum Found {
+    Off,
+    On,
+    /// On, and another program asks, too.
+    InUse,
+}
 
 impl Talk<'_> {
     /// Runs `work`, in remote mode where the model needs it. The mode is off again afterwards, also after a failure and when
-    /// the app closes. Whether it is on cannot be read, so it is always switched off, also when switching it on failed.
+    /// the app closes: it is switched off also when switching it on failed.
+    ///
+    /// No receiver here says whether the mode is on, but a headset answers only while it is. So one question comes first: with
+    /// an answer the mode is on already. It is left alone when another program is heard, or when we did not leave it on.
     pub(super) fn in_its_mode<T>(
         &mut self,
-        work: impl FnOnce(&mut Self) -> Result<T, Fault>,
+        features: &mut Features,
+        work: impl FnOnce(&mut Self, &mut Features) -> Result<T, Fault>,
     ) -> Result<T, Fault> {
         if self.model.family != Family::RazerRemote {
-            return work(self);
+            return work(self, features);
         }
         let asks_link = list(self.model).is_some_and(|l| l.link.is_some());
         // Without its headset, the mode is not touched.
         if asks_link && self.remote_answer(Ask::Link, REPLY_SLICES)? == [0] {
             return Err(Fault::Off);
         }
+        let found = self.is_on_already()?;
+        features.mode = match (found, features.mode) {
+            (Found::Off, _) => Mode::Ours,
+            (Found::On, Mode::NotKnown | Mode::Ours) => Mode::LeftOn,
+            (Found::On, Mode::LeftOn | Mode::Theirs) | (Found::InUse, _) => Mode::Theirs,
+        };
+        self.left_on = features.mode == Mode::Theirs;
+        if self.left_on {
+            return work(self, features);
+        }
         let done = self
             .remote_mode(true)
             .and_then(|()| self.pause(if asks_link { MODE_SLICES } else { 1 }))
-            .and_then(|()| work(self));
+            .and_then(|()| work(self, features));
         let mut off = self.remote_mode(false);
         if self.wakes_up() {
             // The first one may be lost, as above.
@@ -52,6 +91,36 @@ impl Talk<'_> {
         }
         let done = done?;
         off.map(|()| done)
+    }
+
+    /// Asks one question without switching the mode on.
+    fn is_on_already(&mut self) -> Result<Found, Fault> {
+        let ask = Ask::Read(BATTERY);
+        let others = Cell::new(false);
+        // The first frame of some is lost.
+        let tries = if self.wakes_up() { 2 } else { 1 };
+        for _ in 0..tries {
+            self.remote_send(ask)?;
+            let heard = self.hear(TRY_SLICES, |report| {
+                if reply(ask, report).is_some() {
+                    return Some(Ok(()));
+                }
+                others.set(others.get() || is_an_answer(report));
+                None
+            });
+            match heard {
+                Ok(()) if others.get() => return Ok(Found::InUse),
+                Ok(()) => return Ok(Found::On),
+                Err(Fault::NoReply) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        // Somebody else's question was answered: the mode is on, and in use.
+        Ok(if others.get() {
+            Found::InUse
+        } else {
+            Found::Off
+        })
     }
 
     /// Whether the first frame after a silence is lost.
@@ -98,7 +167,7 @@ impl Talk<'_> {
         let answer = if self.wakes_up() {
             let mut answer = Err(Fault::NoReply);
             for _ in 0..TRIES {
-                self.remote_mode(true)?;
+                self.rouse_remote()?;
                 answer = self.remote_answer(ask, TRY_SLICES);
                 if answer != Err(Fault::NoReply) {
                     break;
@@ -145,7 +214,10 @@ impl Talk<'_> {
     pub(super) fn remote_extra(&mut self, what: Extra) -> Result<u8, Fault> {
         let offer = self.model.extra(what).ok_or(Fault::Missing)?;
         let raw = self.remote_value(number_of(what)?)?;
-        if offer.takes(raw) {
+        // One for esports is shown, and not offered.
+        if offer.takes(raw)
+            || (what == Extra::Preset && has(self.model, FAMILY) && ESPORTS.contains(&raw))
+        {
             return Ok(raw);
         }
         Err(Fault::Invalid(Invalid {
@@ -163,11 +235,33 @@ impl Talk<'_> {
         }
     }
 
-    /// Writes once, and lets the headset take it.
-    fn remote_write(&mut self, id: u8, value: u8) -> Result<(), Fault> {
-        if self.wakes_up() {
+    /// Before every question to a headset that loses its first frame. Not while the mode is another program's.
+    fn rouse_remote(&mut self) -> Result<(), Fault> {
+        if self.wakes_up() && !self.left_on {
             self.remote_mode(true)?;
         }
+        Ok(())
+    }
+
+    /// Sets the preset of a `BlackShark` V2 Pro in the order of Synapse: ask for the family, take the ordinary one, then the
+    /// preset. It can end on the last preset of the family; then all of it is sent again, four times at most (openrazer pull
+    /// request 2862, 846cc49, `driver/razerblackshark_driver.c`, `blackshark_apply_preset_verified`).
+    fn remote_preset(&mut self, value: u8) -> Result<(), Fault> {
+        for _ in 0..PRESET_TRIES {
+            self.rouse_remote()?;
+            self.remote_send(Ask::Read(FAMILY_ASKED))?;
+            self.remote_write(FAMILY, ORDINARY)?;
+            self.remote_write(PRESET, value)?;
+            if self.remote_value(PRESET)? == value {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes once, and lets the headset take it.
+    fn remote_write(&mut self, id: u8, value: u8) -> Result<(), Fault> {
+        self.rouse_remote()?;
         self.remote_send(Ask::Write(id, value))?;
         self.pause(1)
     }
@@ -191,6 +285,9 @@ impl Talk<'_> {
             }
             HeadsetSetting::PowerOff(minutes) => self.remote_write(SLEEP, minutes)?,
             HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
+            HeadsetSetting::Extra(Extra::Preset, value) if has(self.model, FAMILY) => {
+                self.remote_preset(value)?;
+            }
             HeadsetSetting::Extra(what, value) => self.remote_write(number_of(what)?, value)?,
         }
         self.remote_said(setting)
@@ -268,8 +365,9 @@ mod tests {
             sent: false,
             tid: 0,
             noise: None,
+            left_on: false,
         };
-        let ended = talk.in_its_mode(|talk| {
+        let ended = talk.in_its_mode(&mut Features::default(), |talk, _| {
             if stops {
                 // The second question closes the app.
                 let _ = talk.remote_value(BATTERY);
@@ -285,7 +383,7 @@ mod tests {
 
     #[test]
     fn remote_mode_is_off_again_when_the_app_closes_or_a_frame_fails() {
-        for (breaks_at, stops) in [(0, true), (0, false), (1, false), (2, false)] {
+        for (breaks_at, stops) in [(0, true), (0, false), (2, false), (3, false)] {
             let (frames, ended) = ends(breaks_at, stops);
             assert!(ended.is_err());
             assert_eq!(frames.last().unwrap()[..10], OFF, "{breaks_at} {stops}");

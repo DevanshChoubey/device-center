@@ -243,3 +243,24 @@ fn a_generation_5_has_its_battery_and_balance_and_no_changes() {
     assert_eq!(s.settings_not_tried(), None);
     assert!(rig.recorded.finished());
 }
+
+// Only a level that went down since it was first read shows that the headset is in use.
+#[test]
+fn a_generation_5_is_in_use_once_its_level_goes_down() {
+    use crate::peripherals::Presence;
+    let five = |ms, level| {
+        let mut script = Script::at(ms)
+            .line("out", &[2, 0x0C, 3, 0, 6, 0x0C])
+            .line("in", &[2, 0x0C, 6, 0, 6, 0, level, level, 0])
+            .line("out", &[2, 0x0C, 3, 0, 0x0A, 0x0C])
+            .line("in", &[2, 0x0C, 4, 0, 0x0A, 0x0C, 6]);
+        script.tid = 0;
+        script.of(FIVE)
+    };
+    let rig = Rig::new(&five(0, 9));
+    assert_eq!(rig.one().peripheral.presence, Presence::MayBeOff);
+    let same = rig.again(&five(1000, 9));
+    assert_eq!(same.peripheral.presence, Presence::MayBeOff);
+    let lower = rig.again(&five(2000, 8));
+    assert_eq!(lower.peripheral.presence, Presence::MayBeOffButUsed);
+}

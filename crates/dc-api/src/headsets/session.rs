@@ -30,6 +30,7 @@ mod maxwell;
 mod razer;
 mod razer_listening;
 mod razer_pa;
+mod razer_tells;
 mod razer_x;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
@@ -54,6 +55,8 @@ pub(super) struct Features {
     sidetone: Option<Feature>,
     /// Of a PRO X 2: its power-off timer. Its battery is in `adc`.
     timer: Option<Feature>,
+    /// Whose remote mode it is, of a Razer headset that needs it.
+    mode: razer_pa::Mode,
 }
 
 /// What a session works with.
@@ -108,6 +111,8 @@ struct Talk<'a> {
     tid: u16,
     /// Noise control as it was read, until something is changed.
     noise: Option<Noise>,
+    /// Remote mode was on already, and is left to whoever switched it on.
+    left_on: bool,
 }
 
 impl Talk<'_> {
@@ -368,7 +373,8 @@ impl Talk<'_> {
                 | Family::AstroThree
                 | Family::AstroFour
                 | Family::AstroFive
-                | Family::RazerRemote => nova::sidetone(family, max, r),
+                | Family::RazerRemote
+                | Family::RazerTells => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -406,7 +412,9 @@ impl Talk<'_> {
             Family::RazerFeature => self.razer_x_power_off(),
             Family::RazerRemote => self.remote_power_off(),
             // None of them has it here.
-            Family::AstroThree | Family::AstroFour | Family::AstroFive => Err(Fault::Missing),
+            Family::AstroThree | Family::AstroFour | Family::AstroFive | Family::RazerTells => {
+                Err(Fault::Missing)
+            }
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -502,6 +510,8 @@ impl Talk<'_> {
             Family::Razer | Family::RazerListening => self.razer_battery().map(|b| (Some(b), None)),
             Family::AstroThree | Family::AstroFour | Family::AstroFive => self.astro_status(),
             Family::RazerRemote => self.remote_battery().map(|b| (Some(b), None)),
+            // It is never asked.
+            Family::RazerTells => Ok((Some(Ok(BatteryReport::NotReported)), None)),
             Family::RazerFeature => self.razer_x_battery().map(|b| (Some(b), None)),
             Family::ArctisNine => {
                 let connected =
@@ -658,6 +668,7 @@ impl Session<'_> {
             // Not the same ones each time: an answer that came too late must not fit a later question.
             tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
             noise: None,
+            left_on: false,
         }
     }
 
@@ -666,7 +677,9 @@ impl Session<'_> {
         let system = self.bus.system_battery(self.dongle);
         let link = s.peripheral.link;
         let read = self.open().and_then(|mut talk| {
-            talk.in_its_mode(|talk| self.read_open(talk, s, features, system))
+            talk.in_its_mode(features, |talk, features| {
+                self.read_open(talk, s, features, system)
+            })
         });
         if let Err(fault) = read {
             self.give_up(s, &fault);
@@ -926,7 +939,8 @@ impl Session<'_> {
     ) -> Result<WriteOutcome, ApiError> {
         let mut sent = false;
         let answer = self.open().and_then(|mut talk| {
-            let answer = talk.in_its_mode(|talk| talk.change(features, setting));
+            let answer =
+                talk.in_its_mode(features, |talk, features| talk.change(features, setting));
             sent = talk.sent;
             answer
         });
@@ -1035,6 +1049,7 @@ impl Talk<'_> {
             Family::Razer | Family::RazerListening => self.razer_change(setting),
             Family::RazerFeature => self.razer_x_change(setting),
             Family::RazerRemote => self.remote_change(setting),
+            Family::RazerTells => Err(Fault::Missing),
             Family::AstroThree | Family::AstroFour | Family::AstroFive => {
                 self.astro_change(setting)
             }
@@ -1151,7 +1166,8 @@ impl Talk<'_> {
             | Family::AstroThree
             | Family::AstroFour
             | Family::AstroFive
-            | Family::RazerRemote => {
+            | Family::RazerRemote
+            | Family::RazerTells => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

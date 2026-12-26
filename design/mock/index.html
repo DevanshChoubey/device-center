@@ -976,7 +976,7 @@ function freshness(d, short) {
     if (x === "off") return F("off", short ? "Off" : "Off · last read 14:29");
     if (fv("kit.state") === "reading") return F("", "Reading…");
     const on = d.baseonly ? "Base answers" : "On";
-    return F("", short ? on : `${on} · read 14:32`);
+    return F("", short || d.untold ? on : `${on} · read 14:32`);
   }
   switch (d.link) {
     case "live": return `<span class="fresh live"><i></i>${short ? "Connected" : "Connected · live, updated just now"}</span>`;
@@ -1322,7 +1322,7 @@ function navHtml() {
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = d.navSub ? d.navSub : d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.navSub ? d.navSub : d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : d.baseonly ? `${pct} · may be off` : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     const plain = String(sub).replace(/<[^>]*>/g, "");
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">

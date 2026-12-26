@@ -22,6 +22,14 @@ const WRITE: u8 = 0x80;
 /// Remote mode, and whether the headset is there, in the group of the receiver.
 const REMOTE: u8 = 0xE1;
 const LINK: u8 = 0xE3;
+/// The state of the receiver of a `BlackShark` V2 Pro for `PlayStation`; it has whether a headset is there.
+const STATE: u8 = 0xE6;
+/// Asks for the family of the equalizer preset, and sets it. Only a part of setting the preset of a `BlackShark` V2 Pro.
+pub const FAMILY_ASKED: u8 = 0x1E;
+/// See [`FAMILY_ASKED`].
+pub const FAMILY: u8 = 0x1D;
+/// The ordinary presets, not those for esports.
+pub const ORDINARY: u8 = 1;
 
 /// The battery, in percent.
 pub const BATTERY: u8 = 0x21;
@@ -112,10 +120,10 @@ pub struct List {
     pub pack: Pack,
     /// The number each frame has there; `None` where it is one of our choice.
     pub number: Option<u8>,
-    /// What the place of remote mode rests on.
-    pub remote: Basis,
-    /// The same of the question whether the headset is there, where it is answered without remote mode.
-    pub link: Option<Basis>,
+    /// What remote mode rests on; `None` where it is never switched.
+    pub remote: Option<Basis>,
+    /// The number of the question whether the headset is there, where it is answered without remote mode, and what it rests on.
+    pub link: Option<(u8, Basis)>,
     /// The numbers of the headset.
     pub sent: &'static [Sent],
 }
@@ -203,7 +211,22 @@ macro_rules! razer {
     };
 }
 
+/// The same pull request: Synapse's own order for a preset, and so `victor141516/razed` be0cf85, `src/dev.rs` L212-L278.
+macro_rules! sequence {
+    ($id:expr, $name:literal) => {
+        official!(
+            $id,
+            $name,
+            "Razer Synapse",
+            "its order of frames for an equalizer preset",
+            "https://github.com/openrazer/openrazer/blob/846cc499a9ac8b174e251cec4256bda8661dfb0a/driver/razerblackshark_driver.c#L337-L368"
+        )
+    };
+}
+
 const SWITCH: &[u8] = &[0, 1];
+/// Game, music, movie and custom.
+const PRO_PRESETS: &[u8] = &[7, 8, 9, 0xFF];
 /// Default, game, music, movie and custom.
 const X_PRESETS: &[u8] = &[0, 7, 8, 9, 0xFF];
 const TO_TEN: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -215,11 +238,14 @@ pub static LISTS: &[List] = &[
         products: &[0x0552],
         pack: Pack::One,
         number: None,
-        remote: X_REMOTE,
-        link: Some(audio!(
-            0xE3,
-            "is the headset there",
-            "docs/PROTOCOL.md?plain=1#L145-L155"
+        remote: Some(X_REMOTE),
+        link: Some((
+            LINK,
+            audio!(
+                0xE3,
+                "is the headset there",
+                "docs/PROTOCOL.md?plain=1#L145-L155"
+            ),
         )),
         sent: X,
     },
@@ -227,11 +253,14 @@ pub static LISTS: &[List] = &[
         products: &[0x0550],
         pack: Pack::Checked,
         number: None,
-        remote: X_REMOTE,
-        link: Some(audio!(
-            0xE3,
-            "is the headset there",
-            "docs/PROTOCOL.md?plain=1#L145-L155"
+        remote: Some(X_REMOTE),
+        link: Some((
+            LINK,
+            audio!(
+                0xE3,
+                "is the headset there",
+                "docs/PROTOCOL.md?plain=1#L145-L155"
+            ),
         )),
         sent: X,
     },
@@ -239,7 +268,7 @@ pub static LISTS: &[List] = &[
         products: &[0x053C],
         pack: Pack::One,
         number: Some(8),
-        remote: captures!(0xE1, "remote mode"),
+        remote: Some(captures!(0xE1, "remote mode")),
         link: None,
         sent: &[
             read(BATTERY, "battery", captures!(0x21, "battery")),
@@ -250,7 +279,7 @@ pub static LISTS: &[List] = &[
         products: &[0x0584],
         pack: Pack::Two,
         number: Some(0),
-        remote: mabel!(0xE1, "remote mode"),
+        remote: Some(mabel!(0xE1, "remote mode")),
         link: None,
         sent: &[
             read(BATTERY, "battery", mabel!(0x21, "battery")),
@@ -273,7 +302,7 @@ pub static LISTS: &[List] = &[
         products: &[0x053A],
         pack: Pack::One,
         number: Some(8),
-        remote: halo!(0xE1, "remote mode"),
+        remote: Some(halo!(0xE1, "remote mode")),
         link: None,
         sent: &[
             read(BATTERY, "battery", halo!(0x21, "battery")),
@@ -284,13 +313,13 @@ pub static LISTS: &[List] = &[
         products: &[0x0555, 0x0583, 0x0A49],
         pack: Pack::Two,
         number: Some(0),
-        remote: official!(
+        remote: Some(official!(
             0xE1,
             "remote mode",
             "Razer Synapse",
             "a USB capture of it with a BlackShark V2 Pro of 2023",
             "https://github.com/openrazer/openrazer/blob/846cc499a9ac8b174e251cec4256bda8661dfb0a/driver/razerblackshark_driver.c#L97-L235"
-        ),
+        )),
         link: None,
         sent: &[
             read(BATTERY, "battery", razer!(0x21, "battery")),
@@ -302,6 +331,23 @@ pub static LISTS: &[List] = &[
                     "charging",
                     "https://github.com/openrazer/openrazer/blob/846cc499a9ac8b174e251cec4256bda8661dfb0a/driver/razerblackshark_driver.c#L614-L627"
                 )),
+            ),
+            set(
+                PRESET,
+                "equalizer preset",
+                PRO_PRESETS,
+                razer!(0x13, "equalizer preset"),
+            ),
+            read(
+                FAMILY_ASKED,
+                "family of the preset",
+                sequence!(0x1E, "family of the preset"),
+            ),
+            set(
+                FAMILY,
+                "family of the preset",
+                &[ORDINARY],
+                sequence!(0x1D, "family of the preset"),
             ),
             set(
                 SIDETONE_ON,
@@ -328,6 +374,25 @@ pub static LISTS: &[List] = &[
                 razer!(0x2C, "power-off timer"),
             ),
         ],
+    },
+    // It tells its battery by itself, so remote mode is not needed; there it takes one more command, of the group that the
+    // maker's updater uses.
+    List {
+        products: &[0x1014],
+        pack: Pack::Checked,
+        number: None,
+        remote: None,
+        link: Some((
+            STATE,
+            official!(
+                0xE6,
+                "state of the receiver",
+                "Razer's updater and the headset's firmware 1.0.7",
+                "the frames named in the reading",
+                "https://github.com/Sapd/HeadsetControl/blob/580e62d43a1f6bb9be0c2f90a589fc68a2ae6c25/lib/devices/razer_blackshark_v2_pro_ps.hpp#L31-L203"
+            ),
+        )),
+        sent: &[],
     },
 ];
 
@@ -418,12 +483,19 @@ pub struct NeverSent {
     pub group: u8,
     /// The number; `None` is all of the group.
     pub number: Option<u8>,
+    /// The only receiver this is about; `None` for all.
+    pub only: Option<u16>,
     /// Why not.
     pub why: &'static str,
 }
 
 const fn never(group: u8, number: Option<u8>, why: &'static str) -> NeverSent {
-    NeverSent { group, number, why }
+    NeverSent {
+        group,
+        number,
+        only: None,
+        why,
+    }
 }
 
 /// Numbers we know and must never send. `docs/research/headsets/sources.md`, "Never send", has the place of each. The bare
@@ -434,6 +506,17 @@ pub static NEVER_SENT: &[NeverSent] = &[
         0x07,
         None,
         "the group that resets it or deletes its pairing",
+    ),
+    NeverSent {
+        group: RECEIVER,
+        number: Some(REMOTE),
+        only: Some(0x1014),
+        why: "remote mode of this receiver, which needs a command of the group of the updater,",
+    },
+    never(
+        RECEIVER,
+        Some(0xE0),
+        "whether remote mode is on, which is not needed,",
     ),
     never(RECEIVER, Some(0xF0), "pairing"),
     never(RECEIVER, Some(0xE5), "pairing"),
@@ -489,10 +572,10 @@ fn crc(report: &[u8]) -> u16 {
 }
 
 /// Makes the whole report for `ask`.
-fn build(pack: Pack, ask: Ask, number: u8) -> Option<Vec<u8>> {
+fn build(pack: Pack, link: u8, ask: Ask, number: u8) -> Option<Vec<u8>> {
     let (group, body) = match ask {
         Ask::Remote(on) => (RECEIVER, vec![2, REMOTE, u8::from(on)]),
-        Ask::Link => (RECEIVER, vec![1, LINK]),
+        Ask::Link => (RECEIVER, vec![1, link]),
         Ask::Read(id) => (HEADSET, vec![3, id, 0, 0]),
         Ask::Write(id, value) => (HEADSET, vec![4, id | WRITE, 0, 1, value]),
     };
@@ -538,7 +621,8 @@ fn check(list: &List, bytes: &[u8]) -> Result<(), Refusal> {
     let number = body.get(1).copied().unwrap_or(0);
     let id = u32::from(u16::from_be_bytes([*group, number]));
     let never = |n: &&NeverSent| {
-        n.group == *group
+        n.only.is_none_or(|p| list.products.contains(&p))
+            && n.group == *group
             && n.number
                 .is_none_or(|n| n == number || (*group == HEADSET && n == number & !WRITE))
     };
@@ -547,9 +631,9 @@ fn check(list: &List, bytes: &[u8]) -> Result<(), Refusal> {
     }
     let sent = |id: u8| list.sent.iter().find(|s| s.id == id);
     let fits = match (*group, body) {
-        (RECEIVER, [2, REMOTE, 0 | 1]) => true,
-        (RECEIVER, [1, LINK]) => list.link.is_some(),
-        (HEADSET, [3, id, 0, 0]) => sent(*id).is_some(),
+        (RECEIVER, [2, REMOTE, 0 | 1]) => list.remote.is_some(),
+        (RECEIVER, [1, id]) => list.link.is_some_and(|(link, _)| link == *id),
+        (HEADSET, [3, id, 0, 0]) => *id != FAMILY && sent(*id).is_some(),
         (HEADSET, [4, id, 0, 1, value]) => {
             id & WRITE != 0 && sent(id & !WRITE).is_some_and(|s| s.values.contains(value))
         }
@@ -564,10 +648,11 @@ fn check(list: &List, bytes: &[u8]) -> Result<(), Refusal> {
 /// [`Refusal`] for another model, or what is not on the list of this one.
 pub fn encode(model: &Model, ask: Ask, number: u8) -> Result<Frame, Refusal> {
     let list = list(model)
-        .filter(|_| model.family == Family::RazerRemote)
+        .filter(|_| matches!(model.family, Family::RazerRemote | Family::RazerTells))
         .ok_or(Refusal::NotOnModel("it has no remote mode"))?;
-    let bytes =
-        build(list.pack, ask, list.number.unwrap_or(number)).ok_or(Refusal::Value(u32::MAX))?;
+    let link = list.link.map_or(LINK, |(id, _)| id);
+    let bytes = build(list.pack, link, ask, list.number.unwrap_or(number))
+        .ok_or(Refusal::Value(u32::MAX))?;
     check(list, &bytes)?;
     Ok(Frame { bytes })
 }

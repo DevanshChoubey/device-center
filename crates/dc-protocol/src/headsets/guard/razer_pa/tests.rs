@@ -79,7 +79,13 @@ fn a_receiver_gets_only_what_its_model_takes() {
         (0x053A, Ask::Read(PRESET)),
         (0x0584, Ask::Write(SIDETONE, 16)),
         (0x0584, Ask::Read(SIDETONE_ON)),
-        (0x0555, Ask::Read(PRESET)),
+        (0x0555, Ask::Read(FAMILY)),
+        (0x0555, Ask::Write(FAMILY, 2)),
+        (0x0555, Ask::Write(FAMILY_ASKED, 1)),
+        (0x0555, Ask::Write(PRESET, 0xFA)),
+        (0x1014, Ask::Remote(true)),
+        (0x1014, Ask::Remote(false)),
+        (0x1014, Ask::Read(BATTERY)),
         (0x0555, Ask::Write(SIDETONE, 11)),
         (0x0565, Ask::Remote(true)),
     ] {
@@ -90,9 +96,12 @@ fn a_receiver_gets_only_what_its_model_takes() {
 #[test]
 fn what_is_never_sent_is_refused_on_every_receiver() {
     for list in LISTS {
-        for n in NEVER_SENT {
+        for n in NEVER_SENT
+            .iter()
+            .filter(|n| n.only.is_none_or(|p| list.products.contains(&p)))
+        {
             for number in [n.number.unwrap_or(0x0D), n.number.unwrap_or(0xE1) | WRITE] {
-                let mut all = build(list.pack, Ask::Remote(true), 1).unwrap();
+                let mut all = build(list.pack, LINK, Ask::Remote(true), 1).unwrap();
                 let at = list.pack.start();
                 all[at + 2] = n.group;
                 all[at + 5] = number;
@@ -108,7 +117,7 @@ fn what_is_never_sent_is_refused_on_every_receiver() {
         }
         // A bare command: restart, chip registers, memory.
         for outer in [0x41, 0x42, 0x43, 0x44, 0xC2, 0xD1, 0xD2] {
-            let mut all = build(list.pack, Ask::Remote(true), 1).unwrap();
+            let mut all = build(list.pack, LINK, Ask::Remote(true), 1).unwrap();
             all[1] = outer;
             assert!(check(list, &all).is_err());
         }
@@ -118,13 +127,20 @@ fn what_is_never_sent_is_refused_on_every_receiver() {
 #[test]
 fn every_number_rests_on_a_source_and_every_model_has_a_list() {
     for list in LISTS {
-        assert_eq!(list.remote.lacks(u16::from(REMOTE)), None);
-        assert!(list.link.is_none_or(|b| b.lacks(u16::from(LINK)).is_none()));
+        assert!(
+            list.remote
+                .is_none_or(|b| b.lacks(u16::from(REMOTE)).is_none())
+        );
+        assert!(
+            list.link
+                .is_none_or(|(id, b)| b.lacks(u16::from(id)).is_none())
+        );
         for s in list.sent {
             assert_eq!(s.basis.lacks(u16::from(s.id)), None, "{}", s.name);
         }
     }
-    for m in MODELS.iter().filter(|m| m.family == Family::RazerRemote) {
+    let ours = |m: &&Model| matches!(m.family, Family::RazerRemote | Family::RazerTells);
+    for m in MODELS.iter().filter(ours) {
         for product in m.products {
             assert!(
                 LISTS.iter().any(|l| l.products.contains(product)),
@@ -134,4 +150,16 @@ fn every_number_rests_on_a_source_and_every_model_has_a_list() {
         }
         assert_eq!(list(m).unwrap().pack.report(), m.report, "{}", m.name);
     }
+}
+
+// `02 80 LL CC CC`, then `50 41 0E SEQ 01 E6` (derived-upstream: `Sapd/HeadsetControl` 580e62d,
+// `razer_blackshark_v2_pro_ps.hpp`).
+#[test]
+fn a_v2_pro_for_playstation_is_only_asked_for_its_link() {
+    let all = bytes(0x1014, Ask::Link, 5).unwrap();
+    assert_eq!(all[..3], [2, 0x80, 6]);
+    assert_eq!(all[5..12], [0x50, 0x41, 0x0E, 5, 1, 0xE6, 0]);
+    let list = LISTS.iter().find(|l| l.products == [0x1014]).unwrap();
+    let on = build(list.pack, STATE, Ask::Remote(true), 1).unwrap();
+    assert!(matches!(check(list, &on), Err(Refusal::NeverSent(_))));
 }

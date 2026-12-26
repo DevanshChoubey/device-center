@@ -130,6 +130,11 @@ KIT.brand({
         { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Default"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
         { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
         { title: "Power", rows: [HEADSET.timer("15", ["0", "5", "15", "30", "45", "60"])] }] }) },
+    { id: "hsv2ps", name: "Razer BlackShark V2 Pro for PlayStation", untold: true, model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
+      parts: HEADSET.one(null, { note: "not reported" }),
+      page: () => ({ readOnly: "Device Center only reads the battery of this model. It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known.", groups: [{ title: "Settings", rows: [
+        HEADSET.no("Hear your own voice", "How to change it on this model is not known."),
+        HEADSET.no("Turn off when not used", "How to change it on this model is not known.")] }] }) },
     { id: "hsa50", name: "Astro A50 (generation 4)", model: "Headset with a USB dongle", brand: "Astro", cls: "headphones", dongle: true, tone: "#d9b62c",
       parts: HEADSET.one(64, { charging: false }),
       page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read once a minute. A change lasts until the base loses power. To keep it, save it in the maker's app."), groups: [
@@ -180,6 +185,7 @@ KIT.brand({
     "headset-razer-v3": ["BlackShark V3 Pro: asked once", { dev: "hsv3pro" }],
     "headset-razer-v3x": ["BlackShark V3 X: power saving", { dev: "hsv3x" }],
     "headset-razer-remote": ["Barracuda X: read every five minutes", { dev: "hsbarx" }],
+    "headset-razer-ps": ["BlackShark V2 Pro for PlayStation: battery not told yet", { dev: "hsv2ps" }],
     "headset-astro-a50": ["Astro A50, generation 4", { dev: "hsa50" }],
     "headset-astro-a50-gen5": ["Astro A50, generation 5: battery and balance", { dev: "hsa505" }],
     "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],

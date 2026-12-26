@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use dc_core::{Clock, DeviceId, WriteState};
+use dc_core::{Clock, DeviceId, Timestamp, WriteState};
 use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
@@ -280,6 +280,9 @@ struct Known {
     features: Features,
     /// The open dongle of a headset that is listened to.
     held: Option<Box<dyn HidLink>>,
+    /// When it was last asked for its battery or its link, of a headset that is listened to. It outlasts a dongle that is
+    /// closed and opened again, but not one that is unplugged.
+    asked: Option<Timestamp>,
     plugged: bool,
     next: Option<Instant>,
 }
@@ -358,6 +361,7 @@ impl Worker {
                 dongle: dongle.clone(),
                 features: Features::default(),
                 held: None,
+                asked: None,
                 plugged: false,
                 next: None,
             });
@@ -372,6 +376,7 @@ impl Worker {
                 known.dongle = dongle;
                 known.features = Features::default();
                 known.held = None;
+                known.asked = None;
                 known.plugged = true;
                 known.next = None;
             }
@@ -420,7 +425,15 @@ impl Worker {
                     clock: &self.clock,
                     stop: &self.shared.stop,
                 }
-                .listen(&mut known.snapshot, &mut known.held);
+                .listen(&mut known.snapshot, &mut known.held, &mut known.asked);
+            } else if known.dongle.model.family == Family::RazerTells {
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if all || known.next.is_none_or(|next| next <= now) {
                 Session {
                     bus: &*self.bus,

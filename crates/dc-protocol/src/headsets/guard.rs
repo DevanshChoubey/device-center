@@ -1261,7 +1261,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         | Family::AstroThree
         | Family::AstroFour
         | Family::AstroFive
-        | Family::RazerRemote => None,
+        | Family::RazerRemote
+        | Family::RazerTells => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging

@@ -248,3 +248,24 @@ fn send_never_says_that_the_headset_has_it() {
     assert_eq!(code, 1);
     assert!(err.contains("status"), "{err}");
 }
+
+// derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the
+// same while the headset is off.
+#[test]
+fn a_base_that_cannot_tell_is_never_said_to_be_on() {
+    let zeros = " 00".repeat(58);
+    let five = format!(
+        "dongle 046d 0b1c\nout 02 0c 03 00 06 0c{zeros}\nin 02 0c 06 00 06 00 58 58 00\n\
+         out 02 0c 03 00 0a 0c{zeros}\nin 02 0c 04 00 0a 0c 06\n"
+    );
+    let (code, out, _) = dcx(&five, &["status", "Astro A50 (generation 5)"]);
+    assert_eq!(code, 0, "{out}");
+    for text in [
+        "its base answers",
+        "88%",
+        "may be off",
+        "does not say whether the headset is on",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+}

@@ -124,6 +124,7 @@ pub fn other(id: u8, name: &str, kind: Kind, charge: Option<Charge>) -> Peripher
         None => Reading::Error(ReadError::NotReported),
     };
     Peripheral {
+        presence: dc_api::peripherals::Presence::Told,
         id: DeviceId::from_bytes([id; 16]),
         name: Some(name.to_owned()),
         kind,
