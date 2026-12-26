@@ -446,6 +446,17 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   with `dcx` and `echo $?`. (6) Bind the three commands in the desktop's own keyboard settings
   (give `dcx` with its full path) and press each: each does what its command did.
 - **L-8 Sony v2 Touch Controls** (`pending`, **needs v2 hardware**). As W-19, with `dcx`.
+- **L-9 Actions** (`pending`: the whole row, on Linux, Windows and macOS; `docs/actions.md`). With a mouse
+  or keyboard whose buttons can be changed: Settings › Actions › New action: (1) choose an installed
+  program; "Try it" starts it. (2) On the page of a button, kind Actions, choose it: on Linux the
+  desktop's window opens, then the device confirms; the button starts the program. (3) Close the app:
+  the button does nothing. Start it again: the button works, and no window opens. (4) Allow typing, make
+  a text with a letter such as "ß" or "é" and give it to a button: it comes whole into an editor. Hold
+  Shift while pressing the button: it waits. (5) Record Ctrl C, Alt Tab, Ctrl V and play it; stop it from
+  the tray while it plays: no key stays down. (6) Take the key away in the desktop's settings: a
+  notification says so, and the page of the action. (7) "Delete…" › "Put the original back and delete":
+  the button does what it did before. On Windows also with a program that runs as administrator in
+  front: nothing is typed there.
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
 the captured files.

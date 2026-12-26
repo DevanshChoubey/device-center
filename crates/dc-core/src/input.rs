@@ -178,6 +178,17 @@ pub struct Light {
     pub speed: Option<u8>,
 }
 
+/// What is particular about the lights of a device, beside what its offers say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LightTraits {
+    /// It keeps the hue and the saturation of a colour, and not how dark it is: that is its brightness.
+    pub hue_only: bool,
+    /// Effects with a speed or a direction that is not read: when such a one is set again, it can have the usual one.
+    pub partly_read: Vec<LightEffect>,
+    /// The most changes in a day, when each change of a light is stored in the device and counted.
+    pub most_a_day: Option<u8>,
+}
+
 /// A setting, without its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum InputField {

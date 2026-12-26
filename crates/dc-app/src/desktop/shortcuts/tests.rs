@@ -18,6 +18,7 @@ fn own(pairs: &[(Action, &str)]) -> Bound {
             .iter()
             .map(|(a, t)| (*a, Trigger::Keys(keys(t))))
             .collect(),
+        action_keys: std::collections::BTreeSet::new(),
         may_forget: false,
     }
 }
@@ -237,6 +238,7 @@ fn the_desktop_chooses_on_linux_and_its_words_are_shown() {
     s.take(ShortcutEvent::Ready(Ok(Bound {
         style: Style::Desktop,
         triggers: BTreeMap::new(),
+        action_keys: std::collections::BTreeSet::new(),
         may_forget: true,
     })));
     s.choose(&desktop);
@@ -268,6 +270,7 @@ fn the_desktop_chooses_on_linux_and_its_words_are_shown() {
         result: Ok(Bound {
             style: Style::Desktop,
             triggers: BTreeMap::from([(Action::Mute, Trigger::Desktop("Ctrl+Alt+M".to_owned()))]),
+            action_keys: std::collections::BTreeSet::new(),
             may_forget: true,
         }),
     });

@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Seventeen models are read. Sidetone can be changed on eleven, the power-off timer on twelve (since 2026-12-24). The game and chat
+**Result.** Nineteen models are read. Sidetone can be changed on twelve, the power-off timer on thirteen (since 2026-12-24). The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are

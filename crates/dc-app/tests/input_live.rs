@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use dc_api::WriteOutcome;
 use dc_api::connected_inputs::ConnectedInput;
-use dc_api::input_devices::{InputSetting, InputSnapshot, KeyCopyChoice, KeyRequest};
+use dc_api::input_devices::{
+    InputSetting, InputSnapshot, KeyCopyChoice, KeyPosition, KeyRequest, Macro, MacroEnd, MacroId,
+};
 use dc_api::peripherals::Peripheral;
 use dc_api::testing::ReplayOptions;
 use dc_app::input_devices::{Answer, InputHub, InputService};
@@ -56,6 +58,32 @@ impl InputService for Service {
 
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
         self.0.set_keys(id, requested)
+    }
+
+    fn read_macros(&self, id: DeviceId) -> Answer<()> {
+        self.0.read_macros(id)
+    }
+
+    fn store_macro(
+        &self,
+        id: DeviceId,
+        to: KeyPosition,
+        name: &str,
+        new: Macro,
+    ) -> Answer<MacroEnd> {
+        self.0.store_macro(id, to, name, new)
+    }
+
+    fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd> {
+        self.0.give_macro(id, to, given)
+    }
+
+    fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.0.delete_macro(id, which)
+    }
+
+    fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.0.hide_macro(id, which)
     }
 
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {

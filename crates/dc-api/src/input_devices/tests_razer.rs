@@ -109,6 +109,8 @@ impl State {
                 say(&[&a[..3], &does].concat());
             }
             0x0581 => say(&[5, 1, 2, 3]),
+            // It knows no command about macros.
+            0x0680..=0x06FF => answer[0] = 5,
             0x0504 => {
                 self.writes = self.writes.saturating_add(1);
                 self.profile = a[0];

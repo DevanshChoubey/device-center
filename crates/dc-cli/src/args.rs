@@ -3,6 +3,7 @@
 use crate::report;
 use std::path::PathBuf;
 
+use crate::action::ActionCommand;
 use crate::args_airpods::AirpodsChange;
 use crate::args_bose::BoseChange;
 use crate::args_cambridge::CambridgeChange;
@@ -48,7 +49,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input` and `update check` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input`, `action` and `update check` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -177,6 +178,12 @@ pub(crate) enum Command {
         /// What to do.
         #[command(subcommand)]
         command: SoundfixCommand,
+    },
+    /// Actions: what a mouse button or a key does while Device Center runs. They are made in the app.
+    Action {
+        /// What to do.
+        #[command(subcommand)]
+        command: ActionCommand,
     },
     /// Scenes: named sets of settings for one or more devices of any maker, made in the app.
     Scene {

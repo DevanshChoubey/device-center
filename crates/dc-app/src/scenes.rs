@@ -212,7 +212,9 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Done {
                 .inspect_err(kind)
                 .ok()
         })),
-        Job::Look => Done::Found(downloads().map_or_else(Vec::new, |d| files_in(&d))),
+        Job::Look => {
+            Done::Found(downloads().map_or_else(Vec::new, |d| files_in(&d, "device-center-scenes")))
+        }
         Job::Take(name) => {
             let gone = StoreError::Io(std::io::ErrorKind::NotFound);
             let file = downloads().map(|d| d.join(name));
@@ -222,12 +224,12 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Done {
     }
 }
 
-/// The files a person would look for in `folder`, the newest name first; at most ten.
-fn files_in(folder: &std::path::Path) -> Vec<String> {
+/// The files in `folder` whose name begins with `start`, the newest name first; at most ten.
+pub(crate) fn files_in(folder: &std::path::Path, start: &str) -> Vec<String> {
     let ours = |name: &String| {
         let name = name.to_lowercase();
         let ends = std::path::Path::new(&name).extension();
-        name.starts_with("device-center-scenes") && ends.is_some_and(|e| e == "json")
+        name.starts_with(start) && ends.is_some_and(|e| e == "json")
     };
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let names = entries.filter_map(|e| e.file_name().into_string().ok());

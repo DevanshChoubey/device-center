@@ -1,6 +1,6 @@
 //! What is sent to a Razer device, with the sources of each command, and what never is.
 
-use super::{buttons, settings};
+use super::{buttons, macros, settings};
 use crate::input::guard::{NeverSent, Proof, Purpose, Sent};
 
 /// xp3z41x/OpenRazerProfiler: a Huntsman V2, each command written and read back.
@@ -86,6 +86,31 @@ macro_rules! openrazer_v4 {
     ($at:literal) => {
         concat!(
             "https://github.com/openrazer/openrazer/blob/d9bdbf495a64e6194446ebfe1a6c77342a86b447/driver/",
+            $at
+        )
+    };
+}
+
+macro_rules! openrazer_macros {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/openrazer/openrazer/blob/0f267ea86b7cc2652a82d49c96c1044729dd55f9/driver/",
+            $at
+        )
+    };
+}
+macro_rules! naga_synapse {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Renari/naga-synapse/blob/75329d1f8452076c951751cb9c23ecc7fb9d32e3/",
+            $at
+        )
+    };
+}
+macro_rules! freenapse {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/src/",
             $at
         )
     };
@@ -455,6 +480,87 @@ pub static SENT: &[Sent] = &[
             code(openrazer_v4!("razerchromacommon.c#L1216-L1240")),
         ],
     },
+    Sent {
+        command: macros::STORAGE,
+        name: "memory for macros",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1822-L1830")),
+            seen(naga_synapse!("nagasynapse/device.py#L372-L375")),
+        ],
+    },
+    Sent {
+        command: macros::COUNT,
+        name: "how many macros",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1783-L1789")),
+            seen(naga_synapse!("nagasynapse/device.py#L388-L389")),
+        ],
+    },
+    Sent {
+        command: macros::LIST,
+        name: "list of macros",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1791-L1807")),
+            seen(naga_synapse!("nagasynapse/device.py#L391-L402")),
+        ],
+    },
+    Sent {
+        command: macros::SIZE,
+        name: "length of a macro",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1809-L1820")),
+            seen(naga_synapse!("nagasynapse/device.py#L407-L408")),
+        ],
+    },
+    Sent {
+        command: macros::READ,
+        name: "part of a macro",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(naga_synapse!("nagasynapse/device.py#L410-L417")),
+            seen(freenapse!("macros.rs#L498-L504")),
+        ],
+    },
+    // The next three only with a `MacroUse`: the owner allowed them on 2026-12-25, for macros that this app makes.
+    Sent {
+        command: macros::CREATE,
+        name: "make a macro",
+        purpose: Purpose::Change {
+            read_back: macros::SIZE,
+        },
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1832-L1847")),
+            seen(naga_synapse!("nagasynapse/device.py#L429-L432")),
+        ],
+    },
+    Sent {
+        command: macros::WRITE,
+        name: "part of a macro to store",
+        purpose: Purpose::Change {
+            read_back: macros::READ,
+        },
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1849-L1870")),
+            seen(naga_synapse!("nagasynapse/device.py#L433-L437")),
+        ],
+    },
+    // Until that day this was never sent. It is only for a macro that this app made, whose number and bytes were read again
+    // as those of the copy it keeps, and that no button of any profile plays. Every other use is refused.
+    Sent {
+        command: macros::DELETE,
+        name: "delete a macro that this app made",
+        purpose: Purpose::Change {
+            read_back: macros::SIZE,
+        },
+        proofs: [
+            seen(openrazer_macros!("razerchromacommon.c#L1872-L1883")),
+            seen(naga_synapse!("nagasynapse/device.py#L426-L427")),
+        ],
+    },
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -476,8 +582,9 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0503, "delete profile", "it removes what the owner stored"),
     never(0x0508, "profile name", "a partly written one damages the profile"),
     never(0x050B, "profile reset", "it erases what the owner stored"),
-    never(0x0603, "delete macro", "it erases what the owner stored"),
+    never(0x0604, "macro name", "not needed, and a partly written name of a profile damaged that profile"),
     never(0x060A, "format macro memory", "it erases what the owner stored"),
+    never(0x060C, "macro name", "not needed, and a partly written name of a profile damaged that profile"),
     never(0x0701, "low battery threshold", "the sources disagree on its values"),
     never(0x0712, "charge limit", "nobody has shown what it does"),
     never(0x0714, "discharge curve", "nobody has shown what it does"),

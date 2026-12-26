@@ -8,6 +8,8 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+#[cfg(feature = "desktop")]
+pub mod actions;
 mod address;
 pub mod airpods;
 pub mod alerts;
@@ -63,6 +65,7 @@ pub mod desktop {
 }
 pub mod connected_inputs;
 mod device_id;
+mod disk;
 pub mod edifier;
 mod error;
 mod events;
@@ -83,6 +86,7 @@ pub mod json;
 mod manager;
 pub mod noise;
 pub mod nothing;
+pub mod one_colour;
 pub mod oppo;
 mod pairing;
 pub mod passive;

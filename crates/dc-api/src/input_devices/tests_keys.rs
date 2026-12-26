@@ -785,3 +785,26 @@ fn the_json_has_the_functions_and_the_words_for_them() {
     let of = |place: u16| all.iter().find(|k| k["position"] == place).unwrap()["does"].clone();
     assert_eq!((of(4), of(0x104)), ("layer-2".into(), "layer-2".into()));
 }
+
+/// A copy of a device that is away: its original key must not be given to an action.
+#[cfg(feature = "desktop")]
+#[test]
+fn the_keys_in_a_copy_are_known_without_the_device() {
+    let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mouse = Mouse::new(1);
+    let f16 = KeyStroke::new(0, 0x6B).unwrap();
+    let r = rig_in(first.path(), &mouse);
+    assert_eq!(
+        r.set(BACK, KeyChange::Key(f16)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // The copy has what the button did before.
+    assert!(!backups::keys_in_copies(first.path()).contains(&f16));
+    drop(r);
+    // On another computer the first copy of it has that key.
+    let r = rig_in(second.path(), &mouse);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert!(backups::keys_in_copies(second.path()).contains(&f16));
+    std::fs::write(&r.file, "{").unwrap();
+    assert_eq!(backups::keys_in_copies(second.path()), []);
+}

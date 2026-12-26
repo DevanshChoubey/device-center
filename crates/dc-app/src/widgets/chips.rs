@@ -134,6 +134,27 @@ fn paint_chip(
     response
 }
 
+/// Draws one chip where the next thing of `ui` goes.
+pub(crate) fn chip_here(
+    ui: &mut Ui,
+    spec: &ChipSpec<'_>,
+    tone: Color32,
+    pal: &Palette,
+) -> Response {
+    let text = galley(ui, spec.label, CHIP, pal.text, f32::INFINITY)
+        .size()
+        .x;
+    let check = galley(ui, CHECK, CHIP_CHECK, pal.text, f32::INFINITY)
+        .size()
+        .x;
+    let check = if spec.on { check + CHIP_CHECK_GAP } else { 0.0 };
+    let dot = spec.dot.map_or(0.0, |_| DOT + DOT_GAP);
+    let size = vec2(text + check + dot + 2.0 * CHIP_PAD_X + 2.0, CHIP_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let id = ui.id().with(("dc-chip", spec.label));
+    paint_chip(ui, id, rect.min, spec, tone, pal)
+}
+
 /// Draws the chips in lines that end at the right (`.chips`: `flex-wrap: wrap; justify-content:
 /// flex-end; gap: 6px`) and returns the index of the one clicked this frame. A chip that is not
 /// `enabled` reports nothing.

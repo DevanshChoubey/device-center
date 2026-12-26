@@ -11,5 +11,6 @@ mod ffi;
 pub(crate) mod front;
 pub(crate) mod hotkey;
 pub(crate) mod output;
+pub(crate) mod typing;
 
 pub use audio::{default_input, input_devices, set_default_input, set_mute};

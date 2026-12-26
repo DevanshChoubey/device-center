@@ -586,6 +586,7 @@ impl Rig {
             theme,
             false,
             Some(galaxy),
+            true,
         );
         rig.at("14:28:02");
         rig

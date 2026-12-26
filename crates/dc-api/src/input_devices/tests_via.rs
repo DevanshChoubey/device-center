@@ -13,22 +13,22 @@ use super::*;
 
 const COLS: usize = 5;
 
-struct State {
+pub(super) struct State {
     /// Four layers of five keys.
     codes: [u16; 4 * COLS],
     /// Brightness, effect, speed, colour.
-    light: [[u8; 2]; 4],
-    kept: usize,
+    pub(super) light: [[u8; 2]; 4],
+    pub(super) kept: usize,
     writes: usize,
     /// Every change of a key goes this many keys too far.
     astray: usize,
 }
 
 #[derive(Clone)]
-struct Keyboard(Arc<Mutex<State>>, (u16, u16));
+pub(super) struct Keyboard(Arc<Mutex<State>>, (u16, u16));
 
 impl Keyboard {
-    fn new(ids: (u16, u16)) -> Self {
+    pub(super) fn new(ids: (u16, u16)) -> Self {
         let mut codes = [1; 4 * COLS];
         // A to E in the first layer.
         for (key, code) in codes.iter_mut().take(COLS).zip(4..) {
@@ -44,7 +44,7 @@ impl Keyboard {
         Self(Arc::new(Mutex::new(state)), ids)
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }

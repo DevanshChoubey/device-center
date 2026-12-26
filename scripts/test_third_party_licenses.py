@@ -56,6 +56,16 @@ class PathDependency(unittest.TestCase):
             self.assertFalse(tpl.is_path_dependency(where), where)
 
 
+class SystemRuntime(unittest.TestCase):
+    def test_only_windows_builds_name_microsofts_c_runtime(self):
+        self.assertIn("Microsoft C runtime", tpl.c_runtime_row("x86_64-pc-windows-msvc"))
+        for triple in ("x86_64-unknown-linux-gnu", "aarch64-apple-darwin"):
+            self.assertEqual(tpl.c_runtime_row(triple), "")
+
+    def test_the_row_has_the_tables_four_columns(self):
+        self.assertEqual(tpl.c_runtime_row("x86_64-pc-windows-msvc").count("|"), 5)
+
+
 class Recorded(unittest.TestCase):
     """Licence texts recorded from upstream for crates that ship none (packaging/third-party)."""
 

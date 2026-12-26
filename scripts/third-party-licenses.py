@@ -30,6 +30,7 @@ fails the run until the new version is recorded.
 A crate with no licence text, no recorded election and no recorded text fails the run. The Rust standard library
 (std, core and alloc, not seen by cargo) gets its own row and the toolchain's
 COPYRIGHT-library.html under licenses/rust-std/; the run fails when the sysroot lacks that file.
+Windows builds also get a row for Microsoft's C runtime, which is linked in (.cargo/config.toml).
 """
 import json
 import os
@@ -47,6 +48,9 @@ ELECTED = {
     "accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_unix",
     "accesskit_winit", "custom_debug", "ecolor", "eframe", "egui", "egui-wgpu", "egui-winit",
     "egui_extras", "emath", "epaint", "profiling", "spirv",
+    # For typing through a Linux desktop. The packages of kbvm 0.2.0, debug-fn 1.0.0, isnt 0.2.0, linearize 0.1.8 and
+    # secure-execution 0.1.0 say `MIT OR Apache-2.0` in their Cargo.toml and ship no text of their own (read 2026-12-25).
+    "debug-fn", "isnt", "kbvm", "linearize", "secure-execution",
     # Windows and macOS builds only.
     "accesskit_windows", "accesskit_macos", "objc2-app-kit", "objc2-core-foundation",
     "objc2-core-graphics", "objc2-metal", "objc2-quartz-core",
@@ -131,6 +135,16 @@ def footer(triple: str) -> str:
                 "`licenses/Inter-OFL-1.1.txt`.\n")
     return ("The licences of this project are in `LICENSE`, `LICENSING.md` and `NOTICE`;"
             " the Inter font's is in `licenses/Inter-OFL-1.1.txt`.\n")
+
+
+def c_runtime_row(triple: str) -> str:
+    """The table's row for the C runtime linked into Windows builds (.cargo/config.toml), or ""."""
+    if "-windows-msvc" not in triple:
+        return ""
+    return ("| Microsoft C runtime (libcmt, libvcruntime, libucrt) | of the compiler used | "
+            "Microsoft's licence terms for Visual Studio and the Windows SDK; no free licence. A System "
+            "Library in the sense of section 1 of the AGPL-3.0: its source is not part of ours | "
+            "<https://visualstudio.microsoft.com/license-terms/> |\n")
 
 
 def offers_apache(spdx: str) -> bool:
@@ -258,6 +272,7 @@ def main() -> int:
                  "| :--- | :--- | :--- | :--- |\n")
         md.write(f"| Rust standard library (std, core, alloc) | toolchain | {std_note} | "
                  "in the licence column |\n")
+        md.write(c_runtime_row(triple))
         for name, ver, spdx, text in rows:
             md.write(f"| {name} | {ver} | {spdx.replace('|', '/')} | {text} |\n")
         md.write("\n" + footer(triple))

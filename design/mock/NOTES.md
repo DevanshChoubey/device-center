@@ -1481,6 +1481,22 @@ opened nothing.
 - The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
 - From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
   device is not listed.
+- **What counts as before** (after the review of 2026-12-25): the first thing kept of a light stays, whatever the app or `dcx` sends later. What could not be
+  kept is noted too and named at Put back, so our own colour is never called what the device had. A brightness between two steps comes back as "the nearest".
+  The same model showing our colour at another port, or by its cable instead of its receiver, starts turned off, like a wave. Put back then asks whether it is the
+  same device and never guesses (`one-back-same`, drawn after the second review; approved 2026-12-26 by the coordinator, under the owner's delegation).
+  Another model at the same port gets nothing.
+- **Between the reading and each change:** when a device says by then that a light or its stored profile is another one, that light is left as it is. One that
+  does not say which stored profile it uses gets nothing.
+- **A yes** for a wave is for that wave, until another colour is chosen, the page is left or the colour was sent.
+- **Put back** that was only asked for ends when another colour is chosen or the page is left. A device that slept at the question and shows something else at its
+  turn is left out, and Put back asks about it. A scene put on by hand ends a run; a light set by hand on a device's own page is left so.
+- **Forget what was kept…** asks first, with each device and what it had. Nothing is sent.
+- **One at a time:** while the app or `dcx` sends colours, the other says "Device Center or dcx is changing lights at this moment. Nothing was sent. Try again when that is done".
+- `one-forget`, `one-back-left` and the button "Forget what was kept…" in `one-kept` were drawn with that review; approved 2026-12-25 by the coordinator, under
+  the owner's delegation.
+- **Known limit:** two mice of the same model without a serial number that swap ports cannot be told apart, so each would get what the other had.
+- **Pauses:** only a device that counts its changes rests between two of them, about a second. All others get the next change once they answered.
 - "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
 - A headset with a USB dongle has no row yet: there is no check for one.
 
@@ -1726,3 +1742,141 @@ Pictures: `review/tray-batteries-*.png`.
 
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
+
+## Macros stored in the mouse (approved 2026-12-25 by the coordinator, under the owner's delegation; built)
+
+`macros.js`; states `#scene=mc-*`, groups "Macros in the mouse: …"; pictures `review/macros-*.png`. A macro here is a few keys that the **mouse** presses by itself. The
+owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene changes: the row, the kind "Macros" and the pages are drawn only in the scenes `mc-*`.
+
+| What | Scenes |
+|---|---|
+| The row on the page of the mouse | `mc-row`, `mc-row-no` |
+| Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-untold`, `mc-reading`, `mc-none`, `mc-unread`, `mc-uncertain`, `mc-room-unknown`, `mc-hidden` |
+| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `-here`, `-logi`, `mc-changed`, `mc-gone`, `mc-damaged`, `mc-unsure`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
+| Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-choose`, `mc-record` |
+| Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-kept-3`, `-pulled`, `-button-failed` |
+| On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi`, `-action`, `-both` |
+
+**Beside "Actions".** The recorder, its rows and its words are the same. The difference is said on both: an action works only while Device Center is running; a macro is stored in
+the mouse and works without it, also on another computer. On the page of a button both are kinds in the same strip, "Actions" and then "Macros". `mc-button*` shows both.
+
+**Behaviour.**
+
+- **A macro begins with a button.** The person chooses it on the page of the buttons, then "Macros", then one that is in the mouse, or "New macro…".
+- **Storing has three steps, and each is shown:** store, read back, then the button. The button is not touched before the mouse gave the whole macro back unchanged. Nothing is
+  shown as done before the mouse confirmed the button. When the mouse did not keep the macro, "Try again" says first that the failed one may still take a place; after three
+  tries in a row it is not offered any more.
+- **If it stops half way** the page says at which step, and what the button does. The macro that is only half there is in the list, marked.
+- **"Put the original back"** is the one of the page, unchanged. The macro then stays in the mouse, and no button has it.
+- **Delete** asks first, and names device, model, part and effect. It is there for Razer and Logitech, only for a macro that Device Center made and that no button has. Before it
+  deletes, it reads the macro and every button of every profile once more. The owner allowed it for Logitech on 2026-12-25: the place is then empty again.
+- **Cut off:** the part that is in a Razer mouse can be deleted while the mouse stays plugged in, when what was confirmed reads as ours. After it was unplugged nothing tells the
+  mouse from another one of its model, so the page says why the part stays. On a Logitech mouse a part always stays: only a whole macro of ours is emptied.
+- **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
+  sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
+  button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
+- **A place that is damaged** (`mc-damaged`, Logitech): read twice alike, and its checksum is wrong. It does not go by itself, so it has "Hide", and no "Try again". (Approved 2026-12-25 by the
+  coordinator, under the owner's delegation, with this text.)
+- **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Approved 2026-12-25 by
+  the coordinator, under the owner's delegation.)
+- **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays
+  with its time, and the kind "Macros" stays on the page of the buttons.
+- **The original of a button** is never a macro of ours. Where an older copy has one, the page says "What it did before can't be put back. Choose what it should do; the macro stays in the
+  mouse.", and everything but "Put the original back" can be used. "New macro" names the original when the button does something else now.
+- **When the page is left while a macro is stored or deleted** and that fails, a notice behind the bell says so and leads to Macros.
+- **Back** from "New macro" leads to where it was begun: the page of the buttons, or that of the macros. Begun from a macro, it lets the person choose the button.
+- **The recorder** drops the keys with the page. Nothing of them is logged or kept before "Store in the mouse"; then the macro is in a file only this user can read.
+- **Macros from other programs** are counted. They are not shown, changed or deleted.
+- **A key can't stay down:** a step is always "press, let go, then wait".
+- **Room:** Logitech, about 20 keys in one macro and as many macros as there are empty places; Razer, what the mouse says. A place that can't be read counts as used. A mouse
+  that has nothing and says that nothing is free (G305) "does not tell which places are free". How many are left is also on "New macro".
+- **What the pages say at their end:** all of it on "New macro" (it works without the app; some games forbid macros; the maker's program may write over it; no passwords; and on
+  a model nobody tried, that); elsewhere one line.
+- **In the strip,** "Macros" has the line "Stored in the mouse, works without Device Center" under it, and "Actions" has "Done by Device Center, while it runs".
+- **A button does one thing.** When it has an action, "Macros" says which one goes (`mc-button-action`); when it plays a macro, "Actions" says that (`ac-button-macro`). Both stay
+  where they are kept. Only a macro that presses the key of an action does two things, and the page says so (`mc-button-both`). A new action never gets a key that a macro of
+  ours presses. (These three scenes, and the line over the chips in place of under them: approved 2026-12-26 by the coordinator, under the owner's delegation.)
+- **Left and right button** can't be changed, as before.
+- Every page is one column, with "‹ Home" at the top left.
+
+## Actions (approved 2026-12-25 by the coordinator, under the owner's delegation, with the list of programs)
+
+`actions.js`; states `#scene=ac-*`, groups "Actions: …"; pictures `review/actions-*.png`. An action opens something, types a text, presses keys or puts a scene
+on. A person gives it to a mouse button or a key. No approved scene changes: the kind "Actions" on the page of the buttons is drawn only in the scenes `ac-button*`.
+
+| What | Scenes |
+|---|---|
+| The row in Settings; none yet; the list | `ac-settings`, `ac-empty`, `ac-list` |
+| Leave to type | `ac-type-ask`, `-wait`, `-no`, `-mac`, `-os` |
+| Not possible, or not readable | `ac-os`, `ac-install`, `ac-failed` |
+| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-keys-enter`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-another`, `ac-no-keys`, `ac-not-said` |
+| Try it | `ac-try`, `-1`, `-held`, `-play`, `-done`, `-opened`, `-stopped`, `-layout`, `-gone`, `-no` |
+| Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-enter`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
+| Export and import | `ac-exported`, `ac-notexported`, `ac-import-choose`, `-none`, `ac-import`, `ac-import-bad`, `ac-imported` |
+| On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-old`, `-full`, `-os`, `-install` |
+| Tray and notifications | `ac-tray`, `ac-toast`, `ac-toast-key` |
+
+**Behaviour.**
+
+- **How a button gets one:** the system gives Device Center a key that usual keyboards do not have (F13 to F24, some with Shift or Ctrl). Only then is that key written to
+  the device, with the usual confirmed change. If the desktop's window is closed, nothing is written. The key belongs to the action, so two buttons can share one.
+- **Which key:** one that no button is known to send. Devices that were not read yet are read first; what a device that is away did last, and the copies of what
+  buttons did at first, count too. On Windows and a Mac another program can hold a key: then the next one is taken, each is tried once, and the page says which. The key is
+  written to the disk before the device gets it. The system and a device take one change at a time, so each step waits for its turn and says so, with "Cancel" beside it. Whatever else is
+  chosen for that button meanwhile, or deleting the action, ends it: the last choice counts.
+- **One from a file** is turned on for the first time only on its own page, where all of it is shown: every program and argument whole and on as many lines as it needs, a
+  text without a click. The switch of the list and the page of a button lead there.
+- **What is read before it is typed** has marks: ↵ for a new line, [Tab], [special space] for a blank that is not the usual one, and [joins] and
+  [keeps apart] for the signs of Persian and Indian writing that nobody sees. Signs that nobody can see are refused.
+- **A file that is a program** (.exe, .vbs, .lnk, .jar, .desktop and so on, or with the right to run) has "This file is a program: opening it runs it." wherever it is shown.
+- **Two of one model:** the one that is away is called "another one of this model". A mouse at another USB port is still the same one: only its last reading counts.
+- **A device that is away** is shown with "(as last read)" and the time. "Its button works" is said only when the system has given the key.
+- **"Save" that cannot be clicked** always has its reason above it or beside the field it is about.
+- **What a button has** is read from what the device says it does. When its action was deleted, the page says "Does now: F17, an action that was deleted".
+- **"Put the original back"** is the one of the page, unchanged.
+- **It works only while the app runs**, and every page about actions says so.
+- **Try it** waits 3 seconds for an action that types, so that the person can click where it should go. While Shift, Ctrl, Alt or Win is held, it waits. One action at a time;
+  another press meanwhile does nothing. "Stop" is on the page and in the tray menu.
+- **A text with a new line** says that a terminal runs what stands before it as a command: where it is written, on its page once the text is shown, and
+  on the import page. Keys with Enter among them say the same on all three, and so do Ctrl + M and Ctrl + J, which a terminal takes for Enter. Without a new line or Enter nothing is said. It has the colour of a
+  warning (`.status-line.warn`), not red: red is for what failed. Approved 2026-12-25 by the coordinator, under the owner's delegation.
+- **A text is not shown in the list** and only on a click on its page. The pages say that it is kept as plain text.
+- **Typing is whole or not at all** where the keyboard layout lacks a letter: nothing is typed then.
+- **Recording** hears keys only in this window, while the red dot and "Recording" are shown. It ends with its button or when the window is left.
+- **Open a program** offers the installed programs by name, with a search. The list scrolls inside a fixed height, and two of one name have their entry beside it. The
+  action is called "Open Files" by itself until the person writes a name. One from the list is started the way its own entry says, without a shell. "Another program…" takes a
+  name or path and what it is started with. Where the system gives no list, the fields are shown with the reason.
+- **After making one from a button's page** the person is back at that button, with the new action offered. The button gets it only on a click.
+- **Deleting** names the buttons that have the action, as last read, and offers to put their originals back first. If a device does not confirm that, the action stays.
+- **A key taken away later** in the settings of the desktop: the action's page says that its button does nothing now, and can ask for the key again.
+- **"Actions" beside "Macros":** macros are stored in the mouse ("Macros stored in the mouse", above). Under "Actions" stands "Done by Device Center, while it runs".
+- **Import** starts with none chosen; the scene shows two chosen. It shows programs, what they are started with, texts and keys in full. What is imported is off, and no button gets one by itself. One with a name that is there gets another name; nothing is replaced.
+- **One that is off** does nothing at all: also "Try it" waits until it is turned on.
+- **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
+- **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
+- "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.
+
+## One colour on all devices (approved 2026-12-25 by the coordinator, under the owner's delegation)
+
+One page that sends one colour, or Off, to every connected mouse and keyboard whose lights can be set already. The states are in `one-colour.js`, group
+"One colour on all devices" (`one-*`). Pictures: `review/one-*.jpg`.
+
+| What | Scenes |
+|---|---|
+| The row on Home, below the connected devices, only while two or more mice and keyboards with a light that can be set are connected | `one-home` |
+| Before: reading, no colour yet, opened later with something to put back, the question before that is forgotten, a colour, another colour, Off, all have it already, nothing to set | `one-reading`, `one-choose`, `one-kept`, `one-forget`, `one-ready`, `one-own`, `one-off`, `one-same`, `one-none` |
+| One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
+| Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
+| Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
+
+- **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
+  device will report. A device that gets nothing has no switch.
+- **What cannot be put back** (a wave, an effect without a name) starts turned off, with the reason.
+- **Dark ones:** a light at 0% would take the colour and stay dark, so its brightness goes to 100% too, and the row says so.
+- **Off** is the effect Off where the device has it, or else brightness 0%.
+- **After it:** Confirmed, Refused, No answer, Not confirmed or Unplugged for each device. Not confirmed has the colour of a warning, not of an error: the device may
+  have it. A device that did only a part of it says which part. Only "Try again" sends again, to those of them that are here; one that is unplugged is named
+  below the buttons.
+- **Put back** sends what was read before the first colour, and says from when that is. A second colour does not change it. What a device had is kept on disk until
+  the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
+- "‹ Home" is at the top left; one column in every width.

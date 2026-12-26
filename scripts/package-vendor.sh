@@ -20,12 +20,16 @@ git -C "$root" archive --format=tar --prefix="$name/" HEAD | tar -x -C "$stage"
 (
   cd "$stage/$name"
   mkdir -p .cargo
-  cargo vendor --locked vendor > .cargo/config.toml
+  # After the project's own settings, which the Windows build needs.
+  sources=$(cargo vendor --locked vendor)
+  printf '\n%s\n' "$sources" >> .cargo/config.toml
 )
-if ! grep -q 'replace-with = "vendored-sources"' "$stage/$name/.cargo/config.toml"; then
-  echo "cargo vendor did not print a source replacement" >&2
-  exit 1
-fi
+for want in 'replace-with = "vendored-sources"' 'target-feature=+crt-static'; do
+  if ! grep -qF "$want" "$stage/$name/.cargo/config.toml"; then
+    echo "the archive's .cargo/config.toml lacks $want" >&2
+    exit 1
+  fi
+done
 
 epoch=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}
 tarball="$out_dir/${name}-vendor.tar.gz"

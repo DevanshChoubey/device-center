@@ -115,6 +115,15 @@ impl From<Vec<TrayItem>> for TrayFace {
     }
 }
 
+/// What was put back since the app started: once per run.
+#[derive(Debug, Clone, Copy, Default)]
+struct Restored {
+    /// The saved keys of the shortcuts (Windows, macOS).
+    keys: bool,
+    /// The keys of actions, and on Linux the shortcuts the person chose.
+    actions: bool,
+}
+
 /// The app's side of the desktop.
 pub struct DesktopHub {
     desktop: Desktop,
@@ -143,9 +152,8 @@ pub struct DesktopHub {
     /// Sound correction.
     soundfix: soundfix::SoundFixes,
     /// The global shortcuts.
-    shortcuts: shortcuts::Shortcuts,
-    /// The saved keys were put back (Windows, macOS), or what was chosen before was asked for again (Linux).
-    keys_restored: bool,
+    pub(crate) shortcuts: shortcuts::Shortcuts,
+    restored: Restored,
     /// The headset codecs.
     codecs: codec::Codecs,
     /// The time the app's clock reads, for what a pause answer is dated with.
@@ -175,7 +183,7 @@ impl DesktopHub {
             mics: mic::Mics::default(),
             soundfix: soundfix::SoundFixes::default(),
             shortcuts: shortcuts::Shortcuts::default(),
-            keys_restored: false,
+            restored: Restored::default(),
             codecs: codec::Codecs::default(),
             clock_now: None,
         }
@@ -556,23 +564,38 @@ impl DesktopHub {
 
     /// Puts back the saved keys once the system is ready (Windows, macOS); once per run.
     pub fn restore_keys(&mut self, saved: shortcuts::SavedKeys) {
-        if !self.keys_restored && self.shortcuts.ready_own() {
-            self.keys_restored = true;
+        if !self.restored.keys && self.shortcuts.ready_own() {
+            self.restored.keys = true;
             self.shortcuts.restore(&self.desktop, saved);
         }
     }
 
-    /// Asks the desktop again for the shortcuts the person chose before (Linux), once it is ready; once per run.
-    pub fn restore_chosen(&mut self, chosen: shortcuts::Chosen) {
-        if !self.keys_restored && self.shortcuts.ready_desktop() {
-            self.keys_restored = true;
-            self.shortcuts.restore_chosen(&self.desktop, chosen);
+    /// Puts back the keys of actions, and the shortcuts a Linux desktop had, once the system is ready; once per run.
+    pub fn restore_action_keys(
+        &mut self,
+        chosen: shortcuts::Chosen,
+        keys: impl FnOnce() -> Vec<(dc_api::actions::ActionKey, String)>,
+    ) {
+        if !self.restored.actions && self.shortcuts.is_ready() {
+            self.restored.actions = true;
+            self.shortcuts
+                .restore_actions(&self.desktop, chosen, keys());
         }
     }
 
-    /// The shortcuts the person chose in the desktop's window, to keep, once.
-    pub fn take_chosen(&mut self) -> Option<shortcuts::Chosen> {
-        self.shortcuts.take_chosen()
+    /// Whether the system has said which keys of actions this app has now.
+    pub fn action_keys_are_known(&self) -> bool {
+        self.restored.actions && self.shortcuts.is_settled()
+    }
+
+    /// Asks the system for the keys of actions; whether it was asked.
+    pub fn ask_action_keys(&mut self, keys: Vec<(dc_api::actions::ActionKey, String)>) -> bool {
+        self.shortcuts.ask_actions(&self.desktop, keys)
+    }
+
+    /// Why a button cannot have an action here.
+    pub fn no_action_keys(&self) -> Option<shortcuts::NoActionKeys> {
+        self.shortcuts.no_action_keys(self.desktop.present())
     }
 
     /// The scene shortcuts pressed since the last call, by number.
