@@ -15,8 +15,9 @@ use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
-    LightEffect, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton, MouseFunction,
-    NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, WheelMode,
+    LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
+    MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
+    WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -65,6 +66,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
         profile_lights: std::collections::BTreeMap::new(),
         not_tried: Vec::new(),
+        light_traits: LightTraits::default(),
     }
 }
 

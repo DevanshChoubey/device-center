@@ -290,6 +290,12 @@ impl Has {
         all
     }
 
+    /// Whether a light of it can be changed.
+    pub(super) fn is_lit(&self) -> bool {
+        let light = |f: &InputField| matches!(f, InputField::Light(_) | InputField::Brightness(_));
+        !self.lights.is_empty() || self.change.iter().chain(self.untried).any(light)
+    }
+
     /// The commands that set `setting` of `profile`, in order ([`wire::set`]).
     pub(super) fn set(
         &self,

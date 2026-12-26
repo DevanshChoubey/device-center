@@ -8,7 +8,7 @@ pub(crate) mod both;
 mod depth;
 mod dpi;
 mod keys;
-mod light;
+pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;

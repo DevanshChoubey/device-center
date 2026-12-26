@@ -28,7 +28,9 @@ pub use rows::{
 use std::collections::BTreeMap;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
-use dc_api::input_devices::{InputSetting, InputSettings, InputSnapshot, InputState, NO_ACCESS};
+use dc_api::input_devices::{
+    InputSetting, InputSettings, InputSnapshot, InputState, LightTraits, NO_ACCESS,
+};
 use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{
@@ -156,6 +158,7 @@ impl Shown {
                 batteries: own.map_or_else(Vec::new, |p| p.batteries.clone()),
             },
             plugged: c.id,
+            ids: (0, 0),
             slot: 0,
             system_entries: None,
             state,
@@ -163,6 +166,7 @@ impl Shown {
             by_bluetooth: c.way == Way::Bluetooth,
             only_ours: false,
             battery_from_system: own.is_some(),
+            known_lit: false,
             keys: None,
             stores_macros: false,
             macros: None,
@@ -173,6 +177,7 @@ impl Shown {
                 values: BTreeMap::new(),
                 profile_lights: BTreeMap::new(),
                 not_tried: Vec::new(),
+                light_traits: LightTraits::default(),
             }),
         };
         Some(Self {

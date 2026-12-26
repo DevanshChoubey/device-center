@@ -1481,6 +1481,22 @@ opened nothing.
 - The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
 - From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
   device is not listed.
+- **What counts as before** (after the review of 2026-12-25): the first thing kept of a light stays, whatever the app or `dcx` sends later. What could not be
+  kept is noted too and named at Put back, so our own colour is never called what the device had. A brightness between two steps comes back as "the nearest".
+  The same model showing our colour at another port, or by its cable instead of its receiver, starts turned off, like a wave. Put back then asks whether it is the
+  same device and never guesses (`one-back-same`, drawn after the second review; approved 2026-12-26 by the coordinator, under the owner's delegation).
+  Another model at the same port gets nothing.
+- **Between the reading and each change:** when a device says by then that a light or its stored profile is another one, that light is left as it is. One that
+  does not say which stored profile it uses gets nothing.
+- **A yes** for a wave is for that wave, until another colour is chosen, the page is left or the colour was sent.
+- **Put back** that was only asked for ends when another colour is chosen or the page is left. A device that slept at the question and shows something else at its
+  turn is left out, and Put back asks about it. A scene put on by hand ends a run; a light set by hand on a device's own page is left so.
+- **Forget what was kept…** asks first, with each device and what it had. Nothing is sent.
+- **One at a time:** while the app or `dcx` sends colours, the other says "Device Center or dcx is changing lights at this moment. Nothing was sent. Try again when that is done".
+- `one-forget`, `one-back-left` and the button "Forget what was kept…" in `one-kept` were drawn with that review; approved 2026-12-25 by the coordinator, under
+  the owner's delegation.
+- **Known limit:** two mice of the same model without a serial number that swap ports cannot be told apart, so each would get what the other had.
+- **Pauses:** only a device that counts its changes rests between two of them, about a second. All others get the next change once they answered.
 - "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
 - A headset with a USB dongle has no row yet: there is no check for one.
 
@@ -1839,3 +1855,28 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
 - **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
 - "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.
+
+## One colour on all devices (approved 2026-12-25 by the coordinator, under the owner's delegation)
+
+One page that sends one colour, or Off, to every connected mouse and keyboard whose lights can be set already. The states are in `one-colour.js`, group
+"One colour on all devices" (`one-*`). Pictures: `review/one-*.jpg`.
+
+| What | Scenes |
+|---|---|
+| The row on Home, below the connected devices, only while two or more mice and keyboards with a light that can be set are connected | `one-home` |
+| Before: reading, no colour yet, opened later with something to put back, the question before that is forgotten, a colour, another colour, Off, all have it already, nothing to set | `one-reading`, `one-choose`, `one-kept`, `one-forget`, `one-ready`, `one-own`, `one-off`, `one-same`, `one-none` |
+| One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
+| Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
+| Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
+
+- **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
+  device will report. A device that gets nothing has no switch.
+- **What cannot be put back** (a wave, an effect without a name) starts turned off, with the reason.
+- **Dark ones:** a light at 0% would take the colour and stay dark, so its brightness goes to 100% too, and the row says so.
+- **Off** is the effect Off where the device has it, or else brightness 0%.
+- **After it:** Confirmed, Refused, No answer, Not confirmed or Unplugged for each device. Not confirmed has the colour of a warning, not of an error: the device may
+  have it. A device that did only a part of it says which part. Only "Try again" sends again, to those of them that are here; one that is unplugged is named
+  below the buttons.
+- **Put back** sends what was read before the first colour, and says from when that is. A second colour does not change it. What a device had is kept on disk until
+  the device confirmed that it has it again. When something else changed a light in between, the page says so and asks first.
+- "‹ Home" is at the top left; one column in every width.

@@ -828,7 +828,16 @@ impl Desk<'_> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
         let id = id.ok_or(ApiError::DeviceUnknown)?;
+        // The keys that were read a moment ago can be of the profile before.
+        let of = known.keys_read.get(&slot).map(|read| read.profile);
+        if of != settings.stored {
+            known.keys_read.remove(&slot);
+        }
         let mut kept = self.backup(known, slot, id, &backups, true)?;
+        // The profile button was pressed since the settings were read: they are of another profile than its copy.
+        if settings.stored != Some(kept.backup.profile()) {
+            return Err(not_changed(NotChanged::OtherProfile));
+        }
         let (model, now) = (known.interface.model, self.clock.now());
         let copy = &mut kept.backup;
         let dialog = settings::change_stored(model, slot, settings, setting, copy, now);

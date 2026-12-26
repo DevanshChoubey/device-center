@@ -23,7 +23,7 @@ use crate::input_keys::{self, Asked, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
-use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, say};
+use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, lights_all, say};
 
 /// What to do with the mice and keyboards on USB.
 #[derive(Debug, Subcommand)]
@@ -109,6 +109,32 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::distance_of)]
         release: PressDepth,
     },
+    /// One colour, or none, on every connected mouse and keyboard whose lights can be set. Says what each device
+    /// would do; with `--yes` sends it, one device after the other, and waits for each to confirm it.
+    LightsAll {
+        /// Six hex digits, such as 2f6bff; `off`; `put-back`, for what the lights showed before the first colour; or
+        /// `forget`, to give that up for good.
+        #[arg(value_name = "COLOUR|off|put-back|forget", value_parser = lights_all::asked)]
+        light: lights_all::Asked,
+        /// Only say what each device would do, and send nothing. So it is without `--yes`, too.
+        #[arg(long, conflicts_with = "yes")]
+        dry_run: bool,
+        /// Send it.
+        #[arg(long)]
+        yes: bool,
+        /// Also change this device, though what its lights show now cannot be put back: id prefix or exact name. Give it
+        /// once for each such device.
+        #[arg(long, value_name = "DEVICE")]
+        no_way_back: Vec<String>,
+        /// With `put-back`: also this device, though something else changed its lights since. Give it once for each such
+        /// device.
+        #[arg(long, value_name = "DEVICE")]
+        changed_elsewhere: Vec<String>,
+        /// With `put-back`: this is the device whose lights were kept at another port or by another connection. Give it
+        /// once for each such device.
+        #[arg(long, value_name = "DEVICE")]
+        same_device: Vec<String>,
+    },
 }
 
 /// Runs the command.
@@ -150,6 +176,22 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             });
             input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
         }
+        InputCommand::LightsAll {
+            light,
+            dry_run,
+            yes,
+            no_way_back,
+            changed_elsewhere,
+            same_device,
+        } => {
+            let options = lights_all::Options {
+                yes: *yes && !dry_run,
+                no_way_back,
+                changed_elsewhere,
+                same_device,
+            };
+            lights_all::run(cli, &devices, *light, &options)
+        }
         InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
     }
 }
@@ -187,7 +229,7 @@ pub(crate) fn start(cli: &Cli) -> Result<InputDevices, Failure> {
 }
 
 /// The devices, each once: not the receiver of one that is on its cable.
-fn shown(devices: &InputDevices) -> Vec<InputSnapshot> {
+pub(crate) fn shown(devices: &InputDevices) -> Vec<InputSnapshot> {
     input_devices::once_each(&devices.snapshots())
 }
 

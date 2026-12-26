@@ -315,7 +315,7 @@ fn key_light(text: &str) -> Result<KeyLight, String> {
     level.map_err(|_| "give a level, such as 3, or automatic".to_owned())
 }
 
-fn colour(text: &str) -> Result<Colour, String> {
+pub(crate) fn colour(text: &str) -> Result<Colour, String> {
     let hex = text.strip_prefix('#').unwrap_or(text);
     let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
     let number = u32::from_str_radix(hex, 16).ok().filter(|_| digits);
@@ -488,7 +488,7 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
 mod tests {
     use std::collections::BTreeMap;
 
-    use dc_api::input_devices::{Limits, Offer, effect_word, timer_word, wheel_word};
+    use dc_api::input_devices::{LightTraits, Limits, Offer, effect_word, timer_word, wheel_word};
     use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
@@ -558,6 +558,7 @@ mod tests {
             values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            light_traits: LightTraits::default(),
         }
     }
 
@@ -606,6 +607,7 @@ mod tests {
             values: BTreeMap::new(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            light_traits: LightTraits::default(),
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

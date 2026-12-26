@@ -40,6 +40,12 @@ use wire::{
     ROOT_FEATURE, SLOTS, UNIFIED_BATTERY, read, short, stretched,
 };
 
+/// Whether a device that calls itself `name` is one whose light is known to be changeable: a mouse with lights in its
+/// profile, or a keyboard whose light was seen to follow. Any other says it only when it is asked.
+pub(super) fn is_lit(name: &str) -> bool {
+    !glow::lamps(name).is_empty() || office::is_lit(name)
+}
+
 /// Logitech's USB vendor id.
 pub const VENDOR: u16 = 0x046D;
 

@@ -83,6 +83,7 @@ impl AppCore {
                 | Route::Batteries
                 | Route::Settings
                 | Route::AddDevice
+                | Route::OneColour
                 | Route::Scenes(_)
                 | Route::Actions(_) => false,
             };

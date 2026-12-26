@@ -18,7 +18,7 @@ use super::report::ReportIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
-    galaxy_sub, headphones, headset, home, notices, scenes, settings, sub,
+    galaxy_sub, headphones, headset, home, notices, one_colour, scenes, settings, sub,
 };
 use crate::actions::ActionsPage;
 use crate::core::AppCore;
@@ -333,6 +333,10 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_scene(step)
         }
+        Some(Intent::OneColour(step)) => {
+            ui.ctx().request_repaint();
+            core.apply_one_colour(step)
+        }
         Some(Intent::Action(step)) => {
             ui.ctx().request_repaint();
             core.apply_action(step)
@@ -388,6 +392,7 @@ pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
         | Route::Device(_)
         | Route::Settings
         | Route::Scenes(_)
+        | Route::OneColour
         | Route::AddDevice => Route::Home,
     }
 }
@@ -438,6 +443,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
         | Route::Batteries
         | Route::Settings
         | Route::Scenes(_)
+        | Route::OneColour
         | Route::Actions(_)
         | Route::AddDevice => {
             return;
@@ -480,6 +486,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | Route::Check(_)
         | Route::Settings
         | Route::Scenes(_)
+        | Route::OneColour
         | Route::Actions(_)
         | Route::AddDevice => return,
     };
@@ -702,6 +709,7 @@ fn column_width(route: Route, available: f32) -> f32 {
         | Route::Sub(..)
         | Route::Input(..)
         | Route::Scenes(_)
+        | Route::OneColour
         | Route::Actions(_)
         | Route::Settings => (available * COLUMN_SHARE).clamp(CONTENT_MAX, CONTENT_WIDEST),
     };
@@ -725,6 +733,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Input(..) => 6,
         Route::Check(_) => 7,
         Route::Scenes(_) => 8,
+        Route::OneColour => 10,
         Route::Actions(_) => 9,
     }
 }
@@ -768,6 +777,7 @@ fn screen(
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),
         Route::Scenes(page) => scenes::show(ui, core, page, svgs, pal),
+        Route::OneColour => one_colour::show(ui, core, svgs, pal),
         Route::Actions(page) => super::actions::show(ui, core, page, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }

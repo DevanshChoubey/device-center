@@ -166,8 +166,13 @@ pub(super) fn lead(ui: &mut Ui, text: &str, pal: &Palette) {
 }
 
 pub(super) fn note(ui: &mut Ui, text: &str, pal: &Palette) {
+    note_in(ui, text, pal.red_text);
+}
+
+/// A note under the buttons.
+pub(super) fn note_in(ui: &mut Ui, text: &str, ink: egui::Color32) {
     ui.add_space(CHECK_NOTE_TOP);
-    line(ui, text, true, pal.red_text);
+    line(ui, text, true, ink);
 }
 
 /// The buttons under a head; the one that was clicked.

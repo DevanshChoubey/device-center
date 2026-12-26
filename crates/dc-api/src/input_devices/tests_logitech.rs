@@ -17,16 +17,21 @@ use crate::peripherals::Kind;
 const SIZE: usize = 255;
 const DPI_SHIFT: KeyPosition = KeyPosition(5);
 
-struct State {
+pub(super) struct State {
+    /// What it calls itself.
+    name: &'static [u8],
     list: Vec<u8>,
-    profile: Vec<u8>,
+    pub(super) profile: Vec<u8>,
+    /// Its second stored profile, when that is not as the others, and whether that one is in use.
+    pub(super) second: Vec<u8>,
+    pub(super) on_second: bool,
     /// The sectors after those of its profiles.
     macros: BTreeMap<u8, Vec<u8>>,
     writing: Vec<u8>,
     /// The sector that is written.
     target: u8,
     /// How many profiles were stored.
-    stored: usize,
+    pub(super) stored: usize,
     /// What it says it is: 3 a mouse, 0 a keyboard.
     kind: u8,
     /// 1: its profiles decide, 2: the computer.
@@ -48,7 +53,7 @@ struct State {
 #[derive(Clone)]
 pub(super) struct Mouse(Arc<Mutex<State>>);
 
-fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
+pub(super) fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
     let body = sector.len().saturating_sub(2);
     let crc = sector[..body].iter().fold(0xFFFF_u16, |crc, byte| {
         (0..8).fold(crc ^ (u16::from(*byte) << 8), |crc: u16, _| {
@@ -61,6 +66,10 @@ fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
 
 impl Mouse {
     fn new(dir: &Path) -> Self {
+        Self::named(dir, NAME)
+    }
+
+    pub(super) fn named(dir: &Path, name: &'static [u8]) -> Self {
         let mut list = vec![0xFF; SIZE];
         list.splice(..8, [0, 1, 1, 0xFF, 0, 2, 0, 0xFF]);
         let mut profile = vec![0xFF; SIZE];
@@ -75,8 +84,11 @@ impl Mouse {
         ];
         profile.splice(32..52, buttons.concat());
         Self(Arc::new(Mutex::new(State {
+            name,
             list: sealed(list),
             profile: sealed(profile),
+            second: Vec::new(),
+            on_second: false,
             macros: (6..16).map(|n| (n, vec![0xFF; SIZE])).collect(),
             writing: Vec::new(),
             target: 0,
@@ -92,7 +104,17 @@ impl Mouse {
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    /// Gives it a second stored profile, with the same in it.
+    pub(super) fn with_two(self) -> Self {
+        self.with(|m| {
+            m.list[6] = 1;
+            m.list = sealed(m.list.clone());
+            m.second = m.profile.clone();
+        });
+        self
+    }
+
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         // Who asks after it stopped hears why.
         let mut state = match self.0.lock() {
             Ok(state) => state,
@@ -110,6 +132,14 @@ const FEATURES: [u16; 4] = [0x0005, 0x8100, 0x2201, 0x8060];
 const NAME: &[u8] = b"G502 X LIGHTSPEED";
 
 impl State {
+    fn in_use(&self) -> &[u8] {
+        if self.on_second {
+            &self.second
+        } else {
+            &self.profile
+        }
+    }
+
     fn onboard(&mut self, function: u8, p: &[u8]) -> Vec<u8> {
         match function {
             0 => vec![1, 3, 1, 5, 2, 5, 16, 0, 255, 0x0A, 4],
@@ -118,10 +148,11 @@ impl State {
                 Vec::new()
             }
             2 => vec![self.mode],
-            4 => vec![0, 1],
+            4 => vec![0, if self.on_second { 2 } else { 1 }],
             5 => {
                 let sector = match p[1] {
                     0 => &self.list,
+                    2 if !self.second.is_empty() => &self.second,
                     3 if self.third.is_some() => self.third.as_ref().unwrap(),
                     n => self.macros.get(&n).unwrap_or(&self.profile),
                 };
@@ -133,7 +164,9 @@ impl State {
             }
             6 => {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
-                let kept = self.upset.walks || copies.count() == 1;
+                // One for each profile that was changed; the profile in use has its own before it is written to.
+                let profiles = if self.second.is_empty() { 1 } else { 2 };
+                let kept = self.upset.walks || (1..=profiles).contains(&copies.count());
                 self.upset.must(kept, "a copy is kept first");
                 self.writing.clear();
                 self.target = p[1];
@@ -158,7 +191,10 @@ impl State {
                     *place = sector;
                     return Vec::new();
                 }
-                if !self.keeps_nothing {
+                if self.keeps_nothing {
+                } else if self.target == 2 && !self.second.is_empty() {
+                    self.second = sector;
+                } else {
                     self.profile = sector;
                 }
                 self.stored = self.stored.saturating_add(1);
@@ -186,14 +222,14 @@ impl State {
             }
         } else {
             match (FEATURES[usize::from(index).wrapping_sub(1)], function) {
-                (0x0005, 0) => vec![u8::try_from(NAME.len()).unwrap()],
-                (0x0005, 1) => NAME[usize::from(p[0])..].to_vec(),
+                (0x0005, 0) => vec![u8::try_from(self.name.len()).unwrap()],
+                (0x0005, 1) => self.name[usize::from(p[0])..].to_vec(),
                 (0x0005, _) => vec![self.kind],
                 (0x8100, _) => self.onboard(function, p),
                 (0x2201, 1) => vec![0, 0, 100, 0xE0, 50, 0x64, 0],
-                (0x2201, _) => vec![0, self.profile[6], self.profile[5]],
+                (0x2201, _) => vec![0, self.in_use()[6], self.in_use()[5]],
                 (_, 0) => vec![0x8B],
-                (_, _) => vec![self.profile[0]],
+                (_, _) => vec![self.in_use()[0]],
             }
         };
         params.resize(16, 0);
@@ -519,6 +555,32 @@ fn a_mode_that_was_changed_elsewhere_is_noticed_before_a_change() {
     let result = rig.set(dpi(2450));
     assert_ne!(result, Ok(WriteOutcome::Confirmed));
     assert_eq!(mouse.with(|m| m.stored), 0);
+}
+
+/// Its profile button was pressed after its settings were read: what the page showed was of the first profile, so
+/// nothing is written to the second.
+#[test]
+fn a_profile_chosen_on_the_mouse_meanwhile_is_not_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path()).with_two();
+    let rig = rig(&mouse, Some(dir.path()));
+    let before = mouse.with(|m| {
+        m.on_second = true;
+        (m.profile.clone(), m.second.clone())
+    });
+    let result = rig.set(dpi(2450));
+    assert!(
+        matches!(&result, Err(ApiError::Refused { reason }) if reason.contains("another profile")),
+        "{result:?}"
+    );
+    assert_eq!(
+        mouse.with(|m| (m.stored, m.profile.clone(), m.second.clone())),
+        (0, before.0, before.1)
+    );
+    // Its settings are read again, and then it can be changed.
+    rig.service.read_settings(rig.id).wait().unwrap();
+    assert_eq!(rig.set(dpi(2450)), Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.with(|m| m.stored), 1);
 }
 
 #[test]

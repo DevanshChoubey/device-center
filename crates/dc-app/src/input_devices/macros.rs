@@ -198,6 +198,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::AddDevice => None,
         };
@@ -216,6 +217,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::AddDevice => MacroPage::None,
         };
@@ -228,6 +230,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::OneColour
             | Route::Actions(_)
             | Route::AddDevice => None,
         };

@@ -99,6 +99,7 @@ pub mod kit;
 pub mod microphone;
 pub mod music;
 mod notices;
+pub mod one_colour;
 pub mod oppo;
 mod rail;
 pub mod report;
@@ -208,6 +209,8 @@ pub enum Intent {
     Check(check::CheckIntent),
     /// Something on a page of the scenes, or their line on Home.
     Scene(scenes::SceneIntent),
+    /// Something on the page of one colour on all devices.
+    OneColour(crate::one_colour::OneIntent),
     /// Something a page about actions asks for.
     Action(crate::actions::ActionIntent),
     /// "Report that it works": a step of it.

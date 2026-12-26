@@ -61,9 +61,11 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
         Route::Home => Bar::Empty,
         // Every page but Home has the way back (the owner, 2026-12-23).
-        Route::Batteries | Route::Settings | Route::AddDevice | Route::Scenes(ScenesPage::List) => {
-            to_home(None)
-        }
+        Route::Batteries
+        | Route::Settings
+        | Route::AddDevice
+        | Route::OneColour
+        | Route::Scenes(ScenesPage::List) => to_home(None),
         Route::Device(id) => {
             let name = core.name_of(id);
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))

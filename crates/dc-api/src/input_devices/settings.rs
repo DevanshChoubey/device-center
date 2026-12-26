@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
+use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
@@ -28,9 +28,9 @@ pub(super) const FRESH: Duration = Duration::from_secs(10);
 
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
-pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+pub(crate) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
 /// A change that ended before anything that changes the device went out.
-pub(super) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
+pub(crate) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
      it may be asleep or out of reach. Try again";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
@@ -79,6 +79,8 @@ impl Dialogs {
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
     settings: Settings,
+    /// For a report ([`Dialog::light_bytes`]).
+    pub(super) light: Option<LightBytes>,
     at: Instant,
 }
 
@@ -97,6 +99,7 @@ pub(super) enum Fault {
 /// How a conversation went.
 struct Heard {
     settings: Settings,
+    light: Option<LightBytes>,
     /// How the device puts the value it was asked for and took ([`Dialog::taken_as`]).
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
@@ -344,6 +347,7 @@ impl InputSettings {
             values,
             profile_lights: profile_lights(&said.offers, model),
             not_tried: said.not_tried.clone(),
+            light_traits: settings::light_traits(model, said),
         }
     }
 }
@@ -559,6 +563,7 @@ impl Desk<'_> {
         }
         Heard {
             settings: dialog.settings(),
+            light: dialog.light_bytes(),
             taken_as: dialog.taken_as(),
             sent,
             changes,
@@ -607,6 +612,7 @@ impl Desk<'_> {
                     ));
                 }
                 let read = Read {
+                    light: heard.light,
                     settings: heard.settings,
                     at: Instant::now(),
                 };
