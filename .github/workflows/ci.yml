@@ -37,6 +37,8 @@ jobs:
       - run: python3 -I crates/dc-app/tests/fixtures/gen.py --check
       # The pw-dump masking script (docs/codec-capture.md), on made-up captures.
       - run: python3 -B -I scripts/test_mask_pw_dump.py
+      # What the release build checks on Windows, on made-up programs.
+      - run: python3 -B -I scripts/test_check_windows_imports.py
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       # What release.yml builds: without the features that only tests use.
       - run: cargo clippy --locked --no-default-features --features update -p dc-app -p dc-cli -- -D warnings
