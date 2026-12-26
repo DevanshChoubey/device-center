@@ -158,7 +158,7 @@ fn cut_off(trial: &TrialView, query: &str) -> String {
 }
 
 /// The lines a person types, read on a thread of their own: a question has a time limit.
-fn typed() -> Receiver<String> {
+pub(crate) fn typed() -> Receiver<String> {
     let (lines, typed) = sync_channel(1);
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -176,7 +176,7 @@ pub(crate) fn is_yes(line: &str) -> bool {
     line.trim().eq_ignore_ascii_case("yes")
 }
 
-fn ask(
+pub(crate) fn ask(
     question: &str,
     typed: &Receiver<String>,
     within: Option<Duration>,
@@ -270,7 +270,7 @@ fn ended(devices: &InputDevices) -> Result<u8, Failure> {
     let Some(trial) = devices.trial() else {
         return Ok(0);
     };
-    let (line, code) = end(&trial);
+    let (line, code) = end(trial.stage, &trial.old);
     say(&format!("\n{line}"))?;
     if let Some(report) = &trial.report {
         say(&format!("\n{report}"))?;
@@ -278,9 +278,9 @@ fn ended(devices: &InputDevices) -> Result<u8, Failure> {
     Ok(code)
 }
 
-fn end(trial: &TrialView) -> (String, u8) {
-    let old = &trial.old;
-    match trial.stage {
+/// How a trial ended, with the code for it; `old` is the old value in words.
+pub(crate) fn end(stage: TrialStage, old: &str) -> (String, u8) {
+    match stage {
         TrialStage::Kept => {
             let line = "It works, and it stays. It is open on this device with the firmware it has now: after an update of the \
                         firmware it is closed again.";
@@ -357,22 +357,14 @@ mod tests {
 
     #[test]
     fn a_value_that_did_not_go_back_is_never_called_back() {
-        let view = |stage| TrialView {
-            device: DeviceId::from_bytes([1; 16]),
-            name: "A keyboard".to_owned(),
-            trial: Trial::LightColour,
-            way: 7,
-            old: "breathing".to_owned(),
-            stage,
-            report: None,
-        };
+        let end = |stage| end(stage, "breathing");
         for by in [
             StuckBy::Away,
             StuckBy::OtherProfile(1),
             StuckBy::OtherDevice,
             StuckBy::NotTaken,
         ] {
-            let (line, code) = end(&view(TrialStage::Stuck(by)));
+            let (line, code) = end(TrialStage::Stuck(by));
             assert!(
                 line.starts_with("The old value is not back yet: breathing."),
                 "{line}"
@@ -380,11 +372,11 @@ mod tests {
             assert_eq!(code, NOT_CONFIRMED);
         }
         assert!(
-            end(&view(TrialStage::Stuck(StuckBy::OtherProfile(1))))
+            end(TrialStage::Stuck(StuckBy::OtherProfile(1)))
                 .0
                 .contains("profile 2")
         );
-        let (line, code) = end(&view(TrialStage::Back(Because::Late)));
+        let (line, code) = end(TrialStage::Back(Because::Late));
         assert_eq!(
             (line.as_str(), code),
             ("No answer in time. The old value is back: breathing.", 0)

@@ -342,6 +342,7 @@ impl Session {
                     self.queue.push(request);
                 }
             }
+            SessionCommand::Allow(_) => {}
             SessionCommand::Close => return Err(Stop::Closed),
         }
         Ok(())
@@ -540,7 +541,7 @@ impl Session {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
                 }
-                SessionCommand::Refresh | SessionCommand::Close => {}
+                SessionCommand::Refresh | SessionCommand::Allow(_) | SessionCommand::Close => {}
             }
         }
     }

@@ -11,7 +11,7 @@ use super::backups::{Failure, create};
 const MAX_BYTES: u64 = 256 * 1024;
 
 /// The right to change such a file, until it is dropped. `None` while another Device Center has it.
-pub(super) fn lock(dir: &Path, name: &str) -> Result<Option<File>, Failure> {
+pub(crate) fn lock(dir: &Path, name: &str) -> Result<Option<File>, Failure> {
     fs::create_dir_all(dir)?;
     let mut options = File::options();
     let options = options.create(true).write(true).truncate(false);
@@ -24,7 +24,7 @@ pub(super) fn lock(dir: &Path, name: &str) -> Result<Option<File>, Failure> {
 }
 
 /// What is in it; `None` when there is no such file yet.
-pub(super) fn read(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, Failure> {
+pub(crate) fn read(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, Failure> {
     let file = match File::open(dir.join(name)) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -36,7 +36,7 @@ pub(super) fn read(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, Failure> {
 }
 
 /// Writes it, and returns only when it is on the disk.
-pub(super) fn write(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Failure> {
+pub(crate) fn write(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Failure> {
     fs::create_dir_all(dir)?;
     let temp = dir.join(format!(".{name}-{}", std::process::id()));
     let written = create(&temp).and_then(|mut file| {

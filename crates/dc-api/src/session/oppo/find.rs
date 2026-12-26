@@ -97,6 +97,7 @@ impl Session {
                 }
                 command @ (SessionCommand::Set(..)
                 | SessionCommand::Refresh
+                | SessionCommand::Allow(_)
                 | SessionCommand::Close) => {
                     self.deferred.push_back(Held { command, ..held });
                 }

@@ -228,7 +228,7 @@ another program's code for that model that nobody says was tried. Two readings o
 | the same | B157, B163, B164, B173, B174, B183, B186, B198 | BudsLink (program) | PairFree, frames and lists (app). **Nobody is known to have tried these** |
 | Dirac (`00`) | B168, B179, B187 | BudsLink | PairFree; read back on a B179 (usamabinshahid97/cmf-companion `817e027`), answered by a B187 (Abberate/nothing-x-app-macos `693163a`). Not tried on a B168 |
 | Low latency | B162, B181 (two bytes), B190 (one) | BudsLink; for B190 PairFree | eartray, NothingBar, ezvk/nadamas `4b3b3d9` (real) |
-| Noise control | B168 | YTArmen/cmf-buds-linux `1e4dc03` (real) | PairFree and ear-web (app): `01`, `05`, `07`. The weaker strengths `02`, `03` of the real pair have one source and are not offered |
+| Noise control | B168 | YTArmen/cmf-buds-linux `1e4dc03` (real) | PairFree and ear-web (app): `01`, `05`, `07`. The weaker strengths `02`, `03` of the real pair have one source: a person can try them (`docs/try-it.md`) |
 | Spatial audio, `on 00` | B173, B190 | PairFree; lucaciuc/NothingX `95fddec` L93-98 (app) | DaanHessen/earctl `e31159c` (real B173), nadamas `README.md` L93 (real B190) |
 | the same: **a correction** | B179 | the app, and cmf-companion | it got one byte until now, which no real one was seen to take |
 | Own curve | B175 | vishnu-v-a/CMF-Headphones-Companion `79f88d9` (six recorded writes of the app) | Garlics07/Nothing-Headphones `afe76a4` (real) |

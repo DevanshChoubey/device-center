@@ -43,6 +43,39 @@ After a yes the brightness of the sides can be chosen; their effect and colour c
 
 The Razer mice say their firmware with `00:81`, which is asked only where something can be tried.
 
+## Earbuds and headphones
+
+The same steps, with the device's own session (`crates/dc-api/src/buds_trials.rs`). `TRIED` in `crates/dc-protocol/src/buds_trial.rs` is their list; a test fails without a pinned source. Each brand's table has
+a second row for such a model, which has this one setting more. A session uses that row only while a trial runs or once the person said yes to it on this model with this firmware; on every link it starts
+with the plain row. What is on a list of commands that are never sent stays there. The file is `buds-trials.json`. `dcx try <device>` does the same; while the app runs, it says to close the app first.
+
+| Setting | Model | Source | What the person notices |
+|---|---|---|---|
+| The two weaker strengths of noise cancelling, `F00F` 02 and 03 | CMF Buds (B168) | YTArmen/cmf-buds-linux 1e4dc03, made with a real pair. The maker's list has one strength | noise cancelling on, and weaker |
+| Noise cancelling on and off, `13 BE 01` | Jabra Elite 7 Active | SeiyaFunaokaJP/BlueCaster 9907ae8: it reads the maker's app and names no place in it | noise cancelling on |
+| Noise control mode, `06 81` | Soundcore P31i, P40i | OpenSCQ30 b9d2bab. The rest of the block goes back byte for byte | noise cancelling on |
+| Equalizer presets, `2B 49` | HUAWEI FreeBuds SE 2, FreeLace Pro 2 | OpenFreebuds eeac9cd, ticked as working by its author | music sounds different |
+| Equalizer presets, `C4` | Edifier W200BT Plus | mEDIFIER 10056b5, `basedevice.cpp` | the same |
+
+**Never louder than before:** a trial of noise control starts only while noise cancelling is off, and turns it on; an equalizer trial takes one of the device's own presets, none that
+boosts bass or treble, and asks to turn the volume down first, because the presets can sound louder at the same volume.
+
+After a yes the values are on the page of the device in "Opened by you", and `dcx try <device> set <value>` changes them.
+
+**Left out, although one source has it:**
+
+| Setting | Why |
+|---|---|
+| Equalizer of the HUAWEI FreeClip | OpenFreebuds uses the numbers of its FreeBuds Pro 3 for it, which a recording showed to be wrong there: what is read would be guessed |
+| Sidetone of the HyperX Cloud Alpha Wireless | On and off have two sources, its level has a scale that its own author marks as uncertain. "The lowest step only" could not be kept |
+| Sound modes and equalizers of the Edifier FitBuds Turbo and FitClip Ultra; everything on the Soundcore Liberty 2 Pro | They do not say their firmware, so a yes could not end with an update |
+| Equalizer off on the JBL Live 770NC and Tune Flex 2 | Can be louder than the preset before it |
+| HearThrough of the Jabra Evolve2 55 | Lets sound in, so louder than before |
+| Equalizer of the Edifier W830NB | Only one value is on record |
+| Voice assistant as a gesture on realme earbuds (03 or 04) | On a computer the person cannot tell which one works |
+| Galaxy settings on which the sources disagree; every Soundcore equalizer that carries hearing data | Closed by the coordinator for the owner, 2026-12-26 |
+| The other settings and models of Soundcore that rest on OpenSCQ30 alone | Not built yet: the same way would fit those whose firmware can be read |
+
 # Send
 
 Some SteelSeries mice never say how they are set, so nobody can check what is sent. Approved by the owner on 2026-12-26 with the same words. The page has choices and

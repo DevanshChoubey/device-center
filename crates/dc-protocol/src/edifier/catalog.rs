@@ -47,7 +47,7 @@ pub enum BatterySource {
 pub struct Choices<T: 'static> {
     /// Every byte with a known meaning.
     pub known: &'static [(u8, T)],
-    /// The values two sources, or a capture of the model, show being set. The order is the one to
+    /// The values the maker's app, two sources or a capture of the model show being set. The order is the one to
     /// show them in.
     pub settable: &'static [T],
 }
@@ -330,6 +330,30 @@ const W200BT_PLUS: Protocol = Protocol {
     ..V1_HEADPHONES
 };
 
+/// The same while a person tries its equalizer (`crate::buds_trial`).
+static W200BT_PLUS_TRIED: EdifierModel = headphones(
+    "W200BT Plus",
+    &["w200btplus"],
+    &Protocol {
+        equalizer: Some(v1_equalizer(&[
+            EqPreset::Classic,
+            EqPreset::Pop,
+            EqPreset::Classical,
+            EqPreset::Rock,
+        ])),
+        ..W200BT_PLUS
+    },
+);
+
+/// The row of the model with this name: the one everybody has, or the one a trial uses.
+#[must_use]
+pub fn row(name: &str, tried: bool) -> Option<&'static EdifierModel> {
+    if tried {
+        return Some(&W200BT_PLUS_TRIED).filter(|m| m.name == name);
+    }
+    MODELS.iter().find(|m| m.name == name)
+}
+
 /// Version 2 headphones on the serial service with an XOR-ed payload: the W860NB PRO of `HyperEars`
 /// `docs/edifier-bes-protocol.md` L70-L112 (each mode seen live).
 const W860NB_PRO: Protocol = Protocol {
@@ -491,8 +515,9 @@ const NEOBUDS_PRO_3: Protocol = Protocol {
 };
 
 /// The `NeoBuds` Evo: NeoBuds-Connect `MECHANICS.md` L58-L92 and L142-L145 (tried on real earbuds,
-/// firmware 1.2.0). The noise control table is also in edifier-fit900nb L151. It gives the sound
-/// mode and equalizer writes from the app alone.
+/// firmware 1.2.0). The noise control table is also in edifier-fit900nb L151. The writes of the sound
+/// mode and the equalizer it has from Edifier's app 8.5.6, with class and address (`guard::FROM_THE_APP`);
+/// a person's own curve is only shown.
 const NEOBUDS_EVO: Protocol = Protocol {
     noise: Some(NoiseControl {
         group: 0x1F,
@@ -515,7 +540,7 @@ const NEOBUDS_EVO: Protocol = Protocol {
             ],
         },
     }),
-    sound_modes: Some(game(&[])),
+    sound_modes: Some(game(&[SoundMode::Music, SoundMode::Game])),
     equalizer: Some(Choices {
         known: &[
             (0x00, EqPreset::Classic),
@@ -523,7 +548,7 @@ const NEOBUDS_EVO: Protocol = Protocol {
             (0x02, EqPreset::Vocal),
             (0x03, EqPreset::Custom),
         ],
-        settable: &[],
+        settable: &[EqPreset::Classic, EqPreset::Dynamic, EqPreset::Vocal],
     }),
     ..EVO_PRO
 };
@@ -618,6 +643,15 @@ fn key(name: &str) -> String {
         .collect();
     let rest = all.strip_prefix("漫步者").unwrap_or(&all);
     rest.strip_prefix("edifier").unwrap_or(rest).to_owned()
+}
+
+/// The settings that can be changed on the model with this name and that no real one was seen to take.
+#[must_use]
+pub fn not_tried(name: &str) -> &'static [&'static str] {
+    match name {
+        "NeoBuds Evo" => &["equalizer", "game mode"],
+        _ => &[],
+    }
 }
 
 /// The model a Bluetooth name means, if it is one of [`MODELS`]. The caller has checked that the

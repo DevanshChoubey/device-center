@@ -173,7 +173,7 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply).await?,
                     // Every value is a report: there is nothing to ask again.
-                    Some(SessionCommand::Refresh) => {}
+                    Some(SessionCommand::Refresh | SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer(),

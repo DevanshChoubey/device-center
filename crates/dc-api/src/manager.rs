@@ -270,6 +270,8 @@ pub(crate) struct Shared {
     /// The device of the last connect asked for here (the app, a shortcut, `dcx` through the
     /// app) that the OS confirmed.
     last_connected: Mutex<Option<DeviceId>>,
+    /// What a person tries on their own earbuds, and what they opened.
+    pub(crate) buds: crate::buds_trials::Desk,
 }
 
 impl Shared {
@@ -320,6 +322,19 @@ impl Shared {
         &self.repaint
     }
 
+    /// Ends the manager: at once, or once the old value of a trial that runs is back.
+    fn end(self: &Arc<Self>) {
+        if !self.buds.say_no() {
+            self.cancel.send_replace(true);
+            return;
+        }
+        let shared = Arc::clone(self);
+        self.runtime.spawn(async move {
+            shared.buds.over().await;
+            shared.cancel.send_replace(true);
+        });
+    }
+
     /// Becomes `true` once the manager is shutting down.
     pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
         self.cancel.subscribe()
@@ -344,6 +359,29 @@ impl Shared {
     /// Whether the manager lists device `id` now.
     pub(crate) fn is_listed(&self, id: DeviceId) -> bool {
         self.devices().contains_key(&id)
+    }
+
+    /// The ids of all listed devices.
+    pub(crate) fn listed_ids(&self) -> Vec<DeviceId> {
+        self.devices().keys().copied().collect()
+    }
+
+    /// Where requests to the session of device `id` go, and what it says; or why there is none.
+    pub(crate) fn session_line(
+        &self,
+        id: DeviceId,
+    ) -> Result<
+        (
+            mpsc::Sender<SessionCommand>,
+            watch::Receiver<DeviceSnapshot>,
+        ),
+        ApiError,
+    > {
+        let devices = self.devices();
+        let entry = devices.get(&id);
+        let sender = session_of(entry)?.clone();
+        let entry = entry.ok_or(ApiError::DeviceUnknown)?;
+        Ok((sender, entry.state.subscribe()))
     }
 
     /// What `f` makes of device `id`: its snapshot, its kind, and whether the system lists it
@@ -472,6 +510,7 @@ impl DeviceManager {
             scans: Mutex::new(crate::scan::Registry::default()),
             servers: Mutex::new(Vec::new()),
             last_connected: Mutex::new(None),
+            buds: crate::buds_trials::Desk::default(),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -629,6 +668,10 @@ impl DeviceManager {
 
     /// Hands `setting` to the device's session.
     fn send_setting(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
+        // A trial on it runs, and the old value is still to go back.
+        if self.shared.buds.holds(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
         let devices = self.shared.devices();
         let sender = match session_of(devices.get(id)) {
             Ok(sender) => sender,
@@ -814,7 +857,7 @@ impl DeviceManager {
             // If the manager task is gone the completer comes back and drops: `Shutdown`.
             let _ = shutdown.send(completer);
         }
-        self.shared.cancel.send_replace(true);
+        self.shared.end();
         ticket
     }
 }
@@ -825,7 +868,7 @@ impl Drop for DeviceManager {
     fn drop(&mut self) {
         // `None`: a second handle, or `shutdown` has cancelled already.
         if self.shutdown.is_some() {
-            self.shared.cancel.send_replace(true);
+            self.shared.end();
         }
     }
 }

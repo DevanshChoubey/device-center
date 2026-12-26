@@ -383,6 +383,7 @@ impl Session {
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh if self.status_in_flight() => Ok(()),
             SessionCommand::Refresh => self.request_status().await.map(|_| ()),
+            SessionCommand::Allow(_) => Ok(()),
             SessionCommand::Close => Err(Stop::Closed),
         }
     }
@@ -448,7 +449,7 @@ impl Session {
                 self.deferred.push_back(command);
                 Ok(())
             }
-            Some(SessionCommand::Refresh) => Ok(()),
+            Some(SessionCommand::Refresh | SessionCommand::Allow(_)) => Ok(()),
         }
     }
 
@@ -757,7 +758,7 @@ impl Session {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
                 }
-                SessionCommand::Refresh | SessionCommand::Close => {}
+                SessionCommand::Refresh | SessionCommand::Allow(_) | SessionCommand::Close => {}
             }
         }
     }

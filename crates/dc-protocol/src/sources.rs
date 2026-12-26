@@ -71,6 +71,11 @@ pub static OFFICIAL: &[Official] = &[
         app: "Logitech's own papers on the features of HID++ 2.0",
         place: "the file named in the link",
     },
+    Official {
+        starts: "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md",
+        app: "Edifier's app 8.5.6",
+        place: "the class and the address in classes4.dex that it names for each command",
+    },
 ];
 
 /// The day the sources of mice, keyboards and gaming headsets were last read.

@@ -48,9 +48,10 @@ pub(super) fn refuse_change(command: SessionCommand) -> Option<SessionCommand> {
             }));
             None
         }
-        other @ (SessionCommand::Set(..) | SessionCommand::Refresh | SessionCommand::Close) => {
-            Some(other)
-        }
+        other @ (SessionCommand::Set(..)
+        | SessionCommand::Refresh
+        | SessionCommand::Allow(_)
+        | SessionCommand::Close) => Some(other),
     }
 }
 

@@ -53,7 +53,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::nothing::frame::{Decoder, Frame, next_seq};
 use dc_protocol::nothing::message::{Message, MessageError, Request, kind};
-use dc_protocol::nothing::models::{NothingModel, model_by_id};
+use dc_protocol::nothing::models::{NothingModel, model_by_id, row};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -352,8 +352,18 @@ impl Session {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if self.model.is_none() => self.init().await,
             SessionCommand::Refresh => self.read_all().await,
+            SessionCommand::Allow(tried) => self.allow(tried).await,
             SessionCommand::Close => Err(Stop::Closed),
         }
+    }
+
+    /// Uses the other row of the model, if it has one.
+    async fn allow(&mut self, tried: bool) -> Result<(), Stop> {
+        if let Some(model) = self.model.and_then(|m| row(m.id, tried)) {
+            self.model = Some(model);
+            self.read_all().await?;
+        }
+        Ok(())
     }
 
     /// Handles incoming frames until `done` or `deadline`. Returns whether `done` became true.
@@ -395,7 +405,7 @@ impl Session {
                 let _ = reply.send(Err(ApiError::TooManyRequests));
                 Ok(())
             }
-            Some(command @ SessionCommand::Set(..)) => {
+            Some(command @ (SessionCommand::Set(..) | SessionCommand::Allow(_))) => {
                 self.deferred.push_back(command);
                 Ok(())
             }
@@ -598,7 +608,7 @@ impl Session {
                 SessionCommand::Set(_, reply) => {
                     let _ = reply.send(Err(ApiError::NotConnected));
                 }
-                SessionCommand::Refresh | SessionCommand::Close => {}
+                SessionCommand::Refresh | SessionCommand::Allow(_) | SessionCommand::Close => {}
             }
         }
     }

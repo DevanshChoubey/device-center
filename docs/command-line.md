@@ -23,6 +23,7 @@ dcx watch <id-or-name>            # a line per change, until Ctrl-C
 dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
 dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
+dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
 dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off

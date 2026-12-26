@@ -288,6 +288,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         Command::List
         | Command::Status { .. }
         | Command::Set { .. }
+        | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }

@@ -50,5 +50,6 @@ pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
     unported: &[],
     low_battery_firmware: None,
     silence_check: false,
+    tried: None,
     timing: TIMING,
 };

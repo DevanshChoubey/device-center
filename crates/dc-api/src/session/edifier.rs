@@ -34,7 +34,7 @@ use std::time::Duration;
 use dc_core::{
     Battery, Clock, Freshness, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
-use dc_protocol::edifier::catalog::{BatterySource, EdifierModel, UNKNOWN};
+use dc_protocol::edifier::catalog::{BatterySource, EdifierModel, UNKNOWN, row};
 use dc_protocol::edifier::frame::{Decoder, Frame};
 use dc_protocol::edifier::guard::encode_for;
 use dc_protocol::edifier::messages::{About, Batteries, Message, Noise, Request, decode_for};
@@ -171,6 +171,7 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply).await?,
                     Some(SessionCommand::Refresh) => self.refresh().await?,
+                    Some(SessionCommand::Allow(tried)) => self.allow(tried).await?,
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer().await?,
@@ -220,6 +221,15 @@ impl Session {
         } else {
             self.ask_next().await
         }
+    }
+
+    /// Uses the other row of the model, if it has one.
+    async fn allow(&mut self, tried: bool) -> Result<(), Stop> {
+        if let Some(model) = row(self.model.name, tried) {
+            self.model = model;
+            self.refresh().await?;
+        }
+        Ok(())
     }
 
     async fn ask_all(&mut self) -> Result<(), Stop> {

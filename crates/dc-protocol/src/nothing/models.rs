@@ -10,6 +10,8 @@
 //! One entry per model id upstream lists (22 ids, 19 names), in upstream's list order, which is
 //! also the order the name fallback tries them in.
 
+use std::sync::OnceLock;
+
 use crate::model::Uuid128;
 
 #[cfg(test)]
@@ -199,6 +201,15 @@ const NC_LEVELS: NoiseTable = NoiseTable(&[
 /// Buds Pro (`BudsPro.js`): levels without adaptive.
 const NC_BUDS_PRO: NoiseTable = NoiseTable(&[
     (0x01, AncHigh),
+    (0x02, AncMid),
+    (0x03, AncLow),
+    (0x05, Off),
+    (0x07, Transparency),
+]);
+/// What a person may try on the first CMF Buds (`crate::buds_trial`): the two weaker strengths are in YTArmen/cmf-buds-linux alone
+/// (`README.md` L134, 1e4dc03). 01 is the strongest one, which every pair has as "noise cancelling".
+const NC_BUDS_TRIED: NoiseTable = NoiseTable(&[
+    (0x01, NoiseCancelling),
     (0x02, AncMid),
     (0x03, AncLow),
     (0x05, Off),
@@ -688,6 +699,21 @@ pub static EXTRA_MODELS: [NothingModel; 2] = [
 /// Upstream's models, then ours.
 fn all_models() -> impl Iterator<Item = &'static NothingModel> {
     NOTHING_MODELS.iter().chain(&EXTRA_MODELS)
+}
+
+/// The row of the model with this id: the one everybody has, or the one a trial uses.
+#[must_use]
+pub fn row(id: u16, tried: bool) -> Option<&'static NothingModel> {
+    static BUDS: OnceLock<Option<NothingModel>> = OnceLock::new();
+    let plain = model_by_id(id)?;
+    if !tried {
+        return Some(plain);
+    }
+    let buds = BUDS.get_or_init(|| {
+        let noise = NC_BUDS_TRIED;
+        model_by_id(0xB168).map(|m| NothingModel { noise, ..*m })
+    });
+    buds.as_ref().filter(|m| m.id == id)
 }
 
 /// The model with this id, or `None` (`NothingBudsModelList.find(m => m.modelId === id)`,
