@@ -1484,7 +1484,8 @@ opened nothing.
 - **What counts as before** (after the review of 2026-12-25): the first thing kept of a light stays, whatever the app or `dcx` sends later. What could not be
   kept is noted too and named at Put back, so our own colour is never called what the device had. A brightness between two steps comes back as "the nearest".
   The same model showing our colour at another port, or by its cable instead of its receiver, starts turned off, like a wave. Put back then asks whether it is the
-  same device (`one-back-same`, drawn after the second review, not approved yet) and never guesses. Another model at the same port gets nothing.
+  same device and never guesses (`one-back-same`, drawn after the second review; approved 2026-12-26 by the coordinator, under the owner's delegation).
+  Another model at the same port gets nothing.
 - **Between the reading and each change:** when a device says by then that a light or its stored profile is another one, that light is left as it is. One that
   does not say which stored profile it uses gets nothing.
 - **A yes** for a wave is for that wave, until another colour is chosen, the page is left or the colour was sent.

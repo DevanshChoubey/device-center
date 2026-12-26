@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use dc_core::{DeviceId, ReadError, Reading};
 
+use super::kept::Whose;
 use super::tests::{
     ALL, RED, agreed, back, device, dimmer, dims, lamp, named, now, offer, on_disk, play, said,
     set, shows, start, words,
@@ -278,6 +279,94 @@ fn each_change_is_only_for_what_the_device_still_says() {
     let profile = |d: &mut InputSnapshot| set(d, &InputSetting::Profile(1));
     assert_eq!(between(&mut run, &mut all, 1, &profile), [still(BLUE)]);
     assert_eq!(run.count(), (0, 1));
+}
+
+/// Why a change that is noted already does not go out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The light was changed after it was read.
+    Changed,
+    /// The person stopped it.
+    Stopped,
+}
+
+/// What was noted and never sent is not in the file afterwards, and what was in it before that run still is.
+#[test]
+fn the_file_has_no_light_that_was_noted_and_not_sent() {
+    let bright = InputField::Brightness(LightZone::Keys);
+    // The first change is the light, the second its brightness.
+    let changes = [KEYS, bright];
+    for (nth, held, had) in [
+        (0, Held::Changed, false),
+        (0, Held::Changed, true),
+        (0, Held::Stopped, false),
+        (0, Held::Stopped, true),
+        (1, Held::Changed, false),
+        (1, Held::Changed, true),
+        (1, Held::Stopped, false),
+        (1, Held::Stopped, true),
+    ] {
+        let what = format!("change {nth}, {held:?}, in the file before: {had}");
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(dir.path().to_owned());
+        let lights = vec![(lamp(&ALL, true), still(RED)), (dimmer(), dims(0))];
+        let mut all = vec![device(1, lights)];
+        let whose = Whose::of(&all[0]);
+        if had {
+            let mut first = start(Wish::Colour(BLUE), &all, Kept::default());
+            on_disk(&mut first, &mut all, dir.path());
+            set(&mut all[0], &dims(0));
+        }
+        let before = store.load().unwrap();
+        assert_eq!(
+            before.fields(&whose).len(),
+            if had { 2 } else { 0 },
+            "{what}"
+        );
+
+        let mut run = start(Wish::Colour(GREEN), &all, before);
+        let (mut sent, mut noted) = (Vec::new(), 0);
+        while let Some(next) = run.due(&all, now()) {
+            match next {
+                Do::Read(id) => run.was_read(id, &Ok(()), &all),
+                Do::Set(id, setting) => {
+                    set(&mut all[0], &setting);
+                    sent.push(setting.field());
+                    run.answered(id, &Ok(WriteOutcome::Confirmed), &all, now());
+                }
+                Do::Keep(edits) => {
+                    run.was_kept(store.edit(&edits));
+                    if run.lines()[0].noted.is_none() {
+                        continue;
+                    }
+                    let in_file = store.load().unwrap().fields(&whose);
+                    assert!(in_file.contains(&changes[noted]), "{what}: noted first");
+                    if noted == nth {
+                        match held {
+                            Held::Stopped => run.cut(),
+                            Held::Changed if nth == 0 => {
+                                set(&mut all[0], &shows(LightEffect::Spectrum, None));
+                            }
+                            Held::Changed => set(&mut all[0], &dims(75)),
+                        }
+                    }
+                    noted += 1;
+                }
+            }
+        }
+        assert!(run.done(), "{what}");
+        assert_eq!(noted, nth + 1, "{what}");
+        assert_eq!(sent, changes[..nth], "{what}");
+
+        let after = store.load().unwrap();
+        let there = if had { &changes[..] } else { &changes[..nth] };
+        assert_eq!(after.fields(&whose), there, "{what}");
+        assert_eq!(run.kept().fields(&whose), there, "{what}");
+        // And it is still what it had first.
+        for (light, first) in after.lights(&whose).iter().zip([still(RED), dims(0)]) {
+            assert!(light.before.is(&first), "{what}: {light:?}");
+        }
+    }
 }
 
 /// S1: what it had first is gone, and that is said again at the next colour. It asks for no new yes.
