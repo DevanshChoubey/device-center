@@ -280,7 +280,7 @@ async fn an_equalizer_preset_of_the_life_p3_and_the_life_q30() {
     takes([0x30, 0x28], LIFE_Q30, preset, ("02 81", q30), (2, q30)).await;
 }
 
-/// A Space One Pro without a hearing test, firmware 04.39: SoundcoreNext core/data/a3062-eq-custom.json (c1bf3e6), its serial number is zeros there.
+// A Space One Pro without a hearing test, firmware 04.39: SoundcoreNext core/data/a3062-eq-custom.json (c1bf3e6), its serial number is zeros there.
 const SPACE_ONE_PRO_BEFORE: &str = "< 0101 05 ff 30 34 2e 33 39 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 1e 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 04 04 0f 03 02 51 01 01 00 05 32 01 00 00 01 01 01 00 5a 00 01 01 00 02 00 00 00 00 00 00";
 
 // observed, second hand: the body that a real Space One Pro took and the state after it, from the same file; and Rock of the vendor's app on a Liberty 4 Pro

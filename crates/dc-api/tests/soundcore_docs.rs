@@ -265,7 +265,7 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
             SENT_IDS.len()
         ),
         format!(
-            "{} models take some settings, each with two sources for that model: the {} (",
+            "{} models take some settings, each with the evidence of rule H2 for that model: the {} (",
             partly.len(),
             list(&partly)
         ),

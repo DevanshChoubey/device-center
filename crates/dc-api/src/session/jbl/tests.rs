@@ -552,11 +552,12 @@ async fn the_balance_the_prompts_voice_aware_and_the_power_off_are_changed_and_r
 fn earbuds(name: &str, product: &str) -> Vec<(u32, String)> {
     let mut text: Vec<u8> = name.bytes().collect();
     text.resize(16, 0);
-    let text: String = text.iter().map(|b| format!("{b:02x} ")).collect();
+    let text: Vec<_> = text.iter().map(|b| format!("{b:02x}")).collect();
+    let text = text.join(" ");
     vec![
         (
             100,
-            format!("in aa 12 1d {text}{product} 00 64 01 00 00 00 00 02 06 01 00"),
+            format!("in aa 12 1d {text} {product} 00 64 01 00 00 00 00 02 06 01 00"),
         ),
         (100, "out aa 25 01 00".into()),
         (

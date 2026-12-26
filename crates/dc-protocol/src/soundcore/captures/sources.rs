@@ -469,7 +469,7 @@ fn the_equalizer_of_the_liberty_4_pro() {
     }
 }
 
-/// A Space One Pro, firmware 04.39, before a write (SoundcoreNext core/data/a3062-eq-custom.json, c1bf3e6; its serial number is zeros there).
+// A Space One Pro, firmware 04.39, before a write (SoundcoreNext core/data/a3062-eq-custom.json, c1bf3e6; its serial number is zeros there).
 const SPACE_ONE_PRO: &str = "05ff30342e3339303030303030303030303030303030300000787878787878787878001e0000ffffffffffffffffffff0000000000ffffffffffffffffffff000004040f0302510101000532010000010101005a0001010002000000000000";
 
 // observed, second hand: the same file: the body the headphones took, and the state after it. In OpenSCQ30 (a3062/packets/outbound.rs:24-60) an own curve ends in
@@ -496,14 +496,14 @@ fn the_equalizer_of_the_space_one_pro() {
     );
 }
 
-/// The state of a Space One without a hearing test: the recorded one (captures/a3035_06.90.txt) with the bytes that a recording blanks as OpenSCQ30's
-/// tests have them (a3035.rs, b9d2bab).
+// The state of a Space One without a hearing test: the recorded one (captures/a3035_06.90.txt) with the bytes that a recording blanks as OpenSCQ30's
+// tests have them (a3035.rs, b9d2bab).
 fn space_one() -> Vec<u8> {
     let mut state = captured(include_str!("a3035_06.90.txt"));
     state[36] = 0xff;
-    for at in [38, 53] {
-        state[at..at + 9].fill(0xff);
-        state[at + 9] = 0;
+    for (from, last) in [(38, 47), (53, 62)] {
+        state[from..last].fill(0xff);
+        state[last] = 0;
     }
     state
 }

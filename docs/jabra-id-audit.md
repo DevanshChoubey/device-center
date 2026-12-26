@@ -88,10 +88,10 @@ and macOS takes one record: which one they get is not known.
 | `13` ask level | `BE 02` | `BE`, 0 most to 4 least | K L149-L155; P L68 |
 | `13` ask equalizer | `7D 00` | `7D 05`, 5 bands with highest gain, centre, gain, width | K L165; P L90 |
 | `13` change noise mode | `BE 01`, mode | acknowledgement | K L133; J kt:271; E L237-L244 |
-| `13` change level | `BE 02`, 0 to 4 | acknowledgement | K L149-L155 (read back); P L68. Elite 8 Active only |
+| `13` change level | `BE 02`, 0 to 4 | acknowledgement | K L149-L155 (read back); P L68; H L33-L46 on the Elite 10 |
 | `13` turn equalizer on | `7E 01` | acknowledgement | K L164; P L210 |
 | `13` change equalizer | `7D 05 00 00 00`, 5 bands with centre, gain, width | acknowledgement | K L166, GnpTest `buildsCapturedEqWrite`; P L95; E L56 (Elite 10) |
-| `13` ask in-ear detection | `92` | `92`, 0 off, 1 on | K L272-L277; F L81. Elite 8 Active only, as the next three |
+| `13` ask in-ear detection | `92` | `92`, 0 off, 1 on | K L272-L277; F L81. Elite 8 Active only, as wind; the pause also on the Elite 10 (H L39) |
 | `13` ask the pause | `8E` | `8E 00`, 0 off, 1 on | K L339-L346, L398; F L56 |
 | `13` change it | `8E 00`, 0 or 1 | acknowledgement | K L339-L346 (read back); F L56 |
 | `13` change in-ear detection | `92`, 0 or 1 | acknowledgement | K L272-L280 (read back); F L81 (another address) |

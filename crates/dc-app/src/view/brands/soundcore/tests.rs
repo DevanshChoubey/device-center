@@ -465,24 +465,25 @@ fn a_q20i_takes_rock() {
 // guard.rs MODE_ONLY: one control, the rest values, and the reason once, at the end of the page.
 #[test]
 fn a_model_that_takes_the_mode_only_says_so_once() {
-    for (which, confirmed) in [(SPACE_2, CONFIRMED_NOTE_HEADPHONES)] {
-        let (groups, footnote) = drawn(&device(which));
-        assert!(
-            targets(&groups)
+    let (groups, footnote) = drawn(&device(SPACE_2));
+    assert!(
+        targets(&groups)
+            .iter()
+            .all(|t| matches!(t, Setting::Soundcore(SoundcoreSetting::Ambient(_))))
+    );
+    let reason =
+        "The noise control mode is the only setting of this model that this app changes yet.";
+    assert_eq!(
+        footnote,
+        Some(format!("{CONFIRMED_NOTE_HEADPHONES} {reason}"))
+    );
+    let again = groups.iter().any(|g| {
+        g.note.as_deref().is_some_and(|n| n.contains(reason))
+            || g.rows
                 .iter()
-                .all(|t| matches!(t, Setting::Soundcore(SoundcoreSetting::Ambient(_))))
-        );
-        let reason =
-            "The noise control mode is the only setting of this model that this app changes yet.";
-        assert_eq!(footnote, Some(format!("{confirmed} {reason}")));
-        let again = groups.iter().any(|g| {
-            g.note.as_deref().is_some_and(|n| n.contains(reason))
-                || g.rows
-                    .iter()
-                    .any(|r| matches!(r, Row::Value(v) if v.sub.as_deref() == Some(reason)))
-        });
-        assert!(!again, "{}: said twice", which.0);
-    }
+                .any(|r| matches!(r, Row::Value(v) if v.sub.as_deref() == Some(reason)))
+    });
+    assert!(!again);
 }
 
 // guard.rs `MODEL_SENDS` and `NOT_TRIED`: what two separate sources have is a control, and the page says where neither saw a real one take it.

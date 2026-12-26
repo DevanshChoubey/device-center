@@ -312,7 +312,7 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0xA203, "206", "eq"),
             flex_ctrl!(0xA203, "87", "SetEq"),
             open_headphones!(0xA203, "141", "encode_eq"),
-            gadgetbridge!(0xA203, "547-568", "buildEqSettingsCommand"),
+            gadgetbridge!(0xA203, "548-568", "buildEqSettingsCommand"),
         ],
     },
     Sent {
@@ -386,7 +386,7 @@ pub static SENT: &[Sent] = &[
             jbl_ctl!(0xA800, "254", "balance"),
             pairfree!(0xA800, "212", "LeftRightBalanceCard, write"),
             gijogadds!(0xA800, "291-296", "LeftRightSoundBalanceCmd, set"),
-            gadgetbridge!(0xA800, "633-639", "buildChannelBalanceCommand"),
+            gadgetbridge!(0xA800, "634-639", "buildChannelBalanceCommand"),
         ],
     },
     Sent {
@@ -736,7 +736,7 @@ mod tests {
                 .collect();
             // the owners' programs have every change of this one (`SENT`)
             let Some(others) = others else {
-                assert!(based.is_empty());
+                assert_eq!(based, [0u16; 0]);
                 continue;
             };
             based.extend(others);
