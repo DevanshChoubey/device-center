@@ -493,7 +493,7 @@ OpenSCQ30 alone is an ordinary source. Only its Liberty 4 notes name the place i
 | Space 2 (D1402) | noise control mode | omarchy-headphones: an owner's frames | yes |
 | Space Q45 (A3040) | noise control mode | SoundcoreManager: an own encoder, by someone with the states of a real one | the author had one; [an owner](https://github.com/maniacx/Bluetooth-Battery-Meter/issues/121) confirms the command |
 | Liberty 4 Pro (A3954) | wind noise, automatic power off, wearing detection; the low battery prompt on 04.29 | SoundcoreNext: set, read back and restored | yes, 04.29 |
-| | equalizer: 22 presets and an own curve | **official**: two `03 87` frames of the maker's app are recorded; SoundcoreNext set two presets and a curve and read them back | yes, 04.29 |
+| | equalizer: 22 presets and an own curve, only when byte 66 of the state is `ff` (below: no state we know of has that) | **official**: two `03 87` frames of the maker's app are recorded; SoundcoreNext set two presets and a curve and read them back | yes, 04.29 |
 | Space One Pro (A3062) | equalizer: 21 presets and an own curve | SoundcoreNext: the state before and after a write is recorded | yes, 04.39 |
 | | automatic power off | SoundcoreNext: moved, read back and restored | yes, 04.39 |
 | Life P3 (A3939) | noise control mode, kind of place, transparency kind | SoundCoreLifeP3: recorded frames of the vendor's app | yes |
@@ -523,12 +523,18 @@ The app and `dcx` say on the last three that nobody has tried the changes on the
 
 The write `03 87` of these four models holds the `HearID` bytes, the result of a hearing test, as that of the Space A40 does. The rules, in `eq/hearing.rs`:
 
-- Every `HearID` byte goes back as it was read. `nothing_but_the_bands_differs_and_no_hearing_test_is_written_over` compares two writes on one state for each model.
+- From the switch to the genre every `HearID` byte goes back as it was read. `nothing_but_the_bands_differs_and_no_hearing_test_is_written_over` compares two writes on one state for each model.
 - Nothing is sent when `HearID` is on, when there is a hearing test (any curve, time or genre), or when the block is too short to read whole: the page says that it is not known how
   to send that data back. The write also has a byte that no state reports, so a profile could not be kept whole.
-- One byte before the switch is in the state and in the write. Where the write would change it, nothing is sent. On the **R60i NC** both sources send 0, and the state has `ff`
+- One byte before the switch is in the state and in the write, and the write has a constant there. Where the state has another value, nothing is sent. On the
+  **Liberty 4 Pro** the maker's app sends `ff` and every state we know of has 0 (SoundcoreNext's, omarchy-headphones' and those of cetio/soundcore-a3954-dump `73196a5`). SoundcoreNext wrote `ff` to a real one, and its notes do
+  not say what byte 66 was afterwards. In cetio's states it is still 0 after five presets chosen in the maker's app, but those earbuds have a hearing test and what the app sent there is not recorded. So no
+  Liberty 4 Pro we know of can have its equalizer changed yet. One state read after such a write settles it. On the **R60i NC** both sources send 0, and the state has `ff`
   until the first such write (r60i-control saw it change to 0). The one recorded state has `ff`, so many owners will see the reason instead of the control. A recording of
   the maker's app choosing a preset on an R60i NC would settle what it sends there.
+- **Not compared:** on the Space One Pro and the Space One the state has two bytes before the switch. The first (35) is not looked at, and the write sends 0 and `ff` there. A real
+  Space One Pro kept its own value (`1e`) through such a write. For the **Space One** no source shows byte 35 after a write: the published state has another value than the `ff` that is sent (our copy
+  has `ff` in both, because they may be personal).
 - On the Liberty 4 Pro and the R60i NC an equalizer change turns **spatial audio** off. The app has no reading for it, so nothing is sent while the state has it on.
 - With one earbud in the case nothing is sent, as on the Space A40.
 - An own curve of the Space One Pro ends in 0 for a band that is not shown; OpenSCQ30 has 120, and the real headphones decide.
@@ -584,8 +590,8 @@ these points still hold for it:
   (`a3953.rs:33-38`). A look at OpenSCQ30's issues and pull requests on 2026-12-21 found no report of one refusing it either.
 - **Wind noise on the Liberty 4** goes back as the setting alone, 0 or 1, as both sources have it, and not as reported.
 - **A transparency kind of 2 on the Life Q30** is allowed by the vendor's app and becomes 0 in OpenSCQ30. They differ, so such a block is not sent.
-- **Not done, with two readings of the vendor's app:** on the Liberty 4 wind noise. The kind of place (0 to 2; the vendor's app hides 3 on this model) and the presets of the Life Q30 are open since
-  (above). The recording of 05.24 changes nothing here: its owner did not try the kind of place or the
+- **Open since** (above): wind noise on the Liberty 4. The kind of place (0 to 2; the vendor's app hides 3 on this model) and the presets of the Life Q30 are open too.
+  The recording of 05.24 changes nothing here: its owner did not try the kind of place or the
   equalizer. A write of six bytes there did put `1f ff` in the kind of place and the transparency kind, so the headphones store what they are sent without checking it.
   That is one more reason to carry back known values only.
 

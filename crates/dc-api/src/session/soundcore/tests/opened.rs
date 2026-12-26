@@ -283,6 +283,14 @@ async fn an_equalizer_preset_of_the_life_p3_and_the_life_q30() {
 // A Space One Pro without a hearing test, firmware 04.39: SoundcoreNext core/data/a3062-eq-custom.json (c1bf3e6), its serial number is zeros there.
 const SPACE_ONE_PRO_BEFORE: &str = "< 0101 05 ff 30 34 2e 33 39 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 1e 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff 00 00 04 04 0f 03 02 51 01 01 00 05 32 01 00 00 01 01 01 00 5a 00 01 01 00 02 00 00 00 00 00 00";
 
+/// The recorded state of a Liberty 4 Pro with byte 66 as the write sends it. No published state has that: the recorded one has 0 and is refused.
+fn liberty_4_pro_with_ff() -> String {
+    let mut body = body_of(LIBERTY_4_PRO);
+    body[66] = 0xff;
+    let body: Vec<_> = body.iter().map(|b| format!("{b:02x}")).collect();
+    format!("< 0101 {}", body.join(" "))
+}
+
 // observed, second hand: the body that a real Space One Pro took and the state after it, from the same file; and Rock of the vendor's app on a Liberty 4 Pro
 // (core/data/a3954-eq-presets.json), with 0 where the state has 0, as its owner sent it.
 #[tokio::test(start_paused = true)]
@@ -296,40 +304,45 @@ async fn an_equalizer_whose_write_carries_the_hearing_test() {
     );
     takes([0x30, 0x62], &serial, own, ("03 87", sent), (23, after)).await;
 
+    // byte 66 as the write sends it: the recorded state has 0 there, and is refused (below)
+    let state = liberty_4_pro_with_ff();
     let rock = "96 8c 6e 6e 82 96 a0 aa 78 00";
     let spaced = "96 00 8c 00 6e 00 6e 00 82 00 96 00 a0 00 aa 00 78 00 00 00";
     let test = vec!["00"; 45].join(" ");
     let sent = format!("11 00 00 00 {rock} {rock} ff ff 00 {test} {spaced} {spaced} 00 00");
     let after = format!("11 00 {rock}");
     let preset = S::EqPreset(EqPreset::Rock);
-    takes(
-        [0x39, 0x54],
-        LIBERTY_4_PRO,
-        preset,
-        ("03 87", &sent),
-        (44, &after),
-    )
-    .await;
+    takes([0x39, 0x54], &state, preset, ("03 87", &sent), (44, &after)).await;
 }
 
 // our rules A2 and H1: earbuds in the case, spatial audio that the change would turn off, and a byte that it would change: nothing is sent, and the page has
 // the reason.
 #[tokio::test(start_paused = true)]
 async fn an_equalizer_that_cannot_be_carried_back_whole_is_not_changed() {
+    let liberty = liberty_4_pro_with_ff();
+    let liberty = liberty.as_str();
     for (code, capture, at, value, reason) in [
         (
             [0x39, 0x54],
-            LIBERTY_4_PRO,
+            liberty,
             1,
             0,
             "take both earbuds out of the case",
         ),
-        ([0x39, 0x54], LIBERTY_4_PRO, 148, 1, "spatial audio is on"),
+        ([0x39, 0x54], liberty, 148, 1, "spatial audio is on"),
+        (
+            [0x39, 0x54],
+            liberty,
+            70,
+            0x80,
+            "this device reports HearID data",
+        ),
+        // as recorded: the write would send `ff` where the state has 0
         (
             [0x39, 0x54],
             LIBERTY_4_PRO,
-            70,
-            0x80,
+            66,
+            0,
             "this device reports HearID data",
         ),
         (

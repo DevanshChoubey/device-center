@@ -10,7 +10,9 @@
 //! The write has two bytes before `HearID` that no state reports in full (on the Space A40 the gender and the age), and nothing shows what the
 //! vendor's app puts there for a user with a test. So the body is built only for devices that report exactly what those of the
 //! sources did: `HearID` off, no curves, no time and no genre. With anything else the write is refused, and nobody's hearing profile is
-//! written over. Every `HearID` byte goes back as it was read.
+//! written over. From the switch to the genre every byte goes back as it was read. The two bytes before the switch are the model's own constants:
+//! where the state has the second of them with another value, nothing is sent. The first is not compared: a real Space One Pro kept its own (`1e`)
+//! through a write of 0, and for the Space One no source shows what became of it.
 
 use std::fmt;
 
@@ -76,10 +78,10 @@ impl HearingWrite {
         copy: CurveCopy::Compressed,
         zeros: 0,
     };
-    /// The Liberty 4 Pro: 114 bytes. Two writes of the vendor's app are recorded (`SoundcoreNext` `core/data/a3954-eq-presets.json`, c1bf3e6), and
-    /// its owner set two presets and an own curve from a state with 0 in every `HearID` byte (`a3954-settings/issues/04` and `05`).
+    /// The Liberty 4 Pro: 114 bytes. Two writes of the vendor's app are recorded (`SoundcoreNext` `core/data/a3954-eq-presets.json`, c1bf3e6), with
+    /// `ff ff` before the switch. Its owner set two presets and an own curve from a state with 0 there (`a3954-settings/issues/04` and `05`), and the notes do
+    /// not say what the earbuds reported in that byte afterwards. So a state with 0 is not written to, and every state we know of has 0.
     pub const LIBERTY_4_PRO: Self = Self {
-        reported: &[0, 0xFF],
         curves: &[ALL_ZERO, ABSENT],
         copy: CurveCopy::Spaced,
         zeros: 2,

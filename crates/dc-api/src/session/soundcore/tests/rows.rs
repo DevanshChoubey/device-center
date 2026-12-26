@@ -181,7 +181,7 @@ fn opened(name: &str) -> Option<&'static [usize]> {
         "Space 2" | "Space Q45" => &[],
         "Liberty 4" => &[WIND],
         "Liberty 5" => &[GAMING],
-        "Liberty 4 Pro" => &[PROMPT, OFF, WIND, PRESET, CURVE],
+        "Liberty 4 Pro" => &[PROMPT, OFF, WIND],
         "Space One Pro" => &[OFF],
         "Liberty 3 Pro" => &[TONE, KIND],
         "Sport X20" => &[TONE, SURROUND, OFF],

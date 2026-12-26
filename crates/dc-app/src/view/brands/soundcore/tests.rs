@@ -375,6 +375,20 @@ fn a_curve_with_parts_of_a_decibel_is_shown_and_not_changed() {
     }));
 }
 
+// The write sends `ff` where the recorded Liberty 4 Pro has 0, so its equalizer is shown with the reason and not offered, as in the mock.
+#[test]
+fn the_equalizer_of_the_recorded_liberty_4_pro_is_only_shown() {
+    let (groups, _) = drawn(&device(LIBERTY_4_PRO));
+    let (now, why) = shown(&groups, "Equalizer");
+    assert_eq!(now, Some("Custom"));
+    let why = why.expect("a reason");
+    assert!(why.starts_with("This device reports HearID data"), "{why}");
+    assert!(!targets(&groups).iter().any(|t| matches!(
+        t,
+        Setting::Soundcore(SoundcoreSetting::EqPreset(_) | SoundcoreSetting::EqCustom(_))
+    )));
+}
+
 // The task's case: the equalizer of a Space A40 with a hearing test is not changed, and the page
 // says why. The reason is the session's (`HEARING_TEST` in write.rs).
 #[test]

@@ -72,8 +72,8 @@
       { id: "sc-l4pro", name: "Weir Buds", model: "Soundcore Liberty 4 Pro", brand: "Soundcore", cls: "earbuds", tone: "#a9b7d1", parts: buds(96, 98, 100), about: { firmware: "04.29" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [strip("nc"), sw("wind", "Wind noise reduction", "on")], note: "Changing the mode also changes how strong it is: noise cancelling and transparency go to their end of the scale. Set another strength in the Soundcore app." },
-          { title: "Equalizer", rows: [eq("Custom", true)] },
-          curve([2, 1, 0, 0, 0, 0, 0, 0]),
+          { title: "Equalizer", rows: [val("Equalizer", "Custom", HEARING)] },
+          { title: "Custom curve", rows: HZ.map((h, i) => val(h, db([2, 1, 0, 0, 0, 0, 0, 0][i]))) },
           { title: "Settings", rows: [sw("play", "Auto play and pause", "off"), pick("off", "Auto power off", "30 min", ["Off", "10 min", "20 min", "30 min", "1 h"])] },
           { title: "Connection", rows: [val("LDAC", "On", APP), val("Dual connection", "On", APP)] }] }) },
       { id: "sc-p40i", name: "Slate Buds", model: "Soundcore P40i", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(100, 100, 80), about: { firmware: "01.61" },

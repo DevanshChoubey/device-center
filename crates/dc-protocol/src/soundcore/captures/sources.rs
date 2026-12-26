@@ -444,7 +444,15 @@ const fn preset(preset: EqPreset) -> EqChange {
 // did on the same earbuds (.scratch/a3954-settings/issues/04-live-acceptance.md:49-51 and 05-review.md:105-110).
 #[test]
 fn the_equalizer_of_the_liberty_4_pro() {
-    let zero = captured(include_str!("a3954_04.29.txt"));
+    let recorded = captured(include_str!("a3954_04.29.txt"));
+    // the write sends `ff` in byte 66, and no source says what a real one reports there after it: refused
+    assert_eq!(recorded[66], 0);
+    assert_eq!(
+        carried(M::Liberty4Pro, &recorded, preset(EqPreset::Rock)),
+        Err(EqError::HearingTest)
+    );
+    let mut zero = recorded;
+    zero[66] = 0xff;
     let mut written = zero.clone();
     for (at, len) in [(68, 9), (78, 9), (93, 9), (103, 9)] {
         written[at..at + len].fill(0xff);
@@ -564,8 +572,10 @@ fn the_equalizer_of_the_r60i_nc() {
 fn nothing_but_the_bands_differs_and_no_hearing_test_is_written_over() {
     let mut r60i = captured(include_str!("d1202c_04.89.txt"));
     r60i[60] = 0;
+    let mut liberty = captured(include_str!("a3954_04.29.txt"));
+    liberty[66] = 0xff;
     for (id, state, channels) in [
-        (M::Liberty4Pro, captured(include_str!("a3954_04.29.txt")), 2),
+        (M::Liberty4Pro, liberty, 2),
         (M::R60iNc, r60i, 2),
         (M::SpaceOnePro, hex(SPACE_ONE_PRO), 1),
         (M::SpaceOne, space_one(), 1),
