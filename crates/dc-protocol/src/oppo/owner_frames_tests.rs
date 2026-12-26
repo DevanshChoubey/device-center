@@ -130,16 +130,24 @@ fn another_reply_that_counts_one_byte_too_few_is_an_error() {
 // `docs/devices/oneplus-nord-buds-3-pro.md`; S1M0N38/opnb3p `c034d1b`, `docs/wire.md`). The frame is
 // typed out from the layout `aa len ctrl 00 cmd seq paylen payload`. The Nord Buds 3 take the same
 // three (an owner heard each: chiragverma11/melodyctl issue 1). An owner of an OPPO Enco X3 wrote 0, 1, 2, 3 and 7 and read them
-// back (JonathanChan-geek/EncoX3-Mac docs/evidence/2026-09-23-audio-verified.md:11-15, 1aec5e6).
+// back (JonathanChan-geek/EncoX3-Mac docs/evidence/2026-09-23-audio-verified.md:11-15, 1aec5e6). The Buds Pro 3, Buds
+// Pro 4, Enco X4 and Enco Clip2: `Omega-Destroyer/PairFree` 629c134 `data/oneplus/devices.json` L4239-L4273, L9092-L9130,
+// L14330-L14368 and L13647-L13668, and an owner's test or record of each (`guard::TWO_SOURCES`).
 #[test]
-fn only_the_nord_buds_3_and_3_pro_and_the_enco_x3_take_presets_above_3() {
+fn only_the_models_with_their_own_list_take_presets_above_3() {
     let refused = Err(Refusal::Payload(0x0406));
     for m in all_models() {
         for id in 0..=0x10 {
             let sent = Request::SetModelEqPreset(m.product_id, id).encode(1);
             let nord = [0x06_4414, 0x06_5014].contains(&m.product_id) && (3..=5).contains(&id);
             let enco_x3 = m.product_id == 0x06_7410 && [0, 1, 2, 3, 7].contains(&id);
-            if nord || enco_x3 {
+            let same = [0x06_4014, 0x06_7814, 0x06_EC10];
+            let two_sources = (same.contains(&m.product_id) && [0, 1, 2, 3, 7].contains(&id))
+                || (m.product_id == 0x06_E010 && [0, 2, 3, 4].contains(&id));
+            // The maker's own list, `heymelody_app_whitelist.json` L7568-L7593 and L8993-L9006 (`guard::official`).
+            let makers = (m.product_id == 0x06_E410 && [0, 2, 3, 4].contains(&id))
+                || (m.product_id == 0x06_4C14 && (3..=5).contains(&id));
+            if nord || enco_x3 || two_sources || makers {
                 assert_eq!(sent, Ok(vec![0xaa, 8, 0, 0, 6, 4, 1, 1, 0, id]));
                 assert_eq!(set_eq_preset(m, id).encode(1), sent);
                 assert_eq!(write_off(m, &set_eq_preset(m, id)), None);

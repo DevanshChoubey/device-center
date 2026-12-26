@@ -21,18 +21,19 @@
         { type: "switch", key: "voice", title: "Focus on voice", sub: "Lets voices through, keeps other noise down", value: "on" }] : [])] });
   const equalizer = () => ({ title: "Equalizer", rows: [{ type: "choice", key: "eq", title: unread() ? "Equalizer" : "Preset", value: "Bright", options: PRESETS },
     ...(unread() ? [] : BANDS).map(([key, title, value]) => ({ type: "slider", key, title, value, min: -10, max: 10, words: signed }))] });
-  /* The WH-1000XM6 and WF-1000XM6: ten bands from -6 to 6. The preset is only shown; the bands are sliders where dc-api changes them, else one value with its reason. */
+  /* The WH-1000XM6 and WF-1000XM6: ten bands from -6 to 6. The bands are sliders where dc-api changes them, else one
+     value with its reason. The presets are chips on these two and only shown on the WH-1000XM4C (approved 2026-12-26 by the coordinator, under the owner's delegation). */
   const TEN = [["t1", "31 Hz", 4], ["t2", "63 Hz", 3], ["t3", "125 Hz", 1], ["t4", "250 Hz", 0], ["t5", "500 Hz", 0], ["t6", "1 kHz", -1], ["t7", "2 kHz", 0], ["t8", "4 kHz", 2], ["t9", "8 kHz", 3], ["t10", "16 kHz", 1]];
   const PRESET_WHY = "Choosing a preset of this model's ten-band equalizer is not supported yet.";
-  const tenBands = why => ({ title: "Equalizer", note: why || unread() ? "" : "A change to a band selects the Custom preset.", rows: unread() ? [{ type: "value", key: "eq", title: "Equalizer", value: "Custom" }] : [
-    { type: "value", key: "eq", title: "Preset", value: "Custom", sub: PRESET_WHY },
+  const TEN_PRESETS = ["Off", "Heavy", "Clear", "Hard", "Soft"].map(p => [p, p]);
+  const tenBands = (why, presets = !why) => ({ title: "Equalizer", note: why || unread() ? "" : "A change to a band selects the Custom preset.", rows: unread() ? [{ type: "value", key: "eq", title: "Equalizer", value: "Custom" }] : [
+    presets ? { type: "choice", key: "eq", title: "Preset", value: "Custom", options: TEN_PRESETS } : { type: "value", key: "eq", title: "Preset", value: "Custom", sub: PRESET_WHY },
     ...(why ? [{ type: "value", key: "bands", title: "Bands", value: TEN.map(b => signed(b[2])).join(", "), sub: why }]
       : TEN.map(([key, title, value]) => ({ type: "slider", key, title, value, min: -6, max: 6, words: signed })))] });
   /* A model that is only read: the footnote says why once, so no row does. */
   const ONLY_READ = "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app.";
   const tenValues = () => ({ title: "Equalizer", rows: unread() ? [{ type: "value", key: "eq", title: "Equalizer", value: "Custom" }] : [
     { type: "value", key: "eq", title: "Preset", value: "Custom" }, { type: "value", key: "bands", title: "Bands", value: TEN.map(b => signed(b[2])).join(", ") }] });
-  const wornValue = { title: "Battery", rows: [{ type: "value", key: "power", title: "Auto power off", value: "When taken off" }] };
   const dsee = { title: "Enhancements", rows: [{ type: "switch", key: "dsee", title: "DSEE", sub: "Upscales compressed music", value: "on" }] };
   /* One message holds the sensitivity and the duration, so an unknown one of the two keeps the other as it is. */
   const both = (a, b) => `Device Center sets both in one change, so ${a} cannot change until ${b} has a value Device Center knows.`;
@@ -60,14 +61,16 @@
       { id: "sv6", name: "Desk Cans", model: "Sony WH-1000XM6", brand: "Sony", cls: "headphones", tone: "#c9a35c", parts: over(64), about: { firmware: "1.4.0" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenBands(), dsee, chat(d), wearing(PH), worn(OH), voice] }) },
       { id: "svb", name: "Coast Buds", model: "Sony WF-1000XM6", brand: "Sony", cls: "earbuds", tone: "#6fae8d", parts: buds, about: { firmware: "1.2.0" },
-        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient", "Not confirmed on this model yet, so Device Center only shows it."),
-          tenBands("Not confirmed on this model yet, so Device Center only shows it."), dsee, chat(d), wearing(PE), worn(OE), voice] }) },
+        /* `kit.model: "shown"`: the mode and the bands only shown, as they were here until 2026-12-26; the app still has the state. */
+        page: (d, f, why = fv("kit.model") === "shown" ? "Not confirmed on this model yet, so Device Center only shows it." : undefined) => ({ groups: [
+          listening(f, ["nc", "ambient", "off"], "ambient", why), tenBands(why), dsee, chat(d), wearing(PE), worn(OE), voice] }) },
       { id: "svw", name: "Rail Buds", model: "Sony WF-1000XM4", brand: "Sony", cls: "earbuds", tone: "#4fb0e8", parts: buds, about: { firmware: "2.0.1" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "wind", "ambient", "off"], "nc"), equalizer(), dsee, wearing(PE), worn(OE)] }) },
       { id: "svc", name: "Bus Buds", model: "Sony WF-C700N", brand: "Sony", cls: "earbuds", tone: "#93a0b8", parts: buds, about: { firmware: "1.0.8" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "nc"), equalizer(), dsee, timer] }) },
       { id: "sv4", name: "Loft Cans", model: "Sony WH-1000XM4C", brand: "Sony", cls: "headphones", tone: "#7fa3a0", parts: over(64), about: { firmware: "1.2.3" },
-        page: (d, f) => ({ readOnly: ONLY_READ, groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenValues(), dsee, wearing(PH), wornValue, voice] }) },
+        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenBands("", false), dsee,
+          { title: "Wearing", rows: [{ type: "value", key: "pause", title: "Pause when you take them off", value: "On", sub: "Not confirmed on this model yet, so Device Center only shows it." }] }, worn(OH), voice] }) },
       { id: "svl", name: "Clip Buds", model: "Sony LinkBuds Clip", brand: "Sony", cls: "earbuds", tone: "#c98fb0", parts: buds, about: { firmware: "2.0.3" },
         page: () => ({ readOnly: ONLY_READ, groups: [tenValues(), dsee, voice] }) }],
     scenes: {
@@ -90,9 +93,11 @@
       "sonyv2-xm6-band-wait": ["One of ten bands waiting", { dev: "sv6", f: { t6: "-1>6" } }],
       "sonyv2-xm6-band-failed": ["One of ten bands not confirmed", { dev: "sv6", f: { t6: "-1!6" } }],
       "sonyv2-xm6-noanswer": ["Ten bands: no answer", { dev: "sv6", f: { "kit.state": "noanswer" } }],
-      "sonyv2-xm6-buds": ["Ten bands and adaptive ambient: read only", { dev: "svb" }],
-      "sonyv2-readonly": ["Only read: values and one footnote", { dev: "sv4" }],
-      "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "sv4", f: { "kit.state": "noanswer" } }],
+      "sonyv2-xm6-earbuds": ["Ten bands and adaptive ambient, earbuds", { dev: "svb" }],
+      "sonyv2-xm6-buds": ["Ten bands and adaptive ambient: read only (no model is left)", { dev: "svb", f: { "kit.model": "shown" } }],
+      "sonyv2-xm4c": ["WH-1000XM4C: the preset and the pause only shown", { dev: "sv4" }],
+      "sonyv2-readonly": ["Only read: values and one footnote", { dev: "svl" }],
+      "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "svl", f: { "kit.state": "noanswer" } }],
       "sonyv2-readonly-buds": ["Only read, earbuds", { dev: "svl" }],
       "sonyv2-buds": ["Earbuds, with wind noise reduction", { dev: "svw" }],
       "sonyv2-timer": ["Auto power off by a timer: read only", { dev: "svc" }]

@@ -17,6 +17,10 @@ pub enum Family {
     ArctisSeven,
     /// `SteelSeries` Arctis Pro Wireless: the same two questions, to its base station.
     ArctisPro,
+    /// `SteelSeries` Arctis 9: an answer does not name its question, and its battery is a voltage.
+    ArctisNine,
+    /// `SteelSeries` Arctis Nova Pro Wireless, to its base station: report 6, the battery in nine steps.
+    NovaPro,
     /// Logitech's HID++ 2.0.
     HidPp,
     /// Logitech's newer protocol, through a bridge in the dongle.
@@ -131,6 +135,8 @@ const PRO_X_CURVES: Curves = Curves {
 /// The choices of the maker's own app (Linux-Arctis-Manager ce07325,
 /// `src/linux_arctis_manager/devices/nova_7_wireless_perc_battery.yaml`, `pm_shutdown`).
 const NOVA_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
+/// The times of a Nova Pro Wireless, by the number it has for each ([`crate::headsets::nova_pro`]).
+const NOVA_PRO_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 60];
 /// The values a Logitech headset was seen to accept (`HeadsetControl` daba7f2, `logitech_g535.hpp`,
 /// `validateInactiveTime`; `g933-utils` cb79d38, `notes/notes.txt`).
 const LOGITECH_MINUTES: &[u8] = &[0, 1, 2, 5, 10, 15, 30];
@@ -294,6 +300,42 @@ pub static MODELS: &[Model] = &[
         Family::NovaSteps,
         Offer::No(NO_READ_BACK),
     ),
+    // Official: SteelSeries' `base_arctis_nova_3_wireless_tx.device` in Linux-Arctis-Manager 1ccd4e4,
+    // `base_arctis_nova_3_wireless.yaml` L78-L330: answers and changes as on the Nova 5; that `A3` changes the timer is
+    // in `HeadsetControl`, `steelseries_arctis_nova_3p_wireless.hpp` L246. The interface and the ids also in
+    // `HeadsetControl` 580e62d, `steelseries_arctis_nova_3p_wireless.hpp`.
+    untried(Model {
+        sidetone_max: 10,
+        balance: false,
+        ..steelseries(
+            &[0x2269, 0x226D],
+            "Arctis Nova 3P or 3X Wireless",
+            Family::NovaFive,
+            Offer::Change,
+        )
+    }),
+    // The same commit, `arctis_7p_plus.yaml` L9-L22 (with an owner's answer) and `arctis_7x_plus.yaml`; `HeadsetControl` 580e62d,
+    // `steelseries_arctis_7_plus.hpp` L28-L31. They have no dial.
+    Model {
+        balance: false,
+        ..steelseries(
+            &[0x2212, 0x2216],
+            "Arctis 7P+ or 7X+",
+            Family::NovaSteps,
+            Offer::No(NO_READ_BACK),
+        )
+    },
+    // The same, `nova_7p.yaml` L8-L76; `HeadsetControl`, `steelseries_arctis_nova_7p.hpp` L22. Its dial is for sidetone: a real one
+    // always says 64 for the balance (the same file, L11-L12).
+    Model {
+        balance: false,
+        ..steelseries(
+            &[0x220A],
+            "Arctis Nova 7P",
+            Family::NovaSteps,
+            Offer::No(NO_READ_BACK),
+        )
+    },
     // The ids and the interface: `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L27, L52, and
     // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L16-L36. Its other ids have one source each.
     older_steelseries(&[0x12B3, 0x12B6], "Arctis 1 Wireless", Family::ArctisOne, 3),
@@ -307,6 +349,28 @@ pub static MODELS: &[Model] = &[
         report: 0,
         ..older_steelseries(&[0x1290], "Arctis Pro Wireless", Family::ArctisPro, 0)
     },
+    // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
+    // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
+    untried(Model {
+        interface: 0,
+        balance: false,
+        ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
+    }),
+    // Official: SteelSeries' `base_arctis_nova_pro_wireless.device` in Linux-Arctis-Manager 1ccd4e4, with
+    // `nova_pro_wireless.yaml` L1-L20 (the ids and the interface). Also `HeadsetControl` 580e62d. The usage:
+    // late-autumn-gif/mousedock, `HeadsetExpansion.SteelSeries.cs` L67-L69; ushineko/sanshoku, `driver.go` L48, L161 (a real 12E5).
+    untried(Model {
+        interface: 4,
+        report: 6,
+        balance: false,
+        power_off_choices: NOVA_PRO_MINUTES,
+        ..steelseries(
+            &[0x12E0, 0x12E5, 0x225D],
+            "Arctis Nova Pro Wireless",
+            Family::NovaPro,
+            Offer::Change,
+        )
+    }),
     logitech(
         &[0x0AB5, 0x0AFE],
         "G733",

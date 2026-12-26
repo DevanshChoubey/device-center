@@ -2,6 +2,8 @@
 
 use super::upstream_rows::UPSTREAM;
 use super::*;
+use crate::nothing::guard::RESTS_ON;
+use crate::nothing::message::kind;
 
 fn sorted<T: Copy>(pairs: &[(u8, T)]) -> Vec<(u8, T)> {
     let mut v = pairs.to_vec();
@@ -38,12 +40,27 @@ fn every_model_matches_upstream_caps() {
                 "{at}: eqListeningModeType"
             );
         }
-        assert_eq!(c.enhanced_bass, row.bass, "{at}: bassEnhanceLevel");
+        // Where we have a feature the file lacks, `guard::RESTS_ON` says what that rests on.
+        let ours = |id| RESTS_ON.iter().any(|r| r.model == m.id && r.id == id);
+        let bass = if ours(kind::BASS_SET) {
+            Some(5)
+        } else {
+            row.bass
+        };
+        assert_eq!(c.enhanced_bass, bass, "{at}: bassEnhanceLevel");
         assert_eq!(c.personalized_anc, row.personalized, "{at}: personalizeAnc");
-        assert_eq!(c.in_ear_detection, row.in_ear, "{at}: inEarDetection");
+        assert_eq!(
+            c.in_ear_detection,
+            row.in_ear || ours(kind::IN_EAR_SET),
+            "{at}: inEarDetection"
+        );
         assert_eq!(c.low_latency, row.latency, "{at}: lowLatencyMode");
         assert_eq!(c.spatial_audio, row.spatial, "{at}: spatialAudioSwitch");
-        assert_eq!(c.dual_connection, row.dual, "{at}: dualConnection");
+        assert_eq!(
+            c.dual_connection,
+            row.dual || ours(kind::DUAL_SET),
+            "{at}: dualConnection"
+        );
         assert_eq!(
             c.dual_connection_reboot, row.reboot,
             "{at}: dualConnectionReboot"

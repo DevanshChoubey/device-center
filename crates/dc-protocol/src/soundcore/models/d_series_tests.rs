@@ -1,4 +1,4 @@
-//! Detection of the P31i, the R60i NC and the Sleep A30, which are only recognised.
+//! Detection of the P31i, the R60i NC and the Sleep A30.
 
 use super::*;
 
@@ -93,14 +93,16 @@ fn the_r60i_nc_is_not_taken_for_another_model() {
     }
 }
 
-// Rule H2: nothing is sent to a row that has no entry in the guard, so these three are recognised and silent.
+// Rule H2: each has a recorded state and the layout of OpenSCQ30, so each is asked for its state. The P31i and the Sleep A30 are sent nothing else.
 #[test]
-fn the_three_are_recognised_and_sent_nothing() {
+fn the_three_are_asked_for_their_state() {
+    use crate::soundcore::guard::{nothing_sent, read_only};
     for (_, id, name) in THREE {
         let m = row(id);
-        assert_eq!(m.layout.body_len, 0, "{name}");
+        assert_ne!(m.layout.body_len, 0, "{name}");
         assert_eq!(m.body, Body::Earbuds, "{name}");
-        assert!(crate::soundcore::guard::nothing_sent(m).is_some(), "{name}");
+        assert_eq!(nothing_sent(m), None, "{name}");
+        assert_eq!(read_only(m).is_none(), id == SoundcoreModelId::R60iNc);
     }
 }
 

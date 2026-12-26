@@ -1,7 +1,7 @@
 //! Jabra earbuds through the app's pages (gap G146): their batteries and settings page.
 //! `fixtures/elite_8_active_init_derived.txt` is a copy of the dc-api fixture; the `hear_through` and
-//! `kept` ones add one noise mode change, made or not. The other two are an Elite Active 75t, which is
-//! only read, and an Evolve2 85, which is known by name only. Every expected text is the mock's
+//! `kept` ones add one noise mode change, made or not. The others are an Elite 7 Active, which is
+//! only read, an Elite Active 75t, which takes the noise mode alone, and an Evolve2 85, which is known by name only. Every expected text is the mock's
 //! (design/mock/brands/jabra.js) or a value of the fixture; the rest is our rules A1, A2 and A5.
 
 mod rig;
@@ -14,6 +14,7 @@ use rig::{Rig, Screen, ThemeMode};
 const ELITE_8: &str = "elite_8_active_init_derived.txt";
 const HEAR_THROUGH: &str = "elite_8_active_hear_through_derived.txt";
 const KEPT: &str = "elite_8_active_kept_derived.txt";
+const ELITE_7: &str = "elite_7_active_read_derived.txt";
 const ELITE_75T: &str = "elite_active_75t_read_derived.txt";
 const EVOLVE2_85: &str = "evolve2_85_derived.txt";
 
@@ -171,10 +172,10 @@ fn a_lost_link_dates_the_values_and_turns_the_controls_off() {
 
 // `jabra-read`: no control, and the footnote says where to change them.
 #[test]
-fn an_elite_active_75t_is_only_read() {
-    let rig = page(ELITE_75T);
+fn an_elite_7_active_is_only_read() {
+    let rig = page(ELITE_7);
     for text in [
-        "Jabra Elite Active 75t",
+        "Jabra Elite 7 Active",
         "Device Center only reads this model. Change these in the Jabra Sound+ app.",
     ] {
         assert!(rig.has(text), "{text}");
@@ -194,6 +195,24 @@ fn an_elite_active_75t_is_only_read() {
     assert_eq!(rig.drawn_mode_status(), None);
     assert!(rig.sliders().is_empty() && rig.drawn_switches().is_empty());
     assert!(!rig.has("Bass boost"), "no preset to choose");
+}
+
+// Two separate sources have the noise mode of this model and nothing else (docs/jabra-id-audit.md), and neither shows someone trying it.
+#[test]
+fn an_elite_active_75t_takes_the_noise_mode_and_says_nobody_tried() {
+    let rig = page(ELITE_75T);
+    assert!(rig.has(
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried a change on this model yet. A change counts \
+         only when the earbuds confirm it."
+    ));
+    assert!(!rig.has(NOTICE));
+    assert_eq!(selected(&rig), ["Noise Cancelling"]);
+    for mode in MODES {
+        assert!(!rig.disabled(mode), "{mode}");
+    }
+    shows(&rig, &["Case", "100", "EQ preset", "Neutral"]);
+    assert!(!rig.has("Bass boost"), "no preset to choose");
+    assert!(rig.sliders().is_empty() && rig.drawn_switches().is_empty());
 }
 
 // `jabra-name`: nothing is sent, and no value is shown.
@@ -226,6 +245,7 @@ fn device_pages_match_their_snapshots() {
         ("elite_8_active_not_confirmed", KEPT, live, true, 6500),
         ("elite_8_active_lost", ELITE_8, GONE, false, 2000),
         ("elite_active_75t", ELITE_75T, live, false, 0),
+        ("elite_7_active", ELITE_7, live, false, 0),
         ("evolve2_85", EVOLVE2_85, live, false, 0),
     ] {
         for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {

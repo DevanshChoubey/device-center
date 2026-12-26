@@ -168,6 +168,8 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::DpiStages
         | InputField::Profile
         | InputField::OnboardProfiles
+        // It can change how often the mouse reports.
+        | InputField::PerformanceMode
         | InputField::Wheel
         | InputField::SmartReel
         | InputField::Light(_)
@@ -183,10 +185,12 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Debounce
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -209,8 +213,10 @@ fn name_of(field: InputField) -> Text {
         InputField::SmartReel => "smart reel",
         InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "speed that frees the wheel",
+        InputField::WheelForce => "wheel force",
+        InputField::PerformanceMode => "performance mode",
         InputField::WheelStage => "wheel stage",
-        InputField::KeyLight => "light of the keys",
+        InputField::KeyLight | InputField::KeysLit => "light of the keys",
         InputField::ScrollReversed => "scroll direction",
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",
@@ -284,10 +290,13 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
+        | InputSetting::KeysLit(_)
+        | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
@@ -347,7 +356,9 @@ impl InputSettings {
             values,
             profile_lights: profile_lights(&said.offers, model),
             not_tried: said.not_tried.clone(),
+            new_effects: said.new_effects.clone(),
             light_traits: settings::light_traits(model, said),
+            left_out: settings::left_out(model),
         }
     }
 }

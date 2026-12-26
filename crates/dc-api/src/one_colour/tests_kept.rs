@@ -109,36 +109,6 @@ fn the_file_is_read_while_it_is_replaced() {
     });
 }
 
-#[test]
-fn a_refused_file_is_tried_again_but_not_for_ever() {
-    use super::disk::patiently;
-    use std::io::{Error, ErrorKind};
-    use std::time::Duration;
-
-    let refused = || Error::from(ErrorKind::PermissionDenied);
-    let long = Duration::from_secs(60);
-    let mut left = [Err(refused()), Err(Error::from_raw_os_error(32)), Ok(7)].into_iter();
-    assert_eq!(patiently(long, || left.next().unwrap()).unwrap(), 7);
-    // Anything else is an answer.
-    let mut asked = 0;
-    let missing = patiently(long, || {
-        asked += 1;
-        Err::<(), _>(Error::from(ErrorKind::NotFound))
-    });
-    assert_eq!(
-        (missing.unwrap_err().kind(), asked),
-        (ErrorKind::NotFound, 1)
-    );
-    let end = patiently(Duration::from_millis(20), || Err::<(), _>(refused()));
-    assert_eq!(end.unwrap_err().kind(), ErrorKind::PermissionDenied);
-    let mut asked = 0;
-    let _ = patiently(Duration::ZERO, || {
-        asked += 1;
-        Err::<(), _>(refused())
-    });
-    assert_eq!(asked, 1);
-}
-
 /// Two runs at once, one step of each in turn, in every order that has them meet. Without a lock for the whole run, one
 /// drops what the other has noted and not sent yet.
 #[test]

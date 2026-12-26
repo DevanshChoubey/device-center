@@ -1,14 +1,17 @@
 # provenance: derived-upstream
-# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one), commit c7d169b
+# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one but for the mode), commit c7d169b
 # model: QuietComfort Headphones (2nd Gen)
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, and subscribes notification block 2 and not block 4 (docs/bose-id-audit.md)
-0 out 09 02 02 05 01 00 00 02 27
-20 in 09 02 03 04 00 00 02 27
+# mode: derived-doc, `1f 03 01 00` and its answer `1f 03 03 01 slot`, read 2026-12-25: airvzxf/audiovek e8ec809 docs/protocol.md L1860-1870 (a real pair)
+0 out 09 02 02 05 01 80 00 02 27
+20 in 09 02 03 04 80 00 02 27
 21 out 00 05 01 00
 41 in 00 05 03 05 37 2e 38 2e 39
 42 out 02 02 01 00
 62 in 02 02 03 04 3c 00 00 00
 63 out 02 05 01 00
 83 in 02 05 03 01 01
+84 out 1f 03 01 00
+104 in 1f 03 03 01 00

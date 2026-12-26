@@ -126,3 +126,143 @@ impl Source {
         }
     }
 }
+
+/// What a setting of a model rests on: something official, two separate sources where nothing
+/// official exists, or a run on a real device of the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Basis {
+    /// The maker's own app, its data files, documents, published source code or firmware.
+    Official {
+        /// The app or document, with its version where the reading gives one.
+        app: &'static str,
+        /// The place in it: a file, table, class or constant.
+        place: &'static str,
+        /// The public reading of it, or the data file itself.
+        read_in: Source,
+    },
+    /// Two sources that do not take it from each other.
+    Separate([Source; 2]),
+    /// Seen working on a real device of this model.
+    Seen(Source),
+}
+
+impl Basis {
+    /// What is missing for this to count for the command `id`, or `None` when it counts. Whether the
+    /// sources are really separate is for the audit to say; this checks that they are two repositories.
+    #[must_use]
+    pub fn lacks(&self, id: u16) -> Option<&'static str> {
+        match self {
+            Basis::Official { app, place, .. }
+                if app.trim().is_empty() || place.trim().is_empty() =>
+            {
+                Some("an official source needs the app and the place in it")
+            }
+            Basis::Official { read_in, .. } if !read_in.is_pinned(id) => {
+                Some("a public reading of the official source, at a commit, for this command")
+            }
+            Basis::Separate([one, other]) if !one.is_pinned(id) || !other.is_pinned(id) => {
+                Some("two sources, each at a commit, for this command")
+            }
+            Basis::Separate([one, other]) if one.repository() == other.repository() => {
+                Some("two sources that are not the same project")
+            }
+            Basis::Seen(run) if !run.is_pinned(id) => {
+                Some("the run on a real device, at a commit, for this command")
+            }
+            Basis::Official { .. } | Basis::Separate(_) | Basis::Seen(_) => None,
+        }
+    }
+}
+
+impl Source {
+    /// Whether it has a name and gives the command `id` at a commit and on a date.
+    fn is_pinned(&self, id: u16) -> bool {
+        match self {
+            Source::Command {
+                name, url, date, ..
+            } => !name.is_empty() && at_a_commit(url) && !date.is_empty() && self.agrees_id(id),
+            Source::Observed { .. } => self.agrees_id(id),
+            Source::GalaxyBudsClient { .. }
+            | Source::Gadgetbridge { .. }
+            | Source::DerivedDoc { .. } => false,
+        }
+    }
+
+    /// The project it is from: the start of its URL.
+    fn repository(&self) -> &'static str {
+        match *self {
+            Source::Command { url, .. } | Source::DerivedDoc { url, .. } => {
+                url.split("/blob/").next().unwrap_or(url)
+            }
+            Source::Observed { capture } => capture,
+            Source::GalaxyBudsClient { .. } => "GalaxyBudsClient",
+            Source::Gadgetbridge { .. } => "Gadgetbridge",
+        }
+    }
+}
+
+/// Whether a URL names a file at a commit id, not at a branch or a tag, which move.
+/// A repository with SHA-256 ids has 64 digits.
+fn at_a_commit(url: &str) -> bool {
+    let Some((commit, file)) = url
+        .split_once("/blob/")
+        .and_then(|(_, rest)| rest.split_once('/'))
+    else {
+        return false;
+    };
+    matches!(commit.len(), 7..=40 | 64)
+        && commit.bytes().all(|b| b.is_ascii_hexdigit())
+        && !file.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn at(url: &'static str) -> Source {
+        Source::Command {
+            name: "a command",
+            id: 0x2B04,
+            url,
+            date: "2026-12-25",
+        }
+    }
+
+    // The owner's rule of 2026-12-25: one official source, or two separate ones. Neither fails.
+    #[test]
+    fn a_setting_needs_something_official_two_separate_sources_or_a_run() {
+        let one = at("https://github.com/a/one/blob/0123456/app.json#L1");
+        let other = at("https://github.com/b/two/blob/0123456/notes.md#L2");
+        let official = |app, place, read_in| Basis::Official {
+            app,
+            place,
+            read_in,
+        };
+        assert_eq!(official("App 1.0", "models.json", one).lacks(0x2B04), None);
+        assert_eq!(Basis::Separate([one, other]).lacks(0x2B04), None);
+        assert_eq!(Basis::Seen(one).lacks(0x2B04), None);
+        let sha256 = at(
+            "https://github.com/a/one/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/a.py",
+        );
+        assert_eq!(Basis::Seen(sha256).lacks(0x2B04), None);
+        for basis in [
+            official("", "models.json", one),
+            official("App 1.0", " ", one),
+            Basis::Seen(at("https://github.com/a/one")),
+            // A branch or a tag moves; a commit id has 7 to 40 hex digits, or 64 with SHA-256.
+            Basis::Seen(at("https://github.com/a/one/blob/main/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/v1.2.3/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/abc123/app.json#L1")),
+            Basis::Seen(at("https://github.com/a/one/blob/0123456")),
+            Basis::Seen(at(
+                "https://github.com/a/one/blob/0123456789012345678901234567890123456789a/b.md",
+            )),
+            official("App 1.0", "models.json", at("https://github.com/a/one")),
+            Basis::Separate([one, one]),
+            Basis::Separate([one, at("https://github.com/a/one/blob/0123456/b.md#L9")]),
+        ] {
+            assert!(basis.lacks(0x2B04).is_some(), "{basis:?}");
+        }
+        assert!(Basis::Separate([one, other]).lacks(0x2B05).is_some());
+    }
+}

@@ -313,6 +313,7 @@ impl Dialog for Change {
 
     fn settings(&self) -> Settings {
         Settings {
+            new_effects: Vec::new(),
             offers: vec![self.offer.clone()],
             values: vec![(self.offer.field, self.value().ok_or(ReadError::NoReply))],
             not_tried: Vec::new(),

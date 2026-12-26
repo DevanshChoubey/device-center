@@ -1,4 +1,5 @@
-//! Noise control of type `0x16` (dual/single noise cancelling, WH-1000XM4C): read, never written.
+//! Noise control of type `0x16` (dual/single noise cancelling): read, and written on the
+//! WH-1000XM4C only (`super::opened_tests`).
 
 // provenance: derived-upstream, two sources that agree on the ids and the eight-byte layout, both
 // read 2026-12-21: duckysilicon/BudsLink 61fb995 sonySocketV2.js, run on a real WH-1000XM4C (T1 id
@@ -7,13 +8,9 @@
 // No capture is public; the messages below are computed by hand from those layouts.
 
 use super::super::frame::MessageType;
-use super::super::guard::DISABLED_COMMANDS;
-use super::super::v1::{
-    ListeningMode, Message, MessageError, NcAsmSetting, READ_ONLY_MODEL, Request,
-};
-use super::{Context, decode, payload};
+use super::super::v1::{ListeningMode, Message, MessageError, NcAsmSetting, Request};
+use super::{ADAPTIVE_AMBIENT, Context, decode, payload};
 use crate::model::SonyCaps;
-use crate::sony::models::SONY_MODELS;
 
 fn listed() -> Context {
     Context::from_support(&[0x28, 0x6A])
@@ -86,33 +83,25 @@ fn noise_cancelling_with_an_undecoded_byte_is_not_guessed() {
     assert!(read(&[0x67, 0x16, 0x01, 0x01, 0x00, 0x00, 0x0A]).is_err());
 }
 
+// provenance: ours (rule H2). A WH-XB910N lists the type too, and one source has its write
+// (docs/sony-id-audit.md). Until 2026-12-25 the command was on `DISABLED_COMMANDS` for every model.
 #[test]
-fn it_is_never_written() {
+fn it_is_not_written_without_two_sources() {
     let set = Request::SetNcAsm(NcAsmSetting {
         mode: ListeningMode::Ambient,
         focus_on_voice: false,
         ambient_level: 5,
     });
-    let reason = DISABLED_COMMANDS
+    let written: Vec<&str> = crate::sony::models::SONY_MODELS
         .iter()
-        .find(|c| c.opcode == 0x68 && c.sub == 0x16)
-        .unwrap()
-        .reason;
+        .filter(|m| payload(&set, &m.caps, &listed()).is_ok())
+        .map(|m| m.name)
+        .collect();
+    assert_eq!(written, ["WH-1000XM4C"]);
     assert_eq!(
         payload(&set, &SonyCaps::NONE, &listed()),
-        Err(MessageError::Disabled { reason })
+        Err(MessageError::NotPorted {
+            what: ADAPTIVE_AMBIENT
+        })
     );
-    let xm4c = SONY_MODELS
-        .iter()
-        .find(|m| m.name == "WH-1000XM4C")
-        .unwrap();
-    for request in [set, Request::SetDsee(true)] {
-        assert_eq!(
-            payload(&request, &xm4c.caps, &listed()),
-            Err(MessageError::NotPorted {
-                what: READ_ONLY_MODEL
-            })
-        );
-        assert!(request.payload(&xm4c.caps).is_err());
-    }
 }

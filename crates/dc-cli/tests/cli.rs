@@ -1160,6 +1160,14 @@ fn galaxy_status_shows_every_reading_with_freshness() {
             "{label}: {shown}"
         );
     }
+    // Two sources and no real pair: the last line says so, in the words the app has.
+    assert!(
+        text.trim_end().ends_with(
+            "As far as we know, nobody has tried these changes on this model yet: equalizer, low latency, noise control \
+             cycle. A change counts only when the earbuds confirm it."
+        ),
+        "{text}"
+    );
     // no 0x68 push in this fixture: the firmware says why it has no value, never a default
     assert!(galaxy_line(&text, "Firmware").starts_with("—  "), "{text}");
     // none of the Sony lines is shown for a Galaxy device
@@ -1409,12 +1417,22 @@ fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
-// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, and the right one
-// (0x86) is not checked on a Buds Pro, so `dcx` refuses the change there and says why. The stream holds no SET frame: a refusal sends nothing.
+// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command. On a model with no two sources for the right
+// one, `dcx` refuses the change and says why. The stream holds no SET frame: a refusal sends nothing. (Moved from the Buds Pro,
+// which takes it since 2026-12-25.)
+// derived-upstream: a first Galaxy Buds' status, as in dc-api session/galaxy/tests/layouts.rs `BUDS`.
 #[test]
 fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
     let env = Env::new();
-    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    // The older frame (fe .. ee), and no request for the debug data, whose reply this model has in another form.
+    let fixture = env.fixture(
+        "buds.txt",
+        &format!(
+            "{}0 out fe 00 03 61 87 7c ee\n40 in fe 01 12 61 03 00 46 5f 01 00 00 00 00 02 01 07 00 22 01 a5 75 ee\n\
+             41 out fe 00 06 88 01 01 22 da 58 ee\n",
+            GALAXY_HEADER.replace("Galaxy Buds Pro", "Galaxy Buds")
+        ),
+    );
     let out = env.run(&[
         "--replay",
         path(&fixture),
@@ -1426,7 +1444,7 @@ fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
     assert_eq!(out.status.code(), Some(1));
     assert!(
         stderr(&out).contains(
-            "cannot change Pocket Buds (Galaxy Buds Pro): equalizer changes are turned off in this version while a safety fix is checked."
+            "cannot change Pocket Buds (Galaxy Buds): equalizer changes are turned off in this version while a safety fix is checked."
         ),
         "{}",
         stderr(&out)
@@ -1665,11 +1683,8 @@ fn status_shows_nothing_lines() {
         ("Battery, right", "65%  read "),
         ("Battery, case", "40% (charging)  read "),
         ("Noise control", "Transparency  read "),
-        // Preset 03: the sources disagree on its name on this model (`guard::OFF_PRESETS`).
-        (
-            "Equalizer",
-            "—  preset number 3 has no confirmed name on this model yet",
-        ),
+        // Preset 03 (`guard::OFF_PRESETS`).
+        ("Equalizer", "More bass  read "),
         ("Enhanced bass", "On, level 3  read "),
         ("Low latency mode", "Off  read "),
         ("In-ear detection", "On  read "),

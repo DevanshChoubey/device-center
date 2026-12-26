@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::kept::{Device, Edit, Kept};
+use crate::disk::patiently;
 
 /// Its name in the app's data folder.
 pub const FILE: &str = "lights-before.json";
@@ -27,11 +28,6 @@ const MAX_BYTES: u64 = 256 * 1024;
 /// How long to wait for the lock: enough for a program that only gives up what is kept. A run can take minutes.
 const LOCK_WAIT: Duration = Duration::from_millis(50);
 const LOCK_LOOK: Duration = Duration::from_millis(5);
-/// How long to try again when the system refuses a file. While Windows replaces or deletes one, it refuses it to everybody else
-/// for a moment. Other systems never do that, so a refusal there is the answer.
-const REFUSED_WAIT: Duration = Duration::from_millis(if cfg!(windows) { 500 } else { 0 });
-/// What Windows says of a file that another program has open and does not share.
-const SHARING_VIOLATION: i32 = 32;
 
 /// Why what is kept could not be read or written. Without the path, which has the user's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -120,7 +116,7 @@ impl Kept {
     /// [`KeptError`]; the file is left as it is.
     pub fn load(dir: &Path) -> Result<Self, KeptError> {
         crate::ui_guard::may_block("one_colour::load");
-        let file = match patiently(REFUSED_WAIT, || File::open(dir.join(FILE))) {
+        let file = match patiently(|| File::open(dir.join(FILE))) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(e.into()),
@@ -141,7 +137,7 @@ impl Kept {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = dir.join(FILE);
         if self.is_empty() {
-            return match patiently(REFUSED_WAIT, || fs::remove_file(&path)) {
+            return match patiently(|| fs::remove_file(&path)) {
                 Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
                 Ok(()) | Err(_) => {
                     sync(dir);
@@ -152,8 +148,7 @@ impl Kept {
         let text = self.text()?;
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let temp = dir.join(format!("{FILE}.{}.{number}.tmp", std::process::id()));
-        let written = write_new(&temp, &text)
-            .and_then(|()| patiently(REFUSED_WAIT, || fs::rename(&temp, &path)));
+        let written = write_new(&temp, &text).and_then(|()| patiently(|| fs::rename(&temp, &path)));
         written.inspect_err(|_| {
             let _ = fs::remove_file(&temp);
         })?;
@@ -178,24 +173,6 @@ impl Kept {
         }
         Err(KeptError::Io(ErrorKind::FileTooLarge))
     }
-}
-
-/// Does `what`, again for up to `wait` as long as the system refuses the file ([`REFUSED_WAIT`]).
-pub(super) fn patiently<T>(
-    wait: Duration,
-    mut what: impl FnMut() -> std::io::Result<T>,
-) -> std::io::Result<T> {
-    let began = Instant::now();
-    loop {
-        match what() {
-            Err(e) if is_refused(&e) && began.elapsed() < wait => std::thread::sleep(LOCK_LOOK),
-            done => return done,
-        }
-    }
-}
-
-fn is_refused(error: &std::io::Error) -> bool {
-    error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
 }
 
 /// Makes the name of the file last through a power cut, on systems where a folder can be synced.

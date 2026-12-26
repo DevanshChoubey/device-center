@@ -44,13 +44,14 @@ pub const CUSTOM_EQ_MODELS: [u32; 45] = [
 /// Nord Buds 3, Buds 4, OPPO Enco Air3 Pro, Free3, `OnePlus` Buds Ace 3, OPPO Enco X3i, `OnePlus` Nord
 /// Buds 4 Pro, realme Buds Air8 Pro, `OnePlus` Nord Buds 4, OPPO Enco X3, `OnePlus` Flow Buds, Buds Pro 4,
 /// OPPO Enco Air4 Pro, Free4, Air4, R3 Pro, Buds3 Pro+, X3s, Free4（丹拿版）, Air5 Pro, Air5s, Air5,
-/// Air5s（星光版）, X4, Air4s.
-pub const HEARING_PROFILE_MODELS: [u32; 39] = [
+/// Air5s（星光版）, X4, Air4s. Then the realme Buds Air 3, from the maker's data as
+/// `Omega-Destroyer/PairFree` 629c134 has it (`data/oneplus/realme.json` L10882, switch 11).
+pub const HEARING_PROFILE_MODELS: [u32; 40] = [
     0x06_0C14, 0x06_1410, 0x06_1C12, 0x06_2010, 0x06_2014, 0x06_3012, 0x06_3014, 0x06_3414,
     0x06_3C10, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_4C12, 0x06_4C14, 0x06_5014, 0x06_5414,
     0x06_5C10, 0x06_6010, 0x06_6414, 0x06_6810, 0x06_6814, 0x06_6C12, 0x06_7014, 0x06_7410,
     0x06_7414, 0x06_7814, 0x06_7C10, 0x06_8C10, 0x06_9010, 0x06_9C10, 0x06_A010, 0x06_BC10,
-    0x06_C010, 0x06_C410, 0x06_C810, 0x06_D810, 0x06_E810, 0x06_EC10, 0x06_F010,
+    0x06_C010, 0x06_C410, 0x06_C810, 0x06_D810, 0x06_E810, 0x06_EC10, 0x06_F010, 0x06_0812,
 ];
 
 /// The one switch of the hearing profile's own read (`0x010D [01 0B]`): it is asked apart from the

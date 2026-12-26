@@ -1,0 +1,9 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore Q11i (A3005)
+# firmware: 01.21
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/213
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 07 00 30 31 2e 32 31 33 30 30 35 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 00 ff ff ff ff ff ff 01 31 00 00 00 01 01 ff ff ff ff ff ff ff

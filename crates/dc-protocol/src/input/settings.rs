@@ -22,6 +22,8 @@ pub struct Settings {
     /// The offers that can be changed because two separate sources say how, and that nobody was seen to change on this
     /// model. Only [`read`] fills it.
     pub not_tried: Vec<InputField>,
+    /// The effects of its lights nobody was seen to choose on this model, though others were. Only [`read`] fills it.
+    pub new_effects: Vec<LightEffect>,
     /// The stored profile that keeps the resolution and the rate of a Logitech mouse, when they can be changed in it:
     /// that needs a copy of it ([`change_stored`]).
     pub stored: Option<u8>,
@@ -166,16 +168,28 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         Family::Logitech => vec![LightEffect::Breathing, LightEffect::Spectrum],
         // The direction belongs to the effect (`rongyuan/parse.rs`).
         Family::RongYuan => vec![LightEffect::Wave],
-        Family::Razer
-        | Family::SteelSeries
-        | Family::Corsair
-        | Family::CorsairNxp
-        | Family::Via => Vec::new(),
+        // The direction and the speed are not read (`razer/lighting.rs`).
+        Family::Razer => vec![LightEffect::Wave, LightEffect::Reactive],
+        Family::SteelSeries | Family::Corsair | Family::CorsairNxp | Family::Via => Vec::new(),
     };
     LightTraits {
         hue_only: model.family == Family::Via,
         partly_read,
         most_a_day: known.stored.map(|_| MOST_A_DAY),
+    }
+}
+
+/// What is known of a sister of `model` and is neither asked nor shown here, as a sentence.
+#[must_use]
+pub fn left_out(model: &Model) -> Option<&'static str> {
+    match model.family {
+        Family::SteelSeries => steelseries::left_out(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::Via
+        | Family::Corsair
+        | Family::CorsairNxp => None,
     }
 }
 

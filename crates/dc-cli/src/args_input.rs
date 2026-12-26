@@ -103,6 +103,11 @@ pub(crate) enum InputChange {
         #[arg(value_parser = release)]
         speed: u8,
     },
+    /// How strongly the wheel holds between its steps.
+    WheelForce {
+        /// Percent of the most it can, from 1 to 100.
+        percent: u8,
+    },
     /// The stage of a wheel that has numbered ones: how it feels when it turns. How many there are is set in the maker's
     /// app: a higher number may do nothing.
     WheelStage {
@@ -114,6 +119,16 @@ pub(crate) enum InputChange {
         /// `automatic`, or a level: 0 is dark.
         #[arg(value_parser = key_light)]
         light: KeyLight,
+    },
+    /// Whether the light of an office keyboard is on at all, on one whose level cannot be chosen.
+    KeysLit {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether the mouse reacts as fast as it can. That uses more battery; off saves the battery.
+    PerformanceMode {
+        /// On or off.
+        state: Switch,
     },
     /// Whether the wheel scrolls the other way round.
     ScrollReversed {
@@ -364,10 +379,13 @@ fn zone(
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
@@ -418,6 +436,9 @@ impl InputChange {
             }
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
             Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
+            Self::WheelForce { percent } => InputSetting::WheelForce(*percent),
+            Self::KeysLit { state } => InputSetting::KeysLit(*state == Switch::On),
+            Self::PerformanceMode { state } => InputSetting::PerformanceMode(*state == Switch::On),
             Self::WheelStage { stage } => InputSetting::WheelStage(*stage),
             Self::KeyLight { light } => InputSetting::KeyLight(*light),
             Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
@@ -558,7 +579,9 @@ mod tests {
             values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
             light_traits: LightTraits::default(),
+            left_out: None,
         }
     }
 
@@ -607,7 +630,9 @@ mod tests {
             values: BTreeMap::new(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
+            new_effects: Vec::new(),
             light_traits: LightTraits::default(),
+            left_out: None,
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

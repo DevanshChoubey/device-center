@@ -169,8 +169,7 @@ impl Mouse {
     fn encode(&self, change: KeyChange) -> Option<Block> {
         let of_a_mouse = matches!(change, KeyChange::Mouse(_) | KeyChange::Function(_));
         let holds = change == KeyChange::Function(MouseFunction::LayerHeld);
-        let has =
-            (self.kind == Kind::Mouse || !of_a_mouse) && (!holds || self.second != Second::Kept);
+        let has = (self.kind == Kind::Mouse || !of_a_mouse) && (!holds || self.second.is_open());
         encode(change).filter(|_| has)
     }
 
@@ -179,7 +178,7 @@ impl Mouse {
         match self.kind {
             Kind::Keyboard(_) => Vec::new(),
             Kind::Mouse => {
-                let holds = (self.second != Second::Kept).then_some(MouseFunction::LayerHeld);
+                let holds = (self.second.is_open()).then_some(MouseFunction::LayerHeld);
                 FUNCTIONS.into_iter().chain(holds).collect()
             }
         }
@@ -187,7 +186,7 @@ impl Mouse {
 
     /// Whether what its buttons do in this layer is changed.
     fn changes(&self, layer: u8) -> bool {
-        layer == NORMAL || (layer == HELD && self.second != Second::Kept)
+        layer == NORMAL || (layer == HELD && self.second.is_open())
     }
 
     /// How a place is called outside: the second layer has places of its own where it is changed.
@@ -445,6 +444,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         media_not_tried: false,
         firmware: None,
         layer_not_tried: layout.is_some() && mouse.tried && mouse.second == Second::NotTried,
+        layer_unsure: mouse.second == Second::Unsure,
         functions: if layout.is_some() {
             mouse.functions()
         } else {

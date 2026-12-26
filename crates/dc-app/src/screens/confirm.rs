@@ -1,4 +1,5 @@
-//! The dialogs of the sensitive actions: Forget, and find my earbuds on a Galaxy device.
+//! The dialogs of the sensitive actions: Forget, find my earbuds on a Galaxy device, and two devices at once turned off on
+//! a Bose device.
 //!
 //! The Forget dialog (design/mock/index.html `dialogHtml`, the final branch, :891-894 at ad7aa27;
 //! the Part fact is :893).
@@ -52,6 +53,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     }
     if let Some(device) = core.keep_dialog() {
         return keep(ctx, device, svgs, pal);
+    }
+    if let Some((device, effect)) = core.two_devices_dialog() {
+        return two_devices(ctx, device, effect, svgs, pal);
     }
     let device = core.forget_dialog()?;
     let name = display_name(device);
@@ -111,6 +115,36 @@ fn keep(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) 
         confirm_kind: BtnKind::Primary,
     };
     outcome(ctx, &spec, Intent::ConfirmKeep, svgs, pal)
+}
+
+/// "Connect to two devices" of a Bose device, turned off: `effect` names what is disconnected.
+fn two_devices(
+    ctx: &Context,
+    device: &DeviceSnapshot,
+    effect: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = display_name(device);
+    let model = model_label(device);
+    let title = format!("Turn off two devices at once on {name}?");
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", "Connect to two devices"),
+        ("Effect", "Disconnects the other device"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: &title,
+        body: &[(effect, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Turn Off",
+        confirm_kind: BtnKind::Red,
+    };
+    outcome(ctx, &spec, Intent::ConfirmTwoDevices, svgs, pal)
 }
 
 /// The find my earbuds dialog (`gxFindDialog`): the hearing risk is in it, and it is asked every time.

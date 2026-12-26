@@ -50,6 +50,8 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         };
         let note = format!("{confirmed} {}", sentence(reason));
         rows.kit.footnote(note);
+    } else if let Some(untried) = offer.not_tried() {
+        rows.kit.footnote(format!("{CONFIRMED_NOTE} {untried}"));
     }
     Some(rows.kit.finish())
 }

@@ -189,22 +189,21 @@ names 2.0.7, and before the version was read on this link no change is offered.
   may be wrong too, and we cannot tell.
 - The noise control cycle (`68 30`) is not mentioned by the source and is unchanged.
 
-### WH-1000XM4C (2026-12-21)
+### WH-1000XM4C (2026-12-21, two sources since 2026-12-25)
 
 Another model than the WH-1000XM4, whose name rule also matched it. Observed (BudsLink issue 158, a
 real device): name `WH-1000XM4C`, modalias `v054Cp1020`, protocol v2, function `6A` in the T1 list,
 which selects noise control type `16`. The WH-1000XM4 has neither.
 
-- **Read.** `67 16 01 on mode nc voice level`: the owner's fork (duckysilicon/BudsLink `61fb995`) and
-  mos9527's vendor-derived table (`ProtocolV2T1.hpp` L5725-5744) agree on every position. mos9527 names
-  `nc`: 00 off, 01 single, 02 dual, 03 to 05 automatic. The owner takes it for the wind noise
-  reduction switch and did not decode it. So noise cancelling is shown only with `02`; with another
-  value the reading is an error, not a guess. Off and ambient sound do not depend on it.
-- **Not written.** The fork reports that changing the mode works when it sends `nc` back as last
-  reported. mos9527 does not send this type. Missing: what `nc` must be for each mode, from a capture
-  of the vendor app switching noise cancelling, wind noise reduction, ambient sound and off.
-- **Everything else is read only** (`SonyCaps::read_only`): the fork is the only source for the
-  model's settings and calls them preliminary. Missing: a second source or a capture.
+- **Two owners' programs** have it: duckysilicon/BudsLink `61fb995` (Linux) and PawDD/SonyBridge
+  `a8a3ed2` (MIT, macOS, `docs/WH-1000XM4C.md`). PawDD's was "changed, read back and restored" on
+  firmware 1.1.2 (L59) for what is changed here.
+- **`68 16 01 on mode nc voice level`.** `nc` is `02` for noise cancelling and `01` for wind noise
+  reduction (PawDD L31; DaanHessen/sonyctl `2c24bf3` reads the same byte on a sister model). We always
+  send `02`. Wind noise reduction stays closed: PawDD lists it under what still has to be tried (L63).
+- **Changed:** noise control, own ten bands, DSEE, automatic power off (when taken off, or never).
+- **Only shown:** pause when taken off and voice notifications (duckysilicon alone), the presets
+  (PawDD alone).
 
 ### Second source: Sony-Sound-Studio (a WH-1000XM6)
 
@@ -213,6 +212,9 @@ which selects noise control type `16`. The WH-1000XM4 has neither.
 | v2 | C1 | 0x56 | 0x04 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | [`equalizer_settings (56 04)`](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2892) | Sony-Sound-Studio discovery.rs L2892; mos9527 names the type (ProtocolV2T1.hpp L736-748, `40f6d291`) |
 | v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | [`58 04 A0 0A band*10`, each 0 to 12](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L1352) | Sony-Sound-Studio discovery.rs L1343-1353, one write with a matching read-back (evidence.md, XM6 EQ); same bytes as BudsLink sonySocketV2.js L585-665 |
 | v2 | C1 | 0x68 | 0x19 | `PTV2T1.NCASM_SET_PARAM / type 0x19 (adaptive ambient)` | [`68 19 01 on mode voice level auto sensitivity`](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2439) | Sony-Sound-Studio discovery.rs L2439-2453, all three modes confirmed (v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058, HeadphonesV2.cpp L411-428 (`6d6296ad`); BudsLink sonySocketV2.js L413-450 |
+| v2 | C1 | 0x68 | 0x16 | `PTV2T1.NCASM_SET_PARAM / type 0x16` (duckysilicon/BudsLink `61fb995`) | [`68 16 01 effect nc/asm single/dual voice level`](https://github.com/PawDD/SonyBridge/blob/a8a3ed216629cbec7259fed882f4566ca8f4df83/docs/WH-1000XM4C.md#L13) | PawDD/SonyBridge, "WH-1000XM4C" above; that model only |
+| v2 | C2 | 0x46 | 0x01 | none (BudsLink sends 0x03) | [`46 01`, answered `47 01 off language`](https://github.com/andreabedini/overheard/blob/91b42ca704ab4ef070e442156f0f81210e5156cd/docs/protocol/05-system-controls-voice-safelistening.md#L270) | Gadgetbridge, overheard and others, "Opened on 2026-12-25" |
+| v2 | C2 | 0x48 | 0x01 | none (BudsLink sends 0x03) | [`48 01` on `00`, off `01`; notified `49 01`](https://github.com/andreabedini/overheard/blob/91b42ca704ab4ef070e442156f0f81210e5156cd/docs/protocol/05-system-controls-voice-safelistening.md#L270) | the same |
 
 The guard passes these ids, but a request is built only for the models named below
 (`SonyCaps::ten_band_writes`, `SonyCaps::adaptive_ambient_writes`; a test pins both sets):
@@ -220,10 +222,10 @@ The guard passes these ids, but a request is built only for the models named bel
 | model | ten-band equalizer | noise control of type 0x19 |
 | :--- | :--- | :--- |
 | WH-1000XM6 | read and written | read and written |
-| WF-1000XM6 | read only: BudsLink alone has the write; mos9527 marks its equalizer unfinished on this model | read only: BudsLink and mos9527 have the write, but no frame or read-back from this model is published, and we cannot show that the two are independent |
-| LinkBuds Fit | six bands, unchanged | read only: only BudsLink's table has the model |
+| WF-1000XM6 | read and written since 2026-12-25 | read and written since 2026-12-25 |
+| LinkBuds Fit | six bands, unchanged | read and written since 2026-12-26 |
 | LinkBuds Clip | read only | the device lists no noise control |
-| WH-1000XM4C | read only | the device lists type `16`, which is read only |
+| WH-1000XM4C | read and written since 2026-12-25 | the device lists type `16`, written on this model only |
 | any other model whose device lists type 0x19 | not applicable | read only |
 
 - Bands go from -6 to 6 and are sent as `gain + 6`, always as the custom preset (`A0`). Type `00`
@@ -236,20 +238,63 @@ The guard passes these ids, but a request is built only for the models named bel
   state again before each write (`discovery.rs` L2425-2453).
 - A six-band request of type `04` stays turned off: the evidence for the type is ten-band only.
 
+### Opened on 2026-12-25
+
+Two separate sources that name the model, its command and its values
+(`docs/engineering-rules.md`). "Real" is an owner who changed it on that model and saw it reported back; "app" is a reading of the maker's own app; "program" is
+another program's code for that model that nobody says was tried. Two readings of the same app count as one source. The bytes of both are compared with ours in
+`crates/dc-protocol/src/sony/v2/opened_tests.rs`. Nothing was tried by us.
+
+| model | setting | bytes | source A | source B |
+| :--- | :--- | :--- | :--- | :--- |
+| WH-1000XM5 | voice notifications | C2 `46 01`; `48 01 00` on, `48 01 01` off | Gadgetbridge `a0948ee` `SonyProtocolImplV2.java` L470-486, `SonyWH1000XM5Coordinator.java` L51 (program) | enxy0/omarchy-sony-xm5 `34ef5c3` `docs/protocol.md` L1347 (real) |
+| WF-1000XM5 | the same | the same | mos9527 `5e02de2` `HeadphonesV2.cpp` L914-923 (app; its capture of this model answers `47 01 00 01`) | omarchy-sony-xm5 L1004, L1347 (real) |
+| LinkBuds S | the same | the same | Gadgetbridge, as above, `SonyLinkBudsSCoordinator.java` L48 (program) | Fanxingkeming/sony-headphones-control `5ab5e60` `docs/linkbuds-capabilities.md` L174-182 (real, and a capture of the app) |
+| WF-C700N | the same | the same | mos9527 `docs/device-support/WF-C700N.md` L21, L94 (an owner's report) | andreabedini/overheard `91b42ca` `docs/protocol/05-system-controls-voice-safelistening.md` L262-275 (real) |
+| WF-1000XM6 | the same | the same | FireWall-code/Resonance-for-Sound-Connect `9298538` `docs/PROTOCOL.md` L85 (real; facts only, PolyForm Noncommercial) | mos9527 `docs/device-support/WF-1000XM6.md` L16 (an owner's report) |
+| WF-1000XM6 | noise control | `68 19 01 on mode voice level auto sensitivity` | Resonance `docs/PROTOCOL.md` L68 (real) | BudsLink `663e7d1` `sonySocketV2.js` L413-450, `deviceConfigs/WF-1000XM6.js` (program) |
+| WF-1000XM6 | own ten bands | `58 04 A0 0A band*10` | Resonance L69 (real) | BudsLink `sonySocketV2.js` L585-665, the same config (program) |
+| WF-1000XM6 | presets | `58 04 id 00` | Resonance L171, `Headphones.cs` L740-742 (real) | tthayer/sony-wf-control-app `6c4d825` `SonySettings.kt` L117, with the list a real one gave (app). **The weakest row:** only one of the two chose one |
+| WH-1000XM6 | presets, type `00` | `58 00 id 00` | mos9527 `HeadphonesV2.cpp` L746-757, its pull request 48 (real, by an owner) | overheard `docs/protocol/10-live-device-readout.md` L401 (real, 3.1.5) |
+| WH-1000XM6 | presets, type `04` | `58 04 id 00` | ThomasBonnefoy/XmRip `0d1d305` `MdrSession.kt` L804-813, `README.md` L95 (real, 3.1.5) | ruimartins23/xm6-control `3c5afa7` `Commands.swift` L189, `README.md` L135 (real) |
+| WH-1000XM4C | noise control, ten bands, DSEE, power off | above | PawDD (real) | duckysilicon (an owner, "preliminary") |
+| WH-CH520 (new) | presets, own bands, DSEE | `58 00 id 00`; `58 00 A0 06 band*6`; `E8 01 on` | ridhomujizat/halo-sony-mac `620d3bf` `docs/PROTOCOL.md` L47-51 (real, 1.0.3; no licence, facts only) | water-chika/sony-wh-ch520-controller `168116b` `README.md` L20-40 (real, 1.0.4; sends with mos9527's library) |
+
+- **Which form of voice notifications a device takes** is in its T2 list: `41` and `42` mean sub-id `01`
+  (omarchy-sony-xm5 `HeadphoneState.cpp` L826-830, mos9527 `ProtocolV2.hpp` L267-272). `40`, `44` and `45` have
+  others and one source. The setting is asked and offered only when the list has `41` or `42`.
+- Ids: Off `00`, Heavy `30`, Clear `31`, Hard `32`, Soft `33`. The user's own (`A0` to `A2`) and Gaming (`20`) are shown, not chosen.
+- A WF-1000XM6 with no earbud in the ear reports noise control as off and ignores a change (Sylonin/xmctl `c2119e9`
+  `README.md` L126): that ends as not confirmed.
+- A WH-CH520 acknowledges `68 17` (noise control) and the multipoint write and does nothing, so it has neither.
+
 ### Not enough evidence, refused
 
-- **Choosing a preset of a ten-band equalizer.** The ids are known (Off `00`, Heavy `30`, Clear
-  `31`, Hard `32`, Soft `33`, Custom `A0`, User 1 `A1`, User 2 `A2`: mos9527 `EqPresetId`, and the
-  LinkBuds Clip capture), and are shown. Only mos9527 selects one: it sends `58 00 id 00`
-  (`HeadphonesV2.cpp` L746-757) and reports that a WH-1000XM6 on firmware 3.0.0 accepts it.
-  BudsLink's table lacks `30` to `33`, and Sony-Sound-Studio deliberately does not send them.
-  Missing: a second client or a capture that selects one, and which type byte (`00` or `04`).
-- **Ten bands on the WF-1000XM6.** Missing: the same on that model.
-- **Noise control of type `19` on the WF-1000XM6.** The WH-1000XM6 evidence (Sony-Sound-Studio's
-  confirmed writes) is not from this model. Missing: a capture, or a write with its read-back, from
-  a WF-1000XM6.
-- **Every setting of the LinkBuds Clip.** One source. Missing: a second client or a capture of the
-  requests; the published capture holds received frames only.
+- **Voice notifications** of the WH-1000XM6 (rivermoon-03/sonus `5cbccc8` sends four bytes, mos9527 three) and the
+  WH-XB910N (a real one got four, DaanHessen/sonyctl; Sony's app has three).
+- **The timer (`28 04`).** On a WF-C700N the last byte differs: mos9527 `28 04 t 00`, overheard `28 04 t t`.
+- **Noise control of the WH-XB910N.** A real one lists `6A` (DaanHessen/sonyctl); its bytes are that one project's.
+- **Pause when taken off and power off when taken off of the WH-XB910N: closed on 2026-12-26.** BudsLink gives it both. A real one lists
+  neither wearing detection (`F1`) nor that form of power off (`25`), only the timer (`24`), and does not answer `F6 01` (sonyctl `2c24bf3`,
+  `docs/protocol.md`). The device beats the table.
+- **Every setting of the LinkBuds Clip.** A real one lists the ten bands, DSEE and voice guidance, and took four presets (mos9527 `WF-LC900.md`), so with
+  Sony's app as the source these could open. Not built: one of its touch functions has no name here, and a change would replace it.
+
+### One official source, 2026-12-26
+
+One official source is enough since the owner's decision of 2026-12-25 (`docs/engineering-rules.md`, H2). Sony's app (Sound Connect 13.3.0) keeps no
+table of models: it offers what the headphones list, each function with its own command (Omega-Destroyer/PairFree `629c134`,
+`data/sony/functions.json`, `docs/sony/PROTOCOL.md`). So here the command is the app's, and that a model has the setting is said by the
+device's own list, on every link; without that nothing is offered. `sony/rests_on.rs` has a row for each model with the kind of its source, and a
+test fails for a setting without one. **Nobody is known to have tried these on the model.**
+
+| model | setting | when the device lists | command | the app |
+| :--- | :--- | :--- | :--- | :--- |
+| LinkBuds, Sony ULT, WF-C500, WF-C510, WH-CH720N, WI-C100 | voice notifications | `41` or `42` in its second list | `48 01 00` on, `48 01 01` off | PROTOCOL.md L200, L209 |
+| LinkBuds Fit | noise control | `6D` | `68 19 01 on mode voice level auto sensitivity` | L115; BudsLink's table has the model |
+
+The ten-band equalizer (WH-1000XM6, WF-1000XM6, WH-1000XM4C), and the equalizer and DSEE of the WH-1000XM4C and WH-CH520, are offered only when
+the device lists them.
 
 ## Disabled: no second source, or the sources disagree
 
@@ -267,21 +312,18 @@ guessed: each stays off until a capture from a real device or a second source se
 | v2 | C1 | 0x58 | 0x02 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | not confirmed on this model yet, so Device Center does not show it |
 | v2 | C1 | 0x58 | 0x31 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 ProtocolV2T1.hpp L10663-10669: the bands follow the type with no preset byte; BudsLink writes `58 31 preset count bands` | not confirmed on this model yet, so Device Center does not show it |
 | v2 | C1 | 0x66 | 0x21 | `PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read | not confirmed on this model yet, so Device Center does not show it |
-| v2 | C1 | 0x68 | 0x16 | `PTV2T1.NCASM_SET_PARAM / type 0x16` (duckysilicon/BudsLink `61fb995`) | mos9527 ProtocolV2T1.hpp L6066 (`6d6296a`) has the layout and names the byte's values, but does not send it; the fork sends back the byte last reported, not decoded | not confirmed on this model yet, so Device Center only shows it |
 | v2 | C1 | 0x68 | 0x21 | `PTV2T1.NCASM_SET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L5977-5990: the last byte is on/off (0 or 1); BudsLink writes a level there | not confirmed on this model yet, so Device Center does not show it |
 | v2 | C2 | 0x46 | 0x03 | `PTV2T2.VOICE_GUIDANCE_GET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L633-641) and mos9527 (HeadphonesV2.cpp L285-287) send sub-id 0x01; mos9527 ProtocolV2T2.hpp L612 names 0x03 for devices with only an on/off setting | not confirmed on this model yet, so Device Center does not show it |
 | v2 | C2 | 0x48 | 0x03 | `PTV2T2.VOICE_GUIDANCE_SET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L644-654) sends sub-id 0x01; mos9527 ProtocolV2T2.hpp L4650-4657 has `48 03 on/off` for devices with only an on/off setting | not confirmed on this model yet, so Device Center does not show it |
 
 A write whose read-back is disabled cannot be confirmed (rule A5), so the pairs are disabled
-together. Voice notifications on v2 need the sub-id chosen from the device's function list (`0x01`
-or `0x03`); that is an open decision and is not built. Since 2026-12-21 the evidence for `0x01` is
-stronger: the captured WF-1000XM5 and LinkBuds Clip both list function `0x42` in their T2 list and
-both answered `47 01 00 01`, and Gadgetbridge and mos9527 both send `46 01`.
+together. Voice notifications with sub-id `0x01` are sent since 2026-12-25, see "Opened on 2026-12-25"; no
+device is known that lists `45` or answers `46 03`, the form BudsLink sends to every model.
 
 ## Models
 
 Read 2026-12-21. The table in `crates/dc-protocol/src/sony/models.rs` has the 23 models of BudsLink
-and two more: the LinkBuds Clip and the WH-1000XM4C (both read only).
+and three more: the LinkBuds Clip (read only), the WH-1000XM4C and, since 2026-12-25, the WH-CH520 (modalias `v054Cp0EAD`).
 
 **LinkBuds Clip (WF-LC900), added, read only.** Observed: mos9527 `tests/WF-LC900-2.0.3`,
 `-equalizer` and `-listening` (firmware 2.0.3, protocol v2, received frames). The capture shows the
@@ -299,7 +341,7 @@ LinkBuds Speaker's name also matches. No source says which services the speaker 
 is left as upstream has it.
 
 **No public protocol source for the model found** (the list of models is Sony-Sound-Studio
-`docs/compatibility/devices.json`): WH-1000XX, WH-CH520, WH-CH530, WH-CH700N,
+`docs/compatibility/devices.json`): WH-1000XX, WH-CH530, WH-CH700N,
 WH-CH730N, WH-H800, WH-H810, WH-H900N, WH-H910N, WH-XB700, WF-1000X, WF-H800, WF-SP700N, WF-SP900,
 WF-L900UC (LinkBuds UC), WI-1000X, WI-1000XM2, WI-C600N, WI-H700, MDR-XB950B1, MDR-XB950N1, WF-G700N
 (INZONE Buds) and WH-G910N (INZONE H9 II). Sony-Sound-Studio describes the listening modes of the

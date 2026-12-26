@@ -1219,3 +1219,26 @@ async fn ghost_retries_every_8_s_heal_within_85_s() {
 async fn ghost_retries_every_6_s_heal_within_85_s() {
     heals_within_85_s(6_000).await;
 }
+
+// ---- opened on 2026-12-25 -----------------------------------------------------------------------
+
+// provenance: derived-doc, both read 2026-12-25: airvzxf/audiovek e8ec809 `docs/protocol.md` L1860-1870 (`1f 03 05 02 slot 00`,
+// answered `1f 03 03 01 slot`) and aaronsb/bosectl pull request 37; the 4083's modes.
+#[tokio::test(start_paused = true)]
+async fn the_second_quietcomfort_headphones_take_a_mode() {
+    let text = with(QCH2, "1000 out 1f 03 05 02 01 00\n1020 in 1f 03 03 01 01\n");
+    let mut h = start(&text, BoseModelId::QcHeadphones2, None).await;
+    h.until("the mode", |s| {
+        s.bose
+            .as_ref()
+            .is_some_and(|b| b.audio_mode.value().is_some())
+    })
+    .await;
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::AudioMode(1))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
+    // Its equalizer has one source, so nothing is sent.
+    let rx = h.set(bose(BoseSetting::Eq([Some(1), None, None]))).await;
+    assert!(outcome(rx).await.is_err());
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

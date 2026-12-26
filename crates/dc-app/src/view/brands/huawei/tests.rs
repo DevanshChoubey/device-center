@@ -44,6 +44,7 @@ fn device(model: &'static str) -> DeviceSnapshot {
         wear_detection: live(true),
         low_latency: live(false),
         eq_preset: live(EqPreset::Bass),
+        eq_offered: vec![1, 2, 3, 9, 10],
     });
     s
 }
@@ -143,7 +144,7 @@ fn the_page_depends_on_the_model_alone() {
     let mut s = lost(device("HUAWEI FreeBuds 5"));
     assert!(page(&s, &Writes::new(), &now()).is_some());
     // Batteries only, and known by name only.
-    for model in ["HUAWEI FreeClip", "HUAWEI FreeBuds 3"] {
+    for model in ["HUAWEI FreeBuds 3", "HUAWEI FreeLace"] {
         assert_eq!(page(&device(model), &Writes::new(), &now()), None);
     }
     s.huawei = None;
@@ -155,10 +156,85 @@ fn the_page_depends_on_the_model_alone() {
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
     for model in [
         "HUAWEI FreeBuds 4i",
+        "HUAWEI FreeClip",
         "HUAWEI FreeClip 2",
+        "HUAWEI FreeBuds SE 2",
+        "HUAWEI FreeLace Pro 2",
+        "HUAWEI FreeArc",
+        "HUAWEI FreeBuds 4",
+        "HUAWEI FreeBuds SE",
+        "HUAWEI FreeBuds SE 3",
+        "HUAWEI FreeBuds Neo",
         "HONOR CHOICE Earbuds X5 Pro",
     ] {
         let drawn = page(&device(model), &Writes::new(), &now());
         assert!(drawn.is_some(), "{model}");
+    }
+}
+
+// A curve of the user's own (preset 100 on a FreeArc) could not be put back.
+#[test]
+fn a_preset_that_could_not_be_set_again_keeps_the_others_off() {
+    let mut s = device("HUAWEI FreeArc");
+    let eq = |s: &DeviceSnapshot| choice(&rows(s), "Equalizer").clone();
+    let labels: Vec<String> = eq(&s).options.into_iter().map(|o| o.label).collect();
+    assert_eq!(labels, ["Default", "Sport", "Bass", "Treble", "Voice"]);
+    assert!(eq(&s).enabled);
+    s.huawei.as_mut().unwrap().eq_preset = live(EqPreset::Unknown(100));
+    let held = eq(&s);
+    assert!(!held.enabled);
+    assert_eq!(held.write(0), None);
+    assert_eq!(
+        held.sub.as_deref(),
+        Some(
+            "The earbuds use a value Device Center could not set again, so it does not replace it."
+        )
+    );
+}
+
+// The model's row has four presets; these earbuds list two of them and one this app has no name for.
+#[test]
+fn only_the_presets_the_earbuds_list_are_offered() {
+    let mut s = device("HUAWEI FreeBuds Pro 3");
+    let options = |s: &DeviceSnapshot| -> Vec<String> {
+        let eq = choice(&rows(s), "Equalizer").clone();
+        eq.options.into_iter().map(|o| o.label).collect()
+    };
+    s.huawei.as_mut().unwrap().eq_offered = vec![2, 5, 11];
+    assert_eq!(options(&s), ["Default", "Bass"]);
+    // Without a list nothing is offered where no frames of the model show what it takes.
+    s.huawei.as_mut().unwrap().eq_offered = Vec::new();
+    let eq = choice(&rows(&s), "Equalizer").clone();
+    assert!(!eq.enabled);
+    assert_eq!(
+        eq.sub.as_deref(),
+        Some("The earbuds did not say which equalizer presets they have.")
+    );
+}
+
+#[test]
+fn the_page_says_what_comes_from_the_makers_app_alone() {
+    let note = |model| match page(&device(model), &Writes::new(), &now()) {
+        Some(Page::Groups { footnote, .. }) => footnote.unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let from_app = |what: &str| {
+        format!(
+            "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried \
+             these changes on this model yet: {what}. They come from the maker's own app. A change \
+             counts only when the earbuds confirm it."
+        )
+    };
+    assert_eq!(note("HUAWEI FreeBuds SE 3"), from_app("low latency"));
+    assert_eq!(
+        note("HUAWEI FreeBuds Lipstick"),
+        from_app("noise control, noise cancelling level, wearing detection")
+    );
+    // Seen working on a real pair.
+    for model in ["HUAWEI FreeLace Pro 2", "HUAWEI FreeBuds 5"] {
+        assert_eq!(
+            note(model),
+            "Every setting shows what the earbuds last confirmed."
+        );
     }
 }

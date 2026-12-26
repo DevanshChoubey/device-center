@@ -221,10 +221,16 @@ pub enum InputField {
     StraightLines,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
+    /// How strongly the wheel holds between its steps, in percent of the most it can.
+    WheelForce,
     /// Which of its numbered stages the wheel is at: how it feels when it turns.
     WheelStage,
     /// How bright the light of an office keyboard is, and who decides.
     KeyLight,
+    /// Whether the light of an office keyboard is on at all. For one whose level cannot be chosen.
+    KeysLit,
+    /// Whether it reacts as fast as it can, which uses more battery, or saves the battery.
+    PerformanceMode,
     /// Whether the wheel scrolls the other way round.
     ScrollReversed,
     /// The same of the wheel for the thumb.
@@ -281,10 +287,16 @@ pub enum InputSetting {
     StraightLines(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
+    /// [`InputField::WheelForce`].
+    WheelForce(u8),
     /// [`InputField::WheelStage`], from 1.
     WheelStage(u8),
     /// [`InputField::KeyLight`].
     KeyLight(KeyLight),
+    /// [`InputField::KeysLit`].
+    KeysLit(bool),
+    /// [`InputField::PerformanceMode`].
+    PerformanceMode(bool),
     /// [`InputField::ScrollReversed`].
     ScrollReversed(bool),
     /// [`InputField::ThumbWheelReversed`].
@@ -396,6 +408,9 @@ impl InputSetting {
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
+            Self::WheelForce(_) => InputField::WheelForce,
+            Self::KeysLit(_) => InputField::KeysLit,
+            Self::PerformanceMode(_) => InputField::PerformanceMode,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
             Self::PointerSpeed(_) => InputField::PointerSpeed,
@@ -454,6 +469,7 @@ impl Offer {
             | InputSetting::DpiShift(v)
             | InputSetting::DpiStart(v)
             | InputSetting::WheelRelease(v)
+            | InputSetting::WheelForce(v)
             | InputSetting::WheelStage(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
@@ -463,6 +479,8 @@ impl Offer {
             | InputSetting::StraightLines(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
+            | InputSetting::KeysLit(_)
+            | InputSetting::PerformanceMode(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,

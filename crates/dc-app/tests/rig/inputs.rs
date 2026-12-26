@@ -66,7 +66,9 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
         profile_lights: std::collections::BTreeMap::new(),
         not_tried: Vec::new(),
+        new_effects: Vec::new(),
         light_traits: LightTraits::default(),
+        left_out: None,
     }
 }
 
@@ -595,6 +597,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         memory: KeyMemory::Stored,
         not_tried: false,
         layer_not_tried: false,
+        layer_unsure: false,
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),

@@ -280,7 +280,15 @@ fn v2_rows_3(rows: &mut Rows) {
         &[0x03],
         Some(Failed::Setting(Want::VoiceNotifications)),
     );
-    both(rows, C2, [0x47, 0x49], &[0x01], None);
+    // 01 since 2026-12-25 (`dc_protocol::sony::v2::opened_tests`); 20 is their volume.
+    both(
+        rows,
+        C2,
+        [0x47, 0x49],
+        &[0x01],
+        Some(Failed::Setting(Want::VoiceNotifications)),
+    );
+    both(rows, C2, [0x47, 0x49], &[0x20], None);
     both(
         rows,
         C2,

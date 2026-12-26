@@ -101,9 +101,9 @@ Until then: G HUB or Onboard Memory Manager sets such a mouse up once; after tha
 | DeathAdder V3 Pro, newer cable (00C2) | yes | yes\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
 | DeathAdder V3 Pro, newer receiver (00C3) | yes | yes, stages\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
 | DeathAdder V3 HyperSpeed (00C4, 00C5) | yes | yes, stages\* | yes | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
-| Viper Ultimate (007A, 007B) | yes | yes, stages\* | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | no [12] |
-| Viper V2 Pro (00A5, 00A6) | yes | yes, DPI\* | yes | yes | **yes** | **yes\*** | – | yes | no [11] | – |
-| Viper V3 Pro (00C0, 00C1) | yes | yes | yes, to 8000 by receiver | yes | **yes** | **yes** | – | yes | no [11] | – |
+| Viper Ultimate (007A, 007B) | yes | yes, stages\* | yes | yes | **yes** | no [14] | yes | yes | no [11] | no [12] |
+| Viper V2 Pro (00A5, 00A6) | yes | yes, DPI\* | yes | yes | **yes** | no [14] | – | yes | no [11] | – |
+| Viper V3 Pro (00C0, 00C1) | yes | yes | yes, to 8000 by receiver | yes | **yes** | no [14] | – | yes | no [11] | – |
 | Basilisk V3 Pro (00AA, 00AB) | yes | yes | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | yes |
 
 **1532:00C2 to 00C5 are not empty.** The table of the audit has "nobody" under "Seen on it by" for 00C2, which means that nobody was seen to change it. Battery, DPI, stages, sleep and
@@ -115,6 +115,7 @@ buttons are there for all four in 0.1.25.
 12. **Profiles:** RT gives these mice four places. Nobody was seen to choose one on them, and only RT says it for these models.
 13. **Polling rate of 00C2 and 00C3: the sources still disagree.** 00C2: O has `00:05`, RT `00:0E`. 00C3: O and RT have `00:40`; M changed and read back `00:05`; on the older receiver (00B7) OM measured that
     `00:40` is stored and changes nothing. MV uses `00:05` for both ids without having seen one. Most signs are for `00:05`; none was measured on a 00C3.
+14. **Second layer:** a real Viper Mini, and by one of two reports a Viper V3 Pro, answers for the first layer when it is asked about the second. Closed on 2026-12-26: [input-id-audit.md](input-id-audit.md), "Second layer of buttons".
 
 ### Sources for the two columns that are new
 

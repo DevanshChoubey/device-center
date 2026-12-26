@@ -21,6 +21,12 @@ struct Fake {
     features: Vec<(u16, Vec<u8>)>,
     /// Whether it takes what is written.
     obeys: bool,
+    /// The version of each feature.
+    version: u8,
+    /// Whether the force of its wheel can be chosen.
+    force: bool,
+    /// What it says its performance mode is changed by.
+    switch: u8,
     written: Vec<(u16, Vec<u8>)>,
 }
 
@@ -29,6 +35,9 @@ fn fake(features: &[(u16, &[u8])]) -> Fake {
     Fake {
         features: own.collect(),
         obeys: true,
+        version: 0,
+        force: false,
+        switch: 0,
         written: Vec::new(),
     }
 }
@@ -45,26 +54,42 @@ impl Fake {
             let at = self.features.iter().position(|(f, _)| *f == wanted);
             return match function {
                 1 => vec![4, 5, p[2]],
-                _ => vec![at.map_or(0, |i| u8::try_from(i.saturating_add(1)).unwrap())],
+                _ => vec![
+                    at.map_or(0, |i| u8::try_from(i.saturating_add(1)).unwrap()),
+                    0,
+                    self.version,
+                ],
             };
         }
         let (feature, held) = self.features[usize::from(index).saturating_sub(1)].clone();
         match (feature, function) {
             // What the wheel can do: turn round, and switch between steps and free.
             (HIRES_WHEEL, 0) => vec![15, 0x0C],
+            // Whether its force can be chosen, then the usual speed, force and the most it can, in gram.
+            (SMART_SHIFT_ENHANCED, 0) => vec![u8::from(self.force), 16, 50, 80],
+            (MODE_STATUS, 2) => vec![0, self.switch],
             // Levels, and the one it shines with.
             (BACKLIGHT, 2) => vec![8, 5],
             // Its name; the kind is a keyboard.
             (DEVICE_NAME, 0) => vec![u8::try_from(held.len()).unwrap()],
             (DEVICE_NAME, 2) => vec![0],
-            (SMART_SHIFT | POINTER_SPEED | FN_KEYS | FN_KEYS_2 | HOSTS_INFO | BACKLIGHT, 0)
+            (
+                SMART_SHIFT | POINTER_SPEED | FN_KEYS | FN_KEYS_2 | HOSTS_INFO | BACKLIGHT
+                | MODE_STATUS,
+                0,
+            )
             | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME, 1) => held,
             (FN_KEYS_HOSTS, 0) => {
                 assert_eq!(p[0], THIS_HOST);
                 held
             }
             _ => {
-                let length = if feature == BACKLIGHT { 16 } else { 3 };
+                let whole = feature == BACKLIGHT && !(1..=2).contains(&self.version);
+                let length = if whole || feature == MODE_STATUS {
+                    16
+                } else {
+                    3
+                };
                 self.written.push((feature, p[..length].to_vec()));
                 if self.obeys {
                     self.write(feature, p);
@@ -75,6 +100,7 @@ impl Fake {
     }
 
     fn write(&mut self, feature: u16, p: &[u8]) {
+        let version = self.version;
         let held = self.held(feature);
         match feature {
             // 0 leaves a value as it is.
@@ -87,6 +113,9 @@ impl Fake {
             FN_KEYS_HOSTS if p[0] == held[0] || p[0] == THIS_HOST => held[1] = p[1],
             FN_KEYS_HOSTS => {}
             POINTER_SPEED => *held = p[..2].to_vec(),
+            // The bits that the third byte names.
+            MODE_STATUS => held[0] = held[0] & !p[2] | p[0] & p[2],
+            BACKLIGHT if (1..=2).contains(&version) => held[..2].copy_from_slice(&p[..2]),
             // What it can, and its effects, stay.
             BACKLIGHT => *held = [&p[..2], &held[2..5], &p[3..10]].concat(),
             _ => {
@@ -535,4 +564,184 @@ fn only_a_light_that_can_be_put_back_is_a_report_of_ours() {
     // Its effect for a while.
     let effect = crate::input::logitech::wire::short(1, 9, 3, [0, 0, 0]);
     assert!(Frame::logitech(BACKLIGHT, effect).is_err());
+}
+
+/// A mouse whose wheel can hold more or less strongly, now in this mode and with this force.
+fn holding(mode: u8, force: u8) -> Fake {
+    let mut mouse = fake(&[(SMART_SHIFT_ENHANCED, &[mode, 16, force])]);
+    mouse.force = true;
+    mouse
+}
+
+// derived-doc: Logitech, x2111 "SmartShift tunable torque" version 0, tables 1 to 3 (in mevdschee/logirgb 210216e,
+// `research/drive-download.zip`). That the mode has to go with it on an MX Master 4: Solaar e7304c4c
+// `settings_templates.py` L762-L764.
+#[test]
+fn the_force_of_the_wheel_is_changed_and_nothing_else() {
+    for (product, mode) in [(MOUSE, 2), (BOLT, 1)] {
+        let mut mouse = holding(mode, 50);
+        let settings = read_of(product, &mut mouse);
+        let offer = settings.offers.iter();
+        let offer = offer.clone().find(|o| o.field == InputField::WheelForce);
+        let limits = Limits::Range {
+            min: 1,
+            max: 100,
+            step: 1,
+        };
+        assert_eq!(offer.unwrap().limits, limits);
+        assert!(settings.not_tried.contains(&InputField::WheelForce));
+        let after = set(product, &mut mouse, &InputSetting::WheelForce(75)).unwrap();
+        let now = value(&after, InputField::WheelForce);
+        assert_eq!(now, Some(InputSetting::WheelForce(75)));
+        assert_eq!(mouse.written, [(SMART_SHIFT_ENHANCED, vec![mode, 0, 75])]);
+        assert_eq!(*mouse.held(SMART_SHIFT_ENHANCED), [mode, 16, 75]);
+        for wrong in [0, 101, 255] {
+            let wrong = InputSetting::WheelForce(wrong);
+            assert_eq!(set(product, &mut mouse, &wrong), None);
+        }
+    }
+}
+
+#[test]
+fn a_force_that_is_not_known_is_not_offered() {
+    let offered = |mut mouse: Fake| {
+        let settings = read_of(MOUSE, &mut mouse);
+        settings
+            .offers
+            .iter()
+            .any(|o| o.field == InputField::WheelForce)
+    };
+    assert!(offered(holding(2, 100)));
+    // No force, more than all of it, no mode; one that says it cannot be chosen.
+    for odd in [holding(2, 0), holding(2, 101), holding(3, 50)] {
+        assert!(!offered(odd));
+    }
+    let mut fixed = holding(2, 50);
+    fixed.force = false;
+    assert!(!offered(fixed));
+    let mut stubborn = holding(2, 50);
+    stubborn.obeys = false;
+    let after = set(MOUSE, &mut stubborn, &InputSetting::WheelForce(75)).unwrap();
+    let now = value(&after, InputField::WheelForce);
+    assert_eq!(now, Some(InputSetting::WheelForce(50)));
+}
+
+/// A keyboard whose light has no level a program can choose.
+fn lit_keys(version: u8, held: &[u8]) -> Fake {
+    let mut keys = fake(&[(BACKLIGHT, held)]);
+    keys.version = version;
+    keys
+}
+
+// derived-doc: Logitech, x1982 "Backlight" version 2, tables 1 and 2 (the same file). What they hold: AprilNEA/OpenLogi
+// de4fc413, fixtures of a real MX Keys (version 1) and MX Mechanical Mini (version 2), `backlight-state.json`.
+#[test]
+fn the_light_of_the_keys_goes_off_and_on() {
+    for (version, held) in [(1, [1, 5, 5, 0]), (2, [1, 5, 5, 0x7F])] {
+        for product in [KEYS, BOLT] {
+            let mut keys = lit_keys(version, &held);
+            let settings = read_of(product, &mut keys);
+            let fields: Vec<_> = settings.offers.iter().map(|o| o.field).collect();
+            assert_eq!(fields, [InputField::KeysLit]);
+            assert_eq!(settings.not_tried, fields);
+            for on in [false, true] {
+                let after = set(product, &mut keys, &InputSetting::KeysLit(on)).unwrap();
+                let now = value(&after, InputField::KeysLit);
+                assert_eq!(now, Some(InputSetting::KeysLit(on)));
+            }
+            let sent = |on| (BACKLIGHT, vec![on, 5, 0xFF]);
+            assert_eq!(keys.written, [sent(0), sent(1)]);
+            assert_eq!(*keys.held(BACKLIGHT), held);
+        }
+    }
+}
+
+#[test]
+fn a_light_with_bits_nobody_names_is_not_switched() {
+    // An older version, a newer one, a value that is neither on nor off, and bits without a name.
+    for (version, held) in [
+        (0, [1, 5, 5, 0]),
+        (3, [1, 5, 5, 0]),
+        (2, [2, 5, 5, 0]),
+        (2, [1, 0x0D, 5, 0]),
+        (2, [1, 5, 0x0D, 0]),
+    ] {
+        let settings = read_of(KEYS, &mut lit_keys(version, &held));
+        assert_eq!(settings.offers, [], "{version} {held:?}");
+    }
+}
+
+/// A mouse with this performance mode, in this version of the feature, changed by these switches.
+fn quick(version: u8, held: [u8; 2], switch: u8) -> Fake {
+    let mut mouse = fake(&[(MODE_STATUS, &held)]);
+    (mouse.version, mouse.switch) = (version, switch);
+    mouse
+}
+
+// derived-doc: Logitech, x8090 "Mode Status" version 1, tables 1 to 3 (the same file).
+#[test]
+fn performance_mode_is_switched_and_no_other_bit() {
+    for switch in [2, 3] {
+        let mut mouse = quick(1, [0, 0], switch);
+        for on in [true, false] {
+            let after = set(BOLT, &mut mouse, &InputSetting::PerformanceMode(on)).unwrap();
+            let now = value(&after, InputField::PerformanceMode);
+            assert_eq!(now, Some(InputSetting::PerformanceMode(on)));
+            assert_eq!(after.not_tried, [InputField::PerformanceMode]);
+        }
+        let sent = |on: u8| {
+            let mut params = vec![on, 0, 1];
+            params.resize(16, 0);
+            (MODE_STATUS, params)
+        };
+        assert_eq!(mouse.written, [sent(1), sent(0)]);
+    }
+}
+
+#[test]
+fn another_mode_status_is_left_alone() {
+    // Newer versions have other bits (OpenMouse da38edb5 `mode-status.ts` L7-L20), version 0 cannot be changed; a bit
+    // nobody names; one that only a switch on the mouse changes.
+    for (version, held, switch) in [
+        (0, [1, 0], 2),
+        (2, [1, 0], 2),
+        (3, [1, 0], 2),
+        (1, [2, 0], 2),
+        (1, [1, 1], 2),
+        (1, [1, 0], 1),
+        (1, [1, 0], 0),
+    ] {
+        let settings = read_of(BOLT, &mut quick(version, held, switch));
+        assert_eq!(settings.offers, [], "{version} {held:?} {switch}");
+    }
+}
+
+#[test]
+fn only_these_bytes_of_the_three_are_reports_of_ours() {
+    use crate::input::Frame;
+    use crate::input::logitech::wire::{long, short};
+    let brief = |feature, function, p| Frame::logitech(feature, short(1, 9, function, p)).is_ok();
+    assert!(brief(SMART_SHIFT_ENHANCED, 2, [2, 0, 1]));
+    // No mode, a speed with it, too much; the older feature has no force.
+    for p in [[0, 0, 50], [2, 16, 50], [2, 0, 101], [3, 0, 50]] {
+        assert!(!brief(SMART_SHIFT_ENHANCED, 2, p), "{p:?}");
+    }
+    assert!(!brief(SMART_SHIFT, 1, [2, 0, 50]));
+    assert!(brief(BACKLIGHT, 1, [0, 5, 0xFF]));
+    for p in [[2, 5, 0xFF], [1, 0x0D, 0xFF], [1, 5, 0]] {
+        assert!(!brief(BACKLIGHT, 1, p), "{p:?}");
+    }
+    let mode = |p: &[u8]| Frame::logitech(MODE_STATUS, long(1, 9, 1, p)).is_ok();
+    assert!(mode(&[1, 0, 1, 0]));
+    // Another bit, the second byte, no mask, a byte behind them.
+    for p in [
+        [2, 0, 1, 0, 0],
+        [1, 1, 1, 0, 0],
+        [1, 0, 0, 0, 0],
+        [1, 0, 3, 0, 0],
+        [1, 0, 1, 1, 0],
+        [1, 0, 1, 0, 1],
+    ] {
+        assert!(!mode(&p), "{p:?}");
+    }
 }

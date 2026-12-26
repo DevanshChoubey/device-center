@@ -13,7 +13,7 @@ use dc_core::{DeviceClass, Part};
 use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps, TouchFunction};
 
 /// Number of Sony models in [`SONY_MODELS`].
-pub const SONY_MODEL_COUNT: usize = 25;
+pub const SONY_MODEL_COUNT: usize = 26;
 
 /// All supported Sony models, in upstream `SonyConfiguration` order.
 pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
@@ -42,6 +42,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Playback,
                 TouchFunction::Nothing,
             ],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -73,6 +74,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Nothing,
             ],
             nc_cycle: true,
+            // 6D in its list is type 19: BudsLink and Sony's app (`opened_tests`, 2026-12-26).
+            adaptive_ambient_writes: true,
             ..SonyCaps::NONE
         },
     },
@@ -104,6 +107,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Nothing,
             ],
             nc_cycle: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -118,6 +122,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             pause_when_taken_off: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -199,6 +204,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Playback,
                 TouchFunction::Nothing,
             ],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -224,6 +230,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: true,
             }),
             nc_cycle: true,
+            voice_guidance: true,
+            // ours: two sources each, docs/sony-id-audit.md
+            ten_band_writes: true,
+            adaptive_ambient_writes: true,
+            ten_band_preset_types: &[0x04],
             ..SonyCaps::NONE
         },
     },
@@ -238,6 +249,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             equalizer_six_bands: true,
             audio_upsampling: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -259,6 +271,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Playback,
                 TouchFunction::Nothing,
             ],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -288,6 +301,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 TouchFunction::Nothing,
             ],
             nc_cycle: true,
+            voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -369,8 +384,9 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
     },
     // observed: the name, modalias and v2 service of a real device (BudsLink issue 158);
     // derived-upstream: deviceConfigs/WH-1000XM4C.js in that owner's fork, duckysilicon/BudsLink
-    // 61fb995. Not in upstream. Before the WH-1000XM4, whose name rule matches it too. No second
-    // source has its settings, so it is only read (docs/sony-id-audit.md).
+    // 61fb995. Not in upstream. Before the WH-1000XM4, whose name rule matches it too. A second
+    // owner's program, PawDD/SonyBridge a8a3ed2 (docs/WH-1000XM4C.md), has some of its settings
+    // (docs/sony-id-audit.md); the rest is only read.
     ModelEntry {
         name: "WH-1000XM4C",
         class: DeviceClass::Headphones,
@@ -390,7 +406,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: false,
                 active_fix: false,
             }),
-            read_only: true,
+            // ours: two owners each, docs/sony-id-audit.md
+            ten_band_writes: true,
+            dual_single_writes: true,
+            // One owner has it.
+            pause_read_only: true,
+            by_list: true,
             ..SonyCaps::NONE
         },
     },
@@ -441,6 +462,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: true,
             }),
             nc_cycle: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -469,6 +491,24 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             // ours: two sources, docs/sony-id-audit.md
             ten_band_writes: true,
             adaptive_ambient_writes: true,
+            ten_band_preset_types: &[0x00, 0x04],
+            ..SonyCaps::NONE
+        },
+    },
+    // Not in upstream. Two owners' programs, both on a real one: ridhomujizat/halo-sony-mac 620d3bf
+    // (docs/PROTOCOL.md, firmware 1.0.3) and water-chika/sony-wh-ch520-controller 168116b (firmware
+    // 1.0.4). It has no noise control; it acknowledges `68 17` and multipoint writes and does
+    // nothing (docs/sony-id-audit.md).
+    ModelEntry {
+        name: "WH-CH520",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp0EAD"),
+        name_rule: NameRule::Contains("WH-CH520"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            equalizer_six_bands: true,
+            audio_upsampling: true,
+            by_list: true,
             ..SonyCaps::NONE
         },
     },
@@ -493,6 +533,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: false,
             }),
             nc_cycle: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },
@@ -514,7 +555,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ..SonyCaps::NONE
         },
     },
-    // derived-upstream: deviceConfigs/WH-XB910N.js, c7d169b
+    // derived-upstream: deviceConfigs/WH-XB910N.js, c7d169b. `automaticPowerOffWhenTakenOff` and `pauseWhenTakenOff` are left
+    // out: a real one lists only the timer (24), neither 25 nor F1, and does not answer `F6 01` (DaanHessen/sonyctl 2c24bf3).
     ModelEntry {
         name: "WH-XB910N",
         class: DeviceClass::Headphones,
@@ -524,8 +566,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         caps: SonyCaps {
             ambient_sound_control: true,
             equalizer_six_bands: true,
-            auto_power_off_when_taken_off: true,
-            pause_when_taken_off: true,
             voice_notifications: true,
             dual_connection: Some(DualConnection {
                 routing_indicator: true,
@@ -546,6 +586,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             equalizer_six_bands: true,
             audio_upsampling: true,
             voice_notifications: true,
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },

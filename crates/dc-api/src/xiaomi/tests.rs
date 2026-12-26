@@ -2,43 +2,37 @@ use dc_core::{DeviceClass, DeviceId};
 
 use super::*;
 
-// derived-upstream: redmiBuds/redmiBudsSocket.js `setGesture` :992-1009 and RedmiBuds6Play.js
-// (tap actions 1-5 and 8 for none; hold 1-5), c7d169b
+// provenance: derived-doc: the vendor app's `GestureType`, read by OpenXia
+// docs/feature-capture-findings.md:204-220 (f2650cf, without 0), redmi-buds-linux src/settings.rs:168-189
+// (e8a9b48) and PairFree docs/xiaomi/PROTOCOL.md:60 (629c134); a real Redmi Buds 8 Active has 8 and 0 on
+// touch and hold where the app shows none and the voice assistant (mebuds mebuds/features.py:155-166,
+// 7028e23), read 2026-12-25
 #[test]
-fn gesture_actions_by_slot() {
-    for kind in [
-        GestureKind::Single,
-        GestureKind::Double,
-        GestureKind::Triple,
-    ] {
-        assert_eq!(GestureAction::of(kind, 8), GestureAction::NoAction);
-        assert_eq!(GestureAction::NoAction.wire(kind), Some(8));
-    }
-    // For touch and hold BudsLink swaps 0 and 8: the sources disagree, so neither is named.
-    assert_eq!(
-        GestureAction::of(GestureKind::Hold, 8),
-        GestureAction::Unknown(8)
-    );
-    assert_eq!(GestureAction::NoAction.wire(GestureKind::Hold), None);
-    assert_eq!(GestureAction::Unknown(9).wire(GestureKind::Single), None);
+fn gesture_actions_round_trip() {
     for (raw, action) in [
+        (0, GestureAction::VoiceAssistant),
         (1, GestureAction::PlayPause),
         (2, GestureAction::Previous),
         (3, GestureAction::Next),
         (4, GestureAction::VolumeUp),
         (5, GestureAction::VolumeDown),
+        (6, GestureAction::NoiseControl),
+        (8, GestureAction::NoAction),
     ] {
-        for kind in GestureKind::ALL {
-            assert_eq!(GestureAction::of(kind, raw), action);
-            assert_eq!(action.wire(kind), Some(raw));
-        }
+        assert_eq!(GestureAction::of(raw), action);
+        assert_eq!(action.wire(), Some(raw));
     }
+    // A photo is not offered: it changes the other gesture of the earbud too.
+    assert_eq!(GestureAction::of(9), GestureAction::Unknown(9));
+    assert_eq!(GestureAction::Unknown(9).wire(), None);
 }
 
-// derived-upstream: RedmiBuds6Play.js `eqPreset` and RedmiBuds5Pro.js (10, Custom), c7d169b
+// derived-upstream: RedmiBuds6Play.js `eqPreset` and RedmiBuds5Pro.js (10, Custom), c7d169b, and
+// XiaomiOpenWearStereoPro.js (14, 15 and 21), 583a2a9; derived-doc: 11, 12 and 13, redmi-buds-linux
+// PROTOCOL.md:400-415, e8a9b48
 #[test]
 fn presets_round_trip() {
-    for raw in [0, 1, 5, 6, 7, 10] {
+    for raw in [0, 1, 5, 6, 7, 10, 11, 12, 13, 0x0E, 0x0F, 0x15] {
         assert_eq!(EqPreset::of(raw).wire(), Some(raw));
     }
     assert_eq!(EqPreset::of(3), EqPreset::Unknown(3));
@@ -121,28 +115,37 @@ fn model(name: &str) -> &'static XiaomiModel {
     XIAOMI_MODELS.iter().find(|m| m.name == name).unwrap()
 }
 
-// provenance: derived-doc docs/xiaomi-id-audit.md "Changes per model" (2026-12-21), which names
-// the two sources of each: the eight models, and what each takes
+// provenance: derived-doc docs/xiaomi-id-audit.md "Changes per model" and "Opened since 2026-12-25",
+// which name what each rests on: the models, and what each takes
 #[test]
 fn a_front_end_is_told_what_each_model_takes() {
     use GestureKind::{Double, Hold, Single, Triple};
-    let taps = &[Single, Double, Triple][..];
+    let every = &[Single, Double, Triple, Hold][..];
+    let (taps, press) = (&every[..3], &every[1..]);
     let mut changed = Vec::new();
     for (name, noise, eq, latency, gestures) in [
         ("Redmi Buds 3 Pro", true, false, false, &[][..]),
-        ("Redmi Buds 5 Pro", true, true, false, taps),
-        ("Redmi Buds 6 Lite", true, true, false, &[]),
-        (
-            "Redmi Buds 6 Play",
-            false,
-            true,
-            true,
-            &[Single, Double, Triple, Hold],
-        ),
-        ("Redmi Buds 6 Pro", true, true, false, taps),
-        ("Redmi Buds 8 Lite", false, false, false, taps),
-        ("Redmi Buds 8 Pro", true, true, false, taps),
-        ("Xiaomi OpenWear Pro", false, false, false, taps),
+        ("Redmi Buds 4", true, false, false, press),
+        ("Redmi Buds 4 Active", false, false, true, &[]),
+        ("Redmi Buds 4 Pro", true, true, false, press),
+        ("Redmi Buds 5", true, true, false, every),
+        ("Redmi Buds 5 Pro", true, true, false, every),
+        ("Redmi Buds 6", true, true, false, every),
+        ("Redmi Buds 6 Active", false, true, false, taps),
+        ("Redmi Buds 6 Lite", true, true, false, every),
+        ("Redmi Buds 6 Play", false, true, true, every),
+        ("Redmi Buds 6 Pro", true, true, false, every),
+        ("Redmi Buds 8", true, false, false, every),
+        ("Redmi Buds 8 Active", false, false, false, every),
+        ("Redmi Buds 8 Lite", true, false, false, every),
+        ("Redmi Buds 8 Pro", true, true, false, every),
+        ("Xiaomi Buds 3", true, false, false, press),
+        ("Xiaomi Buds 3T Pro", true, false, false, press),
+        ("Xiaomi Buds 4 Pro", true, false, false, press),
+        ("Xiaomi Buds 5", true, false, false, every),
+        ("Xiaomi Buds 6", true, true, false, every),
+        ("Xiaomi OpenWear", false, true, false, every),
+        ("Xiaomi OpenWear Pro", false, true, false, every),
     ] {
         let m = model(name);
         let takes = |f| read_only_reason(m, f).is_none();
@@ -200,7 +203,56 @@ fn the_choices_are_those_the_session_accepts() {
         );
         for kind in GestureKind::ALL {
             let actions = gesture_actions(m, kind);
-            assert!(actions.iter().all(|a| a.wire(kind).is_some()), "{}", m.name);
+            assert!(actions.iter().all(|a| a.wire().is_some()), "{}", m.name);
         }
     }
+}
+
+// provenance: derived-doc docs/xiaomi-id-audit.md "Opened since 2026-12-25": the changes no project says
+// it made on a real pair
+#[test]
+fn what_nobody_tried_is_said() {
+    let said: Vec<(&str, String)> = XIAOMI_MODELS
+        .iter()
+        .filter_map(|m| Some((m.name, settings_not_tried(m)?)))
+        .collect();
+    let want = [
+        ("Redmi Buds 4", "noise control, taps, touch and hold"),
+        ("Redmi Buds 4 Active", "low latency"),
+        (
+            "Redmi Buds 4 Pro",
+            "noise control, EQ preset, taps, touch and hold",
+        ),
+        ("Redmi Buds 5", "taps, touch and hold"),
+        ("Redmi Buds 5 Pro", "touch and hold"),
+        ("Redmi Buds 6 Active", "EQ preset, taps"),
+        ("Redmi Buds 6 Lite", "taps, touch and hold"),
+        (
+            "Redmi Buds 6 Pro",
+            "nothing on the double tap, touch and hold",
+        ),
+        ("Redmi Buds 8", "touch and hold"),
+        ("Xiaomi Buds 3", "noise control, taps, touch and hold"),
+        ("Xiaomi Buds 3T Pro", "noise control, taps, touch and hold"),
+        (
+            "Xiaomi Buds 4 Pro",
+            "noise control, taps, touch and hold",
+        ),
+        (
+            "Xiaomi Buds 5",
+            "noise control, taps, touch and hold",
+        ),
+        (
+            "Xiaomi Buds 6",
+            "noise control, EQ preset, taps, touch and hold",
+        ),
+    ]
+    .map(|(name, what)| {
+        let text = format!(
+            "As far as we know, nobody has tried these changes on this model yet: {what}. They come \
+             from Xiaomi's own list for this model. A change counts only when the earbuds confirm it."
+        );
+        (name, text)
+    });
+    assert_eq!(said, want);
 }

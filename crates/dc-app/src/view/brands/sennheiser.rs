@@ -7,8 +7,8 @@
 
 use dc_api::sennheiser::{
     AntiWind, Body, EQ_LIMIT, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserModel,
-    SennheiserReadings, SennheiserSetting, Switch, has_settings, model_of,
-    noise_cancelling_covered, refused, transparency_level_ignored,
+    SennheiserReadings, SennheiserSetting, SoundMode, Switch, has_settings, model_of,
+    noise_cancelling_covered, refused, sound_mode_kept, transparency_level_ignored,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::Reading;
@@ -32,7 +32,7 @@ pub const LEVEL_LOCK: &str = "Turn off Adaptive noise cancelling to change this"
 pub const NOT_HEARD: &str = "Not heard: Transparency is on";
 /// Why noise cancelling cannot be turned on now.
 pub const COVERED_LOCK: &str = "Turn off Transparency to change this";
-/// The equalizer is one of the headphones' sound modes, which this app neither reads nor sets.
+/// The equalizer is one of the headphones' sound modes; this app reads and sets them on the Momentum 5 alone.
 pub const EQ_NOTE: &str = "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer.";
 
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
@@ -192,6 +192,7 @@ fn level(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
 
 fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     k.group("Sound");
+    sound_mode(k, model, h);
     switch(k, model, h, Switch::BassBoost, "Bass boost", "");
     if !has(&h.equalizer) {
         return;
@@ -235,6 +236,41 @@ fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     k.group_note(EQ_NOTE);
 }
 
+fn sound_mode(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
+    if has(&h.sound_mode) {
+        k.choice(
+            "Sound mode",
+            &h.sound_mode,
+            &[SoundMode::Equalizer, SoundMode::SpeechClarity].map(|m| (sound_mode_name(m), m)),
+            |m| sound_mode_name(*m).to_owned(),
+            |m| Setting::Sennheiser(SennheiserSetting::SoundMode(m)),
+        )
+        .sub("Speech clarity makes voices clearer; the equalizer is not heard then")
+        .locked(sound_mode_kept(h))
+        .read_only(refused(
+            model,
+            SennheiserSetting::SoundMode(SoundMode::Equalizer),
+        ));
+    }
+}
+
+fn sidetone(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
+    if has(&h.sidetone) {
+        let options: Vec<(String, u8)> = (0..=model.sidetone_max)
+            .map(|level| (sidetone_name(level), level))
+            .collect();
+        k.choice(
+            "Sidetone",
+            &h.sidetone,
+            &options,
+            |level| sidetone_name(*level),
+            |level| Setting::Sennheiser(SennheiserSetting::Sidetone(level)),
+        )
+        .sub("Hear yourself on calls")
+        .read_only(refused(model, SennheiserSetting::Sidetone(0)));
+    }
+}
+
 fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     let (worn, them) = match model.body {
         Body::Headband => ("On-head detection", "the headphones"),
@@ -261,6 +297,7 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
         "Comfort call",
         "Some outside sound comes through during calls",
     );
+    sidetone(k, model, h);
     if has(&h.auto_power_off) {
         k.choice(
             "Auto power off",
@@ -350,6 +387,22 @@ const fn wind(w: AntiWind) -> &'static str {
         AntiWind::Off => "Off",
         AntiWind::Max => "Max",
         AntiWind::Auto => "Auto",
+    }
+}
+
+const fn sound_mode_name(m: SoundMode) -> &'static str {
+    match m {
+        SoundMode::Off => "Off",
+        SoundMode::Equalizer => "Equalizer",
+        SoundMode::SpeechClarity => "Speech clarity",
+        SoundMode::Personal => "Sound personalization",
+    }
+}
+
+fn sidetone_name(level: u8) -> String {
+    match level {
+        0 => "Off".to_owned(),
+        level => level.to_string(),
     }
 }
 

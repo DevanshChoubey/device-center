@@ -55,7 +55,11 @@ fn sent(request: &Request) -> String {
 fn untested() -> HearingBytes {
     let capture = include_str!("../captures/a3936_06.43.txt");
     let line = capture.lines().find_map(|l| l.strip_prefix("< 0101 "));
-    HearingBytes::decode(&bytes(line.unwrap())[32..]).unwrap()
+    HearingBytes::decode(
+        &crate::soundcore::eq::HearingWrite::SPACE_A40,
+        &bytes(line.unwrap())[32..],
+    )
+    .unwrap()
 }
 
 fn button(press: Press, side: Side) -> Button {

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, Offer};
 
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Family, Frame, Model};
@@ -237,6 +237,16 @@ fn untried(has: &Has, offers: &[Offer]) -> Vec<InputField> {
         .collect()
 }
 
+/// The effects that nobody was seen to choose, when a light of these offers can be changed.
+fn new_effects(has: &Has, offers: &[Offer]) -> Vec<LightEffect> {
+    let light = |o: &Offer| matches!(o.field, InputField::Light(_)) && o.read_only.is_none();
+    if offers.iter().any(light) {
+        has.new_effects()
+    } else {
+        Vec::new()
+    }
+}
+
 const NEVER_SLEEPS: &str =
     "It is set not to sleep, in the maker's app. Turn sleeping on there to choose a time here.";
 
@@ -398,6 +408,7 @@ impl Dialog for Read {
         values.sort_by_key(|v| v.0);
         Settings {
             not_tried: untried(self.has, &offers),
+            new_effects: new_effects(self.has, &offers),
             offers,
             values,
             stored: None,
@@ -750,6 +761,7 @@ impl Dialog for Change {
         let offers = vec![offer];
         Settings {
             not_tried: untried(self.has, &offers),
+            new_effects: new_effects(self.has, &offers),
             offers,
             values: vec![(field, self.value.clone())],
             stored: None,

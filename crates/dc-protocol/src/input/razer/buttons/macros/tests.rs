@@ -1207,11 +1207,12 @@ fn a_macro_goes_only_on_a_button_that_is_changed_here() {
     for (profile, key) in [
         (0, raw(0, 4, good)),
         (6, raw(0, 4, good)),
-        // The left and the right button, one it does not have, and the second layer of a mouse where that stays.
+        // The left and the right button in both layers, and one it does not have.
         (1, raw(0, 1, good)),
         (1, raw(0, 2, good)),
+        (1, raw(1, 1, good)),
+        (1, raw(1, 2, good)),
         (1, raw(0, 0x40, good)),
-        (1, raw(1, 4, good)),
         // Another macro, other times, another way of playing it.
         (1, raw(0, 4, [3, 3, 0, 5, 2, 0, 0])),
         (1, raw(0, 4, [3, 3, 0, 2, 9, 0, 0])),
@@ -1220,6 +1221,15 @@ fn a_macro_goes_only_on_a_button_that_is_changed_here() {
     ] {
         assert!(!allowed(profile, key), "{profile} {key:?}");
     }
+    // The second layer of a Basilisk V3 is changed here, that of a Viper 8KHz is not.
+    assert!(allowed(1, raw(1, 4, good)));
+    let viper = (super::mouse(model(0x0091)).unwrap(), model(0x0091));
+    let new = new_macro(3);
+    let place = Place::Number(2);
+    let copy = MacroCopy::begun(viper.0.layout.unwrap(), place, encode(&new).unwrap(), new);
+    let block = steps::block(&copy).unwrap();
+    let on = |layer| MacroUse::button(viper, 1, raw(layer, 4, block), std::slice::from_ref(&copy));
+    assert!(on(0).is_some() && on(1).is_none());
 }
 
 proptest! {

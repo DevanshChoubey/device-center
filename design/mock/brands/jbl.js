@@ -13,6 +13,9 @@
   const sound = more => ({ title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", value: "Bass", options: PRESETS }, ...more] });
   const level = { type: "slider", key: "level", title: "Noise cancelling level", value: 6, min: 1, max: 7, words: v => `${v} of 7` };
   const balance = v => v == 0 ? "Middle" : v < 0 ? `${-v} to the left` : `${v} to the right`;
+  const bal = { type: "slider", key: "balance", title: "Balance", value: 0, min: -15, max: 15, words: balance };
+  const prompts = { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" };
+  const untried = what => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried ${what} on this model yet. A change counts only when the earbuds confirm it.`;
   /* The Fast Pair page (fastpair.js) with one more group. */
   const fastPair = d => ({ groups: [
     { title: "Noise control", rows: [{ type: "value", title: "Noise control", value: null, sub: `${d.name} did not answer.` }] },
@@ -43,12 +46,11 @@
           { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" },
           { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) }] }] })) },
       { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
-        page: page(() => ({ groups: [noise(MODES, [level]), sound([])] })) },
+        page: page(() => ({ groups: [noise(MODES, [level]), sound([bal]), { title: "More settings", rows: [prompts] }], note: untried("to change the voice prompts and the balance") })) },
       { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
-        page: page(() => ({ groups: [noise(MODES)] })) },
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("to change the balance") })) },
       { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
-        page: page(() => ({ groups: [{ title: "Noise control", rows: [{ type: "value", key: "noise", title: "Noise control", value: "talk", options: MODES, words: v => WORDS[v] || v }] }],
-          readOnly: "Device Center only shows the settings of this model. Change them in the JBL Headphones app." })) }],
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("a change") })) }],
     scenes: {
       "jbl": ["Headphones, all read", { dev: "jlive" }],
       "jbl-wait": ["Mode waiting", { dev: "jlive", f: { noise: "nc>talk" } }],
@@ -63,7 +65,7 @@
       "jbl-level-wait": ["Level waiting", { dev: "jflex", f: { level: "6>3" } }],
       "jbl-modes": ["Only the modes", { dev: "jwave" }],
       "jbl-modes-off": ["Only the modes, and it is off", { dev: "jwave", f: { noise: "off" } }],
-      "jbl-readonly": ["Only read", { dev: "jtune" }],
+      "jbl-readonly": ["A change nobody has tried", { dev: "jtune" }],
       "jbl-fastpair": ["Read over Fast Pair", { dev: "jwave", f: { "kit.model": "fastpair" } }],
       "jbl-nolink": ["No control link, no Fast Pair", { dev: "jlive", f: { "kit.model": "nolink" } }],
       "jbl-reading": ["First read", { dev: "jlive", f: { "kit.state": "reading" } }],

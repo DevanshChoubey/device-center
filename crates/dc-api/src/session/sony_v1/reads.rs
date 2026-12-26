@@ -13,7 +13,7 @@ use dc_core::{Freshness, Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::v1::{BatteryKind, ListeningMode, NcAsmSetting, asm_type_for};
-use dc_protocol::sony::v2::{self, PowerOffListing, TouchListing};
+use dc_protocol::sony::v2::{self, PowerOffListing, TouchListing, VoiceListing};
 
 use super::protocol::Protocol;
 use super::values::{Want, battery_kinds, parts_of, unsupported};
@@ -38,11 +38,29 @@ pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
 /// The v2 list names neither form of automatic power off (0x24, 0x25). Our deviation: upstream
 /// reads it on the model flags alone.
 pub(crate) const NO_POWER_OFF: &str = v2::NO_POWER_OFF;
-/// The six-band equalizer of a ten-band model: its presets are another set, and only one source
-/// says how to choose one (`docs/sony-id-audit.md`), so the ten bands have their own reading and
-/// setting.
+/// The v2 T2 list names no voice notifications this app knows (0x41, 0x42).
+pub(crate) const NO_VOICE: &str = v2::NO_VOICE;
+/// The v2 list names no equalizer the model can use (a ten-band model, or one that goes by its list).
+pub(crate) const NO_EQUALIZER: &str = v2::NO_EQUALIZER;
+/// The v2 list does not name DSEE, on a model that goes by its list.
+pub(crate) const NO_DSEE: &str = v2::NO_DSEE;
+/// The six-band equalizer of a ten-band model whose presets have two sources: the ten bands have
+/// their own reading and settings.
+pub(super) const TEN_BANDS_APART: &str = "This model has a ten-band equalizer instead.";
+/// The six-band equalizer of any other ten-band model: its presets are another set, and only one
+/// source says how to choose one (`docs/sony-id-audit.md`), so the ten bands have their own reading
+/// and setting.
 pub(super) const TEN_BANDS: &str =
     "Choosing a preset of this model's ten-band equalizer is not supported yet.";
+
+/// Why the six-band equalizer of the ten-band model `model` is not one.
+pub(super) fn ten_bands_reason(model: &ModelEntry) -> &'static str {
+    if model.caps.ten_band_preset_types.is_empty() {
+        TEN_BANDS
+    } else {
+        TEN_BANDS_APART
+    }
+}
 
 fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
@@ -63,6 +81,9 @@ fn is_list_reason<T>(reading: &Reading<T>) -> bool {
                 LIMITED_TOUCH,
                 NO_NC_CYCLE,
                 NO_POWER_OFF,
+                NO_VOICE,
+                NO_EQUALIZER,
+                NO_DSEE,
             ]
             .contains(&reason.as_str())
     )
@@ -150,7 +171,12 @@ impl Session {
         match want {
             Want::TouchFunctions => context.is_none_or(|c| c.touch == TouchListing::Listed),
             Want::NcCycle => context.is_none_or(|c| c.nc_cycle),
+            Want::Dsee => context.is_none_or(|c| c.has_dsee(&self.model.caps)),
             Want::AutoPowerOff => context.is_none_or(|c| c.power_off != PowerOffListing::NotListed),
+            // On any other model the request itself is refused, with the reason.
+            Want::VoiceNotifications if self.model.caps.voice_guidance => {
+                context.is_none_or(|c| c.voice != VoiceListing::NotListed)
+            }
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -160,16 +186,24 @@ impl Session {
             | Want::Equalizer
             | Want::SpeakToChat
             | Want::SpeakToChatConfig
-            | Want::Dsee
             | Want::PauseWhenTakenOff
             | Want::VoiceNotifications
             | Want::PairedHosts => true,
         }
     }
 
+    /// Whether the v2 list, once known, has the equalizer of this model (v1 has no such rule).
+    fn equalizer_listed(&self) -> bool {
+        self.protocol
+            .context()
+            .is_none_or(|c| c.has_equalizer(&self.model.caps))
+    }
+
     /// Whether the model's ten-band equalizer is read on this link (protocol v2 only).
     pub(super) fn ten_bands_on(&self) -> bool {
-        matches!(self.protocol, Protocol::V2 { .. }) && self.model.caps.equalizer_ten_bands
+        matches!(self.protocol, Protocol::V2 { .. })
+            && self.model.caps.equalizer_ten_bands
+            && self.equalizer_listed()
     }
 
     /// Whether the model's six-band equalizer is read (on v2, a ten-band model has none).
@@ -177,7 +211,9 @@ impl Session {
         let caps = &self.model.caps;
         match self.protocol {
             Protocol::V1 => caps.equalizer_six_bands,
-            Protocol::V2 { .. } => caps.equalizer_six_bands && !caps.equalizer_ten_bands,
+            Protocol::V2 { .. } => {
+                caps.equalizer_six_bands && !caps.equalizer_ten_bands && self.equalizer_listed()
+            }
         }
     }
 
@@ -185,7 +221,7 @@ impl Session {
     pub(super) fn equalizer_unsupported<T>(&self) -> Reading<T> {
         match self.protocol {
             Protocol::V2 { .. } if self.model.caps.equalizer_ten_bands => {
-                unsupported_because(TEN_BANDS)
+                unsupported_because(ten_bands_reason(self.model))
             }
             Protocol::V1 | Protocol::V2 { .. } => unsupported(FEATURE_EQUALIZER, self.model),
         }
@@ -221,8 +257,7 @@ impl Session {
         match self.protocol {
             Protocol::V1 => self.asm_type = Some(asm_type_for(ids)),
             Protocol::V2 { .. } => {
-                self.protocol
-                    .learn(ids, self.model.caps.equalizer_ten_bands);
+                self.protocol.learn(ids, &self.model.caps);
                 self.mark_unlisted();
                 self.offer_modes();
             }
@@ -325,10 +360,37 @@ impl Session {
             self.state
                 .send_modify(|s| s.nc_cycle = unsupported_because(NO_NC_CYCLE));
         }
+        if !context.has_equalizer(&model.caps) {
+            self.state.send_modify(|s| {
+                if let Some(reading) = s.ten_band_equalizer.as_mut() {
+                    *reading = unsupported_because(NO_EQUALIZER);
+                } else if model.caps.equalizer_six_bands {
+                    s.equalizer = unsupported_because(NO_EQUALIZER);
+                }
+            });
+        }
+        if has_setting(model, Want::Dsee) && !context.has_dsee(&model.caps) {
+            self.state
+                .send_modify(|s| s.dsee = unsupported_because(NO_DSEE));
+        }
         if has_setting(model, Want::AutoPowerOff) && context.power_off == PowerOffListing::NotListed
         {
             self.state
                 .send_modify(|s| s.auto_power_off = unsupported_because(NO_POWER_OFF));
+        }
+    }
+
+    /// The T2 support list arrived: keep what it decides, and mark the voice notifications when it
+    /// does not name them.
+    pub(super) fn learn_support2(&mut self, ids: &[u8]) {
+        self.protocol.learn_t2(ids);
+        let ruled_out = self
+            .protocol
+            .context()
+            .is_some_and(|c| c.voice == VoiceListing::NotListed);
+        if ruled_out && self.listed() {
+            self.state
+                .send_modify(|s| s.voice_notifications = unsupported_because(NO_VOICE));
         }
     }
 

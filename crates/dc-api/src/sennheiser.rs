@@ -13,7 +13,7 @@ use dc_core::{
 };
 
 pub use dc_protocol::sennheiser::messages::{
-    AntiWind, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Switch,
+    AntiWind, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, SIDETONE_MAX, SoundMode, Switch,
 };
 pub use dc_protocol::sennheiser::models::{Body, Feature, SENNHEISER_MODELS, SennheiserModel};
 
@@ -57,6 +57,10 @@ pub struct SennheiserReadings {
     pub bass_boost: Reading<WriteState<bool>>,
     /// When the device turns itself off.
     pub auto_power_off: Reading<WriteState<PowerOff>>,
+    /// How loud your own voice is on calls: 0 is off, up to [`SennheiserModel::sidetone_max`].
+    pub sidetone: Reading<WriteState<u8>>,
+    /// The sound mode, which decides whether the equalizer is heard.
+    pub sound_mode: Reading<WriteState<SoundMode>>,
     /// The gain of each equalizer band, lowest first, in tenths of a decibel. It is heard only
     /// while the device's sound mode is its equalizer.
     pub equalizer: Reading<WriteState<Gains>>,
@@ -109,9 +113,13 @@ pub enum SennheiserSetting {
     TransparencyLevel(u8),
     /// Change when the device turns itself off.
     AutoPowerOff(PowerOff),
+    /// Change how loud your own voice is on calls, 0 (off) to [`SennheiserModel::sidetone_max`].
+    Sidetone(u8),
+    /// Change the sound mode, to one that [`SoundMode::is_offered`].
+    SoundMode(SoundMode),
     /// Change the gain of one equalizer band. The others keep theirs.
     EqualizerBand {
-        /// The band, 0 the lowest, less than [`EQ_BANDS`].
+        /// The band, 0 the lowest, less than the model has ([`SennheiserModel::eq_bands`]).
         band: u8,
         /// The gain in tenths of a decibel, no further from 0 than [`EQ_LIMIT`].
         gain: i8,
@@ -123,6 +131,7 @@ pub enum SennheiserSetting {
 pub fn can_change(model: &SennheiserModel, setting: SennheiserSetting) -> bool {
     feature(model, setting).is_some_and(|f| model.changes(f))
         && (setting != SennheiserSetting::AntiWind(AntiWind::Auto) || model.anti_wind_auto)
+        && !matches!(setting, SennheiserSetting::SoundMode(mode) if !mode.is_offered())
 }
 
 /// Whether this app changes any setting of `model`.
@@ -137,6 +146,13 @@ pub fn has_settings(model: &SennheiserModel) -> bool {
 pub fn refused(model: &SennheiserModel, setting: SennheiserSetting) -> Option<&'static str> {
     (!can_change(model, setting))
         .then_some("Not confirmed on this model yet, so Device Center only shows it")
+}
+
+/// Why the sound mode cannot be changed now: the headphones are in one this app could not put back.
+#[must_use]
+pub fn sound_mode_kept(h: &SennheiserReadings) -> Option<&'static str> {
+    let now = h.sound_mode.value()?.shown();
+    (!now.is_offered()).then_some("change the sound mode in the Sennheiser app first: this app cannot go back to the one that is on")
 }
 
 /// Whether the device ignores its transparency level now: the headphones do while adaptive noise
@@ -175,6 +191,8 @@ pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Op
         SennheiserSetting::Switch(switch, _) => Some(Feature::Switch(switch)),
         SennheiserSetting::TransparencyLevel(_) => model.dial().map(Feature::TransparencyLevel),
         SennheiserSetting::AutoPowerOff(_) => Some(Feature::PowerOff),
+        SennheiserSetting::Sidetone(_) => Some(Feature::Sidetone),
+        SennheiserSetting::SoundMode(_) => Some(Feature::SoundMode),
         SennheiserSetting::EqualizerBand { .. } => Some(Feature::Equalizer),
     }
 }
@@ -254,6 +272,8 @@ impl SennheiserReadings {
             comfort_call: from.switch(Switch::ComfortCall),
             bass_boost: from.switch(Switch::BassBoost),
             auto_power_off: from.reading(|m| m.reads(Feature::PowerOff)),
+            sidetone: from.reading(|m| m.reads(Feature::Sidetone)),
+            sound_mode: from.reading(|m| m.reads(Feature::SoundMode)),
             equalizer: from.reading(|m| m.reads(Feature::Equalizer)),
             paired_devices: from.reading(|m| m.reads(Feature::PairedDevices)),
         }
@@ -354,6 +374,8 @@ impl SennheiserReadings {
         }
         stale_write(&mut self.transparency_level, since, end_writes);
         stale_write(&mut self.auto_power_off, since, end_writes);
+        stale_write(&mut self.sidetone, since, end_writes);
+        stale_write(&mut self.sound_mode, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
         update(&mut self.paired_devices, |old| old.make_stale(since));
     }

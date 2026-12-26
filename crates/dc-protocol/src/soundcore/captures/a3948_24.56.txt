@@ -1,0 +1,9 @@
+# provenance: observed, second hand (a user posted it in this issue)
+# model: Soundcore A20i (A3948)
+# firmware: 24.56
+# os: not stated
+# date: not stated (read 2026-12-25)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/177
+# What this is: one state reply of a real device: direction (< from the device), command, body.
+# Changed: the last twelve characters of the serial number are fictional.
+< 0101 00 01 05 05 00 00 32 34 2e 35 36 32 34 2e 35 36 33 39 34 38 46 49 43 54 49 4f 4e 30 30 30 30 31 02 00 a0 96 82 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 0e 01 f6 01 f3 01 6f 01 62 01 31 01 30 ff ff ff 61 00 01 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff

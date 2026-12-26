@@ -183,8 +183,8 @@ fn allowed(
 /// nothing is changed.
 ///
 /// # Errors
-/// - [`ApiError::NotSupported`] with [`NOT_CONFIRMED`], first, on a model no owner has confirmed:
-///   nothing is sent to it, whatever the setting.
+/// - [`ApiError::NotSupported`] with [`NOT_CONFIRMED`], first, on a model no owner has confirmed, for
+///   every setting the guard does not open there.
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
 ///   a bass level outside -5 to 5, or a gesture action the model does not offer for that gesture.
@@ -203,8 +203,9 @@ pub(crate) fn request_for(
     link: Option<&Capabilities>,
     table: Option<&[GestureEntry]>,
 ) -> Result<Request, ApiError> {
-    // of these models only the noise control modes that somebody read back on a real pair are changed (the guard's `READ_BACK`)
-    if model.is_unconfirmed() && !crate::oppo::changes(model, setting) {
+    // Of these models only what a real pair was seen to take, or two public sources open, is changed (the guard's
+    // `READ_BACK`, `PRESETS_READ_BACK` and `TWO_SOURCES`); the checks below still ask what the link says.
+    if model.is_unconfirmed() && !crate::oppo::may_change(model, setting) {
         return Err(ApiError::NotSupported {
             reason: NOT_CONFIRMED,
         });
@@ -717,6 +718,7 @@ impl Session {
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
             | Setting::TenBandEqBands(_)
+            | Setting::TenBandEqPreset(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

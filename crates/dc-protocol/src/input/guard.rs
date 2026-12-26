@@ -39,7 +39,7 @@ pub struct Sent {
     pub name: &'static str,
     /// Which of the two.
     pub purpose: Purpose,
-    /// Two independent sources, at least one of them from a real device.
+    /// Two independent sources. One of them is official ([`crate::sources`]), or at least one is from a real device.
     pub proofs: [Proof; 2],
 }
 
@@ -117,6 +117,17 @@ impl Frame {
     pub fn razer_sleep(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = razer::long_sleep_of(product, &bytes);
         let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout.
+    /// [`Self::new`] refuses both, for every device.
+    ///
+    /// # Errors
+    /// [`Refused`] for another device, or when it is no such change.
+    pub fn steelseries_own(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = steelseries::own_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::SteelSeries, c));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
@@ -203,6 +214,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::{basis, official};
 
     const FAMILIES: [Family; 7] = [
         Family::Razer,
@@ -219,15 +231,24 @@ mod tests {
     const WITHOUT_A_REAL_KEYBOARD: [u16; 3] = [0x0705, 0x0805, 0x0905];
 
     #[test]
-    fn every_command_has_two_sources_and_one_of_a_real_device() {
+    fn every_command_has_an_official_source_or_two_with_a_real_device() {
         for family in FAMILIES {
             for s in sent(family) {
                 let owner = |url: &str| url.split('/').nth(3).map(str::to_owned);
                 let real = s.proofs.iter().any(|p| p.real);
                 let without = family == Family::Via && WITHOUT_A_REAL_KEYBOARD.contains(&s.command);
+                // One official source is enough (the owner, 2026-12-25).
+                let official = s.proofs.iter().any(|p| official(p.url).is_some());
                 // And one of those that is seen on a real keyboard later leaves that list.
-                assert!(real != without, "{}", s.name);
-                assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
+                assert!(official || real != without, "{}", s.name);
+                let two = owner(s.proofs[0].url) != owner(s.proofs[1].url);
+                assert!(official || two, "{}", s.name);
+                // The shared type says the same. Of two ordinary links some lead to an issue, which has no commit.
+                let urls = s.proofs.map(|p| p.url);
+                if official || urls.iter().all(|u| u.contains("/blob/")) {
+                    let lacks = basis(s.command, s.name, urls).lacks(s.command);
+                    assert_eq!(lacks, None, "{}", s.name);
+                }
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];
                     assert!(known.iter().any(|k| p.url.starts_with(k)), "{}", p.url);

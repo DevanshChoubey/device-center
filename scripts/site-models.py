@@ -110,14 +110,15 @@ SAYS = {
         r"; battery(?: and balance)? \(\[headset",
     ],
     "change": [
+        r"^the app and `dcx` change ",
         r"\bsettings in the app \(G\d+\)",
         r"\bchanged in the app \(G\d+\)",
         r"\bchanged in both",
         r"(?:noise control|noise cancelling|equalizer|equalizer preset|mono|multipoint|power off|level|modes?|off|gestures"
-        r"|transparency|bass boost|low latency|detection|out|game mode|Double Gold|settings) in the app \(G\d+\)",
+        r"|transparency|bass boost|low latency|detection|out|wind noise|voice prompts|game mode|Double Gold|settings) in the app \(G\d+\)",
         r"if the device reports it, noise control",
         r"what is refused is in the Samsung notes",
-        r"power-off timer(?:;| \()",
+        r"power-off timer(?:[;,]| \()",
     ],
 }
 
@@ -137,7 +138,7 @@ NAMES = {
     "vivo and iQOO": ("vivo/models.rs", r'(?:\b(?:tested|untested)\(\s*|\bname: )"([^"]+)"', ("vivo", "iQOO")),
     "Huawei": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HUAWEI [^"]+)"', ("HUAWEI",)),
     "Honor": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HONOR [^"]+)"', ("HONOR",)),
-    "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"([^"]+)"', ("Jabra",)),
+    "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"(Jabra [^"]+)"', ("Jabra",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),
@@ -154,6 +155,8 @@ CELLS = {
     ("SteelSeries", "Arctis Nova 7 and 7X (first firmware)"): ["Arctis Nova 7 (first firmware)", "Arctis Nova 7X (first firmware)"],
     ("SteelSeries", "Arctis Nova 7 and 7X (newer firmware)"): ["Arctis Nova 7 (newer firmware)", "Arctis Nova 7X (newer firmware)"],
     ("SteelSeries", "Arctis Nova 5 and 5X"): ["Arctis Nova 5", "Arctis Nova 5X"],
+    ("SteelSeries", "Arctis 7P+ and 7X+"): ["Arctis 7P+", "Arctis 7X+"],
+    ("SteelSeries", "Arctis Nova 3P and 3X Wireless"): ["Arctis Nova 3P Wireless", "Arctis Nova 3X Wireless"],
     ("Edifier", 'X5 Pro (listed as "Edifier headphones or earbuds")'): ["X5 Pro"],
 }
 # Names that the page writes otherwise than the code.
@@ -284,13 +287,8 @@ def branded(brand, name, state, systems):
 def nothing(text, path):
     """Nothing and CMF have a table of their own, by setting."""
     part = section(text, "## Nothing and CMF", path)
-    sentence = re.search(r"Low latency mode can be changed only on the (.*?); other models show it", part, re.S)
-    more = re.search(
-        r"The (CMF [\w ]+) \(0x\w+\) and (Nothing [\w() ]+?) \(0x\w+\), which BudsLink does not have, are recognised:\s"
-        r"battery and firmware only\.", part)
-    if not sentence or not more:
-        raise Unreadable(f"{path}, Nothing and CMF: a sentence about low latency or about the two models is not as expected")
-    fast = {n.strip() for n in re.split(r",| and ", " ".join(sentence[1].split()))}
+    if "Low latency mode can be changed on every model." not in part:
+        raise Unreadable(f"{path}, Nothing and CMF: the sentence about low latency is not as expected")
     out = []
     for row in table(part, ("Class", "Model", "Ids"), path):
         name = row["Model"]
@@ -300,11 +298,10 @@ def nothing(text, path):
             raise Unreadable(f"{where}: noise control: {noise}")
         if {ear, latency} - {"yes", "—", "disabled"}:
             raise Unreadable(f"{where}: in-ear {ear}, low latency {latency}")
-        changes = "transparency" in noise or ear == "yes" or (latency == "yes" and name.removeprefix("Nothing ") in fast)
+        changes = "transparency" in noise or ear == "yes" or latency == "yes"
         if not changes:
             raise Unreadable(f"{where}: cannot tell whether anything can be changed")
         out.append((name, "change"))
-    out += [(name, "shown") for name in more.groups()]
     result = []
     for name, state in out:
         maker = name.split()[0] if name.split()[0] in ("Nothing", "CMF") else "Nothing and CMF"
