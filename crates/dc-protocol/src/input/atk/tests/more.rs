@@ -1,7 +1,8 @@
 // The sleep of a radio, heights on a scale, and the colours of the stages.
 use super::*;
 
-// `gryzon`, `src/mouse.rs`, `changes_touch_only_their_own_bytes`: the three places of 120 seconds, and height 0.7 mm.
+// `gryzon`, `src/mouse.rs`, `changes_touch_only_their_own_bytes`: the place of the radio. It writes two more, which the mouse does
+// not need for it (its commit `6146f2fa`): the time that ATK HUB shows and that of the sensor stay as they are.
 #[test]
 fn an_a9_ultimate_plus_sleeps_by_the_time_of_its_radio() {
     let ids = (0x373B, 0x1278);
@@ -13,8 +14,13 @@ fn an_a9_ultimate_plus_sleeps_by_the_time_of_its_radio() {
     let setting = InputSetting::SleepAfter(120);
     let after = mouse.change(ids, &known, &setting);
     assert_eq!(value(&after, InputField::SleepAfter), Some(setting));
-    let written = [(0xAD, hex("0c 49")), (0xBB, hex("78 dd"))];
-    assert_eq!(mouse.written, written);
+    assert_eq!(mouse.written, [(0xBB, hex("78 dd"))]);
+    // Also where the sensor has a time of its own.
+    mouse.memory[0xB5..0xB9].copy_from_slice(&hex("01 54 03 52"));
+    mouse.written.clear();
+    let known = mouse.read(ids);
+    mouse.change(ids, &known, &InputSetting::SleepAfter(10));
+    assert_eq!(mouse.written, [(0xBB, hex("0a 4b"))]);
     // The other mouse of that name was not looked at: its time is neither shown nor changed.
     mouse.numbers = [1, 39];
     let known = mouse.read(ids);

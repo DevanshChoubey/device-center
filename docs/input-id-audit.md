@@ -1608,7 +1608,7 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | Lift-off: Low, Medium, High | `0A` | `03` | the same as the rate; the same |
 | Lift-off: 0.7 to 1.7 mm | `0A`, 1 to 11 | `03`, 0 to 10 | two separate: GR and OM; ATK Hub, AT |
 | Debounce | `A9` | `16` | as the rate |
-| Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) also `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
+| Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) only `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
 | Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
@@ -1620,7 +1620,7 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 **Lift-off on a scale:** the PAW3950 Ultra and the PAW3955 have numbers 1 to 11 for 0.7 to 1.7 mm. AC has two heights for them. Real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an
 A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
 **Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
-beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes both. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
+beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
 **A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
 
 **Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app

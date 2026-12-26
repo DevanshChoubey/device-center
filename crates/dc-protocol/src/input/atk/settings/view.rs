@@ -542,12 +542,13 @@ impl<'a> View<'a> {
                 let mut heights = heights(self.sensor(), false).iter();
                 one(AT_LIFT, heights.find(|h| h.0 == *height)?.1)
             }
+            // Only the time that counts: the one ATK HUB shows does nothing there, and an old value is not lost for nothing.
+            Value::Sleep(seconds) if self.has_radio_sleep() => {
+                one(AT_RADIO_SLEEP, u8::try_from(*seconds).ok()?)
+            }
             Value::Sleep(seconds) => {
                 let tens = u8::try_from(seconds / 10).ok()?;
                 let mut writes = vec![one(AT_SLEEP, tens)];
-                if self.has_radio_sleep() {
-                    writes.push(one(AT_RADIO_SLEEP, u8::try_from(*seconds).ok()?));
-                }
                 // Where the sensor has a time of its own, the app gives it the same one; how it samples stays.
                 let own = self.at(AT_SENSOR_SLEEP);
                 if unpair(own, 0) == Some(1) && unpair(own, 2).is_some() {
