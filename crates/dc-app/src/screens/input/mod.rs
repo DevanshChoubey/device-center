@@ -4,6 +4,7 @@
 //! What only the page itself keeps (the light that is open, a list of stages or a colour that is not sent
 //! yet) is in egui's memory, by device; the device is asked about none of it.
 
+pub mod access;
 pub(crate) mod both;
 mod depth;
 mod dpi;
@@ -402,6 +403,7 @@ impl Page<'_> {
                         | InputSub::NewMacro
                         | InputSub::Knobs
                         | InputSub::OwnKeys
+                        | InputSub::Access
                         | InputSub::Try(_) => Icon::Hand,
                     };
                     let spec = RowSpec {
@@ -412,6 +414,10 @@ impl Page<'_> {
                     if row(ui, svgs, &spec, self.pal).clicked() {
                         *go = Some(To::Page(*page));
                     }
+                    None
+                }
+                InputRow::Said { title, sub } => {
+                    row(ui, svgs, &plain(title, Some(sub), None), self.pal);
                     None
                 }
                 InputRow::Button {

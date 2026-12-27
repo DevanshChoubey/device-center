@@ -71,6 +71,12 @@ pub fn recognise(descriptor: &Descriptor) -> bool {
     descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
 }
 
+/// Whether the rows and columns of the keyboard with these ids are known: without them its keys are not.
+#[must_use]
+pub fn is_listed(ids: (u16, u16)) -> bool {
+    boards::find(ids).is_some()
+}
+
 /// A value of the light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LightValue {

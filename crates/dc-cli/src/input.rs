@@ -7,9 +7,9 @@ use std::time::Instant;
 use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth, RapidDistances,
-    field_word, timer_word, zone_word,
+    self, Access, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
+    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
+    RapidDistances, field_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -71,6 +71,12 @@ pub(crate) enum InputCommand {
         /// Switch. Without this, only what would happen is shown.
         #[arg(long)]
         yes: bool,
+    },
+    /// Linux: the rule that lets Device Center open a keyboard for which none is installed with it, to read, copy and install yourself. Or why
+    /// there is none. Changes nothing.
+    Access {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
     },
     /// Send a value to a mouse that never says how it is set. Nobody can check whether it took it, there is no old value to put back,
     /// and `status` does not show it. Without a value: what can be sent.
@@ -225,8 +231,8 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
         InputCommand::RapidTrigger { device, key, state } => {
-            let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
-            input_keys::change(&devices, device, key, Asked::Depth(rapid), cli.json)
+            let rapid = Asked::Depth(DepthChange::Rapid(matches!(state, OnOff::On)));
+            input_keys::change(&devices, device, key, rapid, cli.json)
         }
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)
@@ -237,10 +243,8 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             press,
             release,
         } => {
-            let distances = DepthChange::Distances(RapidDistances {
-                press: Some(*press),
-                release: Some(*release),
-            });
+            let (press, release) = (Some(*press), Some(*release));
+            let distances = DepthChange::Distances(RapidDistances { press, release });
             input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
         }
         InputCommand::LightsAll {
@@ -275,12 +279,44 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             computer,
             yes,
         } => input_more::leave(&devices, device, *computer, *yes),
+        InputCommand::Access { device } => access(&devices, device),
         InputCommand::Send {
             device,
             what,
             value,
             keep,
         } => input_send::run(&devices, device, what.zip(*value), *keep),
+    }
+}
+
+/// `dcx input access`.
+fn access(devices: &InputDevices, query: &str) -> Result<u8, Failure> {
+    let device = find(devices, query)?;
+    match device.access() {
+        Some(Access::Rule(rule)) => {
+            say(rule.text().unwrap_or_default().trim_end())?;
+            // Comments, so that all of it can go into the file.
+            for text in [
+                "The price: every program you run can then change what the keys do. With some keyboards it can also read which keys are held down.",
+                "Device Center never installs this rule. To do it yourself:",
+                &format!("  1. Put it into {}", rule.file()),
+                "  2. sudo udevadm control --reload",
+                "  3. Unplug the keyboard and plug it in again. `dcx input status` then shows its settings.",
+                "To undo it, delete the file and do steps 2 and 3 again. We have not tried it on a real keyboard.",
+            ] {
+                say(&format!("# {text}"))?;
+            }
+            Ok(0)
+        }
+        Some(Access::No(why)) => Err(Failure::new(1, why.reason())),
+        None if device.state == InputState::NoAccess => Err(Failure::new(
+            1,
+            "Device Center has no rule of its own for this device. `dcx input status` says what to do.",
+        )),
+        None => Err(Failure::new(
+            1,
+            "Device Center can open this device already, or it is not there.",
+        )),
     }
 }
 

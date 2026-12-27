@@ -98,7 +98,7 @@ pub fn page(
 ) -> InputPage {
     let it = word(s);
     if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
-        return InputPage::Nothing;
+        return super::access::instead(s).unwrap_or(InputPage::Nothing);
     }
     if super::no_settings(s, read) {
         return only_keys(s, keys_read, now);

@@ -13,6 +13,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Not checked on a real device.
 - Second jobs for magnetic keys of the MonsGeek M1 V5 TMR (also ISO) and FUN60 Ultra and the Attack Shark X65HE: last key wins (also called Snap Tap or SOCD), another key on a tap, and a key that stays on. The page says that some games forbid the first: check the
   rules of your game. On other keyboards of this kind the first two can be tried. Also as `dcx input job`. Not checked on a real device.
+- Linux: for a keyboard with VIA that the app may not open, its page shows the rule that allows it for this one keyboard, to copy and install yourself, and says what that costs. Also as `dcx input access`.
+  Not checked on a real device.
 
 ## 0.1.30
 

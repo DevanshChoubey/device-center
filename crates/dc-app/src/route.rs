@@ -62,6 +62,8 @@ pub enum InputSub {
     Knobs,
     /// What the keys do that a keyboard keeps by itself.
     OwnKeys,
+    /// The rule that lets Device Center open a keyboard on Linux.
+    Access,
     /// Trying what the sources leave open.
     Try(Trial),
 }

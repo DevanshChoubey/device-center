@@ -13,7 +13,7 @@ use dc_transport::input::{HidError, InputBus, SystemDevice};
 use super::talk::Heard;
 use super::{
     Behind, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
-    SYSTEM_BATTERY,
+    SYSTEM_BATTERY, rule,
 };
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -82,6 +82,7 @@ impl Known {
                 slot,
                 system_entries: None,
                 state: InputState::NotReadYet,
+                access: None,
                 by_cable: interface.model.plug == Plug::Cable,
                 by_bluetooth: interface.model.plug == Plug::Bluetooth,
                 only_ours,
@@ -323,7 +324,11 @@ impl Known {
     pub(super) fn leave(&mut self, state: &InputState, clock: &Clock) {
         // When it answers again it can be another mouse.
         self.lose_touch();
+        let access = (*state == InputState::NoAccess)
+            .then(|| rule::here(&self.interface, self.twins))
+            .flatten();
         for snapshot in self.snapshots.values_mut() {
+            snapshot.access.clone_from(&access);
             snapshot.leave(state, clock.now());
         }
     }

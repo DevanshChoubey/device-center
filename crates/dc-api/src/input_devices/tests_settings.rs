@@ -879,3 +879,52 @@ fn a_report_rate_that_can_change_the_dpi_has_everything_read_again() {
     assert!(again(Family::SteelSeries));
     assert!(!again(Family::Razer) && !again(Family::CorsairNxp));
 }
+
+/// A keyboard with VIA that the system does not open, with what its interfaces say.
+struct Denied(Vec<Vec<(u16, u16)>>);
+
+impl InputBus for Denied {
+    fn interfaces(&self) -> Result<Vec<Interface>, dc_transport::input::HidError> {
+        let one = |(at, collections): (usize, &Vec<(u16, u16)>)| Interface {
+            model: &dc_protocol::input::via::MODEL,
+            ids: (0x3434, 0x0230),
+            name: Some("Keychron K3 Pro".to_owned()),
+            identity: b"made-up".to_vec(),
+            node: format!("hidraw{at}"),
+            layout: Some(dc_transport::input::Layout {
+                number: u8::try_from(at).unwrap().saturating_add(1),
+                collections: collections.clone(),
+            }),
+        };
+        Ok(self.0.iter().enumerate().map(one).collect())
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, dc_transport::input::HidError> {
+        Err(dc_transport::input::HidError::PermissionDenied)
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_keyboard_that_is_not_opened_has_its_own_rule_or_a_reason() {
+    const RAW: (u16, u16) = (0xFF60, 0x61);
+    let access = |interfaces: Vec<Vec<(u16, u16)>>| {
+        let clock = Clock::fixed(Timestamp::from_millis(0));
+        let bus = Box::new(Denied(interfaces));
+        let service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+        service.listed().wait().unwrap();
+        service.snapshots().remove(0).access().cloned()
+    };
+    let Some(Access::Rule(rule)) = access(vec![vec![RAW]]) else {
+        panic!("there is a rule");
+    };
+    assert!(
+        rule.text()
+            .unwrap()
+            .contains("ATTRS{bInterfaceNumber}==\"01\"")
+    );
+    let keys = access(vec![vec![RAW, (1, 6)]]);
+    assert_eq!(keys, Some(Access::No(NoRule::TypedKeys)));
+    let twins = access(vec![vec![RAW], vec![RAW]]);
+    assert_eq!(twins, Some(Access::No(NoRule::NotCertain)));
+}

@@ -4,6 +4,7 @@
 //! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
+pub mod access;
 pub mod extras;
 mod keys;
 pub mod macros;
@@ -168,6 +169,7 @@ impl Shown {
             slot: 0,
             system_entries: None,
             state,
+            access: None,
             by_cable: false,
             by_bluetooth: c.way == Way::Bluetooth,
             only_ours: false,
@@ -480,6 +482,10 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
 
 /// Whether to warn, the title and the text of the banner over a device that is not opened, after `from`.
 fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
+    if s.access().is_some() {
+        let (title, text) = access::banner();
+        return (true, title, format!("{from}{text}"));
+    }
     let left = s.left_alone();
     if s.no_access.is_some() || left.is_some() || cfg!(not(target_os = "linux")) {
         // The service's own words: what to do is not the same everywhere.
