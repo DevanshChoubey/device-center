@@ -124,6 +124,8 @@ pub enum Radio {
     Off,
     /// There is none.
     Missing,
+    /// The Bluetooth service of the system does not run, so nothing is known of the radio.
+    NoService,
     /// Not known, with the system's code if it gave one.
     NotKnown(Option<SystemCode>),
 }

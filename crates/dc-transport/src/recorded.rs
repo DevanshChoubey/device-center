@@ -111,6 +111,11 @@ impl RecordedTransport {
         Ok(())
     }
 
+    /// Reports [`TransportEvent::Adapter`]: something about the adapter changed, and the devices are to be listed again.
+    pub fn adapter_changed(&self) {
+        emit(&self.shared, TransportEvent::Adapter);
+    }
+
     /// Drops each link `ms` milliseconds after that link was opened.
     #[must_use]
     pub fn disconnect_at(mut self, ms: u64) -> Self {

@@ -201,6 +201,8 @@ pub struct AppCore {
     finds: Finds,
     /// The connects and disconnects asked for here, and how the last of each device ended.
     link_requests: LinkRequests,
+    /// The Bluetooth service of the computer did not run when it was last looked at.
+    service_gone: bool,
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
@@ -293,6 +295,7 @@ impl AppCore {
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
+            service_gone: false,
             forget_dialog: None,
             music: music::Music::default(),
             two_devices: None,
@@ -484,6 +487,7 @@ impl AppCore {
         changed |= !self.forgets.poll().is_empty();
         let links = self.link_requests.poll();
         changed |= !links.is_empty();
+        changed |= self.follow_service();
         let add_wake = self.add.poll(self.clock.now());
         let bluetooth_changed = self.bluetooth.poll();
         if changed {
@@ -1662,6 +1666,20 @@ impl AppCore {
         }
         self.expire_refusals();
         self.close_unbacked_dialog();
+    }
+
+    /// Whether the Bluetooth service of the computer stopped, or runs again: then no page says any more that it does not.
+    fn follow_service(&mut self) -> bool {
+        let gone = self
+            .manager
+            .as_ref()
+            .is_some_and(DeviceManager::service_gone);
+        let changed = gone != self.service_gone;
+        self.service_gone = gone;
+        if changed && !gone {
+            self.link_requests.service_is_back();
+        }
+        changed
     }
 
     /// Forgets the refusal of each device whose link is not the one it had at the last refresh

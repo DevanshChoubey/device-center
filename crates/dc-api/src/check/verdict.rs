@@ -86,6 +86,10 @@ pub(crate) fn of_computer(health: Option<RadioHealth>) -> [Step; 2] {
         Some(Radio::On) => (Went::Ok, "on".to_owned()),
         Some(Radio::Off) => (Went::Failed, "switched off".to_owned()),
         Some(Radio::Missing) => (Went::Failed, "none found".to_owned()),
+        Some(Radio::NoService) => (
+            Went::Failed,
+            "the Bluetooth service is not running".to_owned(),
+        ),
         Some(Radio::NotKnown(_)) if permission == Some(Permission::Denied) => {
             (Went::NotReached, String::new())
         }
@@ -333,6 +337,7 @@ fn no_bluetooth(health: Option<RadioHealth>) -> Option<Verdict> {
         Radio::Missing => Some(failed(
             "This computer has no Bluetooth that the system can see.",
         )),
+        Radio::NoService => Some(failed(crate::SERVICE_GONE)),
         Radio::On | Radio::NotKnown(_) => None,
     }
 }
@@ -450,6 +455,7 @@ fn not_opened(link: &LinkLog) -> &'static str {
         }
         Some(
             TransportError::AdapterMissing
+            | TransportError::ServiceGone
             | TransportError::AdapterOff
             | TransportError::ServiceNotFound
             | TransportError::Os(_),

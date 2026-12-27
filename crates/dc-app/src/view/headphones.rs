@@ -179,6 +179,7 @@ fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
         | LinkRequest::ConnectFailed
         | LinkRequest::BluetoothOff
         | LinkRequest::NoAdapter
+        | LinkRequest::ServiceGone
         | LinkRequest::NotOnSystem
         | LinkRequest::DisconnectFailed
         | LinkRequest::Disconnected => false,
@@ -206,6 +207,13 @@ fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
         ),
         (false, false) => make(BannerTone::Err, NOT_ALLOWED, ALLOW_IT.to_owned(), &[TryConnect]),
     }
+}
+
+/// [`dc_api::SERVICE_GONE`] as its first sentence and the rest.
+pub fn service_gone() -> (&'static str, &'static str) {
+    let all = dc_api::SERVICE_GONE;
+    all.split_once(". ")
+        .map_or((all, ""), |(first, rest)| (&all[..=first.len()], rest))
 }
 
 /// The bold words when the system's privacy settings refuse Bluetooth (gap G119).
@@ -251,6 +259,11 @@ fn request_banner(
                 &[OpenBluetoothSettings],
             )
         }),
+        // Nothing here starts it. The banner goes when it runs again.
+        LinkRequest::ServiceGone if !up => {
+            let (bold, rest) = service_gone();
+            Some(make(BannerTone::Err, bold, rest.to_owned(), &[]))
+        }
         LinkRequest::NotOnSystem if !up => Some(make(
             BannerTone::Info,
             "Not connected.",
@@ -276,6 +289,7 @@ fn request_banner(
         LinkRequest::ConnectFailed
         | LinkRequest::BluetoothOff
         | LinkRequest::NoAdapter
+        | LinkRequest::ServiceGone
         | LinkRequest::NotOnSystem
         | LinkRequest::DisconnectFailed
         | LinkRequest::Disconnecting => None,
@@ -773,6 +787,16 @@ mod tests {
         let b = banner(&off, LinkRequest::NoAdapter).unwrap();
         assert_eq!(b.bold, "No Bluetooth adapter found.");
         assert_eq!(b.actions, [OpenBluetoothSettings]);
+        let b = banner(&off, LinkRequest::ServiceGone).unwrap();
+        assert_eq!(
+            (b.tone, b.bold.as_str(), b.rest.as_str()),
+            (
+                BannerTone::Err,
+                "The Bluetooth service of this computer is not running.",
+                "Devices show up again when it is."
+            )
+        );
+        assert_eq!(b.actions, []);
         let b = banner(&off, LinkRequest::NotOnSystem).unwrap();
         assert_eq!(b.tone, BannerTone::Info);
         assert_eq!(

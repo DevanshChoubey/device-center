@@ -159,11 +159,8 @@ fn bt_unavailable(ui: &mut Ui, error: &str, stuck: bool, svgs: &mut Svgs, pal: &
             None,
         )
     } else {
-        (
-            "The Bluetooth service is not running",
-            "Start it from your system, then come back.",
-            Some(error),
-        )
+        let (bold, rest) = crate::view::headphones::service_gone();
+        (bold.trim_end_matches('.'), rest, Some(error))
     };
     empty_state(ui, svgs, Icon::Warn, title, body, line, pal);
 }

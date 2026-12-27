@@ -602,6 +602,11 @@ impl Rig {
         self.probe.answer_links(answer);
     }
 
+    /// The Bluetooth service of the computer stops, or runs again (a rig of [`Rig::state_probed`]).
+    pub fn service_runs(&self, runs: bool) {
+        self.probe.service_runs(runs);
+    }
+
     /// Makes the transport refuse every later forget, as the OS would (a rig of
     /// [`Rig::state_probed`]).
     pub fn refuse_forgets(&self) {

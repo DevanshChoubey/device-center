@@ -117,8 +117,8 @@ fn adapter_empty_states_copy() {
     shows(
         &rig,
         &[
-            "The Bluetooth service is not running",
-            "Start it from your system, then come back.",
+            "The Bluetooth service of this computer is not running",
+            "Devices show up again when it is.",
             "Bluetooth error: the Bluetooth service did not answer.",
         ],
     );
@@ -1256,8 +1256,8 @@ fn stuck_discovery_says_to_restart_device_center() {
     hides(
         &rig,
         &[
-            "The Bluetooth service is not running",
-            "Start it from your system",
+            "The Bluetooth service of this computer is not running",
+            "Devices show up again when it is.",
         ],
     );
 }

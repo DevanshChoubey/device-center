@@ -11,6 +11,10 @@ use thiserror::Error;
 pub const GALAXY_EQ_OFF: &str =
     "equalizer changes are turned off in this version while a safety fix is checked";
 
+/// What is said when the Bluetooth service of this computer does not run, in the app and by `dcx` alike.
+pub const SERVICE_GONE: &str =
+    "The Bluetooth service of this computer is not running. Devices show up again when it is.";
+
 /// Why a request to the device API failed.
 #[derive(Debug, Clone, PartialEq, Eq, Error, serde::Serialize, serde::Deserialize)]
 pub enum ApiError {
@@ -92,6 +96,10 @@ pub enum ApiError {
     /// This computer has no Bluetooth adapter, so nothing was connected or disconnected.
     #[error("no Bluetooth adapter was found on this computer")]
     NoBluetoothAdapter,
+    /// The Bluetooth service of this computer does not run, so nothing was listed, connected or disconnected. The words are the
+    /// app's and `dcx`'s.
+    #[error("{SERVICE_GONE}")]
+    BluetoothServiceGone,
     /// The system does not allow device-center to use Bluetooth (macOS privacy settings), so
     /// nothing was connected or disconnected. The user can allow it and try again.
     #[error("{}. {}", dc_transport::PERMISSION_DENIED, crate::REFUSAL_RETRY_HINT)]
