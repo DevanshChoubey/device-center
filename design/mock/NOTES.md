@@ -1985,3 +1985,28 @@ list of stages without two of its buttons, and two sentences about the helper pr
   keys (`atk-helper-missing`), and nothing else is on the page. Both say exactly what happens to the keys and nothing softer.
 
 **Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).
+
+## Games (proposed 2026-12-27)
+
+`games.js`; states `#scene=gm-*`, group "Games" of the state list; pictures `review/games-*.png`. What was found about systems and devices: `docs/research/games.md`. No approved scene changes.
+
+A game is a scene with one difference: the values from before go back. So it has a list of its own, "Games", and uses the words of the scenes for the rest. Not "game profile": "Profile" is what a device has stored.
+
+| What | Scenes |
+|---|---|
+| The row in Settings; the line on Home, only while a game is on or something was not put back | `gm-settings`, `gm-home`, `gm-home-away` |
+| The page | `gm-empty`, `gm-list`, `gm-flatpak` |
+| Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
+| What the devices do | `gm-new`, `-none` |
+| One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
+| It runs | `gm-run`, `-part`, `-two`, `gm-unsaved` |
+| It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
+
+- **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.
+- **Only what a device does not store** can be chosen. The rest is listed with "By hand only: the device may store this", so nobody looks for it in vain.
+- **The values from before are on the disk first.** Without that nothing is changed. They go back when the game has ended, when Device Center is closed, and at the next start after a crash, each confirmed. After a restart while the game
+  still runs, they stay on.
+- **What the person changed meanwhile stays.** It is named.
+- **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
+- **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
+- **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.
