@@ -227,6 +227,15 @@ impl Known {
         }
     }
 
+    /// Another Device Center talks with it, so nothing was asked. What is known of it stays, and it is asked soon.
+    pub(super) fn not_asked(&mut self, why: &crate::ApiError, key: &[u8; 32], clock: &Clock) {
+        if self.snapshots.is_empty() {
+            self.stand_for(self.interface.model.kind, key);
+            self.leave(&InputState::Failed(why.to_string()), clock);
+        }
+        self.next = std::time::Instant::now().checked_add(RESCAN);
+    }
+
     /// Takes in what was heard, and says when to ask again.
     pub(super) fn take_in(
         &mut self,

@@ -278,6 +278,15 @@ enum Order {
     More(more::More),
 }
 
+/// How the service begins.
+struct Begin<'a> {
+    /// Whether devices may be opened.
+    open: bool,
+    dialogs: Dialogs,
+    /// The app's data folder, in which one Device Center takes turns with the other from the first question on.
+    data_dir: Option<&'a std::path::Path>,
+}
+
 /// The identities of the devices that have several interfaces that look alike.
 fn twins(here: &[Interface]) -> Vec<Vec<u8>> {
     let alike = |i: &&Interface| here.iter().filter(|o| o.identity == i.identity).count() > 1;
@@ -334,12 +343,18 @@ fn system() -> Result<Box<dyn InputBus>, ApiError> {
 
 impl InputDevices {
     /// Starts reading the devices of this computer. `key` is the one of [`crate::load_or_create_id_key`];
-    /// `repaint` is called on every change.
+    /// `repaint` is called on every change. In `data_dir`, the app's data folder, this takes turns with another Device Center
+    /// that runs now.
     ///
     /// # Errors
     /// [`ApiError::NotSupported`] on another system, [`ApiError::Startup`] when the thread cannot start.
-    pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
-        Self::on(system()?, key, clock, repaint, true)
+    pub fn start(
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::start_as(true, key, data_dir, clock, repaint)
     }
 
     /// As [`Self::start`], but no device is opened until [`Self::open_devices`] allows it. For a program
@@ -347,8 +362,28 @@ impl InputDevices {
     ///
     /// # Errors
     /// As [`Self::start`].
-    pub fn start_passive(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
-        Self::on(system()?, key, clock, repaint, false)
+    pub fn start_passive(
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::start_as(false, key, data_dir, clock, repaint)
+    }
+
+    fn start_as(
+        open: bool,
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let begin = Begin {
+            open,
+            dialogs: Dialogs::REAL,
+            data_dir,
+        };
+        Self::begin(system()?, key, clock, repaint, &begin)
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
@@ -383,6 +418,7 @@ impl InputDevices {
         Self::with(recorded(recording)?, key, clock, repaint, false, dialogs)
     }
 
+    #[cfg(test)]
     fn on(
         bus: Box<dyn InputBus>,
         key: [u8; 32],
@@ -393,6 +429,7 @@ impl InputDevices {
         Self::with(bus, key, clock, repaint, open, Dialogs::REAL)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     fn with(
         bus: Box<dyn InputBus>,
         key: [u8; 32],
@@ -400,6 +437,21 @@ impl InputDevices {
         repaint: Repaint,
         open: bool,
         dialogs: Dialogs,
+    ) -> Result<Self, ApiError> {
+        let begin = Begin {
+            open,
+            dialogs,
+            data_dir: None,
+        };
+        Self::begin(bus, key, clock, repaint, &begin)
+    }
+
+    fn begin(
+        bus: Box<dyn InputBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        begin: &Begin<'_>,
     ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
@@ -417,6 +469,9 @@ impl InputDevices {
             stop: AtomicBool::new(false),
             repaint,
         });
+        if let Some(dir) = begin.data_dir {
+            shared.take_turns_in(dir);
+        }
         let (orders, inbox) = sync_channel(REQUESTS);
         let worker = Worker {
             bus,
@@ -424,11 +479,12 @@ impl InputDevices {
             clock,
             shared: Arc::clone(&shared),
             known: Vec::new(),
-            open,
-            dialogs,
+            open: begin.open,
+            dialogs: begin.dialogs,
             changes: BTreeMap::new(),
             follow: None,
             trial: None,
+            turn: None,
         };
         #[cfg(test)]
         let quick = talk::QUICK.get();
@@ -665,6 +721,8 @@ struct Worker {
     follow: Option<Follow>,
     /// The trial that waits for the person.
     trial: Option<trials::Going>,
+    /// The turn that the order that is done now holds, for a device that needs one (`turns.rs`).
+    turn: Option<turns::Turn>,
 }
 
 impl Worker {
@@ -693,14 +751,18 @@ impl Worker {
                 match inbox.recv_timeout(wait) {
                     Ok(order) => {
                         self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
-                        if self.serve(order) {
+                        let look_again = self.serve(order);
+                        self.turn = None;
+                        if look_again {
                             break;
                         }
                     }
                     // The batteries come before a look at the open page.
                     Err(RecvTimeoutError::Timeout) if wait == left => break,
                     Err(RecvTimeoutError::Timeout) => {
-                        if self.look() {
+                        let ask_batteries = self.look();
+                        self.turn = None;
+                        if ask_batteries {
                             break;
                         }
                     }
@@ -890,6 +952,14 @@ impl Worker {
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
+                let _turn = match self.shared.turn_to_ask(known.interface.model) {
+                    Ok(turn) => turn,
+                    Err(error) => {
+                        known.not_asked(&error, &self.key, &self.clock);
+                        self.shared.publish(known);
+                        continue;
+                    }
+                };
                 known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
             }
             self.shared.publish(known);

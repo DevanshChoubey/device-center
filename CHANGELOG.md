@@ -40,6 +40,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- The app and `dcx` no longer talk with a keyboard at the same time. Each could take the answer to a question of the other for its own, so a change of keys could be based on wrong values. Now one waits
+  for up to 10 seconds, then says that the other one is busy.
 - A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
   of a Logitech mouse, because nobody says where the mouse keeps it. The light now changes without that command; the scroll direction is set by hand only, as the page of the scene says. Not checked on a real device.
 - One wrong message on the message bus of a Linux desktop (D-Bus) could cut off our tray icon, notifications, shortcuts, player control and battery list, because of a flaw in a library we use (RUSTSEC-2026-0724).

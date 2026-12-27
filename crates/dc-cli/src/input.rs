@@ -302,7 +302,7 @@ fn access(devices: &InputDevices, query: &str) -> Result<u8, Failure> {
                 "Device Center never installs this rule. To do it yourself:",
                 &format!("  1. Put it into {}", rule.file()),
                 "  2. sudo udevadm control --reload",
-                "  3. Unplug the keyboard and plug it in again. `dcx input status` then shows its settings.",
+                "  3. Unplug the keyboard and plug it in again. `dcx input list` then shows it as on.",
                 "To undo it, delete the file and do steps 2 and 3 again. We have not tried it on a real keyboard.",
             ] {
                 say(&format!("# {text}"))?;
@@ -365,7 +365,8 @@ pub(crate) fn start(cli: &Cli) -> Result<InputDevices, Failure> {
     }
     #[cfg(not(feature = "replay"))]
     let _ = cli;
-    InputDevices::start(key, Clock::system(), repaint).map_err(|e| failed(&e))
+    let dir = app::data_dir()?;
+    InputDevices::start(key, Some(&dir), Clock::system(), repaint).map_err(|e| failed(&e))
 }
 
 /// The devices, each once: not the receiver of one that is on its cable.
@@ -501,9 +502,19 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
             say(why)?;
         }
     }
-    read.map_err(|e| failed(&e))?;
+    match read {
+        // Of some keyboards only how the keys react is known.
+        Err(ApiError::NotSupported { .. })
+            if !cli.json && devices.read_keys(device.peripheral.id).wait().is_ok() =>
+        {
+            say(ONLY_KEYS)?;
+        }
+        read => read.map_err(|e| failed(&e))?,
+    }
     Ok(0)
 }
+
+const ONLY_KEYS: &str = "Device Center knows no other settings of this device yet. `dcx input keys` shows its keys and how they react.";
 
 /// Reads the settings of the device, for what it takes.
 fn settings(devices: &InputDevices, id: DeviceId) -> Result<InputSettings, Failure> {

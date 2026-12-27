@@ -552,6 +552,10 @@ impl Worker {
         if !known.plugged {
             return Err(ApiError::NotConnected);
         }
+        // Held until the order is done (`Worker::run`).
+        if self.turn.is_none() {
+            self.turn = self.shared.turn_to_ask(known.interface.model)?;
+        }
         let desk = Desk {
             bus: &*self.bus,
             key: &self.key,

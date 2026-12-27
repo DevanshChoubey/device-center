@@ -166,7 +166,7 @@ impl Services {
                 None
             }
         };
-        let devices = InputDevices::start(key, clock, repaint)?;
+        let devices = InputDevices::start(key, data_dir, clock, repaint)?;
         if let Some(dir) = data_dir {
             devices.keep_backups_in(dir);
         }
