@@ -212,15 +212,16 @@ pub(super) struct Rig {
 }
 
 /// With another keyboard than the usual one.
+/// A made-up keyboard that needs none of the waits: reading every key with them takes many seconds.
 pub(super) fn rig_with(change: impl FnOnce(&mut State)) -> Rig {
+    talk::QUICK.set(true);
     let (keyboard, clock) = (Keyboard::new(), Clock::fixed(Timestamp::from_millis(0)));
     keyboard.with(change);
     rig_of(keyboard, tempfile::tempdir().unwrap(), clock)
 }
 
 pub(super) fn rig() -> Rig {
-    let clock = Clock::fixed(Timestamp::from_millis(0));
-    rig_of(Keyboard::new(), tempfile::tempdir().unwrap(), clock)
+    rig_with(|_| {})
 }
 
 fn rig_of(keyboard: Keyboard, dir: tempfile::TempDir, clock: Clock) -> Rig {
@@ -424,7 +425,9 @@ fn a_cable_that_is_pulled_in_the_middle_leaves_the_way_back_on_disk() {
 
 #[test]
 fn closing_in_the_middle_waits_for_the_report_that_stores() {
-    let mut r = rig();
+    // With the waits: without them the change could be over before the app is closed.
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let mut r = rig_of(Keyboard::new(), tempfile::tempdir().unwrap(), clock);
     r.service.read_keys(r.id).wait().unwrap();
     let (told, second) = std::sync::mpsc::channel();
     r.keyboard.with(|k| k.second = Some(told));
@@ -446,6 +449,7 @@ fn closing_in_the_middle_waits_for_the_report_that_stores() {
             4,
             "the round went on to its end"
         );
+        talk::QUICK.set(true);
         rig_of(keyboard, dir, clock)
     };
     r.service.read_keys(r.id).wait().unwrap();
