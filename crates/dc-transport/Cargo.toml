@@ -26,6 +26,8 @@ bluer = { version = "0.17", features = ["bluetoothd", "l2cap", "rfcomm"] }
 # The vendored libdbus C code is AFL-2.1 OR GPL-2.0-or-later; we use it under GPL-2.0-or-later
 # (NOTICE, LICENSING.md). cargo-deny cannot see it: libdbus-sys declares MIT/Apache-2.0.
 dbus = { version = "0.9", features = ["vendored"] }
+# For word of the Bluetooth service coming and going (`src/bluez/service.rs`). `bluer` brings it already.
+dbus-tokio = "0.7"
 futures-util = "0.3"
 # The maker's own channel of a mouse or keyboard on Bluetooth: calls to BlueZ alone, without a signal of the bus, which
 # `bluer` always asks for. The same zbus the tree already builds (dc-desktop, accesskit).

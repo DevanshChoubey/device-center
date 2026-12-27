@@ -1305,6 +1305,7 @@ version = "0.1.30"
 dependencies = [
  "bluer",
  "dbus",
+ "dbus-tokio",
  "dc-core",
  "dc-mouse-helper",
  "dc-protocol",
