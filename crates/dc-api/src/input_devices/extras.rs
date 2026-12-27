@@ -17,7 +17,7 @@ use super::backups::Failure;
 use super::keys::refused;
 use super::more::More;
 use super::settings::{Desk, Fault, NO_ANSWER};
-use super::{InputDevices, Known, Order, Shared, Worker, exchange, whole};
+use super::{InputDevices, Known, Order, Shared, Worker, exchange, hear, whole};
 use crate::{ApiError, Ticket, WriteOutcome};
 
 const FILE: &str = "extras.json";
@@ -348,7 +348,7 @@ impl Desk<'_> {
         };
         while let Some(next) = talk.next() {
             match exchange(&mut *link, &next, self.stop()) {
-                Ok(Some(report)) => talk.answer(&report),
+                Ok(Some(report)) => hear(report, |r| talk.answer(r)),
                 // Told to stop.
                 Ok(None) => break,
                 Err(error) => {

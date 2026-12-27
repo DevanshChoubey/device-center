@@ -25,6 +25,12 @@ fn has_listed(model: &Model, d: &Descriptor) -> bool {
                 has_feature(d, feature) && has_output(d, 0, output)
             }
             Channel::Interrupt { reports, .. } => reports.iter().all(|r| has_output(d, r.0, r.1)),
+            Channel::Commands {
+                feature, reports, ..
+            } => {
+                has_numbered(d, 1, feature.saturating_sub(1))
+                    && reports.iter().all(|r| has_output(d, r.0, r.1))
+            }
         }
 }
 
@@ -33,7 +39,10 @@ fn has_listed(model: &Model, d: &Descriptor) -> bool {
 fn must_be_alone(model: &Model) -> bool {
     match model.channel {
         Channel::Feature(_) => model.family == Family::Mchose,
-        Channel::Numbered(_) | Channel::Both { .. } | Channel::Interrupt { .. } => true,
+        Channel::Numbered(_)
+        | Channel::Both { .. }
+        | Channel::Interrupt { .. }
+        | Channel::Commands { .. } => true,
     }
 }
 

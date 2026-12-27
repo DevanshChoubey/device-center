@@ -19,6 +19,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Razer Huntsman V3 Pro, its Tenkeyless, Mini, 8KHz and Low-profile models, the Huntsman V3 Tenkeyless 8KHz and the Huntsman Signature Edition: how deep a key must go, rapid trigger and its distances, for one key or several, and one
   pair of which the last key wins (Snap Tap). The keyboard forgets it when it is unplugged, and the app says so. Rapid trigger can be changed only while some key has it already. What the keys do is only shown. Also in `dcx input`. Six of these models are new in
   Device Center, also with their light. Not checked on a real device.
+- Wooting keyboards with the newer firmware (Two HE ARM, 60HE ARM, 60HE+, 60HE v2, 80HE, 80HE+, UwU, UwU RGB), by cable: how deep a key must go, rapid trigger and its distances, for one key or several, and last key wins (Snap Tap),
+  stored in the profile in use. What the keys do is only shown. Such a keyboard tells every program that has it open how deep each key is while Wootility asks for that. So the app opens it only to read or change its keys, stops
+  at once when such an answer comes, and asks you to close the other program. On Linux it shows a rule to copy, and what that costs. Also in `dcx input`. Not checked on a real device.
 - Linux: for a keyboard with VIA that the app may not open, its page shows the rule that allows it for this one keyboard, to copy and install yourself, and says what that costs. Also as `dcx input access`.
   Not checked on a real device.
 - Games: another DPI, light or noise control while a game runs, and the values from before when it ends. Under Settings, Games: "Add a game" shows the games of Steam and those in the

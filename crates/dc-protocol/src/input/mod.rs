@@ -28,6 +28,7 @@ pub mod trial;
 pub mod unread;
 pub mod unstored;
 pub mod via;
+pub mod wooting;
 
 pub use guard::Frame;
 
@@ -63,6 +64,8 @@ pub enum Family {
     Atk,
     /// MCHOSE mice ([`mchose`]).
     Mchose,
+    /// Wooting keyboards with the ARM firmware ([`wooting`]).
+    Wooting,
 }
 
 /// How it is connected.
@@ -103,6 +106,16 @@ pub enum Channel {
     /// Numbered feature reports: number, and length without it. A [`Frame`] and an answer start with the number. The
     /// answer is read with the number of the report that was last sent.
     Numbered(&'static [(u8, usize)]),
+    /// Short numbered feature reports for questions, and numbered output reports for changes; the answers are input reports. A [`Frame`] and an answer
+    /// start with the number. Only for a collection of the maker's own usage page, as with [`Channel::Interrupt`].
+    Commands {
+        /// The length of the feature report with its number. No output report is as long.
+        feature: usize,
+        /// The output and input reports: number, and length without it.
+        reports: &'static [(u8, usize)],
+        /// The longest wait for an answer. Without one the conversation gets an empty answer.
+        limit: Duration,
+    },
 }
 
 /// The kinds of report that are sent.
@@ -129,6 +142,12 @@ impl Channel {
                 feature,
                 output: length,
             } => (bytes.len() == feature, output(0, length)),
+            Self::Commands {
+                feature, reports, ..
+            } => (
+                bytes.len() == feature && bytes.first() == Some(&1),
+                reports.iter().any(|r| output(r.0, r.1)),
+            ),
         };
         match (feature, output) {
             (true, false) => Some(ReportKind::Feature),
@@ -252,6 +271,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(corsair::nxp::MODELS)
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
+        .chain(wooting::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -274,7 +294,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::CorsairNxp
             | Family::Via
             | Family::Atk
-            | Family::Mchose,
+            | Family::Mchose
+            | Family::Wooting,
             _,
         ) => None,
     }
@@ -285,7 +306,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
-        Family::Via | Family::CorsairNxp => false,
+        Family::Via | Family::CorsairNxp | Family::Wooting => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
         Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
@@ -313,7 +334,8 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting => false,
     }
 }
 
@@ -330,7 +352,8 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting => false,
     }
 }
 
@@ -347,8 +370,16 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting => false,
     }
+}
+
+/// Whether nothing is asked of `model` to see that it is there, so that it is not opened for that either. Every program that has such a keyboard open can
+/// get what another one asked it: how deep each key is.
+#[must_use]
+pub fn opened_only_for_settings(model: &Model) -> bool {
+    model.family == Family::Wooting
 }
 
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
@@ -364,7 +395,8 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Mchose => ask(model),
+        | Family::Mchose
+        | Family::Wooting => ask(model),
     }
 }
 
@@ -381,7 +413,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => None,
+        | Family::Mchose
+        | Family::Wooting => None,
     }
 }
 
@@ -398,6 +431,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Via => Box::new(via::Battery::new()),
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
+        Family::Wooting => Box::new(wooting::Battery),
     }
 }
 

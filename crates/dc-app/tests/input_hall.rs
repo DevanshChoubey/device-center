@@ -9,9 +9,11 @@
 mod rig;
 
 use dc_api::input_devices::{
-    DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet,
+    DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet, KeyWrite,
+    PressDepth,
 };
 use dc_app::route::{InputSub, Route};
+use dc_core::{Freshness, Reading, Timestamp};
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
 
@@ -108,6 +110,41 @@ fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
     assert_eq!(fake.key_sets(), [asked]);
 }
 
+/// The one whose live depths another program reads: a change of A was sent, and not read back.
+fn read_by_another() -> InputSnapshot {
+    let mut s = wooting();
+    let keys = s.keys.as_mut().unwrap();
+    keys.read_by_another = true;
+    keys.change = Some(KeyWrite::NotConfirmed {
+        requested: KeyRequest::Depth(WASD[1], DepthChange::To(PressDepth(100))),
+        differing: Vec::new(),
+    });
+    if let Reading::Value { freshness, .. } = &mut keys.map {
+        *freshness = Freshness::Stale {
+            since: Timestamp::from_millis(0),
+        };
+    }
+    s
+}
+
+const ANOTHER: &str =
+    "Another program, such as Wootility, is reading this keyboard now. Close it, then try again.";
+
+#[test]
+fn while_another_program_reads_the_keyboard_the_page_says_so() {
+    let (rig, _) = open_with(&read_by_another(), InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, ANOTHER));
+    assert!(says(&rig, "did not confirm"));
+    // Also when nothing was changed.
+    let mut s = read_by_another();
+    s.keys.as_mut().unwrap().change = None;
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, ANOTHER) && !says(&rig, "did not confirm"));
+    let (rig, _) = open_with(&wooting(), InputSub::Depth, ThemeMode::Dark);
+    assert!(!says(&rig, "Another program"));
+    assert!(says(&rig, "also on another computer"));
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -117,6 +154,8 @@ fn the_pages_match_their_snapshots() {
             ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
             ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
             ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
+            ("stored", wooting(), InputSub::Depth, &["W A S D"]),
+            ("another", read_by_another(), InputSub::Depth, &[]),
         ] {
             let (mut rig, _) = open_with(&s, sub, mode);
             for click in clicks {

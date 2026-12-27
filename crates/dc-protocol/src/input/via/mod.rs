@@ -22,7 +22,7 @@ use crate::headsets::descriptor::{Collection, Descriptor};
 mod boards;
 pub(in crate::input) mod extras;
 pub(in crate::input) mod he;
-mod keycode;
+pub(in crate::input) mod keycode;
 pub(in crate::input) mod keymap;
 pub(in crate::input) mod light;
 mod never;

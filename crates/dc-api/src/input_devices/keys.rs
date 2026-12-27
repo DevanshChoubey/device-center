@@ -25,7 +25,7 @@ use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
     KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
     KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMoves,
-    Shared, Worker, exchange,
+    Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -165,6 +165,8 @@ pub struct InputKeys {
     /// A change of several keys was begun and its end was not seen, also by an earlier run of this program: what the keyboard
     /// says of its depths may not be in effect ([`InputSnapshot::cut_off`]). The next change of depths settles it.
     pub cut_off: bool,
+    /// The last conversation ended at once, because another program reads how deep the keys are ([`InputSnapshot::read_by_another`]).
+    pub read_by_another: bool,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -479,6 +481,7 @@ impl InputSnapshot {
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
+            read_by_another: false,
             change,
         });
     }
@@ -845,7 +848,17 @@ impl Heard {
         match &self.error {
             _ if self.stopped => Fault::Stopping,
             Some(error) => Fault::Hid(error.clone()),
-            None => Fault::Silent,
+            None => match &self.outcome {
+                KeyOutcome::NotRead(ReadError::ControlChannelBusy)
+                | KeyOutcome::NotConfirmed(ReadError::ControlChannelBusy) => Fault::ReadByAnother,
+                KeyOutcome::Read(_)
+                | KeyOutcome::Confirmed(_)
+                | KeyOutcome::Differs(..)
+                | KeyOutcome::OtherChanged(..)
+                | KeyOutcome::Refused(_)
+                | KeyOutcome::NotRead(_)
+                | KeyOutcome::NotConfirmed(_) => Fault::Silent,
+            },
         }
     }
 }
@@ -925,7 +938,7 @@ impl Desk<'_> {
                     changes = changes.saturating_add(usize::from(changes_something(&next)));
                     let stop = if in_a_round { &NEVER } else { self.stop() };
                     match exchange(&mut *link, &next, stop) {
-                        Ok(Some(report)) => dialog.answer(&report),
+                        Ok(Some(report)) => hear(report, |r| dialog.answer(r)),
                         Ok(None) => {}
                         Err(e) => {
                             error = Some(e);
@@ -1059,13 +1072,18 @@ impl Desk<'_> {
     /// The device could not be asked for its keys: what it said before is not current any more.
     pub(super) fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
         known.keys_are_old(slot, self.clock.now());
+        if let Some(keys) = known.keys(slot) {
+            keys.read_by_another = fault == Fault::ReadByAnother;
+        }
         match fault {
             Fault::Silent => {
                 // It may be only this conversation that failed; the battery is asked next.
                 known.next = None;
                 refused(NO_ANSWER)
             }
-            Fault::Away | Fault::Hid(_) | Fault::Stopping => self.give_up(known, slot, fault),
+            Fault::Away | Fault::Hid(_) | Fault::Stopping | Fault::ReadByAnother => {
+                self.give_up(known, slot, fault)
+            }
         }
     }
 

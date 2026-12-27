@@ -18,7 +18,7 @@ pub use dc_transport::input::Way;
 
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::input_devices::{
-    InputSnapshot, InputState, NO_ACCESS, VIA_NO_ACCESS, kind_of, plugged_id,
+    InputSnapshot, InputState, NO_ACCESS, VIA_NO_ACCESS, WOOTING_NO_ACCESS, kind_of, plugged_id,
 };
 use crate::peripherals::{Kind, Peripheral, Source};
 use crate::{ApiError, Repaint};
@@ -154,6 +154,7 @@ impl Device {
             _ if ours.iter().any(|i| i.state == InputState::NoAccess) => {
                 Control::NoAccess(match self.family {
                     Some(Family::Via) => VIA_NO_ACCESS,
+                    Some(Family::Wooting) => WOOTING_NO_ACCESS,
                     Some(
                         Family::Razer
                         | Family::RongYuan
@@ -177,7 +178,7 @@ impl Device {
                 | Family::SteelSeries
                 | Family::Corsair
                 | Family::CorsairNxp
-                | Family::Mchose,
+                | Family::Mchose | Family::Wooting,
             ) if self.receiver.is_none() => Control::Ours,
             // Only its answer says that it speaks VIA; what a receiver of ours carries may be another model. A
             // Logitech one that is not in our list is left to the kernel.
@@ -187,7 +188,7 @@ impl Device {
                 | Family::SteelSeries
                 | Family::Corsair
                 | Family::CorsairNxp
-                | Family::Mchose
+                | Family::Mchose | Family::Wooting
                 | Family::Logitech
                 | Family::Via
                 // Which mouse it is only its answer says, and it may be one that is not opened here.

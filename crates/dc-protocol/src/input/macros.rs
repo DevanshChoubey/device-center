@@ -409,7 +409,8 @@ pub fn read(model: &'static Model, slot: u8, ours: &[MacroCopy]) -> Option<Box<d
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => None,
+        | Family::Mchose
+        | Family::Wooting => None,
     }
 }
 
@@ -646,7 +647,8 @@ fn dialog(
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => return Err(NotChanged::Model),
+        | Family::Mchose
+        | Family::Wooting => return Err(NotChanged::Model),
     })
 }
 

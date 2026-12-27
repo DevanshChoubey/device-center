@@ -484,8 +484,8 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
 
 /// Whether to warn, the title and the text of the banner over a device that is not opened, after `from`.
 fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
-    if s.access().is_some() {
-        let (title, text) = access::banner();
+    if let Some(access) = s.access() {
+        let (title, text) = access::banner(access);
         return (true, title, format!("{from}{text}"));
     }
     let left = s.left_alone();

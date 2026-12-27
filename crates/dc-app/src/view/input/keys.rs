@@ -1017,6 +1017,23 @@ impl<'a> Told<'a> {
 
     /// The line about the last change, and what "Try again" asks for.
     fn line(&self) -> (WriteLine, Option<KeyRequest>) {
+        let (line, again) = self.last_change();
+        let Some(why) = self.s.read_by_another().map(sentence) else {
+            return (line, again);
+        };
+        let line = match line {
+            WriteLine::None => WriteLine::Refused(why),
+            WriteLine::NotConfirmed { text } => WriteLine::NotConfirmed {
+                text: format!("{text} {why}"),
+            },
+            // It says why itself, or is about something else.
+            WriteLine::Waiting(_) | WriteLine::Refused(_) | WriteLine::NotOffered(_) => line,
+        };
+        (line, again)
+    }
+
+    /// How the last change ended.
+    fn last_change(&self) -> (WriteLine, Option<KeyRequest>) {
         let name = name(self.s);
         if let Some(waits) = self.waits {
             let text = format!("Waiting for {name} to confirm {}\u{2026}", self.say(waits));

@@ -295,9 +295,10 @@ fn access(devices: &InputDevices, query: &str) -> Result<u8, Failure> {
     match device.access() {
         Some(Access::Rule(rule)) => {
             say(rule.text().unwrap_or_default().trim_end())?;
+            let (price, more) = rule.price();
             // Comments, so that all of it can go into the file.
             for text in [
-                "The price: every program you run can then change what the keys do. With some keyboards it can also read which keys are held down.",
+                &format!("{price} {more}"),
                 "Device Center never installs this rule. To do it yourself:",
                 &format!("  1. Put it into {}", rule.file()),
                 "  2. sudo udevadm control --reload",
@@ -685,6 +686,6 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
     Failure::new(1, sentence(&text))
 }
 
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     format!("{}.", crate::capitalised(text).trim_end_matches('.'))
 }

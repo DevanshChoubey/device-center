@@ -10,7 +10,7 @@
 
 use crate::hid_rule::{
     HID_CALL_TIMEOUT, HID_REPORT_MAX, HidFailure, HidUse, InputAccess, RawHid, WaitingReports,
-    hid_failure, may_open, needs_input_monitoring, outgoing,
+    hid_failure, may_open, needs_input_monitoring, outgoing, overwrite,
 };
 use objc2::rc::autoreleasepool;
 use objc2_core_foundation::{
@@ -421,7 +421,9 @@ impl Drop for Listening {
     fn drop(&mut self) {
         // SAFETY: from `Box::leak`; the device that wrote to it was closed and released before (`Device`), and
         // the run loop that calls back is this thread's, which does not run again.
-        drop(unsafe { Box::from_raw(self.buffer.as_ptr()) });
+        let mut buffer = unsafe { Box::from_raw(self.buffer.as_ptr()) };
+        overwrite(buffer.as_mut_slice());
+        drop(buffer);
         // SAFETY: as above.
         drop(unsafe { Box::from_raw(self.waiting.as_ptr()) });
     }

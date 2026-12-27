@@ -32,7 +32,7 @@ use access::why_no_access;
 pub use access::{
     KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
     SENDS_KEYS_TOO, SYSTEM_BATTERY, THROUGH_HELPER, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
-    ask_for_access, says_no_access,
+    WOOTING_NO_ACCESS, ask_for_access, says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
@@ -116,7 +116,7 @@ use live::Follow;
 use macro_copies::MacroCopies;
 use macros::MacroOrder;
 use settings::{Dialogs, Read};
-use talk::exchange;
+use talk::{exchange, hear};
 
 /// How often the list of devices is read. That asks no device anything (rule D9).
 const RESCAN: Duration = Duration::from_secs(5);
@@ -974,3 +974,5 @@ mod tests_unread;
 mod tests_via;
 #[cfg(test)]
 mod tests_walk;
+#[cfg(test)]
+mod tests_wooting;

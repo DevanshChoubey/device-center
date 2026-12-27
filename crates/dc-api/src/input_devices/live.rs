@@ -13,7 +13,9 @@ use dc_core::{DeviceId, Freshness};
 use dc_protocol::input::settings::{Glance, InUse};
 
 use super::settings::Desk;
-use super::{InputDevices, InputField, InputSetting, InputState, Known, Order, Worker, exchange};
+use super::{
+    InputDevices, InputField, InputSetting, InputState, Known, Order, Worker, exchange, hear,
+};
 use crate::ApiError;
 use crate::session::reading::observe;
 
@@ -208,7 +210,7 @@ impl Desk<'_> {
                 && let Some(next) = glance.next()
             {
                 match exchange(&mut *link, &next, self.stop()) {
-                    Ok(Some(report)) => glance.answer(&report),
+                    Ok(Some(report)) => hear(report, |r| glance.answer(r)),
                     Ok(None) => {}
                     Err(_) => return Err(Look::Silent),
                 }

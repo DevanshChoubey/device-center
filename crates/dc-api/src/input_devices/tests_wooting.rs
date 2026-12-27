@@ -1,0 +1,390 @@
+//! A Wooting 60HE+ through the whole service, with the real conversations. Its messages are those captured from a real one (`dc-protocol`,
+//! `input/wooting/tests.rs`); what it does with a change is what both sources say.
+//!
+//! What matters most here: the keyboard gives every program that has it open the answers to Wootility's questions for the live depth of each key, and so
+//! what is typed. Nothing of that may be used, kept or shown.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "small numbers of a made-up keyboard"
+)]
+
+use std::collections::VecDeque;
+use std::fmt::{Debug, Write as _};
+
+use dc_core::{Freshness, Timestamp};
+use dc_protocol::input::{Frame, find};
+use dc_transport::input::{HidError, InputLink};
+
+use super::settings::READ_BY_ANOTHER;
+use super::*;
+
+const A: KeyPosition = KeyPosition(64);
+const S: KeyPosition = KeyPosition(65);
+/// Where the depths start in an answer.
+const HEAD: [u8; 7] = [3, 0xD1, 0xDA, 0x4A, 0x88, 0xA8, 0];
+/// A made-up depth, for each key.
+const TYPED: u8 = 0xE7;
+
+const BASE: [u8; 20] = [
+    0x08, 0x99, 0xB3, 0x01, 0x10, 0x01, 0x18, 0x00, 0x20, 0xE6, 0x8C, 0x01, 0x28, 0x00, 0x30, 0x02,
+    0x38, 0x01, 0x48, 0x00,
+];
+
+#[derive(Default)]
+struct State {
+    depths: Vec<u8>,
+    rapids: Vec<u8>,
+    waiting: VecDeque<Vec<u8>>,
+    /// Which read gets an answer to another program's question, counted from 0 since the interface was opened.
+    live_at: Option<usize>,
+    reads: usize,
+    /// How often it was opened, and is still open.
+    opened: usize,
+    open: usize,
+    /// The changes it got.
+    writes: usize,
+    sent: usize,
+    denied: bool,
+}
+
+#[derive(Clone, Default)]
+struct Keyboard(Arc<Mutex<State>>);
+
+impl Keyboard {
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.0.lock().unwrap())
+    }
+}
+
+fn rows() -> Vec<u8> {
+    let mut all = Vec::new();
+    for row in 0..6 {
+        let mut codes = [0xFF_u8; 21];
+        if row == 3 {
+            // Caps Lock, A, S and D.
+            codes[..4].copy_from_slice(&[0x36, 1, 19, 4]);
+        }
+        all.extend([0x0A, 23, 0x0A, 21]);
+        all.extend(codes);
+    }
+    all
+}
+
+impl State {
+    fn respond(&mut self, sent: &[u8]) {
+        self.sent += 1;
+        if sent.len() != 8 {
+            self.writes += 1;
+            let length = usize::from(sent[5]);
+            let message = sent[7..7 + length].to_vec();
+            match (sent[3], sent[4]) {
+                (0x15, 1) => self.depths = message,
+                (0x1D, 1) => self.rapids = message,
+                other => panic!("{other:02X?}"),
+            }
+            return;
+        }
+        let body = match sent[3] {
+            0x01 => vec![2, 14, 1],
+            0x0B => vec![0],
+            0x27 => BASE.to_vec(),
+            0x30 => rows(),
+            0x31 => self.depths.clone(),
+            0x3D => self.rapids.clone(),
+            0x34 | 0x26 => Vec::new(),
+            other => panic!("{other:02X}"),
+        };
+        let mut answer = vec![3, 0xD1, 0xDA, sent[3], 0x88];
+        answer.extend(u16::try_from(body.len()).unwrap().to_le_bytes());
+        answer.extend(body);
+        answer.resize(255, 0);
+        self.waiting.push_back(answer);
+    }
+}
+
+impl InputBus for Keyboard {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let one = Interface {
+            model: find(0x31E3, 0x1320).unwrap(),
+            ids: (0x31E3, 0x1320),
+            name: None,
+            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            node: "made-up".to_owned(),
+            layout: None,
+        };
+        Ok(vec![one])
+    }
+
+    fn may_open(&self, _: &Interface) -> Result<(), HidError> {
+        if self.with(|k| k.denied) {
+            return Err(HidError::PermissionDenied);
+        }
+        Ok(())
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.with(|k| {
+            (k.opened, k.open, k.reads) = (k.opened + 1, k.open + 1, 0);
+            k.waiting.clear();
+        });
+        Ok(Box::new(Link(self.clone())))
+    }
+}
+
+struct Link(Keyboard);
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.0.with(|k| k.open -= 1);
+    }
+}
+
+impl InputLink for Link {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        self.0.with(|k| k.respond(frame.bytes()));
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(self.0.with(|k| {
+            let live = k.live_at == Some(k.reads);
+            k.reads += 1;
+            if live {
+                let mut report = HEAD.to_vec();
+                report.resize(255, TYPED);
+                return report;
+            }
+            k.waiting.pop_front().unwrap_or_default()
+        }))
+    }
+}
+
+struct Rig {
+    keyboard: Keyboard,
+    service: InputDevices,
+    clock: Clock,
+    id: DeviceId,
+    _dir: tempfile::TempDir,
+}
+
+impl Rig {
+    fn keys(&self) -> InputKeys {
+        self.service.snapshots().remove(0).keys.unwrap()
+    }
+
+    fn press(&self) -> PressDepth {
+        let depths = self.keys().depths;
+        depths.iter().find(|d| d.position == A).unwrap().press
+    }
+
+    fn is_old(&self) -> bool {
+        match self.keys().map {
+            Reading::Value { freshness, .. } => matches!(freshness, Freshness::Stale { .. }),
+            Reading::Unsupported { .. } | Reading::Error(_) => true,
+        }
+    }
+}
+
+fn rig() -> Rig {
+    talk::QUICK.set(true);
+    let keyboard = Keyboard::default();
+    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    let bus = Box::new(keyboard.clone());
+    let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    service.keep_backups_in(dir.path());
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    Rig {
+        keyboard,
+        service,
+        clock,
+        id,
+        _dir: dir,
+    }
+}
+
+const TO: DepthChange = DepthChange::To(PressDepth(250));
+
+#[test]
+fn it_is_open_only_while_somebody_wants_to_know_about_its_keys() {
+    let r = rig();
+    assert_eq!(r.service.snapshots()[0].state, InputState::On);
+    let _ = r.service.read_settings(r.id).wait();
+    assert_eq!(r.keyboard.with(|k| (k.opened, k.open)), (0, 0));
+    r.service.read_keys(r.id).wait().unwrap();
+    assert_eq!(r.keyboard.with(|k| (k.opened, k.open)), (1, 0));
+    assert_eq!(r.press(), PressDepth(160));
+    // That the system does not let this user open it is seen without opening it, too.
+    r.keyboard.with(|k| k.denied = true);
+    r.service.refresh();
+    r.service.listed().wait().unwrap();
+    assert_eq!(r.keyboard.with(|k| k.opened), 1);
+}
+
+#[test]
+fn a_change_is_read_back_and_goes_back() {
+    let r = rig();
+    let done = Ok(WriteOutcome::Confirmed);
+    assert_eq!(r.service.set_depth(r.id, A, TO).wait(), done);
+    assert_eq!(r.press(), PressDepth(250));
+    r.clock.advance(2_000);
+    let rapid = DepthChange::Rapid(true);
+    assert_eq!(
+        r.service
+            .set_depths(r.id, KeySet::of([A, S]).unwrap(), rapid)
+            .wait(),
+        done
+    );
+    // One report for each: not one for a key.
+    assert_eq!(r.keyboard.with(|k| k.writes), 2);
+    let keys = r.keys();
+    assert_eq!(
+        (keys.changed_depths.len(), keys.changed_rapid.len()),
+        (1, 2)
+    );
+    assert_eq!(keys.memory, KeyMemory::Stored);
+    r.clock.advance(2_000);
+    assert_eq!(r.service.restore_keys(r.id).wait(), done);
+    r.keyboard
+        .with(|k| assert!(k.depths.is_empty() && k.rapids.is_empty()));
+    // What a key does is not changed.
+    let off = r.service.set_key(r.id, A, KeyChange::Off).wait();
+    assert!(matches!(off, Err(ApiError::Refused { .. })));
+}
+
+#[test]
+fn while_another_program_reads_the_live_depths_nothing_is_read_and_it_is_said() {
+    // Before the first answer, and between two.
+    for live_at in [0, 1, 4] {
+        let r = rig();
+        r.keyboard.with(|k| k.live_at = Some(live_at));
+        let read = r.service.read_keys(r.id).wait();
+        let why = ApiError::Refused {
+            reason: READ_BY_ANOTHER,
+        };
+        assert_eq!(read, Err(why.clone()));
+        assert!(r.service.snapshots()[0].keys.is_none());
+        let (reads, sent, open) = r.keyboard.with(|k| (k.reads, k.sent, k.open));
+        assert_eq!((reads, sent, open), (live_at + 1, live_at + 1, 0));
+        // It is there all the same.
+        assert_eq!(r.service.snapshots()[0].state, InputState::On);
+        // A change of it is not begun.
+        assert_eq!(r.service.set_depth(r.id, A, TO).wait(), Err(why));
+        assert_eq!(r.keyboard.with(|k| (k.writes, k.open)), (0, 0));
+        r.keyboard.with(|k| k.live_at = None);
+        r.clock.advance(2_000);
+        let done = Ok(WriteOutcome::Confirmed);
+        assert_eq!(r.service.set_depth(r.id, A, TO).wait(), done);
+        assert_eq!(r.service.snapshots()[0].read_by_another(), None);
+    }
+}
+
+#[test]
+fn between_a_change_and_its_reading_back_it_counts_as_not_confirmed() {
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    // The seven questions, the pauses before the change, and then the first read after it.
+    let after = 7 + r.pauses();
+    r.keyboard.with(|k| k.live_at = Some(after));
+    let change = r.service.set_depth(r.id, A, TO).wait();
+    assert_eq!(change, Ok(WriteOutcome::NotConfirmed));
+    let sent = r.keyboard.with(|k| {
+        assert_eq!((k.writes, k.open, k.reads), (1, 0, after + 1));
+        k.sent
+    });
+    let snapshot = r.service.snapshots().remove(0);
+    assert_eq!(snapshot.read_by_another(), Some(READ_BY_ANOTHER));
+    let keys = r.keys();
+    assert!(matches!(keys.change, Some(KeyWrite::NotConfirmed { .. })));
+    assert!(r.is_old(), "what it has now is not known");
+    assert_eq!(
+        r.keyboard.with(|k| k.sent),
+        sent,
+        "and nothing more is sent"
+    );
+    // The old value is on disk: it can go back once the other program is closed.
+    r.keyboard.with(|k| k.live_at = None);
+    r.clock.advance(2_000);
+    let back = r.service.restore_keys(r.id).wait();
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    r.keyboard.with(|k| assert!(k.depths.is_empty()));
+    assert!(!r.is_old() && r.service.snapshots()[0].read_by_another().is_none());
+}
+
+impl Rig {
+    /// How many reads there are between the last answer and a change.
+    fn pauses(&self) -> usize {
+        let r = rig();
+        r.service.set_depth(r.id, A, TO).wait().unwrap();
+        // Seven questions before, one read after the change, three questions and the order to take the profile from memory.
+        r.keyboard.with(|k| k.reads) - 7 - 1 - 4
+    }
+}
+
+/// Every word that is logged, of all of this program.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<String>>);
+
+impl tracing::field::Visit for Log {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn Debug) {
+        let _ = writeln!(self.0.lock().unwrap(), "{field}={value:?}");
+    }
+}
+
+impl tracing::Subscriber for Log {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, attributes: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        attributes.record(&mut self.clone());
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, values: &tracing::span::Record<'_>) {
+        values.record(&mut self.clone());
+    }
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        event.record(&mut self.clone());
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[test]
+fn nothing_of_the_live_depths_is_in_a_log_the_state_or_the_report() {
+    let log = Log::default();
+    tracing::subscriber::set_global_default(log.clone()).unwrap();
+    tracing::info!("the log works");
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let after = 7 + r.pauses();
+    r.keyboard.with(|k| k.live_at = Some(after));
+    let _ = r.service.set_depth(r.id, A, TO).wait();
+    r.keyboard.with(|k| k.live_at = Some(2));
+    let _ = r.service.read_keys(r.id).wait();
+    let report = r.service.check(r.id).wait().unwrap();
+    let logged = log.0.lock().unwrap().clone();
+    assert!(logged.contains("the log works"));
+    let state = format!("{:?}", r.service.snapshots());
+    for (what, text) in [
+        ("log", &logged),
+        ("state", &state),
+        ("report", &report.text),
+    ] {
+        for bytes in ["231", "e7 e7", "e7e7", "d1 da", "d1da", "209, 218"] {
+            assert!(!text.to_lowercase().contains(bytes), "{what}: {text}");
+        }
+    }
+}
+
+// The copy that a conversation was given is overwritten, whatever came.
+#[test]
+fn a_report_is_overwritten_after_the_conversation_had_it() {
+    let mut had = Vec::new();
+    talk::hear(vec![TYPED; 40], |r| had = r.to_vec());
+    assert_eq!(had, [TYPED; 40]);
+    let mut report = vec![TYPED; 40];
+    talk::overwrite(&mut report);
+    assert_eq!(report, [0; 40]);
+}

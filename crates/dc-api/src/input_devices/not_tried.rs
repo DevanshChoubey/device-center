@@ -1,6 +1,7 @@
 //! The sentences about changes that two separate sources describe and that nobody was seen to make on this model, the same
 //! in the app and in `dcx`.
 
+use super::settings::READ_BY_ANOTHER;
 use super::{InputField, InputSettings, InputSnapshot, LightEffect, LightZone, SleepTimer};
 use crate::peripherals::Kind;
 
@@ -20,6 +21,15 @@ impl InputSnapshot {
     #[must_use]
     pub fn cut_off(&self) -> Option<&'static str> {
         self.keys.as_ref()?.cut_off.then_some(CUT_OFF)
+    }
+
+    /// That another program reads the keyboard, so that nothing is asked and changed. Without a capital letter and a full stop, as the reasons of errors.
+    #[must_use]
+    pub fn read_by_another(&self) -> Option<&'static str> {
+        self.keys
+            .as_ref()?
+            .read_by_another
+            .then_some(READ_BY_ANOTHER)
     }
 
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.

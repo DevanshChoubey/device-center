@@ -8,7 +8,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Family, Model, Plug, atk, keys_not_known, logitech, sends_keys_too};
+use dc_protocol::input::{
+    Family, Model, Plug, atk, keys_not_known, logitech, opened_only_for_settings, sends_keys_too,
+};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -46,9 +48,11 @@ const LOGITECH: u16 = 0x046D;
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
 /// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
 /// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
-/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along.
+/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along. A Wooting keyboard gets none: every program that may open it
+/// can see how deep each key is, and so what is typed. The person can install one for theirs.
 fn models() -> impl Iterator<Item = &'static Model> {
-    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m))
+    dc_protocol::input::models()
+        .filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m) && !opened_only_for_settings(m))
 }
 
 /// The interface that gets access.
@@ -200,6 +204,17 @@ fn no_rule_is_for_an_interface_that_a_mouse_types_on() {
         );
         assert!(!rules.contains(&ids), "{}", model.name);
     }
+}
+
+// Every program that may open such a keyboard can see how deep each key is, and so what is typed.
+#[test]
+fn no_rule_is_for_a_wooting_keyboard() {
+    let all = dc_protocol::input::models();
+    assert!(
+        all.filter(|m| m.family == Family::Wooting)
+            .all(opened_only_for_settings)
+    );
+    assert!(!rules().to_lowercase().contains("31e3"));
 }
 
 #[test]

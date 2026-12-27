@@ -2021,6 +2021,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **On the keyboard's page** the banner says why it is not opened, and a row leads to the rule. Where there is none, the row says why: what is typed comes over the same interface, Linux does not say for certain, or it is the Flatpak version.
 - **The page of the rule** starts with the price, then the rule for exactly this keyboard (its ids and the number of its interface, from what Linux says), one button to copy it, and how to install and undo it.
 - **Device Center never installs it**, and never opens a keyboard to find out.
+- **For a Wooting keyboard** (`in-access-depths`) the first sentence is another one, because the keyboard tells every program that may open it how deep each key is.
 
 ## What else a key can do (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2086,3 +2087,10 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - Rapid trigger has no switch while no key has it, or while it is the only key that has it. The line under "Rapid trigger" says why, and what to do.
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
+
+## Magnetic keys of Wooting (no page of its own)
+
+The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:
+
+- "Second jobs" has "Nothing more" and "Last key wins". On the page about keys nothing can be chosen.
+- While another program reads the keyboard, nothing is asked or changed, and the line under the slider, or the page when nothing was read yet, says: "Another program, such as Wootility, is reading this keyboard now. Close it, then try again."

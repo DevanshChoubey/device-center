@@ -196,7 +196,8 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Talk>> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
-        | Family::Mchose => None,
+        | Family::Mchose
+        | Family::Wooting => None,
     }
 }
 
@@ -221,7 +222,8 @@ pub fn set(
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
-        | Family::Mchose => None,
+        | Family::Mchose
+        | Family::Wooting => None,
     }
 }
 

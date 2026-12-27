@@ -1,7 +1,8 @@
 //! The rule for Linux that opens one keyboard to whoever sits at the computer, for that person to read, copy and install. Device Center never
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
-//! No rule of ours covers these keyboards, because their ids are reused by others ("Access on Linux" in `docs/input-id-audit.md`).
+//! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
+//! Wooting keyboard tells every program that may open it how deep each key is, and so what is typed ("Wooting" there).
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
@@ -82,6 +83,29 @@ impl AccessRule {
         format!("/etc/udev/rules.d/61-device-center-{vendor:04x}-{product:04x}.rules")
     }
 
+    /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
+    #[must_use]
+    pub fn shows_what_is_typed(&self) -> bool {
+        dc_protocol::input::find(self.vendor, self.product)
+            .is_some_and(|m| m.family == Family::Wooting)
+    }
+
+    /// What the rule costs: the first sentence, and the rest.
+    #[must_use]
+    pub fn price(&self) -> (&'static str, &'static str) {
+        if self.shows_what_is_typed() {
+            (
+                "Every program you run can then see how deep each key is pressed, and so what you type.",
+                "It can also change how the keys react and what they do. Device Center never asks how deep the keys are.",
+            )
+        } else {
+            (
+                "The price: every program you run can then change what the keys do.",
+                "With some keyboards it can also read which keys are held down.",
+            )
+        }
+    }
+
     /// The ids as they are written in lists: `3434:0B10`.
     #[must_use]
     pub fn ids(&self) -> String {
@@ -105,10 +129,21 @@ impl AccessRule {
     }
 }
 
-/// The makers' keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows. For any other the rule would
-/// give access for nothing.
+/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and those of Wooting. For any other the rule
+/// would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
-    interface.model.family == Family::Via && dc_protocol::input::via::is_listed(interface.ids)
+    match interface.model.family {
+        Family::Via => dc_protocol::input::via::is_listed(interface.ids),
+        Family::Wooting => true,
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose => false,
+    }
 }
 
 /// What can be done about `interface`, which Linux does not let us open. `twins`: the device has another interface that looks the same.
@@ -223,6 +258,20 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ATTRS{bInterfaceNumber}==\"01\", ENV
 SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\", ATTRS{idVendor}==\"3434\", ATTRS{idProduct}==\"0230\", TAG+=\"uaccess\"
 ";
         assert_eq!(rule.text().unwrap(), text);
+    }
+
+    #[test]
+    fn a_keyboard_that_tells_how_deep_keys_are_has_another_price() {
+        let ids = (0x31E3, 0x1340);
+        let keyboard = Interface {
+            model: dc_protocol::input::find(ids.0, ids.1).unwrap(),
+            ..keyboard(ids, Some(with(2, &[(0xFF55, 1)])))
+        };
+        let wooting = rule(of(&keyboard, false, false));
+        assert!(wooting.price().0.ends_with("so what you type."));
+        assert!(wooting.text().unwrap().contains("ATTRS{idProduct}==\"1340\""));
+        let via = rule(of(&self::keyboard(LISTED, Some(with(1, &[RAW]))), false, false));
+        assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
     }
 
     #[test]

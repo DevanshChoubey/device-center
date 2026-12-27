@@ -23,7 +23,7 @@ use dc_transport::input::Interface;
 
 use super::keys::refused;
 use super::settings::Desk;
-use super::{InputDevices, Known, Order, Shared, Worker, exchange};
+use super::{InputDevices, Known, Order, Shared, Worker, exchange, hear};
 use crate::{ApiError, Ticket};
 
 mod report;
@@ -309,7 +309,7 @@ impl Desk<'_> {
             Ok(mut link) => {
                 while let Some(next) = talk.next() {
                     match exchange(&mut *link, &next, &GOES_ON) {
-                        Ok(Some(report)) => talk.answer(&report),
+                        Ok(Some(report)) => hear(report, |r| talk.answer(r)),
                         Ok(None) => {}
                         Err(error) => {
                             tracing::warn!(%error, "a trial was cut off");

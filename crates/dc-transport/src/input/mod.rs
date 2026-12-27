@@ -118,6 +118,14 @@ pub trait InputBus: Send {
         None
     }
 
+    /// Whether the system would let this user open `interface`, as far as it says so without opening it.
+    ///
+    /// # Errors
+    /// [`HidError`], for one that it would not.
+    fn may_open(&self, _interface: &Interface) -> Result<(), HidError> {
+        Ok(())
+    }
+
     /// Opens `interface`, after checking again that it is the listed one.
     ///
     /// # Errors

@@ -92,7 +92,7 @@ fn is_the_listed_one(mouse: Mouse, d: &Descriptor) -> bool {
         Channel::Interrupt { reports, .. } => reports.iter().all(|r| has(&d.outputs, *r)),
         Channel::Numbered(reports) => reports.iter().all(|r| has(&d.features, *r)),
         Channel::Feature(length) => has(&d.features, (0, length)),
-        Channel::Both { .. } => false,
+        Channel::Both { .. } | Channel::Commands { .. } => false,
     };
     d.collections
         .iter()

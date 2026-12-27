@@ -123,6 +123,20 @@ search. So on Linux and Macs we compete with little.
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
 | Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite; `protocol/headsets/corsair.rs` | app `?` | the sources disagree on sidetone |
 
+### Wootility (magnetic keys)
+
+By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-audit.md`, "Magnetic keys of Wooting".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
+| The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
+| Snap Tap (last key wins) | medium | yes; `protocol/input/wooting/change.rs` | device | never tried by us |
+| Other kinds of pairs, DKS, mod-tap, toggle | medium | no: shown as "other" and left alone | device | not built |
+| What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
+| Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
+| The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
+
 ### Keychron Launcher (magnetic keys)
 
 By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".

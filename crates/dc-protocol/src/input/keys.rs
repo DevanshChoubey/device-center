@@ -33,6 +33,7 @@ use super::steelseries::{apex, buttons as steelseries};
 use super::trial::Opened;
 use super::via::he;
 use super::via::keymap as via;
+use super::wooting;
 use super::{Exchange, Family, Model, Plug};
 
 /// How long the memory of a device rests between two changes.
@@ -118,6 +119,8 @@ pub enum Layout {
     },
     /// An MCHOSE mouse, by the number it gives itself.
     Mchose(u16),
+    /// A Wooting keyboard, by the first of the USB product ids of its model.
+    Wooting(u16),
 }
 
 /// Which module a layout belongs to.
@@ -143,6 +146,7 @@ fn family(layout: Layout) -> Family {
         Layout::Logitech { .. } => Family::Logitech,
         Layout::Atk { .. } => Family::Atk,
         Layout::Mchose(_) => Family::Mchose,
+        Layout::Wooting(_) => Family::Wooting,
     }
 }
 
@@ -405,11 +409,12 @@ impl TryFrom<Stored> for KeyBackup {
             }
             Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
+            Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::Corsair | Family::CorsairNxp => false,
         };
         let has_bytes = matches!(
             family(layout),
-            Family::Logitech | Family::Atk | Family::Via | Family::Razer
+            Family::Logitech | Family::Atk | Family::Via | Family::Razer | Family::Wooting
         );
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
@@ -473,7 +478,8 @@ impl KeyBackup {
             | Family::Corsair
             | Family::CorsairNxp
             | Family::Atk
-            | Family::Mchose => key.position.into(),
+            | Family::Mchose
+            | Family::Wooting => key.position.into(),
         }
     }
 
@@ -841,6 +847,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
+        Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::Corsair | Family::CorsairNxp => None,
     }
 }
@@ -879,6 +886,7 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         Family::RongYuan | Family::Via | Family::Logitech | Family::Atk | Family::Mchose => {
             family(backup.layout) == model.family
         }
+        Family::Wooting => backup.layout == Layout::Wooting(wooting::layout(model)),
         Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
@@ -931,6 +939,7 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::Wooting => return Err(NotChanged::Model),
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.count(now)?;
@@ -976,6 +985,10 @@ pub fn change_depths(
             let change = he::Change::depths(positions, change)?;
             (magnetic(backup, change)?, true)
         }
+        Family::Wooting => {
+            let change = wooting::Change::depths(positions, change)?;
+            (Box::new(wooting::Keys::change(model, backup, change)), true)
+        }
         Family::Razer if hall::is(model) => {
             let change = hall::Change::depths(positions, change)?;
             (
@@ -1014,6 +1027,10 @@ pub fn change_job(
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::RongYuan => Box::new(keymap::Keys::change_job(model, backup, position, change)?),
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
+        Family::Wooting => {
+            let change = wooting::Change::job(position, change)?;
+            Box::new(wooting::Keys::change(model, backup, change))
+        }
         Family::Razer if hall::is(model) => {
             let change = hall::Change::job(position, change)?;
             Box::new(hall::Magnetic::change(model, backup, change)?)
@@ -1071,6 +1088,17 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
+        Family::Wooting => {
+            let mut plan = RestorePlan {
+                writes: Vec::new(),
+                depths: Vec::new(),
+                rapid: Vec::new(),
+                steps: Vec::new(),
+                left_out: Vec::new(),
+            };
+            wooting::add_to(&mut plan, &backup.stored, &current.stored);
+            plan
+        }
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     })
 }
@@ -1122,6 +1150,7 @@ fn meaning(layout: Layout) -> Meaning {
         }
         Family::Atk => Meaning::Of(atk::decode_first),
         Family::Mchose => Meaning::Of(mchose::decode),
+        Family::Wooting => Meaning::Of(wooting::decode),
         Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
     }
 }
@@ -1198,7 +1227,8 @@ pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => false,
+        | Family::Mchose
+        | Family::Wooting => false,
     }
 }
 
@@ -1328,6 +1358,7 @@ pub fn restore(
         }
         Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
+        Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.note(now);

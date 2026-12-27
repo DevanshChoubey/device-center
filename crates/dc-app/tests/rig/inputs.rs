@@ -703,6 +703,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
         cut_off: false,
+        read_by_another: false,
         no_original: Vec::new(),
         own: Vec::new(),
         has_backup: !changed.is_empty(),
@@ -1324,6 +1325,23 @@ pub fn q2he() -> InputSnapshot {
     };
     (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
     s.keys = Some(keys);
+    s
+}
+
+/// A Wooting 60HE v2, as far as its letters: how the keys react is changed in its profile, and what they do only shown. It has no settings here.
+pub fn wooting() -> InputSnapshot {
+    let mut s = huntsman();
+    s.peripheral.name = Some("Wooting 60HE v2".to_owned());
+    (s.ids, s.settings) = ((0x31E3, 0x1340), None);
+    let keys = s.keys.as_mut().unwrap();
+    (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
+    keys.jobs.not_tried = true;
+    keys.fixed = Some(
+        "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does",
+    );
+    keys.rapid_needs_one = false;
+    keys.farthest_move = None;
+    keys.memory = KeyMemory::Stored;
     s
 }
 

@@ -186,10 +186,24 @@ impl WaitingReports {
         self.0.pop_front()
     }
 
-    /// Forgets them all.
+    /// Forgets them all, and overwrites them: they can say what somebody else asked the device.
     pub fn clear(&mut self) {
-        self.0.clear();
+        for mut report in self.0.drain(..) {
+            overwrite(&mut report);
+        }
     }
+}
+
+impl Drop for WaitingReports {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Puts zeros into `bytes`, also where nobody reads them afterwards.
+pub fn overwrite(bytes: &mut [u8]) {
+    bytes.fill(0);
+    std::hint::black_box(bytes);
 }
 
 #[cfg(test)]

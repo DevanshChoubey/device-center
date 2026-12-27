@@ -543,7 +543,13 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
         Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
     });
     let Some((keys, differing)) = differing else {
-        return format!("{start} What its keys do now is not known; see `dcx input keys`.");
+        let why = s
+            .read_by_another()
+            .map(crate::input::sentence)
+            .unwrap_or_default();
+        let text =
+            format!("{start} What its keys do now is not known; see `dcx input keys`. {why}");
+        return text.trim_end().to_owned();
     };
     let told: Vec<String> = keys
         .offers

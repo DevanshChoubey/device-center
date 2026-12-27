@@ -71,7 +71,9 @@ fn purpose(channel: Channel) -> HidUse {
     match channel {
         Channel::Feature(_) | Channel::Numbered(_) => HidUse::Features,
         // Output reports can only be sent to a device that is listened to; what it sends is dropped.
-        Channel::Interrupt { .. } | Channel::Both { .. } => HidUse::Reports,
+        Channel::Interrupt { .. } | Channel::Both { .. } | Channel::Commands { .. } => {
+            HidUse::Reports
+        }
     }
 }
 
@@ -135,7 +137,12 @@ impl InputLink for Device {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
-            ReportKind::Feature if matches!(self.channel, Channel::Numbered(_)) => {
+            ReportKind::Feature
+                if matches!(
+                    self.channel,
+                    Channel::Numbered(_) | Channel::Commands { .. }
+                ) =>
+            {
                 self.asked = bytes.first().copied().unwrap_or(0);
                 self.link.set_numbered_feature(bytes)
             }
@@ -156,10 +163,11 @@ impl InputLink for Device {
                 self.link
                     .numbered_feature(self.asked, longest.saturating_add(1))
             }
-            Channel::Interrupt { reports, limit } => self
-                .link
-                .read(limit)
-                .map(|report| answer_with_number(reports, report)),
+            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => {
+                self.link
+                    .read(limit)
+                    .map(|report| answer_with_number(reports, report))
+            }
         }
         .map_err(problem)
     }
@@ -330,5 +338,11 @@ mod tests {
             output: 64,
         };
         assert_eq!(purpose(both), HidUse::Reports);
+        let commands = Channel::Commands {
+            feature: 8,
+            reports: &[(1, 32)],
+            limit: std::time::Duration::ZERO,
+        };
+        assert_eq!(purpose(commands), HidUse::Reports);
     }
 }

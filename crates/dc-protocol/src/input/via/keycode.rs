@@ -97,7 +97,7 @@ pub(super) fn can_write(code: u16) -> bool {
 }
 
 /// What is printed on the key that types this, on a US keyboard.
-pub(super) fn label(action: KeyAction) -> Option<String> {
+pub(in crate::input) fn label(action: KeyAction) -> Option<String> {
     let KeyAction::Key(key) = action else {
         return None;
     };

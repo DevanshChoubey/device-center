@@ -13,7 +13,7 @@ use dc_protocol::input::{find, unread};
 use super::keys::refused;
 use super::more::More;
 use super::settings::Desk;
-use super::{InputDevices, InputSnapshot, Known, Order, Shared, Worker, exchange};
+use super::{InputDevices, InputSnapshot, Known, Order, Shared, Worker, exchange, hear};
 use crate::{ApiError, Ticket};
 
 const NOT_HERE: &str = "this cannot be sent to this device";
@@ -223,7 +223,7 @@ impl Desk<'_> {
         };
         while let Some(next) = delivery.step() {
             match exchange(&mut *link, &next, self.stop()) {
-                Ok(Some(report)) => delivery.answer(&report),
+                Ok(Some(report)) => hear(report, |r| delivery.answer(r)),
                 // Told to stop: whether it came is not known.
                 Ok(None) => return Ok(unread::Delivered::Silent),
                 Err(error) => {

@@ -35,6 +35,11 @@ Every account with these roles uses multi-factor authentication on GitHub and on
 This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it.
 
+What you type is never read. Some keyboards with magnetic keys (Wooting) tell every program that has them open how deep
+each key is, while the maker's program asks for that. device-center never asks for it, and opens such a keyboard only while
+you look at its keys or change them. If such an answer comes, it stops at once, does not look at it, keeps and logs nothing
+of it, and asks you to close the other program.
+
 device-center talks to the Bluetooth devices you paired and to the operating system on this
 computer. It has no account, no cloud service and no telemetry. Its only use of the network is the
 update check: after it starts and then once a day, the app asks GitHub

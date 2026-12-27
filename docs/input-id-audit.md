@@ -2013,6 +2013,48 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 - **Version 5** counts in finer steps, with 7 bytes for a key instead of 4. It is only in Launcher, its places for pairs are not in the reading, and it stays closed.
 - **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
 
+### Magnetic keys of Wooting
+
+Vendor 31E3, the collection FF55:0001, by cable. Two projects, each with captures of a real 60HE+:
+
+- [eng1n88r/wooting 7d4c6ad0](https://github.com/eng1n88r/wooting/blob/7d4c6ad09d78ffd783261ba93ac75233fbeece5d/docs/protocol.md), `docs/protocol.md` and `docs/captures/README.md`: firmware 2.14.1 and 2.14.2, what Wootility 5.4.2 sends.
+- [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/wooting-support.md), `docs/wooting-support.md` and `src/wooting/index.ts`:
+  firmware 2.13.0, and a reading of Wootility 5.4.2, the maker's app. Its author changed the depth and rapid trigger of single keys, read them back, and put them back.
+
+| Product ids | Model | |
+|---|---|---|
+| 1320 to 1322 | 60HE+ | depth and rapid trigger were changed on a real one |
+| 1230 to 1232, 1310 to 1312, 1340 to 1342 | Two HE (ARM), 60HE (ARM), 60HE v2 | nobody is known to have tried |
+| 1400 to 1402, 1410 to 1412 | 80HE, 80HE+ | nobody is known to have tried |
+| 1500 to 1502, 1510 to 1512 | UwU, UwU RGB | nobody is known to have tried |
+
+A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an input report. A change is an output report `n D1 DA kind flags length message`, without an answer. The messages are protocol buffers.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `01`, `0B` | firmware (2.10 or later is spoken, no other first number), profile in use | |
+| `27`, `30` | what all keys have, what the keys type; only read | |
+| output `15`, flags profile × 2 + 1 | the depths of single keys | `31` |
+| output `1D`, the same flags | rapid trigger of groups of keys | `3D` |
+| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here only the pair "last input priority" | `34` |
+| `26` | the keyboard takes the profile from its memory, once everything read back is right | its answer |
+
+- **What stays as it is.** Each list is read whole, changed for the keys that were chosen, and written once. What is in it of other keys stays byte for byte. A list with a field that is not known is neither shown nor changed. What all
+  keys have, what they do, the lights, the game controller and the other profiles are never written.
+- **Depths** are 0.1 to 4.0 mm, `0x4000` + millimetres / 4 × 16383.
+- **What is typed.** While Wootility is open it asks all the time how deep each key is (`49`, `4A`), and on Linux, macOS and Windows each program that has the interface open can get the answers. So:
+  - the keyboard is opened only for one conversation about its keys that somebody asked for: not to list it, and not to see whether it is there or may be opened;
+  - the first report with one of the four numbers of live values (`14`, `2C`, `49`, `4A`) ends the conversation. Only its first four bytes are compared. The rest is not looked at, kept, counted or logged; the interface is closed, and the
+    memory it was in is overwritten (what the system itself holds of it is out of reach);
+  - before a change the app listens once more for such a report, and after each change again. One that comes after a change makes it "not confirmed"; the old value is on disk;
+  - these commands are on the never-sent list.
+  Tests: `input/wooting/tests.rs` (at every read there is), `input_devices/tests_wooting.rs` (logs, state, the report of "Check my device").
+- **Linux.** No rule comes with Device Center, because each program of the user could then see what is typed. The page shows one to copy, and this price in its first sentence. Wooting publishes a rule file of its own for Wootility
+  ([help article 147](https://help.wooting.io/article/147-configuring-device-access-for-wootility-under-linux-udev-rules), known from a search result of 2026-12-27, not read whole): who installed that has given the same access already.
+- **Not known:** whether a pair works on the keyboard as Wootility says (it was only read and written), what firmware before 2.13 answers, and whether a list of depths or of rapid trigger that needs more than the report of 32 bytes is taken (from about five keys on): no
+  source sent one. What was not taken is told, because it is read back.
+- **Not here:** the One, the Two and the first 60HE. Their older firmware has another usage page and other reports.
+
 ### Access on Linux
 
 No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a

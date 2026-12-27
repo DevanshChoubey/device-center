@@ -107,6 +107,16 @@ fn to_open(
                 && Some(caps.output) == output.checked_add(1);
             return fits.then(|| vec![main.clone()]);
         }
+        Channel::Commands {
+            feature, reports, ..
+        } => {
+            let caps = &main.caps;
+            let fits = caps.is_the_makers_own()
+                && caps.has_numbered_features(&[(1, feature.saturating_sub(1))])
+                && reports.iter().all(|r| caps.takes_output(r.0))
+                && declares(main, reports);
+            return fits.then(|| vec![main.clone()]);
+        }
         Channel::Interrupt { reports, .. } => reports,
     };
     if !main.caps.is_the_makers_own() {
@@ -201,6 +211,15 @@ mod bus {
                         ReportLink::open(main).map_err(error)?,
                     )
                 }
+                Channel::Commands { limit, .. } => {
+                    let main = collections.first().ok_or(HidError::Unplugged)?;
+                    Open::Commands {
+                        feature: FeatureLink::open(main).map_err(error)?,
+                        reports: [ReportLink::open(main).map_err(error)?],
+                        limit,
+                        waiting: VecDeque::new(),
+                    }
+                }
                 Channel::Interrupt { limit, .. } => Open::Reports {
                     links: collections
                         .iter()
@@ -229,6 +248,13 @@ mod bus {
         Feature(FeatureLink),
         /// The same collection twice: for its feature reports, and for its output reports.
         Both(FeatureLink, ReportLink),
+        /// The same collection twice: for its feature reports, which ask, and for its output reports and the answers.
+        Commands {
+            feature: FeatureLink,
+            reports: [ReportLink; 1],
+            limit: Duration,
+            waiting: VecDeque<Vec<u8>>,
+        },
         /// One link for each of the collections, in their order.
         Reports {
             links: Vec<ReportLink>,
@@ -236,6 +262,19 @@ mod bus {
             /// Reports that came together with one that was given out.
             waiting: VecDeque<Vec<u8>>,
         },
+    }
+
+    /// The next report: one that came together with the last, or one that comes now. Empty when none does.
+    fn next(
+        links: &[ReportLink],
+        limit: Duration,
+        waiting: &mut VecDeque<Vec<u8>>,
+    ) -> Result<Vec<u8>, HidFailure> {
+        if let Some(report) = waiting.pop_front() {
+            return Ok(report);
+        }
+        waiting.extend(next_reports(links, limit)?);
+        Ok(waiting.pop_front().unwrap_or_default())
     }
 
     /// A feature report with its number, 0: the interface numbers no reports.
@@ -283,6 +322,19 @@ mod bus {
                     Some(ReportKind::Output) => Ok(output.write(bytes)),
                     None => Err(HidError::NotTheListedInterface),
                 },
+                // What came before is looked at: it can say that somebody else reads the device.
+                (
+                    Open::Commands {
+                        feature,
+                        reports: [link],
+                        ..
+                    },
+                    channel,
+                ) => match channel.kind_of(bytes) {
+                    Some(ReportKind::Feature) => Ok(feature.set(bytes)),
+                    Some(ReportKind::Output) => Ok(link.write(bytes)),
+                    None => Err(HidError::NotTheListedInterface),
+                },
                 (Open::Reports { links, waiting, .. }, Channel::Interrupt { .. })
                     if self.model.channel.kind_of(bytes).is_some() =>
                 {
@@ -317,13 +369,13 @@ mod bus {
                     links,
                     limit,
                     waiting,
-                } => match waiting.pop_front() {
-                    Some(report) => Ok(report),
-                    None => next_reports(links, *limit).map(|reports| {
-                        waiting.extend(reports);
-                        waiting.pop_front().unwrap_or_default()
-                    }),
-                },
+                } => next(links, *limit, waiting),
+                Open::Commands {
+                    reports,
+                    limit,
+                    waiting,
+                    ..
+                } => next(reports, *limit, waiting),
             };
             got.map_err(|e| self.failed(e))
         }
@@ -576,6 +628,31 @@ mod tests {
         model.usage = (1, 6);
         (main.caps.page, main.caps.usage) = (1, 6);
         assert_eq!(to_open(&model, &main, &[]), None);
+    }
+
+    // derived-doc: eng1n88r/wooting 7d4c6ad0, docs/protocol.md, "Interfaces": a 60HE+ declares output reports 1 to 6 and a feature report 1 of 7 bytes.
+    #[test]
+    fn a_wooting_keyboard_is_one_collection_with_its_questions_and_reports() {
+        let mut main = taking(collection(2, 1, (0xFF55, 1)), &[1, 2, 3, 4, 5, 6], 2046);
+        (main.ids.vendor, main.ids.product) = (0x31E3, 0x1320);
+        (main.caps.feature, main.caps.feature_numbers) = (8, vec![1]);
+        let mut keys = collection(0, 1, (1, 6));
+        keys.ids = main.ids;
+        let found = listed(&[keys, main.clone()]);
+        assert_eq!(paths(&found[0].1), ["path-2-1"]);
+        assert_eq!(found[0].0.model.name, "60HE+");
+        let wrong: [fn(&mut HidCollection); 5] = [
+            |c| c.caps.feature = 9,
+            |c| c.caps.feature_numbers = vec![2],
+            |c| c.caps.output = 63,
+            |c| c.caps.output_numbers = vec![1, 2],
+            |c| c.caps.page = 0x1337,
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(listed(&[other]), Vec::new(), "{at}");
+        }
     }
 
     #[test]
