@@ -21,7 +21,7 @@ fn talk(board: &mut Board, mut talk: Box<dyn Talk>) -> Heard {
     let mut last = vec![0; REPORT];
     let mut count = 0;
     while let Some(next) = talk.next() {
-        count += 1;
+        count = usize::saturating_add(count, 1);
         assert!(count < 500, "it never ends");
         let answer = board.respond(next.frame.unwrap().bytes(), &last);
         if next.read {
@@ -129,7 +129,7 @@ fn a_keyboard_that_answers_in_another_form_is_not_written_to() {
             (seen.before, seen.refused),
             (None, Some(NotSent::AnotherForm))
         );
-        assert!(board.sets.is_empty());
+        assert_eq!(board.sets, [0_u8; 0]);
     }
 }
 
@@ -185,10 +185,10 @@ fn a_keyboard_that_does_not_keep_it_is_said_not_to_have_it() {
 fn read_with(board: &mut Board, opened: &[Opened]) -> KeyReading {
     let mut dialog = read(&CABLE, 0, (0, 0)).unwrap();
     dialog.open(opened);
-    match board.talk(dialog) {
-        KeyOutcome::Read(reading) => reading,
-        other => panic!("{other:?}"),
-    }
+    let KeyOutcome::Read(reading) = board.talk(dialog) else {
+        panic!("not read");
+    };
+    reading
 }
 
 #[test]

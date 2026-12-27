@@ -31,6 +31,10 @@ mod several;
 mod trying;
 
 /// A keyboard built from the layouts the sources describe. Synthetic: no bytes of a real one.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one fault it can have"
+)]
 struct Board {
     id: u32,
     firmware: u16,

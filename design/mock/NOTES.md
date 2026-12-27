@@ -2014,7 +2014,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
 
-## What else a key can do (proposed 2026-12-27)
+## What else a key can do (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `magnetic.js`, group "Mice and keyboards: what else a key can do", scenes `in-more*`. A page of its own, reached from a row in the group "Keys" of the keyboard's page, "Second jobs", and only for models on
 which a source says what these jobs do. Values are made up. Pictures: `review/in-more*.png`.
@@ -2025,11 +2025,11 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 | Last key wins | Snap Tap, SOCD | `in-more-snap`, `-pick`, `-ready`, `-taken`, `-wait`, `-failed`, `-half`, `-set` |
 | Tap and hold | mod-tap | `in-more-hold` |
 | Stays on | toggle | `in-more-stay` |
-| Second key deeper down | DKS, in one simple form | `in-more-deep` |
 | Several in use; unplugged | | `in-more-several`, `in-more-unplugged` |
 
 - **Choosing a job sends nothing.** "Use it" sends it, and is there only when everything is chosen. "Take it off" makes the key what it was before.
 - **The second key** is chosen in the drawing: "Choose a key…", then a click. The app never asks to press a key, because it does not read what is typed.
 - **Last key wins** always shows the sentence that some games forbid it. Both keys get the job, or neither: when one did not take it the page says so and offers to take it off.
 - **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
-- **The footnote** says that nobody has reported how it feels on the model, as long as that is so.
+- **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
+- **The footnote** says that nobody is known to have tried it on the model, as long as that is so.

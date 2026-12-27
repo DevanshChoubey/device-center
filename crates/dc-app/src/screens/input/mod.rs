@@ -8,6 +8,7 @@ pub(crate) mod both;
 mod depth;
 mod dpi;
 pub mod extras;
+mod jobs;
 mod keys;
 pub(super) mod light;
 pub mod macros;
@@ -213,6 +214,29 @@ pub fn depth(
     draw.depth(ui, &page, svgs)
 }
 
+/// Draws the page of what else a magnetic key can do. Returns what a click asks for.
+pub fn jobs(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &Shown,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    let name = input::name(device);
+    let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
+    let (id, hub) = (device.peripheral.id, &core.input_devices);
+    let read = hub.keys_read_ended(id);
+    let draft = ui.data(|d| d.get_temp(draw.id.with(jobs::DRAFT)));
+    let open = (opened(ui, &draw).key, draft);
+    let page = input::jobs_page(device, read, hub.ask_keys(id), open, &now);
+    draw.jobs(ui, &page, svgs)
+}
+
 /// Has this button open on the page of the buttons, with the kind of what it does.
 pub fn opened_key(
     ctx: &egui::Context,
@@ -371,7 +395,7 @@ impl Page<'_> {
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {
                     let icon = match page {
-                        InputSub::Depth => Icon::Depth,
+                        InputSub::Depth | InputSub::Jobs => Icon::Depth,
                         InputSub::Keys
                         | InputSub::Macros
                         | InputSub::Macro(_)

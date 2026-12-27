@@ -169,13 +169,11 @@ impl JobTrial {
             Keys::restore(self.model, &backup)
         } else {
             let (place, change) = change_of(self.trial, &jobs)?;
-            match Keys::change_job(self.model, &backup, place.into(), change) {
-                Ok(talk) => talk,
-                Err(_) => {
-                    self.heard.refused = Some(NotSent::KeyInUse);
-                    return None;
-                }
-            }
+            let Ok(talk) = Keys::change_job(self.model, &backup, place.into(), change) else {
+                self.heard.refused = Some(NotSent::KeyInUse);
+                return None;
+            };
+            talk
         };
         talk.trying = Some(self.trial);
         Some(talk)

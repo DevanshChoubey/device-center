@@ -19,7 +19,7 @@ use crate::args::Cli;
 use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
-use crate::input_keys::{self, Asked, KeysCommand};
+use crate::input_keys::{self, Asked, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
 use crate::input_send;
@@ -121,6 +121,16 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
+    /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), tap and hold, stays on. Only where `dcx input keys
+    /// <device>` lists "Second jobs"; waits for the device to confirm it. The copy kept before the first change is the same as for `key`.
+    Job {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        #[command(subcommand)]
+        command: JobCommand,
+    },
     /// The macros in a mouse, which it plays by itself: how many, and those that were stored from here. With `store`, `give`,
     /// `show` or `delete`, does that.
     Macros {
@@ -209,6 +219,11 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::Depth { device, key, depth } => {
             input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
         }
+        InputCommand::Job {
+            device,
+            key,
+            command,
+        } => input_keys::job(&devices, device, key, command, cli.json),
         InputCommand::RapidTrigger { device, key, state } => {
             let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
             input_keys::change(&devices, device, key, Asked::Depth(rapid), cli.json)

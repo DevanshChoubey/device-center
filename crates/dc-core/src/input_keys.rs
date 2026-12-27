@@ -401,6 +401,10 @@ impl KeyJob {
 
 /// Which second jobs a keyboard is known to have, or the person found that it has.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one keyboard"
+)]
 pub struct KeyJobs {
     /// Of two keys the last one that is pressed wins.
     pub last_wins: bool,

@@ -50,6 +50,8 @@ pub enum InputSub {
     Keys,
     /// How deep each magnetic key must go.
     Depth,
+    /// What else a magnetic key can do.
+    Jobs,
     /// The macros that a mouse stores.
     Macros,
     /// One of them.

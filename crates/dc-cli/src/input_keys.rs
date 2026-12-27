@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputKeys, InputSnapshot, KeyChange, KeyCopyChoice, KeyOffer,
-    KeyPosition, KeySet, OlderCopy, PressDepth,
+    self, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice,
+    KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -36,6 +36,86 @@ pub(crate) enum Asked {
     Does(KeyChange),
     /// How far it is pressed.
     Depth(DepthChange),
+}
+
+/// The second job of a magnetic key, beside what it does.
+#[derive(Debug, Clone, Subcommand)]
+pub(crate) enum JobCommand {
+    /// Of this key and another one, only the last one pressed counts while both are held; also called Snap Tap or SOCD. Some games forbid
+    /// it: check the rules of your game. Both keys get it.
+    LastWins {
+        /// The other key, as for `dcx input key`.
+        other: String,
+    },
+    /// Held, the key does what it does now; let go sooner, it types another key.
+    TapHold {
+        /// The key it types then, as for `dcx input key`.
+        #[arg(value_parser = tap_of)]
+        tap: KeyStroke,
+        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10.
+        #[arg(long, value_name = "MS", default_value_t = 200)]
+        within: u16,
+    },
+    /// One press turns the key on, the next one off.
+    Stays {
+        /// While it is on it is pressed again and again, and not held.
+        #[arg(long)]
+        repeat: bool,
+    },
+    /// Take its second job off. Of two keys of which the last wins, both lose it.
+    Off,
+}
+
+fn tap_of(text: &str) -> Result<KeyStroke, String> {
+    match input_devices::key_change(text) {
+        Some(KeyChange::Key(key)) => Ok(key),
+        Some(
+            KeyChange::Off
+            | KeyChange::Media(_)
+            | KeyChange::Mouse(_)
+            | KeyChange::Function(_)
+            | KeyChange::Original,
+        )
+        | None => Err("give a key as on a US keyboard, such as esc or enter".to_owned()),
+    }
+}
+
+/// `dcx input job`.
+pub(crate) fn job(
+    devices: &InputDevices,
+    device: &str,
+    key: &str,
+    command: &JobCommand,
+    json: bool,
+) -> Result<u8, Failure> {
+    let device = find(devices, device)?;
+    let has = read(devices, &device)?;
+    let key = key_of(&has, key)?;
+    let change = match command {
+        JobCommand::LastWins { other } => JobChange::Use(KeyJob::LastWins {
+            with: key_of(&has, other)?,
+        }),
+        JobCommand::TapHold { tap, within } => {
+            if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
+                let text = "A tap is 10 to 1000 ms long, in steps of 10.";
+                return Err(Failure::new(USAGE, text));
+            }
+            JobChange::Use(KeyJob::TapHold {
+                tap: *tap,
+                within: *within,
+            })
+        }
+        JobCommand::Stays { repeat } => JobChange::Use(KeyJob::Stays { repeats: *repeat }),
+        JobCommand::Off => JobChange::Off,
+    };
+    let outcome = devices.set_job(device.peripheral.id, key, change).wait();
+    let outcome = outcome.map_err(|e| failed(&e))?;
+    let warns = matches!(command, JobCommand::LastWins { .. });
+    let code = tell(devices, device, outcome, json)?;
+    if warns && !json && outcome == WriteOutcome::Confirmed {
+        say("Some games forbid this. Check the rules of your game before you use it there.")?;
+    }
+    Ok(code)
 }
 
 pub(crate) fn action_of(text: &str) -> Result<KeyChange, String> {
@@ -112,6 +192,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.jobs_not_tried(),
         ];
         for text in not_tried.iter().flatten() {
             say(text)?;

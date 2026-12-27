@@ -1165,9 +1165,13 @@ impl Keys {
                 Write::Rapid(p, true) => sets(*p),
                 Write::Step(_, p, step) => off(*p) || !step.is_known() && has_rapid(now, *p),
                 Write::Depth(depth) => off(depth.position),
-                Write::Key(_) | Write::Rapid(_, false) => false,
                 // Those of a second job are in an order of their own (`jobs::back`).
-                Write::Mode(..) | Write::Partner(..) | Write::Hold(..) | Write::Tap(..) => false,
+                Write::Key(_)
+                | Write::Rapid(_, false)
+                | Write::Mode(..)
+                | Write::Partner(..)
+                | Write::Hold(..)
+                | Write::Tap(..) => false,
             });
         // Those of one kind stay together: the last of them says to store.
         let order = |write: &Write| match write {
@@ -1202,8 +1206,13 @@ impl Keys {
         self.writes.retain(|write| match write {
             Write::Rapid(p, true) => known(*p),
             Write::Step(_, p, _) => !has_rapid(now, *p),
-            Write::Key(_) | Write::Depth(_) | Write::Rapid(_, false) => true,
-            Write::Mode(..) | Write::Partner(..) | Write::Hold(..) | Write::Tap(..) => true,
+            Write::Key(_)
+            | Write::Depth(_)
+            | Write::Rapid(_, false)
+            | Write::Mode(..)
+            | Write::Partner(..)
+            | Write::Hold(..)
+            | Write::Tap(..) => true,
         });
     }
 

@@ -7,7 +7,7 @@ use dc_api::input_devices::{
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
-use super::keys::{self, DEPTH_TITLE, keys_title};
+use super::keys::{self, DEPTH_TITLE, JOBS_ROW, keys_title};
 use super::rows::{
     self, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch, WHITE,
     ZoneLights,
@@ -219,9 +219,14 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let sub = sub.or_else(|| keys::keys_sub(s, end));
     let keys = sub.map(|sub| row(keys_title(s), sub, InputSub::Keys));
     let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
+    let jobs = keys::jobs_sub(s).map(|sub| row(JOBS_ROW, sub, InputSub::Jobs));
     let macros = super::macros::row_sub(s).filter(|_| keys.is_some());
     let macros = macros.map(|sub| row(super::macros::HEAD, sub, InputSub::Macros));
-    keys.into_iter().chain(macros).chain(depths).collect()
+    keys.into_iter()
+        .chain(macros)
+        .chain(depths)
+        .chain(jobs)
+        .collect()
 }
 
 /// The page of one without known settings: what its keys do, when that is known.

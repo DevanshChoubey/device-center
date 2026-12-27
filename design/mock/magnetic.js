@@ -57,8 +57,8 @@ const MAG = (() => {
 
   /* ---------- What else a key can do: a page of its own, for models on which a source says what these jobs do. The second key is chosen in the drawing.
      Nothing is sent until "Use it"; taking a job off is sent at once. State: in.key the key, in.job what is open, in.pair the second key, in.jobs what the keyboard has. ---------- */
-  const JOBS = { none: "Nothing more", snap: "Last key wins", hold: "Tap and hold", stay: "Stays on", deep: "Second key deeper down" };
-  const TAG = { snap: "last", hold: "hold", stay: "on", deep: "deep" };
+  const JOBS = { none: "Nothing more", snap: "Last key wins", hold: "Tap and hold", stay: "Stays on" };
+  const TAG = { snap: "last", hold: "hold", stay: "on" };
   const more = (d, h) => {
     const { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
     const c = ctx(d), P = partsOf(d), key = fv("in.key", "a"), jobs = Object.fromEntries(fv("in.jobs", "").split(",").filter(Boolean).map(j => j.split("="))), has = jobs[key] ? jobs[key].split("+") : ["none"], open = fv("in.job", has[0]);
@@ -72,16 +72,15 @@ const MAG = (() => {
     const body = { none: fr("Nothing more", `${name(key)} does one thing, however it is pressed.`, ""),
       snap: second("Together with", `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`) + warn,
       hold: second("When it is only tapped", `Held, it is ${name(key)} as before. Tapped, it is this key.`) + slide("Counts as held after", "A shorter press is a tap", "200 ms", 100, 20),
-      stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", ""),
-      deep: second("Pressed all the way", `${name(key)} as usual near the top. This key is added while it is all the way down.`) + slide("The first part begins after", "How far down the key must move first", "0.5 mm", 25, 5) }[open];
+      stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", "") }[open];
     const ready = open === "stay" || (open !== "none" && pair), use = open === "none" || isSet ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span>${jobs[pair] && open === "snap" ? `${name(pair)} has another job. Take that off first.` : ""}</span><button class="btn small primary" ${ready && !off && !(jobs[pair] && open === "snap") ? "" : "disabled"}>Use it</button></div>`;
     const back = has[0] === "none" ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span></span><button class="btn small in-back" ${off ? "disabled" : ""}>${ICO.back}Take it off</button></div>`;
     const what = open === "snap" && pair ? `"${JOBS[open]}" for ${name(key)} and ${name(pair)}` : `"${JOBS[open]}" for ${name(key)}`;
-    const line = w ? fwait(`Waiting for ${d.name} to confirm ${what}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${what}. ${bad === "half" ? `${name(key)} took it and ${name(pair)} did not. Take it off, or try again.` : "Nothing is changed."} ${fbtn("Try again", "in.bad:::")}</div>` : "";
+    const line = w ? fwait(`Waiting for ${d.name} to confirm ${what}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${what}. ${bad === "half" ? `${name(key)} took it and ${name(pair)} did not. Take it off ${name(key)}, then try again.` : `It has no second job. ${fbtn("Try again", "in.bad:::")}`}</div>` : "";
     const n = Object.keys(jobs).length;
     return `${banner(d)}<div class="group-title">What else a key can do</div><div class="group"><div class="in-draw">${draw}</div><div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} key${n > 1 ? "s have" : " has"} a second job` : "No key has a second job"}<span>${picking ? `<b>Click the second key.</b>` : "Choose a key."}</span></div></div>
       <div class="group-title">${name(key)}</div><div class="group">${chips}${body}${line}${isSet ? back : use || back}</div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "The keyboard does this itself, in the profile in use, also on another computer. As far as we know, the keyboard stores these jobs, and nobody has reported how they feel on this model yet. A key with a second job has no other changes on the pages about keys and depth until you take the job off."}</p>`;
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on the pages about keys and depth until you take the job off. As far as we know, nobody has tried how second jobs of a key work on this model yet. A change counts only when the keyboard confirms it."}</p>`;
   };
   const moreScenes = (sc, F6) => { const s = f => sc(F6, f, { sub: "in-more" });
     return { "Mice and keyboards: what else a key can do": {
@@ -92,12 +91,11 @@ const MAG = (() => {
       "in-more-snap-taken": ["Last key wins: the second key has another job", s({ "in.job": "snap", "in.pair": "d", "in.jobs": "d=stay" })],
       "in-more-snap-wait": ["Last key wins: waiting", s({ "in.job": "snap", "in.pair": "d", "in.wait": "1" })],
       "in-more-snap-failed": ["Last key wins: not confirmed", s({ "in.job": "snap", "in.pair": "d", "in.bad": "all" })],
-      "in-more-snap-half": ["Last key wins: only one of the two took it", s({ "in.job": "snap", "in.pair": "d", "in.bad": "half" })],
+      "in-more-snap-half": ["Last key wins: only one of the two took it", s({ "in.jobs": "a=snap+d", "in.bad": "half" })],
       "in-more-snap-set": ["Last key wins: in use", s({ "in.jobs": "a=snap+d,d=snap+a" })],
       "in-more-hold": ["Tap and hold", s({ "in.key": "caps", "in.job": "hold", "in.pair": "esc" })],
       "in-more-stay": ["Stays on", s({ "in.key": "w", "in.job": "stay" })],
-      "in-more-deep": ["Second key deeper down", s({ "in.key": "w", "in.job": "deep", "in.pair": "lshift" })],
-      "in-more-several": ["Several in use", s({ "in.key": "caps", "in.jobs": "a=snap+d,d=snap+a,caps=hold+esc,w=deep+lshift" })],
+      "in-more-several": ["Several in use", s({ "in.key": "caps", "in.jobs": "a=snap+d,d=snap+a,caps=hold+esc,w=stay" })],
       "in-more-unplugged": ["Unplugged", s({ "in.jobs": "a=snap+d,d=snap+a", "in.state": "unplugged" })] } }; };
 
   const scenes = (sc, F6) => {

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dc_api::input_devices::{
     ANSWER_WITHIN, Because, InputState, Opened, StuckBy, Trial, TrialStage, TrialView, Trials,
-    trial_old_value, trial_version, trial_ways, trial_words,
+    trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
 };
 use dc_core::DeviceId;
 
@@ -25,6 +25,10 @@ pub const TRY: &str = "Try it";
 pub const YES: &str = "Yes, keep it";
 /// Puts the old one back.
 pub const NO: &str = "No, put it back";
+/// The same two where the old value goes back in any case.
+pub const WORKED: &str = "Yes, it worked";
+/// See [`WORKED`].
+pub const DID_NOT: &str = "No, it did not";
 /// The title over the question.
 pub const DID_IT: &str = "Did it work?";
 /// The title over what the sources leave open.
@@ -173,6 +177,8 @@ pub(crate) struct About {
     pub(crate) now: Option<String>,
     /// The values that can be tried.
     pub(crate) ways: &'static [u8],
+    /// Whether the new value stays after a yes. Else the old one goes back all the same.
+    pub(crate) stays: bool,
 }
 
 /// How far a trial is, whatever kind of device it is on.
@@ -226,6 +232,7 @@ pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) 
         ready: s.state == InputState::On,
         now: trial_old_value(trial, s),
         ways: trial_ways(trial),
+        stays: !trial_goes_back(trial),
     };
     let ran = state.view.map(|view| Ran {
         stage: view.stage,
@@ -280,11 +287,18 @@ fn before(about: &About, around: Around<'_>) -> TrialPage {
         ),
         (
             "You say whether it worked",
-            format!(
-                "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
-                 Center.",
-                ANSWER_WITHIN.as_secs()
-            ),
+            if about.stays {
+                format!(
+                    "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
+                     Center.",
+                    ANSWER_WITHIN.as_secs()
+                )
+            } else {
+                format!(
+                    "You have {} seconds. The old value goes back in any case. A yes opens the setting for you.",
+                    ANSWER_WITHIN.as_secs()
+                )
+            },
         ),
     ];
     let start = TrialButton {
@@ -346,7 +360,11 @@ fn running(about: &About, ran: Ran<'_>, around: Around<'_>, now: Instant) -> Tri
                     about.only_you,
                     format!("The old value goes back in {left} seconds."),
                 )),
-                buttons: vec![answer(YES, true), answer(NO, false)],
+                buttons: if about.stays {
+                    vec![answer(YES, true), answer(NO, false)]
+                } else {
+                    vec![answer(WORKED, true), answer(DID_NOT, false)]
+                },
                 footnote: Some("Not sure? Choose No. You can try it again.".to_owned()),
                 ..TrialPage::default()
             }
@@ -409,7 +427,11 @@ fn end(about: &About, ran: Ran<'_>) -> (String, String) {
         | TrialStage::Unfinished => {
             let every = if about.many { "all" } else { "every" };
             (
-                "It works, and it stays.".to_owned(),
+                if about.stays {
+                    "It works, and it stays.".to_owned()
+                } else {
+                    "It works, and it is open now.".to_owned()
+                },
                 format!(
                     "{} This counts for {every} {it} of this model with this firmware on this computer. After an update of the \
                      firmware it is closed again.",

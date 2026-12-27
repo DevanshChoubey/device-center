@@ -39,10 +39,10 @@ fn ask(
 }
 
 fn refused(outcome: &KeyOutcome) -> &'static str {
-    match outcome {
-        KeyOutcome::Refused(NotChanged::ReadOnly(why)) => why,
-        other => panic!("{other:?}"),
-    }
+    let KeyOutcome::Refused(NotChanged::ReadOnly(why)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    why
 }
 
 fn job_in(outcome: &KeyOutcome, key: u8) -> KeyJob {
@@ -160,7 +160,7 @@ fn a_model_no_source_names_is_not_asked_and_shows_no_job() {
             matches!(outcome, KeyOutcome::Refused(NotChanged::Model)),
             "{outcome:?}"
         );
-        assert!(board.sets.is_empty());
+        assert_eq!(board.sets, [0_u8; 0]);
     }
 }
 
@@ -303,7 +303,7 @@ fn a_key_that_has_a_job_does_not_get_another() {
     board.modes[usize::from(S)] = 2;
     let why = refused(&ask(&mut board, &mut backup, S, JobChange::Off, 20_000));
     assert_eq!(why, BY_PRESS);
-    assert!(board.sets.is_empty());
+    assert_eq!(board.sets, [0_u8; 0]);
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn a_key_with_another_meaning_is_no_half_of_a_pair() {
             };
             let why = refused(&ask(&mut board, &mut backup, A, PAIR, 0));
             assert!(why.starts_with("one of the two keys"), "{why}");
-            assert!(board.sets.is_empty());
+            assert_eq!(board.sets, [0_u8; 0]);
             // Held or staying down, a key does what it types now: the sources say so for any key it types.
             let outcome = ask(&mut board, &mut backup, place, tap(), 10_000);
             assert_eq!(

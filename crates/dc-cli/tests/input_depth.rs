@@ -1,4 +1,4 @@
-//! `dcx input depth`, `rapid-trigger` and `rapid-distances` for several keys, on recordings, run as a process: the real conversation
+//! `dcx input depth`, `rapid-trigger` and `rapid-distances` for several keys, and `dcx input job`, on recordings, run as a process: the real conversation
 //! with a `MonsGeek` FUN60 Ultra on its cable. Its answers are synthetic, in the layout `docs/research/input/remapping.md` describes.
 #![cfg(feature = "replay")]
 #![allow(
@@ -39,6 +39,10 @@ const FUN60: [usize; 61] = [
 struct Keyboard {
     depths: [u16; 128],
     modes: [u8; 128],
+    /// The other key of a pair, the time of a tap, and what a tap types.
+    partners: [u8; 128],
+    holds: [u8; 128],
+    taps: [[u8; 4]; 128],
 }
 
 impl Keyboard {
@@ -46,6 +50,9 @@ impl Keyboard {
         Self {
             depths: [200; 128],
             modes: [0; 128],
+            partners: [255; 128],
+            holds: [0; 128],
+            taps: [[0; 4]; 128],
         }
     }
 
@@ -80,11 +87,17 @@ impl Keyboard {
             (0, words(&self.depths)),
             (2, steps.clone()),
             (3, steps),
+            (9, self.partners.to_vec()),
+            (5, self.holds.to_vec()),
         ] {
             for (page, bytes) in (0..).zip(bytes.chunks(64)) {
                 text += &profile;
                 text += &asks(&[0xE5, table, 1, page], bytes);
             }
+        }
+        for (page, bytes) in (0..).zip(self.taps.as_flattened().chunks(64)) {
+            text += &profile;
+            text += &asks(&[0x8A, 0, 0xFF, page, 1], bytes);
         }
         text + &profile
     }
@@ -252,6 +265,87 @@ fn a_list_with_a_key_that_cannot_take_it_sends_nothing() {
         ),
         (&["depth", NAME, "w,a", "9"], 2, "takes a depth of 0.1"),
         (&["depth", NAME, "w,,a", "0.8"], 2, "has no key \"\""),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (got, out, err) = dcx(dir.path(), &once, args);
+        assert_eq!((got, out.as_str()), (code, ""), "{args:?}: {err}");
+        assert!(err.contains(says), "{args:?}: {err}");
+    }
+}
+
+/// One key gets `value` in `table`, and that is stored when it is the last.
+fn set(table: u8, place: usize, store: u8, value: u8) -> String {
+    let place = u8::try_from(place).unwrap();
+    line("out", &report(&[0x65, table, 0, place, store], &[value]))
+}
+
+#[test]
+fn a_pair_is_made_shown_and_taken_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = Keyboard::new();
+    let mut known = was.clone();
+    let (a, d) = (u8::try_from(A).unwrap(), u8::try_from(D).unwrap());
+    (known.partners[A], known.partners[D]) = (d, a);
+    let mut then = known.clone();
+    (then.modes[A], then.modes[D]) = (7, 7);
+    // Each key knows the other, that is read back, and only then they are a pair.
+    let recording = first(&was)
+        + &(set(9, A, 0, d) + &set(9, D, 1, a))
+        + &known.again()
+        + &(set(7, A, 0, 7) + &set(7, D, 1, 7))
+        + &then.again();
+    let (code, out, err) = dcx(
+        dir.path(),
+        &recording,
+        &["job", NAME, "a", "last-wins", "d"],
+    );
+    let warns = "Confirmed\nSome games forbid this. Check the rules of your game before you use it there.\n";
+    assert_eq!((code, out.as_str()), (0, warns), "{err}");
+
+    let (code, out, err) = dcx(dir.path(), &then.read(), &["keys", NAME]);
+    assert_eq!(code, 0, "{err}");
+    for says in [
+        "second job: last key wins, with D",
+        "last-wins, tap-hold, stays",
+        "nobody has tried how second jobs of a key work on this model yet",
+    ] {
+        assert!(out.contains(says), "{says}\n{out}");
+    }
+
+    let recording = then.read().repeat(2)
+        + &(set(7, D, 0, 0) + &set(7, A, 1, 0))
+        + &known.again()
+        + &(set(9, D, 0, 255) + &set(9, A, 1, 255))
+        + &was.again();
+    let (code, out, err) = dcx(dir.path(), &recording, &["job", NAME, "d", "off"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+}
+
+#[test]
+fn a_job_that_cannot_be_sends_nothing() {
+    let once = Keyboard::new().read();
+    for (args, code, says) in [
+        (
+            &["job", NAME, "a", "last-wins", "a"][..],
+            1,
+            "a pair with itself",
+        ),
+        (
+            &["job", NAME, "a", "last-wins", "fn"],
+            1,
+            "Fn: the Fn key always stays",
+        ),
+        (&["job", NAME, "fn", "stays"], 1, "The Fn key always stays"),
+        (
+            &["job", NAME, "a", "tap-hold", "esc", "--within", "15"],
+            2,
+            "in steps of 10",
+        ),
+        (
+            &["job", NAME, "a", "tap-hold", "mute"],
+            2,
+            "give a key as on a US keyboard",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let (got, out, err) = dcx(dir.path(), &once, args);

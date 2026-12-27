@@ -334,6 +334,7 @@ Each of the `settings` has:
 - `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
+- `dcx input job <device> <key> last-wins <other> --json`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
 - In place of `<key>`, `depth`, `rapid-trigger` and `rapid-distances` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
@@ -358,8 +359,10 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `cut_off` | `true` when a change of several keys was cut off in the middle, so `depths` may not be in effect. Left out otherwise |
+| `jobs` | The second jobs that a key can get: of `last-wins`, `tap-hold`, `stays`, `repeats`. Left out when there are none |
+| `jobs_not_tried` | `true` when we know of nobody who said how they work on this model. Left out otherwise |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
-| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down. `job`, left out when it was not read, is `null` for none, `"other"` for one that is only shown, or an object: `kind`, and for `last-wins` the position of the other key in `with`, for `tap-hold` what a tap types in `tap` and its longest time in `within_ms` |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,

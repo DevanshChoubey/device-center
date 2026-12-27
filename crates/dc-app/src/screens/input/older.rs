@@ -85,6 +85,17 @@ impl Page<'_> {
 
     /// `.in-cats .chips`: the same as chips.
     pub(super) fn chips(&self, ui: &mut Ui, labels: &[&str], on: Option<usize>) -> Option<usize> {
+        self.chips_if(ui, labels, on, true)
+    }
+
+    /// The same, which may not be clicked now.
+    pub(super) fn chips_if(
+        &self,
+        ui: &mut Ui,
+        labels: &[&str],
+        on: Option<usize>,
+        enabled: bool,
+    ) -> Option<usize> {
         let all: Vec<ChipSpec<'_>> = labels
             .iter()
             .enumerate()
@@ -92,7 +103,7 @@ impl Page<'_> {
                 label,
                 on: on == Some(i),
                 pending: false,
-                enabled: true,
+                enabled,
                 dot: None,
             })
             .collect();

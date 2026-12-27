@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyBinding, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light,
-    LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, colour_word,
+    KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff,
+    Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, colour_word,
     effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
     zone_word,
 };
@@ -127,25 +127,7 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.cut_off().is_some() {
             all.insert("cut_off".to_owned(), json!(true));
         }
-        if k.jobs.any() {
-            let KeyJobs {
-                last_wins,
-                tap_hold,
-                stays,
-                not_tried,
-            } = k.jobs;
-            let offered = [
-                (last_wins, "last-wins"),
-                (tap_hold, "tap-hold"),
-                (stays, "stays"),
-                (stays, "repeats"),
-            ];
-            let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
-            all.insert("jobs".to_owned(), words.collect());
-            if not_tried {
-                all.insert("jobs_not_tried".to_owned(), json!(true));
-            }
-        }
+        second_jobs(k.jobs, &mut all);
         if s.rapid_not_tried().is_some() {
             all.insert("rapid_not_tried".to_owned(), json!(true));
         }
@@ -310,6 +292,40 @@ fn value(setting: &InputSetting) -> Value {
     }
 }
 
+/// The second jobs that a key can get, when there are any.
+fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
+    if !jobs.any() {
+        return;
+    }
+    let KeyJobs {
+        last_wins,
+        tap_hold,
+        stays,
+        not_tried,
+    } = jobs;
+    let offered = [
+        (last_wins, "last-wins"),
+        (tap_hold, "tap-hold"),
+        (stays, "stays"),
+        (stays, "repeats"),
+    ];
+    let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
+    all.insert("jobs".to_owned(), words.collect());
+    if not_tried {
+        all.insert("jobs_not_tried".to_owned(), json!(true));
+    }
+}
+
+/// How far one key is pressed, and its second job where that is known.
+fn depth(d: &KeyDepth) -> Value {
+    let mut one =
+        json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid, "moves": d.moves });
+    if let (Some(job), Some(one)) = (d.job, one.as_object_mut()) {
+        one.insert("job".to_owned(), second_job(job));
+    }
+    one
+}
+
 /// The second job of a key: `null` for none, `"other"` for one that is only shown.
 fn second_job(job: KeyJob) -> Value {
     match job {
@@ -390,17 +406,7 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         all.insert("depth_limits".to_owned(), limits);
     }
     if !k.depths.is_empty() {
-        let depths: Vec<Value> = k
-            .depths
-            .iter()
-            .map(|d| {
-                let mut one = json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid, "moves": d.moves });
-                if let (Some(job), Some(one)) = (d.job, one.as_object_mut()) {
-                    one.insert("job".to_owned(), second_job(job));
-                }
-                one
-            })
-            .collect();
+        let depths: Vec<Value> = k.depths.iter().map(depth).collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }
     if let Some(change) = k.change.as_ref().map(key_write) {

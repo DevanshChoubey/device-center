@@ -419,8 +419,12 @@ impl Keys {
     pub(super) fn job_is_ready(&self, now: &KeyReading) -> bool {
         let sets_modes = self.later.iter().any(|w| matches!(w, Write::Mode(..)));
         let mut places = self.later.iter().map(|w| match w {
-            Write::Mode(p, _) | Write::Partner(p, _) | Write::Hold(p, _) | Write::Tap(p, _) => *p,
-            Write::Rapid(p, _) | Write::Step(_, p, _) => *p,
+            Write::Mode(p, _)
+            | Write::Partner(p, _)
+            | Write::Hold(p, _)
+            | Write::Tap(p, _)
+            | Write::Rapid(p, _)
+            | Write::Step(_, p, _) => *p,
             Write::Key(key) => key.position,
             Write::Depth(depth) => depth.position,
         });
@@ -498,7 +502,7 @@ fn kind(write: &Write) -> u8 {
 fn with_job(before: &RawDepth, mode: u8, to: Second) -> RawDepth {
     let job = before.job.map(|job| match to {
         Second::LastWins(partner) => RawJob { partner, ..job },
-        Second::TapHold { tap, hold } => RawJob { tap, hold, ..job },
+        Second::TapHold { tap, hold } => RawJob { hold, tap, ..job },
         Second::Stays { .. } | Second::Off => job,
     });
     RawDepth {

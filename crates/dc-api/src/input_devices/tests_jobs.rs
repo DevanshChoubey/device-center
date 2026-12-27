@@ -63,7 +63,7 @@ fn a_pair_is_set_after_one_copy_told_and_put_back() {
     let back = r.service.restore_keys(r.id).wait();
     assert_eq!(back, Ok(WriteOutcome::Confirmed));
     assert_eq!((r.has(A), r.has(D)), (KeyJob::None, KeyJob::None));
-    assert!(r.keys().changed_jobs.is_empty());
+    assert_eq!(r.keys().changed_jobs, []);
     r.keyboard
         .with(|k| assert_eq!((k.partners, k.modes), ([255; 128], [0; 128])));
 }
@@ -171,7 +171,7 @@ fn a_no_puts_the_keys_of_the_trial_back_and_opens_nothing() {
             ([0; 128], [0; 128], [[0; 4]; 128])
         );
     });
-    assert!(r.service.trials(r.id).opened.is_empty());
+    assert_eq!(r.service.trials(r.id).opened, []);
 }
 
 #[test]

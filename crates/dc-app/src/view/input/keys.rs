@@ -64,8 +64,14 @@ pub struct OlderCopies {
     pub line: WriteLine,
 }
 
+mod jobs;
 mod several;
 
+pub(in crate::view::input) use jobs::jobs_sub;
+pub use jobs::{
+    ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, SecondKey,
+    TapTime, has_jobs, jobs_page,
+};
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
 
@@ -283,9 +289,12 @@ fn some(n: usize, part: &str) -> String {
 
 /// How many keys were changed here: what they do, or how deep they go.
 fn all_changed(keys: &InputKeys) -> usize {
-    let depths = changed_in_depth(keys);
-    let only_deep = depths.filter(|p| keys.changed.iter().all(|b| b.position != *p));
-    keys.changed.len().saturating_add(only_deep.count())
+    let mut all: Vec<KeyPosition> = keys.changed.iter().map(|b| b.position).collect();
+    let jobs = keys.changed_jobs.iter().map(|(position, _)| *position);
+    all.extend(changed_in_depth(keys).chain(jobs));
+    all.sort_unstable();
+    all.dedup();
+    all.len()
 }
 
 /// The keys that react in another way than before: their depth, or rapid trigger.
@@ -472,6 +481,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
             );
             format!("{}: {still}", told.named(*position))
         }
+        KeyRequest::Job(position, _) => jobs::failed_job(&told, *position),
         KeyRequest::Depths(..) => "Not every key took the change of its depth".to_owned(),
         KeyRequest::Depth(position, change) => {
             let depth = told.depth(*position).filter(|_| !told.old);
@@ -898,7 +908,8 @@ impl<'a> Told<'a> {
             pending: match self.waits {
                 Some(KeyRequest::One(of, _) | KeyRequest::Macro(of)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::Depth(..) | KeyRequest::Depths(..)) | None => false,
+                Some(KeyRequest::Depth(..) | KeyRequest::Depths(..) | KeyRequest::Job(..))
+                | None => false,
             },
         }
     }
@@ -968,6 +979,7 @@ impl<'a> Told<'a> {
                     None => format!("the original of {key}"),
                 }
             }
+            KeyRequest::Job(position, change) => self.say_job(position, change),
             KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
                 let key = self.named(position);
@@ -1033,13 +1045,16 @@ impl<'a> Told<'a> {
                 return (line.unwrap_or(WriteLine::None), None);
             }
         };
+        if let KeyRequest::Job(position, change) = requested {
+            return self.job_not_taken((position, change));
+        }
         if let KeyRequest::Depths(keys, change) = requested {
             let text = self.not_all_took(keys, change, differing);
             let again = self.enabled.then_some(requested);
             return (WriteLine::NotConfirmed { text }, again);
         }
         let still = match requested {
-            KeyRequest::Depths(..) => String::new(),
+            KeyRequest::Depths(..) | KeyRequest::Job(..) => String::new(),
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
             _ if self.old => " What it does now is not known.".to_owned(),
             KeyRequest::One(position, _) | KeyRequest::Macro(position) => self
@@ -1475,7 +1490,9 @@ impl Told<'_> {
                 Some(KeyRequest::Depth(of, _)) => of == position,
                 Some(KeyRequest::Depths(all, _)) => all.contains(position),
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::One(..) | KeyRequest::Macro(_)) | None => false,
+                Some(KeyRequest::One(..) | KeyRequest::Macro(_) | KeyRequest::Job(..)) | None => {
+                    false
+                }
             },
         }
     }

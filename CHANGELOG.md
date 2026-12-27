@@ -11,6 +11,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   a choice of keys, or all of them. The app says which keys took the change and which did not, and puts the originals of all of them back. If a cable is pulled in the
   middle of such a change, the app says so afterwards. Also in `dcx input depth`, `rapid-trigger` and `rapid-distances`, with `w,a,s,d` or `all`.
   Not checked on a real device.
+- Second jobs for magnetic keys of the MonsGeek M1 V5 TMR (also ISO) and FUN60 Ultra and the Attack Shark X65HE: last key wins (also called Snap Tap or SOCD), another key on a tap, and a key that stays on. The page says that some games forbid the first: check the
+  rules of your game. On other keyboards of this kind the first two can be tried. Also as `dcx input job`. Not checked on a real device.
 
 ## 0.1.30
 
