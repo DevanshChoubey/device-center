@@ -29,8 +29,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use zbus::blocking::Proxy;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use super::keeper::{Keeper, Outcome, Sessions, Wanted};
 use super::{
@@ -38,6 +37,7 @@ use super::{
     ShortcutSink, Style, Trigger, names,
 };
 use crate::DesktopError;
+use crate::bus::Proxy;
 use crate::sandbox::{FLATPAK_INFO, in_flatpak};
 use crate::typing::Layout;
 use crate::xdp::{APP_ID, Fault, Options, Patience, Portals, Results, fault_of};
@@ -46,6 +46,8 @@ use crate::xdp::{APP_ID, Fault, Options, Patience, Portals, Results, fault_of};
 const GNOME_SETTINGS: &str = "org.gnome.Settings";
 const GNOME_SETTINGS_PATH: &str = "/org/gnome/Settings";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
+/// Said of the shortcuts once nothing is heard any more.
+const BUS_ENDED: &str = "the connection to the desktop ended; start Device Center again";
 /// How many requests may wait for the portal thread.
 const REQUESTS: usize = 8;
 /// A key that is held is reported again after at most this long. After a longer rest it was let go, although nobody said so.
@@ -208,7 +210,7 @@ impl Session {
         handle.clone()
     }
 
-    fn portal(&self) -> Result<Proxy<'static>, ShortcutError> {
+    fn portal(&self) -> Result<Proxy, ShortcutError> {
         Ok(self.portals.portal(SHORTCUTS)?)
     }
 
@@ -221,7 +223,7 @@ impl Session {
     /// Reports each press of one of this session's shortcuts, on a thread of its own.
     fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>) {
         let Ok(signals) = self.portal().and_then(|p| {
-            let all = p.receive_all_signals();
+            let all = p.signals();
             all.map_err(|e| ShortcutError::from(fault_of(&e)))
         }) else {
             tracing::warn!("shortcut presses cannot be heard");
@@ -232,15 +234,7 @@ impl Session {
         let spawned = std::thread::Builder::new()
             .name("dc-shortcut-presses".to_owned())
             .spawn(move || {
-                let mut held = Held::default();
-                for message in signals {
-                    if stopping.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    if let Some(event) = heard(&message, &current, &mut held, may_forget) {
-                        sink(event);
-                    }
-                }
+                hear(signals, &sink, &stopping, &current, may_forget);
             });
         if let Err(error) = spawned {
             tracing::warn!(error = %error.kind(), "shortcut presses cannot be heard");
@@ -277,8 +271,8 @@ impl Sessions for Session {
             .iter()
             .map(|w| {
                 let about = Options::from([
-                    ("description", Value::from(w.title.as_str())),
-                    ("preferred_trigger", Value::from(w.trigger.as_str())),
+                    ("description", Variant::from(w.title.as_str())),
+                    ("preferred_trigger", Variant::from(w.trigger.as_str())),
                 ]);
                 (w.id.as_str(), about)
             })
@@ -316,7 +310,7 @@ impl Session {
     /// The portal's own way, from version 2 on.
     fn open_portal_page(&self) -> Result<bool, ShortcutError> {
         let shortcuts = self.portal()?;
-        if shortcuts.get_property::<u32>("version").unwrap_or(1) < 2 {
+        if shortcuts.number("version").unwrap_or(1) < 2 {
             return Ok(false);
         }
         let options = Options::new();
@@ -330,15 +324,14 @@ impl Session {
     // observed: gnome-control-center 51.0 (Ubuntu 26.10), 2026-12-25: its action `launch-panel` with ("applications", [id]) opens
     // the page that has "Global Shortcuts".
     fn open_gnome_settings(&self) -> Result<bool, ShortcutError> {
-        let page = ("applications", vec![Value::from(APP_ID)]);
+        let page = ("applications", vec![Variant::from(APP_ID)]);
         self.portals
             .bus()
-            .call_method(
-                Some(GNOME_SETTINGS),
+            .call(
+                GNOME_SETTINGS,
                 GNOME_SETTINGS_PATH,
-                Some("org.freedesktop.Application"),
-                "ActivateAction",
-                &("launch-panel", vec![Value::from(page)], Options::new()),
+                ("org.freedesktop.Application", "ActivateAction"),
+                &("launch-panel", vec![Variant::from(page)], Options::new()),
             )
             .map_err(|e| ShortcutError::from(fault_of(&e)))?;
         Ok(true)
@@ -366,6 +359,30 @@ impl Held {
     }
 }
 
+/// Passes on what the `signals` say until they end, and says so when it was not the app that ended them.
+fn hear(
+    signals: impl Iterator<Item = zbus::Message>,
+    sink: &ShortcutSink,
+    stopping: &AtomicBool,
+    current: &Current,
+    may_forget: bool,
+) {
+    let mut held = Held::default();
+    for message in signals {
+        if stopping.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(event) = heard(&message, current, &mut held, may_forget) {
+            sink(event);
+        }
+    }
+    if !stopping.load(Ordering::Relaxed) {
+        // They are not known to be in force any more: no press can be heard.
+        let ended = DesktopError::NoBus(BUS_ENDED.to_owned());
+        sink(ShortcutEvent::Ready(Err(ended.into())));
+    }
+}
+
 /// What a signal of the portal says, when it is of the session that counts.
 fn heard(
     message: &zbus::Message,
@@ -373,7 +390,7 @@ fn heard(
     held: &mut Held,
     may_forget: bool,
 ) -> Option<ShortcutEvent> {
-    type Press = (OwnedObjectPath, String, u64, HashMap<String, OwnedValue>);
+    type Press = (OwnedObjectPath, String, u64, HashMap<String, OwnedVariant>);
     let header = message.header();
     let body = message.body();
     match header.member()?.as_str() {
@@ -399,7 +416,7 @@ fn heard(
 }
 
 /// The shortcuts a portal lists: each an id and what is known of it.
-type Listed = Vec<(String, HashMap<String, OwnedValue>)>;
+type Listed = Vec<(String, HashMap<String, OwnedVariant>)>;
 
 fn bound_of(listed: Listed, may_forget: bool) -> Bound {
     let described: Vec<(String, Option<String>)> = listed
@@ -474,13 +491,12 @@ mod tests {
         let current: Current = Arc::new(Mutex::new(path("/session/new")));
         let hears = |session: &str| {
             let words =
-                |text: &'static str| Options::from([("trigger_description", Value::from(text))]);
+                |text: &'static str| Options::from([("trigger_description", Variant::from(text))]);
             let listed = vec![
                 ("f16", words("Press Launch7")),
                 ("f19", words("Press <Control>g")),
             ];
             let message = zbus::Message::signal("/org/x", SHORTCUTS, "ShortcutsChanged")
-                .unwrap()
                 .build(&(path(session), listed))
                 .unwrap();
             heard(&message, &current, &mut Held::default(), false)
@@ -493,6 +509,25 @@ mod tests {
         };
         assert_eq!(keys(hears("/session/new")), ["f16"]);
         assert_eq!(hears("/session/old"), None);
+    }
+
+    // Rule A1: without the bus no press arrives, so the shortcuts are not shown as in force any more.
+    #[test]
+    fn when_the_bus_goes_away_the_shortcuts_are_not_shown_as_set() {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&said);
+        let sink: ShortcutSink = Arc::new(move |event| events.lock().unwrap().push(event));
+        let session = OwnedObjectPath::try_from("/session").unwrap();
+        let current: Current = Arc::new(Mutex::new(session));
+        let ends = |stopping| {
+            let stopping = AtomicBool::new(stopping);
+            hear(std::iter::empty(), &sink, &stopping, &current, false);
+            std::mem::take(&mut *said.lock().unwrap())
+        };
+        let gone = Err(DesktopError::NoBus(BUS_ENDED.to_owned()).into());
+        assert_eq!(ends(false), [ShortcutEvent::Ready(gone)]);
+        // The app itself ended it.
+        assert_eq!(ends(true), []);
     }
 
     #[test]

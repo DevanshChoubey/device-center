@@ -1,7 +1,7 @@
 //! Linux: which way this desktop has, and the thread that follows it.
 
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
@@ -108,6 +108,11 @@ pub(super) enum Woke {
 }
 
 impl Stop {
+    #[cfg(test)]
+    pub(super) fn of(read: OwnedFd) -> Self {
+        Self(read)
+    }
+
     /// Waits, without using the processor, until `fd` can be read or the watch is over.
     pub(super) fn wait(&self, fd: BorrowedFd<'_>) -> io::Result<Woke> {
         let mut fds = [
@@ -130,8 +135,9 @@ impl Stop {
     }
 
     /// Waits until the watch is over.
+    #[cfg(test)]
     pub(super) fn wait_for_end(&self) {
-        let _ended = self.wait(self.0.as_fd());
+        let _ended = self.wait(std::os::fd::AsFd::as_fd(&self.0));
     }
 }
 

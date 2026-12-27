@@ -7,10 +7,10 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
 
-use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant, Variant};
 
 use crate::DesktopError;
+use crate::bus::{Connection, Proxy, Which};
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -23,7 +23,8 @@ fn refused(e: impl std::fmt::Display) -> DesktopError {
 
 /// Asks for one file and waits until the user answers. `Ok(None)`: closed without one.
 pub(crate) fn choose_file(title: &str) -> Result<Option<PathBuf>, DesktopError> {
-    let bus = Connection::session().map_err(|e| DesktopError::NoBus(e.to_string()))?;
+    let bus =
+        Connection::open(Which::Session, None).map_err(|e| DesktopError::NoBus(e.to_string()))?;
     let token = format!("dc_file{}", std::process::id());
     let sender = bus
         .unique_name()
@@ -31,20 +32,19 @@ pub(crate) fn choose_file(title: &str) -> Result<Option<PathBuf>, DesktopError> 
         .ok_or_else(|| DesktopError::NoBus("no name on the session bus".to_owned()))?;
     // Listened for before the call, on the path the token names, so it cannot be missed.
     let request = format!("{PATH}/request/{sender}/{token}");
-    let responses = Proxy::new(&bus, DESTINATION, request, REQUEST)
-        .and_then(|p| p.receive_signal("Response"))
+    let mut responses = Proxy::new(&bus, DESTINATION, request, REQUEST)
+        .and_then(|p| p.signal("Response"))
         .map_err(refused)?;
-    let options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
-    Proxy::new(&bus, DESTINATION, PATH, CHOOSER)
+    let options = HashMap::from([("handle_token", Variant::from(token.as_str()))]);
+    Proxy::new(&bus, DESTINATION, PATH.to_owned(), CHOOSER)
         .and_then(|p| p.call_method("OpenFile", &("", title, options)))
         .map_err(refused)?;
     let message = responses
-        .into_iter()
         .next()
         .ok_or_else(|| refused("the file chooser did not answer"))?;
     let (code, results) = message
         .body()
-        .deserialize::<(u32, HashMap<String, OwnedValue>)>()
+        .deserialize::<(u32, HashMap<String, OwnedVariant>)>()
         .map_err(refused)?;
     match code {
         0 => {

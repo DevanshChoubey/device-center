@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use dc_core::peripheral::{Charge, Kind, Level, PeripheralBattery};
 use dc_core::{Freshness, Percent, ReadError, Reading, Timestamp};
-use zbus::blocking::{Connection, MessageIterator};
 use zbus::message::Type;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{OwnedObjectPath, OwnedVariant};
 
 use super::{Changed, Identity, Listed, MOST_DEVICES, Supplies, Supply, Via, named, told_apart};
 use crate::DesktopError;
+use crate::bus::{Connection, Which, error_name};
 
 const SERVICE: &str = "org.freedesktop.UPower";
 const PATH: &str = "/org/freedesktop/UPower";
@@ -54,7 +54,7 @@ struct Watch {
 impl Drop for Watch {
     // Closing the connection ends the thread that waits on it.
     fn drop(&mut self) {
-        let _ = self.bus.clone().close();
+        self.bus.close();
     }
 }
 
@@ -112,8 +112,7 @@ impl Supplies for UPower {
 }
 
 fn system_bus() -> Result<Connection, DesktopError> {
-    zbus::blocking::connection::Builder::system()
-        .and_then(|b| b.method_timeout(TIMEOUT).build())
+    Connection::open(Which::System, Some(TIMEOUT))
         .map_err(|_| DesktopError::NoBus("the system bus could not be reached".to_owned()))
 }
 
@@ -121,12 +120,12 @@ fn system_bus() -> Result<Connection, DesktopError> {
 /// `changed` of each on a thread of its own.
 fn start_watch(changed: Changed) -> Result<Watch, DesktopError> {
     let bus = system_bus()?;
-    let messages = MessageIterator::from(&bus);
+    let messages = bus.messages();
     for rule in [
         format!("type='signal',sender='{SERVICE}'"),
         format!("type='signal',sender='{DBUS}',member='NameOwnerChanged',arg0='{SERVICE}'"),
     ] {
-        bus.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "AddMatch", &rule)
+        bus.call(DBUS, DBUS_PATH, (DBUS, "AddMatch"), &rule)
             .map_err(|_| refused())?;
     }
     let alive = Arc::new(AtomicBool::new(true));
@@ -155,15 +154,15 @@ fn refused() -> DesktopError {
 /// Every device `UPower` lists. One that leaves while they are read is left out.
 fn devices(bus: &Connection) -> Result<Vec<Device>, DesktopError> {
     let paths: Vec<OwnedObjectPath> = bus
-        .call_method(Some(SERVICE), PATH, Some(SERVICE), "EnumerateDevices", &())
+        .call(SERVICE, PATH, (SERVICE, "EnumerateDevices"), &())
         .map_err(|e| error_of(&e))?
         .body()
         .deserialize()
         .map_err(|_| refused())?;
     let mut devices = Vec::new();
     for path in paths.iter().take(MOST_DEVICES) {
-        let reply = bus.call_method(Some(SERVICE), path, Some(PROPERTIES), "GetAll", &DEVICE);
-        let properties: HashMap<String, OwnedValue> = match reply {
+        let reply = bus.call(SERVICE, path.as_str(), (PROPERTIES, "GetAll"), &DEVICE);
+        let properties: HashMap<String, OwnedVariant> = match reply {
             Ok(reply) => reply.body().deserialize().map_err(|_| refused())?,
             Err(e) if is_gone(&e) => continue,
             Err(e) => return Err(error_of(&e)),
@@ -173,16 +172,9 @@ fn devices(bus: &Connection) -> Result<Vec<Device>, DesktopError> {
     Ok(devices)
 }
 
-fn error_name(error: &zbus::Error) -> &str {
-    if let zbus::Error::MethodError(name, _, _) = error {
-        name.as_str()
-    } else {
-        ""
-    }
-}
-
 fn error_of(error: &zbus::Error) -> DesktopError {
-    let name = error_name(error);
+    let name = error_name(error).unwrap_or_default();
+    let name = name.as_str();
     let missing = [
         "org.freedesktop.DBus.Error.ServiceUnknown",
         "org.freedesktop.DBus.Error.NameHasNoOwner",
@@ -203,7 +195,7 @@ fn is_gone(error: &zbus::Error) -> bool {
         "org.freedesktop.DBus.Error.UnknownMethod",
         "org.freedesktop.DBus.Error.UnknownInterface",
     ]
-    .contains(&error_name(error))
+    .contains(&error_name(error).unwrap_or_default().as_str())
 }
 
 /// The properties read of one device. Absent ones are at the value `UPower` gives for "not set".
@@ -224,7 +216,7 @@ pub(super) struct Device {
 }
 
 impl Device {
-    pub(super) fn of(properties: &HashMap<String, OwnedValue>) -> Self {
+    pub(super) fn of(properties: &HashMap<String, OwnedVariant>) -> Self {
         let text = |name: &str| {
             properties
                 .get(name)
