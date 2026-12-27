@@ -92,3 +92,60 @@ async fn a_changed_listing_error_asks_for_a_repaint() {
         "the listing error changed without a repaint"
     );
 }
+
+/// Noise control as the recorded headphones take it.
+fn ambient_12() -> dc_api::NcAsmSetting {
+    dc_api::NcAsmSetting {
+        mode: dc_api::ListeningMode::Ambient,
+        focus_on_voice: false,
+        ambient_level: 12,
+    }
+}
+
+// The Bluetooth service of the system can crash while a link is open. The link is a socket of ours: it carries on as long as the
+// device answers on it, and what the device says over it is no old state.
+#[tokio::test(start_paused = true)]
+async fn an_open_link_carries_on_without_the_service_and_a_change_is_confirmed_by_the_device() {
+    let transport = xm4(&format!("{INIT}{SET_AMBIENT_12}"));
+    let scripted = Arc::new(Scripted::new(transport.clone(), 0));
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h.first("init", init_done).await;
+    h.at(900).await;
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterMissing);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(1000).await;
+    assert!(answer(&h.manager().listed()).await.is_err());
+    let ticket = h
+        .manager()
+        .set(&s.id, dc_api::Setting::Listening(ambient_12()));
+    let outcome = answer(&ticket).await;
+    assert_eq!(outcome, Ok(dc_api::WriteOutcome::Confirmed));
+    let s = h.devices().remove(0);
+    assert!(
+        matches!(s.link, LinkState::Connected { .. }),
+        "{:?}",
+        s.link
+    );
+}
+
+// The link ends with the service, before the device answered a change: nothing says that it was made.
+#[tokio::test(start_paused = true)]
+async fn a_change_under_way_when_the_link_ends_too_is_not_confirmed() {
+    let transport = xm4(INIT);
+    let scripted = Arc::new(Scripted::new(transport.clone(), 0));
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h.first("init", init_done).await;
+    h.at(3000).await;
+    let ticket = h
+        .manager()
+        .set(&s.id, dc_api::Setting::Listening(ambient_12()));
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterMissing);
+    transport.set_connected(false);
+    scripted.inject(TransportEvent::Adapter).await;
+    let outcome = answer(&ticket).await;
+    assert_eq!(outcome, Ok(dc_api::WriteOutcome::NotConfirmed));
+    let s = h
+        .first("lost", |s| matches!(s.link, LinkState::Lost { .. }))
+        .await;
+    assert_eq!(s.battery, battery_72(Freshness::Stale { since: ms(3000) }));
+}

@@ -167,7 +167,7 @@ pub use linux::SniTray;
 mod linux {
     use ksni::blocking::{Handle, TrayMethods};
     use ksni::menu::{RadioGroup, RadioItem, StandardItem};
-    use ksni::{Category, Icon, MenuItem, OfflineReason, ToolTip};
+    use ksni::{Category, Icon, MenuItem, ToolTip};
 
     use super::{EventSink, TrayBackend, TrayEvent, TrayItem, TrayModel};
     use crate::DesktopError;
@@ -239,7 +239,7 @@ mod linux {
             }
         }
 
-        fn activate(&mut self, _x: i32, _y: i32) {
+        fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
             (self.sink)(TrayEvent::Activate);
         }
 
@@ -247,11 +247,11 @@ mod linux {
             self.model.items.iter().map(menu_item).collect()
         }
 
-        fn watcher_online(&self) {
+        fn tray_available(&self) {
             (self.sink)(TrayEvent::HostBack);
         }
 
-        fn watcher_offline(&self, _reason: OfflineReason) -> bool {
+        fn tray_unavailable(&self, _reason: ksni::Error) -> bool {
             (self.sink)(TrayEvent::HostGone);
             // Keep the service: the icon comes back when the host does.
             true
@@ -284,7 +284,7 @@ mod linux {
                 StandardItem {
                     label: shown(label),
                     enabled: *enabled,
-                    activate: Box::new(move |t: &mut Sni| (t.sink)(TrayEvent::Action(action))),
+                    activate: Box::new(move |t: &mut Sni, _| (t.sink)(TrayEvent::Action(action))),
                     ..StandardItem::default()
                 }
                 .into()
@@ -299,7 +299,9 @@ mod linux {
                 RadioGroup {
                     // Out of range selects nothing: a mode that is not known is not ticked.
                     selected: selected.unwrap_or(usize::MAX),
-                    select: Box::new(move |t: &mut Sni, i| (t.sink)(TrayEvent::Choose(action, i))),
+                    select: Box::new(move |t: &mut Sni, i, _| {
+                        (t.sink)(TrayEvent::Choose(action, i));
+                    }),
                     options: options
                         .iter()
                         .map(|label| RadioItem {
@@ -317,8 +319,9 @@ mod linux {
 
     fn error_of(error: ksni::Error) -> DesktopError {
         match error {
-            ksni::Error::Watcher(_) | ksni::Error::WontShow => DesktopError::NoService,
+            ksni::Error::NoWatcher | ksni::Error::NoHost => DesktopError::NoService,
             ksni::Error::Dbus(e) => DesktopError::NoBus(e.to_string()),
+            // It is open to more kinds.
             other => DesktopError::Refused(other.to_string()),
         }
     }
@@ -326,7 +329,7 @@ mod linux {
     impl TrayBackend for SniTray {
         fn start(&mut self, model: TrayModel, sink: EventSink) -> Result<(), DesktopError> {
             if let Some(handle) = &self.handle
-                && !handle.is_closed()
+                && !handle.is_stopped()
             {
                 self.show(model);
                 return Ok(());

@@ -10,7 +10,7 @@ use std::path::Path;
 
 use dc_core::peripheral::{Charge, Level};
 use dc_core::{Freshness, Percent, ReadError};
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant, Variant};
 
 use super::upower::{Device, percent, supplies, with_kinds};
 use super::*;
@@ -31,7 +31,7 @@ fn recorded() -> Vec<Device> {
         .unwrap()
         .iter()
         .map(|d| {
-            let properties: HashMap<String, OwnedValue> = d
+            let properties: HashMap<String, OwnedVariant> = d
                 .as_object()
                 .unwrap()
                 .iter()
@@ -39,22 +39,22 @@ fn recorded() -> Vec<Device> {
                     // The D-Bus types of org.freedesktop.UPower.Device.xml: UpdateTime is `t`,
                     // the other whole numbers are `u`, Percentage is `d`.
                     let value = match v {
-                        serde_json::Value::Bool(b) => Value::from(*b),
-                        serde_json::Value::String(s) => Value::from(s.clone()),
+                        serde_json::Value::Bool(b) => Variant::from(*b),
+                        serde_json::Value::String(s) => Variant::from(s.clone()),
                         serde_json::Value::Number(n) if name == "UpdateTime" => {
-                            Value::from(n.as_u64().unwrap())
+                            Variant::from(n.as_u64().unwrap())
                         }
                         serde_json::Value::Number(n) if name == "Percentage" => {
-                            Value::from(n.as_f64().unwrap())
+                            Variant::from(n.as_f64().unwrap())
                         }
                         serde_json::Value::Number(n) => {
-                            Value::from(u32::try_from(n.as_u64().unwrap()).unwrap())
+                            Variant::from(u32::try_from(n.as_u64().unwrap()).unwrap())
                         }
                         serde_json::Value::Null
                         | serde_json::Value::Array(_)
                         | serde_json::Value::Object(_) => panic!("{name}: {v}"),
                     };
-                    (name.clone(), OwnedValue::try_from(value).unwrap())
+                    (name.clone(), OwnedVariant::try_from(value).unwrap())
                 })
                 .collect();
             Device::of(&properties)

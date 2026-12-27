@@ -95,6 +95,11 @@ impl Profiles {
         to_the_end(async move { self.share(&session, uuid, address).await }).await
     }
 
+    /// Has the next link register anew: the service that knew the registrations is gone. Links that are open keep theirs.
+    pub(super) async fn forget(&self) {
+        self.0.lock().await.clear();
+    }
+
     async fn share(
         &self,
         session: &Session,

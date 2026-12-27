@@ -23,6 +23,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
   of a Logitech mouse, because nobody says where the mouse keeps it. The light now changes without that command; the scroll direction is set by hand only, as the page of the scene says. Not checked on a real device.
+- One wrong message on the message bus of a Linux desktop (D-Bus) could cut off our tray icon, notifications, shortcuts, player control and battery list, because of a flaw in a library we use (RUSTSEC-2026-0724).
+  Our own parts use the corrected version now. The part for screen readers still has the old one until its makers release a newer one.
+- When the connection to the desktop ends, the page of shortcuts no longer shows them as set, and a scene that follows the program in front on Plasma says that it cannot see it any more. Before,
+  both went on as if nothing had happened. Notifications and player control connect again by themselves.
+- Linux: when the Bluetooth service crashes, or the connection to the message bus ends, devices are shown as not connected at once, and found again when it is back. Before, they stayed as they were last, and
+  after the end of the bus until Device Center was started again. Tried with a made-up Bluetooth service, not with a real one.
 
 ### Changed
 
