@@ -125,6 +125,7 @@ fn not_reached(error: &ApiError) -> bool {
             | ApiError::Transport(_)
             | ApiError::BluetoothOff
             | ApiError::NoBluetoothAdapter
+            | ApiError::BluetoothServiceGone
             | ApiError::DeviceUnknown
             | ApiError::Shutdown
     )
@@ -264,6 +265,7 @@ fn refused_line(ask: &FindAsk) -> Option<String> {
             | ApiError::LinkNotConfirmed { .. }
             | ApiError::BluetoothOff
             | ApiError::NoBluetoothAdapter
+            | ApiError::BluetoothServiceGone
             | ApiError::PermissionDenied
             | ApiError::TooManyRequests
             | ApiError::NotSupported { .. }

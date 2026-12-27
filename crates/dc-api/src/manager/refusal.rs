@@ -43,6 +43,7 @@ pub(super) fn refusal(error: &TransportError) -> Option<Refusal> {
         TransportError::Unsupported { reason } => Some(Refusal::Permanent(reason)),
         TransportError::PermissionDenied => Some(Refusal::Permission),
         TransportError::AdapterMissing
+        | TransportError::ServiceGone
         | TransportError::AdapterOff
         | TransportError::NotPaired
         | TransportError::NotConnected

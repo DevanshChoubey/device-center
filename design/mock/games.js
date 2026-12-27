@@ -24,6 +24,8 @@ const GAM = (() => {
   const said = k => ({
     run: banner("info", "Hades is running.", "3 of 3 set at 20:14. They go back when it ends."),
     part: banner("warn", "Hades is running.", "2 of 3 set. Studio Cans is not connected, so Noise control was not changed."),
+    hand: banner("info", "Hades is running.", "2 of 3 set. They go back when it ends. You changed DPI now on Basilisk V3 Pro yourself, so it stays."),
+    gone: banner("info", "Hades is running.", "1 of 3 set. It goes back when the game ends. Basilisk V3 Pro is not plugged in now."),
     two: banner("info", "Hades is running.", "3 of 3 set at 20:14. SuperTuxKart runs too: the game that was started last counts."),
     woke: banner("info", "Hades is running.", "3 of 3 set at 20:14. They go back when it ends. Basilisk V3 Pro was away and got its values again at 20:52."),
     back: banner("info", "Hades has ended.", "Everything is back as it was, at 21:40. Each device confirmed it."),
@@ -37,7 +39,7 @@ const GAM = (() => {
 
   const list = k => `${head("Games")}${said(k) || ""}
     ${lead("What your mouse, keyboard and headset do while a game runs. When it ends, the values from before go back.")}
-    <div class="group">${line("Hades", `3 settings on Basilisk V3 Pro and Studio Cans${["run", "part", "two", "woke"].includes(k) ? " · running" : ""}`, "", { to: "one" })}${line("SuperTuxKart", "1 setting on Basilisk V3 Pro · off", "", { to: "one" })}</div>
+    <div class="group">${line("Hades", `3 settings on Basilisk V3 Pro and Studio Cans${["run", "part", "two", "woke", "hand", "gone"].includes(k) ? " · running" : ""}`, "", { to: "one" })}${line("SuperTuxKart", "1 setting on Basilisk V3 Pro · off", "", { to: "one" })}</div>
     <div class="chk-actions">${go("pick", "Add a game", "primary")}</div>
     <p class="footnote">They stay on while the game runs, also when another window is in front. When two of them run, the one that was started last counts. Meanwhile scenes do not switch by the program in front.</p>`;
 
@@ -89,7 +91,7 @@ const GAM = (() => {
     "gm-pick": ["Add: which game", V("pick")], "gm-pick-reading": ["Add: looking", V("pickread")], "gm-pick-none": ["Add: none found", V("picknone")], "gm-once": ["Add: start it once", V("once")], "gm-once-found": ["Add: what was started", V("oncefound")],
     "gm-new": ["What the devices do", V("new")], "gm-new-none": ["Nothing can change with a game", V("newnone")],
     "gm-one": ["A game, off", V("one")], "gm-one-on": ["A game, on and running", V("oneon")], "gm-one-delete": ["Remove?", V("del")], "gm-one-flatpak": ["A game, in the Flatpak", V("flatpak")],
-    "gm-run": ["It runs", V("run")], "gm-run-part": ["It runs, a device is away", V("part")], "gm-run-two": ["Two run", V("two")], "gm-run-again": ["The mouse slept and got its values again", V("woke")], "gm-unsaved": ["The old values could not be saved", V("unsaved")],
+    "gm-run": ["It runs", V("run")], "gm-run-part": ["It runs, a device is away", V("part")], "gm-run-hand": ["It runs, the person changed something", V("hand")], "gm-run-gone": ["It runs, the mouse was unplugged since", V("gone")], "gm-run-two": ["Two run", V("two")], "gm-run-again": ["The mouse slept and got its values again", V("woke")], "gm-unsaved": ["The old values could not be saved", V("unsaved")],
     "gm-going": ["It ended: putting back", V("going")], "gm-back": ["Back as it was", V("back")], "gm-kept": ["The person changed something", V("kept")], "gm-away": ["A device is away", V("away")], "gm-failed": ["Not confirmed", V("failed")], "gm-crash": ["After a crash", V("crash")]
   };
   const inOne = () => /^(pick|once|new|again|one|del|flatpak)/.test(at());

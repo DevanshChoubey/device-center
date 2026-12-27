@@ -547,6 +547,7 @@ fn refusal(e: &ApiError) -> (&'static str, &'static str) {
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::BluetoothOff
         | ApiError::NoBluetoothAdapter
+        | ApiError::BluetoothServiceGone
         | ApiError::Refused { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)

@@ -158,10 +158,50 @@ impl Drop for Looking {
     }
 }
 
+/// How often the same is told: a game has ended when two looks do not have it, so one look is not enough.
+const TELLS: u8 = 2;
+
 struct Slot {
     state: RunningState,
-    /// Which of the games run, by their places in the list; `None` once it was taken.
-    news: Option<BTreeSet<usize>>,
+    /// Which of the games run, by their places in the list, as the last look found it.
+    found: BTreeSet<usize>,
+    /// It is to be taken.
+    news: bool,
+    /// How often it was taken.
+    told: u8,
+}
+
+impl Slot {
+    fn new(state: RunningState) -> Self {
+        Self {
+            state,
+            found: BTreeSet::new(),
+            news: false,
+            told: 0,
+        }
+    }
+
+    /// Takes in a look, or that the system did not show its programs. Whether there is something to tell.
+    fn looked(&mut self, now: Option<BTreeSet<usize>>) -> bool {
+        let Some(now) = now else {
+            return std::mem::replace(&mut self.state, RunningState::Failed)
+                != RunningState::Failed;
+        };
+        let before = std::mem::replace(&mut self.state, RunningState::Looking);
+        if before != RunningState::Looking || now != self.found {
+            self.found = now;
+            self.told = 0;
+        }
+        self.news |= self.told < TELLS;
+        self.news
+    }
+
+    fn take(&mut self) -> Option<BTreeSet<usize>> {
+        std::mem::take(&mut self.news).then(|| {
+            self.told = self.told.saturating_add(1);
+            self.found.clone()
+        })
+    }
 }
 
 /// Watches which of some games run, until it is dropped.
@@ -195,15 +235,20 @@ impl Running {
     /// block.
     #[must_use]
     pub fn start(signs: Vec<Sign>, changed: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self::start_every(EVERY, signs, changed)
+    }
+
+    fn start_every(
+        every: Duration,
+        signs: Vec<Sign>,
+        changed: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let sandbox = in_sandbox();
-        let slot = Arc::new(Mutex::new(Slot {
-            state: if sandbox {
-                RunningState::Sandbox
-            } else {
-                RunningState::Starting
-            },
-            news: None,
-        }));
+        let slot = Arc::new(Mutex::new(Slot::new(if sandbox {
+            RunningState::Sandbox
+        } else {
+            RunningState::Starting
+        })));
         if sandbox {
             return Self {
                 slot,
@@ -211,24 +256,15 @@ impl Running {
             };
         }
         let mine = Arc::clone(&slot);
-        let mut before = None;
-        let looking = Looking::start(EVERY, move || {
+        let looking = Looking::start(every, move || {
             let now = which(&signs);
-            if before.as_ref() == Some(&now) {
-                return;
-            }
-            before = Some(now.clone());
-            let mut slot = mine.lock().unwrap_or_else(PoisonError::into_inner);
-            slot.state = if now.is_some() {
-                RunningState::Looking
-            } else {
-                RunningState::Failed
+            let news = {
+                let mut slot = mine.lock().unwrap_or_else(PoisonError::into_inner);
+                slot.looked(now)
             };
-            if now.is_some() {
-                slot.news = now;
+            if news {
+                changed();
             }
-            drop(slot);
-            changed();
         });
         if looking.is_none() {
             slot.lock().unwrap_or_else(PoisonError::into_inner).state = RunningState::Failed;
@@ -248,11 +284,12 @@ impl Running {
             .state
     }
 
-    /// Which of the games run, by their places in the list, when that changed since the last call.
+    /// Which of the games run, by their places in the list, as one look found it. What changed is told by two looks: a game has
+    /// ended when neither has it.
     #[must_use]
     pub fn take(&self) -> Option<BTreeSet<usize>> {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.news.take()
+        slot.take()
     }
 }
 
@@ -352,10 +389,20 @@ impl fmt::Debug for FakeRunning {
 #[cfg(feature = "fake")]
 impl Default for FakeRunning {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(Slot {
-            state: RunningState::Starting,
-            news: None,
-        })))
+        Self(Arc::new(Mutex::new(Slot::new(RunningState::Starting))))
+    }
+}
+
+#[cfg(feature = "fake")]
+impl Running {
+    /// As [`Running::start`], for a test that does not wait 5 seconds for each look.
+    #[must_use]
+    pub fn start_quick(
+        every: Duration,
+        signs: Vec<Sign>,
+        changed: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self::start_every(every, signs, changed)
     }
 }
 
@@ -373,8 +420,7 @@ impl FakeRunning {
     /// These of the games run now.
     pub fn runs(&self, places: &[usize]) {
         let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.state = RunningState::Looking;
-        slot.news = Some(places.iter().copied().collect());
+        let _news = slot.looked(Some(places.iter().copied().collect()));
     }
 
     /// The watch stands like this now.
@@ -446,6 +492,55 @@ mod tests {
         ] {
             assert!(!runs(None, Some(other)), "{other}");
         }
+    }
+
+    // The games take one as ended when two looks in a row do not have it, so the second one must be told too, though nothing changed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_end_of_a_real_program_is_told_twice_and_then_nothing_more() {
+        let tmp = tempfile::tempdir().unwrap();
+        let program = tmp.path().join("dc-test-kart");
+        std::fs::copy("/bin/sleep", &program).unwrap();
+        let mut game = std::process::Command::new(&program)
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let sign = Sign::Program("dc-test-kart".to_owned());
+        let running = Running::start_every(Duration::from_millis(20), vec![sign], Arc::new(|| {}));
+        let told = |limit: u64| {
+            let began = std::time::Instant::now();
+            while began.elapsed() < Duration::from_millis(limit) {
+                if let Some(news) = running.take() {
+                    return Some(news);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            None
+        };
+        while told(20_000).expect("it runs").is_empty() {}
+        // A look that found the same as the one before can still be under way.
+        let _same = told(200);
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert_eq!(told(20_000), Some(BTreeSet::new()));
+        assert_eq!(told(20_000), Some(BTreeSet::new()));
+        assert_eq!(told(200), None);
+    }
+
+    // The app can be slow, as with its window closed: what it did not take is not counted as told.
+    #[test]
+    fn what_was_not_taken_is_told_again() {
+        let mut slot = Slot::new(RunningState::Starting);
+        let kart = || Some(BTreeSet::from([0]));
+        assert!(slot.looked(kart()) && slot.looked(kart()) && slot.looked(kart()));
+        assert_eq!((slot.take(), slot.take()), (kart(), None));
+        assert!(slot.looked(kart()));
+        assert_eq!(slot.take(), kart());
+        assert!(!slot.looked(kart()));
+        assert_eq!(slot.take(), None);
+        // The system does not show its programs for a while: that is told once, and then all anew.
+        assert!(slot.looked(None) && !slot.looked(None));
+        assert!(slot.looked(kart()));
     }
 
     #[test]

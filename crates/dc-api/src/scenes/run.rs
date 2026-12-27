@@ -430,6 +430,26 @@ impl Run {
         format!("{set} of {of} set")
     }
 
+    /// What the person changed meanwhile, as "A and B on the device" each; `None` when something else was not set too.
+    #[must_use]
+    pub fn only_changed(&self) -> Option<Vec<String>> {
+        let mut all: Vec<(&str, Vec<&str>)> = Vec::new();
+        for step in &self.steps {
+            match &step.state {
+                State::Not(Why::Changed) => {}
+                State::Not(_) => return None,
+                State::Waiting | State::Sent | State::Set => continue,
+            }
+            match all.iter_mut().find(|(device, _)| *device == step.device) {
+                Some((_, titles)) => titles.push(&step.title),
+                None => all.push((&step.device, vec![&step.title])),
+            }
+        }
+        let each = all.iter();
+        let each = each.map(|(device, titles)| format!("{} on {device}", listed(titles)));
+        Some(each.collect())
+    }
+
     /// What was not set and why, a sentence for each device and reason.
     #[must_use]
     pub fn failures(&self) -> Vec<String> {

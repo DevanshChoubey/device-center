@@ -74,6 +74,25 @@ async fn switching_the_adapter_off_reports_the_listing_error_again() {
     );
 }
 
+// The service of the system stops, and runs again later: the reason is the true one, and only as long as it is true.
+#[tokio::test(start_paused = true)]
+async fn a_service_that_does_not_run_is_said_until_it_does() {
+    let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
+    let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    assert_eq!(answer(&h.manager().listed()).await, Ok(()));
+    assert!(!h.manager().service_gone());
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::ServiceGone);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(1_000).await;
+    let gone = answer(&h.manager().listed()).await;
+    assert_eq!(gone, Err(ApiError::BluetoothServiceGone));
+    assert!(h.manager().service_gone());
+    *scripted.listing_error.lock().unwrap() = None;
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(2_000).await;
+    assert!(!h.manager().service_gone());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_changed_listing_error_asks_for_a_repaint() {
     // Review m12: a relist that changes only the listing error (no device is listed either way)

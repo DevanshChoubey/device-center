@@ -5,7 +5,7 @@
 //! - `ProfileBusy`: another program holds the channel. `link = Connected` (audio is up), every
 //!   reading `Error(ControlChannelBusy)`, writes refused with `ControlChannelBusy`; retried on
 //!   the backoff. `HeldBySystem`: the same, naming the computer's own Bluetooth service.
-//! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached
+//! - `NotConnected`, `NotPaired`, `AdapterMissing`, `ServiceGone`, `AdapterOff`: the device cannot be reached
 //!   right now. If the OS no longer lists it connected the supervisor ends (the manager starts a
 //!   new one when it is connected again); if the OS still lists it connected (the listing and
 //!   the open are separate reads and can disagree), it is a failed attempt like `Timeout`.
@@ -765,6 +765,7 @@ impl Supervisor {
             TransportError::NotConnected
             | TransportError::NotPaired
             | TransportError::AdapterMissing
+            | TransportError::ServiceGone
             | TransportError::AdapterOff => self.unreachable(&error).await,
             TransportError::ServiceNotFound => self.not_found(&error).await,
             TransportError::NotOnThisPlatform | TransportError::Os(_) => {
@@ -1096,6 +1097,7 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         | TransportError::NotConnected
         | TransportError::NotPaired
         | TransportError::AdapterMissing
+        | TransportError::ServiceGone
         | TransportError::AdapterOff
         | TransportError::NotOnThisPlatform => None,
     }

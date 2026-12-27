@@ -38,7 +38,7 @@ pub(super) async fn relist(
             if radio_unavailable(&error) {
                 adapter_unavailable(shared, events_open);
             }
-            return Err(ApiError::Transport(error.to_string()));
+            return Err(said(&error));
         }
     };
     let now = shared.clock.now();
@@ -105,12 +105,22 @@ pub(super) async fn relist(
     Ok(())
 }
 
+/// What is said of a call that failed for no reason with an error of its own.
+pub(super) fn said(error: &TransportError) -> ApiError {
+    if *error == TransportError::ServiceGone {
+        return ApiError::BluetoothServiceGone;
+    }
+    ApiError::Transport(error.to_string())
+}
+
 /// Whether a listing error says the radio itself is off or gone, so no device can be connected.
 /// Every other error is a failed read, not evidence about the devices (rule A1). A refusal
 /// (`Unsupported`, `PermissionDenied`) says the OS will not tell us, not that the radio is off.
 fn radio_unavailable(error: &TransportError) -> bool {
     match error {
-        TransportError::AdapterOff | TransportError::AdapterMissing => true,
+        TransportError::AdapterOff
+        | TransportError::AdapterMissing
+        | TransportError::ServiceGone => true,
         TransportError::NotPaired
         | TransportError::NotConnected
         | TransportError::ProfileBusy

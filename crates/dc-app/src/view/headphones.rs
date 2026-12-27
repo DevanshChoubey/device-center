@@ -179,6 +179,7 @@ fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
         | LinkRequest::ConnectFailed
         | LinkRequest::BluetoothOff
         | LinkRequest::NoAdapter
+        | LinkRequest::ServiceGone
         | LinkRequest::NotOnSystem
         | LinkRequest::DisconnectFailed
         | LinkRequest::Disconnected => false,
@@ -206,6 +207,13 @@ fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
         ),
         (false, false) => make(BannerTone::Err, NOT_ALLOWED, ALLOW_IT.to_owned(), &[TryConnect]),
     }
+}
+
+/// [`dc_api::SERVICE_GONE`] as its first sentence and the rest.
+pub fn service_gone() -> (&'static str, &'static str) {
+    let all = dc_api::SERVICE_GONE;
+    all.split_once(". ")
+        .map_or((all, ""), |(first, rest)| (&all[..=first.len()], rest))
 }
 
 /// The bold words when the system's privacy settings refuse Bluetooth (gap G119).
@@ -251,6 +259,11 @@ fn request_banner(
                 &[OpenBluetoothSettings],
             )
         }),
+        // Nothing here starts it. The banner goes when it runs again.
+        LinkRequest::ServiceGone if !up => {
+            let (bold, rest) = service_gone();
+            Some(make(BannerTone::Err, bold, rest.to_owned(), &[]))
+        }
         LinkRequest::NotOnSystem if !up => Some(make(
             BannerTone::Info,
             "Not connected.",
@@ -276,6 +289,7 @@ fn request_banner(
         LinkRequest::ConnectFailed
         | LinkRequest::BluetoothOff
         | LinkRequest::NoAdapter
+        | LinkRequest::ServiceGone
         | LinkRequest::NotOnSystem
         | LinkRequest::DisconnectFailed
         | LinkRequest::Disconnecting => None,
@@ -728,6 +742,26 @@ mod tests {
             banner(&off, LinkRequest::NoAdapter).map(|b| b.shown_actions(true)),
             Some(vec![BannerAction::OpenBluetoothSettings])
         );
+    }
+
+    // derived-doc: design/mock/index.html `fBanner` case "noservice", approved 2026-12-27.
+    #[test]
+    fn without_the_bluetooth_service_nothing_is_offered() {
+        let mut off = studio_cans(72);
+        off.link = dc_core::LinkState::NotConnected {
+            last_seen: Some(at("2026-11-25T14:29:00Z")),
+        };
+        let banner = |s: &DeviceSnapshot, r| link_banner(s, &now(), Scope::Device, Some(r));
+        let b = banner(&off, LinkRequest::ServiceGone).unwrap();
+        assert_eq!(
+            (b.tone, b.bold.as_str(), b.rest.as_str()),
+            (
+                BannerTone::Err,
+                "The Bluetooth service of this computer is not running.",
+                "Devices show up again when it is."
+            )
+        );
+        assert_eq!(b.actions, []);
     }
 
     // derived-doc: design/mock/index.html:1561-1569 `fBanner`'s `switch` (New features,

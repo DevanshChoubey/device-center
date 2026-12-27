@@ -415,6 +415,11 @@ async fn a_radio_that_is_off_or_missing_is_named() {
             TransportError::AdapterMissing,
             "no Bluetooth",
         ),
+        (
+            Radio::NoService,
+            TransportError::ServiceGone,
+            dc_api::SERVICE_GONE,
+        ),
     ] {
         let mut fake = Fake::buds(Buds::Well);
         fake.listing = Some(error);

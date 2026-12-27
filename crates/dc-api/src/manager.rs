@@ -166,6 +166,7 @@ impl fmt::Debug for ManagerConfig {
 pub(crate) fn error_kind(error: &TransportError) -> &'static str {
     match error {
         TransportError::AdapterMissing => "adapter missing",
+        TransportError::ServiceGone => "Bluetooth service gone",
         TransportError::AdapterOff => "adapter off",
         TransportError::NotPaired => "not paired",
         TransportError::NotConnected => "not connected",
@@ -598,6 +599,12 @@ impl DeviceManager {
         ticket
     }
 
+    /// Whether the latest listing failed because the computer's Bluetooth service does not run.
+    #[must_use]
+    pub fn service_gone(&self) -> bool {
+        *self.shared.listed.borrow() == Some(Err(ApiError::BluetoothServiceGone))
+    }
+
     /// A bounded stream (256) of change events. When the reader falls behind, changes of one
     /// device merge into one pending event; no session ever waits for a reader. The stream ends
     /// (`recv` yields `None`) once the manager has shut down or its handle was dropped.
@@ -819,7 +826,7 @@ impl DeviceManager {
                 }
                 Some(Err(error)) => {
                     debug!(device = %device, error = error_kind(&error), "forget failed");
-                    Err(ApiError::Transport(error.to_string()))
+                    Err(table::said(&error))
                 }
                 None => Err(ApiError::Shutdown),
             };

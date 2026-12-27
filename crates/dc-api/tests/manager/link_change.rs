@@ -319,6 +319,7 @@ async fn a_connect_without_bluetooth_says_whether_it_is_off_or_missing() {
     for (error, refusal) in [
         (TransportError::AdapterOff, ApiError::BluetoothOff),
         (TransportError::AdapterMissing, ApiError::NoBluetoothAdapter),
+        (TransportError::ServiceGone, ApiError::BluetoothServiceGone),
     ] {
         let t = scripted();
         t.inner.set_connected(false);

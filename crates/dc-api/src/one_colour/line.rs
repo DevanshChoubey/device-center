@@ -245,6 +245,7 @@ pub(super) fn ended(error: &ApiError, gone: bool) -> End {
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::BluetoothOff
         | ApiError::NoBluetoothAdapter
+        | ApiError::BluetoothServiceGone
         | ApiError::PermissionDenied
         | ApiError::TooManyRequests
         | ApiError::NotSupported { .. }

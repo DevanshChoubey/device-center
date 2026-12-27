@@ -687,6 +687,7 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::BluetoothOff
         | ApiError::NoBluetoothAdapter
+        | ApiError::BluetoothServiceGone
         | ApiError::PermissionDenied
         | ApiError::TooManyRequests
         | ApiError::NotSupported { .. }

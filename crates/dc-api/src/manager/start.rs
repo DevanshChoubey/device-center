@@ -24,6 +24,7 @@ const BLOCKING_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 fn api_error(e: TransportError) -> ApiError {
     match e {
         TransportError::Unsupported { reason } => ApiError::NotSupported { reason },
+        TransportError::ServiceGone => ApiError::BluetoothServiceGone,
         TransportError::AdapterMissing
         | TransportError::AdapterOff
         | TransportError::NotPaired

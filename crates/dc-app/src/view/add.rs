@@ -348,7 +348,7 @@ pub enum AddView {
     BtOff,
     /// "No Bluetooth adapter found".
     NoAdapter,
-    /// "The Bluetooth service is not running", with the line under it.
+    /// "The Bluetooth service of this computer is not running", with the line under it.
     BtUnavailable {
         /// `"Bluetooth error: <what>."`
         error: String,

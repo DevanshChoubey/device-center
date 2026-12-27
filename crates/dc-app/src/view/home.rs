@@ -86,9 +86,12 @@ impl Card {
                 | LinkRequest::AudioOnly,
             ) => Some(CardAction::OpenBluetoothSettings),
             // `cBtn` keeps Connect after Bluetooth was not allowed; the page's banner says why
-            // (gap G119).
+            // (gap G119). So it is while the Bluetooth service does not run.
             Some(
-                LinkRequest::DisconnectFailed | LinkRequest::Disconnected | LinkRequest::NotAllowed,
+                LinkRequest::DisconnectFailed
+                | LinkRequest::Disconnected
+                | LinkRequest::NotAllowed
+                | LinkRequest::ServiceGone,
             )
             | None => Some(CardAction::Connect),
         }
@@ -109,6 +112,7 @@ impl Card {
                     LinkRequest::NotOnSystem
                     | LinkRequest::AudioOnly
                     | LinkRequest::NotAllowed
+                    | LinkRequest::ServiceGone
                     | LinkRequest::Connecting
                     | LinkRequest::Disconnecting
                     | LinkRequest::ConnectFailed
@@ -292,7 +296,8 @@ impl HomeView {
                     | LinkRequest::NoAdapter
                     | LinkRequest::NotOnSystem
                     | LinkRequest::AudioOnly
-                    | LinkRequest::NotAllowed,
+                    | LinkRequest::NotAllowed
+                    | LinkRequest::ServiceGone,
                 ) if card.standing.needs_the_user() => {
                     card.batteries.clear();
                 }
@@ -304,6 +309,7 @@ impl HomeView {
                     | LinkRequest::NotOnSystem
                     | LinkRequest::AudioOnly
                     | LinkRequest::NotAllowed
+                    | LinkRequest::ServiceGone
                     | LinkRequest::DisconnectFailed
                     | LinkRequest::Disconnected,
                 )

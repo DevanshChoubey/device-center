@@ -223,6 +223,8 @@ pub struct SceneHub {
     /// The scene that the next program in front is added to.
     pub(crate) adding: Option<String>,
     pub(crate) draft: Option<Draft>,
+    /// A new game whose page was left, as to set a device the way it is to be in the game.
+    pub(crate) waiting: Option<Draft>,
     pub(crate) import: Option<Import>,
     pub(crate) note: Option<Note>,
     pub(crate) run: Option<Run>,
@@ -248,6 +250,7 @@ impl Default for SceneHub {
             deleting: false,
             adding: None,
             draft: None,
+            waiting: None,
             import: None,
             note: None,
             run: None,
@@ -545,11 +548,13 @@ impl SceneHub {
         }
     }
 
-    /// The pages were left: nothing of what they showed is kept.
-    pub(crate) fn leave(&mut self) {
+    /// The pages were left, the last one with a new scene or game when `new`: nothing of what they showed is kept but a new game.
+    pub(crate) fn leave(&mut self, new: bool) {
         self.open = None;
         self.deleting = false;
-        self.draft = None;
+        let game = |d: &Draft| new && d.group == Group::Games && d.again.is_none();
+        let draft = self.draft.take().filter(game);
+        self.waiting = draft.or(self.waiting.take());
         self.import = None;
         self.note = None;
     }

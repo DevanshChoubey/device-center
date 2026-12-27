@@ -146,7 +146,7 @@ pub use console::attach_parent_console;
 pub use dc_transport::run_with_main_loop;
 pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
-pub use error::{ApiError, GALAXY_EQ_OFF};
+pub use error::{ApiError, GALAXY_EQ_OFF, SERVICE_GONE};
 pub use events::DeviceEvent;
 pub use find_sound::{FindAnswers, FindSound};
 pub use galaxy_gate::{

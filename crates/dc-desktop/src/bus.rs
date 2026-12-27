@@ -5,7 +5,7 @@
 //! itself, and `zbus` panics there.
 
 use std::pin::Pin;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -120,6 +120,32 @@ impl Connection {
         block_on(self.0.closed());
     }
 
+    /// Has the connection end when the program `name` ends, or is replaced by a new one.
+    pub(crate) fn end_with(&self, name: &'static str) -> zbus::Result<()> {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, name)
+            .build()?;
+        let changes = self.matching(rule, std::num::NonZeroUsize::MIN)?;
+        let bus = self.clone();
+        let follows = move || {
+            for change in changes.flatten() {
+                let owners = change.body().deserialize::<(String, String, String)>();
+                // One that starts had no owner before.
+                if owners.is_ok_and(|(_, before, _)| !before.is_empty()) {
+                    return bus.close();
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .name("dc-bus-name".to_owned())
+            .spawn(follows)
+            .map(drop)
+            .map_err(|e| zbus::Error::InputOutput(Arc::new(e)))
+    }
+
     /// Ends the connection, and with it every [`Signals`] of it.
     pub(crate) fn close(&self) {
         // It is not used any more, whatever comes of it.
@@ -224,10 +250,38 @@ impl Proxy {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    // derived-doc: the D-Bus specification, `org.freedesktop.DBus.NameOwnerChanged` (name, old owner, new owner; empty for none).
+    #[test]
+    fn a_connection_can_end_with_the_program_it_is_for() {
+        let (ours, theirs) = Connection::pair();
+        ours.end_with("org.example.Portal").unwrap();
+        let changed = |name: &str, old: &str, new: &str| {
+            let (path, interface) = ("/org/freedesktop/DBus", "org.freedesktop.DBus");
+            let body = (name, old, new);
+            let sent =
+                theirs
+                    .0
+                    .emit_signal(None::<&str>, path, interface, "NameOwnerChanged", &body);
+            block_on(sent).unwrap();
+        };
+        let ends_soon = |limit: u64| {
+            let began = std::time::Instant::now();
+            while !ours.has_ended() && began.elapsed() < Duration::from_millis(limit) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ours.has_ended()
+        };
+        // It starts, and another program ends.
+        changed("org.example.Portal", "", ":1.7");
+        changed("org.example.Other", ":1.8", "");
+        assert!(!ends_soon(200));
+        changed("org.example.Portal", ":1.7", "");
+        assert!(ends_soon(20_000));
+    }
 
     #[test]
     fn a_connection_that_ended_is_opened_again_when_it_is_needed() {
