@@ -145,6 +145,14 @@ impl<S: Sessions> Keeper<S> {
         Outcome { result, left }
     }
 
+    /// The session ended, not by the app, and this is a new one: it gets what the last one had.
+    pub(super) fn go_on_with(&mut self, sessions: S) -> Outcome {
+        self.sessions = sessions;
+        self.used = false;
+        let Wish { shortcuts, keys } = std::mem::take(&mut self.wish);
+        self.restore(shortcuts, keys)
+    }
+
     /// What the session has. All of it is wanted: 0.1.26 did not note what the person chose, and a bind drops what it leaves
     /// out.
     fn look(&mut self) -> Result<Bound, ShortcutError> {

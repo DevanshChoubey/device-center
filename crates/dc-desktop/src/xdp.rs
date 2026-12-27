@@ -174,6 +174,11 @@ impl Portals {
         handle.ok_or_else(|| Fault::Desktop(none()))
     }
 
+    /// Ends the connection when the portal ends: all it kept for this app is gone then, and it does not say so.
+    pub(crate) fn end_with_the_portal(&self) -> zbus::Result<()> {
+        self.bus.end_with(DESTINATION)
+    }
+
     /// The connection, for a call to another program of the desktop.
     pub(crate) fn bus(&self) -> &Connection {
         &self.bus
