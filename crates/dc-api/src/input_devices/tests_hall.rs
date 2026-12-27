@@ -6,7 +6,6 @@
 )]
 
 use dc_core::Timestamp;
-use dc_core::input_keys::{KeyStroke, RapidDistances};
 use dc_protocol::input::{Frame, via};
 use dc_transport::input::{HidError, InputLink};
 

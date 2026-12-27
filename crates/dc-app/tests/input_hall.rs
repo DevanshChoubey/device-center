@@ -8,7 +8,9 @@
 
 mod rig;
 
-use dc_api::input_devices::{DepthChange, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet};
+use dc_api::input_devices::{
+    DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet,
+};
 use dc_app::route::{InputSub, Route};
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
@@ -22,7 +24,10 @@ const WASD: [KeyPosition; 4] = [
 ];
 
 fn open(sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
-    let s = q2he();
+    open_with(&q2he(), sub, theme)
+}
+
+fn open_with(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
     let fake = Fake::with(vec![s.clone()]);
     fake.0.lock().unwrap().key_read_ends = None;
     let mut rig = home(&fake, theme);
@@ -74,16 +79,46 @@ fn a_key_that_stays_does_so_however_long_it_is_held() {
     assert_eq!(fake.key_sets(), [KeyRequest::Job(WASD[0], change)]);
 }
 
+#[test]
+fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
+    let s = huntsman();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "until it is unplugged"));
+    assert!(!says(&rig, "also on another computer"));
+    // No key has rapid trigger, and whether it can work then is not known.
+    assert!(says(&rig, "Razer Synapse"));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets(), []);
+    // What the keys do is only shown.
+    rig.go(Route::Input(s.peripheral.id, InputSub::Keys));
+    rig.advance_ms(100);
+    assert!(says(&rig, "only how the keys react is changed from here"));
+    hides("keys", &rig, &["Put every original back\u{2026}"]);
+
+    // With one that has it the others can get it, and the last one keeps it.
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().depths[0].rapid = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "One key must keep rapid trigger"));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets(), []);
+    rig.click("W A S D");
+    rig.click("Rapid trigger");
+    let asked = KeyRequest::Depths(KeySet::of(WASD).unwrap(), DepthChange::Rapid(true));
+    assert_eq!(fake.key_sets(), [asked]);
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
-        for (name, sub, clicks) in [
-            ("depth", InputSub::Depth, &["W A S D"][..]),
-            ("stays", InputSub::Jobs, &["W", "Stays on"]),
+        for (name, s, sub, clicks) in [
+            ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
+            ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
+            ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
         ] {
-            let (mut rig, _) = open(sub, mode);
+            let (mut rig, _) = open_with(&s, sub, mode);
             for click in clicks {
                 rig.click(click);
             }

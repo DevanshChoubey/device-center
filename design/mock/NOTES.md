@@ -2077,3 +2077,12 @@ The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys c
 - The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
 - "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
 - The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.
+
+## Analog keys of the Razer Huntsman V3 Pro (no page of its own)
+
+The same two pages, for a keyboard that only takes a change until it is unplugged:
+
+- The footnotes say "until it is unplugged. Then it does again what its profile has." in place of "in the profile in use, also on another computer".
+- Rapid trigger has no switch while no key has it, or while it is the only key that has it. The line under "Rapid trigger" says why, and what to do.
+- "Second jobs" has "Nothing more" and "Last key wins", for one pair.
+- On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.

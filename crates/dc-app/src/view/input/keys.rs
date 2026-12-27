@@ -422,7 +422,7 @@ pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
     };
     Some(if keys.other_keys.is_some() {
         "The keyboard can be using another profile".to_owned()
-    } else if keys.offers.iter().all(|o| o.read_only.is_some()) {
+    } else if keys.fixed.is_some() || keys.offers.iter().all(|o| o.read_only.is_some()) {
         "They can't be changed here".to_owned()
     } else if keys.older.is_empty() {
         count(keys.changed.len()).text
@@ -793,8 +793,14 @@ impl<'a> Told<'a> {
         now: &Now,
     ) -> KeysView {
         let (it, part) = (word(self.s), part(self.s));
-        let fixed = self.keys.offers.iter().all(|o| o.read_only.is_some());
-        let (layers, offers) = layer(&self.keys.offers, opened);
+        let mut all = self.keys.offers.clone();
+        if let Some(why) = self.keys.fixed {
+            for offer in &mut all {
+                offer.read_only = Some(why.to_owned());
+            }
+        }
+        let fixed = all.iter().all(|o| o.read_only.is_some());
+        let (layers, offers) = layer(&all, opened);
         let drawing = drawing(self.s, &offers);
         let (line, retry) = self.line();
         let footnote = if self.old {
@@ -1452,16 +1458,27 @@ impl Told<'_> {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
                 (false, true) => with(
-                    format!(
-                        "{}The keyboard keeps this itself, in the profile in use, also on another computer.",
-                        self.left_out(choice)
-                    ),
+                    format!("{}{}", self.left_out(choice), self.keeps("keeps")),
                     self.s.depth_page_not_tried(),
                 ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()
                 }
             },
+        }
+    }
+
+    /// Where a change of how the keys react is, and for how long. `does`: what the keyboard does with it.
+    pub(super) fn keeps(&self, does: &str) -> String {
+        if self.keys.memory == KeyMemory::Stored {
+            format!(
+                "The keyboard {does} this itself, in the profile in use, also on another computer."
+            )
+        } else {
+            format!(
+                "The keyboard {does} this itself until it {}. Then it does again what its profile has.",
+                loses_power(self.s)
+            )
         }
     }
 
@@ -1551,6 +1568,11 @@ impl Told<'_> {
             Some(KeyRequest::Depth(of, DepthChange::Rapid(_))) if of == depth.position
         );
         let enabled = self.enabled && self.chose();
+        let refused = self
+            .keys
+            .rapid_refused(|k| k == depth.position, !depth.rapid)
+            .filter(|_| can);
+        let sub = refused.map_or(sub, crate::view::kit::sentence);
         let unknown = depth.moves.filter(|m| can && !m.are_known());
         if let Some(moves) = unknown.filter(|_| !depth.rapid) {
             let can = moves.can_change();
@@ -1592,7 +1614,7 @@ impl Told<'_> {
             // Not before both distances are known.
             switch: depth
                 .moves
-                .filter(|_| can)
+                .filter(|_| can && refused.is_none())
                 .map(|_| RapidSwitch { enabled, pending }),
             way: None,
             distances: depth
@@ -1618,7 +1640,7 @@ impl Told<'_> {
                 },
                 words: distance_words(now),
                 up,
-                slider: DepthSlider::new(press, RapidDistances::LIMITS, enabled, false)?,
+                slider: DepthSlider::new(press, self.keys.move_limits(), enabled, false)?,
             })
         };
         let down = row(DOWN, false, now.press, was.map(|w| w.press));

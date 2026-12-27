@@ -304,11 +304,13 @@ impl Told<'_> {
         let other = draft.and_then(|d| d.other);
         let n = with_job(self.keys).count();
         let (line, retry) = self.line();
+        let kept = self.keeps("does");
         let kept = if self.keys.jobs.repeats {
-            "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on \
-             the pages about keys and depth until you take the job off."
+            format!(
+                "{kept} A key with a second job has no other changes on the pages about keys and depth until you take the job off."
+            )
         } else {
-            "The keyboard does this itself, in the profile in use, also on another computer."
+            kept
         };
         let picking = draft.is_some_and(|d| d.picking);
         JobsView {
@@ -339,7 +341,7 @@ impl Told<'_> {
             footnote: if self.old {
                 format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
             } else {
-                with(kept.to_owned(), self.s.jobs_not_tried())
+                with(kept, self.s.jobs_not_tried())
             },
             can_be_other: draft.map_or_else(Vec::new, |d| {
                 let all = offers.iter().map(|o| o.position);

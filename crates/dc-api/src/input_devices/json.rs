@@ -366,7 +366,8 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         .iter()
         .map(|o| {
             let mut one = json!({ "position": o.position.0, "name": o.name });
-            if let (Some(why), Some(one)) = (&o.read_only, one.as_object_mut()) {
+            let why = o.read_only.as_deref().or(k.fixed);
+            if let (Some(why), Some(one)) = (why, one.as_object_mut()) {
                 one.insert("read_only".to_owned(), json!(why));
             }
             one

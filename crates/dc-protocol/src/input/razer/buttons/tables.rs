@@ -150,7 +150,7 @@ impl Mouse {
     }
 
     /// The same, for one whose buttons are only shown.
-    const fn only_read(mut self, profile: Profile) -> Self {
+    pub(super) const fn only_read(mut self, profile: Profile) -> Self {
         self.layout = None;
         self.profile = profile;
         self

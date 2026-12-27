@@ -612,6 +612,26 @@ The owner allowed this on 2026-12-25, for mice only. What each source says, with
 - **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
   tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
+### Analog keys of the Razer Huntsman V3 Pro
+
+1532:02A6, 02CF, 02A7, 02D0, 02D8, 02B0, 02E5 and 02E6, by cable, on interface 3 with transaction id 1F (`crates/dc-protocol/src/input/razer/hall.rs`). No keyboard was read here. One official source: [janeblower/easyrazer 695830eb](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md),
+a reading of the Synapse 4 module of the V3 Pro and of its firmware 1.03.00, with a section for each of the other models. Its author ran rapid trigger, the pair and depths on a real V3 Pro Mini (02B0, firmware 2.00), all on
+profile 0; the depths there by an older command (`02/12`) that writes what the key does, too, and is not used here.
+
+| Command | What | Read back by |
+|---|---|---|
+| `02/99`, `02/19` | 0, profile, then for each key its number, where it is let go and where it counts, in 16380ths of a millimetre | `02/99` |
+| `02/9A`, `02/1A` | 0, profile, then for each key its number, on or off, and how far it moves up and down | `02/9A` |
+| `02/A1`, `02/21` | profile, on or off, two keys | `02/A1` |
+| `02/8D` with profile 0 | what a key does now; never set on these | |
+
+- **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
+- **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
+  the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.
+- **Where a key is let go** keeps its distance from where it counts, and at least 256 units (`minBreak` in Synapse).
+- **How many bytes a question announces** is taken from the answer in the source's own test (`packet.rs` L120: 7 for one key). No answer of a real keyboard to `02/99`, `02/9A` or `02/A1` is published. A keyboard that refuses them shows only what its keys do.
+- **Never sent:** `02/9C` (how deep a key is now: it says what is held down) and `00/04` (the mode in which the keyboard tells that by itself, in report `0B`).
+
 ## RongYuan (MonsGeek, Akko and others)
 
 Sources, all read 2026-12-23: **F** dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`, `receiver.rs`,

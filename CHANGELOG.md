@@ -16,6 +16,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Magnetic keys of Keychron and Lemokey keyboards (the HE and TMR models that answer with version 4 of their protocol), by cable: how deep a key must go, rapid trigger and its distances, for one key or
   several, last key wins (Snap Tap) and a key that stays on. Keys of these models can be changed, too. The whole profile is read back before it is stored, and calibration is never touched. Also in `dcx input`.
   On Linux the app shows the rule that allows it. Not checked on a real device.
+- Razer Huntsman V3 Pro, its Tenkeyless, Mini, 8KHz and Low-profile models, the Huntsman V3 Tenkeyless 8KHz and the Huntsman Signature Edition: how deep a key must go, rapid trigger and its distances, for one key or several, and one
+  pair of which the last key wins (Snap Tap). The keyboard forgets it when it is unplugged, and the app says so. Rapid trigger can be changed only while some key has it already. What the keys do is only shown. Also in `dcx input`. Six of these models are new in
+  Device Center, also with their light. Not checked on a real device.
 - Linux: for a keyboard with VIA that the app may not open, its page shows the rule that allows it for this one keyboard, to copy and install yourself, and says what that costs. Also as `dcx input access`.
   Not checked on a real device.
 - Games: another DPI, light or noise control while a game runs, and the values from before when it ends. Under Settings, Games: "Add a game" shows the games of Steam and those in the

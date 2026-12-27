@@ -391,6 +391,22 @@ impl Told<'_> {
     fn with_distances(&self, ready: &[KeyDepth]) -> RapidRow {
         const WHAT: &str = "Also reacts when a key changes direction further down";
         let (on, off): (Vec<KeyDepth>, Vec<KeyDepth>) = ready.iter().partition(|d| d.rapid);
+        let asked = |key| ready.iter().any(|d| d.position == key);
+        let refused = |to| self.keys.rapid_refused(asked, to);
+        // Of keys that do not agree both must be possible: one of them can be the only one that has it.
+        let to_all = if off.is_empty() { None } else { refused(true) };
+        let to_none = if on.is_empty() { None } else { refused(false) };
+        if let Some(why) = to_all.or(to_none) {
+            return RapidRow {
+                on: off.is_empty(),
+                distances: if off.is_empty() {
+                    self.distances_of(ready)
+                } else {
+                    Vec::new()
+                },
+                ..row_of(ready, crate::view::kit::sentence(why))
+            };
+        }
         if !on.is_empty() && !off.is_empty() {
             let without = if off.len() > 4 {
                 format!("the other {}", off.len())
@@ -429,7 +445,7 @@ impl Told<'_> {
             let each: Vec<PressDepth> = all.iter().map(|m| hundredths(*m)).collect();
             let (least, words) = between(&each)?;
             let mixed = each.iter().any(|d| *d != least);
-            let slider = DepthSlider::new(least, RapidDistances::LIMITS, self.enabled, false)?;
+            let slider = DepthSlider::new(least, self.keys.move_limits(), self.enabled, false)?;
             Some(DistanceRow {
                 title,
                 sub: if mixed {

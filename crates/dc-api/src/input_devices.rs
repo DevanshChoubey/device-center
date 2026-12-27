@@ -941,6 +941,8 @@ mod tests_extras;
 #[cfg(test)]
 mod tests_hall;
 #[cfg(test)]
+mod tests_huntsman;
+#[cfg(test)]
 mod tests_jobs;
 #[cfg(test)]
 mod tests_keys;

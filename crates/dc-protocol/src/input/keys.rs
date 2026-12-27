@@ -27,6 +27,7 @@ use super::atk::buttons as atk;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
 use super::razer::buttons;
+use super::razer::hall;
 use super::rongyuan::keymap;
 use super::steelseries::{apex, buttons as steelseries};
 use super::trial::Opened;
@@ -224,6 +225,13 @@ pub struct KeyReading {
     /// Whether keys can be changed because two separate sources say how, and nobody was seen to change one on this
     /// model.
     pub not_tried: bool,
+    /// Why no key is changed in what it does, where only how the keys react is.
+    pub fixed: Option<&'static str>,
+    /// Whether rapid trigger is changed only while some key has it, and one always keeps it: such a keyboard has a switch for all
+    /// keys, too, which it does not tell.
+    pub rapid_needs_one: bool,
+    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
+    pub farthest_move: Option<PressDepth>,
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
@@ -374,7 +382,16 @@ impl TryFrom<Stored> for KeyBackup {
             cut_off,
         } = stored;
         let whole = match family(layout) {
-            Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
+            Family::Razer
+                if let Layout::Razer(product) = layout
+                    && hall::has(product) =>
+            {
+                hall::is_whole(product, profile, &bytes, &depths)
+                    && buttons::has_every_key(product, &keys)
+            }
+            Family::Razer => {
+                depths.is_empty() && bytes.is_empty() && buttons::is_whole(layout, profile, &keys)
+            }
             Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
             Family::Via => via::is_whole(layout, profile, &keys, &bytes, &depths),
             Family::Logitech => {
@@ -390,7 +407,10 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Corsair | Family::CorsairNxp => false,
         };
-        let has_bytes = matches!(family(layout), Family::Logitech | Family::Atk | Family::Via);
+        let has_bytes = matches!(
+            family(layout),
+            Family::Logitech | Family::Atk | Family::Via | Family::Razer
+        );
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
         if !whole || written.len() > MOST || unknown.len() > keys.len() {
@@ -810,6 +830,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
     match model.family {
         Family::Logitech => Some(Box::new(logitech::Buttons::read(model, slot)?)),
         _ if slot != 0 => None,
+        Family::Razer if hall::is(model) => Some(Box::new(hall::Magnetic::read(model)?)),
         Family::Razer => Some(Box::new(buttons::Buttons::read(model)?)),
         // How a receiver passes these questions on is not settled between the sources.
         Family::RongYuan if model.plug == Plug::Receiver => None,
@@ -851,6 +872,7 @@ const OTHER_KEYS: &str = "the keyboard can be using another profile than the one
 /// Whether `backup` can be of `model`. A keyboard says which model it is only in the dialog, which checks it there.
 pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
     let fits = match model.family {
+        Family::Razer if hall::is(model) => hall::layout(model) == Some(backup.layout),
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
         // Such a mouse, too, says which one it is only in the dialog.
@@ -887,6 +909,7 @@ pub fn change(
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
     check(model, backup)?;
     let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::Razer if hall::is(model) => return Err(NotChanged::Model),
         Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
         Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
         Family::Via => {
@@ -953,6 +976,13 @@ pub fn change_depths(
             let change = he::Change::depths(positions, change)?;
             (magnetic(backup, change)?, true)
         }
+        Family::Razer if hall::is(model) => {
+            let change = hall::Change::depths(positions, change)?;
+            (
+                Box::new(hall::Magnetic::change(model, backup, change)?),
+                false,
+            )
+        }
         Family::Razer
         | Family::Logitech
         | Family::SteelSeries
@@ -984,6 +1014,10 @@ pub fn change_job(
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::RongYuan => Box::new(keymap::Keys::change_job(model, backup, position, change)?),
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
+        Family::Razer if hall::is(model) => {
+            let change = hall::Change::job(position, change)?;
+            Box::new(hall::Magnetic::change(model, backup, change)?)
+        }
         Family::Razer
         | Family::Logitech
         | Family::SteelSeries
@@ -993,7 +1027,7 @@ pub fn change_job(
         | Family::Mchose => return Err(NotChanged::Model),
     };
     backup.count(now)?;
-    backup.cut_off = true;
+    backup.cut_off |= model.family != Family::Razer;
     Ok(dialog)
 }
 
@@ -1019,7 +1053,11 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         return Err(NotChanged::OtherKeys);
     }
     Ok(match family(backup.layout) {
-        Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Razer => {
+            let mut plan = buttons::plan(backup.layout, &backup.keys, &current.raw);
+            hall::add_to(&mut plan, &backup.stored, &current.stored);
+            plan
+        }
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Via => {
             let mut plan = via::plan(backup.layout, &backup.keys, &current.raw);
@@ -1266,6 +1304,9 @@ pub fn restore(
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
     check(model, backup)?;
     let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::Razer if hall::is(model) => {
+            Box::new(hall::Magnetic::restore(model, backup).ok_or(NotChanged::Model)?)
+        }
         Family::Razer => {
             Box::new(buttons::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }

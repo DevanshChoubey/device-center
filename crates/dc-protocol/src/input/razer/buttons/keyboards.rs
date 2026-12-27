@@ -82,6 +82,24 @@ const HUNTSMAN: &[Button] = keys![
     (108, "Num Enter", YES),
 ];
 
+/// The Huntsman V3 Pro family, without the keys that the Tenkeyless ones say they lack.
+#[rustfmt::skip]
+const V3_NO_NUMBERS: &[Button] = keys![
+    (127, "Left Win", YES), (129, "Menu", YES), (59, "Fn", FN), (80, "Home", YES), (81, "End", YES),
+];
+#[rustfmt::skip]
+const V3_TENKEYLESS: &[Button] = keys![
+    (124, "Print Screen", YES), (125, "Scroll Lock", YES), (126, "Pause", YES),
+    (127, "Left Win", YES), (129, "Menu", YES), (59, "Fn", FN), (80, "Home", YES), (81, "End", YES),
+];
+#[rustfmt::skip]
+const V3_MINI: &[Button] = small![(127, "Left Win", YES), (129, "Menu", YES), (59, "Fn", FN)];
+
+/// A keyboard of which only is asked what its keys do now: `super::super::hall` changes how they react.
+const fn v3(products: &'static [u16], keys: &'static [Button]) -> Mouse {
+    keyboard(products, 80, NOT_TRIED, keys).only_read(Profile::Now)
+}
+
 /// Another keyboard: the first of its ids is what its backups are called.
 const fn keyboard(
     products: &'static [u16],
@@ -125,4 +143,9 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
     keyboard(&[0x02C9], 80, NOT_TRIED, FULL),
     keyboard(&[0x02D4, 0x02D2], 80, NOT_TRIED, LOW_NO_NUMBERS),
     keyboard(&[0x02D7, 0x02D5], 80, NOT_TRIED, NO_NUMBERS),
+    // Huntsman V3 Pro; its Tenkeyless, Signature Edition and Low-profile; its Mini; V3 TKL 8KHz.
+    v3(&[0x02A6, 0x02CF], HUNTSMAN),
+    v3(&[0x02A7, 0x02D0, 0x02D8, 0x02E6], V3_NO_NUMBERS),
+    v3(&[0x02B0], V3_MINI),
+    v3(&[0x02E5], V3_TENKEYLESS),
 ];

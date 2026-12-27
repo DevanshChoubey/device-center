@@ -24,8 +24,8 @@ use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
     KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
-    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidMoves, Shared, Worker,
-    exchange,
+    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMoves,
+    Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -117,6 +117,12 @@ pub struct InputKeys {
     pub layer_not_tried: bool,
     /// Whether the second layer of a mouse is left alone ([`InputSnapshot::layer_unsure`]).
     pub layer_unsure: bool,
+    /// Why no key is changed in what it does, on a keyboard where only how its keys react is.
+    pub fixed: Option<&'static str>,
+    /// Whether rapid trigger is changed only while some key has it ([`InputKeys::rapid_refused`]).
+    pub rapid_needs_one: bool,
+    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]).
+    pub farthest_move: Option<PressDepth>,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -451,6 +457,9 @@ impl InputSnapshot {
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
             layer_unsure: reading.layer_unsure,
+            fixed: reading.fixed,
+            rapid_needs_one: reading.rapid_needs_one,
+            farthest_move: reading.farthest_move,
             media_not_tried: reading.media_not_tried,
             other_keys: backup
                 .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
@@ -589,6 +598,26 @@ impl InputKeys {
 
     /// Whether `requested` can be asked for, by what is known.
     pub(super) fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
+        if let KeyRequest::One(..) | KeyRequest::Macro(_) = requested
+            && let Some(why) = self.fixed
+        {
+            return Err(refused(why));
+        }
+        if let KeyRequest::Depth(_, DepthChange::Rapid(on))
+        | KeyRequest::Depths(_, DepthChange::Rapid(on)) = requested
+        {
+            let asked = |key| match requested {
+                KeyRequest::Depth(one, _) => one == key,
+                KeyRequest::Depths(keys, _) => keys.contains(key),
+                KeyRequest::One(..)
+                | KeyRequest::Macro(_)
+                | KeyRequest::Job(..)
+                | KeyRequest::PutAllBack => false,
+            };
+            if let Some(why) = self.rapid_refused(asked, on) {
+                return Err(refused(why));
+            }
+        }
         match requested {
             KeyRequest::PutAllBack => Ok(()),
             KeyRequest::Macro(position) => {
@@ -627,6 +656,35 @@ impl InputKeys {
                 self.can_react(position, change)
                     .map_err(|error| self.naming(position, error))
             }),
+        }
+    }
+
+    /// How far a key of this keyboard can be set to move for rapid trigger.
+    #[must_use]
+    pub fn move_limits(&self) -> DepthLimits {
+        let all = RapidDistances::LIMITS;
+        DepthLimits {
+            max: self.farthest_move.unwrap_or(all.max),
+            ..all
+        }
+    }
+
+    /// Why rapid trigger of the keys that `asked` names cannot be turned `on` or off, on a keyboard that has a switch for all keys and does
+    /// not tell it.
+    pub fn rapid_refused(
+        &self,
+        asked: impl Fn(KeyPosition) -> bool,
+        on: bool,
+    ) -> Option<&'static str> {
+        if !self.rapid_needs_one {
+            return None;
+        }
+        let have = || self.depths.iter().filter(|d| d.rapid);
+        if have().next().is_none() {
+            on.then_some(NONE_HAS_IT)
+        } else {
+            let last = !on && have().all(|d| asked(d.position));
+            last.then_some(LAST_KEEPS_IT)
         }
     }
 
@@ -726,7 +784,13 @@ impl InputKeys {
                 let why = super::words::unknown_distances(moves);
                 Err(refused(super::settings::reason(&why)))
             }
-            DepthChange::Distances(new) if !new.fit() => {
+            DepthChange::Distances(new)
+                if !new.fit()
+                    || [new.press, new.release]
+                        .iter()
+                        .flatten()
+                        .any(|d| !self.move_limits().contains(*d)) =>
+            {
                 Err(ApiError::InvalidValue { what: "distance" })
             }
             DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
@@ -785,6 +849,11 @@ impl Heard {
         }
     }
 }
+
+const NONE_HAS_IT: &str = "no key has rapid trigger now. Turn it on for one key in Razer Synapse first: this keyboard has another switch for all keys, and does \
+                           not say whether that is on";
+const LAST_KEEPS_IT: &str =
+    "one key must keep rapid trigger, or it could not be turned on again from here";
 
 /// Why the original of a button is not offered whose copy was made while it played a macro of this app.
 const NO_ORIGINAL: &str = "the copy of this button was made while it played a macro, so what it did before cannot be put back. Choose what it should do now";

@@ -482,6 +482,12 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         );
         lines.push(render::value_line("Older copy", &text));
     }
+    if let Some(why) = keys.fixed {
+        lines.push(render::value_line(
+            "What they do",
+            &format!("read only: {why}"),
+        ));
+    }
     if keys.memory == KeyMemory::Working && keys.offers.iter().any(|o| o.read_only.is_none()) {
         lines.push(render::value_line("", FORGETS));
     }

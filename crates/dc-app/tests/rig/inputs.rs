@@ -687,6 +687,9 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         not_tried: false,
         layer_not_tried: false,
         layer_unsure: false,
+        fixed: None,
+        rapid_needs_one: false,
+        farthest_move: None,
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),
@@ -1321,5 +1324,32 @@ pub fn q2he() -> InputSnapshot {
     };
     (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
     s.keys = Some(keys);
+    s
+}
+
+/// A Razer Huntsman V3 Pro Mini, as far as its letters: how the keys react is changed until it is unplugged, and what they do only shown.
+pub fn huntsman() -> InputSnapshot {
+    let mut s = q2he();
+    s.peripheral.name = Some("Razer Huntsman V3 Pro Mini".to_owned());
+    s.peripheral.batteries.clear();
+    let keys = s.keys.as_mut().unwrap();
+    keys.offers.truncate(26);
+    for offer in &mut keys.offers {
+        let (_, letter) = offer.name.split_once(": ").unwrap();
+        offer.name = letter.to_owned();
+    }
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(400),
+    });
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        ..KeyJobs::default()
+    };
+    (keys.depths_not_tried, keys.rapid_not_tried) = (false, false);
+    keys.fixed = Some("on this keyboard only how the keys react is changed from here");
+    keys.rapid_needs_one = true;
+    keys.farthest_move = Some(PressDepth(100));
+    keys.memory = KeyMemory::Working;
     s
 }

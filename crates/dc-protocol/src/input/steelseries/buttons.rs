@@ -523,6 +523,9 @@ impl Buttons {
             jobs: dc_core::input_keys::KeyJobs::default(),
             raw,
             raw_depths: Vec::new(),
+            fixed: None,
+            rapid_needs_one: false,
+            farthest_move: None,
             stored: Vec::new(),
             name: String::new(),
         }
