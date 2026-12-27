@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use super::*;
 use crate::input::logitech::stored::{NOT_A_MOUSE, UNKNOWN};
 use crate::input::logitech::{RESOURCE_ERROR, ROOT};
-use crate::input::{Family, find, guard, settings};
+use crate::input::{Family, find, guard, settings, unstored};
 
 const BOLT: u16 = 0xC548;
 
@@ -23,6 +23,10 @@ struct Fake {
     /// 1: the onboard profiles decide, 2: the computer.
     mode: u8,
     light: Vec<u8>,
+    /// Of every feature.
+    version: u8,
+    /// What it says it can do with the brightness.
+    bright: u8,
     /// Effect ids by index.
     effects: Vec<u16>,
     /// Whether it takes what is written.
@@ -46,6 +50,8 @@ impl Default for Fake {
             wheel: 2,
             mode: 2,
             light: vec![1, 10, 20, 30],
+            version: 0,
+            bright: 0,
             effects: vec![0, 1, 10, 3],
             obeys: true,
             written: Vec::new(),
@@ -65,7 +71,11 @@ impl Fake {
         if index == ROOT {
             return match function {
                 1 => vec![4, 5, p[2]],
-                _ => vec![self.index_of(u16::from_be_bytes([p[0], p[1]]))],
+                _ => vec![
+                    self.index_of(u16::from_be_bytes([p[0], p[1]])),
+                    0,
+                    self.version,
+                ],
             };
         }
         let feature = self.features[usize::from(index.saturating_sub(1))];
@@ -98,7 +108,7 @@ impl Fake {
             (EXTENDED_RATE, 1) => vec![0, 0b111_1111],
             // By cable 1000, by the receiver what is set.
             (EXTENDED_RATE, 2) => vec![if p[0] == 1 { self.rate_ms } else { 3 }],
-            (BRIGHTNESS, 0) => vec![0, 100, 5, 3, 0, 0],
+            (BRIGHTNESS, 0) => vec![0, 100, 5, 3 | self.bright, 0, 0],
             (BRIGHTNESS, 1) => vec![0, self.wheel],
             (REPORT_RATE, 0) => vec![0b1000_1011],
             (REPORT_RATE, 1) => vec![self.rate_ms],
@@ -539,4 +549,62 @@ proptest! {
             prop_assert!(min <= max && step > 0);
         }
     }
+}
+
+/// What a game can change.
+fn for_games(fake: &mut Fake) -> Vec<(InputField, Unstored)> {
+    unstored::of(model(BOLT), &read_of(fake))
+}
+
+#[test]
+fn a_light_is_open_to_games_only_when_its_last_byte_says_where_it_is_kept() {
+    let logo = InputField::Light(LightZone::Logo);
+    let mut old = Fake::default();
+    assert_eq!(for_games(&mut old), []);
+    let mut new = Fake {
+        version: 2,
+        ..Fake::default()
+    };
+    let open = for_games(&mut new);
+    assert!(open.contains(&(logo, Unstored::Any)), "{open:?}");
+    // Nothing says it of the resolution and the rate that the computer decides.
+    assert!(open.iter().all(|(f, _)| matches!(f, InputField::Light(_))));
+
+    let blue = Colour { r: 0, g: 0, b: 255 };
+    let to = light(LightEffect::Static, Some(blue));
+    let known = read_of(&mut new);
+    let talk = unstored::change(model(BOLT), 1, &known, &to).unwrap();
+    let said = run(talk, |q| new.answer(q));
+    assert_eq!(values(&said)[&logo], to);
+    // The last of its thirteen parameters: 0, volatile.
+    assert_eq!(new.written.len(), 1);
+    let report = &new.written[0];
+    assert_eq!(report[16], 0);
+    let frame = |bytes: Vec<u8>| crate::input::Frame::logitech(COLOR_LED_EFFECTS, bytes);
+    assert!(frame(report.clone()).unwrap().keeps_nothing());
+    // 1 and 2 would store it. The guard makes no frame of them at all.
+    for keep in [1, 2] {
+        let mut stored = report.clone();
+        stored[16] = keep;
+        assert!(frame(stored).is_err());
+    }
+    let dpi = InputSetting::Dpi(Dpi { x: 400, y: 400 });
+    assert!(unstored::change(model(BOLT), 1, &known, &dpi).is_none());
+}
+
+#[test]
+fn a_brightness_is_open_to_games_only_when_the_device_says_that_it_does_not_store_it() {
+    let field = InputField::Brightness(LightZone::Keys);
+    let mut fake = Fake {
+        features: vec![BRIGHTNESS],
+        wheel: 25,
+        ..Fake::default()
+    };
+    assert_eq!(for_games(&mut fake), []);
+    fake.bright = 0x10;
+    assert_eq!(for_games(&mut fake), [(field, Unstored::Any)]);
+    let known = read_of(&mut fake);
+    let to = InputSetting::Brightness(LightZone::Keys, 50);
+    let talk = unstored::change(model(BOLT), 1, &known, &to).unwrap();
+    assert_eq!(values(&run(talk, |q| fake.answer(q)))[&field], to);
 }

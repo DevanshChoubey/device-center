@@ -29,6 +29,7 @@ pub(super) fn dialogs_for(recording: &str) -> (Dialogs, &str) {
 pub(super) const DIALOGS: Dialogs = Dialogs {
     read,
     change,
+    for_now: |_, _, _, _| None,
     glance: |_, _, _, _| None,
     // The report that stands for the change is the one whose answer is not read.
     alters: |next| !next.read,
@@ -92,6 +93,7 @@ impl Dialog for MadeUp {
                 values,
                 not_tried: Vec::new(),
                 new_effects: Vec::new(),
+                unstored: Vec::new(),
                 stored: None,
             };
         } else if let Ok((offers, values, not_tried, new_effects)) =
@@ -102,6 +104,7 @@ impl Dialog for MadeUp {
                 values,
                 not_tried,
                 new_effects,
+                unstored: Vec::new(),
                 stored: None,
             };
         }

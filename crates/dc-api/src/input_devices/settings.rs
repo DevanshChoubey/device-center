@@ -3,16 +3,16 @@
 //! What a device said is kept for a short time only: before a change it is asked again. A change counts only when
 //! the device then says that it has the value that was asked for (rules A5, H5).
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::trial::{Opened, Trial};
-use dc_protocol::input::{Family, Model};
+use dc_protocol::input::{Family, Model, unstored};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::check::{ChangeNote, changes_something};
@@ -57,6 +57,8 @@ type ShortLook = fn(&'static Model, u8, &InUse, &[Offer]) -> Option<Box<dyn Glan
 pub(super) struct Dialogs {
     pub(super) read: fn(&'static Model, u8) -> Option<Box<dyn Dialog>>,
     pub(super) change: Change,
+    /// A change that the device does not store (`dc_protocol::input::unstored`).
+    pub(super) for_now: Change,
     pub(super) glance: ShortLook,
     /// Whether an exchange sends something that changes the device.
     pub(super) alters: fn(&dc_protocol::input::Exchange) -> bool,
@@ -70,12 +72,25 @@ impl Dialogs {
     pub(super) const REAL: Self = Self {
         read: settings::read,
         change: settings::change,
+        for_now: unstored::change,
         glance: settings::glance,
         alters: changes_something,
         fresh: FRESH,
         pace: super::live::PACE,
     };
 }
+
+/// How long a change is to last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lasts {
+    /// As the pages change it: a device that has a memory for it stores it.
+    Usual,
+    /// Until the device loses power: it must not store it. For a game, and for the program in front.
+    UntilNoPower,
+}
+
+/// Why a change is not made when the device must not store it.
+const STORES: &str = "the device may store this, so it is changed by hand only";
 
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
@@ -337,6 +352,35 @@ fn profile_lights(offers: &[Offer], model: &Model) -> BTreeMap<u8, &'static str>
     numbers.iter().filter_map(light).collect()
 }
 
+impl Shared {
+    fn stored(&self) -> std::sync::MutexGuard<'_, BTreeSet<(DeviceId, InputField)>> {
+        self.stored.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The device stored a change that it was not to store: this way of changing it is closed.
+    fn did_store(&self, known: &mut Known, slot: u8, field: InputField) {
+        if let Some(snapshot) = known.snapshots.get_mut(&slot) {
+            self.stored().insert((snapshot.peripheral.id, field));
+            self.leave_out_stored(snapshot);
+        }
+    }
+
+    fn stored_it(&self, known: &Known, slot: u8, field: InputField) -> bool {
+        let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
+        id.is_some_and(|id| self.stored().contains(&(id, field)))
+    }
+
+    fn leave_out_stored(&self, snapshot: &mut InputSnapshot) {
+        let id = snapshot.peripheral.id;
+        if let Some(settings) = &mut snapshot.settings {
+            let stored = self.stored();
+            settings
+                .unstored
+                .retain(|(field, _)| !stored.contains(&(id, *field)));
+        }
+    }
+}
+
 impl InputSettings {
     /// The device cannot be asked as of `now`: nothing here is current any more (rule A2).
     pub(super) fn are_old(&mut self, now: Timestamp) {
@@ -367,12 +411,16 @@ impl InputSettings {
             }
             values.insert(field, reading);
         }
+        let unstored = unstored::of(model, said);
+        let fields = unstored.iter().map(|(field, _)| *field);
         Self {
+            unstored_tried: fields.filter(|f| unstored::was_tried(model, *f)).collect(),
             offers: said.offers.clone(),
             values,
             profile_lights: profile_lights(&said.offers, model),
             not_tried: said.not_tried.clone(),
             new_effects: said.new_effects.clone(),
+            unstored,
             light_traits: settings::light_traits(model, said),
             left_out: settings::left_out(model),
         }
@@ -498,9 +546,10 @@ impl Worker {
         &mut self,
         id: DeviceId,
         setting: &InputSetting,
+        lasts: Lasts,
     ) -> Result<WriteOutcome, ApiError> {
         let mut note = ChangeNote::of(setting);
-        let outcome = self.set_noted(id, setting, &mut note);
+        let outcome = self.set_noted(id, setting, lasts, &mut note);
         note.ended(&outcome);
         self.changes.insert(id, note);
         if outcome == Ok(WriteOutcome::Confirmed) {
@@ -513,6 +562,7 @@ impl Worker {
         &mut self,
         id: DeviceId,
         setting: &InputSetting,
+        lasts: Lasts,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let shared = Arc::clone(&self.shared);
@@ -533,7 +583,7 @@ impl Worker {
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;
         }
-        desk.change(known, slot, setting, note)
+        desk.change(known, slot, setting, lasts, note)
     }
 }
 
@@ -646,6 +696,7 @@ impl Desk<'_> {
                         known.interface.model,
                         now,
                     ));
+                    self.shared.leave_out_stored(snapshot);
                 }
                 let read = Read {
                     light: heard.light,
@@ -713,12 +764,44 @@ impl Desk<'_> {
         self.give_up(known, slot, Fault::Hid(error))
     }
 
+    /// The conversation that changes `setting`, and whether it writes a stored profile.
+    fn way(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        setting: &InputSetting,
+        lasts: Lasts,
+    ) -> Result<(Box<dyn Dialog>, bool), ApiError> {
+        let field = setting.field();
+        let Some(read) = known.read.get(&slot) else {
+            return Err(ApiError::StateUnknown {
+                feature: name_of(field),
+            });
+        };
+        let model = known.interface.model;
+        if lasts == Lasts::UntilNoPower {
+            let open = !self.shared.stored_it(known, slot, field);
+            let dialog = open.then(|| (self.dialogs.for_now)(model, slot, &read.settings, setting));
+            let dialog = dialog
+                .flatten()
+                .ok_or(ApiError::Refused { reason: STORES })?;
+            return Ok((dialog, false));
+        }
+        if settings::is_stored(&read.settings, setting) {
+            let settings = read.settings.clone();
+            return Ok((self.stored_change(known, slot, &settings, setting)?, true));
+        }
+        let dialog = (self.dialogs.change)(model, slot, &read.settings, setting);
+        Ok((dialog.ok_or(not_taken(setting))?, false))
+    }
+
     /// Makes one change, which the device in `slot` offers by what it said a moment ago.
     fn change(
         &self,
         known: &mut Known,
         slot: u8,
         setting: &InputSetting,
+        lasts: Lasts,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let (model, field) = (known.interface.model, setting.field());
@@ -728,13 +811,7 @@ impl Desk<'_> {
             });
         };
         allowed(&read.settings.offers, setting, model)?;
-        let stored = settings::is_stored(&read.settings, setting);
-        let dialog = if stored {
-            let settings = read.settings.clone();
-            self.stored_change(known, slot, &settings, setting)?
-        } else {
-            (self.dialogs.change)(model, slot, &read.settings, setting).ok_or(not_taken(setting))?
-        };
+        let (dialog, stored) = self.way(known, slot, setting, lasts)?;
         if let Some(reading) = known
             .snapshots
             .get_mut(&slot)
@@ -754,7 +831,11 @@ impl Desk<'_> {
         let refused = offer
             .filter(|_| value.as_ref() != Some(setting))
             .and_then(|o| o.read_only.as_deref().map(reason));
-        if let Some(offer) = offer {
+        if refused == Some(super::STORED_ALL_THE_SAME) {
+            self.shared.did_store(known, slot, field);
+        }
+        // Then only the way that stores nothing is closed; by hand it is changed as before.
+        if let Some(offer) = offer.filter(|_| lasts == Lasts::Usual) {
             known.offer_is(slot, offer);
         }
         if field == InputField::Profile

@@ -105,7 +105,12 @@ impl Item {
             Self::Bluetooth(setting) if noise_control(setting) => Memory::Often,
             // Lost, because the computer sets it again at every connection. Where the mouse keeps it, nobody says.
             Self::Input(InputSetting::ScrollReversed(_)) => Memory::MayBeStored,
-            Self::Input(_) if kept == Some(false) => Memory::NotStored,
+            Self::Input(_)
+            | Self::Headset(HeadsetSetting::Sidetone(_) | HeadsetSetting::Equalizer(_))
+                if kept == Some(false) =>
+            {
+                Memory::NotStored
+            }
             Self::Input(_) | Self::Bluetooth(_) | Self::Headset(_) | Self::Key { .. } => {
                 Memory::MayBeStored
             }

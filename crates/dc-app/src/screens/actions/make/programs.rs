@@ -31,7 +31,7 @@ pub(super) const NOTE: &str = "Each line is handed over as it is, also with spac
 const LIST: f32 = 300.0;
 const ROW: f32 = 34.0;
 /// The most letters of the search.
-pub(super) const SEARCH_LETTERS: usize = 100;
+pub(in crate::screens) const SEARCH_LETTERS: usize = 100;
 
 /// The rows under "What to open".
 pub(super) fn show(

@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use dc_core::ReadError;
-use dc_core::input::{Dpi, DpiStages, InputSetting};
+use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, Unstored};
 use proptest::prelude::*;
 
 use super::*;
 use crate::input::settings::{Dialog, Settings, change, read};
+use crate::input::unstored;
 
 /// A mouse that keeps what is written to it.
 struct Mouse {
@@ -288,4 +289,20 @@ proptest! {
         }
         prop_assert!(dialog.settings().offers.iter().all(|o| o.read_only.is_some()));
     }
+}
+
+#[test]
+fn only_the_stages_of_the_nightsword_are_open_to_games() {
+    let open = |mouse: &mut Mouse, model: &'static Model| {
+        let known = mouse.play(read(model, 0).unwrap());
+        (unstored::of(model, &known), known)
+    };
+    let nightsword = MODELS.iter().find(|m| m.product == 0x1B5C).unwrap();
+    let mut mouse = Mouse::nightsword();
+    let (all, known) = open(&mut mouse, nightsword);
+    assert_eq!(all, [(InputField::DpiStages, Unstored::Any)]);
+    let wanted = stages(&[400, 800], 0);
+    let after = mouse.play(unstored::change(nightsword, 0, &known, &wanted).unwrap());
+    assert_eq!(after.values, [(wanted.field(), Ok(wanted))]);
+    assert_eq!(open(&mut Mouse::ironclaw(), &MODELS[0]).0, []);
 }

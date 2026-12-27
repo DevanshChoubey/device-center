@@ -830,6 +830,7 @@ impl Dialog for Talk {
             values,
             not_tried,
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }

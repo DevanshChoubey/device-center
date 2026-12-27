@@ -9,7 +9,8 @@
 //! changed in that profile (`in_profile`), and only with a copy of it.
 
 use dc_core::input::{
-    Colour, Dpi, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    Colour, Dpi, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer, Unstored,
+    WheelMode,
 };
 use dc_core::{ReadError, Timestamp};
 
@@ -56,6 +57,8 @@ pub(super) struct Talk {
     change: Option<InputSetting>,
     /// The profile the change may be stored in: there is a copy of it.
     copy: Option<Copied>,
+    /// The change is to be gone with the power: of the resolutions only those of the steps can be chosen then.
+    for_now: bool,
 }
 
 /// A part of the resolutions of a sensor: its first, its last and what is between two of them.
@@ -261,6 +264,7 @@ impl Talk {
             line: Line::new(model, slot)?,
             change,
             copy: None,
+            for_now: false,
         })
     }
 
@@ -385,6 +389,7 @@ impl Talk {
             Way::InProfile(held) => {
                 let now = self.dpi_now(0)?;
                 round = self.step_in_use(held, &mut offer, now)?;
+                steps_can_be_chosen(out, &offer);
             }
             Way::None(_) => {}
         }
@@ -479,6 +484,7 @@ impl Talk {
         {
             let now = self.extended_dpi_now(0, bits)?;
             round = self.step_in_use(held, &mut offer, now)?;
+            steps_can_be_chosen(out, &offer);
         } else if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer)
             && let Ok(before) = self.line.call(EXTENDED_DPI, 5, vec![SENSOR, 0, 0])?
         {
@@ -674,9 +680,10 @@ impl Talk {
         let Ok(info) = self.line.call(BRIGHTNESS, 0, vec![0; 3])? else {
             return Ok(());
         };
-        // Highest, steps, what it can (bit 2: on and off apart), lowest.
+        // Highest, steps, what it can (bit 2: on and off apart, bit 4: it does not store what is set), lowest.
         let steps = info.get(2).copied().unwrap_or(0) & 0x0F;
-        let apart = info.get(3).copied().unwrap_or(0) & 4 != 0;
+        let can = info.get(3).copied().unwrap_or(0);
+        let apart = can & 4 != 0;
         if word(&info, 0) != 100 || steps < 2 || apart {
             return Ok(());
         }
@@ -687,6 +694,9 @@ impl Talk {
             read_only: None,
             kept: true,
         };
+        if can & 0x10 != 0 {
+            out.unstored.push((field, Unstored::Any));
+        }
         let mut round = 0;
         if let Some(InputSetting::Brightness(_, percent)) = self.wanted_of(&offer) {
             let _ = self.line.call(BRIGHTNESS, 2, vec![0, *percent, 0])?;
@@ -783,6 +793,11 @@ impl Talk {
             read_only: profiles.then(|| PROFILE_LIGHTS.to_owned()),
             kept: true,
         };
+        // From version 2 on the last byte of a change says where it is kept, and 0 is: not in the device.
+        let version = self.line.version(COLOR_LED_EFFECTS)?;
+        if offer.read_only.is_none() && version.is_some_and(|v| v >= 2) {
+            out.unstored.push((offer.field, Unstored::Any));
+        }
         if let Some(InputSetting::Light(_, light)) = self.wanted_of(&offer)
             && let Some(effect) = effects.iter().find(|e| e.kind == light.effect)
             && let Some(params) = light_params(zone, *effect, *light)
@@ -881,6 +896,13 @@ impl Talk {
             self.lights(out)?;
         }
         Ok(())
+    }
+}
+
+/// One of the steps that the mouse has stored can be chosen, as its own button does, without storing anything.
+fn steps_can_be_chosen(out: &mut Settings, offer: &Offer) {
+    if offer.read_only.is_none() {
+        out.unstored.push((offer.field, Unstored::Steps));
     }
 }
 
@@ -986,6 +1008,21 @@ pub(crate) fn change(
         return None;
     }
     Some(Box::new(Talk::new(model, slot, Some(setting.clone()))?))
+}
+
+/// Changes `setting` in the form that the device does not store ([`super::super::unstored`]). It is known already that this device
+/// has such a form of it.
+pub(crate) fn change_for_now(
+    model: &'static Model,
+    slot: u8,
+    setting: &InputSetting,
+) -> Option<Box<dyn Dialog>> {
+    if !sendable(setting) {
+        return None;
+    }
+    let mut talk = Talk::new(model, slot, Some(setting.clone()))?;
+    talk.for_now = true;
+    Some(Box::new(talk))
 }
 
 /// Changes `setting` in the stored profile that `copy` is of, which must still be the one in use.

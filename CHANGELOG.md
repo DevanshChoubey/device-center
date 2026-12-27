@@ -5,10 +5,31 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- Games: another DPI, light or noise control while a game runs, and the values from before when it ends. Under Settings, Games: "Add a game" shows the games of Steam and those in the
+  menu of the computer, or takes one that you start once. It works on GNOME with Wayland too, where scenes cannot follow the program in front. Off until you turn it on in a game; then Device
+  Center looks every 5 seconds at the names of the programs you have running, and of a game from Steam at its number, and keeps none of it. Only what a device is known not to store can change with a
+  game; the page says "By hand only" for the rest. The old values are on the disk first, and go back when the game ends, when Device Center is closed, or at the next start after a crash. What you
+  change yourself meanwhile stays. Not possible in the Flatpak. Tried on Linux without devices; on Windows and macOS not at all. No change was tried on a real device.
+- What a game can change, each with a source that the device does not store it: on the Razer Basilisk V3, V3 Pro and V3 Pro 35K the DPI and the lights, on the V3 35K the DPI; on Logitech mice with profiles of
+  their own one of the DPI steps in the mouse, or another of its profiles; the lights of Logitech devices that say where a light is kept; the light of keyboards with VIA; the polling rate of the SteelSeries
+  Rival 3 Gen 2 and of the Aerox 9 Wireless by its receiver; the brightness of the Apex 3 TKL; the DPI stages of the Corsair Nightsword RGB; sidetone and preset of the Astro A50 of 2016 and 2019; the noise
+  control of headphones. Such a change is sent in the form that the device does not store. The Razer mice are asked afterwards whether they stored it: if so, the old value goes back and the game is
+  switched off.
+- `dcx scene list` shows the games and what each does, and the file of `dcx scene export` and `import` has them.
+
 ### Fixed
 
 - A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
-  of a Logitech mouse, because nobody says where the mouse keeps it. Both are now set by hand only, as the page of the scene says. Not checked on a real device.
+  of a Logitech mouse, because nobody says where the mouse keeps it. The light now changes without that command; the scroll direction is set by hand only, as the page of the scene says. Not checked on a real device.
+
+### Changed
+
+- A scene that switches by the program in front changes only what a device is known not to store, the same list as for games. So it can now change the DPI and the lights of the Basilisk mice named there, and it no
+  longer changes these, for which nobody has shown it or the sources disagree; the page of the scene says "By hand only": the settings of the SteelSeries Aerox 3 Wireless Gen 2, Rival Pro, Rival 3 Wireless and Rival 3
+  Wireless Gen 2, those of the Aerox 9 but for the polling rate by its receiver, the brightness of the
+  Rival 3 Gen 2, the polling rate of the Prime Mini, the settings of the ATK A9 Ultimate, the DPI stages of the Corsair Ironclaw RGB, and whether the profiles of a Logitech mouse count. By hand all of them work as before.
 
 ## 0.1.30
 
@@ -153,6 +174,7 @@ so, and a change counts only when the device confirms it.
 - SteelSeries Aerox 9 Wireless WoW Edition: the polling rate and the buttons are no longer shown or changed. Its firmware handles them in another way
   than the plain Aerox 9, so a wrong value could not be noticed. DPI stages, brightness and battery work as before.
 
+
 ### Fixed
 
 - Windows: the app and `dcx` start on a Windows without the Visual C++ Redistributable. Before, they could stop with a message that VCRUNTIME140.dll is
@@ -232,6 +254,7 @@ so, and a change counts only when the device confirms it.
 - Noise control of the OnePlus Nord Buds 2 is only shown: the sources disagree on its values.
 - `dcx input keys --json` names what a button does to the mouse, such as "dpi-next", where it said {"other":"dpi"}.
 
+
 ### Fixed
 
 - `dcx` has the same room for its work on every system: Windows gives a program little, and some commands came close to it.
@@ -248,6 +271,7 @@ so, and a change counts only when the device confirms it.
   beside Search, on every page, with the number of notices on it. Each notice can be cleared, or all at once. Clearing only hides the notice: device
   pages and the Batteries page stay as they are, and it comes back when the same thing happens again.
 - A version can now come without files for Intel Macs, when they could not be built. The app on an Intel Mac then stays on the version it has.
+
 
 ### Fixed
 
@@ -301,6 +325,7 @@ so, and a change counts only when the device confirms it.
 - Corsair Nightsword RGB: it can have 1 to 5 DPI stages. Before, their number stayed as it was. Not checked on a real device by us.
 - A mouse or keyboard that can forget a change when it is switched off or unplugged says so beside every setting it is true for, and on the
   page of its buttons. `dcx input` says it too, and has it in its JSON as `kept`.
+
 
 ### Fixed
 
@@ -360,6 +385,7 @@ V3 Pro by its receiver, and the lights of a MonsGeek M1 V5 TMR. Everything else 
 - The app is no longer "no network at all": the update check is its one use of the network.
 - Settings: the row "Diagnostics log", which opened nothing, is gone.
 
+
 ### Fixed
 
 - OnePlus Nord Buds 4 that never say which model they are (issue 207) showed their battery and nothing else. Earbuds of this family
@@ -385,6 +411,7 @@ section was.
 - A MonsGeek or Akko keyboard says itself which model it is, through its receiver.
 - The Linux packages install a second udev rule that opens exactly these devices to the logged-in user, and of each only the
   one USB interface that is asked.
+
 
 ### Fixed
 
@@ -428,6 +455,7 @@ Nothing in this section was checked on a real device by us.
 
 - The Flatpak may talk to UPower on the system bus, to read these batteries.
 - A device's main page has a back button to Home at its top left.
+
 
 ### Fixed
 
@@ -505,6 +533,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - When something else keeps closing a device's control channel, Device Center reconnects more and more slowly.
 - Flatpak: the tray, low battery alerts and pausing players work; opening at login says it is not available. AirPods
   and Beats do not work there, because that needs the network permission.
+
 
 ### Fixed
 
@@ -600,6 +629,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   capabilities list gesture changes. Its low latency and find my earbuds stay unsupported. Not
   checked on a real device.
 
+
 ### Fixed
 
 - OPPO Enco Air5: an Off or Transparency report of the noise control was read as an invalid value,
@@ -661,12 +691,14 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - When another app holds the control channel of headphones, `dcx` now says "the headphones'" and not
   "the earbuds'", also for Galaxy, Pixel, OPPO, Cambridge, Xiaomi, Sennheiser, AirPods and Edifier.
 
+
 ### Fixed
 
 - Soundcore Liberty 4 NC: an earbud that is not connected now shows "not reported". Before, it could
   show its last level, even 100 %. Not checked on a real device.
 
 ## 0.1.15
+
 
 ### Fixed
 
@@ -697,6 +729,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   it, one at a time. Not checked on a real device.
 
 ## 0.1.13
+
 
 ### Fixed
 
@@ -730,6 +763,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   or health data. Each run starts with a line naming the version. The file is capped at 1 MiB;
   when full it moves to `render.log.1`, so both files together stay at about 2 MiB.
 
+
 ### Fixed
 
 - Windows: a connected Sony headphone (reported with a WH-1000XM4) showed as "not recognised"
@@ -755,6 +789,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply
   (the reply also carries the buds' Bluetooth addresses, which are dropped). Checked with `dcx`
   on Galaxy Buds Pro (macOS 26, 2026-12-09); the other models are not yet checked.
+
 
 
 ### Fixed
@@ -802,6 +837,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ## 0.1.10
 
+
 ### Fixed
 
 - macOS: connected Galaxy Buds Pro were not listed. macOS can store a device's service class list
@@ -818,6 +854,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   Both programs and the installer now carry their product name and version in their Properties.
 
 ## 0.1.9
+
 
 ### Fixed
 
@@ -931,6 +968,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
   shows the battery and points at `dcx`.
 
+
 ### Fixed
 
 - A codec switch or a microphone change the sound system never answered left the page waiting for good. After 15
@@ -1004,6 +1042,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Licence: now AGPL-3.0-or-later, because some of the Sony and Nothing code ported from BudsLink traces through
   it to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl). Releases up to 0.1.6 were labelled GPL-3.0-or-later.
 
+
 ### Fixed
 
 - Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
@@ -1039,6 +1078,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   BudsLink. Factory reset, firmware update, test modes, ringing and unpairing are refused. Where
   sources disagree about a model, that feature is off or read-only there and `dcx` says why
   (`docs/nothing-id-audit.md`).
+
 
 ### Fixed
 
@@ -1086,6 +1126,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Keyboard focus is visible: every control shows a 2 pt ring in the focus colour when focus
   moves with Tab or the arrow keys (a mouse click shows none). Tab starts on Home; the window
   buttons are the last stops, so a stray Tab and Enter no longer closes the app.
+
 
 ### Fixed
 
@@ -1145,6 +1186,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 ### Changed
 
 - Home: a device that is not connected shows its status line only, no empty battery bars.
+
 
 ### Fixed
 

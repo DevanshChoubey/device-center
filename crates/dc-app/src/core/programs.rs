@@ -83,7 +83,9 @@ impl AppCore {
         }
         self.drop_what_nobody_waits_for();
         // One that the person put on comes first, to its end.
-        if on && self.scenes.running().is_none_or(|r| r.by() == By::Program) {
+        // While a game is on, what its devices do is the game's.
+        if on && !self.games.is_on() && self.scenes.running().is_none_or(|r| r.by() == By::Program)
+        {
             let due = self.programs.switcher.due(now);
             changed |=
                 due.is_some_and(|name| self.put_on(Group::Scenes, &name, By::Program, false));
@@ -175,7 +177,8 @@ impl AppCore {
 
     /// When a scene has to be put on, or the next change of one that waits, from now.
     pub(super) fn programs_due_in(&self) -> Option<Duration> {
-        let waits = self.scenes.running().is_some_and(|r| r.by() == By::Program);
+        let waits =
+            self.scenes.running().is_some_and(|r| r.by() == By::Program) || self.games.only_waits();
         let rested = self.programs.changed.values().filter(|_| waits);
         let rested = rested.map(|at| at.as_millis().saturating_add(REST_MS));
         let scene = self.programs.switcher.due_at().map(Timestamp::as_millis);

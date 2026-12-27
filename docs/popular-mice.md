@@ -233,7 +233,7 @@ G HUB's list is from GH's inventory, which cites Logitech's own manual and suppo
 | Macros without repeat | yes, also in the mouse (4) | yes, also in the mouse on some | built 2026-12-25, not tried by us | the mouse | [stored-macros.md](research/stored-macros.md). Only new macros in free places; `06/0A` stays on `NEVER_SENT` |
 | Macros that repeat, toggle, or have steps for press, hold and release; text; start a program | yes (4) | yes | missing | the app | below, "A program that runs" |
 | Double click, turbo button | by a macro | yes | missing | the mouse (Razer `0B`, `0E`) | two sources (FN, RT). Left out: some games treat it as cheating |
-| Profiles that switch by the program in front | yes (6.1) | yes | missing | the app | below |
+| Profiles that switch by the program in front | yes (6.1) | yes | scenes, and since 2026-12-27 settings while a game runs, for what a mouse does not store; not tried by us | the app | [research/games.md](research/games.md) |
 | Actions of other programs (OBS, Discord) | yes (2.1) | by modules | missing | the app | another program's interface for each |
 | Lua scripts | yes (7) | – | missing | the app | out of scope |
 | Lights by screen, sound or game; the same on every device; Windows Dynamic Lighting | yes (5) | Chroma | missing | the app | takes the lights over (8071 is on `NEVER_SENT`). One light for all devices that stays in them: later, in the app |

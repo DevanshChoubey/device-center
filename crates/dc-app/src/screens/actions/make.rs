@@ -23,6 +23,8 @@ use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 mod programs;
 
+pub(in crate::screens) use programs::SEARCH_LETTERS;
+
 /// The row of the name, and its field.
 pub const NAME: &str = "Name";
 /// The row of the kind.
@@ -166,7 +168,7 @@ fn frame(pal: &Palette) -> egui::Frame {
 }
 
 /// A field of one line; what is in it after a key was pressed.
-fn field(
+pub(in crate::screens) fn field(
     ui: &mut Ui,
     name: &str,
     now: &str,
@@ -184,7 +186,7 @@ fn field(
         .frame(egui::Frame::NONE)
         .font(font)
         .text_color(pal.text)
-        .hint_text(if most == programs::SEARCH_LETTERS {
+        .hint_text(if most == SEARCH_LETTERS {
             hint
         } else {
             "".into()

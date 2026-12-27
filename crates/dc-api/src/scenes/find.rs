@@ -11,7 +11,7 @@ use super::item::Item;
 use super::words::{self, BANDS, EQUALIZER, LEVEL, NOISE, sennheiser_band};
 use crate::bose::{BoseReadings, BoseSetting};
 use crate::edifier::EdifierSetting;
-use crate::headsets::{HeadsetSetting, HeadsetSnapshot, HeadsetState};
+use crate::headsets::{Base, HeadsetSetting, HeadsetSnapshot, HeadsetState};
 use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
 use crate::input_devices::{
     InputKeys, InputSettings, InputSnapshot, InputState, KeyAction, KeyChange,
@@ -66,8 +66,33 @@ pub struct Found {
     pub title: String,
     /// What the device says now.
     pub now: Result<Item, Gap>,
-    /// What the device's offer says of its memory ([`Item::memory`]).
-    pub kept: Option<bool>,
+    /// Whether it can be changed without the device storing it.
+    pub for_now: ForNow,
+    /// Whether somebody is known to have changed it so on this model.
+    pub tried_for_now: bool,
+}
+
+/// Which values a setting can be given without the device storing them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForNow {
+    /// None: it stores them, or nobody knows.
+    No,
+    /// Every one it takes.
+    Any,
+    /// Only these, which it has stored already.
+    OneOf(Vec<Item>),
+}
+
+impl Found {
+    /// Whether the device may store `item`, another value of this setting ([`Item::memory`]).
+    #[must_use]
+    pub fn kept(&self, item: &Item) -> Option<bool> {
+        Some(match &self.for_now {
+            ForNow::No => true,
+            ForNow::Any => false,
+            ForNow::OneOf(all) => !all.contains(item),
+        })
+    }
 }
 
 /// The value the device confirmed, if it is current.
@@ -130,7 +155,8 @@ impl Finder<'_> {
         self.list.push(Found {
             title: title.to_owned(),
             now,
-            kept: None,
+            for_now: ForNow::No,
+            tried_for_now: false,
         });
     }
 }
@@ -669,6 +695,12 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     if s.state != HeadsetState::On {
         return Vec::new();
     }
+    // The base of an A50 of the third or fourth generation has a live and a saved value of each, and only the command `61`, which we
+    // never send, copies one to the other (docs/headset-id-audit.md, OA: a reading of Astro Command Center, official).
+    let live = match s.base {
+        Base::Forgets | Base::ForgetsAndCannotTell => ForNow::Any,
+        Base::Plain | Base::CannotTell => ForNow::No,
+    };
     let take = |reading: &Reading<WriteState<u8>>, to: &dyn Fn(u8) -> HeadsetSetting| {
         if matches!(reading, Reading::Unsupported { .. }) {
             return None;
@@ -676,7 +708,12 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
         Some(Found {
             title: words::title(&Item::Headset(to(0))),
             now: current(reading).map(|v| Item::Headset(to(*v))),
-            kept: None,
+            for_now: match to(0) {
+                HeadsetSetting::Sidetone(_) | HeadsetSetting::Equalizer(_) => live.clone(),
+                HeadsetSetting::PowerOff(_) | HeadsetSetting::Extra(..) => ForNow::No,
+            },
+            // On real ones of both generations (HA, OA).
+            tried_for_now: live == ForNow::Any,
         })
     };
     let all = [
@@ -723,20 +760,28 @@ fn settings(s: &InputSettings) -> Vec<Found> {
         Some(Found {
             title: field_title(offer.field),
             now,
-            kept: Some(offer.kept || is_saved(s, offer.field)),
+            for_now: for_now(s, offer.field),
+            tried_for_now: s.unstored_tried.contains(&offer.field),
         })
     };
     s.offers.iter().filter_map(one).collect()
 }
 
-/// Whether a change of `field` ends with a command that writes the device's memory, although its offer says that the change
-/// can be lost: the light of a VIA keyboard up to version 10. `09` keeps it (QMK 0.18.17, `quantum/via.c` L332-L341), and the
-/// offer only says that nobody showed it to be there after unplugging. No other device has a light as a whole that can be lost.
-fn is_saved(s: &InputSettings, field: crate::input_devices::InputField) -> bool {
-    use crate::input_devices::{InputField, LightZone};
-    let whole = InputField::Light(LightZone::Whole);
-    (field == whole || field == InputField::Brightness(LightZone::Whole))
-        && s.offers.iter().any(|o| o.field == whole)
+/// Which values of `field` it does not store, as the protocol knows it of the model or the device says itself.
+fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow {
+    use crate::input_devices::{InputField, InputSetting, Unstored};
+    match s.unstored.iter().find(|(f, _)| *f == field) {
+        None => ForNow::No,
+        Some((_, Unstored::Any)) => ForNow::Any,
+        Some((_, Unstored::Steps)) => {
+            let steps = s.values.get(&InputField::DpiStages).map(current);
+            let Some(Ok(InputSetting::DpiStages(steps))) = steps else {
+                return ForNow::No;
+            };
+            let dpi = |d: &crate::input_devices::Dpi| Item::Input(InputSetting::Dpi(*d));
+            ForNow::OneOf(steps.stages.iter().map(dpi).collect())
+        }
+    }
 }
 
 /// The title of a setting whose value is not known.
@@ -822,7 +867,8 @@ pub(super) fn keys_of(s: &InputSnapshot) -> Vec<Found> {
         Some(Found {
             title: key_title(keys, position),
             now: Ok(Item::Key { position, does }),
-            kept: None,
+            for_now: ForNow::No,
+            tried_for_now: false,
         })
     };
     keys.changed.iter().filter_map(one).collect()

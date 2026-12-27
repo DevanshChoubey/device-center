@@ -400,6 +400,16 @@ pub struct Offer {
     pub kept: bool,
 }
 
+/// How a setting can be made to last until the device loses power, without being stored in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unstored {
+    /// With every value that its offer takes.
+    Any,
+    /// Only by choosing one of the DPI steps that the device has stored already.
+    Steps,
+}
+
 /// For [`Limits::Dpi`] of an older version, which did not say.
 fn one() -> u8 {
     1

@@ -135,6 +135,36 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a change of what a Razer mouse does now, which it does not store, for a model of which that is known
+    /// ([`super::unstored`]). [`Self::new`] refuses these: every other change goes to a stored profile.
+    ///
+    /// # Errors
+    /// [`Refused`] for another mouse, or when it is no such change.
+    pub fn razer_for_now(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = super::unstored::razer_command(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Whether the device stores nothing because of it: it only asks, or is a change in the form that is not stored
+    /// ([`super::unstored`]). Only such ones are sent for a game or for the program in front.
+    #[must_use]
+    pub fn keeps_nothing(&self) -> bool {
+        match self.listed.purpose {
+            Purpose::Ask => true,
+            Purpose::Change { .. } => self.family().is_some_and(|f| {
+                super::unstored::is_not_stored(f, self.listed.command, &self.bytes)
+            }),
+            Purpose::Unread => false,
+        }
+    }
+
+    /// The family whose list has its command.
+    fn family(&self) -> Option<Family> {
+        let mut all = FAMILIES.into_iter();
+        all.find(|f| sent(*f).iter().any(|s| std::ptr::eq(s, self.listed)))
+    }
+
     /// Checks a change of the sleep time of a Razer keyboard that takes longer times than the others. [`Self::new`] refuses them.
     ///
     /// # Errors
@@ -223,6 +253,18 @@ impl Frame {
     }
 }
 
+const FAMILIES: [Family; 9] = [
+    Family::Razer,
+    Family::RongYuan,
+    Family::Logitech,
+    Family::SteelSeries,
+    Family::Corsair,
+    Family::CorsairNxp,
+    Family::Via,
+    Family::Atk,
+    Family::Mchose,
+];
+
 /// What is sent to a family.
 #[must_use]
 pub fn sent(family: Family) -> &'static [Sent] {
@@ -288,18 +330,6 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
 mod tests {
     use super::*;
     use crate::sources::{basis, official};
-
-    const FAMILIES: [Family; 9] = [
-        Family::Razer,
-        Family::RongYuan,
-        Family::Logitech,
-        Family::SteelSeries,
-        Family::Corsair,
-        Family::CorsairNxp,
-        Family::Via,
-        Family::Atk,
-        Family::Mchose,
-    ];
 
     /// VIA: the LED matrix. These three were opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree,
     /// without a record of a real keyboard: `docs/research/unblock.md`. Nothing else may be added here.

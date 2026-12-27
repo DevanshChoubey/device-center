@@ -109,6 +109,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         .status()
         .and_then(crate::view::updates::home_line);
     let scenes = (!core.scenes.library().scenes.is_empty()).then_some(core);
+    let game = super::games::on_home(core).then_some(core);
     let put_right = super::input::trial::banner(ui, core, None, svgs, pal)
         .or(super::buds_trial::banner(ui, core, None, svgs, pal));
     let asked = draw(
@@ -116,7 +117,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         &view,
         core.devices(),
         counted,
-        (&settings, update, scenes, core.has_lights()),
+        (&settings, update, (game, scenes), core.has_lights()),
         svgs,
         pal,
     );
@@ -130,12 +131,12 @@ struct SettingsButton {
     error: Option<String>,
 }
 
-/// What stands around the cards: that button, the line for a newer version, the scenes when there are any, and whether
+/// What stands around the cards: that button, the line for a newer version, the game that is on, the scenes when there are any, and whether
 /// there are lights for the row of one colour.
 type Around<'a> = (
     &'a SettingsButton,
     Option<UpdateLine>,
-    Option<&'a AppCore>,
+    (Option<&'a AppCore>, Option<&'a AppCore>),
     bool,
 );
 
@@ -146,7 +147,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
-    (settings, update, scenes, lights): Around<'_>,
+    (settings, update, (game, scenes), lights): Around<'_>,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -159,6 +160,13 @@ fn draw(
     let first_run = counted && view.is_first_run();
     head(ui, &view.head, counted && !first_run, pal);
     let mut intent = update.and_then(|line| update_line(ui, line, svgs, pal));
+    if let Some(core) = game {
+        ui.add_space(UPDATE_LINE_TOP);
+        let width = two_cards(ui.available_width());
+        group_of(ui, width, pal, |ui| {
+            intent = super::games::home_row(ui, core, svgs, pal).or(intent.take());
+        });
+    }
     if let Some(core) = scenes {
         ui.add_space(UPDATE_LINE_TOP);
         let width = two_cards(ui.available_width());
@@ -834,7 +842,7 @@ mod tests {
                             &view,
                             &devices,
                             counted,
-                            (&panel, None, None, false),
+                            (&panel, None, (None, None), false),
                             &mut svgs,
                             &pal,
                         ) {

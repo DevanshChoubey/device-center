@@ -88,7 +88,7 @@ impl Turn {
         Some(Self::with(command, transaction, frame, 1))
     }
 
-    fn with(command: Command, transaction: u8, frame: Frame, sends: u8) -> Self {
+    pub(super) fn with(command: Command, transaction: u8, frame: Frame, sends: u8) -> Self {
         Self {
             command,
             transaction,
@@ -476,6 +476,7 @@ impl Dialog for Read {
             offers,
             values,
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }
@@ -875,6 +876,7 @@ impl Dialog for Change {
             offers,
             values: vec![(field, self.value.clone())],
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }

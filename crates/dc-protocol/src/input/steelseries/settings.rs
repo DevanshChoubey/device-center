@@ -1079,6 +1079,7 @@ impl Dialog for Talk {
             values: self.values.clone(),
             not_tried: not_tried(self.model, &self.all),
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }

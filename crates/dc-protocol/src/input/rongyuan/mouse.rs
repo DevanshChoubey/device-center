@@ -708,6 +708,7 @@ impl Dialog for Talk {
             not_tried: offers.iter().filter(new).map(|o| o.field).collect(),
             offers,
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }

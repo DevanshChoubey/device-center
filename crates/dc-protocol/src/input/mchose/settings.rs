@@ -358,6 +358,7 @@ impl Dialog for Talk {
             not_tried: changeable.map(|o| o.field).filter(|f| !tried(*f)).collect(),
             new_effects: Vec::new(),
             stored: None,
+            unstored: Vec::new(),
         }
     }
 }

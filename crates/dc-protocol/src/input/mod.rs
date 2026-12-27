@@ -26,6 +26,7 @@ pub mod settings;
 pub mod steelseries;
 pub mod trial;
 pub mod unread;
+pub mod unstored;
 pub mod via;
 
 pub use guard::Frame;

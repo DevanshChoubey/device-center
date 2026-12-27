@@ -3,6 +3,7 @@
 use dc_core::DeviceId;
 
 use super::file::FileError;
+use super::game::{Sign, valid_sign};
 use super::item::{Item, Reach};
 use super::models::{fits, in_range, known};
 use super::words;
@@ -31,11 +32,13 @@ pub enum Group {
     Keys,
     /// Equalizers. By hand only.
     Equalizers,
+    /// What the devices do while a game runs. By the game only, and the values from before go back when it ends.
+    Games,
 }
 
 impl Group {
     /// Every group, in the order they are shown.
-    pub const ALL: [Self; 3] = [Self::Scenes, Self::Keys, Self::Equalizers];
+    pub const ALL: [Self; 4] = [Self::Scenes, Self::Keys, Self::Equalizers, Self::Games];
 
     /// Whether a set of this group may hold `item`.
     #[must_use]
@@ -43,7 +46,7 @@ impl Group {
         let key = matches!(item, Item::Key { .. });
         item.allowed()
             && match self {
-                Self::Scenes => !key,
+                Self::Scenes | Self::Games => !key,
                 Self::Keys => key,
                 Self::Equalizers => item.is_equalizer(),
             }
@@ -72,7 +75,9 @@ pub struct Scene {
     pub parts: Vec<Part>,
     /// The programs that put it on, by the names the system gives them.
     pub programs: Vec<String>,
-    /// Whether the person lets them. Never in a file for others, and off after one is taken.
+    /// The game that puts it on; only and always in [`Group::Games`].
+    pub game: Option<Sign>,
+    /// Whether the person lets them, or the game. Never in a file for others, and off after one is taken.
     pub by_program: bool,
     /// Its shortcut, from 1 to [`SHORTCUTS`]; no two scenes have the same.
     pub shortcut: Option<u8>,
@@ -86,6 +91,7 @@ impl Scene {
             name,
             parts: Vec::new(),
             programs: Vec::new(),
+            game: None,
             by_program: false,
             shortcut: None,
         }
@@ -113,6 +119,8 @@ pub struct Library {
     pub keys: Vec<Scene>,
     /// The equalizers.
     pub equalizers: Vec<Scene>,
+    /// The games.
+    pub games: Vec<Scene>,
     /// The scene for when a program is in front that puts none on; `None` changes nothing then. Never in a file for
     /// others.
     pub otherwise: Option<String>,
@@ -121,10 +129,12 @@ pub struct Library {
 /// Whether `text` can be shown in a line without playing tricks: no control characters, nothing invisible, nothing
 /// that turns the direction of the text.
 fn plain(text: &str) -> bool {
-    !text.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFFD}')
-    })
+    text.chars().all(is_plain)
+}
+
+fn is_plain(c: char) -> bool {
+    let hidden = matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFFD}');
+    !hidden && !c.is_control()
 }
 
 /// Whether `name` can be a scene's.
@@ -156,6 +166,7 @@ impl Library {
             Group::Scenes => &self.scenes,
             Group::Keys => &self.keys,
             Group::Equalizers => &self.equalizers,
+            Group::Games => &self.games,
         }
     }
 
@@ -164,6 +175,7 @@ impl Library {
             Group::Scenes => &mut self.scenes,
             Group::Keys => &mut self.keys,
             Group::Equalizers => &mut self.equalizers,
+            Group::Games => &mut self.games,
         }
     }
 
@@ -205,6 +217,10 @@ impl Library {
             }
             scene.shortcut = old.shortcut;
             scene.by_program = old.by_program;
+            // Another game of the same name is another game, whatever the old one was let to do.
+            if scene.game != old.game {
+                scene.by_program = false;
+            }
             *old = scene;
         } else if list.len() >= MAX_SETS {
             return Err(FileError::TooMany { what: "scenes" });
@@ -229,6 +245,44 @@ impl Library {
     #[must_use]
     pub fn follows_programs(&self) -> bool {
         self.scenes.iter().any(|s| s.by_program)
+    }
+
+    /// The games that change something when they run, in the person's order.
+    pub fn followed_games(&self) -> impl Iterator<Item = &Scene> {
+        self.games.iter().filter(|g| g.by_program)
+    }
+
+    /// The game with this sign.
+    #[must_use]
+    pub fn of_game(&self, sign: &Sign) -> Option<&Scene> {
+        self.games
+            .iter()
+            .find(|g| g.game.as_ref().is_some_and(|s| s.is_same(sign)))
+    }
+
+    /// A name for a game that no other game has: `name` itself where it can be one.
+    #[must_use]
+    pub fn name_for_game(&self, name: &str) -> String {
+        let plain: String = name.chars().filter(|c| is_plain(*c)).collect();
+        let cut = |most: usize| {
+            let start: String = plain.trim().chars().take(most).collect();
+            start.trim_end().to_owned()
+        };
+        let whole = cut(MAX_NAME);
+        let first = if whole.is_empty() {
+            "Game".to_owned()
+        } else {
+            whole
+        };
+        let free = |name: &String| self.get(Group::Games, name).is_none();
+        let more = (2..=MAX_SETS.saturating_add(2)).map(|n| {
+            let base = cut(MAX_NAME.saturating_sub(4));
+            format!("{} {n}", if base.is_empty() { "Game" } else { &base })
+        });
+        std::iter::once(first.clone())
+            .chain(more)
+            .find(free)
+            .unwrap_or(first)
     }
 
     /// The scene that `program` puts on; the first, should two have it in their lists.
@@ -265,6 +319,12 @@ pub(super) fn check(group: Group, scene: &Scene) -> Result<(), FileError> {
         });
     }
     if scene.programs.iter().any(|p| !valid_program(p)) {
+        return Err(FileError::BadProgram);
+    }
+    if (group == Group::Games) != scene.game.is_some() {
+        return Err(FileError::NotOurs);
+    }
+    if scene.game.as_ref().is_some_and(|sign| !valid_sign(sign)) {
         return Err(FileError::BadProgram);
     }
     if (scene.shortcut).is_some_and(|slot| !(1..=SHORTCUTS).contains(&slot)) {

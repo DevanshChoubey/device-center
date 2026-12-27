@@ -820,6 +820,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="check.js"></script>
 <!-- Scenes: our own named sets of settings (SCN below). -->
 <script src="profiles.js"></script>
+<!-- What devices do while a game runs (GAM below). -->
+<script src="games.js"></script>
 <!-- One colour on all devices: the row on Home and its page (ONE below). -->
 <script src="one-colour.js"></script>
 <!-- Actions: what a mouse button or a key can do (ACN below). -->
@@ -1082,7 +1084,7 @@ function pageHome() {
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
-    ${updHome()}${SCN.home()}
+    ${updHome()}${GAM.home()}${SCN.home()}
     ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>${ONE.home()}` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
@@ -1290,7 +1292,7 @@ function pageSettings() {
       ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
-    </div>${fSettings()}${SCN.settings()}${ACN.settings()}${fUpdates()}
+    </div>${fSettings()}${SCN.settings()}${GAM.settings()}${ACN.settings()}${fUpdates()}
     <div class="group-title">Privacy</div><div class="group">
       ${row({ title: "Network", value: updState() === "managed" ? "None · works fully offline" : fv("upd.auto", "on") === "on" ? "Only to check for updates" : "Only when you check for updates" })}
       ${CHK.settings(row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true }))}
@@ -1440,6 +1442,7 @@ function renderInner() {
   else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
   else if (ONE.open()) { bar.innerHTML = homeBar(); page.innerHTML = ONE.page(); }
+  else if (GAM.open()) { bar.innerHTML = GAM.bar(); page.innerHTML = GAM.page(); }
   else if (SCN.open()) { bar.innerHTML = SCN.bar(); page.innerHTML = SCN.page(); }
   else if (ACN.open()) { bar.innerHTML = ACN.bar(); page.innerHTML = ACN.page(); }
   else if (CHK.open()) { const d = S.view === "device" ? view(S.dev) : null; bar.innerHTML = CHK.bar(d); page.innerHTML = CHK.page(d ? d.name : "Trail Buds"); }
@@ -2881,7 +2884,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

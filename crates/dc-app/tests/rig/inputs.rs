@@ -17,7 +17,7 @@ use dc_api::input_devices::{
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
     LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
     MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
-    Sending, SentNote, TrialView, Trials, WheelMode,
+    Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -68,6 +68,13 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         profile_lights: std::collections::BTreeMap::new(),
         not_tried: Vec::new(),
         new_effects: Vec::new(),
+        // In these tests: what an offer says is lost, the device is known not to store.
+        unstored: all
+            .iter()
+            .filter(|(offer, _)| !offer.kept)
+            .map(|(offer, _)| (offer.field, Unstored::Any))
+            .collect(),
+        unstored_tried: Vec::new(),
         light_traits: LightTraits::default(),
         left_out: None,
     }
@@ -395,6 +402,10 @@ pub struct State {
     pub reads: Vec<DeviceId>,
     pub read_ends: Option<Result<(), ApiError>>,
     pub sets: Vec<InputSetting>,
+    /// Those of them that the device must not store.
+    pub for_now: Vec<InputSetting>,
+    /// Whether a change is in the list at once, as the device says it afterwards.
+    pub applies: bool,
     pub set_ends: Option<Result<WriteOutcome, ApiError>>,
     pub check_ends: Option<Result<dc_api::check::Report, ApiError>>,
     pub key_reads: usize,
@@ -450,10 +461,24 @@ impl InputService for Fake {
         Box::new(move || state.lock().unwrap().read_ends.clone())
     }
 
-    fn set(&self, _id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
-        self.0.lock().unwrap().sets.push(setting);
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        let mut now = self.0.lock().unwrap();
+        if now.applies {
+            let field = setting.field();
+            for s in now.list.iter_mut().filter(|s| s.peripheral.id == id) {
+                let said = read(WriteState::Confirmed(setting.clone()));
+                *s = with(s.clone(), field, said);
+            }
+        }
+        now.sets.push(setting);
+        drop(now);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+
+    fn set_for_now(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().for_now.push(setting.clone());
+        self.set(id, setting)
     }
 
     fn read_keys(&self, _id: DeviceId) -> Answer<()> {
