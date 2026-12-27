@@ -170,7 +170,10 @@ impl InputBus for Keyboard {
     }
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
-        self.with(|k| k.open = (k.open.0 + 1, k.open.1.max(k.open.0 + 1)));
+        self.with(|k| {
+            let now = k.open.0.saturating_add(1);
+            k.open = (now, k.open.1.max(now));
+        });
         Ok(Box::new(Link(self.clone(), Vec::new())))
     }
 }
@@ -179,7 +182,7 @@ struct Link(Keyboard, Vec<u8>);
 
 impl Drop for Link {
     fn drop(&mut self) {
-        self.0.with(|k| k.open.0 -= 1);
+        self.0.with(|k| k.open.0 = k.open.0.saturating_sub(1));
     }
 }
 
@@ -191,7 +194,7 @@ impl InputLink for Link {
         {
             return Err(HidError::Unplugged);
         }
-        self.0.with(|k| k.asked += 1);
+        self.0.with(|k| k.asked = k.asked.saturating_add(1));
         self.1 = self.0.with(|k| k.respond(frame.bytes()));
         let second = self.0.with(|k| (k.writes == 2).then(|| k.second.take()));
         if let Some(told) = second.flatten() {

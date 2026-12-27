@@ -22,7 +22,7 @@ use windows::Win32::Devices::HumanInterfaceDevice::{
     GUID_DEVINTERFACE_HID, HIDD_ATTRIBUTES, HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE,
     HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS, HidD_FlushQueue, HidD_FreePreparsedData,
     HidD_GetAttributes, HidD_GetPreparsedData, HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps,
-    HidP_GetValueCaps, HidP_Output, PHIDP_PREPARSED_DATA,
+    HidP_GetValueCaps, HidP_Input, HidP_Output, PHIDP_PREPARSED_DATA,
 };
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING, DEVPROPTYPE,
@@ -295,8 +295,8 @@ fn numbers(
             found.push(cap.ReportID);
             // SAFETY: Windows filled the entry. `Range` and `NotRange` are both 16-bit numbers that start with the usage, which `NotRange` follows with a
             // reserved one.
-            let (first, last) =
-                unsafe { (cap.Anonymous.Range.UsageMin, cap.Anonymous.Range.UsageMax) };
+            let range = unsafe { cap.Anonymous.Range };
+            let (first, last) = (range.UsageMin, range.UsageMax);
             usages.push((cap.UsagePage, first, if cap.IsRange { last } else { first }));
         }
     }
@@ -307,8 +307,8 @@ fn numbers(
         for cap in caps.iter().take(values.into()) {
             found.push(cap.ReportID);
             // SAFETY: as above.
-            let (first, last) =
-                unsafe { (cap.Anonymous.Range.UsageMin, cap.Anonymous.Range.UsageMax) };
+            let range = unsafe { cap.Anonymous.Range };
+            let (first, last) = (range.UsageMin, range.UsageMax);
             usages.push((cap.UsagePage, first, if cap.IsRange { last } else { first }));
         }
     }
