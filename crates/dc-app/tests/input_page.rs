@@ -1080,7 +1080,8 @@ fn every_page_leads_home() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let failing = InputSetting::PollingRate(500);
-    let scenes: [(&str, InputSnapshot, f32); 16] = [
+    // Two lists, because one would be large for the stack.
+    let mut scenes: Vec<(&str, InputSnapshot, f32)> = Vec::from([
         ("input_stored", g502x(), 1100.0),
         ("input_onboard_on", g502x_blank(true), 900.0),
         ("input_onboard_off", g502x_blank(false), 900.0),
@@ -1099,6 +1100,8 @@ fn the_pages_match_their_snapshots() {
             ),
             780.0,
         ),
+    ]);
+    scenes.extend([
         ("input_mouse", mouse(), 1640.0),
         ("input_wheel_stage", staged_wheel(), 780.0),
         (
@@ -1120,7 +1123,7 @@ fn the_pages_match_their_snapshots() {
         ),
         ("input_keyboard", keyboard(), 1640.0),
         ("input_other", without_settings(mouse()), 780.0),
-    ];
+    ]);
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, s, height) in &scenes {
             let fake = Fake::with(vec![s.clone()]);
