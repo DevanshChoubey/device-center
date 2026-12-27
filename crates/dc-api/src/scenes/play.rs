@@ -243,12 +243,6 @@ impl Play {
         self.missing.retain(|g| still.contains(g));
     }
 
-    /// Whether a game is missing that ran a look ago, so that the next look decides.
-    #[must_use]
-    pub fn is_unsure(&self) -> bool {
-        !self.missing.is_empty()
-    }
-
     /// Nobody looks any more: the person turned it off, or the system does not show its programs.
     pub fn no_looks(&mut self) {
         self.running.clear();

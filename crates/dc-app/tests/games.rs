@@ -206,6 +206,89 @@ fn a_game_changes_the_mouse_while_it_runs_and_the_page_says_so() {
     ));
 }
 
+/// Real programs, called as a game is, and the real watch of the system.
+#[cfg(target_os = "linux")]
+mod real {
+    use std::process::{Child, Command};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    use dc_api::desktop::running::Running;
+
+    use super::*;
+
+    /// The time between two looks. Long enough to start a program again before the next one.
+    const EVERY: Duration = Duration::from_secs(1);
+    const LONG: Duration = Duration::from_secs(30);
+
+    struct Kart(Child);
+
+    impl Drop for Kart {
+        fn drop(&mut self) {
+            self.0.kill().unwrap();
+            self.0.wait().unwrap();
+        }
+    }
+
+    fn until(rig: &mut Rig, what: &str, mut is: impl FnMut() -> bool) {
+        let began = Instant::now();
+        while !is() {
+            assert!(began.elapsed() < LONG, "{what}");
+            rig.advance_ms(100);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    // Seen in the built app, 2026-12-27: the watch told only what changed, the games wait for a second look without the game, and
+    // so nothing went back before the app was closed. Each of the two was tested with a made-up other one.
+    #[test]
+    fn the_values_go_back_when_a_real_program_ends_and_not_after_a_gap() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("dc-test-kart");
+        std::fs::copy("/bin/sleep", &program).unwrap();
+        let start = || Kart(Command::new(&program).arg("300").spawn().unwrap());
+        let mut games = Library::default();
+        let mut kart = library(true).games.remove(0);
+        kart.game = Some(Sign::Program("dc-test-kart".to_owned()));
+        games.keep(Group::Games, kart).unwrap();
+        let (mut rig, fake, _) = with_mouse(Library::default());
+        let told = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::clone(&told);
+        rig.core_mut().watch_games_with(
+            Box::new(move |signs| {
+                let counts = Arc::clone(&counts);
+                let changed = move || drop(counts.fetch_add(1, Ordering::SeqCst));
+                let signs = signs.iter().map(Seen::from).collect();
+                Running::start_quick(EVERY, signs, Arc::new(changed))
+            }),
+            Box::new(|| Started::since_now(Arc::new(|| {}))),
+        );
+        rig.core_mut().scenes = SceneHub::with(games);
+        let game = start();
+        until(&mut rig, "the values of the game are on", || {
+            fake.sets() == [dpi(800)]
+        });
+        // Nothing is left to tell of the start, so that the next thing told is the gap.
+        let began = Instant::now();
+        until(&mut rig, "two looks", || began.elapsed() > EVERY * 2);
+        // Gone for one look, as a game that starts itself anew.
+        let before = told.load(Ordering::SeqCst);
+        drop(game);
+        until(&mut rig, "the look without it", || {
+            told.load(Ordering::SeqCst) > before
+        });
+        let game = start();
+        let began = Instant::now();
+        until(&mut rig, "some looks later", || began.elapsed() > EVERY * 4);
+        assert_eq!(fake.sets(), [dpi(800)], "one look without it is no end");
+        drop(game);
+        until(&mut rig, "the values from before are back", || {
+            fake.sets() == [dpi(800), dpi(1600)]
+        });
+        assert!(!matches!(rig.core().game_stands(), Stands::On(..)));
+    }
+}
+
 #[test]
 fn a_mouse_that_is_away_is_named_on_home_and_goes_back_by_a_click() {
     let (mut rig, fake, watches) = with_mouse(library(true));
