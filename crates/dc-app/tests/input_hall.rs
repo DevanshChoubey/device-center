@@ -86,7 +86,7 @@ fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
     assert!(says(&rig, "until it is unplugged"));
     assert!(!says(&rig, "also on another computer"));
     // No key has rapid trigger, and whether it can work then is not known.
-    assert!(says(&rig, "Razer Synapse"));
+    assert!(says(&rig, "which the maker's app can do"));
     rig.click("Rapid trigger");
     assert_eq!(fake.key_sets(), []);
     // What the keys do is only shown.

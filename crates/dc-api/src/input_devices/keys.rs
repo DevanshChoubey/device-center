@@ -850,8 +850,8 @@ impl Heard {
     }
 }
 
-const NONE_HAS_IT: &str = "no key has rapid trigger now. Turn it on for one key in Razer Synapse first: this keyboard has another switch for all keys, and does \
-                           not say whether that is on";
+const NONE_HAS_IT: &str = "no key has rapid trigger now. Once it is on for one key, which the maker's app can do, it can be changed here for the others: this \
+                           keyboard has another switch for all keys, and does not say whether that is on";
 const LAST_KEEPS_IT: &str =
     "one key must keep rapid trigger, or it could not be turned on again from here";
 

@@ -172,5 +172,5 @@ fn what_a_key_does_is_only_shown_and_rapid_trigger_waits_for_a_first_key() {
         })
     );
     let on = service.set_depth(id, A, DepthChange::Rapid(true)).wait();
-    assert!(matches!(on, Err(ApiError::Refused { reason }) if reason.contains("Synapse")));
+    assert!(matches!(on, Err(ApiError::Refused { reason }) if reason.contains("the maker's app")));
 }
