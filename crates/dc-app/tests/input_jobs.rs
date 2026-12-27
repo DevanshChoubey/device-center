@@ -33,6 +33,7 @@ fn with_jobs(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
         last_wins: true,
         tap_hold: true,
         stays: true,
+        repeats: true,
         not_tried: true,
     };
     for depth in &mut keys.depths {

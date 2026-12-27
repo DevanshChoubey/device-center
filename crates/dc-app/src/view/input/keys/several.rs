@@ -6,8 +6,8 @@ use dc_api::input_devices::{
 };
 
 use super::{
-    ChosenDepth, DepthSlider, DistanceRow, RapidRow, RapidSwitch, RapidWay, Told, full_name,
-    listed, mm, name, number, still_is,
+    ChosenDepth, DepthSlider, DistanceRow, RapidRow, RapidSwitch, RapidWay, Told, listed, mm, name,
+    number, still_is,
 };
 
 /// Which keys the page is about, as the person chose.
@@ -220,10 +220,15 @@ impl Told<'_> {
     }
 
     pub(super) fn choice(&self, picks: Picks, one: Option<&KeyOffer>) -> Choice {
-        let offers = &self.keys.offers;
+        let offers: Vec<&KeyOffer> = self.keys.physical().collect();
         let can = offers.iter().filter(|o| self.takes_depths(o));
         let can = KeySet::of(can.map(|o| o.position)).unwrap_or_default();
-        let named = |n: &&str| offers.iter().find(|o| o.name == **n).map(|o| o.position);
+        let named = |n: &&str| {
+            offers
+                .iter()
+                .find(|o| super::names::is_letter(o, n))
+                .map(|o| o.position)
+        };
         let wasd: Vec<KeyPosition> = ["W", "A", "S", "D"].iter().filter_map(named).collect();
         let has_wasd = wasd.len() == 4 && wasd.iter().all(|k| can.contains(*k));
         let (now, keys) = match picks {
@@ -471,8 +476,8 @@ impl Told<'_> {
 
     /// The names of `keys`, in the order they are shown.
     fn names_of(&self, keys: impl Fn(KeyPosition) -> bool) -> Vec<String> {
-        let shown = self.keys.offers.iter().filter(|o| keys(o.position));
-        shown.map(full_name).collect()
+        let shown = self.keys.physical().filter(|o| keys(o.position));
+        shown.map(super::names::plain_name).collect()
     }
 
     /// Up to four keys by name, and more as a number.

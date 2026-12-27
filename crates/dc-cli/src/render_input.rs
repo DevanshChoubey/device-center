@@ -497,12 +497,14 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
             last_wins,
             tap_hold,
             stays,
+            repeats,
             not_tried: _,
         } = keys.jobs;
         let all = [
             (last_wins, "last-wins"),
             (tap_hold, "tap-hold"),
             (stays, "stays"),
+            (repeats, "stays --repeat"),
         ];
         let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
         lines.push(render::value_line("Second jobs", &words.join(", ")));

@@ -14,10 +14,10 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
-    LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
-    MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
-    Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite,
+    LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId,
+    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
+    RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -1259,5 +1259,67 @@ pub fn layers() -> InputSnapshot {
 /// With the last change of its keys as `change`.
 pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
     s.keys.as_mut().unwrap().change = Some(change);
+    s
+}
+
+/// A Keychron Q2 HE, as far as a row and a half of it: magnetic keys, whose places are rows and columns, in two layers. Only the first has depths.
+pub fn q2he() -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Keychron Q2 HE".to_owned());
+    let rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    let mut all = Vec::new();
+    for layer in 1..=2 {
+        for (row, letters) in (0..).zip(rows) {
+            for (col, letter) in (0..).zip(letters.chars()) {
+                let name = format!(
+                    "Layer {layer}, row {}, column {}: {letter}",
+                    row + 1,
+                    col + 1
+                );
+                let usage = u8::try_from(letter).unwrap() - b'A' + 4;
+                let action = if layer == 1 {
+                    stroke(0, usage)
+                } else {
+                    KeyAction::Other(OtherAction::LayerBelow)
+                };
+                all.push((
+                    offer((layer - 1) * 30 + row * 10 + col, &name, None),
+                    action,
+                ));
+            }
+        }
+    }
+    let first = all.iter().take(26);
+    let depths = first.map(|(offer, _)| KeyDepth {
+        position: offer.position,
+        press: PressDepth(200),
+        rapid: false,
+        moves: Some(RapidMoves {
+            press: RapidMove {
+                count: 4,
+                per_mm: 10,
+            },
+            release: RapidMove {
+                count: 4,
+                per_mm: 10,
+            },
+        }),
+        job: Some(KeyJob::None),
+    });
+    let depths = depths.collect();
+    let mut keys = keys(all, &[]);
+    keys.depths = depths;
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(20),
+        max: PressDepth(380),
+    });
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        stays: true,
+        not_tried: true,
+        ..KeyJobs::default()
+    };
+    (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
+    s.keys = Some(keys);
     s
 }

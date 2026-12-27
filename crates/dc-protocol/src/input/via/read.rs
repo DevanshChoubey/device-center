@@ -95,7 +95,8 @@ impl Read {
             | Ask::Setting(_)
             | Ask::SetKnob(..)
             | Ask::SetLayout(_)
-            | Ask::SetSetting(..) => None,
+            | Ask::SetSetting(..)
+            | Ask::Hall(_) => None,
         }
     }
 

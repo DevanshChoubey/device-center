@@ -1412,7 +1412,7 @@ pub fn depth_page(
 impl Told<'_> {
     fn depths(&self, copy: Ask<'_, KeyCopyChoice>, opened: Opened, now: &Now) -> DepthView {
         let keys = self.keys;
-        let offers: Vec<&KeyOffer> = keys.offers.iter().collect();
+        let offers: Vec<&KeyOffer> = keys.physical().collect();
         let drawing = drawing(self.s, &offers);
         let picked = offers.iter().find(|o| Some(o.position) == opened.key);
         let can = keys.limits.is_some();
@@ -1479,7 +1479,7 @@ impl Told<'_> {
         let changed = changed_in_depth(self.keys).any(|p| p == position);
         DepthCell {
             position,
-            name: full_name(offer),
+            name: names::plain_name(offer),
             cap: names::cap_of(offer, self.does(position)),
             depth: self
                 .depth(position)
@@ -1523,7 +1523,7 @@ impl Told<'_> {
         ChosenDepth {
             target: Target::One(position),
             odd: None,
-            name: full_name(offer),
+            name: names::plain_name(offer),
             press: depth.map(|d| d.press),
             words: depth.map_or_else(|| "\u{2014}".to_owned(), |d| mm(d.press)),
             sub,

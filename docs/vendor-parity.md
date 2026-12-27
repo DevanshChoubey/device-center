@@ -123,6 +123,17 @@ search. So on Linux and Macs we compete with little.
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
 | Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite; `protocol/headsets/corsair.rs` | app `?` | the sources disagree on sidetone |
 
+### Keychron Launcher (magnetic keys)
+
+By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
+| Snap Tap (last key wins) and toggle | medium | yes; `protocol/input/via/he/change.rs` | device | never tried by us |
+| Other kinds of pairs, DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
+
 ### MonsGeek and Akko driver
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

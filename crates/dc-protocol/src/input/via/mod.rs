@@ -21,6 +21,7 @@ use crate::headsets::descriptor::{Collection, Descriptor};
 
 mod boards;
 pub(in crate::input) mod extras;
+pub(in crate::input) mod he;
 mod keycode;
 pub(in crate::input) mod keymap;
 pub(in crate::input) mod light;
@@ -223,6 +224,8 @@ enum Ask {
     SetKnob(u8, u8, bool, u16),
     SetLayout(u32),
     SetSetting(u16, u16),
+    /// How the magnetic keys of a Keychron or Lemokey keyboard react.
+    Hall(he::Hall),
 }
 
 /// The most bytes of the key map in one answer.
@@ -268,6 +271,7 @@ impl Ask {
             Self::Settings(id) => vial_head(0x09, id),
             Self::Setting(id) => vial_head(0x0A, id),
             Self::SetSetting(id, _) => vial_head(0x0B, id),
+            Self::Hall(ask) => ask.head(),
         }
     }
 
@@ -282,6 +286,7 @@ impl Ask {
             Self::SetLayout(options) => report.extend(options.to_be_bytes()),
             Self::SetSetting(_, value) => report.extend(value.to_le_bytes()),
             Self::SetLight(_, _, value) => report.extend(value),
+            Self::Hall(ask) => report.extend(ask.rest()),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -307,6 +312,7 @@ impl Ask {
             | Self::SetKnob(..)
             | Self::SetLayout(_)
             | Self::SetSetting(..) => true,
+            Self::Hall(ask) => ask.changes(),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -369,6 +375,7 @@ impl Ask {
                 let whole = from % 2 == 0 && count % 2 == 0 && (2..=PIECE).contains(&count);
                 whole.then_some(Self::Keys(from, count))
             }
+            0xA9 => he::Hall::of(rest).map(Self::Hall),
             0xFE => match args[0] {
                 0x00 => Some(vial::Part::Id),
                 0x01 => Some(vial::Part::Size),
@@ -428,7 +435,8 @@ impl Ask {
             | Self::SetLight(..)
             | Self::SaveLight(_)
             | Self::SetKnob(..)
-            | Self::SetLayout(_) => false,
+            | Self::SetLayout(_)
+            | Self::Hall(_) => false,
         }
     }
 }
@@ -454,7 +462,8 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | Ask::Setting(_)
         | Ask::SetKnob(..)
         | Ask::SetLayout(_)
-        | Ask::SetSetting(..) => byte(1),
+        | Ask::SetSetting(..)
+        | Ask::Hall(_) => byte(1),
     };
     Some(u16::from_be_bytes([byte(0), argument]))
 }
@@ -506,6 +515,10 @@ const READS: u8 = 4;
 /// 300 ms later (Sora-bluesky/kbd-signal 09a3e26f, `kbd_signal/via.py` L274-L276 and L336).
 const SETTLE: Duration = Duration::from_millis(400);
 
+/// How long a keyboard with magnetic keys gets to store them before its answer is read. It keeps about a kilobyte in the flash of its
+/// own processor, and no source says how long that takes. It is not asked twice, so its answer may also come later than others.
+const STORES: Duration = Duration::from_millis(300);
+
 /// A question on its way.
 #[derive(Debug, Clone)]
 struct Question {
@@ -524,6 +537,8 @@ impl Question {
             reads: 0,
             wait: if matches!(ask, Ask::SetLight(_, LightValue::Effect, _)) {
                 SETTLE
+            } else if matches!(ask, Ask::Hall(he::Hall::Store(_))) {
+                STORES
             } else {
                 Duration::ZERO
             },
@@ -554,7 +569,7 @@ impl Question {
 
     /// Takes a report; the outcome, when it is the answer.
     fn answer(&mut self, report: &[u8]) -> Option<Outcome> {
-        if report.is_empty() {
+        if report.is_empty() && !matches!(self.ask, Ask::Hall(he::Hall::Store(_))) {
             // Nothing came in time, so nothing more is on its way.
             self.reads = 0;
         }

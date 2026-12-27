@@ -509,6 +509,19 @@ pub(super) fn full_name(offer: &KeyOffer) -> String {
     }
 }
 
+/// The name of a key where only its place on the keyboard counts, and not a layer: what it types, or its row and column.
+pub(super) fn plain_name(offer: &KeyOffer) -> String {
+    match (layer(offer), print(offer)) {
+        (Some(_), Some(print)) => in_words(print),
+        (Some(_) | None, _) => full_name(offer),
+    }
+}
+
+/// Whether the key is the one that types `letter`.
+pub(super) fn is_letter(offer: &KeyOffer, letter: &str) -> bool {
+    print(offer) == Some(letter)
+}
+
 /// Whether the key does what is printed on it.
 pub(super) fn as_printed(offer: &KeyOffer, action: KeyAction) -> bool {
     print(offer).is_some_and(|p| p == "Fn" || in_words(p) == action_name(action))

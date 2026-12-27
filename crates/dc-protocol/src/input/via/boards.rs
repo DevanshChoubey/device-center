@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 /// Lines with a # say where it comes from. A line for each keyboard: vendor and product id, rows, columns, and four places in each hexadecimal digit, the first in the
 /// lowest bit.
 static BOARDS: &str = include_str!("boards.txt");
+/// The same for keyboards with magnetic keys, whose lines end with the least and the most depth: `scripts/keychron-boards.py`.
+static MAGNETIC: &str = include_str!("keychron.txt");
 
 /// The matrix of a keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,10 +28,23 @@ impl Board {
     }
 }
 
-/// The keyboard with these USB ids.
-pub(super) fn find((vendor, product): (u16, u16)) -> Option<Board> {
+/// The rest of the line of a keyboard.
+fn line(list: &'static str, (vendor, product): (u16, u16)) -> Option<&'static str> {
     let ids = format!("{vendor:04x} {product:04x} ");
-    let line = BOARDS.lines().find_map(|line| line.strip_prefix(&ids))?;
+    list.lines().find_map(|line| line.strip_prefix(&ids))
+}
+
+/// The least and the most depth, in tenths of a millimetre, of a keyboard with magnetic keys; both 0 when no source says them. `None`
+/// for any other keyboard.
+pub(super) fn depths(ids: (u16, u16)) -> Option<(u8, u8)> {
+    let mut parts = line(MAGNETIC, ids)?.rsplit(' ');
+    let (most, least) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some((least, most))
+}
+
+/// The keyboard with these USB ids.
+pub(super) fn find(ids: (u16, u16)) -> Option<Board> {
+    let line = line(BOARDS, ids).or_else(|| line(MAGNETIC, ids))?;
     let mut parts = line.split(' ');
     let (rows, cols) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
     let digits = parts.next()?.chars().filter_map(|c| c.to_digit(16));
@@ -66,6 +81,32 @@ mod tests {
             assert_eq!(digits.len(), places.div_ceil(4), "{line}");
             assert!(!board.used.is_empty() && board.used.iter().all(|p| *p < places));
         }
+    }
+
+    #[test]
+    fn the_magnetic_ones_are_in_one_list_only_and_their_depths_make_sense() {
+        let mut last = "";
+        let lines = MAGNETIC.lines().filter(|l| !l.starts_with('#'));
+        assert_eq!(lines.clone().count(), 175);
+        for text in lines {
+            let (ids, _) = text.split_at(9);
+            assert!(last < ids, "{text}");
+            last = ids;
+            let id = |at: usize| u16::from_str_radix(&ids[at..at + 4], 16).unwrap();
+            let ids = (id(0), id(5));
+            assert_eq!(line(BOARDS, ids), None, "{text}");
+            let board = find(ids).unwrap();
+            let places = usize::from(board.rows) * usize::from(board.cols);
+            assert!(board.rows <= 8 && board.cols <= 24, "{text}");
+            assert!(!board.used.is_empty() && board.used.iter().all(|p| *p < places));
+            let limits = depths(ids).unwrap();
+            assert!(matches!(limits, (0, 0) | (1..=2, 28..=38)), "{text}");
+        }
+        assert_eq!(depths((0x3434, 0x0230)), None);
+        // derived-doc: keychron.com, the page of the K2 HE, 2026-12-27.
+        assert_eq!(depths((0x3434, 0x0E20)), Some((2, 38)));
+        // derived-upstream: OpenMouse-Project/keyboard-protocol 518e27c7, `src/keychron/products.ts`: 0.1 to 3.35 mm.
+        assert_eq!(depths((0x3434, 0x0416)), Some((1, 33)));
     }
 
     #[test]

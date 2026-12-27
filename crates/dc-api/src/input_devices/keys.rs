@@ -561,6 +561,13 @@ impl Worker {
 }
 
 impl InputKeys {
+    /// The keys as they are on the device, each once: of a keyboard whose layers are all offered those of the first.
+    pub fn physical(&self) -> impl Iterator<Item = &KeyOffer> {
+        let first = |o: &KeyOffer| o.name.starts_with("Layer 1, ");
+        let layers = self.offers.iter().any(first);
+        self.offers.iter().filter(move |o| !layers || first(o))
+    }
+
     /// Whether a button of this device can do this.
     fn has(&self, function: MouseFunction) -> Result<(), ApiError> {
         let takes_dpi = |f: &MouseFunction| matches!(f, MouseFunction::DpiHeld(_));
@@ -650,7 +657,8 @@ impl InputKeys {
         let known = match job {
             KeyJob::LastWins { .. } => self.jobs.last_wins,
             KeyJob::TapHold { .. } => self.jobs.tap_hold,
-            KeyJob::Stays { .. } => self.jobs.stays,
+            KeyJob::Stays { repeats: false } => self.jobs.stays,
+            KeyJob::Stays { repeats: true } => self.jobs.repeats,
             KeyJob::None | KeyJob::Other => false,
         };
         if !known {
@@ -932,6 +940,12 @@ impl Desk<'_> {
         };
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
+            let kept = match (kept, backups) {
+                (Some(Ok(None)), Some(backups)) => {
+                    Some(Ok(backups.first_of_another_profile(id, reading)))
+                }
+                (kept, _) => kept,
+            };
             let backup = match &kept {
                 Some(Ok(Some(kept))) => {
                     let mut kept = kept.clone();

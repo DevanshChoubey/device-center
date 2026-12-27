@@ -301,13 +301,14 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         last_wins,
         tap_hold,
         stays,
+        repeats,
         not_tried,
     } = jobs;
     let offered = [
         (last_wins, "last-wins"),
         (tap_hold, "tap-hold"),
         (stays, "stays"),
-        (stays, "repeats"),
+        (repeats, "repeats"),
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());

@@ -443,6 +443,11 @@ pub(in crate::input) fn is_rapid(mode: u8) -> bool {
     magnetic::is_rapid(mode)
 }
 
+/// The mode of a key that does one thing, with rapid trigger or without.
+pub(in crate::input) fn reacting(rapid: bool) -> u8 {
+    magnetic::mode(rapid)
+}
+
 /// How to get from `current` to `backup`.
 pub(in crate::input) fn plan(
     backup: &KeyBackup,

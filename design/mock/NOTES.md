@@ -2069,3 +2069,11 @@ A game is a scene with one difference: the values from before go back. So it has
 - **"Nobody is known to have tried this kind of change on this model."** stands under a device where that is so: no real one was seen to take it without storing it. The page of a scene that follows the program in front says it too.
 - **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
 - **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.
+
+## Magnetic keys of Keychron and Lemokey (no page of its own)
+
+The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys come from VIA. Where the content differs:
+
+- The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
+- "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
+- The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.

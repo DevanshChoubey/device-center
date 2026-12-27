@@ -24,6 +24,16 @@ pub struct Official {
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
     Official {
+        starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/",
+        app: "the firmware that Keychron published for its keyboards with magnetic keys",
+        place: "analog_matrix_rx, and the function it calls for each command",
+    },
+    Official {
+        starts: "https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/src/keychron/",
+        app: "Keychron Launcher (launcher.keychron.com), main.d60cabdb24f8f1c7.js",
+        place: "the command classes by getCommandVersion, and static/device/*/json/v3.json",
+    },
+    Official {
         starts: "https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/",
         app: "the firmware of the Rival 3 Gen 2",
         place: "its command table, and the function of each command",

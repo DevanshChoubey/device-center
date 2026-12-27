@@ -8,8 +8,7 @@ use dc_api::input_devices::{
 
 use super::{
     Ask, Count, Drawing, KeyAsks, KeyCopyChoice, KeysPage, Now, OlderCopies, ReadEnd, Told,
-    WriteLine, action_name, drawing, from_words, full_name, name, names, off_note, with,
-    without_keys,
+    WriteLine, action_name, drawing, from_words, name, names, off_note, with, without_keys,
 };
 
 /// The title of the row that leads to the page.
@@ -292,7 +291,7 @@ impl Told<'_> {
         draft: Option<JobDraft>,
         now: &Now,
     ) -> JobsView {
-        let offers: Vec<&KeyOffer> = self.keys.offers.iter().collect();
+        let offers: Vec<&KeyOffer> = self.keys.physical().collect();
         let drawing = drawing(self.s, &offers);
         let picked = offers.iter().find(|o| Some(o.position) == open);
         let had = || {
@@ -305,8 +304,12 @@ impl Told<'_> {
         let other = draft.and_then(|d| d.other);
         let n = with_job(self.keys).count();
         let (line, retry) = self.line();
-        let kept = "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on \
-                    the pages about keys and depth until you take the job off.";
+        let kept = if self.keys.jobs.repeats {
+            "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on \
+             the pages about keys and depth until you take the job off."
+        } else {
+            "The keyboard does this itself, in the profile in use, also on another computer."
+        };
         let picking = draft.is_some_and(|d| d.picking);
         JobsView {
             older: self.older(copy, now),
@@ -405,7 +408,7 @@ impl Told<'_> {
         };
         JobCell {
             position,
-            label: format!("{}{says}", full_name(offer)),
+            label: format!("{}{says}", names::plain_name(offer)),
             cap: names::cap_of(offer, self.does(position)),
             tag: tag(job),
             has: job != KeyJob::None,
@@ -441,7 +444,7 @@ impl Told<'_> {
     }
 
     fn chosen_job(&self, offer: &KeyOffer, draft: JobDraft) -> ChosenJob {
-        let (key, name) = (offer.position, full_name(offer));
+        let (key, name) = (offer.position, names::plain_name(offer));
         let has = self.job(key).unwrap_or(KeyJob::None);
         let is_set = has != KeyJob::None;
         let fixed = match (&offer.read_only, has) {
@@ -472,7 +475,7 @@ impl Told<'_> {
             what: if nothing {
                 None
             } else {
-                Self::what(&name, draft.kind, has)
+                self.what(&name, draft.kind, has)
             },
             second: if nothing {
                 None
@@ -503,7 +506,7 @@ impl Told<'_> {
         }
     }
 
-    fn what(name: &str, kind: JobKind, has: KeyJob) -> Option<(&'static str, String)> {
+    fn what(&self, name: &str, kind: JobKind, has: KeyJob) -> Option<(&'static str, String)> {
         match kind {
             JobKind::Nothing => Some((
                 JobKind::Nothing.label(),
@@ -512,6 +515,10 @@ impl Told<'_> {
             JobKind::Stays if has == (KeyJob::Stays { repeats: true }) => Some((
                 "One press turns it on, the next one off",
                 "While it is on, the key is pressed again and again.".to_owned(),
+            )),
+            JobKind::Stays if !self.keys.jobs.repeats => Some((
+                "One press turns it on, the next one off",
+                "However long you hold it, it stays pressed until you press it again.".to_owned(),
             )),
             JobKind::Stays => Some((
                 "One press turns it on, the next one off",

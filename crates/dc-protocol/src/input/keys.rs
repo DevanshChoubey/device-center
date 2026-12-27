@@ -30,6 +30,7 @@ use super::razer::buttons;
 use super::rongyuan::keymap;
 use super::steelseries::{apex, buttons as steelseries};
 use super::trial::Opened;
+use super::via::he;
 use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
@@ -248,7 +249,7 @@ pub struct KeyReading {
     /// Every depth in the unit of the keyboard; empty when none was read.
     pub(super) raw_depths: Vec<RawDepth>,
     /// The whole stored profile of a Logitech mouse, which is stored as one piece; the keys that the buttons of an ATK
-    /// mouse press; empty for others.
+    /// mouse press; how the magnetic keys of a Keychron keyboard react; empty for others.
     pub(super) stored: Vec<u8>,
     /// What a Logitech mouse calls itself; empty for others.
     pub(super) name: String,
@@ -375,7 +376,7 @@ impl TryFrom<Stored> for KeyBackup {
         let whole = match family(layout) {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
             Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
-            Family::Via => via::is_whole(layout, profile, &keys),
+            Family::Via => via::is_whole(layout, profile, &keys, &bytes, &depths),
             Family::Logitech => {
                 depths.is_empty() && logitech::is_whole(layout, profile, &keys, &bytes)
             }
@@ -389,7 +390,7 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Corsair | Family::CorsairNxp => false,
         };
-        let has_bytes = matches!(family(layout), Family::Logitech | Family::Atk);
+        let has_bytes = matches!(family(layout), Family::Logitech | Family::Atk | Family::Via);
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
         if !whole || written.len() > MOST || unknown.len() > keys.len() {
@@ -492,7 +493,8 @@ impl KeyBackup {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let lacks =
             |d: &RawDepth| d.mode.is_none() || d.steps.is_none() || (jobs && d.job.is_none());
-        self.depths.iter().any(lacks)
+        let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
+        self.depths.iter().any(lacks) || (none && family(self.layout) == Family::Via)
     }
 
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
@@ -502,6 +504,16 @@ impl KeyBackup {
     pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
+        }
+        if family(self.layout) == Family::Via && self.depths.is_empty() {
+            // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
+            let told = others.iter().filter(|o| o.layout == self.layout);
+            if !told.clone().all(|o| o.stored.is_empty()) {
+                return false;
+            }
+            self.depths.clone_from(&reading.raw_depths);
+            self.stored.clone_from(&reading.stored);
+            return !self.depths.is_empty();
         }
         let mut added = false;
         for depth in &mut self.depths {
@@ -532,6 +544,17 @@ impl KeyBackup {
             }
         }
         added
+    }
+
+    /// What the keys do is the same in all profiles of a keyboard with VIA; only how magnetic keys react is not. So the first copy of
+    /// a profile takes what they did from that of `other`, which is older. Whether it did.
+    pub fn takes_keys_of(&mut self, other: &Self) -> bool {
+        let same = family(self.layout) == Family::Via && self.layout == other.layout;
+        let another = same && self.profile != other.profile;
+        if another {
+            self.keys.clone_from(&other.keys);
+        }
+        another
     }
 
     /// Keeps what the device has after a change it confirmed, for one that does not say which profile it uses. Whether
@@ -791,6 +814,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         // How a receiver passes these questions on is not settled between the sources.
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
+        Family::Via if he::is(ids) => Some(Box::new(he::Magnetic::read(ids))),
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
@@ -865,7 +889,14 @@ pub fn change(
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
         Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
-        Family::Via => Box::new(via::Keys::change(backup, position, change)?),
+        Family::Via => {
+            let keys = via::Keys::change(backup, position, change)?;
+            if he::is(keys.ids()) {
+                Box::new(he::Magnetic::with(keys, backup))
+            } else {
+                Box::new(keys)
+            }
+        }
         Family::Logitech => Box::new(logitech::Buttons::change(
             model, slot, backup, position, change,
         )?),
@@ -912,14 +943,27 @@ pub fn change_depths(
     change: DepthChange,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
-    if model.family != Family::RongYuan {
-        return Err(NotChanged::Model);
-    }
     check(model, backup)?;
-    let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
+    let (dialog, stored_at_the_end): (Box<dyn KeyDialog>, bool) = match model.family {
+        Family::RongYuan => {
+            let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
+            (Box::new(dialog), positions.len() > 1)
+        }
+        Family::Via => {
+            let change = he::Change::depths(positions, change)?;
+            (magnetic(backup, change)?, true)
+        }
+        Family::Razer
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose => return Err(NotChanged::Model),
+    };
     backup.count(now)?;
-    backup.cut_off |= positions.len() > 1;
-    Ok(Box::new(dialog))
+    backup.cut_off |= stored_at_the_end;
+    Ok(dialog)
 }
 
 /// Gives one magnetic key of `model` a second job, or takes it off, in the profile of `backup`, which must be the one in use. Of two
@@ -936,13 +980,27 @@ pub fn change_job(
     change: JobChange,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
-    if model.family != Family::RongYuan {
-        return Err(NotChanged::Model);
-    }
     check(model, backup)?;
-    let dialog = keymap::Keys::change_job(model, backup, position, change)?;
+    let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::RongYuan => Box::new(keymap::Keys::change_job(model, backup, position, change)?),
+        Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
+        Family::Razer
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose => return Err(NotChanged::Model),
+    };
     backup.count(now)?;
     backup.cut_off = true;
+    Ok(dialog)
+}
+
+/// A change of how the magnetic keys of a keyboard with VIA react.
+fn magnetic(backup: &KeyBackup, change: he::Change) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    let ids = via::ids(backup.layout).filter(|ids| he::is(*ids));
+    let dialog = he::Magnetic::change(ids.ok_or(NotChanged::Model)?, backup, change)?;
     Ok(Box::new(dialog))
 }
 
@@ -963,7 +1021,11 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     Ok(match family(backup.layout) {
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
-        Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Via => {
+            let mut plan = via::plan(backup.layout, &backup.keys, &current.raw);
+            he::add_to(&mut plan, &backup.stored, &current.stored);
+            plan
+        }
         Family::Logitech => logitech::plan(backup, &current.stored),
         Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => {
             apex::plan(&backup.keys, &current.raw)
@@ -1208,7 +1270,14 @@ pub fn restore(
             Box::new(buttons::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }
         Family::RongYuan => Box::new(keymap::Keys::restore(model, backup)),
-        Family::Via => Box::new(via::Keys::restore(backup).ok_or(NotChanged::Model)?),
+        Family::Via => {
+            let keys = via::Keys::restore(backup).ok_or(NotChanged::Model)?;
+            if he::is(keys.ids()) {
+                Box::new(he::Magnetic::restore(keys, backup))
+            } else {
+                Box::new(keys)
+            }
+        }
         Family::Logitech => {
             Box::new(logitech::Buttons::restore(model, slot, backup).ok_or(NotChanged::Model)?)
         }

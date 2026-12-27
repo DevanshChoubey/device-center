@@ -55,6 +55,25 @@ macro_rules! vial_gui {
         )
     };
 }
+/// The firmware of Keychron and Lemokey keyboards with magnetic keys, by the maker.
+macro_rules! hall {
+    ($lines:literal) => {
+        concat!(
+            at!(
+                "Keychron/qmk_firmware",
+                "57e682caa0a821e6de1b589e6f983f266151ab02",
+                "keyboards/keychron/common/analog_matrix/analog_matrix.c#"
+            ),
+            $lines
+        )
+    };
+}
+/// A reading of Keychron Launcher, the maker's web app.
+const LAUNCHER: &str = at!(
+    "OpenMouse-Project/keyboard-protocol",
+    "518e27c777f96b905e8960cfd5da4227adeb420c",
+    "src/keychron/index.ts#L35-L58"
+);
 /// Firmware in Rust, written apart from QMK.
 macro_rules! rumcake {
     ($at:literal) => {
@@ -432,7 +451,52 @@ pub static SENT: &[Sent] = &[
             rumcake!("rumcake/src/via/protocol_12/mod.rs#L419"),
         ],
     ),
+    hall(
+        0xA901,
+        "the version of the magnetic keys",
+        Purpose::Ask,
+        hall!("L869-L871"),
+    ),
+    hall(
+        0xA910,
+        "which magnetic profile is in use",
+        Purpose::Ask,
+        hall!("L873-L880"),
+    ),
+    hall(
+        0xA912,
+        "a part of a magnetic profile",
+        Purpose::Ask,
+        hall!("L882-L887"),
+    ),
+    hall(
+        0xA914,
+        "set how a magnetic key reacts",
+        PROFILE,
+        hall!("L899-L915"),
+    ),
+    hall(
+        0xA915,
+        "set whether a key stays pressed",
+        PROFILE,
+        hall!("L917-L920"),
+    ),
+    hall(0xA916, "set a pair of keys", PROFILE, hall!("L922-L925")),
+    hall(
+        0xA91F,
+        "store a magnetic profile",
+        PROFILE,
+        hall!("L938-L941"),
+    ),
 ];
+
+/// What the profile shows afterwards.
+const PROFILE: Purpose = Purpose::Change { read_back: 0xA912 };
+
+/// Magnetic keys of Keychron and Lemokey: the firmware the maker published, and a reading of the maker's web app. Nobody was seen to send it.
+const fn hall(command: u16, name: &'static str, purpose: Purpose, lines: &'static str) -> Sent {
+    not_seen(command, name, purpose, [lines, LAUNCHER])
+}
 
 /// The first read back what it set, on a Keychron K8 Pro with version 9.
 const fn set_before_11(command: u16, name: &'static str, read_back: u16) -> Sent {

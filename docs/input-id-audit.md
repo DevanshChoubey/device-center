@@ -1964,6 +1964,35 @@ user refreshes, or after a day. It is then a keyboard that can't be controlled y
   back, so it is not shown until it is switched on at the keyboard.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
+### Magnetic keys of Keychron and Lemokey
+
+Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
+version it answers is 4. No keyboard was read. Two official sources, which agree bit for bit:
+
+- **The firmware the maker published:** [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/analog_matrix.c#L862-L978),
+  branch `2025q3`, with `profile.c`, `analog_matrix_type.h` and `action_socd.c` beside it: the K2, K4, K6, K8, K10, Q0 to Q6, Q12 HE and the Lemokey L1, P1, P2, P3 HE.
+- **Keychron Launcher, the maker's web app:** [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/keychron-support.md),
+  a reading of `main.d60cabdb24f8f1c7.js` and of `static/device/*/json/v3.json`. Its author did not try it on a keyboard either.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A9 01` | version; 4 is spoken, all others end it here | |
+| `A9 10` | profile in use, how many, length of one, how many keys by depth and pairs | |
+| `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
+| `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
+| `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
+| `A9 16` profile, two keys, place, kind | a pair; from here only kind 3, the last one pressed | `A9 12` |
+| `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
+
+- **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, other kinds of pairs, the name of the
+  profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
+- **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
+- **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
+- **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
+- **Version 5** counts in finer steps, with 7 bytes for a key instead of 4. It is only in Launcher, its places for pairs are not in the reading, and it stays closed.
+- **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
+
 ### Access on Linux
 
 No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a
@@ -1991,6 +2020,6 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{
 
 Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system; `udevadm verify` and `scripts/check-input-udev-rules.sh` on fake devices take it.
 
-**For which keyboards it is shown** (`crates/dc-api/src/input_devices/rule.rs`): those that Linux does not let the app open, that look like VIA, and whose rows and columns are in our list (`via/boards.txt`), so that there are keys to change. They are of every maker in that list, Keychron among them. Never for one
+**For which keyboards it is shown** (`crates/dc-api/src/input_devices/rule.rs`): those that Linux does not let the app open, that look like VIA, and whose rows and columns are in our lists (`via/boards.txt`, `via/keychron.txt`), so that there are keys to change. They are of every maker in that list, Keychron among them. Never for one
 that is open already, for one we have no settings for, or for another family. **It is refused** when a collection below FF00 is on the interface (what is typed could come with it), when its descriptor was not read or has none, when the keyboard has two interfaces that look the same, and in the Flatpak.
 **What goes into it:** two ids as four hexadecimal digits and the number of the interface as two, made from numbers and checked again. Never a name, a serial number or anything else that a device says, because the text is installed with `sudo`.

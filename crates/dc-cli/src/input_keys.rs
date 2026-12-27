@@ -219,6 +219,7 @@ pub(crate) fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failur
                 one.position.0, other.position.0
             ),
         )),
+        (None, _) if let Some(key) = typing(has, &plain(query), plain) => Ok(key),
         (None, _) => {
             let names: Vec<&str> = has.offers.iter().map(|o| o.name.as_str()).collect();
             Err(Failure::new(
@@ -230,6 +231,16 @@ pub(crate) fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failur
             ))
         }
     }
+}
+
+/// The key that is named by its place, and in its first layer types what `query` says. `None` when there is not exactly one.
+fn typing(has: &InputKeys, query: &str, plain: impl Fn(&str) -> String) -> Option<KeyPosition> {
+    let mut found = has.physical().filter(|o| {
+        let types = o.name.split_once(": ").map(|(_, types)| plain(types));
+        types.is_some_and(|types| types == query)
+    });
+    let one = found.next()?;
+    found.next().is_none().then_some(one.position)
 }
 
 /// The keys `query` names, for one change of all of them: one key, several with a comma between them, or `all` for every key
@@ -244,7 +255,7 @@ pub(crate) fn keys_of(
     };
     if query.trim().eq_ignore_ascii_case("all") {
         let can = |o: &&KeyOffer| has.can_react(o.position, change).is_ok();
-        let (can, cannot): (Vec<_>, Vec<_>) = has.offers.iter().partition(can);
+        let (can, cannot): (Vec<_>, Vec<_>) = has.physical().partition(can);
         let left = cannot.iter().map(|o| o.name.clone()).collect();
         return Ok((set(can.iter().map(|o| o.position).collect())?, left));
     }
