@@ -1,6 +1,5 @@
 //! `dcx` on a computer whose Bluetooth service does not run: a message bus of the test's own, with nobody on it.
 #![cfg(target_os = "linux")]
-#![expect(clippy::unwrap_used, clippy::expect_used, reason = "a test")]
 
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command};

@@ -273,10 +273,11 @@ pub(crate) fn passive(cli: &Cli, wake: &Arc<Wake>) -> Result<Passive, Failure> {
 }
 
 fn listing_failure(e: &ApiError) -> Failure {
-    let message = match e {
+    let message = if *e == ApiError::BluetoothServiceGone {
         // It says itself what is the matter.
-        ApiError::BluetoothServiceGone => e.to_string(),
-        e => format!("Cannot list paired Bluetooth devices: {e}"),
+        e.to_string()
+    } else {
+        format!("Cannot list paired Bluetooth devices: {e}")
     };
     Failure::of_bluetooth(message, e)
 }

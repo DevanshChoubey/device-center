@@ -118,6 +118,8 @@ pub struct LinkRequests {
     outstanding: BTreeMap<DeviceId, (bool, Ticket<LinkChange>)>,
     /// How the last answered request ended, while it still applies.
     ended: BTreeMap<DeviceId, LinkRequest>,
+    /// The Bluetooth service of the computer did not run when it was last looked at.
+    service_gone: bool,
 }
 
 impl LinkRequests {
@@ -186,9 +188,14 @@ impl LinkRequests {
             .retain(|_, r| !matches!(r, LinkRequest::BluetoothOff | LinkRequest::NoAdapter));
     }
 
-    /// The Bluetooth service runs again: nothing says any more that it does not (rule A1).
-    pub fn service_is_back(&mut self) {
-        self.ended.retain(|_, r| *r != LinkRequest::ServiceGone);
+    /// Whether the Bluetooth service of the computer does not run now. When it runs again, nothing says any more that it does
+    /// not (rule A1). Returns whether that changed.
+    pub fn service_is_gone(&mut self, gone: bool) -> bool {
+        let changed = std::mem::replace(&mut self.service_gone, gone) != gone;
+        if changed && !gone {
+            self.ended.retain(|_, r| *r != LinkRequest::ServiceGone);
+        }
+        changed
     }
 
     /// Keeps the requests of the listed devices only.

@@ -2001,7 +2001,7 @@ A game is a scene with one difference: the values from before go back. So it has
 | Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
 | What the devices do | `gm-new`, `-none` |
 | One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
-| It runs | `gm-run`, `-part`, `-two`, `-again`, `-hand`, `-gone` (these two not yet approved), `gm-unsaved` |
+| It runs | `gm-run`, `-part`, `-two`, `-again`, `-hand`, `-gone` (these two approved 2026-12-27 by the coordinator, under the owner's delegation), `gm-unsaved` |
 | It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
 
 - **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.

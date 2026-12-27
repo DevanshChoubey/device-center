@@ -257,7 +257,9 @@ mod real {
         rig.core_mut().watch_games_with(
             Box::new(move |signs| {
                 let counts = Arc::clone(&counts);
-                let changed = move || drop(counts.fetch_add(1, Ordering::SeqCst));
+                let changed = move || {
+                    let _before = counts.fetch_add(1, Ordering::SeqCst);
+                };
                 let signs = signs.iter().map(Seen::from).collect();
                 Running::start_quick(EVERY, signs, Arc::new(changed))
             }),

@@ -201,8 +201,6 @@ pub struct AppCore {
     finds: Finds,
     /// The connects and disconnects asked for here, and how the last of each device ended.
     link_requests: LinkRequests,
-    /// The Bluetooth service of the computer did not run when it was last looked at.
-    service_gone: bool,
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
@@ -295,7 +293,6 @@ impl AppCore {
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
-            service_gone: false,
             forget_dialog: None,
             music: music::Music::default(),
             two_devices: None,
@@ -1675,12 +1672,7 @@ impl AppCore {
             .manager
             .as_ref()
             .is_some_and(DeviceManager::service_gone);
-        let changed = gone != self.service_gone;
-        self.service_gone = gone;
-        if changed && !gone {
-            self.link_requests.service_is_back();
-        }
-        changed
+        self.link_requests.service_is_gone(gone)
     }
 
     /// Forgets the refusal of each device whose link is not the one it had at the last refresh

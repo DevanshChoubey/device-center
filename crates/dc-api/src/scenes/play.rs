@@ -328,7 +328,7 @@ impl Play {
         let Phase::On(run) = &self.phase else {
             return None;
         };
-        let (mut set, mut notes) = (0, run.failures());
+        let (mut set, mut notes) = (0_usize, run.failures());
         for step in run.steps().iter().filter(|s| s.state == State::Set) {
             let place = places.iter().find(|p| Some(p.id) == step.id);
             let away = place.map_or(Some("is not here"), |p| p.away);
@@ -341,7 +341,7 @@ impl Play {
                 let (title, device) = (&step.title, &step.device);
                 format!("You changed {title} on {device} yourself, so it stays.")
             } else {
-                set += 1;
+                set = set.saturating_add(1);
                 continue;
             };
             if !notes.contains(&note) {

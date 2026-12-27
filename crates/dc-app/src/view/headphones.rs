@@ -744,6 +744,26 @@ mod tests {
         );
     }
 
+    // derived-doc: design/mock/index.html `fBanner` case "noservice", approved 2026-12-27.
+    #[test]
+    fn without_the_bluetooth_service_nothing_is_offered() {
+        let mut off = studio_cans(72);
+        off.link = dc_core::LinkState::NotConnected {
+            last_seen: Some(at("2026-11-25T14:29:00Z")),
+        };
+        let banner = |s: &DeviceSnapshot, r| link_banner(s, &now(), Scope::Device, Some(r));
+        let b = banner(&off, LinkRequest::ServiceGone).unwrap();
+        assert_eq!(
+            (b.tone, b.bold.as_str(), b.rest.as_str()),
+            (
+                BannerTone::Err,
+                "The Bluetooth service of this computer is not running.",
+                "Devices show up again when it is."
+            )
+        );
+        assert_eq!(b.actions, []);
+    }
+
     // derived-doc: design/mock/index.html:1561-1569 `fBanner`'s `switch` (New features,
     // approved 2026-12-05); NoAdapter is gap G111.
     #[test]
@@ -787,16 +807,6 @@ mod tests {
         let b = banner(&off, LinkRequest::NoAdapter).unwrap();
         assert_eq!(b.bold, "No Bluetooth adapter found.");
         assert_eq!(b.actions, [OpenBluetoothSettings]);
-        let b = banner(&off, LinkRequest::ServiceGone).unwrap();
-        assert_eq!(
-            (b.tone, b.bold.as_str(), b.rest.as_str()),
-            (
-                BannerTone::Err,
-                "The Bluetooth service of this computer is not running.",
-                "Devices show up again when it is."
-            )
-        );
-        assert_eq!(b.actions, []);
         let b = banner(&off, LinkRequest::NotOnSystem).unwrap();
         assert_eq!(b.tone, BannerTone::Info);
         assert_eq!(

@@ -188,9 +188,9 @@ fn run<S: Live>(
 fn open_again<S: Live>(sink: &ShortcutSink, inbox: &Receiver<Inbox>) -> Option<S> {
     loop {
         // Not at once: a desktop that restarts needs a moment, and one that ends needs nothing any more.
-        let next = Instant::now() + AGAIN;
+        let began = Instant::now();
         loop {
-            match inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            match inbox.recv_timeout(AGAIN.saturating_sub(began.elapsed())) {
                 Ok(told) => refuse(sink, told, &ended()),
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return None,
