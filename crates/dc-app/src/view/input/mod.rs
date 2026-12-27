@@ -267,7 +267,7 @@ pub fn is_live(s: &InputSnapshot) -> bool {
 /// Whether Device Center knows no settings of it, nor what its keys do.
 #[must_use]
 pub fn not_controlled(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
-    s.keys.is_none() && no_settings(s, read)
+    s.keys.is_none() && no_settings(s, read) && !dc_api::input_devices::has_live_lights(s)
 }
 
 /// Whether Device Center knows no settings of it. What its keys do may be known.

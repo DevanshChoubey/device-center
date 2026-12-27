@@ -19,6 +19,7 @@ use super::{Channel, Conversation, Exchange, Family, Found, Model, Presence};
 pub mod apex;
 pub mod buttons;
 pub mod models;
+pub mod onboard;
 pub mod settings;
 pub(super) mod unread;
 

@@ -210,6 +210,16 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// The fixed Aerox lighting operations have their own guard. In particular, neither
+    /// a general-purpose memory write nor a general settings save may pass here.
+    pub(super) fn aerox_program(model: &super::Model, bytes: Vec<u8>) -> Option<Self> {
+        let listed = steelseries::onboard::checked(model, &bytes)?;
+        let denied = never_sent(model.family)
+            .iter()
+            .any(|n| n.command == listed.command);
+        (!denied).then_some(Self { bytes, listed })
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {

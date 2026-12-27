@@ -96,6 +96,23 @@ steelmc 7f97b20b, which says that it checked every command against the firmware 
 For the Aerox 5 Wireless and Prime Wireless nobody is on record by name who saw each command work. **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
 
+## Aerox 3 Wireless Gen 2 lights
+
+Connect the receiver (1890) or USB cable (1892) and open **Lighting** in Device Center.
+Choose a colour, **Off** or **Rainbow**, then click **Send** once. Device Center checks the lighting
+layout, applies your choice and saves it on the mouse. You can quit the app after the save.
+
+To switch from Rainbow to individual zone colours, send a colour or **Off** to all three zones first.
+Then pick a zone and send its colour. To restore the factory animation, choose **Rainbow** and click **Send**.
+For a temporary change, use `dcx input send` with `--lights`.
+
+On 2026-12-28, an owner confirmed that all three zones stayed **Off** after quitting Device Center,
+switching the mouse off and on, and reconnecting through the receiver. This test covered only **Off**
+on the receiver. Persistence with a cable or other lighting choices remains unverified.
+
+See the [live commands](input-id-audit.md#aerox-3-wireless-gen-2-live-lighting),
+[onboard lighting protocol](research/input/aerox-gen2-lighting.md) and [dcx examples](command-line.md#aerox-3-wireless-gen-2-rgb-lights).
+
 ## Headsets
 
 The Arctis headsets that never say what they are set to (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
@@ -116,10 +133,15 @@ have another scale for the level (18 and 100): only levels up to 18 are sent. Th
 
 # Keep in the mouse
 
-What a SteelSeries mouse is told can be lost when it is switched off. "Keep in the mouse" sends the maker's save command once: `51 00` by receiver, `11 00` by cable, `09` on the Rival 3
-Wireless (1830). It is offered only after a change in this session that the mouse confirmed or that the person sent, and it asks first: the mouse keeps everything it has now, also what another program set.
-The mouse does not say whether it kept it, and the app says so. Each product has two places of its own (`KEEPS`). Not for the Rival 3 Wireless Gen 2 (1872; known harm in the same part of its memory), and not
-for the Aerox 3 Wireless Gen 2 behind its receiver (1890): steelmc has `11 00` there; OpenMouse, from SteelSeries' files, and the rivalcfg in dms-aerox3-battery-widget 49cfdc4b have `51 00`. By its cable (1892) all have `11 00`.
+Some SteelSeries settings can be lost when the mouse is switched off. **Keep in the mouse** sends the general save
+command once (`51 00` by receiver, `11 00` by cable, `09` on the Rival 3 Wireless 1830). It asks first because
+the mouse may also save changes from other programs. It becomes available after a supported change in this session.
+The mouse does not report whether it saved the settings. Each product has two sources in `KEEPS`.
+
+The general save is unavailable on the Rival 3 Wireless Gen 2 (1872) because of known harm in the same memory region.
+Sources disagree on the general save for the Aerox 3 Wireless Gen 2 receiver (1890). steelmc gives `11 00`,
+while OpenMouse and rivalcfg in dms-aerox3-battery-widget 49cfdc4b give `51 00`. All agree on `11 00` by cable (1892).
+**Send** in [Lighting](#aerox-3-wireless-gen-2-lights) saves lighting alone and never enables the general save.
 
 # Knobs, layout options and tapping times of a Vial keyboard
 

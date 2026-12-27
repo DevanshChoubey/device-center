@@ -12,6 +12,8 @@ const INP = (() => {
   const SWATCH = [["ff3b30", "Red"], ["ff9500", "Orange"], ["ffd60a", "Yellow"], ["34d058", "Green"], ["32d5e6", "Cyan"], ["2f6bff", "Blue"], ["a855f7", "Purple"], ["ff4fa3", "Pink"], ["ffffff", "White"]];
   const minutes = s => +s === 0 ? "Never" : +s < 60 ? `${s} seconds` : +s === 60 ? "1 minute" : `${s / 60} minutes`;
   const DEVICES = {
+    inaerox: { name: "SteelSeries Aerox 3 Wireless Gen 2", kind: "mouse", by: "receiver", tone: "#ff6a3d", pct: 56, zones: {}, effects: [], speeds: 0,
+      dpi: { min: 50, max: 26000, step: 50, stages: 5 }, vals: { stages: "400,800,1600,2400,3200@2", poll: "1000", map: "-" } },
     inmouse: { name: "Razer Basilisk V3 Pro", kind: "mouse", by: "receiver", tone: "#4caf50", pct: 56,
       dpi: { min: 100, max: 30000, step: 50, stages: 5 }, zones: { logo: ["static", "34d058", 0], wheel: ["spectrum", "", 2], strip: ["reactive", "2f6bff", 2] },
       effects: ["off", "static", "breathing", "spectrum", "reactive"], speeds: 4,
@@ -98,7 +100,7 @@ const INP = (() => {
   const offNote = d => ({ asleep: `Changes are off until the ${word(d)} answers.`, unplugged: X(d).by === "bluetooth" ? `Changes are off until the ${word(d)} is connected.` : `Changes are off until the ${X(d).by === "receiver" ? "receiver" : word(d)} is plugged in.` })[state(d.id)];
   const isOld = d => ["asleep", "unplugged"].includes(state(d.id));
   const noValues = d => ["reading", "noaccess", "noanswer", "failed"].includes(state(d.id));
-  const busy = d => Object.entries(S.f).some(([k, v]) => k.startsWith(d.id + ".") && String(v).includes(">"));
+  const busy = d => (d.id === "inaerox" && /\/(wait|saving|checking)$/.test(fv("in.rgb", ""))) || Object.entries(S.f).some(([k, v]) => k.startsWith(d.id + ".") && String(v).includes(">"));
   const ctx = d => ({ live: !isOld(d), lock: isOld(d) || busy(d), old: isOld(d), why: "" });
 
   /* The status line under a control: waiting, or not confirmed with the value that is still set. */
@@ -155,6 +157,7 @@ const INP = (() => {
   };
 
   /* ---------- Lighting ---------- */
+  const ownPicker = (own, action) => `<div class="in-own"><span class="in-own-sw" style="background:#${own}" role="img" aria-label="The colour you are choosing"></span><div>${["Red", "Green", "Blue"].map((n, i) => { const p = own.match(/../g), dec = parseInt(p[i], 16); return `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${dec}" aria-label="${n}" data-inhex="${i}"><b>${dec}</b></label>`; }).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#${own}</span><button class="btn small primary" ${action}>Use it</button></div></div>`;
   const lightOf = t => { const [e, colour, speed] = t.split("/"); return { e, colour, speed }; };
   const lightRows = (d, c) => {
     const x = X(d), zones = Object.keys(x.zones), z = zones.includes(fv("in.zone", "")) ? fv("in.zone") : zones[0];
@@ -172,11 +175,32 @@ const INP = (() => {
     const colour = !uses.includes("colour") ? "" : `<div class="row noicon side"><span class="row-main"><span class="row-title">Colour</span>${unknown ? `<span class="row-sub">The ${word(d)} has not said which colour is on, so none is marked.</span>` : ""}</span><span class="row-value">${unknown ? "—" : colourName(l.colour)}</span></div>
       <div class="in-colours" role="group" aria-label="Colour">${SWATCH.map(([h, n]) => `<button class="in-sw ${w.colour === h && w.colour !== l.colour ? "pending" : ""}" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === l.colour}" ${c.lock ? "disabled" : h === l.colour ? "" : `data-fx="${fto(k, v.now, enc({ colour: h }))}"`}></button>`).join("")}
         <button class="btn small" aria-expanded="${!!own}" ${c.lock ? "disabled" : ""} data-fx="${own ? "in.colour:::" : ui("colour", unknown ? "ffffff" : l.colour)}">Other colour…</button></div>
-      ${own ? `<div class="in-own"><span class="in-own-sw" style="background:#${own}" role="img" aria-label="The colour you are choosing"></span><div>${["Red", "Green", "Blue"].map((n, i) => { const p = own.match(/../g), dec = parseInt(p[i], 16); return `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${dec}" aria-label="${n}" data-inhex="${i}"><b>${dec}</b></label>`; }).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#${own}</span><button class="btn small primary" data-insave="${k}:${v.now}:${enc({ colour: own })}">Use it</button></div></div>` : ""}`;
+      ${own ? ownPicker(own, `data-insave="${k}:${v.now}:${enc({ colour: own })}"`) : ""}`;
     const speed = uses.includes("speed") && x.speeds ? fr("Speed", "", `<span class="row-value">${l.speed} of ${x.speeds}</span>`) + `<div class="slider-row"><input type="range" min="0" max="${x.speeds}" value="${l.speed}" aria-label="Speed" aria-valuetext="${l.speed} of ${x.speeds}" data-inslide="${k}:${v.now}:${l.e}/${l.colour}/@" ${c.lock ? "disabled" : ""}></div>` : "";
     return [tabs, `<div class="row noicon side"><span class="row-main"><span class="row-title">Effect</span></span></div><div class="f-pick"><span class="chips">${x.effects.map(e => `<button class="chip ${w.e === e && e !== l.e ? "pending" : ""}" aria-label="Effect: ${EF[e]}" aria-pressed="${e === l.e}" ${e === l.e ? "" : `data-fx="${fto(k, v.now, enc({ e, colour: l.colour || "34d058" }))}"`} ${c.lock ? "disabled" : ""}>${EF[e]}</button>`).join("")}</span></div>`, odd,
       colour, speed, status(d, key, say, c), ...x.logi ? [] : kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
   };
+
+  /* The Gen 2 sends the draft to onboard memory only when Send is clicked. */
+  const liveLights = c => {
+    const [zone, pick, status] = fv("in.rgb", "All zones").split("/"), own = fv("in.colour", "");
+    const locked = c.lock || status === "wait" ? "disabled" : "", draft = status ? "" : pick || "";
+    const say = pick === "rainbow" ? "rainbow on all zones" : `${pick === "000000" ? "lights off" : "#" + (pick || "").toUpperCase()} on ${zone === "All zones" ? "all zones" : "the " + zone.toLowerCase() + " zone"}`;
+    const choose = v => `${locked} data-rgb="${zone}/${v}"`;
+    const line = status === "wait" ? fwait(`Saving ${say} to the mouse…`)
+      : status === "sent" ? `<div class="status-line" role="status">The mouse acknowledged the lighting save at 14:32 (${say}).</div>`
+      : status === "failed" ? '<div class="status-line err" role="status">The device sleeps or is out of reach.</div>' : "";
+    return fgrp("Lighting", [
+      fr("RGB lighting", "Send applies the lighting and saves it to the mouse."),
+      `<div class="f-pick"><span class="chips">${["All zones", "Top", "Middle", "Bottom"].map(z => `<button class="chip" aria-label="Zone: ${z}" aria-pressed="${z === zone}" ${locked} data-fx="${ui("rgb", z + "/" + (draft && draft !== "rainbow" ? draft : ""))}">${z}</button>`).join("")}</span></div>`,
+      `<div class="in-colours">${SWATCH.map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="Colour: ${n}" title="${n}" aria-pressed="${draft === h}" ${choose(h)}></button>`).join("")}
+        <button class="chip" aria-pressed="${draft === "000000"}" ${choose("000000")}>Off</button>
+        <button class="btn small" ${locked} data-fx="${ui("colour", own ? "" : draft && draft !== "rainbow" ? draft : "ffffff")}">Other colour…</button></div>`,
+      own && ownPicker(own, choose(own)),
+      fr(draft && !own ? "Ready to send" : "Choose a colour or Rainbow", draft && !own ? say : "",
+        `<button class="btn small" ${locked} data-rgb="All zones/rainbow">Rainbow</button><button class="btn small primary" aria-label="Send lighting" ${locked || !draft || own ? "disabled" : ""} data-fx="in.rgb:${zone}/${draft}/wait:${zone}/${draft}/sent:${zone}/${draft}/failed">Send</button>`), line]);
+  };
+  document.addEventListener("click", e => { const v = e.target.dataset?.rgb; if (v) { S.f["in.colour"] = ""; fxRun(ui("rgb", v)); } });
 
   /* ---------- What a key or button does ---------- */
   const K = (s) => s.split(" ").map(t => { const [l, w, id, full] = t.split("|"); return { l: l.replace("_", " "), w: +(w || 1), id: id || l.toLowerCase(), full: (full || l).replaceAll("_", " ") }; });
@@ -366,6 +390,9 @@ const INP = (() => {
       return out(`${fgrp("Profile", profileRows(d, c), "A button of the mouse can change it too.")}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c), ...POP.dpiRows(d, x, kr, stages(val(d, "stages").now).list), ...POP.lodRows(d, x, kr)])}
         ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}${light}${fgrp("Connection", rate)}<p class="footnote">${end}</p>`);
     }
+    if (d.id === "inaerox") return out(`${fgrp("DPI", stagesRows(d, c), "A change of the DPI can be lost when this mouse is switched off.")}
+      ${fgrp("Connection", poll({ options: ["125", "250", "500", "1000", "2000", "4000"].map(v => [v, v]) }), "A change here can be lost when it is switched off.")}
+      ${liveLights(c)}<p class="footnote">${foot.replace("Every setting", "Each setting except lighting")}</p>`);
     if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...x.noNow ? [] : dpiRows(d, c), ...stagesRows(d, c), ...ATK.colourRows(d, x, c, { val, fto, status, stages, swatch: SWATCH })], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
@@ -396,7 +423,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inaerox", "inkeysbatt", "inotherbatt", "inapex", "inkeys60", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -406,6 +433,9 @@ const INP = (() => {
   const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
   const scenes = {
     "Mice and keyboards: mouse": {
+      "in-rgb": ["Aerox 3 Wireless Gen 2", sc("inaerox")], "in-rgb-chosen": ["RGB colour chosen", sc("inaerox", { "in.rgb": "Middle/34d058" })],
+      "in-rgb-sent": ["Mouse acknowledged lighting save", sc("inaerox", { "in.rgb": "Middle/34d058/sent" })],
+      "in-rgb-failed": ["Lighting save failed", sc("inaerox", { "in.rgb": "All zones/rainbow/failed" })],
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],

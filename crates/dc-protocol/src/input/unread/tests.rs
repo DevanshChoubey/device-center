@@ -150,3 +150,72 @@ fn it_is_sent_once_and_the_answer_says_only_that_it_came() {
     // The answer to something else.
     assert_eq!(run(&[answer(&[0, 0xD2, 0x14])]), Delivered::Silent);
 }
+
+// provenance: derived-upstream, flozz/rivalcfg 77200c92, devices/aerox3_wireless_gen2_wired.py
+// L44-70,132-139 and aerox3_wireless_gen2_wireless.py L3-15,29-32. The receiver adds 40.
+// A single zone takes one RGB triple. The rainbow command always addresses all three.
+#[test]
+fn only_gen2_live_lights_pass_the_send_guard() {
+    for (product, rgb, rainbow) in [(0x1890, 0x61, 0x62), (0x1892, 0x21, 0x22)] {
+        let mouse = model(product);
+        for start in [vec![0, rgb, 1, 2, 0xFF, 0x10, 0x84], vec![0, rainbow, 0xFF]] {
+            let mut report = start;
+            report.resize(65, 0);
+            assert!(Frame::unread(mouse, report.clone()).is_ok());
+            assert_eq!(
+                Frame::new(Family::SteelSeries, report.clone()),
+                Err(Refused)
+            );
+            for other in models().filter(|m| (m.vendor, m.product) != (VENDOR, product)) {
+                assert_eq!(Frame::unread(other, report.clone()), Err(Refused));
+            }
+            for (at, value) in [
+                (0, 1),
+                (1, report[1] ^ 0x40),
+                (2, 3),
+                (3, 3),
+                (7, 1),
+                (64, 1),
+            ] {
+                let mut wrong = report.clone();
+                wrong[at] = value;
+                assert_eq!(Frame::unread(mouse, wrong), Err(Refused), "byte {at}");
+            }
+            report.pop();
+            assert_eq!(Frame::unread(mouse, report), Err(Refused));
+        }
+    }
+}
+
+// provenance: derived-upstream, flozz/rivalcfg 77200c92, aerox3_wireless_gen2_wired.py L44-70,
+// aerox3_wireless_gen2_wireless.py L3-15. A receipt is a complete report like the ones above.
+#[test]
+fn one_live_zone_sends_only_its_own_colour_and_needs_a_full_receipt() {
+    for (zone, number) in [
+        (LiveZone::Top, 0),
+        (LiveZone::Middle, 1),
+        (LiveZone::Bottom, 2),
+    ] {
+        let off = LiveLights::Colour {
+            zone,
+            colour: Colour { r: 0, g: 0, b: 0 },
+        };
+        let mut deliveries = lights(model(0x1890), off).unwrap();
+        assert_eq!(deliveries.len(), 1);
+        let mut delivery = deliveries.pop().unwrap();
+        let frame = delivery.step().unwrap().frame.unwrap();
+        assert_eq!(&frame.bytes()[..7], &[0, 0x61, 1, number, 0, 0, 0]);
+        delivery.answer(&[0, 0x61, 0]);
+        assert_eq!(delivery.end(), Delivered::Silent);
+        assert!(delivery.step().unwrap().frame.is_none());
+        let mut ack = vec![0; 65];
+        ack[1] = 0x62;
+        delivery.answer(&ack);
+        assert_eq!(delivery.end(), Delivered::Silent);
+        assert!(delivery.step().unwrap().frame.is_none());
+        ack[1] = 0x61;
+        delivery.answer(&ack);
+        assert_eq!(delivery.end(), Delivered::Received);
+        assert!(delivery.step().is_none());
+    }
+}

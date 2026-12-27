@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
-    KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode, has_live_lights,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -143,13 +143,22 @@ pub fn page(
             Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
             Some(_) | None if old => note,
             Some(_) | None => {
-                let all = format!("Every setting shows what the {it} last confirmed.");
-                let all = with(all, s.settings_not_tried());
+                let all = with(confirmed(s), s.settings_not_tried());
                 let all = with(all, settings.left_out.map(str::to_owned));
                 with(all, s.through_helper().map(str::to_owned))
             }
         },
     }
+}
+
+/// A temporary light is only sent, so it never appears as a confirmed value.
+fn confirmed(s: &InputSnapshot) -> String {
+    let what = if has_live_lights(s) {
+        "Each setting except lighting"
+    } else {
+        "Every setting"
+    };
+    format!("{what} shows what the {} last confirmed.", word(s))
 }
 
 /// When a device that does not store a change forgets it. One without a battery is on as long as it is plugged in.
@@ -234,10 +243,12 @@ fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
                 rows: open_rows(s, read),
                 note: None,
             }],
-            footnote: if s.state == InputState::On {
-                format!("Device Center knows no other settings of this {it} yet.")
-            } else {
+            footnote: if s.state != InputState::On {
                 format!("{}{}", keys::from_words(&keys.map, now), off_note(s))
+            } else if has_live_lights(s) {
+                confirmed(s)
+            } else {
+                format!("Device Center knows no other settings of this {it} yet.")
             },
         },
         // It is asked right now, and it takes a moment.
@@ -245,6 +256,7 @@ fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
             title: "Keys".to_owned(),
             note: format!("Waiting for the {it} to say what its keys do."),
         },
+        (None, KeysRead::Reading | KeysRead::Ended(_)) if has_live_lights(s) => InputPage::Nothing,
         (None, KeysRead::Reading | KeysRead::Ended(_)) => not_yet(s),
     }
 }

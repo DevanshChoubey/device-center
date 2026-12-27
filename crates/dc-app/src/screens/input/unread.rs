@@ -1,16 +1,18 @@
 //! Draws "Send" and "Keep in the mouse" (design/mock/try-it.js, approved 2026-12-26 by the coordinator, under the owner's delegation).
 
+use dc_api::input_devices::{Colour, LiveLights, LiveZone, Sending};
 use egui::{Align, Color32, Id, Layout, Rect, Ui, UiBuilder, vec2};
 
 use super::super::sony_touch::pick_specs;
+use super::light::{Picked, Picker};
 use super::{Intent, Page, notice, plain};
-use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::theme::size::CHECK_ACTIONS_GAP;
 use crate::theme::tokens::Palette;
 use crate::view::input::Shown;
 use crate::view::input::unread::{
-    KEEP, KEEP_TITLE, SEND, UnreadIntent, UnreadLine, UnreadPage, UnreadRow, keep_row, keep_sub,
+    KEEP, KEEP_TITLE, SEND, UnreadIntent, UnreadLine, UnreadPage, UnreadRow, UnreadState, keep_row,
+    keep_sub, onboard_line,
 };
 use crate::view::time::Now;
 use crate::widgets::button::{BtnKind, btn};
@@ -123,6 +125,92 @@ impl Sends<'_> {
         asked
     }
 
+    /// The target is a choice for the next Send. No zone reports its colour.
+    fn zone(&self, ui: &mut Ui, zone: LiveZone, enabled: bool) -> Option<LiveZone> {
+        let zones = [
+            (LiveZone::All, "All zones"),
+            (LiveZone::Top, "Top"),
+            (LiveZone::Middle, "Middle"),
+            (LiveZone::Bottom, "Bottom"),
+        ];
+        let specs = zones.map(|(target, label)| ChipSpec {
+            label,
+            on: zone == target,
+            enabled,
+            pending: false,
+            dot: None,
+        });
+        let names = zones.map(|(_, label)| format!("Zone: {label}"));
+        let at = pick_specs(ui, &specs, &names, self.tone, self.pal)?;
+        zones.get(at).map(|(target, _)| *target)
+    }
+
+    /// The swatches and RGB editor only fill in a draft. Even "Use it" still needs Send.
+    fn lighting(&self, ui: &mut Ui, enabled: bool, svgs: &mut Svgs) -> Option<LiveLights> {
+        const OFF: Colour = Colour { r: 0, g: 0, b: 0 };
+        let id = self.id.with("lighting");
+        let editor = id.with("custom");
+        let (mut zone, mut choice): (LiveZone, Option<LiveLights>) =
+            ui.data(|d| d.get_temp(id)).unwrap_or((LiveZone::All, None));
+        let sub = "Send applies the lighting and saves it to the mouse.";
+        row(ui, svgs, &plain("RGB lighting", Some(sub), None), self.pal);
+        let now = match choice {
+            Some(LiveLights::Colour { colour, .. }) => Some(colour),
+            Some(LiveLights::Rainbow) | None => None,
+        };
+        if let Some(target) = self.zone(ui, zone, enabled) {
+            zone = target;
+            choice = now.map(|colour| LiveLights::Colour { zone, colour });
+        }
+        let picker = Picker {
+            tone: self.tone,
+            pal: self.pal,
+            now,
+            waits: None,
+            off: Some(now == Some(OFF)),
+            enabled,
+        };
+        if let Some(picked) = picker.show(ui, editor) {
+            let colour = match picked {
+                Picked::Colour(c) => c,
+                Picked::Off => OFF,
+            };
+            choice = Some(LiveLights::Colour { zone, colour });
+            ui.data_mut(|d| d.remove::<Colour>(editor));
+        }
+        let editing = ui.data(|d| d.get_temp::<Colour>(editor)).is_some();
+        let ready = choice.filter(|_| enabled && !editing);
+        let sub = ready.map(onboard_line);
+        let title = if ready.is_some() {
+            "Ready to send"
+        } else {
+            "Choose a colour or Rainbow"
+        };
+        let mut asked = None;
+        row_with(
+            ui,
+            svgs,
+            &plain(title, sub.as_deref(), None),
+            self.pal,
+            |ui| {
+                let send = btn(ui, SEND, BtnKind::Primary, true, ready.is_some(), self.pal);
+                ui.ctx()
+                    .accesskit_node_builder(send.id, |node| node.set_label("Send lighting"));
+                if send.clicked() {
+                    asked = ready;
+                    choice = None;
+                }
+                if btn(ui, "Rainbow", BtnKind::Plain, true, enabled, self.pal).clicked() {
+                    zone = LiveZone::All;
+                    choice = Some(LiveLights::Rainbow);
+                    ui.data_mut(|d| d.remove::<Colour>(editor));
+                }
+            },
+        );
+        ui.data_mut(|d| d.insert_temp(id, (zone, choice)));
+        asked
+    }
+
     /// The group with the button that keeps in the device what it has. Returns whether it was clicked; it opens a dialog.
     pub(crate) fn keep(
         &self,
@@ -164,16 +252,33 @@ impl Page<'_> {
         self.sends().rows(ui, page, svgs).map(UnreadIntent::Send)
     }
 
+    /// Send a lighting choice separately from the general settings save.
+    pub(super) fn live_lights(
+        &self,
+        ui: &mut Ui,
+        lights: Option<(bool, UnreadLine)>,
+        svgs: &mut Svgs,
+    ) -> Option<Intent> {
+        let (enabled, line) = lights?;
+        let mut asked = None;
+        group_title(ui, "Lighting", self.pal);
+        group(ui, self.pal, |ui| {
+            asked = self.sends().lighting(ui, enabled, svgs);
+            status(ui, &line, self.pal);
+        });
+        let send = UnreadIntent::Send(Sending::Onboard(asked?));
+        Some(Intent::Unread(self.device, send))
+    }
+
     /// The row that keeps in the mouse what it has, where there is something to keep.
     pub(super) fn keep(
         &self,
         ui: &mut Ui,
-        core: &AppCore,
+        state: UnreadState<'_>,
         device: &Shown,
         now: &Now,
         svgs: &mut Svgs,
     ) -> Option<Intent> {
-        let state = core.input_devices.unread_state(self.device);
         let (can, line) = keep_row(device, state, now)?;
         let asked = (self.sends()).keep(ui, KEEP_TITLE, &keep_sub(device), (can, &line), svgs);
         asked.then_some(Intent::Unread(self.device, UnreadIntent::AskKeep))

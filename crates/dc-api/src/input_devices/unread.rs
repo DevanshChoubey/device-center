@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use dc_core::{DeviceId, Timestamp};
-pub use dc_protocol::input::unread::{Unread, UnreadOffer};
+use dc_protocol::input::steelseries::onboard::Lighting;
+pub use dc_protocol::input::unread::{LiveLights, LiveZone, Unread, UnreadOffer};
 use dc_protocol::input::{find, unread};
 
 use super::keys::refused;
@@ -29,6 +30,10 @@ const NOTHING_CHANGED: &str =
 pub enum Sending {
     /// One of the values of [`unread_offers`].
     Value(Unread, u16),
+    /// A temporary colour or effect. This never makes an onboard save available.
+    Lights(LiveLights),
+    /// Explicitly save just the selected lighting to a supported mouse.
+    Onboard(LiveLights),
     /// Keep in its memory what it has now ([`InputDevices::can_keep`]).
     Keep,
 }
@@ -55,6 +60,33 @@ pub(super) struct Notes {
 pub fn unread_offers(snapshot: &InputSnapshot) -> &'static [UnreadOffer] {
     let (vendor, product) = snapshot.ids;
     find(vendor, product).map_or(&[], unread::offers)
+}
+
+/// Whether the mouse accepts live colours separately from the settings it can report.
+#[must_use]
+pub fn has_live_lights(snapshot: &InputSnapshot) -> bool {
+    let (vendor, product) = snapshot.ids;
+    find(vendor, product).is_some_and(unread::has_live_lights)
+}
+
+/// Describe the requested effect, never the current colour.
+#[must_use]
+pub fn live_lights_line(lights: LiveLights) -> String {
+    let LiveLights::Colour { zone, colour } = lights else {
+        return "the onboard effect (rainbow by default) on all zones".to_owned();
+    };
+    let where_to = match zone {
+        LiveZone::All => "all zones",
+        LiveZone::Top => "the top zone",
+        LiveZone::Middle => "the middle zone",
+        LiveZone::Bottom => "the bottom zone",
+    };
+    let super::Colour { r, g, b } = colour;
+    if (r, g, b) == (0, 0, 0) {
+        format!("lights off on {where_to}")
+    } else {
+        format!("#{r:02X}{g:02X}{b:02X} on {where_to}")
+    }
 }
 
 /// The title of something that can be sent, and the line under it.
@@ -177,28 +209,42 @@ impl Worker {
         shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
-        let delivery = match what {
-            Sending::Value(what, value) => unread::send(model, what, value),
+        let deliveries = match what {
+            Sending::Value(what, value) => unread::send(model, what, value).map(|one| vec![one]),
+            Sending::Lights(lights) => unread::lights(model, lights),
+            Sending::Onboard(choice) => {
+                let lighting = Lighting::for_model(model).ok_or(refused(NOT_HERE))?;
+                let _turn = shared.turn()?;
+                let slot = desk.awake(known, id)?;
+                desk.onboard(known, slot, lighting, choice)?;
+                let note = SentNote {
+                    what,
+                    at: desk.clock.now(),
+                };
+                shared.unread().entry(id).or_default().last = Some(note);
+                return Ok(note);
+            }
             Sending::Keep => {
                 if !shared.unread().get(&id).is_some_and(|n| n.changed) {
                     return Err(refused(NOTHING_CHANGED));
                 }
-                unread::keep(model)
+                unread::keep(model).map(|one| vec![one])
             }
         };
-        let delivery = delivery.ok_or(refused(NOT_HERE))?;
+        let deliveries = deliveries.ok_or(refused(NOT_HERE))?;
         let slot = desk.awake(known, id)?;
-        let end = desk.deliver(known, slot, delivery)?;
+        let end = desk.deliver(known, slot, deliveries)?;
         let note = SentNote {
             what,
             at: desk.clock.now(),
         };
-        let gone_out = matches!(end, unread::Delivered::Received | unread::Delivered::Silent);
+        let gone_out = end == unread::Delivered::Received
+            || (end == unread::Delivered::Silent && !matches!(what, Sending::Lights(_)));
         if gone_out {
             let mut notes = shared.unread();
             let notes = notes.entry(id).or_default();
             // Nobody said that it is kept, so it can be asked again.
-            notes.changed |= what != Sending::Keep;
+            notes.changed |= matches!(what, Sending::Value(..));
             notes.last = Some(note);
         }
         match end {
@@ -215,24 +261,38 @@ impl Desk<'_> {
         &self,
         known: &mut Known,
         slot: u8,
-        mut delivery: unread::Delivery,
+        deliveries: Vec<unread::Delivery>,
     ) -> Result<unread::Delivered, ApiError> {
         let mut link = match self.bus.open(&known.interface) {
             Ok(link) => link,
             Err(error) => return Err(self.lost(known, slot, error)),
         };
-        while let Some(next) = delivery.step() {
-            match exchange(&mut *link, &next, self.stop()) {
-                Ok(Some(report)) => delivery.answer(&report),
-                // Told to stop: whether it came is not known.
-                Ok(None) => return Ok(unread::Delivered::Silent),
-                Err(error) => {
-                    // Nobody knows how far it came.
-                    self.lost(known, slot, error);
-                    return Ok(unread::Delivered::Silent);
+        // Keep all zones on one link. Each report needs its own receipt before the next can go out.
+        let multiple = deliveries.len() > 1;
+        let mut end = unread::Delivered::NotSent;
+        for (index, mut delivery) in deliveries.into_iter().enumerate() {
+            while !self.stopping()
+                && let Some(next) = delivery.step()
+            {
+                match exchange(&mut *link, &next, self.stop()) {
+                    Ok(Some(report)) => delivery.answer(&report),
+                    Ok(None) => break,
+                    Err(error) => {
+                        self.lost(known, slot, error);
+                        break;
+                    }
                 }
             }
+            end = delivery.end();
+            if end != unread::Delivered::Received {
+                if index > 0 || (multiple && end == unread::Delivered::Silent) {
+                    return Err(refused(
+                        "the mouse did not acknowledge every colour. Some zones may have changed. Check the lights before sending again",
+                    ));
+                }
+                break;
+            }
         }
-        Ok(delivery.end())
+        Ok(end)
     }
 }

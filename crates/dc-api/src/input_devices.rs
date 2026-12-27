@@ -69,8 +69,8 @@ pub use trials::{
     trial_file_name, trial_old_value, trial_version, trial_ways, trial_words,
 };
 pub use unread::{
-    Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
-    unread_title, unread_value,
+    LiveLights, LiveZone, Sending, SentNote, Unread, UnreadOffer, has_live_lights,
+    live_lights_line, not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
 };
 pub use words::{
     colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
@@ -94,6 +94,7 @@ mod macros;
 mod made_up;
 mod more;
 mod not_tried;
+mod onboard;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
@@ -883,6 +884,8 @@ mod tests_logitech;
 mod tests_macros;
 #[cfg(test)]
 mod tests_mchose;
+#[cfg(test)]
+mod tests_onboard;
 #[cfg(test)]
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]

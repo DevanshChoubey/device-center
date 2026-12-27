@@ -72,8 +72,8 @@ pub(crate) enum InputCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Send a value to a mouse that never says how it is set. Nobody can check whether it took it, there is no old value to put back,
-    /// and `status` does not show it. Without a value: what can be sent.
+    /// Send a setting the mouse cannot report, including RGB lights on supported models.
+    /// Device Center cannot check the result or put back the previous value. Omit the value to list the choices.
     Send {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
@@ -86,6 +86,8 @@ pub(crate) enum InputCommand {
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+        #[command(flatten)]
+        lights: input_send::Lights,
     },
     /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
     /// back; with `use-copy`, says which older copy counts.
@@ -265,7 +267,8 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             what,
             value,
             keep,
-        } => input_send::run(&devices, device, what.zip(*value), *keep),
+            lights,
+        } => input_send::run(&devices, device, what.zip(*value), *keep, lights.request()?),
     }
 }
 
@@ -428,16 +431,23 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
         say(&input_devices::json_device(&device))?;
     } else {
         say(&line(&device))?;
-        if device
-            .settings
-            .as_ref()
-            .is_some_and(|s| s.offers.is_empty())
+        let lights = input_devices::has_live_lights(&device);
+        if !lights
+            && device
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.offers.is_empty())
         {
             say("  Nothing to set.")?;
         }
         for offer in device.settings.iter().flat_map(|s| &s.offers) {
             say(&setting_line(&device, offer))?;
             say(&crate::render::value_line("", &allowed(offer)))?;
+        }
+        if lights {
+            say(
+                "  RGB lights cannot be read. See `dcx input send <device>` for colours and zones.",
+            )?;
         }
         if let Some(text) = device.through_helper() {
             say(text)?;
