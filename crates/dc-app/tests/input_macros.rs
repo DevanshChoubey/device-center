@@ -153,7 +153,10 @@ fn new_in(s: &InputSnapshot, theme: ThemeMode) -> (Rig, Fake) {
     (rig, fake)
 }
 
+/// The keys come at one time: how fast this computer is does not count.
 fn record(rig: &mut Rig, keys: &[(Key, Modifiers)]) {
+    let hub = &mut rig.core_mut().input_devices;
+    hub.hear_keys_at(std::time::Instant::now());
     rig.click("Record");
     for (k, modifiers) in keys {
         rig.press_keys(*modifiers, *k);
