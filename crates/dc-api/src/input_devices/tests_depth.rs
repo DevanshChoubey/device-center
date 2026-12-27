@@ -395,6 +395,47 @@ fn one_that_starts_while_the_other_talks_says_so_and_asks_later() {
     assert_eq!(dcx.snapshots()[0].state, InputState::On);
 }
 
+/// Eight keyboards that are alike.
+struct Eight(Keyboard);
+
+impl InputBus for Eight {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let one = self.0.interfaces()?.remove(0);
+        let nth = |n: u8| Interface {
+            identity: vec![n],
+            ..one.clone()
+        };
+        Ok((0..8).map(nth).collect())
+    }
+
+    fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.0.open(interface)
+    }
+}
+
+// Each of them waited for the other program by itself, so five keyboards took nearly a minute.
+#[test]
+fn several_keyboards_wait_for_the_other_device_center_once() {
+    talk::QUICK.set(true);
+    let dir = tempfile::tempdir().unwrap();
+    let other = std::fs::File::create(dir.path().join("input-devices.lock")).unwrap();
+    other.lock().unwrap();
+    let begin = Begin {
+        open: true,
+        dialogs: Dialogs::REAL,
+        data_dir: Some(dir.path()),
+    };
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let bus = Box::new(Eight(Keyboard::new()));
+    let began = std::time::Instant::now();
+    let service = InputDevices::begin(bus, [7; 32], clock, Arc::new(|| {}), &begin).unwrap();
+    service.listed().wait().unwrap();
+    let took = began.elapsed();
+    assert_eq!(service.snapshots().len(), 8);
+    // One wait is 0.3 s here.
+    assert!(took < std::time::Duration::from_millis(1_800), "{took:?}");
+}
+
 /// The program ends and is started again, with the same keyboard and the same files.
 fn started_again(r: Rig) -> Rig {
     r.clock.advance(60_000);

@@ -50,7 +50,7 @@ impl Drop for Turn {
 
 /// Whether nobody else may ask it anything meanwhile. Mice of `RongYuan` answer as its
 /// keyboards do. A mouse that stores macros has turns of its own.
-fn needs_a_turn(model: &Model) -> bool {
+pub(super) fn needs_a_turn(model: &Model) -> bool {
     model.kind == Kind::Keyboard || model.family == Family::RongYuan
 }
 

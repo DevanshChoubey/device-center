@@ -942,6 +942,8 @@ impl Worker {
 
     /// Asks the devices whose time has come, or every one.
     fn ask_due(&mut self, all: bool) {
+        // Another Device Center is waited for once, not by each keyboard.
+        let mut busy: Option<ApiError> = None;
         for known in self.known.iter_mut().filter(|k| k.plugged) {
             if self.shared.stop.load(Ordering::Relaxed) {
                 return;
@@ -952,11 +954,20 @@ impl Worker {
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
-                let _turn = match self.shared.turn_to_ask(known.interface.model) {
+                let model = known.interface.model;
+                let turn = match busy.take() {
+                    Some(error) if turns::needs_a_turn(model) => Err(error),
+                    still => {
+                        busy = still;
+                        self.shared.turn_to_ask(model)
+                    }
+                };
+                let _turn = match turn {
                     Ok(turn) => turn,
                     Err(error) => {
                         known.not_asked(&error, &self.key, &self.clock);
                         self.shared.publish(known);
+                        busy = Some(error);
                         continue;
                     }
                 };
