@@ -117,7 +117,7 @@ impl Shared {
         }
         // A test that needs no waits needs this one neither.
         #[cfg(any(test, feature = "testing"))]
-        let patience = if super::talk::QUICK.get() {
+        let patience = if super::talk::QUICK.get() && !super::talk::PATIENT.get() {
             PATIENCE
         } else {
             LONG_PATIENCE

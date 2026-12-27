@@ -133,4 +133,6 @@ impl Known {
 std::thread_local! {
     /// Whether a made-up device needs none of the waits: set before a service is made, which takes it over.
     pub(super) static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether another Device Center is waited for as long as in the real program even so: for a test in which both get their turn.
+    pub(super) static PATIENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

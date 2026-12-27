@@ -206,7 +206,7 @@ impl InputLink for Link {
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
         if self.0.with(|k| k.slow) {
-            std::thread::sleep(std::time::Duration::from_micros(200));
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         Ok(self.1.clone())
     }
@@ -325,6 +325,8 @@ fn of_several_keys_the_one_that_did_not_take_it_is_named() {
 // while the other one asks can have the bytes of something else, and with it the first copy (seen with the built programs, 2026-12-27).
 #[test]
 fn two_device_centers_never_talk_with_a_keyboard_at_once() {
+    // Each waits for the other as long as the real program: how long a change takes here is up to the computer.
+    talk::PATIENT.set(true);
     let r = rig();
     let bus = Box::new(r.keyboard.clone());
     let clock = r.clock.clone();

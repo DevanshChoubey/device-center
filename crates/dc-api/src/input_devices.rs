@@ -487,10 +487,13 @@ impl InputDevices {
             turn: None,
         };
         #[cfg(any(test, feature = "testing"))]
-        let quick = talk::QUICK.get();
+        let (quick, patient) = (talk::QUICK.get(), talk::PATIENT.get());
         let run = move || {
             #[cfg(any(test, feature = "testing"))]
-            talk::QUICK.set(quick);
+            {
+                talk::QUICK.set(quick);
+                talk::PATIENT.set(patient);
+            }
             worker.run(&inbox);
         };
         let thread = std::thread::Builder::new()
