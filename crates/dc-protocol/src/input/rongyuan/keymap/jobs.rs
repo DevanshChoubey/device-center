@@ -67,8 +67,8 @@ pub(super) struct Known {
 /// Only models that a source names. The maker's app has one class for all of them, but no source says that every model has these jobs.
 ///
 /// Each source read one version (3.06, 3.09, 4.07 and 5.01), and the versions here are all of the same first number. That is held to be safe for
-/// two reasons. These four firmwares, of four models and three first numbers, have the same tables, numbers of modes and layer for them, so a version
-/// between two of them is not expected to have others. And if one has, nothing half-known is left on a key: what belongs to a job is stored and
+/// two reasons. These four firmwares, of four models and three first numbers, have the same tables, numbers of modes and layer for them, so another
+/// version with one of these first numbers is not expected to have others. And if one has, nothing half-known is left on a key: what belongs to a job is stored and
 /// read back before the mode is set, the mode is read back too, and all of it can go back to what was there first. A version with another first number is
 /// for "Try it".
 pub(super) static KNOWN: &[Known] = &[

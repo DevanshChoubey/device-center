@@ -723,10 +723,20 @@ fn settings(s: &InputSettings) -> Vec<Found> {
         Some(Found {
             title: field_title(offer.field),
             now,
-            kept: Some(offer.kept),
+            kept: Some(offer.kept || is_saved(s, offer.field)),
         })
     };
     s.offers.iter().filter_map(one).collect()
+}
+
+/// Whether a change of `field` ends with a command that writes the device's memory, although its offer says that the change
+/// can be lost: the light of a VIA keyboard up to version 10. `09` keeps it (QMK 0.18.17, `quantum/via.c` L332-L341), and the
+/// offer only says that nobody showed it to be there after unplugging. No other device has a light as a whole that can be lost.
+fn is_saved(s: &InputSettings, field: crate::input_devices::InputField) -> bool {
+    use crate::input_devices::{InputField, LightZone};
+    let whole = InputField::Light(LightZone::Whole);
+    (field == whole || field == InputField::Brightness(LightZone::Whole))
+        && s.offers.iter().any(|o| o.field == whole)
 }
 
 /// The title of a setting whose value is not known.
