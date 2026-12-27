@@ -115,11 +115,10 @@ impl Mouse {
     pub(crate) fn numbers(self) -> impl Iterator<Item = u8> {
         let (takes, answers): (&[_], &[_]) = match self.model.channel {
             Channel::Interrupt { reports, .. } => (reports, self.maker.answers),
-            Channel::Numbered(reports) => (reports, &[]),
+            // No mouse has the second kind.
+            Channel::Numbered(reports) | Channel::Commands { reports, .. } => (reports, &[]),
             // The reports of such an interface have no number.
             Channel::Feature(_) | Channel::Both { .. } => (&[(0, 0)], &[]),
-            // No mouse has these.
-            Channel::Commands { reports, .. } => (reports, &[]),
         };
         takes.iter().chain(answers).map(|r| r.0)
     }

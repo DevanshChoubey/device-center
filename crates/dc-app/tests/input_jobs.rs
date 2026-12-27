@@ -11,8 +11,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputSnapshot, InputState, JobChange, KeyJob, KeyJobs, KeyPosition, KeyRequest, KeyStroke,
-    KeyWrite,
+    InputSnapshot, InputState, JobChange, KeyAction, KeyJob, KeyJobs, KeyPosition, KeyRequest,
+    KeyStroke, KeyWrite, MediaKey, OtherAction,
 };
 use dc_app::route::{InputSub, Route};
 use rig::inputs::*;
@@ -184,6 +184,29 @@ fn a_tap_types_what_the_chosen_key_types() {
         fake.key_sets(),
         [KeyRequest::Job(CAPS, JobChange::Use(job))]
     );
+}
+
+// What a key does is a name ("Caps Lock") or a phrase ("makes other keys do something else"): only a name goes after "it is".
+#[test]
+fn what_a_held_key_does_is_told_in_a_whole_sentence() {
+    let with = |action| {
+        let mut s = with_jobs(&[]);
+        let keys = s.keys.as_mut().unwrap();
+        let mut map = keys.map.value().unwrap().clone();
+        let caps = map.keys.iter_mut().find(|k| k.position == CAPS).unwrap();
+        caps.action = action;
+        keys.map = read(map);
+        let (mut rig, _) = open(&s);
+        rig.click("Caps Lock");
+        rig.click("Tap and hold");
+        rig
+    };
+    let name = "Held, it is Mute as before. Tapped, it is this key.";
+    assert!(says(&with(KeyAction::Media(MediaKey::Mute)), name));
+    let phrase = "Held, it does what it did before. Tapped, it is this key.";
+    for action in [KeyAction::Other(OtherAction::Layer), KeyAction::Off] {
+        assert!(says(&with(action), phrase), "{action:?}");
+    }
 }
 
 #[test]

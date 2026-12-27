@@ -286,7 +286,7 @@ fn between_a_change_and_its_reading_back_it_counts_as_not_confirmed() {
     let r = rig();
     r.service.read_keys(r.id).wait().unwrap();
     // The seven questions, the pauses before the change, and then the first read after it.
-    let after = 7 + r.pauses();
+    let after = 7 + pauses();
     r.keyboard.with(|k| k.live_at = Some(after));
     let change = r.service.set_depth(r.id, A, TO).wait();
     assert_eq!(change, Ok(WriteOutcome::NotConfirmed));
@@ -309,18 +309,16 @@ fn between_a_change_and_its_reading_back_it_counts_as_not_confirmed() {
     r.clock.advance(2_000);
     let back = r.service.restore_keys(r.id).wait();
     assert_eq!(back, Ok(WriteOutcome::Confirmed));
-    r.keyboard.with(|k| assert!(k.depths.is_empty()));
+    r.keyboard.with(|k| assert_eq!(k.depths, [] as [u8; 0]));
     assert!(!r.is_old() && r.service.snapshots()[0].read_by_another().is_none());
 }
 
-impl Rig {
-    /// How many reads there are between the last answer and a change.
-    fn pauses(&self) -> usize {
-        let r = rig();
-        r.service.set_depth(r.id, A, TO).wait().unwrap();
-        // Seven questions before, one read after the change, three questions and the order to take the profile from memory.
-        r.keyboard.with(|k| k.reads) - 7 - 1 - 4
-    }
+/// How many reads there are between the last answer and a change.
+fn pauses() -> usize {
+    let r = rig();
+    r.service.set_depth(r.id, A, TO).wait().unwrap();
+    // Seven questions before, one read after the change, three questions and the order to take the profile from memory.
+    r.keyboard.with(|k| k.reads) - 7 - 1 - 4
 }
 
 /// Every word that is logged, of all of this program.
@@ -359,7 +357,7 @@ fn nothing_of_the_live_depths_is_in_a_log_the_state_or_the_report() {
     tracing::info!("the log works");
     let r = rig();
     r.service.read_keys(r.id).wait().unwrap();
-    let after = 7 + r.pauses();
+    let after = 7 + pauses();
     r.keyboard.with(|k| k.live_at = Some(after));
     let _ = r.service.set_depth(r.id, A, TO).wait();
     r.keyboard.with(|k| k.live_at = Some(2));

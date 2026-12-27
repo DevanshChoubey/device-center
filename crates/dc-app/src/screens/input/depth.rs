@@ -20,8 +20,8 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, Picked,
-    Picks, RapidWay, Target, depth_mark,
+    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll, KeysPage,
+    Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -379,12 +379,12 @@ fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> O
         let to = DepthChange::Distances(RapidDistances::both(BOTH));
         return clicked.then(|| row.target.ask(to));
     }
-    if let Some(enabled) = row.for_all {
+    if let Some(ForAll { enabled, can_end }) = row.for_all {
         let mut asked = None;
         row_with(ui, svgs, &plain(title, Some(&row.sub), None), pal, |ui| {
             // From the right, as the row lays them out.
             for (text, on) in [("Turn off for all", false), ("Turn on for all", true)] {
-                if btn(ui, text, BtnKind::Plain, true, enabled, pal).clicked() {
+                if (on || can_end) && btn(ui, text, BtnKind::Plain, true, enabled, pal).clicked() {
                     asked = Some(row.target.ask(DepthChange::Rapid(on)));
                 }
             }

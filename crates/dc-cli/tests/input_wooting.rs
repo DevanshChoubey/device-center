@@ -100,6 +100,16 @@ fn it_shows_how_its_keys_react_and_what_can_be_changed() {
     );
 }
 
+// `dcx input access` and people come here first; it said "knows no settings of this model yet" and stopped.
+#[test]
+fn the_status_of_one_with_only_keys_says_where_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (code, out, err) = dcx(dir.path(), &read(), &["status", NAME]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = "Device Center knows no other settings of this device yet. `dcx input keys` shows its keys and how they react.";
+    assert!(out.contains(text), "{out}{err}");
+}
+
 #[test]
 fn a_depth_is_confirmed_by_what_the_keyboard_says_afterwards() {
     let dir = tempfile::tempdir().unwrap();

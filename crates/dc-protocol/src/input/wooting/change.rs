@@ -62,11 +62,10 @@ impl Change {
     ) -> Result<Self, NotChanged> {
         let key = place(position)?;
         match change {
-            JobChange::Off => {}
             JobChange::Use(KeyJob::LastWins { with }) if place(with)? == key => {
                 return Err(NotChanged::ReadOnly(SAME));
             }
-            JobChange::Use(KeyJob::LastWins { .. }) => {}
+            JobChange::Off | JobChange::Use(KeyJob::LastWins { .. }) => {}
             JobChange::Use(
                 KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
             ) => return Err(NotChanged::NotPossible),

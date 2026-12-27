@@ -260,7 +260,7 @@ fn it_tells_how_every_key_reacts_in_the_profile_in_use() {
     assert_eq!(of(place(A)), KeyAction::Key(KeyStroke::new(0, A).unwrap()));
     assert_eq!(of(FN), KeyAction::Other(OtherAction::Layer));
     assert!(reading.kept && reading.fixed.is_some() && !reading.jobs.last_wins);
-    assert!(keyboard.changes().is_empty());
+    assert_eq!(keyboard.changes(), [] as [usize; 0]);
 }
 
 #[test]
@@ -285,7 +285,8 @@ fn every_model_says_who_tried_it() {
 // The first answers must have the known form before anything else is asked, and long before anything is written.
 #[test]
 fn a_keyboard_that_answers_another_way_is_left_alone() {
-    let edits: [(fn(&mut Keyboard), usize); 7] = [
+    type Edit = fn(&mut Keyboard);
+    let edits: [(Edit, usize); 7] = [
         (|k| k.info[1] = 2, 1),
         (|k| k.info[5] = 0x07, 1),
         (|k| k.info.truncate(10), 1),

@@ -17,7 +17,7 @@ use dc_api::input_devices::{
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
-use dc_core::{DeviceId, Timestamp};
+use dc_core::{DeviceId, Freshness, Reading, Timestamp};
 use egui::accesskit::Role;
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
@@ -1095,9 +1095,20 @@ fn a_change_of_several_keys_says_which_did_not_take_it() {
     let text =
         "MonsGeek FUN60 Ultra did not confirm 0.8 mm for W, A, S and D. They are still at 0.4 mm.";
     shows("none", &rig, &[text]);
-    let (rig, _) = depths_of(&failed(to, Vec::new()));
+    // It said nothing any more, so what is there is from before. The service marks it as old.
+    let mut silent = failed(to, Vec::new());
+    if let Reading::Value { freshness, .. } = &mut silent.keys.as_mut().unwrap().map {
+        *freshness = Freshness::Stale {
+            since: Timestamp::from_millis(0),
+        };
+    }
+    let (rig, _) = depths_of(&silent);
     let text = "MonsGeek FUN60 Ultra did not say whether it took 0.8 mm for W, A, S and D. The numbers are what it said before.";
     shows("silent", &rig, &[text]);
+    // It was plugged in again, and read since (found by walking through the built app, 2026-12-27).
+    let (rig, _) = depths_of(&failed(to, Vec::new()));
+    let text = "MonsGeek FUN60 Ultra did not say whether it took 0.8 mm for W, A, S and D. The numbers are what it says now.";
+    shows("read again", &rig, &[text]);
     let rapid = DepthChange::Rapid(false);
     let (rig, _) = depths_of(&failed(rapid, vec![w, a]));
     let text = "MonsGeek FUN60 Ultra turned rapid trigger off for S and D, but not for W and A. They are still with rapid trigger.";

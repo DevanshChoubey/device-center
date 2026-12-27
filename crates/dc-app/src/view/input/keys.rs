@@ -489,7 +489,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
                 || "how deep it goes now is not known".to_owned(),
                 |d| format!("still {}", still_is(*change, *d)),
             );
-            format!("{}: {still}", told.named(*position))
+            format!("{}: {still}", told.switch(*position))
         }
     })
 }
@@ -685,6 +685,12 @@ impl<'a> Told<'a> {
         self.keys.depths.iter().find(|d| d.position == position)
     }
 
+    /// Whether the originals can be put back of what `differs` from them. After a change that was cut off also of what does not: it
+    /// may not be in effect, and that settles it.
+    fn can_go_back(&self, differs: bool) -> bool {
+        self.enabled && self.keys.has_backup && (differs || self.keys.cut_off)
+    }
+
     /// "Put every original back".
     fn back_all(&self) -> (bool, String) {
         let (n, part) = (all_changed(self.keys), part(self.s));
@@ -695,7 +701,12 @@ impl<'a> Told<'a> {
             (n, None) if let Some(settings) = &settings => {
                 format!("Changed: {}, {settings}", some(n, part))
             }
+            (0, _) if self.keys.cut_off => "The last change was cut off".to_owned(),
             (0, _) => count(0).text,
+            (1, Some(_)) => format!(
+                "{} changed: what it does, or how deep it goes",
+                some(1, part)
+            ),
             (n, Some(_)) => {
                 format!(
                     "{} changed: what they do, or how deep they go",
@@ -704,10 +715,7 @@ impl<'a> Told<'a> {
             }
             (n, None) => format!("{} changed", some(n, part)),
         };
-        (
-            self.enabled && self.keys.has_backup && (n > 0 || settings.is_some()),
-            sub,
-        )
+        (self.can_go_back(n > 0 || settings.is_some()), sub)
     }
 
     fn does(&self, position: KeyPosition) -> Option<KeyAction> {
@@ -783,6 +791,12 @@ impl<'a> Told<'a> {
             None => full_name(o),
         };
         offer.map_or_else(|| format!("{} {}", part(self.s), position.0), named)
+    }
+
+    /// The same for what a key's switch does, which is one for all layers: its name without one.
+    fn switch(&self, position: KeyPosition) -> String {
+        let offer = self.keys.offers.iter().find(|o| o.position == position);
+        offer.map_or_else(|| self.named(position), names::plain_name)
     }
 
     fn view(
@@ -988,7 +1002,7 @@ impl<'a> Told<'a> {
             KeyRequest::Job(position, change) => self.say_job(position, change),
             KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
-                let key = self.named(position);
+                let key = self.switch(position);
                 match change {
                     DepthChange::To(depth) => format!("{key} at {}", mm(depth)),
                     DepthChange::Rapid(true) => format!("rapid trigger of {key}"),
@@ -1044,6 +1058,10 @@ impl<'a> Told<'a> {
         }
         let none: &[KeyPosition] = &[];
         let (requested, differing) = match (self.ask, &self.keys.change) {
+            // It was so when the change was asked for, and is not so now.
+            (Ask::Ended(_, Err(error)), _) if self.s.was_read_by_another(error) => {
+                return (WriteLine::None, None);
+            }
             (Ask::Ended(_, Err(error)), _) => return (WriteLine::Refused(refusal(error)), None),
             (_, Some(KeyWrite::OtherChanged { requested, changed })) => {
                 return (self.reached_another(*requested, changed), None);
@@ -1310,11 +1328,19 @@ pub struct RapidRow {
     pub switch: Option<RapidSwitch>,
     /// What there is in place of the switch, for a key with distances nobody knows.
     pub way: Option<RapidWay>,
-    /// Two buttons in place of the switch, "Turn on for all" and "Turn off for all", for keys that do not agree: whether they can
-    /// be used now.
-    pub for_all: Option<bool>,
+    /// Buttons in place of the switch, for keys that do not agree.
+    pub for_all: Option<ForAll>,
     /// The two distances, down and up, while it is on.
     pub distances: Vec<DistanceRow>,
+}
+
+/// "Turn on for all" and "Turn off for all".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForAll {
+    /// Whether they can be used now.
+    pub enabled: bool,
+    /// Whether there is the second one: on some keyboards one key must keep it.
+    pub can_end: bool,
 }
 
 /// The button of a key that cannot have rapid trigger with the distances it has.
@@ -1553,7 +1579,7 @@ impl Told<'_> {
             }
         };
         let changed = changed_in_depth(self.keys).any(|p| p == position);
-        let back = self.enabled && self.keys.has_backup && changed;
+        let back = self.can_go_back(changed);
         ChosenDepth {
             target: Target::One(position),
             odd: None,

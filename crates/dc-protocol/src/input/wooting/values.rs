@@ -443,14 +443,15 @@ impl Values {
     }
 }
 
-fn group(keys: &[u8], rapid: &Rapid) -> Option<Option<Field>> {
+/// The group of these keys, or nothing where none is needed. `None` for a key that the keyboard cannot name.
+fn group(keys: &[u8], rapid: &Rapid) -> Option<Vec<Field>> {
     if keys.is_empty() {
-        return Some(None);
+        return Some(Vec::new());
     }
     let numbers = keys.iter().map(|k| Some(Field::number(1, matrix(*k)?)));
     let mut all: Vec<Field> = numbers.collect::<Option<_>>()?;
     all.push(match rapid {
-        Rapid::AsAll => return Some(None),
+        Rapid::AsAll => return Some(Vec::new()),
         Rapid::Off => Field::number(3, 0_u8),
         Rapid::On => Field::number(3, 1_u8),
         Rapid::Own(own) => {
@@ -460,7 +461,7 @@ fn group(keys: &[u8], rapid: &Rapid) -> Option<Option<Field>> {
             Field::bytes(2, message(&config))
         }
     });
-    Some(Some(Field::bytes(1, message(&all))))
+    Some(vec![Field::bytes(1, message(&all))])
 }
 
 /// What the keys of the first layer type: six rows of 21 codes. `None` when that is not what came.

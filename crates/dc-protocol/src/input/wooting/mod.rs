@@ -5,7 +5,7 @@
 //! `profile << 1 | 1` stores it in that profile, 0 is only for now. Profiles can be read back only as they are stored, so changes go there, and then the
 //! keyboard is told to take its profile from its memory again.
 //!
-//! Sources: [`values`]. Both projects have captures of a real 60HE+; the second changed depths and rapid trigger of single keys on it and read them back.
+//! Sources: `values.rs`. Both projects have captures of a real 60HE+; the second changed depths and rapid trigger of single keys on it and read them back.
 //!
 //! **What is typed is never read.** While Wootility is open it asks for the live depth of every key all the time, and on most systems each program that has
 //! the interface open gets the answers. So the interface is open only for one conversation that somebody asked for, and the first such report ends it: only
@@ -681,10 +681,11 @@ impl Keys {
 
     /// Nothing more comes for this question.
     fn is_silent(&mut self) {
-        match self.step {
+        if let Step::Write(index) = self.step {
             // A change has no answer. What is read afterwards says what became of it.
-            Step::Write(index) => self.write(index.saturating_add(1)),
-            _ => self.fail(ReadError::NoReply),
+            self.write(index.saturating_add(1));
+        } else {
+            self.fail(ReadError::NoReply);
         }
     }
 }

@@ -6,8 +6,8 @@ use dc_api::input_devices::{
 };
 
 use super::{
-    ChosenDepth, DepthSlider, DistanceRow, RapidRow, RapidSwitch, RapidWay, Told, listed, mm, name,
-    number, still_is,
+    ChosenDepth, DepthSlider, DistanceRow, ForAll, RapidRow, RapidSwitch, RapidWay, Told, listed,
+    mm, name, number, still_is,
 };
 
 /// Which keys the page is about, as the person chose.
@@ -274,7 +274,7 @@ impl Told<'_> {
         let same = presses.iter().min() == presses.iter().max();
         let changed = super::changed_in_depth(self.keys).any(|k| keys.contains(k));
         let limits = self.keys.limits;
-        let back = self.enabled && self.keys.has_backup && changed;
+        let back = self.can_go_back(changed);
         let enabled = self.enabled && !all.is_empty();
         let press = now.as_ref().map(|(least, _)| *least);
         let slider = limits.and_then(|l| {
@@ -393,10 +393,28 @@ impl Told<'_> {
         let (on, off): (Vec<KeyDepth>, Vec<KeyDepth>) = ready.iter().partition(|d| d.rapid);
         let asked = |key| ready.iter().any(|d| d.position == key);
         let refused = |to| self.keys.rapid_refused(asked, to);
-        // Of keys that do not agree both must be possible: one of them can be the only one that has it.
-        let to_all = if off.is_empty() { None } else { refused(true) };
-        let to_none = if on.is_empty() { None } else { refused(false) };
-        if let Some(why) = to_all.or(to_none) {
+        if !on.is_empty() && !off.is_empty() {
+            let without = if off.len() > 4 {
+                format!("the other {}", off.len())
+            } else {
+                few(&self.names_in(&off))
+            };
+            let with = few(&self.names_in(&on));
+            // One of them can be the only one that has it, which can go to the others and not end.
+            let keeps = refused(false).map(crate::view::kit::sentence);
+            let sub = format!("{WHAT}. On for {with}, off for {without}.");
+            return RapidRow {
+                for_all: Some(ForAll {
+                    enabled: self.enabled,
+                    can_end: keeps.is_none(),
+                }),
+                ..row_of(
+                    ready,
+                    keeps.map_or(sub.clone(), |why| format!("{sub} {why}")),
+                )
+            };
+        }
+        if let Some(why) = refused(on.is_empty()) {
             return RapidRow {
                 on: off.is_empty(),
                 distances: if off.is_empty() {
@@ -405,18 +423,6 @@ impl Told<'_> {
                     Vec::new()
                 },
                 ..row_of(ready, crate::view::kit::sentence(why))
-            };
-        }
-        if !on.is_empty() && !off.is_empty() {
-            let without = if off.len() > 4 {
-                format!("the other {}", off.len())
-            } else {
-                few(&self.names_in(&off))
-            };
-            let with = few(&self.names_in(&on));
-            return RapidRow {
-                for_all: Some(self.enabled),
-                ..row_of(ready, format!("{WHAT}. On for {with}, off for {without}."))
             };
         }
         let pending = matches!(
@@ -516,8 +522,9 @@ impl Told<'_> {
         let name = name(self.s);
         let asked = self.say_several(keys, change);
         if self.old || differing.is_empty() {
+            let when = if self.old { "said before" } else { "says now" };
             return format!(
-                "{name} did not say whether it took {asked}. The numbers are what it said before."
+                "{name} did not say whether it took {asked}. The numbers are what it {when}."
             );
         }
         let left = |k: KeyPosition| keys.contains(k) && differing.contains(&k);

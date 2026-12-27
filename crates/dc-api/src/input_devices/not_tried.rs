@@ -1,7 +1,10 @@
 //! The sentences about changes that two separate sources describe and that nobody was seen to make on this model, the same
 //! in the app and in `dcx`.
 
+use dc_protocol::input::Family;
+
 use super::{InputField, InputSettings, InputSnapshot, LightEffect, LightZone, SleepTimer};
+use crate::ApiError;
 use crate::peripherals::Kind;
 
 /// How each of these sentences starts.
@@ -26,6 +29,14 @@ impl InputSnapshot {
     #[must_use]
     pub fn read_by_another(&self) -> Option<&'static str> {
         self.keys.as_ref()?.read_by_another
+    }
+
+    /// Whether `error` says that another program reads the keyboard ([`Self::read_by_another`]) and that is over: the keys were read again since.
+    #[must_use]
+    pub fn was_read_by_another(&self, error: &ApiError) -> bool {
+        let of = [Family::Wooting, Family::MchoseHe].map(super::settings::read_by_another);
+        let said = matches!(error, ApiError::Refused { reason } if of.contains(reason));
+        said && self.read_by_another().is_none()
     }
 
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.

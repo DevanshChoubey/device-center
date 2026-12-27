@@ -960,8 +960,9 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
-        Family::Wooting | Family::MchoseHe => return Err(NotChanged::Model),
-        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
+        Family::Wooting | Family::MchoseHe | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
     };
     backup.count(now)?;
     Ok(dialog)

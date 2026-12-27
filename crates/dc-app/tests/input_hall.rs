@@ -8,6 +8,7 @@
 
 mod rig;
 
+use dc_api::ApiError;
 use dc_api::input_devices::{
     DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet, KeyWrite,
     PressDepth,
@@ -110,6 +111,66 @@ fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
     assert_eq!(fake.key_sets(), [asked]);
 }
 
+#[test]
+fn one_changed_key_is_told_as_one() {
+    let mut s = huntsman();
+    let keys = s.keys.as_mut().unwrap();
+    keys.has_backup = true;
+    keys.changed_rapid = vec![(WASD[0], false)];
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(
+        &rig,
+        "1 key changed: what it does, or how deep it goes"
+    ));
+}
+
+// Seen in the built app, closed after the last write and before the last reading: the page asked to put the originals back, and nothing could
+// be clicked, because every key had its own again already.
+#[test]
+fn after_a_cut_off_the_originals_can_be_put_back_also_when_nothing_differs() {
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().has_backup = true;
+    let (mut rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    let back = ["Put the originals back", "Put every original back\u{2026}"];
+    rig.click("All keys");
+    assert!(back.iter().all(|b| rig.disabled(b)));
+    s.keys.as_mut().unwrap().cut_off = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(!rig.disabled("Put the original back"), "one key");
+    rig.click("All keys");
+    assert!(back.iter().all(|b| !rig.disabled(b)));
+    assert!(says(&rig, "The last change was cut off"));
+    rig.click(back[0]);
+    let sent = fake.key_sets();
+    assert!(
+        matches!(&sent[..], [KeyRequest::Depths(_, DepthChange::Original)]),
+        "{sent:?}"
+    );
+}
+
+// Seen in the built app: of all keys one had it, the page said "Off", and there was no way to give it to the others.
+#[test]
+fn of_all_keys_the_one_with_rapid_trigger_is_named_and_the_others_can_get_it() {
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().depths[0].rapid = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    rig.click("All keys");
+    let n = s.keys.as_ref().unwrap().depths.len() - 1;
+    assert!(
+        says(&rig, &format!("off for the other {n}")),
+        "{:?}",
+        painted(&rig)
+    );
+    assert!(says(&rig, "One key must keep rapid trigger"));
+    hides("all", &rig, &["Turn off for all", "Off"]);
+    rig.click("Turn on for all");
+    let sent = fake.key_sets();
+    assert!(
+        matches!(&sent[..], [KeyRequest::Depths(_, DepthChange::Rapid(true))]),
+        "{sent:?}"
+    );
+}
+
 /// The one whose live depths another program reads: a change of A was sent, and not read back.
 fn read_by_another() -> InputSnapshot {
     let mut s = wooting();
@@ -145,6 +206,60 @@ fn while_another_program_reads_the_keyboard_the_page_says_so() {
     let (rig, _) = open_with(&wooting(), InputSub::Depth, ThemeMode::Dark);
     assert!(!says(&rig, "Another program"));
     assert!(says(&rig, "also on another computer"));
+}
+
+// Found by walking through the built app (2026-12-27): "Layer 1, row 2, column 3: D" stood where "D" is meant. A key has one switch for all layers.
+#[test]
+fn how_a_switch_reacts_is_said_without_a_layer() {
+    let pair = |with| JobChange::Use(KeyJob::LastWins { with });
+    for (requested, said) in [
+        (KeyRequest::Job(WASD[1], pair(WASD[3])), "for A and D"),
+        (
+            KeyRequest::Depth(WASD[1], DepthChange::To(PressDepth(100))),
+            "did not confirm A at 1.0 mm",
+        ),
+    ] {
+        let mut s = q2he();
+        let keys = s.keys.as_mut().unwrap();
+        for (key, with) in [(1, 3), (3, 1)] {
+            let mut depths = keys.depths.iter_mut();
+            let depth = depths.find(|d| d.position == WASD[key]).unwrap();
+            depth.job = Some(KeyJob::LastWins { with: WASD[with] });
+        }
+        keys.change = Some(KeyWrite::NotConfirmed {
+            requested,
+            differing: Vec::new(),
+        });
+        for page in [InputSub::Jobs, InputSub::Depth] {
+            let (mut rig, _) = open_with(&s, page, ThemeMode::Dark);
+            if page == InputSub::Jobs {
+                rig.click("A");
+            }
+            assert!(!says(&rig, "Layer 1"), "{:?}", painted(&rig));
+            assert!(says(&rig, said), "{said}");
+        }
+    }
+}
+
+// Found by walking through the built app (2026-12-27): the keys were read again, and the line still said "now".
+#[test]
+fn once_the_other_program_is_closed_the_page_does_not_say_it_any_more() {
+    let s = wooting();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    let reason = "another program, such as Wootility, is reading this keyboard now. Close it, then try again";
+    fake.0.lock().unwrap().set_ends = Some(Err(ApiError::Refused { reason }));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets().len(), 1);
+    let mut busy = s.clone();
+    let keys = busy.keys.as_mut().unwrap();
+    keys.read_by_another = Some(reason);
+    let is = |s: &InputSnapshot| fake.0.lock().unwrap().list = vec![s.clone()];
+    is(&busy);
+    rig.advance_ms(300);
+    assert!(says(&rig, ANOTHER));
+    is(&s);
+    rig.advance_ms(300);
+    assert!(!says(&rig, "Another program"));
 }
 
 #[cfg(feature = "snapshots")]

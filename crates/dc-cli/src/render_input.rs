@@ -543,10 +543,7 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
         Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
     });
     let Some((keys, differing)) = differing else {
-        let why = s
-            .read_by_another()
-            .map(crate::input::sentence)
-            .unwrap_or_default();
+        let why = s.read_by_another().map_or_default(crate::input::sentence);
         let text =
             format!("{start} What its keys do now is not known; see `dcx input keys`. {why}");
         return text.trim_end().to_owned();

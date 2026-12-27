@@ -2014,6 +2014,13 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
 
+**Found by walking through the built app (2026-12-27),** with made-up keyboards; words only, no new places:
+
+- After a cut-off the two buttons that put originals back can be used also when no key differs any more: the app may have been closed after the last write. The row at the end then says "The last change was cut off".
+- Where one key must keep rapid trigger (Razer), keys that do not agree say which have it, as always, and then why it cannot end for all. Only "Turn on for all" is there.
+- "The numbers are what it says now." in place of "said before", once the keyboard was read again.
+- "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
