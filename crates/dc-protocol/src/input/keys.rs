@@ -16,8 +16,8 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, MouseFunction, PressDepth, RapidMoves,
+    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
+    KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,7 @@ use super::mchose::buttons as mchose;
 use super::razer::buttons;
 use super::rongyuan::keymap;
 use super::steelseries::{apex, buttons as steelseries};
+use super::trial::Opened;
 use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
@@ -170,6 +171,20 @@ pub struct RawDepth {
     /// How far it moves for rapid trigger, down and up, in the same unit. `None` as for [`Self::mode`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<[u16; 2]>,
+    /// What belongs to its second job. `None` in a copy from before this was kept, and for a model of which that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<RawJob>,
+}
+
+/// What a keyboard holds for the second job of a key, whether it has one or not. Which one it has is in [`RawDepth::mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawJob {
+    /// The place of the other key of a pair.
+    pub partner: u8,
+    /// How long a tap is at most, in hundredths of a second.
+    pub hold: u8,
+    /// What a tap types, as the keyboard has a key.
+    pub tap: [u8; 4],
 }
 
 impl RawDepth {
@@ -178,9 +193,11 @@ impl RawDepth {
     pub fn agrees(&self, other: &Self) -> bool {
         let modes = self.mode.zip(other.mode);
         let steps = self.steps.zip(other.steps);
+        let jobs = self.job.zip(other.job);
         (self.position, self.count, self.per_mm) == (other.position, other.count, other.per_mm)
             && modes.is_none_or(|(a, b)| a == b)
             && steps.is_none_or(|(a, b)| a == b)
+            && jobs.is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -220,6 +237,8 @@ pub struct KeyReading {
     pub depths_not_tried: bool,
     /// The same for rapid trigger.
     pub rapid_not_tried: bool,
+    /// The second jobs that a key of this keyboard can get.
+    pub jobs: KeyJobs,
     /// `false` when a change is lost once the device is switched off or unplugged.
     pub kept: bool,
     /// The firmware version, of a device that was asked for it with its keys: two bytes, `0306` is 3.06.
@@ -456,10 +475,23 @@ impl KeyBackup {
         &self.depths
     }
 
-    /// Whether it is from before it was kept how each key reacts, or how far it moves for rapid trigger.
+    /// Gives these places the mode and the bytes of a second job that a trial found there.
+    pub(super) fn with_jobs(&mut self, old: &[(u8, u8, RawJob)]) {
+        for (place, mode, job) in old {
+            let mut depths = self.depths.iter_mut();
+            if let Some(depth) = depths.find(|d| d.position == *place) {
+                (depth.mode, depth.job) = (Some(*mode), Some(*job));
+            }
+        }
+    }
+
+    /// Whether it is from before something was kept that `reading` has: how each key reacts, how far it moves for rapid trigger, or
+    /// what belongs to its second job.
     #[must_use]
-    pub fn is_incomplete(&self) -> bool {
-        let lacks = |d: &RawDepth| d.mode.is_none() || d.steps.is_none();
+    pub fn lacks(&self, reading: &KeyReading) -> bool {
+        let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
+        let lacks =
+            |d: &RawDepth| d.mode.is_none() || d.steps.is_none() || (jobs && d.job.is_none());
         self.depths.iter().any(lacks)
     }
 
@@ -492,6 +524,11 @@ impl KeyBackup {
                 let same = |s: &[u16; 2]| then().filter_map(|d| d.steps).all(|t| t == *s);
                 depth.steps = now.steps.filter(same);
                 added |= depth.steps.is_some();
+            }
+            if depth.job.is_none() {
+                let same = |j: &RawJob| then().filter_map(|d| d.job).all(|t| t == *j);
+                depth.job = now.job.filter(same);
+                added |= depth.job.is_some();
             }
         }
         added
@@ -733,6 +770,9 @@ pub trait KeyDialog: Send {
     /// How it ended, or how it stands when it is broken off here.
     fn outcome(&self) -> KeyOutcome;
 
+    /// Hears what the person found out on their own device, before anything is asked ([`super::trial`]).
+    fn open(&mut self, _opened: &[Opened]) {}
+
     /// Whether the device has a part of a change that takes effect only with a later report: it is not to be broken off here by
     /// choice. That is over after a bounded number of reports, none of which is answered.
     fn is_in_a_round(&self) -> bool {
@@ -879,6 +919,30 @@ pub fn change_depths(
     let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
     backup.count(now)?;
     backup.cut_off |= positions.len() > 1;
+    Ok(Box::new(dialog))
+}
+
+/// Gives one magnetic key of `model` a second job, or takes it off, in the profile of `backup`, which must be the one in use. Of two
+/// keys that belong together both are changed.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change_job(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: JobChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    if model.family != Family::RongYuan {
+        return Err(NotChanged::Model);
+    }
+    check(model, backup)?;
+    let dialog = keymap::Keys::change_job(model, backup, position, change)?;
+    backup.count(now)?;
+    backup.cut_off = true;
     Ok(Box::new(dialog))
 }
 
@@ -1103,6 +1167,24 @@ pub fn changed_moves(
         let now = now.find(|now| now.position == then.position)?;
         let (moves, now) = (keymap::moves(then)?, keymap::moves(now)?);
         (moves != now).then_some((KeyPosition(then.position.into()), moves))
+    };
+    Ok(backup.depths.iter().filter_map(was).collect())
+}
+
+/// The keys whose second job is not as in `backup`, each with the one of then. Empty when `current` has no depths, or no jobs.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_jobs(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, KeyJob)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (then_job, now_job) = (keymap::jobs::job(then)?, keymap::jobs::job(now)?);
+        (then_job != now_job).then_some((KeyPosition(then.position.into()), then_job))
     };
     Ok(backup.depths.iter().filter_map(was).collect())
 }

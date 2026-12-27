@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use dc_core::DeviceId;
 use dc_protocol::input::trial::{self, Heard, NotSent, Send};
-pub use dc_protocol::input::trial::{Opened, Trial, version as trial_version};
+pub use dc_protocol::input::trial::{
+    Opened, Trial, always_goes_back as trial_goes_back, version as trial_version,
+};
 use dc_transport::input::Interface;
 
 use super::keys::refused;
@@ -49,6 +51,9 @@ const ONLY_ONE: &str =
     "it has only one stored profile, so there is no other one to change to. Nothing was sent";
 const NOT_IN_THIS_PROFILE: &str = "it uses another stored profile than the first one, and only the settings of the first are changed on this \
                                    model. Choose the first profile on the device, then try again";
+const ANOTHER_FORM: &str = "the keyboard did not say in the known form which second jobs its keys have, so nothing was sent";
+const KEY_IN_USE: &str = "one of the keys for this trial does something else than what is printed on it, or has a second job already. Put it back first. \
+                          Nothing was sent";
 const NOTHING_RUNS: &str = "no trial is running";
 
 /// Why the old value is back.
@@ -491,14 +496,26 @@ impl Worker {
                 TrialStage::Stuck(StuckBy::OtherProfile(running.before.profile))
             }
             Some(NotSent::AnotherDevice) => TrialStage::Stuck(StuckBy::OtherDevice),
-            Some(NotSent::Changed | NotSent::Unseen | NotSent::OnlyOne) | None
+            Some(
+                NotSent::Changed
+                | NotSent::Unseen
+                | NotSent::OnlyOne
+                | NotSent::AnotherForm
+                | NotSent::KeyInUse,
+            )
+            | None
                 if heard.after.is_some() =>
             {
                 TrialStage::Stuck(StuckBy::NotTaken)
             }
-            Some(NotSent::Changed | NotSent::Unseen | NotSent::OnlyOne) | None => {
-                TrialStage::Stuck(StuckBy::Away)
-            }
+            Some(
+                NotSent::Changed
+                | NotSent::Unseen
+                | NotSent::OnlyOne
+                | NotSent::AnotherForm
+                | NotSent::KeyInUse,
+            )
+            | None => TrialStage::Stuck(StuckBy::Away),
         };
         if heard.has_it
             && let Ok(store) = shared.store()
@@ -565,9 +582,13 @@ impl Worker {
             return Err(refused(NOTHING_RUNS));
         };
         let after = going.began.elapsed();
+        let goes_back = trial::always_goes_back(going.running.before.trial);
         let opened = going.running.before.opened(going.running.way);
         let saved = store.load().and_then(|mut state| {
-            state.running = None;
+            // The old value stays in the file until it is back.
+            if !goes_back {
+                state.running = None;
+            }
             state.opened.retain(|o| !same_place(o, &opened));
             state.opened.push(opened);
             store.save(&state).map(|()| state.opened)
@@ -579,13 +600,22 @@ impl Worker {
             return Err(refused(NOT_KEPT));
         };
         self.shared.trials().opened = all;
+        let back = goes_back.then(|| {
+            let view = going.running.view(TrialStage::PuttingBack);
+            self.shared.show_trial(Some(view));
+            self.send_back(&going.running, Because::No)
+        });
         self.shared.changing().remove(&going.running.device);
-        let mut view = going.running.view(TrialStage::Kept);
+        let stage = match &back {
+            Some((stage @ TrialStage::Stuck(_), _)) => *stage,
+            Some(_) | None => TrialStage::Kept,
+        };
+        let mut view = going.running.view(stage);
         view.report = Some(report::text(
             &going.running,
             &going.tried,
             Some((true, after)),
-            None,
+            back.as_ref().map(|(stage, heard)| (*stage, heard)),
         ));
         self.shared.show_trial(Some(view));
         self.read_again(going.running.device);
@@ -616,6 +646,13 @@ impl Worker {
         if let Err(error) = self.read_settings(id) {
             tracing::warn!(%error, "the settings were not read after a trial");
         }
+        // A yes can open something on the page of the keys.
+        let keys = |k: &Known| k.find(id).is_some_and(|(_, s)| s.keys.is_some());
+        if self.known.iter().any(keys)
+            && let Err(error) = self.read_keys(id)
+        {
+            tracing::warn!(%error, "the keys were not read after a trial");
+        }
     }
 }
 
@@ -626,6 +663,8 @@ fn why_not(why: NotSent) -> &'static str {
         NotSent::Unseen => UNSEEN,
         NotSent::OnlyOne => ONLY_ONE,
         NotSent::NotInThisProfile => NOT_IN_THIS_PROFILE,
+        NotSent::AnotherForm => ANOTHER_FORM,
+        NotSent::KeyInUse => KEY_IN_USE,
     }
 }
 

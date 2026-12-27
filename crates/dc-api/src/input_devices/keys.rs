@@ -22,9 +22,10 @@ use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyAction,
-    KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, KeySet, Known, MouseFunction,
-    Order, OtherAction, PressDepth, RapidMoves, Shared, Worker, exchange,
+    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
+    KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
+    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidMoves, Shared, Worker,
+    exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -56,6 +57,9 @@ const NO_WAY_BACK: &str = "the distances this key has for rapid trigger now are 
 /// For what is not broken off when the app closes.
 static NEVER: AtomicBool = AtomicBool::new(false);
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
+const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
+const HAS_JOB: &str = "this key has a second job already; take that off first";
+const SAME_KEY: &str = "a key cannot be a pair with itself";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -145,6 +149,10 @@ pub struct InputKeys {
     pub changed_rapid: Vec<(KeyPosition, bool)>,
     /// The keys whose distances for rapid trigger are not as in that copy, each with those of then.
     pub changed_moves: Vec<(KeyPosition, RapidMoves)>,
+    /// The second jobs that a key of this keyboard can get.
+    pub jobs: KeyJobs,
+    /// The keys whose second job is not as in that copy, each with the one of then.
+    pub changed_jobs: Vec<(KeyPosition, KeyJob)>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
@@ -233,6 +241,20 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Depths(keys, change))
     }
 
+    /// Gives one magnetic key a second job, or takes it off ([`InputKeys::can_get`]). For [`KeyJob::LastWins`] both keys get it, and both lose
+    /// it.
+    ///
+    /// As [`Self::set_depth`]. What belongs to a job is read back before the key has it.
+    #[must_use]
+    pub fn set_job(
+        &self,
+        id: DeviceId,
+        position: KeyPosition,
+        change: JobChange,
+    ) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Job(position, change))
+    }
+
     /// Says which copy a device goes back to, when [`InputKeys::older`] has some. Nothing is sent that changes the
     /// device, and no copy is replaced or deleted.
     #[must_use]
@@ -272,6 +294,8 @@ pub enum KeyRequest {
     Depth(KeyPosition, DepthChange),
     /// The same for several keys at once: all of them, or none when one cannot.
     Depths(KeySet, DepthChange),
+    /// One key gets a second job, or loses it.
+    Job(KeyPosition, JobChange),
     /// One button gets a macro of ours ([`InputDevices::store_macro`]).
     Macro(KeyPosition),
     /// Every key as in the copy, and how far it is pressed.
@@ -380,23 +404,28 @@ impl InputSnapshot {
             let profile = old.map.value().map(|m| m.profile);
             profile == Some(reading.map.profile)
         };
-        let (depths, changed_depths, changed_rapid, changed_moves) =
+        let (depths, changed_depths, changed_rapid, changed_moves, jobs, changed_jobs) =
             match old.as_ref().filter(same_profile) {
                 Some(old) if reading.depths.is_empty() => (
                     old.depths.clone(),
                     old.changed_depths.clone(),
                     old.changed_rapid.clone(),
                     old.changed_moves.clone(),
+                    old.jobs,
+                    old.changed_jobs.clone(),
                 ),
                 Some(_) | None => {
                     let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
                     let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
                     let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
+                    let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
                     (
                         reading.depths.clone(),
                         changed.unwrap_or_default(),
                         rapid.unwrap_or_default(),
                         moves.unwrap_or_default(),
+                        reading.jobs,
+                        jobs.unwrap_or_default(),
                     )
                 }
             };
@@ -437,6 +466,8 @@ impl InputSnapshot {
             changed_depths,
             changed_rapid,
             changed_moves,
+            jobs,
+            changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
             change,
@@ -581,6 +612,7 @@ impl InputKeys {
                 }
             }
             KeyRequest::Depth(position, change) => self.can_react(position, change),
+            KeyRequest::Job(position, change) => self.can_get(position, change),
             KeyRequest::Depths(keys, _) if keys.is_empty() => {
                 Err(ApiError::InvalidValue { what: "key" })
             }
@@ -589,6 +621,60 @@ impl InputKeys {
                     .map_err(|error| self.naming(position, error))
             }),
         }
+    }
+
+    /// The key at `position`, when its depth and its second job are known and it can be changed.
+    fn magnetic(&self, position: KeyPosition) -> Result<&KeyDepth, ApiError> {
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        if let Some(why) = &offer.read_only {
+            return Err(refused(super::settings::reason(why)));
+        }
+        let depth = self.depths.iter().find(|d| d.position == position);
+        depth.ok_or(refused(NO_DEPTH))
+    }
+
+    /// Whether `change` of the second job can be asked for on the key at `position`, by what the keyboard said when it was read.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn can_get(&self, position: KeyPosition, change: JobChange) -> Result<(), ApiError> {
+        let key = self.magnetic(position)?;
+        let JobChange::Use(job) = change else {
+            return match key.job {
+                Some(KeyJob::Other) => Err(refused(BY_PRESS)),
+                Some(_) => Ok(()),
+                None => Err(refused(NO_JOBS)),
+            };
+        };
+        let known = match job {
+            KeyJob::LastWins { .. } => self.jobs.last_wins,
+            KeyJob::TapHold { .. } => self.jobs.tap_hold,
+            KeyJob::Stays { .. } => self.jobs.stays,
+            KeyJob::None | KeyJob::Other => false,
+        };
+        if !known {
+            return Err(refused(NO_JOBS));
+        }
+        if key.job != Some(KeyJob::None) {
+            return Err(refused(HAS_JOB));
+        }
+        if let KeyJob::LastWins { with } = job {
+            if with == position {
+                return Err(refused(SAME_KEY));
+            }
+            let other = self.magnetic(with);
+            let other = other.map_err(|error| self.naming(with, error))?;
+            if other.job != Some(KeyJob::None) {
+                return Err(self.naming(with, refused(HAS_JOB)));
+            }
+        }
+        if let KeyJob::TapHold { within, .. } = job
+            && !(KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10))
+        {
+            return Err(ApiError::InvalidValue { what: "time" });
+        }
+        Ok(())
     }
 
     /// The same error, with the name of the key it is about.
@@ -648,7 +734,7 @@ impl InputKeys {
 
 /// Adds to a copy what those of older versions lack, unless another copy shows that it can have been changed since.
 fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: DeviceId) -> bool {
-    if !copy.is_incomplete() {
+    if !copy.lacks(reading) {
         return false;
     }
     let others = backups.others(id, copy.profile());
@@ -741,6 +827,7 @@ impl Desk<'_> {
         mut dialog: Box<dyn KeyDialog>,
         gives_way: Option<DeviceId>,
     ) -> Heard {
+        dialog.open(&self.shared.opened());
         let mut error = None;
         let mut gave_way = false;
         let mut changes = 0usize;
@@ -1037,6 +1124,7 @@ impl Desk<'_> {
             KeyRequest::One(..)
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
+            | KeyRequest::Job(..)
             | KeyRequest::Macro(_) => true,
         };
         if known.keys(slot).is_none() {
@@ -1063,6 +1151,9 @@ impl Desk<'_> {
             KeyRequest::Depths(all, change) => {
                 let all: Vec<KeyPosition> = all.iter().collect();
                 keys::change_depths(model, &mut kept.backup, &all, change, now)
+            }
+            KeyRequest::Job(position, change) => {
+                keys::change_job(model, &mut kept.backup, position, change, now)
             }
             KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
             // Only what was read back goes on a button (`macros.rs`).

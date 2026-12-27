@@ -43,9 +43,9 @@ pub use dc_core::input::{
     LightTraits, LightZone, Limits, NEVER_FREED, Offer, WheelMode,
 };
 pub use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves,
+    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
+    KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
+    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
@@ -66,7 +66,7 @@ pub use macros::{
 };
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
-    trial_file_name, trial_old_value, trial_version, trial_ways, trial_words,
+    trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
 };
 pub use unread::{
     Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
@@ -872,6 +872,8 @@ mod tests_atk;
 mod tests_depth;
 #[cfg(test)]
 mod tests_extras;
+#[cfg(test)]
+mod tests_jobs;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]

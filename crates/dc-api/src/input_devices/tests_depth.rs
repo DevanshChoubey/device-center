@@ -18,25 +18,30 @@ const PRINTED: [(usize, u8); 36] = [
 const Q: KeyPosition = KeyPosition(8);
 const W: KeyPosition = KeyPosition(14);
 
-struct State {
-    keys: [[u8; 4]; 128],
+pub(super) struct State {
+    pub(super) keys: [[u8; 4]; 128],
     depths: [[u8; 2]; 128],
-    modes: [u8; 128],
+    pub(super) modes: [u8; 128],
     /// How far each key moves for rapid trigger, down and up.
     steps: [[[u8; 2]; 128]; 2],
-    writes: usize,
+    /// What belongs to second jobs: the other key of a pair, the time of a tap, and what a tap types.
+    pub(super) partners: [u8; 128],
+    pub(super) holds: [u8; 128],
+    pub(super) taps: [[u8; 4]; 128],
+    pub(super) firmware: u16,
+    pub(super) writes: usize,
     /// It takes a depth and does not keep it.
     forgetful: bool,
     /// The same for this key alone.
     deaf_key: Option<KeyPosition>,
     /// Its cable is pulled after so many reports of a change.
-    leaves_after: Option<usize>,
+    pub(super) leaves_after: Option<usize>,
     /// Told after the second of them, which then takes a while.
     second: Option<std::sync::mpsc::Sender<()>>,
 }
 
 #[derive(Clone)]
-struct Keyboard(Arc<Mutex<State>>);
+pub(super) struct Keyboard(Arc<Mutex<State>>);
 
 impl Keyboard {
     fn new() -> Self {
@@ -51,6 +56,10 @@ impl Keyboard {
             modes: [0; 128],
             // 0.50 mm.
             steps: [[[50, 0]; 128]; 2],
+            partners: [255; 128],
+            holds: [0; 128],
+            taps: [[0; 4]; 128],
+            firmware: 0x0306,
             writes: 0,
             forgetful: false,
             deaf_key: None,
@@ -59,7 +68,7 @@ impl Keyboard {
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }
@@ -73,12 +82,24 @@ impl State {
             0x8F => {
                 answer[0] = 0x8F;
                 answer[1..5].copy_from_slice(&2307_u32.to_le_bytes());
-                answer[7..9].copy_from_slice(&0x0306_u16.to_le_bytes());
+                answer[7..9].copy_from_slice(&self.firmware.to_le_bytes());
             }
             0x84 => answer[0] = 0x84,
+            0x8A if frame[4] == 1 => return page(self.taps.as_flattened(), frame[3]),
             0x8A => return page(self.keys.as_flattened(), frame[3]),
             0xE5 if frame[1] == 0 => return page(self.depths.as_flattened(), frame[3]),
             0xE5 if frame[1] == 7 => return page(&self.modes, frame[3]),
+            0xE5 if frame[1] == 5 => return page(&self.holds, frame[3]),
+            0xE5 if frame[1] == 9 => return page(&self.partners, frame[3]),
+            0x65 if matches!(frame[1], 5 | 9) => {
+                self.writes = self.writes.saturating_add(1);
+                let table = if frame[1] == 5 {
+                    &mut self.holds
+                } else {
+                    &mut self.partners
+                };
+                table[usize::from(frame[3])] = frame[8];
+            }
             0xE5 => {
                 let table = &self.steps[usize::from(frame[1] == 3)];
                 return page(table.as_flattened(), frame[3]);
@@ -106,8 +127,19 @@ impl State {
             0x0A => {
                 self.writes = self.writes.saturating_add(1);
                 let does = [frame[8], frame[9], frame[10], frame[11]];
-                self.keys[usize::from(frame[2])] = does;
+                let keys = if frame[6] == 1 {
+                    &mut self.taps
+                } else {
+                    &mut self.keys
+                };
+                keys[usize::from(frame[2])] = does;
             }
+            // With other firmware it says its light, and gives the other questions back, as in `tests_trials`.
+            0x87 if self.firmware != 0x0306 => {
+                answer[..8].copy_from_slice(&[0x87, 2, 2, 3, 8, 255, 149, 0]);
+            }
+            0x89 if self.firmware != 0x0306 => (answer[0], answer[5]) = (0x89, 1),
+            0x83 | 0x86 | 0x88 | 0x91 if self.firmware != 0x0306 => return frame.to_vec(),
             // Its settings: it does not say them.
             0x83 | 0x86 | 0x87 | 0x89 | 0x91 => return Vec::new(),
             other => panic!("{other:02X}"),
@@ -158,15 +190,22 @@ impl InputLink for Link {
     }
 }
 
-struct Rig {
-    keyboard: Keyboard,
-    service: InputDevices,
-    clock: Clock,
-    id: DeviceId,
+pub(super) struct Rig {
+    pub(super) keyboard: Keyboard,
+    pub(super) service: InputDevices,
+    pub(super) clock: Clock,
+    pub(super) id: DeviceId,
     dir: tempfile::TempDir,
 }
 
-fn rig() -> Rig {
+/// With another keyboard than the usual one.
+pub(super) fn rig_with(change: impl FnOnce(&mut State)) -> Rig {
+    let (keyboard, clock) = (Keyboard::new(), Clock::fixed(Timestamp::from_millis(0)));
+    keyboard.with(change);
+    rig_of(keyboard, tempfile::tempdir().unwrap(), clock)
+}
+
+pub(super) fn rig() -> Rig {
     let clock = Clock::fixed(Timestamp::from_millis(0));
     rig_of(Keyboard::new(), tempfile::tempdir().unwrap(), clock)
 }
@@ -187,7 +226,7 @@ fn rig_of(keyboard: Keyboard, dir: tempfile::TempDir, clock: Clock) -> Rig {
 }
 
 impl Rig {
-    fn keys(&self) -> InputKeys {
+    pub(super) fn keys(&self) -> InputKeys {
         self.service.snapshots().remove(0).keys.unwrap()
     }
 
@@ -208,7 +247,7 @@ impl Rig {
 }
 
 /// W, A, S and D.
-const WASD: [KeyPosition; 4] = [W, KeyPosition(9), KeyPosition(15), KeyPosition(21)];
+pub(super) const WASD: [KeyPosition; 4] = [W, KeyPosition(9), KeyPosition(15), KeyPosition(21)];
 
 impl Rig {
     fn set_all(

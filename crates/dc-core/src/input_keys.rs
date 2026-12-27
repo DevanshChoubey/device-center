@@ -364,6 +364,69 @@ pub struct KeyDepth {
     pub rapid: bool,
     /// How far it has to move for that; `None` when that was not read.
     pub moves: Option<RapidMoves>,
+    /// What it does besides, by how it is pressed; `None` on a model of which that is not known.
+    pub job: Option<KeyJob>,
+}
+
+/// What a magnetic key does besides its usual job, by how it is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyJob {
+    /// Nothing.
+    None,
+    /// While it and `with` are both held, only the one pressed last counts. Also called Snap Tap or SOCD.
+    LastWins {
+        /// The other key, which has the same job with this one.
+        with: KeyPosition,
+    },
+    /// Held, it is the key it always was; only tapped, it is `tap`. Also called mod-tap.
+    TapHold {
+        /// What a tap types.
+        tap: KeyStroke,
+        /// How long a tap is at most, in milliseconds.
+        within: u16,
+    },
+    /// One press turns it on and the next one off. Also called toggle.
+    Stays {
+        /// It is pressed again and again while it is on, and not held.
+        repeats: bool,
+    },
+    /// Something that can be shown and not chosen here.
+    Other,
+}
+
+impl KeyJob {
+    /// How long a tap can be, in milliseconds: in steps of 10.
+    pub const TAP_MS: std::ops::RangeInclusive<u16> = 10..=1000;
+}
+
+/// Which second jobs a keyboard is known to have, or the person found that it has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyJobs {
+    /// Of two keys the last one that is pressed wins.
+    pub last_wins: bool,
+    /// A tap types another key than holding.
+    pub tap_hold: bool,
+    /// A press stays until the next one.
+    pub stays: bool,
+    /// Nobody is known to have said how they work on this model.
+    pub not_tried: bool,
+}
+
+impl KeyJobs {
+    /// Whether there is one at all.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.last_wins || self.tap_hold || self.stays
+    }
+}
+
+/// What a person asks for the second job of a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JobChange {
+    /// It gets this one. It must have none now.
+    Use(KeyJob),
+    /// It has none any more; of two keys of [`KeyJob::LastWins`] both.
+    Off,
 }
 
 /// A distance as the device counts it. It is shown as it is, also when it is none this app would set.

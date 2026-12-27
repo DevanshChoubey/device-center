@@ -103,6 +103,14 @@ impl InputSnapshot {
             .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
+    /// The same for the second jobs of a key: how they work when somebody types.
+    #[must_use]
+    pub fn jobs_not_tried(&self) -> Option<String> {
+        let jobs = self.keys.as_ref()?.jobs;
+        (jobs.any() && jobs.not_tried)
+            .then(|| self.told("how second jobs of a key work on this model yet"))
+    }
+
     /// The same for storing a macro; on a model where that was seen, for what nobody was seen to put in one.
     #[must_use]
     pub fn macros_not_tried(&self) -> Option<String> {

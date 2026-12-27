@@ -1,0 +1,520 @@
+//! The second jobs of a magnetic key: last key wins, tap and hold, stays on.
+//!
+//! Which one a key has is in the low bits of its mode (table 7). What belongs to it is elsewhere: the place of the other key of a pair
+//! (table 9), how long a tap is at most (table 5), and what a tap types, in the second layer of the keys.
+//!
+//! These are stored and read back before the mode is, and when a job is taken off the mode goes first: the firmware takes the row and column of
+//! the other key from table 9 without asking whether there is such a key (sharkfin fc754f09, docs/PROTOCOL.md L773-L779), and 255 stands
+//! there until somebody writes one.
+//!
+//! The fourth job, several actions by how deep the key is (mode 2), is not set here: the readings differ on where its second point is.
+//!
+//! What each does, the same in all of these: `GKihlstadius/hallboard` e44694eb, `hallboard/magnet.py` L330-L420, which names the functions of
+//! the maker's app (`setSnapKeySimple`, `setMagnetismInfoSimple`, `setKeyConfigSimple`); dniminenn/sharkfin fc754f09, docs/PROTOCOL.md L676-L697 and L755-L779,
+//! from the firmware; inarisound/OpenFun60 3f2e28f1, docs/PROTOCOL.md L70-L86; `PlayerintheBUG` e805f865, ui/PROTOCOLLO.md L79-L103.
+
+use dc_core::input_keys::{JobChange, KeyAction, KeyChange, KeyJob, KeyJobs, KeyPosition};
+
+use super::trial;
+use super::{
+    BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_write, encode, magnetic,
+    place,
+};
+use crate::input::Model;
+use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RawDepth, RawJob};
+use crate::input::trial::{Opened, Trial};
+
+/// The layer that has what a tap types.
+pub(super) const TAP_LAYER: u8 = 1;
+
+const TAP_HOLD: u8 = 3;
+const STAYS: u8 = 4;
+const REPEATS: u8 = 5;
+const LAST_WINS: u8 = 7;
+/// The bits of a mode that say which job it is.
+const JOB: u8 = 0x7F;
+
+/// How long a tap is at most, in the unit of the keyboard: 1000 ms.
+const LONGEST_TAP: u8 = 100;
+/// What stands for no other key.
+const NOBODY: u8 = 255;
+
+const TAKEN: &str = "this key has a second job already; take that off first";
+const OTHER_TAKEN: &str = "the other key has a second job already; take that off first";
+const SAME: &str = "a key cannot be a pair with itself";
+/// Both keys of a pair are named by their places. No source says what happens when one of them types something else.
+const MOVED_KEY: &str = "one of the two keys does something else than what is printed on it, and it is not known how a pair of such \
+                         keys works; put it back first";
+/// The sources name a key that is held or stays down. What a media key or a key without a function does then is not known.
+const NO_KEY: &str = "this key does not type a key now, and it is not known how it works with a second job; put it back first";
+
+/// A model whose second jobs are known, with the firmware versions this counts for.
+#[derive(Debug)]
+pub(super) struct Known {
+    pub(super) id: u32,
+    firmware: (u16, u16),
+    /// Who says so of this model, and where.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by a test, so that no model is added without"
+        )
+    )]
+    pub(super) source: &'static str,
+}
+
+/// Only models that a source names. The maker's app has one class for all of them, but no source says that every model has these jobs.
+pub(super) static KNOWN: &[Known] = &[
+    Known {
+        id: 2949,
+        firmware: (0x0400, 0x0500),
+        source: "echtzeit-solutions/monsgeek-akko-linux b9bce32b docs/PROTOCOL.md L500-L526: its firmware 4.07",
+    },
+    Known {
+        id: 2307,
+        firmware: (0x0300, 0x0400),
+        source: "inarisound/OpenFun60 3f2e28f1 README.md L187 and docs/PROTOCOL.md L70-L86: stored and read back on a real one, 3.06",
+    },
+    Known {
+        id: 4211,
+        firmware: (0x0500, 0x0600),
+        source: "PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865 ui/PROTOCOLLO.md L79-L113: the maker's web app and firmware 5.01",
+    },
+    Known {
+        id: 2268,
+        firmware: (0x0300, 0x0400),
+        source: "dniminenn/sharkfin fc754f09 docs/PROTOCOL.md L650-L779: its firmware 3.09",
+    },
+];
+
+/// Whether the second jobs of the model `id` with this firmware are known.
+pub(super) fn are_known(id: u32, firmware: u16) -> bool {
+    KNOWN.iter().any(|k| {
+        let (from, to) = k.firmware;
+        k.id == id && (from..to).contains(&firmware)
+    })
+}
+
+/// Whether second jobs can be tried on the model `id` with this firmware: only the maker's app, which has one class for all, says that it has them.
+/// The keys that a trial is about must be there.
+pub(in crate::input::rongyuan) fn can_try(id: u32, firmware: u16) -> bool {
+    let fits = |b: &Board| {
+        let has = |name: &&str| b.keys().any(|k| k.1 == *name);
+        b.magnetic && b.has_known_units(firmware) && trial::NAMES.iter().all(has)
+    };
+    !are_known(id, firmware) && board(id).is_some_and(fits)
+}
+
+/// The second jobs of the model `id` with this firmware: those that are known, what the person `opened`, and what is tried now.
+pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Trial>) -> KeyJobs {
+    if are_known(id, firmware) {
+        return KeyJobs {
+            last_wins: true,
+            tap_hold: true,
+            stays: true,
+            // They were stored and read back on one of them (2307), whose author asks for word from somebody who typed with them (README.md L187).
+            not_tried: true,
+        };
+    }
+    if !can_try(id, firmware) {
+        return KeyJobs::default();
+    }
+    let ours = |o: &&Opened| (o.model, o.firmware) == (id, firmware);
+    let open =
+        |trial| trying == Some(trial) || opened.iter().filter(ours).any(|o| o.trial == trial);
+    KeyJobs {
+        last_wins: open(Trial::LastWins),
+        tap_hold: open(Trial::TapHold),
+        // Never a trial: that a second press lets the key go again is known of the firmware of one model.
+        stays: false,
+        not_tried: false,
+    }
+}
+
+/// Whether a mode with a second job is one that is set here.
+pub(super) fn is_ours(mode: u8) -> bool {
+    matches!(mode & JOB, TAP_HOLD | STAYS | REPEATS | LAST_WINS)
+}
+
+/// Whether a value may stand in the table of the other keys.
+pub(super) fn is_partner(value: u8) -> bool {
+    value < 128 || value == NOBODY
+}
+
+pub(super) fn is_hold(value: u8) -> bool {
+    value <= LONGEST_TAP
+}
+
+/// Whether a tap may type these bytes: what a person can choose, or the nothing that is there at first.
+pub(super) fn is_tap(value: [u8; 4]) -> bool {
+    value == [0; 4] || can_write(value)
+}
+
+/// The second job of a key, as it is shown.
+pub(in crate::input) fn job(depth: &RawDepth) -> Option<KeyJob> {
+    let (mode, job) = (depth.mode?, depth.job?);
+    Some(match mode & JOB {
+        0 => KeyJob::None,
+        LAST_WINS if job.partner < 128 => KeyJob::LastWins {
+            with: job.partner.into(),
+        },
+        TAP_HOLD if let KeyAction::Key(tap) = action(block(job.tap)) => KeyJob::TapHold {
+            tap,
+            within: u16::from(job.hold).saturating_mul(10),
+        },
+        STAYS => KeyJob::Stays { repeats: false },
+        REPEATS => KeyJob::Stays { repeats: true },
+        _ => KeyJob::Other,
+    })
+}
+
+/// A job as the keyboard holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Second {
+    LastWins(u8),
+    TapHold {
+        tap: [u8; 4],
+        hold: u8,
+    },
+    Stays {
+        repeats: bool,
+    },
+    /// It is taken off.
+    Off,
+}
+
+impl Second {
+    fn of(backup: &KeyBackup, position: u8, change: JobChange) -> Result<Self, NotChanged> {
+        Ok(match change {
+            JobChange::Off => Self::Off,
+            JobChange::Use(KeyJob::LastWins { with }) => {
+                let with = place(backup, with)?;
+                if with == position {
+                    return Err(NotChanged::ReadOnly(SAME));
+                }
+                Self::LastWins(with)
+            }
+            JobChange::Use(KeyJob::TapHold { tap, within }) => {
+                let fits = KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10);
+                let hold = u8::try_from(within / 10).map_err(|_| NotChanged::NotPossible)?;
+                let tap = encode(KeyChange::Key(tap)).filter(|_| fits);
+                Self::TapHold {
+                    tap: tap.ok_or(NotChanged::NotPossible)?,
+                    hold,
+                }
+            }
+            JobChange::Use(KeyJob::Stays { repeats }) => Self::Stays { repeats },
+            JobChange::Use(KeyJob::None | KeyJob::Other) => return Err(NotChanged::NotPossible),
+        })
+    }
+
+    fn mode(self) -> u8 {
+        match self {
+            Self::LastWins(_) => LAST_WINS,
+            Self::TapHold { .. } => TAP_HOLD,
+            Self::Stays { repeats: false } => STAYS,
+            Self::Stays { repeats: true } => REPEATS,
+            Self::Off => 0,
+        }
+    }
+}
+
+/// Whether what belongs to a job can be written, so that it can also go back.
+fn can_go_back(job: RawJob) -> bool {
+    is_partner(job.partner) && is_hold(job.hold) && is_tap(job.tap)
+}
+
+/// The writes that make what belongs to the job of `now` that of `to`.
+fn tables(to: &RawDepth, now: &RawDepth) -> Vec<Write> {
+    let (Some(then), Some(is)) = (to.job, now.job) else {
+        return Vec::new();
+    };
+    let position = to.position;
+    [
+        (then.partner != is.partner).then_some(Write::Partner(position, then.partner)),
+        (then.hold != is.hold).then_some(Write::Hold(position, then.hold)),
+        (then.tap != is.tap).then_some(Write::Tap(position, then.tap)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// What of `backup` must be written next to a keyboard that says `now` because some key has or had a second job, and the places nothing else
+/// is written to yet. After it the keyboard is read, and this is asked again.
+pub(super) fn back(backup: &KeyBackup, now: &[RawDepth]) -> (Vec<Write>, Vec<u8>) {
+    let (mut writes, mut busy) = (Vec::new(), Vec::new());
+    for then in backup.depths() {
+        let is = now.iter().find(|d| d.position == then.position);
+        let Some((is, old)) = is.zip(then.job) else {
+            continue;
+        };
+        let (Some(mode), Some(has), Some(_)) = (then.mode, is.mode, is.job) else {
+            continue;
+        };
+        let place = then.position;
+        let differ = tables(then, is);
+        let (was_plain, is_plain) = (magnetic::is_plain(mode), magnetic::is_plain(has));
+        if (was_plain && is_plain && differ.is_empty()) || (mode == has && differ.is_empty()) {
+            continue;
+        }
+        let known = |m: u8| magnetic::is_plain(m) || is_ours(m);
+        if !can_go_back(old) || !known(mode) || !known(has) {
+            busy.push(place);
+        } else if !is_plain {
+            writes.push(Write::Mode(place, has & !JOB));
+            busy.push(place);
+        } else if !differ.is_empty() {
+            writes.extend(differ);
+            busy.push(place);
+        } else if (then.count, then.steps) == (is.count, is.steps) {
+            writes.push(Write::Mode(place, mode));
+            busy.push(place);
+        } else {
+            // The depth and the distances go first; its mode is not a matter of rapid trigger alone.
+            busy.push(place);
+            writes.extend((then.count != is.count).then_some(Write::Depth(*then)));
+            writes.extend(super::steps_to(then, is));
+        }
+    }
+    (writes, busy)
+}
+
+impl Keys {
+    pub(in crate::input) fn change_job(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: JobChange,
+    ) -> Result<Self, NotChanged> {
+        let place = place(backup, position)?;
+        let to = Second::of(backup, place, change)?;
+        let job = Job::Second {
+            position: place,
+            to,
+            backup: backup.clone(),
+        };
+        Ok(Self::new(model, job, Some(backup)))
+    }
+
+    /// What the backup and the keyboard have for the key at `position`, when its job can be changed and put back.
+    fn both(&self, backup: &KeyBackup, position: u8) -> Result<(RawDepth, RawDepth), NotChanged> {
+        let at = |all: &[RawDepth]| all.iter().find(|d| d.position == position).copied();
+        let old = at(backup.depths()).ok_or(NotChanged::BadBackup)?;
+        let now = at(&self.asked_depths).ok_or(NotChanged::NoSuchKey)?;
+        if now.job.is_none() {
+            return Err(NotChanged::Model);
+        }
+        if old.mode.is_none() || !old.job.is_some_and(can_go_back) {
+            return Err(NotChanged::NoWayBack);
+        }
+        Ok((old, now))
+    }
+
+    /// Plans the change of a second job: what is written, and what only once that is seen to be there.
+    pub(super) fn decide_job(
+        &mut self,
+        (board, id): (&Board, u32),
+        (position, to): (u8, Second),
+        backup: &KeyBackup,
+        now: &KeyReading,
+    ) -> Result<(), NotChanged> {
+        let kinds = self.kinds();
+        let has = match to {
+            Second::LastWins(_) => kinds.last_wins,
+            Second::TapHold { .. } => kinds.tap_hold,
+            Second::Stays { .. } => kinds.stays,
+            Second::Off => true,
+        };
+        if !has {
+            return Err(NotChanged::Model);
+        }
+        let (old, before) = self.both(backup, position)?;
+        let mut pairs = vec![(old, before)];
+        match to {
+            Second::LastWins(with) => pairs.push(self.both(backup, with)?),
+            Second::Off => {
+                if let Some(other) = self.other_half(&before) {
+                    pairs.push(self.both(backup, other)?);
+                }
+            }
+            Second::TapHold { .. } | Second::Stays { .. } => {}
+        }
+        for (_, before) in pairs.iter().filter(|_| to != Second::Off) {
+            can_have(board, position, before, to, now)?;
+        }
+        let mut first = Vec::new();
+        let mut later = Vec::new();
+        for (old, before) in &pairs {
+            let mode = before.mode.ok_or(NotChanged::NoWayBack)?;
+            let after = match to {
+                Second::Off if magnetic::is_plain(mode) => *before,
+                Second::Off if !is_ours(mode) => return Err(NotChanged::ReadOnly(BY_PRESS)),
+                Second::Off => RawDepth {
+                    mode: Some(mode & !JOB),
+                    job: old.job,
+                    ..*before
+                },
+                Second::LastWins(_) | Second::TapHold { .. } | Second::Stays { .. } => {
+                    let other = if before.position == position {
+                        to
+                    } else {
+                        Second::LastWins(position)
+                    };
+                    with_job(before, mode, other)
+                }
+            };
+            let set = after.mode.filter(|m| *m != mode);
+            let set = set.map(|m| Write::Mode(after.position, m));
+            let moved = tables(&after, before);
+            if to == Second::Off {
+                first.extend(set);
+                later.extend(moved);
+            } else {
+                first.extend(moved);
+                later.extend(set);
+            }
+            if let Some(asked) = self
+                .asked_depths
+                .iter_mut()
+                .find(|d| d.position == after.position)
+            {
+                *asked = after;
+            }
+        }
+        let all = first.iter().chain(&later);
+        if !all.clone().all(|w| self.takes(id, *w)) {
+            return Err(NotChanged::NotPossible);
+        }
+        if first.is_empty() {
+            std::mem::swap(&mut first, &mut later);
+        }
+        for writes in [&mut first, &mut later] {
+            writes.sort_by_key(kind);
+        }
+        (self.writes, self.later) = (first, later);
+        self.store_anyway(id, now);
+        if self.writes.is_empty() || board.agrees(&now.raw) {
+            Ok(())
+        } else {
+            Err(NotChanged::OtherPlaces)
+        }
+    }
+
+    /// The other key of a pair, when both say so.
+    fn other_half(&self, key: &RawDepth) -> Option<u8> {
+        let pair = |d: &RawDepth| {
+            let mode = d.mode.is_some_and(|m| m & JOB == LAST_WINS);
+            d.job.filter(|_| mode).map(|j| j.partner)
+        };
+        let other = pair(key)?;
+        let mut all = self.asked_depths.iter();
+        let other = all.find(|d| d.position == other)?;
+        (pair(other) == Some(key.position)).then_some(other.position)
+    }
+
+    /// The first writes of a job are there, or not: a mode is set only when everything that belongs to it was read back, for both keys of a
+    /// pair, and what belongs to it goes back only once the key has no job.
+    pub(super) fn job_is_ready(&self, now: &KeyReading) -> bool {
+        let sets_modes = self.later.iter().any(|w| matches!(w, Write::Mode(..)));
+        let mut places = self.later.iter().map(|w| match w {
+            Write::Mode(p, _) | Write::Partner(p, _) | Write::Hold(p, _) | Write::Tap(p, _) => *p,
+            Write::Rapid(p, _) | Write::Step(_, p, _) => *p,
+            Write::Key(key) => key.position,
+            Write::Depth(depth) => depth.position,
+        });
+        places.all(|place| {
+            let at = |all: &[RawDepth]| all.iter().find(|d| d.position == place).copied();
+            let Some((is, asked)) = at(&now.raw_depths).zip(at(&self.asked_depths)) else {
+                return false;
+            };
+            if sets_modes {
+                is.job == asked.job && is.mode.is_some_and(magnetic::is_plain)
+            } else {
+                is.mode == asked.mode
+            }
+        })
+    }
+
+    /// The bytes that belong to the second job of the key at `place`; `None` where that is not read.
+    pub(super) fn raw_job(&self, place: u8) -> Option<RawJob> {
+        let at = usize::from(place);
+        let [partners, holds, taps] = &self.seconds;
+        let (taps, _) = taps.as_chunks::<4>();
+        Some(RawJob {
+            partner: *partners.get(at)?,
+            hold: *holds.get(at)?,
+            tap: *taps.get(at)?,
+        })
+    }
+}
+
+/// Whether the key that says `before` can have a job, or be the other key of the one at `position`.
+fn can_have(
+    board: &Board,
+    position: u8,
+    before: &RawDepth,
+    to: Second,
+    now: &KeyReading,
+) -> Result<(), NotChanged> {
+    let place = before.position;
+    if !before.mode.is_some_and(magnetic::is_plain) {
+        let which = if place == position {
+            TAKEN
+        } else {
+            OTHER_TAKEN
+        };
+        return Err(NotChanged::ReadOnly(which));
+    }
+    let block = now.raw.iter().find(|k| k.position == place);
+    let block = block.ok_or(NotChanged::NoSuchKey)?.block;
+    let why = match to {
+        Second::LastWins(_) if !board.types(place, block) => MOVED_KEY,
+        Second::TapHold { .. } | Second::Stays { .. }
+            if !matches!(action(block), KeyAction::Key(_)) =>
+        {
+            NO_KEY
+        }
+        Second::LastWins(_) | Second::TapHold { .. } | Second::Stays { .. } | Second::Off => {
+            return Ok(());
+        }
+    };
+    Err(NotChanged::ReadOnly(why))
+}
+
+/// Writes of one kind stay together: the last of them says to store.
+fn kind(write: &Write) -> u8 {
+    match write {
+        Write::Key(_) | Write::Depth(_) | Write::Rapid(..) | Write::Step(..) => 0,
+        Write::Tap(..) => 1,
+        Write::Partner(..) => 2,
+        Write::Hold(..) => 3,
+        Write::Mode(..) => 4,
+    }
+}
+
+/// A key that says `before`, with the job `to` as well.
+fn with_job(before: &RawDepth, mode: u8, to: Second) -> RawDepth {
+    let job = before.job.map(|job| match to {
+        Second::LastWins(partner) => RawJob { partner, ..job },
+        Second::TapHold { tap, hold } => RawJob { tap, hold, ..job },
+        Second::Stays { .. } | Second::Off => job,
+    });
+    RawDepth {
+        mode: Some(mode | to.mode()),
+        job,
+        ..*before
+    }
+}
+
+/// The report that sets what a tap of one key types. As the one of a key, in another layer.
+pub(super) fn set_tap(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
+    let head = [SET, profile, position, 0, 0, u8::from(store), TAP_LAYER];
+    let check = !head.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+    let mut report = head.to_vec();
+    report.push(check);
+    report.extend(value);
+    report.resize(super::REPORT, 0);
+    report
+}

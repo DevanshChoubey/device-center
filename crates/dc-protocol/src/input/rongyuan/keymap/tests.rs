@@ -26,7 +26,9 @@ static CABLE: Model = Model {
     wait: Duration::from_millis(20),
 };
 
+mod jobs;
 mod several;
+mod trying;
 
 /// A keyboard built from the layouts the sources describe. Synthetic: no bytes of a real one.
 struct Board {
@@ -62,9 +64,18 @@ struct Board {
     stubborn: Option<[u8; 4]>,
     /// Hears nothing after this many reports.
     leaves: Option<usize>,
+    /// What belongs to second jobs: the other key of a pair, the time of a tap, and what a tap types.
+    partners: Vec<u8>,
+    holds: Vec<u8>,
+    taps: Vec<u8>,
+    waiting_bytes: Vec<(u8, u8, u8)>,
+    /// It takes the other key of a pair and does not keep it.
+    deaf_partners: bool,
 }
 
 const FUN60_ULTRA: u32 = 2307;
+/// 8 pages of keys, 2 of modes, 4 of depths and 4 of each distance, 2 of other keys, 2 of times, 8 of what taps type.
+const PAGES_OF_ALL: usize = 8 + 2 + 4 + 8 + 2 + 2 + 8;
 
 /// What every key types as long as nobody changed it.
 fn factory(id: u32) -> Vec<u8> {
@@ -107,6 +118,12 @@ impl Board {
             steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
             stubborn: None,
             leaves: None,
+            // derived-upstream: the same table: 0 and 255.
+            partners: vec![255; 128],
+            holds: vec![0; 128],
+            taps: vec![0; 512],
+            waiting_bytes: Vec::new(),
+            deaf_partners: false,
         }
     }
 
@@ -146,7 +163,12 @@ impl Board {
             _ if self.late => return last.to_vec(),
             KEYS => {
                 assert_eq!(frame[1], self.profile);
-                return page(&self.keys, frame[3]);
+                let keys = if frame[4] == 1 {
+                    &self.taps
+                } else {
+                    &self.keys
+                };
+                return page(keys, frame[3]);
             }
             KEYS_OLD => {
                 assert_eq!(frame[1], self.profile);
@@ -156,6 +178,8 @@ impl Board {
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
             magnetic::TABLE if frame[1] == 2 => return page(&self.steps[0], frame[3]),
             magnetic::TABLE if frame[1] == 3 => return page(&self.steps[1], frame[3]),
+            magnetic::TABLE if frame[1] == 5 => return page(&self.holds, frame[3]),
+            magnetic::TABLE if frame[1] == 9 => return page(&self.partners, frame[3]),
             other => panic!("{other:02X}"),
         }
         answer
@@ -168,6 +192,22 @@ impl Board {
             self.stores.push(frame[1]);
         }
         assert_eq!(frame[2], 0);
+        if matches!(frame[1], 5 | 9) {
+            self.waiting_bytes.push((frame[1], frame[3], frame[8]));
+            if frame[4] == 1 {
+                for (table, place, value) in self.waiting_bytes.split_off(0) {
+                    let at = usize::from(place);
+                    if table == 5 {
+                        self.holds[at] = value;
+                    } else if !self.deaf_partners {
+                        let snap = self.modes[at] & 0x7F == 7;
+                        assert!(!snap || value < 126, "a pair without the other key");
+                        self.partners[at] = value;
+                    }
+                }
+            }
+            return;
+        }
         if frame[1] == 7 {
             self.waiting_modes.push((frame[3], frame[8]));
             if frame[4] == 1 {
@@ -181,6 +221,8 @@ impl Board {
                         mode & 0x80 == 0 || !zero,
                         "rapid trigger with a distance of 0"
                     );
+                    let alone = mode & 0x7F == 7 && self.partners[at] > 125;
+                    assert!(!alone, "a pair without the other key");
                     if !self.deaf_modes {
                         self.modes[usize::from(place)] = mode;
                     }
@@ -218,8 +260,15 @@ impl Board {
 
     /// Keeps a change, and uses it once one says to store.
     fn set(&mut self, frame: &[u8]) {
-        assert_eq!((frame[1], frame[6]), (self.profile, 0));
+        assert_eq!(frame[1], self.profile);
         let value: [u8; 4] = frame[8..12].try_into().unwrap();
+        if frame[6] == 1 {
+            assert_eq!(frame[5], 1);
+            let (taps, _) = self.taps.as_chunks_mut::<4>();
+            taps[usize::from(frame[2])] = value;
+            return;
+        }
+        assert_eq!(frame[6], 0);
         self.waiting
             .push((frame[2], self.stubborn.unwrap_or(value)));
         if frame[5] == 1 {
@@ -238,7 +287,7 @@ impl Board {
         self.asked.clear();
         let mut last = vec![0; REPORT];
         while let Some(next) = talk.next() {
-            assert!(self.asked.len() < 200, "it never ends");
+            assert!(self.asked.len() < 400, "it never ends");
             if self.leaves.is_some_and(|n| self.asked.len() >= n) {
                 if next.read {
                     talk.answer(&[]);
@@ -274,7 +323,9 @@ fn only_pages_that_exist_pass_the_guard() {
     for args in [
         [4, PAGE, 0, 0],
         [0, PAGE, 8, 0],
-        [0, PAGE, 0, 1],
+        // Layer 1 has what taps type; 2 and 3 are never read.
+        [0, PAGE, 0, 2],
+        [0, PAGE, 0, 3],
         [0, PAGE, 0, 0x40],
         [0, 1, 0, 0],
     ] {
@@ -320,6 +371,7 @@ fn reads_keys_and_depths() {
         position: KeyPosition(13),
         press: PressDepth(150),
         rapid: true,
+        job: Some(dc_core::input_keys::KeyJob::None),
         moves: Some(RapidMoves {
             press: RapidMove {
                 count: 50,
@@ -529,10 +581,13 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     ] {
         assert!(!passes(set_key(0, 9, true, value)), "{value:?}");
     }
-    let mut layer = set_key(0, 9, true, a);
-    layer[6] = 1;
-    layer[7] = layer[7].wrapping_sub(1);
-    assert!(!passes(layer));
+    // Layer 1 has what a tap types: `jobs::nothing_near_them_passes_the_guard`.
+    for to in [2_u8, 3, 4] {
+        let mut layer = set_key(0, 9, true, a);
+        layer[6] = to;
+        layer[7] = layer[7].wrapping_sub(to);
+        assert!(!passes(layer), "{to}");
+    }
 }
 
 #[test]
@@ -563,7 +618,7 @@ fn a_restore_is_used_only_when_all_of_it_arrived() {
         board.keys[place * 4 + 2] = 5;
     }
     let changed = board.keys.clone();
-    let reads = 1 + 2 * 22 + 1;
+    let reads = 1 + 2 * PAGES_OF_ALL + 1;
     // It goes away during the three writes.
     for leaves in reads..reads + 3 {
         board.leaves = Some(leaves);
@@ -954,7 +1009,7 @@ fn a_depth_that_does_not_arrive_is_not_called_done() {
     let mut board = Board::of(4211, 0x0501);
     let mut backup = back_up_of(&mut board);
     let to = DepthChange::To(PressDepth(150));
-    board.leaves = Some(1 + 2 * 22 + 1);
+    board.leaves = Some(1 + 2 * PAGES_OF_ALL + 1);
     let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), to, at(0)).unwrap();
     let outcome = board.talk(talk);
     assert!(
@@ -986,8 +1041,16 @@ fn rapid_trigger_is_one_bit_of_one_key() {
     assert_eq!(on[..10], [0x65, 7, 0, 9, 1, 0, 0, 0x89, 0x80, 0]);
     assert_eq!(magnetic::set_rapid(9, true, false)[8..10], [0, 0]);
     assert!(passes(on.clone()));
-    // Any other way to react, another key behind it, and places without a key.
-    for (at, value) in [(8, 0x82), (8, 2), (8, 1), (8, 7), (9, 1), (2, 1)] {
+    // Any other way to react, another key behind it, and places without a key. The second jobs are in `jobs`.
+    for (at, value) in [
+        (8, 0x82),
+        (8, 2),
+        (8, 1),
+        (8, 6),
+        (8, 0x87 + 1),
+        (9, 1),
+        (2, 1),
+    ] {
         let mut report = on.clone();
         report[at] = value;
         let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
@@ -1357,7 +1420,7 @@ fn an_older_copy_gets_what_it_lacks_and_is_no_other_copy() {
     let mut others = old.depths().iter().zip(new.depths());
     assert!(others.all(|(a, b)| a.agrees(b)));
     assert_eq!(plan_of(&old, &reading).unwrap().rapid, []);
-    assert!(old.is_incomplete() && old.complete(&reading, &[]));
+    assert!(old.lacks(&reading) && old.complete(&reading, &[]));
     assert_eq!(old.depths(), new.depths());
     assert!(!old.complete(&reading, &[]), "only once");
 }
