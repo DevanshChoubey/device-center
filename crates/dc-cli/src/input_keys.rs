@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputKeys, InputSnapshot, KeyChange, KeyCopyChoice,
-    KeyPosition, OlderCopy, PressDepth,
+    self, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice,
+    KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -36,6 +36,86 @@ pub(crate) enum Asked {
     Does(KeyChange),
     /// How far it is pressed.
     Depth(DepthChange),
+}
+
+/// The second job of a magnetic key, beside what it does.
+#[derive(Debug, Clone, Subcommand)]
+pub(crate) enum JobCommand {
+    /// Of this key and another one, only the last one pressed counts while both are held; also called Snap Tap or SOCD. Some games forbid
+    /// it: check the rules of your game. Both keys get it.
+    LastWins {
+        /// The other key, as for `dcx input key`.
+        other: String,
+    },
+    /// Held, the key does what it does now; let go sooner, it types another key.
+    TapHold {
+        /// The key it types then, as for `dcx input key`.
+        #[arg(value_parser = tap_of)]
+        tap: KeyStroke,
+        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10.
+        #[arg(long, value_name = "MS", default_value_t = 200)]
+        within: u16,
+    },
+    /// One press turns the key on, the next one off.
+    Stays {
+        /// While it is on it is pressed again and again, and not held.
+        #[arg(long)]
+        repeat: bool,
+    },
+    /// Take its second job off. Of two keys of which the last wins, both lose it.
+    Off,
+}
+
+fn tap_of(text: &str) -> Result<KeyStroke, String> {
+    match input_devices::key_change(text) {
+        Some(KeyChange::Key(key)) => Ok(key),
+        Some(
+            KeyChange::Off
+            | KeyChange::Media(_)
+            | KeyChange::Mouse(_)
+            | KeyChange::Function(_)
+            | KeyChange::Original,
+        )
+        | None => Err("give a key as on a US keyboard, such as esc or enter".to_owned()),
+    }
+}
+
+/// `dcx input job`.
+pub(crate) fn job(
+    devices: &InputDevices,
+    device: &str,
+    key: &str,
+    command: &JobCommand,
+    json: bool,
+) -> Result<u8, Failure> {
+    let device = find(devices, device)?;
+    let has = read(devices, &device)?;
+    let key = key_of(&has, key)?;
+    let change = match command {
+        JobCommand::LastWins { other } => JobChange::Use(KeyJob::LastWins {
+            with: key_of(&has, other)?,
+        }),
+        JobCommand::TapHold { tap, within } => {
+            if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
+                let text = "A tap is 10 to 1000 ms long, in steps of 10.";
+                return Err(Failure::new(USAGE, text));
+            }
+            JobChange::Use(KeyJob::TapHold {
+                tap: *tap,
+                within: *within,
+            })
+        }
+        JobCommand::Stays { repeat } => JobChange::Use(KeyJob::Stays { repeats: *repeat }),
+        JobCommand::Off => JobChange::Off,
+    };
+    let outcome = devices.set_job(device.peripheral.id, key, change).wait();
+    let outcome = outcome.map_err(|e| failed(&e))?;
+    let warns = matches!(command, JobCommand::LastWins { .. });
+    let code = tell(devices, device, outcome, json)?;
+    if warns && !json && outcome == WriteOutcome::Confirmed {
+        say("Some games forbid this. Check the rules of your game before you use it there.")?;
+    }
+    Ok(code)
 }
 
 pub(crate) fn action_of(text: &str) -> Result<KeyChange, String> {
@@ -105,12 +185,14 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             say(&text)?;
         }
         let not_tried = [
+            device.cut_off().map(str::to_owned),
             device.keys_not_tried(),
             device.layer_not_tried(),
             device.layer_unsure().map(str::to_owned),
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.jobs_not_tried(),
         ];
         for text in not_tried.iter().flatten() {
             say(text)?;
@@ -148,6 +230,33 @@ pub(crate) fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failur
             ))
         }
     }
+}
+
+/// The keys `query` names, for one change of all of them: one key, several with a comma between them, or `all` for every key
+/// that can take `change`. With the names of those that `all` leaves out.
+pub(crate) fn keys_of(
+    has: &InputKeys,
+    query: &str,
+    change: DepthChange,
+) -> Result<(KeySet, Vec<String>), Failure> {
+    let set = |keys: Vec<KeyPosition>| {
+        KeySet::of(keys).ok_or_else(|| Failure::new(USAGE, "These keys have no depth."))
+    };
+    if query.trim().eq_ignore_ascii_case("all") {
+        let can = |o: &&KeyOffer| has.can_react(o.position, change).is_ok();
+        let (can, cannot): (Vec<_>, Vec<_>) = has.offers.iter().partition(can);
+        let left = cannot.iter().map(|o| o.name.clone()).collect();
+        return Ok((set(can.iter().map(|o| o.position).collect())?, left));
+    }
+    // The key that is called "," is one key.
+    let one = has.offers.iter().any(|o| o.name == query.trim());
+    let names: Vec<&str> = if one {
+        vec![query]
+    } else {
+        query.split(',').collect()
+    };
+    let keys = names.iter().map(|name| key_of(has, name));
+    Ok((set(keys.collect::<Result<_, _>>()?)?, Vec::new()))
 }
 
 /// The keys of a device, read now.
@@ -196,10 +305,22 @@ pub(crate) fn change(
     let device = find(devices, device)?;
     let id = device.peripheral.id;
     let has = read(devices, &device)?;
-    let key = key_of(&has, key)?;
     let outcome = match asked {
-        Asked::Does(action) => devices.set_key(id, key, action).wait(),
-        Asked::Depth(depth) => devices.set_depth(id, key, depth).wait(),
+        Asked::Does(action) => devices.set_key(id, key_of(&has, key)?, action).wait(),
+        Asked::Depth(depth) => {
+            let (keys, left) = keys_of(&has, key, depth)?;
+            if keys.is_empty() {
+                return Err(Failure::new(1, "No key of this device can take that."));
+            }
+            if !left.is_empty() && !json {
+                say(&format!("These stay as they are: {}.", left.join("; ")))?;
+            }
+            let one = keys.iter().next().filter(|_| keys.len() == 1);
+            match one {
+                Some(key) => devices.set_depth(id, key, depth).wait(),
+                None => devices.set_depths(id, keys, depth).wait(),
+            }
+        }
     };
     let outcome = outcome.map_err(|e| match (&e, asked, has.limits) {
         (ApiError::InvalidValue { .. }, Asked::Depth(DepthChange::To(_)), Some(limits)) => {

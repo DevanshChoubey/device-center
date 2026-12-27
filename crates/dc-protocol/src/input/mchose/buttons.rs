@@ -349,6 +349,7 @@ impl Buttons {
             ],
             depths_not_tried: false,
             rapid_not_tried: false,
+            jobs: dc_core::input_keys::KeyJobs::default(),
             kept: true,
             firmware: None,
             raw,

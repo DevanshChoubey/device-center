@@ -88,7 +88,7 @@ fn plain<'a>(title: &'a str, sub: &'a str) -> RowSpec<'a> {
 }
 
 /// One of the steps: its number in a circle, then the title and the line under it (`.try-no`).
-fn step(ui: &mut Ui, number: u8, spec: &RowSpec<'_>, svgs: &mut Svgs, pal: &Palette) {
+pub(super) fn step(ui: &mut Ui, number: u8, spec: &RowSpec<'_>, svgs: &mut Svgs, pal: &Palette) {
     let mut place = ui.available_rect_before_wrap();
     let left = place.left();
     place.set_left(left + CIRCLE + CIRCLE_GAP);

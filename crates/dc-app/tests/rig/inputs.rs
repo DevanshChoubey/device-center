@@ -692,11 +692,14 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         functions: Vec::new(),
         depths_not_tried: false,
         rapid_not_tried: false,
+        jobs: dc_api::input_devices::KeyJobs::default(),
+        changed_jobs: Vec::new(),
         older: Vec::new(),
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
+        cut_off: false,
         no_original: Vec::new(),
         own: Vec::new(),
         has_backup: !changed.is_empty(),
@@ -1085,6 +1088,7 @@ pub fn fun60() -> InputSnapshot {
             press: PressDepth(if shallow { 40 } else { 200 }),
             rapid: shallow,
             moves: Some(moves(50)),
+            job: None,
         }
     });
     let depths = depths.collect();
@@ -1203,6 +1207,7 @@ pub fn depths_only_read() -> InputSnapshot {
         press: PressDepth(200),
         rapid: false,
         moves: Some(moves(50)),
+        job: None,
     };
     keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
     s

@@ -50,6 +50,8 @@ pub enum InputSub {
     Keys,
     /// How deep each magnetic key must go.
     Depth,
+    /// What else a magnetic key can do.
+    Jobs,
     /// The macros that a mouse stores.
     Macros,
     /// One of them.
@@ -60,6 +62,8 @@ pub enum InputSub {
     Knobs,
     /// What the keys do that a keyboard keeps by itself.
     OwnKeys,
+    /// The rule that lets Device Center open a keyboard on Linux.
+    Access,
     /// Trying what the sources leave open.
     Try(Trial),
 }

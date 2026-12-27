@@ -90,6 +90,8 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
         Route::Input(id, page) => core.input_devices.get(id).map_or(Bar::Empty, |s| {
             let title = match page {
                 InputSub::Depth => "Key depth",
+                InputSub::Access => input::access::ACCESS,
+                InputSub::Jobs => input::JOBS_ROW,
                 InputSub::Try(_) => crate::view::input::trial::TRY,
                 InputSub::Knobs => crate::view::input::extras::KNOBS,
                 InputSub::Keys if input::part(s) == "button" => "Buttons",

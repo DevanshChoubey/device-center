@@ -43,9 +43,9 @@ pub use dc_core::input::{
     LightTraits, LightZone, Limits, NEVER_FREED, Offer, Unstored, WheelMode,
 };
 pub use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves,
+    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
+    KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
+    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
@@ -64,9 +64,12 @@ pub use macros::{
     MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
+#[cfg(feature = "testing")]
+pub use rule::testing_rule;
+pub use rule::{Access, AccessRule, NoRule};
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
-    trial_file_name, trial_old_value, trial_version, trial_ways, trial_words,
+    trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
 };
 pub use unread::{
     Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
@@ -95,6 +98,7 @@ mod made_up;
 mod more;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
+mod rule;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
@@ -168,6 +172,8 @@ pub struct InputSnapshot {
     pub system_entries: Option<Vec<SystemEntryIds>>,
     /// Where it stands.
     pub state: InputState,
+    /// What can be done so that Linux lets us open it, as long as it does not ([`Self::access`]).
+    pub access: Option<Access>,
     /// Whether this is its cable; its receiver or [`Self::by_bluetooth`] otherwise.
     pub by_cable: bool,
     /// Whether it is connected by Bluetooth, without a receiver.
@@ -270,6 +276,15 @@ enum Order {
         done: Completer<()>,
     },
     More(more::More),
+}
+
+/// The identities of the devices that have several interfaces that look alike.
+fn twins(here: &[Interface]) -> Vec<Vec<u8>> {
+    let alike = |i: &&Interface| here.iter().filter(|o| o.identity == i.identity).count() > 1;
+    here.iter()
+        .filter(alike)
+        .map(|i| i.identity.clone())
+        .collect()
 }
 
 struct Shared {
@@ -575,7 +590,8 @@ impl Drop for InputDevices {
         self.shared.stop.store(true, Ordering::Relaxed);
         self.orders = None;
         if let Some(thread) = self.thread.take() {
-            // Not longer than `SLICE` and one report; with a trial, until its old value is back.
+            // Not longer than `SLICE` and one report; with a trial, until its old value is back; with a change of several keys, until
+            // the report that stores it, a second or two.
             let _ = thread.join();
         }
     }
@@ -593,6 +609,10 @@ fn recorded(recording: &str) -> Result<Box<dyn InputBus>, ApiError> {
 }
 
 /// An interface and what the worker keeps about it.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of what is plugged in"
+)]
 struct Known {
     interface: Interface,
     plugged: bool,
@@ -607,6 +627,8 @@ struct Known {
     /// What its devices last said of their settings, by slot.
     read: BTreeMap<u8, Read>,
     /// The same of their keys.
+    /// The device has another interface that looks the same.
+    twins: bool,
     keys_read: BTreeMap<u8, KeysRead>,
     /// The profile each used when everything was last read, or when it was last looked at (`live.rs`).
     in_use: BTreeMap<u8, u8>,
@@ -774,6 +796,7 @@ impl Worker {
                 return;
             }
         };
+        let twins = twins(&here);
         let mut changed = Vec::new();
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
@@ -814,8 +837,12 @@ impl Worker {
                     held: None,
                     system_battery: false,
                     behind: None,
+                    twins: false,
                 });
             }
+        }
+        for known in &mut self.known {
+            known.twins = twins.contains(&known.interface.identity);
         }
         // A cable that comes or goes changes what the receiver of the same mouse says, and the reverse.
         let other_way = |k: &Known, model: &Model| {
@@ -912,6 +939,8 @@ mod tests_depth;
 #[cfg(test)]
 mod tests_extras;
 #[cfg(test)]
+mod tests_jobs;
+#[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
 mod tests_leaving;
@@ -929,6 +958,8 @@ mod tests_one_colour;
 mod tests_one_entry;
 #[cfg(test)]
 mod tests_razer;
+#[cfg(test)]
+mod tests_scenes;
 #[cfg(test)]
 mod tests_settings;
 #[cfg(test)]

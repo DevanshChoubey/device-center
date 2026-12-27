@@ -4,6 +4,7 @@
 //! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
+pub mod access;
 pub mod extras;
 mod keys;
 pub mod macros;
@@ -16,10 +17,11 @@ pub mod trial;
 pub mod unread;
 
 pub use keys::{
-    ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
-    DepthView, Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies,
-    Opened, PutBack, RapidWay, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title,
-    part, put_back,
+    ActionChip, BOTH, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE, DepthCell,
+    DepthSlider, DepthView, Drawing, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind,
+    JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies, Opened,
+    Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target, depth_mark, depth_page,
+    has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
@@ -167,6 +169,7 @@ impl Shown {
             slot: 0,
             system_entries: None,
             state,
+            access: None,
             by_cable: false,
             by_bluetooth: c.way == Way::Bluetooth,
             only_ours: false,
@@ -481,6 +484,10 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
 
 /// Whether to warn, the title and the text of the banner over a device that is not opened, after `from`.
 fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
+    if s.access().is_some() {
+        let (title, text) = access::banner();
+        return (true, title, format!("{from}{text}"));
+    }
     let left = s.left_alone();
     if s.no_access.is_some() || left.is_some() || cfg!(not(target_os = "linux")) {
         // The service's own words: what to do is not the same everywhere.

@@ -7,6 +7,7 @@
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
 
 use super::super::boards::{self, Board, Lights};
+use super::super::keymap::jobs;
 use super::super::parse;
 use super::super::wire::{self, RawLight};
 use super::{Goal, Stage, Talk, getter, new_talk};
@@ -71,7 +72,11 @@ pub(super) fn can_try(board: Board, firmware: u16, plug: Plug) -> Vec<Trial> {
     if firmware == NOT_SAID {
         Vec::new()
     } else {
-        of(board, plug)
+        let mut all = of(board, plug);
+        if plug == Plug::Cable && jobs::can_try(board.id, firmware) {
+            all.extend([Trial::LastWins, Trial::TapHold]);
+        }
+        all
     }
 }
 
@@ -96,7 +101,8 @@ fn found(trial: Trial, id: u32, firmware: u16, opened: &[Opened]) -> Option<&Ope
     if firmware == NOT_SAID {
         return None;
     }
-    let is_open = boards::board(id).is_some_and(|b| of(b, Plug::Cable).contains(&trial));
+    let is_open =
+        boards::board(id).is_some_and(|b| can_try(b, firmware, Plug::Cable).contains(&trial));
     let ours = |o: &&Opened| {
         o.trial == trial
             && (o.model, o.firmware) == (id, firmware)
@@ -107,7 +113,13 @@ fn found(trial: Trial, id: u32, firmware: u16, opened: &[Opened]) -> Option<&Ope
 
 /// All of them.
 pub(super) fn all_found(id: u32, firmware: u16, opened: &[Opened]) -> Vec<Opened> {
-    let all = [Trial::LightColour, Trial::SideLight].into_iter();
+    let all = [
+        Trial::LightColour,
+        Trial::SideLight,
+        Trial::LastWins,
+        Trial::TapHold,
+    ]
+    .into_iter();
     let found = all.filter_map(|t| found(t, id, firmware, opened));
     found.cloned().collect()
 }

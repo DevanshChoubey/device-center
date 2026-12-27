@@ -178,6 +178,7 @@ pub(crate) fn page(
         ready: link_is_connected(s) && trials.can.is_some(),
         now: None,
         ways: &[0],
+        stays: true,
     };
     let ran = view.zip(old).map(|(view, old)| Ran {
         stage: view.stage,

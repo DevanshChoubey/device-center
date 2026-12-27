@@ -33,6 +33,8 @@ use crate::widgets::{count, faded, focus, galley, galley_ellipsized, paint_art, 
 const DRAW_PAD: f32 = 16.0;
 const DRAW_PAD_BOTTOM: f32 = 6.0;
 /// `.in-board`: padding, gap and corners; and the first two in a narrow page.
+/// The button beside a key or its depth.
+pub(super) const BACK: &str = "Put the original back";
 const BOARD_PAD: f32 = 10.0;
 const BOARD_GAP: f32 = 4.0;
 const BOARD_RADIUS: f32 = 16.0;
@@ -625,7 +627,7 @@ impl Page<'_> {
             pal,
             |ui| {
                 if let (Some(can), Some(icon)) = (chosen.back, &icon)
-                    && self.back_button(ui, can, icon)
+                    && self.back_button(ui, BACK, can, icon)
                 {
                     asked = Some(write(chosen.position, KeyChange::Original));
                 }
@@ -686,15 +688,20 @@ impl Page<'_> {
     }
 
     /// `.in-back`: "Put the original back".
-    pub(super) fn back_button(&self, ui: &mut Ui, can: bool, icon: &TextureHandle) -> bool {
-        const TEXT: &str = "Put the original back";
+    pub(super) fn back_button(
+        &self,
+        ui: &mut Ui,
+        words: &str,
+        can: bool,
+        icon: &TextureHandle,
+    ) -> bool {
         let pal = self.pal;
         let ink = back_ink(pal, can);
-        let text = galley(ui, TEXT, BTN_SMALL, ink, f32::INFINITY);
+        let text = galley(ui, words, BTN_SMALL, ink, f32::INFINITY);
         let width = 2.0 * BTN_SMALL_PAD_X + BACK_ICON + 6.0 + text.size().x;
         let sense = if can { Sense::click() } else { Sense::hover() };
         let (rect, response) = ui.allocate_exact_size(vec2(width, BTN_SMALL_HEIGHT), sense);
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, can, TEXT));
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, can, words));
         focus::register(&response, BTN_SMALL_HEIGHT / 2.0);
         let fill = if can && response.hovered() {
             pal.fill_2

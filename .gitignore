@@ -8,3 +8,6 @@
 __pycache__/
 *.pyc
 /fuzz/target
+# What a failed picture test leaves behind.
+*.diff.png
+*.old.png

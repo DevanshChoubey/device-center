@@ -163,11 +163,15 @@ fn a_yes_opens_the_brightness_of_the_sides_and_an_update_closes_it() {
     let mut keyboard = with_sides([1, 2, 4, 7, 1, 2, 3]);
     let has = |s: &Settings| s.offers.iter().any(|o| o.field == SIDES);
     let (closed, trials) = keyboard.read(&[]);
-    assert!(!has(&closed) && trials == [Trial::SideLight]);
+    assert!(!has(&closed) && trials == [Trial::SideLight, Trial::LastWins, Trial::TapHold]);
     let look = trial::look(cable(), 0, Trial::SideLight).unwrap();
     let opened = [keyboard.talk(look).before.unwrap().opened(1)];
     let (open, trials) = keyboard.read(&opened);
-    assert!(has(&open) && trials.is_empty() && !open.not_tried.contains(&SIDES));
+    assert!(
+        has(&open)
+            && trials == [Trial::LastWins, Trial::TapHold]
+            && !open.not_tried.contains(&SIDES)
+    );
     let half = InputSetting::Brightness(LightZone::Sides, 50);
     let change = || settings::change(cable(), 0, &open, &half).unwrap();
     let (changed, _) = keyboard.settings(change(), &opened);
@@ -190,7 +194,7 @@ fn a_yes_opens_the_brightness_of_the_sides_and_an_update_closes_it() {
     keyboard.settings(change(), &opened);
     assert!(keyboard.is_untouched());
     let (after_update, trials) = keyboard.read(&opened);
-    assert!(!has(&after_update) && trials == [Trial::SideLight]);
+    assert!(!has(&after_update) && trials == [Trial::SideLight, Trial::LastWins, Trial::TapHold]);
 }
 
 #[test]

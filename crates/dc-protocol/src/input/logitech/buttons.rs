@@ -307,6 +307,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         functions: functions(held),
         depths_not_tried: false,
         rapid_not_tried: false,
+        jobs: dc_core::input_keys::KeyJobs::default(),
         raw,
         raw_depths: Vec::new(),
         stored: sector.to_vec(),

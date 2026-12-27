@@ -27,6 +27,10 @@ pub enum Trial {
     LogoLight,
     /// The stored profile that a Naga V2 Pro uses.
     Profile,
+    /// Two keys of a keyboard with a chip of `RongYuan`, of which the last one that is pressed wins.
+    LastWins,
+    /// A key of such a keyboard that types something else when it is only tapped.
+    TapHold,
 }
 
 /// An entry of the list.
@@ -59,6 +63,8 @@ pub static TRIED: &[&Tried] = &[
     &LOGO_BRIGHTNESS,
     &LOGO_LIGHT,
     &PROFILE,
+    &LAST_WINS,
+    &TAP_HOLD,
 ];
 
 static LIGHT_COLOUR: Tried = Tried {
@@ -128,6 +134,49 @@ static PROFILE: Tried = Tried {
     unsure: "Only one program has chosen another stored profile on this model. It works on other mice of this maker.",
 };
 
+const JOBS_UNSURE: &str = "The maker's program sets this in the same way on all keyboards of this kind. Whether this model has it is not known.";
+// The maker's app has one class for all of these keyboards; both read it there. The second also has the firmware of three other models.
+const JOBS: &[Proof] = &[
+    told(
+        "https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L371-L401",
+    ),
+    told(
+        "https://github.com/dniminenn/sharkfin/blob/fc754f0994d22b3e0f5fc6e1288776df11272146/docs/PROTOCOL.md?plain=1#L650-L779",
+    ),
+];
+
+/// What belongs to it (tables 5 and 9, and `0A` for what a tap types) goes with the same conversation, which asks for all of it again
+/// (`rongyuan::keymap`).
+static LAST_WINS: Tried = Tried {
+    trial: Trial::LastWins,
+    family: Family::RongYuan,
+    command: 0x65,
+    sources: JOBS,
+    unsure: JOBS_UNSURE,
+};
+
+static TAP_HOLD: Tried = Tried {
+    trial: Trial::TapHold,
+    family: Family::RongYuan,
+    command: 0x65,
+    sources: JOBS,
+    unsure: JOBS_UNSURE,
+};
+
+/// Whether the old value goes back also after a yes: the keys of the trial are not those the person wants to have so. The yes opens the
+/// setting.
+#[must_use]
+pub fn always_goes_back(trial: Trial) -> bool {
+    match trial {
+        Trial::LastWins | Trial::TapHold => true,
+        Trial::LightColour
+        | Trial::SideLight
+        | Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile => false,
+    }
+}
+
 /// The entry of `trial`.
 #[must_use]
 pub fn tried(trial: Trial) -> &'static Tried {
@@ -137,6 +186,8 @@ pub fn tried(trial: Trial) -> &'static Tried {
         Trial::LogoBrightness => &LOGO_BRIGHTNESS,
         Trial::LogoLight => &LOGO_LIGHT,
         Trial::Profile => &PROFILE,
+        Trial::LastWins => &LAST_WINS,
+        Trial::TapHold => &TAP_HOLD,
     }
 }
 
@@ -175,7 +226,7 @@ impl Before {
     #[must_use]
     pub fn setting(&self) -> Option<InputSetting> {
         match self.trial {
-            Trial::LightColour => None,
+            Trial::LightColour | Trial::LastWins | Trial::TapHold => None,
             Trial::SideLight => rongyuan::settings::trial::brightness(&self.old),
             Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
                 razer::trial::setting(self.trial, &self.old)
@@ -199,7 +250,12 @@ impl Before {
             way,
             was: match self.trial {
                 Trial::LightColour => rongyuan::settings::trial::colours_of(&self.old),
-                Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => 0,
+                Trial::SideLight
+                | Trial::LogoBrightness
+                | Trial::LogoLight
+                | Trial::Profile
+                | Trial::LastWins
+                | Trial::TapHold => 0,
             },
         }
     }
@@ -210,7 +266,9 @@ impl Before {
 pub fn version(trial: Trial, firmware: u16) -> String {
     let [major, minor] = firmware.to_be_bytes();
     match trial {
-        Trial::LightColour | Trial::SideLight => format!("{major:X}.{minor:02X}"),
+        Trial::LightColour | Trial::SideLight | Trial::LastWins | Trial::TapHold => {
+            format!("{major:X}.{minor:02X}")
+        }
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => format!("{major}.{minor}"),
     }
 }
@@ -221,7 +279,12 @@ pub fn ways(trial: Trial) -> &'static [u8] {
     match trial {
         Trial::LightColour => &[7, 8],
         // There is only one: the next one, or the other one.
-        Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => &[1],
+        Trial::SideLight
+        | Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::LastWins
+        | Trial::TapHold => &[1],
     }
 }
 
@@ -291,6 +354,10 @@ pub enum NotSent {
     OnlyOne,
     /// Only the settings of the first stored profile are changed on this model, and it uses another one.
     NotInThisProfile,
+    /// The keyboard does not say in the known form which second jobs its keys have.
+    AnotherForm,
+    /// A key of the trial does something else than what is printed on it, or has a second job.
+    KeyInUse,
 }
 
 /// Talks with one device about a trial.
@@ -318,6 +385,7 @@ pub fn look(model: &'static Model, slot: u8, trial: Trial) -> Option<Box<dyn Tal
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::look(model, trial)
         }
+        Trial::LastWins | Trial::TapHold => rongyuan::keymap::trial::look(model, slot, trial),
     }
 }
 
@@ -338,6 +406,9 @@ pub fn send(model: &'static Model, slot: u8, before: &Before, what: Send) -> Opt
         }
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::send(model, before, what)
+        }
+        Trial::LastWins | Trial::TapHold => {
+            rongyuan::keymap::trial::send(model, slot, before, what)
         }
     }
 }

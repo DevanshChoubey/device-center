@@ -33,6 +33,10 @@ pub(super) const DEPTH: (u8, u8) = (0, 4);
 /// The table of how keys react.
 pub(super) const MODE: (u8, u8) = (7, 2);
 
+/// The tables of what belongs to the second job of a key: how long a tap is at most, and the other key of a pair.
+pub(super) const HOLD: (u8, u8) = (5, 2);
+pub(super) const PARTNER: (u8, u8) = (9, 2);
+
 /// The tables of how far a key moves down and up for rapid trigger.
 pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 
@@ -54,7 +58,7 @@ const RAPID: u8 = 0x80;
 
 /// Whether a table and a page of it may be asked for.
 pub(super) fn is_ours(table: u8, page: u8) -> bool {
-    [DEPTH, MODE, STEPS[0], STEPS[1]]
+    [DEPTH, MODE, STEPS[0], STEPS[1], HOLD, PARTNER]
         .iter()
         .any(|(t, pages)| *t == table && page < *pages)
 }
@@ -79,6 +83,15 @@ pub(super) fn set_rapid(position: u8, store: bool, on: bool) -> Vec<u8> {
     let mut report = packet_with(SET, [MODE.0, 0, position, u8::from(store)]);
     report.truncate(8);
     report.push(mode(on));
+    report.resize(REPORT, 0);
+    report
+}
+
+/// The report that sets one byte of one key in the table of modes, of tap times or of other keys.
+pub(super) fn set_byte(table: u8, position: u8, store: bool, value: u8) -> Vec<u8> {
+    let mut report = packet_with(SET, [table, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.push(value);
     report.resize(REPORT, 0);
     report
 }
@@ -166,6 +179,7 @@ pub(super) fn raw_depth(
         per_mm: per_mm(firmware),
         mode: modes.get(usize::from(position)).copied(),
         steps: count(press).zip(count(release)).map(|(p, r)| [p, r]),
+        job: None,
     })
 }
 
@@ -187,5 +201,6 @@ pub(super) fn depth(key: &RawDepth, firmware: u16) -> Result<Option<KeyDepth>, R
         press,
         rapid: is_rapid(mode),
         moves: moves(key),
+        job: super::keymap::jobs::job(key),
     }))
 }
