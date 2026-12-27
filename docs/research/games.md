@@ -51,7 +51,13 @@ What was found for "Add a game", 2026-12-27. Facts only. None of the devices nam
 refused its own profiles afterwards, a PRO X 2 lost what its buttons do, a device never dims or sleeps, and a Razer keyboard loses its media keys until the mode is given back (`docs/input-id-audit.md`, `docs/try-it.md`; uncoil
 `docs/PROTOCOL.md`, "Quirks"). After a crash of the app it would stay so.
 
+## A device that slept or was off during the game
+
+It has the value from before again. When it was seen to be away, is back during the same game and answers with exactly that value, it gets the game's value once more: at most once for each return, and at most 6 times in an hour for a
+device (`AGAIN_AN_HOUR` in `dc-api/src/scenes/play.rs`). Not when the person changed it here, and not when the last reading before it went away had another value than the game's; the devices are read every 2 minutes while a game is on. A
+change with a button of the device in the last 2 minutes before it sleeps cannot be told from a device that forgot, and the page says so.
+
 ## Found on the way
 
 `Offer::kept` is `false` for the light of VIA keyboards up to version 10, because nobody showed that a kept change is there after unplugging. The change itself ends with `09`, which writes the memory. A scene that switches by the program
-in front took "not kept" for "not stored" and could send that `09` at each switch. The two get apart in part 3, with a test first.
+in front took "not kept" for "not stored" and sent that `09` at each switch. Fixed apart, with a test first (`a_switch_by_program_never_has_an_older_keyboard_keep_its_light`). The same mix was at the scroll direction of Logitech mice.

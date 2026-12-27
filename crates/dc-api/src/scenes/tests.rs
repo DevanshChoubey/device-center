@@ -856,6 +856,14 @@ fn a_scene_that_goes_is_not_the_one_for_otherwise_any_more() {
     assert!(!library.remove(Group::Scenes, "Office"));
 }
 
+// The Linux driver sets the usual direction again at every connection, which says nothing about where the mouse keeps it
+// (Linux 204d9a62, `hid-logitech-hidpp.c` L3915-L3921).
+#[test]
+fn a_program_leaves_a_direction_that_only_the_computer_sets_back() {
+    let reversed = Item::Input(InputSetting::ScrollReversed(true));
+    assert_eq!(reversed.memory(Some(false)), Memory::MayBeStored);
+}
+
 #[test]
 fn an_offer_decides_what_a_mouse_can_have_in_a_scene() {
     // The offer's own limits (dc-core) are asked, so a read-only setting never gets a place.
