@@ -35,9 +35,27 @@ pub(crate) const NO_ANSWER: &str = "the device gave no answer; it may be asleep 
 pub(crate) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
      it may be asleep or out of reach. Try again";
 /// While another program asks a keyboard how deep its keys are, the keyboard tells everybody who has it open. Such an answer is not looked at, and ends
-/// the conversation.
-pub(crate) const READ_BY_ANOTHER: &str =
-    "another program, such as Wootility, is reading this keyboard now. Close it, then try again";
+/// the conversation. This is what is said then, with the name of the maker's program.
+pub(crate) fn read_by_another(family: Family) -> &'static str {
+    match family {
+        Family::MchoseHe => {
+            "another program, such as M HUB, is reading this keyboard now. Close it, then try again"
+        }
+        // No other keyboard does this.
+        Family::Wooting
+        | Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via
+        | Family::Atk
+        | Family::Mchose => {
+            "another program, such as Wootility, is reading this keyboard now. Close it, then try again"
+        }
+    }
+}
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
                              settings are not known yet";
@@ -187,7 +205,7 @@ fn can_have_nothing(family: Family) -> bool {
         | Family::CorsairNxp
         | Family::Via
         // Of these only what the keys do is known.
-        | Family::Wooting => false,
+        | Family::Wooting | Family::MchoseHe => false,
     }
 }
 
@@ -739,7 +757,7 @@ impl Desk<'_> {
         match fault {
             Fault::Stopping => ApiError::Shutdown,
             Fault::ReadByAnother => ApiError::Refused {
-                reason: READ_BY_ANOTHER,
+                reason: read_by_another(known.interface.model.family),
             },
             Fault::Silent => {
                 if let Some(settings) = known

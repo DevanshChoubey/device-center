@@ -140,7 +140,8 @@ pub fn glance(
         | Family::Via
         | Family::Atk
         | Family::Mchose
-        | Family::Wooting => None,
+        | Family::Wooting
+        | Family::MchoseHe => None,
     }
 }
 
@@ -157,7 +158,7 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Via => Some(Box::new(via::Read::new())),
         Family::Atk => Some(atk::settings::read(model)),
         Family::Mchose => mchose::settings::read(model),
-        Family::Wooting => None,
+        Family::Wooting | Family::MchoseHe => None,
     }
 }
 
@@ -180,7 +181,7 @@ pub fn change(
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
-        Family::Corsair | Family::Wooting => None,
+        Family::Corsair | Family::Wooting | Family::MchoseHe => None,
         Family::Atk => atk::settings::change(model, known, setting),
         Family::Mchose => mchose::settings::change(model, setting),
     }
@@ -203,7 +204,8 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         | Family::Via
         | Family::Atk
         | Family::Mchose
-        | Family::Wooting => Vec::new(),
+        | Family::Wooting
+        | Family::MchoseHe => Vec::new(),
     };
     LightTraits {
         hue_only: model.family == Family::Via,
@@ -224,7 +226,8 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
-        | Family::Wooting => None,
+        | Family::Wooting
+        | Family::MchoseHe => None,
         Family::Mchose => mchose::left_out(model),
     }
 }
@@ -241,9 +244,12 @@ pub fn is_lit(model: &Model, name: &str) -> bool {
         Family::SteelSeries => steelseries::settings::is_lit(model),
         Family::Logitech => logitech::is_lit(name),
         Family::Via => true,
-        Family::Corsair | Family::CorsairNxp | Family::Atk | Family::Mchose | Family::Wooting => {
-            false
-        }
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 

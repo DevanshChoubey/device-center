@@ -449,7 +449,7 @@ impl Device {
             needs_permission,
         };
         open.check(result)?;
-        if purpose == HidUse::Reports {
+        if matches!(purpose, HidUse::Reports | HidUse::UndefinedReports) {
             open.listen()?;
         }
         Ok(open)

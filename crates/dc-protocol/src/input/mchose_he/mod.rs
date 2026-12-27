@@ -1,0 +1,557 @@
+//! MCHOSE magnetic keyboards that keep how their keys react in one table and pass it in pieces of 56 bytes: Ace 68 II, Air II, Air III and V2 III, and
+//! Mix 87 III. How deep keys must go, and rapid trigger. (The mice of this maker are in [`super::mchose`].)
+//!
+//! Source: `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/mchose-support.md`: a reading of M HUB, the maker's app, where the command set is called
+//! `glw`. Its authors changed depths on a real Ace 68 Air III and Ace 68 II, read them back and put them back.
+//!
+//! **What is typed is never read.** In a debug mode that M HUB turns on, the keyboard sends which key moves and how deep to every program that has it open. As
+//! with [`super::wooting`], it is open only for a conversation that somebody asked for, the first such report ends it without being looked at, and nothing is
+//! sent after it. Its settings say whether the mode is on; if so, nothing more is asked. That block of settings is never written from here.
+
+use std::time::Duration;
+
+use dc_core::ReadError;
+use dc_core::input_keys::{DepthChange, KeyPosition};
+
+use crate::headsets::descriptor::{Descriptor, OutputReport};
+
+use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
+use super::keys::{KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
+use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
+
+mod change;
+mod frame;
+mod values;
+
+use change::back;
+pub(in crate::input) use change::{Change, add_to};
+use frame::{Ask, Heard, PROFILES, Part, heard};
+use values::{Values, reading};
+pub(in crate::input) use values::{decode, is_whole};
+
+/// How long the keyboard gets to store a change before it is asked anything.
+const STORES: Duration = Duration::from_millis(200);
+/// How many reports are read for one question, and how often it is sent.
+const READS: u8 = 4;
+const SENDS: u8 = 2;
+
+const fn model(vendor: u16, product: u16, name: &'static str) -> Model {
+    Model {
+        vendor,
+        product,
+        maker: "MCHOSE",
+        name,
+        kind: Kind::Keyboard,
+        plug: Plug::Cable,
+        family: Family::MchoseHe,
+        interface: 1,
+        // No page of a maker: "undefined", which is not a key, a mouse or anything else. Decided for these five by name (2026-12-27): it must be
+        // alone on its interface, with these reports and no other.
+        usage: (0x01, 0x00),
+        channel: Channel::Commands {
+            feature: 0,
+            reports: &[(0, 64)],
+            // It was seen to need 180 ms while it stores, and the maker's app waits longer.
+            limit: Duration::from_millis(500),
+        },
+        variant: 0,
+        charging: false,
+        wait: Duration::ZERO,
+    }
+}
+
+/// The models with this command set.
+pub static MODELS: &[Model] = &[
+    model(0x41E4, 0x2116, "Ace 68 II"),
+    model(0x41E4, 0x2120, "Ace 68 Air II"),
+    model(0x41E4, 0x2132, "Ace 68 Air III"),
+    model(0x3837, 0x3024, "Ace 68 V2 III"),
+    model(0x3837, 0x300D, "Mix 87 III"),
+];
+
+/// Whether an interface with this descriptor is the one with the settings. Its page is no maker's, so everything in it is looked at, and nothing may be there but the
+/// 64 bytes in and out of one collection without a meaning: no feature report, no number, and nothing that is typed or moved.
+#[must_use]
+pub fn is_its_interface(d: &Descriptor) -> bool {
+    let one = |all: &[OutputReport]| matches!(all, [one] if (one.id, one.len()) == (0, 64));
+    let alone = matches!(d.collections.as_slice(), [c] if (c.page, c.usage) == (0x01, 0x00));
+    alone && one(&d.inputs) && one(&d.outputs) && d.features.is_empty() && !d.has_typed()
+}
+
+/// Whether somebody was seen to change depths on this model, and rapid trigger: "Hardware checks" in the source.
+fn tried(product: u16) -> [bool; 2] {
+    match product {
+        0x2116 => [true, true],
+        // The depth of one key.
+        0x2132 => [true, false],
+        _ => [false, false],
+    }
+}
+
+/// The number of `bytes` in our lists, when it is exactly a report we build.
+#[must_use]
+pub fn command_of(bytes: &[u8]) -> Option<u16> {
+    Ask::of(bytes)?.command()
+}
+
+macro_rules! source {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/mchose-support.md",
+            $at
+        )
+    };
+}
+
+/// A reading of the maker's app, whose authors have the real keyboards.
+const fn read_there(command: u16, name: &'static str, purpose: Purpose) -> Sent {
+    Sent {
+        command,
+        name,
+        purpose,
+        proofs: [
+            Proof {
+                url: source!("#L50-L67"),
+                real: true,
+            },
+            Proof {
+                url: source!("#L252-L331"),
+                real: true,
+            },
+        ],
+    }
+}
+
+/// What is sent.
+pub static SENT: &[Sent] = &[
+    read_there(0x03, "firmware", Purpose::Ask),
+    read_there(0x04, "which profile is in use", Purpose::Ask),
+    read_there(0x05, "settings of a profile", Purpose::Ask),
+    read_there(0x07, "what the keys did when it was new", Purpose::Ask),
+    read_there(0x08, "what the keys do", Purpose::Ask),
+    read_there(0xA0, "how the keys react", Purpose::Ask),
+    read_there(
+        0xA1,
+        "set how the keys react",
+        Purpose::Change { read_back: 0xA0 },
+    ),
+];
+
+const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
+    NeverSent { command, name, why }
+}
+
+const RESET: &str = "it deletes what the owner stored";
+const CALIBRATES: &str = "a calibration that is cut off leaves keys that miss";
+const FIRMWARE: &str = "it changes the firmware";
+const NOT_NEEDED: &str = "not needed";
+const TELLS: &str = "the block has the debug mode, in which the keyboard tells which key moves, and so what is typed";
+
+/// What is never sent.
+#[rustfmt::skip]
+pub static NEVER_SENT: &[NeverSent] = &[
+    never(0x06, "settings of a profile, with the debug mode", TELLS),
+    never(0x09, "what the keys do", NOT_NEEDED),
+    never(0x0B, "colours of the keys", NOT_NEEDED),
+    never(0x0D, "macros", NOT_NEEDED),
+    never(0x0E, "profiles", NOT_NEEDED),
+    never(0x5F, "firmware", FIRMWARE),
+    never(0x80, "firmware", FIRMWARE),
+    never(0x81, "firmware", FIRMWARE),
+    never(0x82, "firmware", FIRMWARE),
+    never(0x83, "firmware", FIRMWARE),
+    never(0x84, "firmware", FIRMWARE),
+    never(0xA3, "several actions of a key", NOT_NEEDED),
+    never(0xA5, "tap and hold, and pairs", NOT_NEEDED),
+    never(0xA7, "keys that stay on", NOT_NEEDED),
+    never(0xA8, "start of the calibration", CALIBRATES),
+    never(0xA9, "end of the calibration", CALIBRATES),
+    never(0xB1, "calibration once more", CALIBRATES),
+    never(0xEE, "reset", RESET),
+    never(0xF2, "names of the profiles", NOT_NEEDED),
+];
+
+/// The keyboard is there: it is plugged in and has the interface. It is asked nothing for that, so that it is open only when somebody asked for its keys.
+#[derive(Debug, Default)]
+pub struct Battery;
+
+impl Conversation for Battery {
+    fn next(&mut self) -> Option<Exchange> {
+        None
+    }
+
+    fn answer(&mut self, _: &[u8]) {}
+
+    fn found(&self) -> Vec<Found> {
+        vec![Found {
+            slot: 0,
+            kind: Kind::Keyboard,
+            name: None,
+            presence: Presence::On,
+            percent: None,
+            charging: None,
+        }]
+    }
+}
+
+/// The firmware in the first answer, when that has the known form: `0116` is 116, then the day it was made, and what it is made of, as letters.
+fn firmware(info: &[u8]) -> Option<u16> {
+    let (version, text) = info.split_first_chunk()?;
+    let printed = text.iter().all(|b| *b == 0 || (0x20..0x7F).contains(b));
+    let version = u16::from_le_bytes(*version);
+    (version >> 8 == 1 && printed && text.len() >= 20).then_some(version)
+}
+
+/// What the conversation is for.
+#[derive(Debug, Clone)]
+enum Job {
+    Read,
+    Change(Change),
+    Restore,
+}
+
+/// Where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Piece by piece one part.
+    Read(Part, usize),
+    /// Nothing: whether another program has the keyboard tell which key moves. Then nothing is changed.
+    Listen,
+    Write(usize),
+    Over,
+}
+
+/// Reads and changes how the keys react.
+#[derive(Debug)]
+pub(in crate::input) struct Keys {
+    model: &'static Model,
+    job: Job,
+    backup: Option<KeyBackup>,
+    step: Step,
+    /// How many reports are still read for the question that is on its way, and how often it can be sent.
+    reads: u8,
+    sends: u8,
+    /// What came of the part that is read now.
+    part: Vec<u8>,
+    firmware: u16,
+    /// The layer in use, counted through all profiles.
+    layer: u8,
+    values: Values,
+    asked: Option<Values>,
+    writes: Vec<Ask>,
+    wrote: bool,
+    outcome: Option<KeyOutcome>,
+}
+
+impl Keys {
+    fn new(model: &'static Model, job: Job, backup: Option<&KeyBackup>) -> Self {
+        Self {
+            model,
+            job,
+            backup: backup.cloned(),
+            step: Step::Read(Part::Info, 0),
+            reads: 0,
+            sends: SENDS,
+            part: Vec::new(),
+            firmware: 0,
+            layer: 0,
+            values: Values::default(),
+            asked: None,
+            writes: Vec::new(),
+            wrote: false,
+            outcome: None,
+        }
+    }
+
+    pub(in crate::input) fn read(model: &'static Model) -> Self {
+        Self::new(model, Job::Read, None)
+    }
+
+    pub(in crate::input) fn change(
+        model: &'static Model,
+        backup: &KeyBackup,
+        positions: &[KeyPosition],
+        change: DepthChange,
+    ) -> Result<Self, NotChanged> {
+        let change = Change::depths(positions, change)?;
+        Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
+    pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
+        Self::new(model, Job::Restore, Some(backup))
+    }
+
+    fn asking(&self) -> Option<Ask> {
+        match self.step {
+            Step::Read(part, piece) => Ask::whole(part).get(piece).cloned(),
+            Step::Write(index) => self.writes.get(index).cloned(),
+            Step::Listen | Step::Over => None,
+        }
+    }
+
+    fn go_to(&mut self, step: Step) {
+        self.step = step;
+        self.reads = 0;
+        self.sends = if matches!(step, Step::Write(_)) {
+            1
+        } else {
+            SENDS
+        };
+    }
+
+    fn end(&mut self, outcome: KeyOutcome) {
+        self.step = Step::Over;
+        self.outcome = Some(outcome);
+    }
+
+    fn broken_off(&self, error: ReadError) -> KeyOutcome {
+        if self.wrote {
+            KeyOutcome::NotConfirmed(error)
+        } else {
+            KeyOutcome::NotRead(error)
+        }
+    }
+
+    fn fail(&mut self, error: ReadError) {
+        self.end(self.broken_off(error));
+    }
+
+    /// Takes in one answer, and goes on.
+    fn take(&mut self, data: &[u8]) {
+        match self.step {
+            Step::Read(part, piece) => {
+                self.part.extend(data);
+                let next = piece.saturating_add(1);
+                if next < Ask::whole(part).len() {
+                    return self.go_to(Step::Read(part, next));
+                }
+                let all = std::mem::take(&mut self.part);
+                self.part_is_read(part, all);
+            }
+            Step::Write(index) => {
+                let next = index.saturating_add(1);
+                self.go_to(if next < self.writes.len() {
+                    Step::Write(next)
+                } else {
+                    Step::Read(Part::Table(self.values.profile), 0)
+                });
+            }
+            Step::Listen | Step::Over => {}
+        }
+    }
+
+    fn part_is_read(&mut self, part: Part, all: Vec<u8>) {
+        let next = match part {
+            Part::Info => match firmware(&all) {
+                Some(version) => {
+                    self.firmware = version;
+                    Part::Profiles
+                }
+                None => return self.fail(ReadError::ModelNotRecognised),
+            },
+            Part::Profiles => match in_use(&all) {
+                Some(profile) => {
+                    self.values.profile = profile;
+                    Part::Config(profile)
+                }
+                None => return self.fail(ReadError::ModelNotRecognised),
+            },
+            Part::Config(profile) => match config(profile, &all) {
+                Config::Layer(layer) => {
+                    self.layer = layer;
+                    Part::Factory
+                }
+                // It tells how deep keys are, although nothing came yet.
+                Config::Tells => return self.fail(ReadError::ControlChannelBusy),
+                Config::Unknown => return self.fail(ReadError::ModelNotRecognised),
+            },
+            Part::Factory => {
+                self.values.factory = all;
+                Part::Map(self.layer)
+            }
+            Part::Map(_) => {
+                self.values.map = all;
+                Part::Table(self.values.profile)
+            }
+            Part::Table(_) => {
+                self.values.table = all;
+                return self.all_is_read();
+            }
+        };
+        self.go_to(Step::Read(next, 0));
+    }
+
+    fn reading(&self) -> KeyReading {
+        let ids = (self.model.vendor, self.model.product);
+        reading(ids, self.firmware, tried(self.model.product), &self.values)
+    }
+
+    fn all_is_read(&mut self) {
+        if !self.values.is_known() {
+            // Something is in it that we do not know. It could not be put back.
+            return self.fail(ReadError::NotReported);
+        }
+        let reading = self.reading();
+        if let Some(asked) = &self.asked {
+            let wrong: Vec<KeyPosition> = asked
+                .differing(&self.values)
+                .into_iter()
+                .map(Into::into)
+                .collect();
+            return self.end(if wrong.is_empty() {
+                KeyOutcome::Confirmed(reading)
+            } else {
+                KeyOutcome::Differs(reading, wrong)
+            });
+        }
+        let asked = match (&self.job, &self.backup) {
+            (Job::Read, _) => return self.end(KeyOutcome::Read(reading)),
+            (_, Some(backup)) if backup.profile() != self.values.profile => {
+                Err(NotChanged::OtherProfile)
+            }
+            (Job::Change(change), Some(backup)) => change.plan(&self.values, backup, &reading),
+            (Job::Restore, Some(backup)) => match Values::stored(backup.stored()) {
+                Some(_) if Some(backup.layout()) != reading.layout => Err(NotChanged::OtherDevice),
+                Some(old) => Ok(back(&old, &self.values)),
+                None => Err(NotChanged::BadBackup),
+            },
+            (Job::Change(_) | Job::Restore, None) => Err(NotChanged::BadBackup),
+        };
+        match asked {
+            Err(why) => self.end(KeyOutcome::Refused(why)),
+            Ok(asked) => self.start(asked, reading),
+        }
+    }
+
+    /// Writes what is not as it should be: each piece at most once.
+    fn start(&mut self, asked: Values, reading: KeyReading) {
+        let writes = Ask::writes(asked.profile, &self.values.table, &asked.table);
+        if writes.is_empty() {
+            return self.end(KeyOutcome::Read(reading));
+        }
+        // Not one goes out when one of them could not.
+        let sound = |ask: &Ask| {
+            let report = ask.report();
+            report.is_some_and(|r| Ask::of(&r).is_some())
+        };
+        if !writes.iter().all(sound) {
+            return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
+        }
+        self.writes = writes;
+        self.asked = Some(asked);
+        self.go_to(Step::Listen);
+        self.reads = READS;
+    }
+}
+
+/// The profile in use: a place in a list of the profiles, how many there are, and the list.
+fn in_use(profiles: &[u8]) -> Option<u8> {
+    let [at, count, order @ ..] = profiles else {
+        return None;
+    };
+    let order = order.first_chunk::<4>()?;
+    let mut sorted = *order;
+    sorted.sort_unstable();
+    let whole = sorted == [0, 1, 2, 3] && (1..=PROFILES).contains(count) && at < count;
+    whole
+        .then(|| order.get(usize::from(*at)).copied())
+        .flatten()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Config {
+    Layer(u8),
+    /// The keyboard is told to say which key moves.
+    Tells,
+    Unknown,
+}
+
+/// The layer in use: the first of its profile, or the third, which is for a Mac.
+fn config(profile: u8, config: &[u8]) -> Config {
+    let (Some(layer), Some(flags)) = (config.get(1), config.get(7)) else {
+        return Config::Unknown;
+    };
+    let layer = layer & 0x0F;
+    let first = profile.saturating_mul(4);
+    if flags & 0x08 != 0 {
+        Config::Tells
+    } else if [Some(first), first.checked_add(2)].contains(&Some(layer)) {
+        Config::Layer(layer)
+    } else {
+        Config::Unknown
+    }
+}
+
+impl KeyDialog for Keys {
+    fn next(&mut self) -> Option<Exchange> {
+        loop {
+            if self.step == Step::Over {
+                return None;
+            }
+            if self.reads > 0 {
+                self.reads = self.reads.saturating_sub(1);
+                return Some(Exchange {
+                    frame: None,
+                    wait: Duration::ZERO,
+                    read: true,
+                });
+            }
+            if self.step == Step::Listen {
+                self.go_to(Step::Write(0));
+            }
+            let ask = self.asking()?;
+            let Some(sends) = self.sends.checked_sub(1) else {
+                self.fail(ReadError::NoReply);
+                continue;
+            };
+            self.sends = sends;
+            let bytes = ask.report().unwrap_or_default();
+            let Ok(frame) = Frame::new(Family::MchoseHe, bytes) else {
+                self.fail(ReadError::FeatureNotOnModel);
+                continue;
+            };
+            self.wrote |= ask.changes();
+            self.reads = READS;
+            let is_last = self.step == Step::Write(self.writes.len().saturating_sub(1));
+            return Some(Exchange {
+                frame: Some(frame),
+                wait: if is_last { STORES } else { Duration::ZERO },
+                read: true,
+            });
+        }
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        if self.step == Step::Over {
+            return;
+        }
+        if report.is_empty() {
+            // Nothing came in time, so nothing more is on its way.
+            self.reads = 0;
+            return;
+        }
+        let ask = self.asking();
+        match heard(ask.as_ref(), report) {
+            Heard::Answer(data) => {
+                let data = data.to_vec();
+                self.take(&data);
+            }
+            Heard::Another => {}
+            // Another program has it tell which key moves. Nothing of that is looked at, and nothing is sent any more.
+            Heard::Live => self.fail(ReadError::ControlChannelBusy),
+            Heard::Unknown => self.fail(ReadError::ModelNotRecognised),
+        }
+    }
+
+    fn is_in_a_round(&self) -> bool {
+        self.wrote && self.step != Step::Over
+    }
+
+    fn outcome(&self) -> KeyOutcome {
+        let unfinished = || self.broken_off(ReadError::NotReadYet);
+        self.outcome.clone().unwrap_or_else(unfinished)
+    }
+}
+
+#[cfg(test)]
+mod tests;

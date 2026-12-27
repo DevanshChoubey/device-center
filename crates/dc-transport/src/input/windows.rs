@@ -12,7 +12,8 @@
 //!
 //! Which collections are used is decided here, in functions that are tested on every system.
 
-use dc_protocol::input::{Channel, Model, Plug, find};
+use dc_protocol::headsets::descriptor::is_typed;
+use dc_protocol::input::{Channel, Family, Model, Plug, find};
 use dc_transport_windows::hid::{HidCollection, HidFailure};
 
 use super::{HidError, Interface, Layout};
@@ -111,8 +112,11 @@ fn to_open(
             feature, reports, ..
         } => {
             let caps = &main.caps;
-            let fits = caps.is_the_makers_own()
-                && caps.has_numbered_features(&[(1, feature.saturating_sub(1))])
+            let own = caps.is_the_makers_own() || is_the_named_exception(model, main, all);
+            let features = &[(1, feature.saturating_sub(1))];
+            let fits = own
+                && caps.feature == feature
+                && (feature == 0 || caps.has_numbered_features(features))
                 && reports.iter().all(|r| caps.takes_output(r.0))
                 && declares(main, reports);
             return fits.then(|| vec![main.clone()]);
@@ -136,6 +140,21 @@ fn to_open(
         }
     }
     Some(open)
+}
+
+/// The settings of five MCHOSE keyboards are in 0001:0000, "undefined": on no page of the maker's own. It is taken only when it is alone on its interface, has 64 bytes in
+/// and out and no feature report, and nothing in it is typed or moved.
+fn is_the_named_exception(model: &Model, main: &HidCollection, all: &[HidCollection]) -> bool {
+    let caps = &main.caps;
+    let typed = |(page, first, last): &(u16, u16, u16)| is_typed(*page, *first, *last);
+    let same = all
+        .iter()
+        .filter(|c| (&c.usb, c.ids) == (&main.usb, main.ids));
+    model.family == Family::MchoseHe
+        && (caps.page, caps.usage) == (0x01, 0x00)
+        && (caps.input, caps.output, caps.feature) == (65, 65, 0)
+        && !caps.usages.iter().any(typed)
+        && same.count() == 1
 }
 
 /// Whether the longest of the listed `reports` that a collection takes is as long as it declares. Windows tells
@@ -215,7 +234,13 @@ mod bus {
                     let main = collections.first().ok_or(HidError::Unplugged)?;
                     Open::Commands {
                         feature: FeatureLink::open(main).map_err(error)?,
-                        reports: [ReportLink::open(main).map_err(error)?],
+                        // Only one of the two passes `listed`.
+                        reports: [if main.caps.is_the_makers_own() {
+                            ReportLink::open(main)
+                        } else {
+                            ReportLink::open_undefined(main)
+                        }
+                        .map_err(error)?],
                         limit,
                         waiting: VecDeque::new(),
                     }
@@ -653,6 +678,43 @@ mod tests {
             change(&mut other);
             assert_eq!(listed(&[other]), Vec::new(), "{at}");
         }
+    }
+
+    // One change for each thing that must close it (`docs/input-id-audit.md`, "Magnetic keys of MCHOSE").
+    #[test]
+    fn an_mchose_keyboard_is_opened_only_when_nothing_else_is_there() {
+        let mut main = taking(collection(1, 1, (0x01, 0x00)), &[0], 64);
+        (main.ids.vendor, main.ids.product) = (0x41E4, 0x2132);
+        main.caps.input = 65;
+        main.caps.usages = vec![(0x01, 0, 0), (0xFF00, 1, 1)];
+        let found = listed(std::slice::from_ref(&main));
+        assert_eq!(paths(&found[0].1), ["path-1-1"]);
+        let mut beside = collection(1, 2, (0xFF00, 1));
+        beside.ids = main.ids;
+        assert_eq!(listed(&[main.clone(), beside]), Vec::new());
+        let wrong: [fn(&mut HidCollection); 12] = [
+            |c| c.ids.interface = 0,
+            |c| c.ids.product = 0x2133,
+            |c| c.caps.usage = 6,
+            |c| c.caps.page = 0x0C,
+            |c| c.caps.input = 33,
+            |c| c.caps.output = 33,
+            |c| c.caps.feature = 65,
+            |c| c.caps.output_numbers = vec![1],
+            |c| c.caps.usages.push((0x07, 0, 0xFF)),
+            |c| c.caps.usages.push((0x0C, 0xE2, 0xE2)),
+            |c| c.caps.usages.push((0x01, 0x30, 0x31)),
+            |c| c.caps.usages.push((0x01, 0x07, 0x07)),
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(listed(&[other]), Vec::new(), "{at}");
+        }
+        // Another maker's device in the same form stays closed.
+        let mut other = main;
+        (other.ids.vendor, other.ids.product) = (0x31E3, 0x1320);
+        assert_eq!(listed(&[other]), Vec::new());
     }
 
     #[test]

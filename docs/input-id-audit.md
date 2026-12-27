@@ -2055,6 +2055,53 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
   source sent one. What was not taken is told, because it is read back.
 - **Not here:** the One, the Two and the first 60HE. Their older firmware has another usage page and other reports.
 
+### Magnetic keys of MCHOSE
+
+Five keyboards, by cable. The source is a reading of the maker's app M HUB (`www.mchose.com.cn/cizhou`, `main.7d734adfcc65efb81c4d.js`, command set `glw`), checked on real keyboards by its authors:
+[OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/mchose-support.md), `docs/mchose-support.md`, `src/mchose/`.
+The mice of this maker are under "MCHOSE" above; they have other protocols.
+
+| Id | Model | Seen by the source |
+|---|---|---|
+| 41E4:2116 | Ace 68 II (also sold as Ace 68 Pro) | depth and rapid trigger changed, read back and put back; firmware 121 |
+| 41E4:2132 | Ace 68 Air III | one depth changed, read back and put back; of rapid trigger no change is named; firmware 116 |
+| 3837:3024 | Ace 68 V2 III | read only, firmware 116; nobody is known to have tried a change |
+| 3837:300D | Mix 87 III | read only, firmware 1.22; nobody is known to have tried a change |
+| 41E4:2120 | Ace 68 Air II | not at all, only in the app; nobody is known to have tried a change |
+
+A report is `55 command 00 sum length place place 00` and up to 56 bytes; the keyboard answers with `AA` in front.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `03`, `04` | firmware; which profile is in use | |
+| `05` | settings of the profile: from it only the layer in use and whether the debug mode is on | |
+| `07`, `08` | what the keys did when it was new, which says where they are, and what they do now; only read | |
+| `A1` profile × 1024 + place, 56 bytes | how the keys react: the pieces of the table that differ | `A0` |
+
+- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, and its distances in steps of 0.01 mm. The kind of the switch, the dead zones and which key of a pair counts stay bit for bit. A table with a number that the source does
+  not have is neither shown nor changed.
+- **The interface is an exception by name** (coordinator, under the owner's delegation, 2026-12-27). Its settings are on interface 1 in 0001:0000, "undefined", and not on a page of the maker's own, which is the rule for reading input reports. It is opened
+  only for these five ids, only on interface 1, only when that is the sole collection there, with 64 bytes in, 64 bytes out, no number and no feature report, and when nothing in the whole descriptor is a key, a button, a movement, or a control of
+  the system or of what plays. On Windows, which does not show the descriptor, the same is asked of what it says about each report. Tests: `its_interface_has_nothing_but_the_64_bytes_in_and_out`, `an_mchose_keyboard_is_opened_only_when_nothing_else_is_there`.
+  The descriptor of a real one is in no source: it may turn out that one of them stays closed.
+- **It must answer in the known form before anything is written:** the firmware with a date in letters, a list of the four profiles, a layer of the profile in use, at least 60 keys, and for each key the mark that every key had that was read.
+- **What is typed.** In a debug mode that M HUB turns on (its page of key travel, and the calibration) the keyboard tells every program that has it open which key moves and how deep, in reports that start with `A0`. All that is written under "What is typed" for
+  Wooting counts here, too. The settings are read before the keys; if the mode is on, nothing more is asked. The mode itself is never set, and the block that has it is never written.
+- **Linux.** No rule comes with Device Center; the page shows one to copy, with the same first sentence as for Wooting, because every program with access could turn that mode on.
+- **Never sent** (`mchose_he/mod.rs`): `06` (settings with the debug mode), `A8`, `A9`, `B1` (calibration), `EE` (reset), `5F` and `80` to `84` (firmware), and every other change.
+- **Not here:** second jobs (pairs, tap and hold, keys that stay on) need changes in three tables, the key map among them. Steps of 0.001 mm: the source says that an Ace 68 II accepts them and its keys then stop working. A key that has them is shown with them, and gets
+  steps of 0.01 mm when its distance is changed.
+
+### Not offered: AULA MINI60HE MAX
+
+0C45:80A1, by cable. [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/aula-hfd-support.md) (`docs/aula-hfd-support.md`) has its commands for depth,
+rapid trigger and pairs. Its authors changed them on a real one with firmware 1.53, read them back and put them back. It names no app of the maker and no place in one, so it is one ordinary source.
+
+- **What is missing:** a second, separate source for the numbers of the commands (H2). [megablue/mini60he-max-reverse-engineering](https://github.com/megablue/mini60he-max-reverse-engineering), a reading of the maker's firmware 1.52, confirms the id, the numbers of
+  the keys and eight bytes for each key, but does not name the commands.
+- A blog about a sister model (thefriendlyghost.nl, "Unshackling the AULA Mini 60 HE Pro") may have them. It was seen only in the results of a search on 2026-12-27, and not read.
+- The vendor id is that of a maker of chips, which many keyboards share. Such a keyboard must be recognised by more than its ids.
+
 ### Access on Linux
 
 No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a

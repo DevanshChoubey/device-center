@@ -114,7 +114,9 @@ fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
 fn read_by_another() -> InputSnapshot {
     let mut s = wooting();
     let keys = s.keys.as_mut().unwrap();
-    keys.read_by_another = true;
+    keys.read_by_another = Some(
+        "another program, such as Wootility, is reading this keyboard now. Close it, then try again",
+    );
     keys.change = Some(KeyWrite::NotConfirmed {
         requested: KeyRequest::Depth(WASD[1], DepthChange::To(PressDepth(100))),
         differing: Vec::new(),

@@ -20,7 +20,7 @@ use super::backups::{Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
 use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
-use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
+use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
     KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
@@ -166,7 +166,7 @@ pub struct InputKeys {
     /// says of its depths may not be in effect ([`InputSnapshot::cut_off`]). The next change of depths settles it.
     pub cut_off: bool,
     /// The last conversation ended at once, because another program reads how deep the keys are ([`InputSnapshot::read_by_another`]).
-    pub read_by_another: bool,
+    pub read_by_another: Option<&'static str>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -481,7 +481,7 @@ impl InputSnapshot {
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
-            read_by_another: false,
+            read_by_another: None,
             change,
         });
     }
@@ -1072,8 +1072,10 @@ impl Desk<'_> {
     /// The device could not be asked for its keys: what it said before is not current any more.
     pub(super) fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
         known.keys_are_old(slot, self.clock.now());
+        let family = known.interface.model.family;
         if let Some(keys) = known.keys(slot) {
-            keys.read_by_another = fault == Fault::ReadByAnother;
+            let another = fault == Fault::ReadByAnother;
+            keys.read_by_another = another.then(|| read_by_another(family));
         }
         match fault {
             Fault::Silent => {

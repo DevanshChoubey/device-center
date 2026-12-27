@@ -229,6 +229,8 @@ pub struct HidCaps {
     pub output_numbers: Vec<u8>,
     /// The same for feature reports. A report of constant bits only may be missing.
     pub feature_numbers: Vec<u8>,
+    /// What is in its reports, in, out and feature: usage page, and the first and last usage. The two are the same for one usage.
+    pub usages: Vec<(u16, u16, u16)>,
 }
 
 impl HidCaps {

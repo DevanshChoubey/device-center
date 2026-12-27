@@ -2,14 +2,14 @@
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
 //! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
-//! Wooting keyboard tells every program that may open it how deep each key is, and so what is typed ("Wooting" there).
+//! Wooting or MCHOSE keyboard can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
 
 use std::path::Path;
 
-use dc_protocol::input::Family;
+use dc_protocol::input::{Family, opened_only_for_settings};
 use dc_transport::input::Interface;
 
 use super::{InputSnapshot, InputState};
@@ -86,8 +86,7 @@ impl AccessRule {
     /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
     #[must_use]
     pub fn shows_what_is_typed(&self) -> bool {
-        dc_protocol::input::find(self.vendor, self.product)
-            .is_some_and(|m| m.family == Family::Wooting)
+        dc_protocol::input::find(self.vendor, self.product).is_some_and(opened_only_for_settings)
     }
 
     /// What the rule costs: the first sentence, and the rest.
@@ -129,12 +128,12 @@ impl AccessRule {
     }
 }
 
-/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and those of Wooting. For any other the rule
+/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and those of Wooting and MCHOSE. For any other the rule
 /// would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
     match interface.model.family {
         Family::Via => dc_protocol::input::via::is_listed(interface.ids),
-        Family::Wooting => true,
+        Family::Wooting | Family::MchoseHe => true,
         Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -159,7 +158,9 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
         return Some(Access::No(NoRule::NotCertain));
     };
     let own = |(page, _): &(u16, u16)| *page >= OWN_PAGES;
-    if !layout.collections.iter().all(own) {
+    // The one place of an MCHOSE keyboard: it was found only because nothing that is typed is in its descriptor.
+    let named = interface.model.family == Family::MchoseHe && layout.collections == [(0x01, 0x00)];
+    if !named && !layout.collections.iter().all(own) {
         return Some(Access::No(NoRule::TypedKeys));
     }
     if twins || layout.collections.is_empty() {
@@ -269,8 +270,27 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
         };
         let wooting = rule(of(&keyboard, false, false));
         assert!(wooting.price().0.ends_with("so what you type."));
-        assert!(wooting.text().unwrap().contains("ATTRS{idProduct}==\"1340\""));
-        let via = rule(of(&self::keyboard(LISTED, Some(with(1, &[RAW]))), false, false));
+        assert!(
+            wooting
+                .text()
+                .unwrap()
+                .contains("ATTRS{idProduct}==\"1340\"")
+        );
+        // The settings of an MCHOSE keyboard are on no page of the maker's, and are alone there.
+        let ids = (0x41E4, 0x2132);
+        let mchose = |collections| Interface {
+            model: dc_protocol::input::find(ids.0, ids.1).unwrap(),
+            ..self::keyboard(ids, Some(with(1, collections)))
+        };
+        let alone = rule(of(&mchose(&[(1, 0)]), false, false));
+        assert_eq!(alone.price(), wooting.price());
+        let typed = of(&mchose(&[(1, 0), (1, 6)]), false, false);
+        assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        let via = rule(of(
+            &self::keyboard(LISTED, Some(with(1, &[RAW]))),
+            false,
+            false,
+        ));
         assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
     }
 

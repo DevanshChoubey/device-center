@@ -1,7 +1,7 @@
 //! What a device must look like, and what may go to it, on every system that shows its report descriptor.
 
 use dc_protocol::headsets::descriptor::Descriptor;
-use dc_protocol::input::{Channel, Family, Model, keys_not_known, sends_keys_too};
+use dc_protocol::input::{Channel, Family, Model, keys_not_known, mchose_he, sends_keys_too};
 
 use super::{Interface, Layout};
 
@@ -28,7 +28,7 @@ fn has_listed(model: &Model, d: &Descriptor) -> bool {
             Channel::Commands {
                 feature, reports, ..
             } => {
-                has_numbered(d, 1, feature.saturating_sub(1))
+                (feature == 0 || has_numbered(d, 1, feature.saturating_sub(1)))
                     && reports.iter().all(|r| has_output(d, r.0, r.1))
             }
         }
@@ -58,6 +58,10 @@ pub(super) fn layout(number: u8, d: &Descriptor) -> Layout {
 /// them. One that sends keys, too, or of which that is not known, is found also with them, so that a report can say so
 /// ([`sends_keys_too`]); it is not opened then ([`keys_come_along`]).
 pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
+    // The settings of these are on no page of a maker's: everything in the descriptor is looked at.
+    if model.family == Family::MchoseHe {
+        return mchose_he::is_its_interface(d);
+    }
     has_the_report(model, d) || (sends_keys_too(model) && has_listed(model, d))
 }
 

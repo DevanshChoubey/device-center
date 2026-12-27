@@ -82,6 +82,9 @@ pub enum HidUse {
     /// Output reports and the input reports that answer them. Only for a device whose every collection is the
     /// maker's own.
     Reports,
+    /// The same, for a device that the caller knows by name and whose descriptor it has read: its only collection is 0001:0000, "undefined", and nothing
+    /// in it is typed or moved.
+    UndefinedReports,
 }
 
 /// Why a HID device could not be listed, opened or used.
@@ -131,10 +134,11 @@ pub fn may_open(
     let own = !usages.is_empty() && usages.iter().all(|(page, _)| *page >= OWN_PAGES);
     match (purpose, access) {
         (HidUse::Reports, _) if !own => Err(HidFailure::CarriesInput),
+        (HidUse::UndefinedReports, _) if usages != [(0x01, 0x00)] => Err(HidFailure::CarriesInput),
         (_, InputAccess::Denied | InputAccess::NotAsked) if needs_permission => {
             Err(HidFailure::NeedsPermission)
         }
-        (HidUse::Features | HidUse::Reports, _) => Ok(()),
+        (HidUse::Features | HidUse::Reports | HidUse::UndefinedReports, _) => Ok(()),
     }
 }
 
@@ -240,6 +244,21 @@ mod tests {
         assert_eq!(listen(&[VENDOR]), Ok(()));
         for usages in [&[VENDOR, MOUSE][..], &[VENDOR, (0x0C, 1)], &[]] {
             assert_eq!(listen(usages), Err(HidFailure::CarriesInput));
+        }
+        assert_eq!(listen(&[(1, 0)]), Err(HidFailure::CarriesInput));
+        let named = |usages: &[_]| {
+            let access = InputAccess::Granted;
+            may_open(HidUse::UndefinedReports, false, usages, access)
+        };
+        assert_eq!(named(&[(1, 0)]), Ok(()));
+        for usages in [
+            &[VENDOR][..],
+            &[MOUSE],
+            &[(1, 0), (1, 6)],
+            &[(1, 0), VENDOR],
+            &[],
+        ] {
+            assert_eq!(named(usages), Err(HidFailure::CarriesInput));
         }
     }
 

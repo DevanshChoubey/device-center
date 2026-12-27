@@ -26,6 +26,7 @@ use thiserror::Error;
 use super::atk::buttons as atk;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
+use super::mchose_he;
 use super::razer::buttons;
 use super::razer::hall;
 use super::rongyuan::keymap;
@@ -121,6 +122,13 @@ pub enum Layout {
     Mchose(u16),
     /// A Wooting keyboard, by the first of the USB product ids of its model.
     Wooting(u16),
+    /// An MCHOSE magnetic keyboard. The map of one model is not written to another.
+    MchoseHe {
+        /// USB vendor id.
+        vendor: u16,
+        /// USB product id.
+        product: u16,
+    },
 }
 
 /// Which module a layout belongs to.
@@ -147,6 +155,7 @@ fn family(layout: Layout) -> Family {
         Layout::Atk { .. } => Family::Atk,
         Layout::Mchose(_) => Family::Mchose,
         Layout::Wooting(_) => Family::Wooting,
+        Layout::MchoseHe { .. } => Family::MchoseHe,
     }
 }
 
@@ -410,11 +419,17 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
+            Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
             Family::Corsair | Family::CorsairNxp => false,
         };
         let has_bytes = matches!(
             family(layout),
-            Family::Logitech | Family::Atk | Family::Via | Family::Razer | Family::Wooting
+            Family::Logitech
+                | Family::Atk
+                | Family::Via
+                | Family::Razer
+                | Family::Wooting
+                | Family::MchoseHe
         );
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
@@ -479,7 +494,8 @@ impl KeyBackup {
             | Family::CorsairNxp
             | Family::Atk
             | Family::Mchose
-            | Family::Wooting => key.position.into(),
+            | Family::Wooting
+            | Family::MchoseHe => key.position.into(),
         }
     }
 
@@ -848,6 +864,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
+        Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
         Family::Corsair | Family::CorsairNxp => None,
     }
 }
@@ -887,6 +904,10 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
             family(backup.layout) == model.family
         }
         Family::Wooting => backup.layout == Layout::Wooting(wooting::layout(model)),
+        Family::MchoseHe => {
+            let (vendor, product) = (model.vendor, model.product);
+            backup.layout == Layout::MchoseHe { vendor, product }
+        }
         Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
@@ -939,7 +960,7 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
-        Family::Wooting => return Err(NotChanged::Model),
+        Family::Wooting | Family::MchoseHe => return Err(NotChanged::Model),
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.count(now)?;
@@ -989,6 +1010,10 @@ pub fn change_depths(
             let change = wooting::Change::depths(positions, change)?;
             (Box::new(wooting::Keys::change(model, backup, change)), true)
         }
+        Family::MchoseHe => {
+            let keys = mchose_he::Keys::change(model, backup, positions, change)?;
+            (Box::new(keys), true)
+        }
         Family::Razer if hall::is(model) => {
             let change = hall::Change::depths(positions, change)?;
             (
@@ -1027,6 +1052,7 @@ pub fn change_job(
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::RongYuan => Box::new(keymap::Keys::change_job(model, backup, position, change)?),
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
+        Family::MchoseHe => return Err(NotChanged::NotPossible),
         Family::Wooting => {
             let change = wooting::Change::job(position, change)?;
             Box::new(wooting::Keys::change(model, backup, change))
@@ -1088,7 +1114,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
-        Family::Wooting => {
+        family @ (Family::Wooting | Family::MchoseHe) => {
             let mut plan = RestorePlan {
                 writes: Vec::new(),
                 depths: Vec::new(),
@@ -1096,7 +1122,11 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
                 steps: Vec::new(),
                 left_out: Vec::new(),
             };
-            wooting::add_to(&mut plan, &backup.stored, &current.stored);
+            if family == Family::Wooting {
+                wooting::add_to(&mut plan, &backup.stored, &current.stored);
+            } else {
+                mchose_he::add_to(&mut plan, &backup.stored, &current.stored);
+            }
             plan
         }
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
@@ -1151,6 +1181,7 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Atk => Meaning::Of(atk::decode_first),
         Family::Mchose => Meaning::Of(mchose::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
+        Family::MchoseHe => Meaning::Of(mchose_he::decode),
         Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
     }
 }
@@ -1228,7 +1259,8 @@ pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
         | Family::Via
         | Family::Atk
         | Family::Mchose
-        | Family::Wooting => false,
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -1359,6 +1391,7 @@ pub fn restore(
         Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
+        Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.note(now);

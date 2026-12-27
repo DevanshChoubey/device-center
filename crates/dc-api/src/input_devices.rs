@@ -31,8 +31,8 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 use access::why_no_access;
 pub use access::{
     KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
-    SENDS_KEYS_TOO, SYSTEM_BATTERY, THROUGH_HELPER, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
-    WOOTING_NO_ACCESS, ask_for_access, says_no_access,
+    SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER, THROUGH_HELPER_IN_CASE,
+    VIA_NO_ACCESS, ask_for_access, says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]

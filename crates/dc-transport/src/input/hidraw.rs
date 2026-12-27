@@ -565,6 +565,27 @@ mod tests {
         assert_eq!(bus.interfaces().unwrap(), []);
     }
 
+    // Its page is no maker's, so everything in its descriptor counts (`dc_protocol`, `input/mchose_he`).
+    #[test]
+    fn an_mchose_keyboard_is_found_only_on_its_interface_with_nothing_else() {
+        let its = [
+            0x05, 0x01, 0x09, 0x00, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x00, 0x81, 0x02,
+            0x09, 0x00, 0x91, 0x02, 0xC0,
+        ];
+        let found = |descriptor: &[u8], number: &str| {
+            let dir = mchose(0x3024, descriptor);
+            let interface = dir.path().join("devices/usb1/1-4/1-4:1.2");
+            fs::write(interface.join("bInterfaceNumber"), number).unwrap();
+            let bus = HidrawInput::at(dir.path(), dir.path());
+            let found = bus.interfaces().unwrap();
+            found.first().map(|i| (i.model.name, bus.may_open(i)))
+        };
+        assert_eq!(found(&its, "01\n"), Some(("Ace 68 V2 III", Ok(()))));
+        assert_eq!(found(&its, "00\n"), None);
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        assert_eq!(found(&[&its[..], &keys].concat(), "01\n"), None);
+    }
+
     // It can be the answer to another program's question, and then nothing may be sent: so the conversation has to see it.
     #[test]
     fn what_comes_before_a_change_of_a_wooting_keyboard_is_not_dropped() {

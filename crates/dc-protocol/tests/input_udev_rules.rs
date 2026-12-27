@@ -48,7 +48,7 @@ const LOGITECH: u16 = 0x046D;
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
 /// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
 /// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
-/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along. A Wooting keyboard gets none: every program that may open it
+/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along. A keyboard of Wooting, and a magnetic one of MCHOSE, gets none: every program that may open it
 /// can see how deep each key is, and so what is typed. The person can install one for theirs.
 fn models() -> impl Iterator<Item = &'static Model> {
     dc_protocol::input::models()
@@ -208,13 +208,16 @@ fn no_rule_is_for_an_interface_that_a_mouse_types_on() {
 
 // Every program that may open such a keyboard can see how deep each key is, and so what is typed.
 #[test]
-fn no_rule_is_for_a_wooting_keyboard() {
+fn no_rule_is_for_a_keyboard_that_can_tell_how_deep_its_keys_are() {
     let all = dc_protocol::input::models();
     assert!(
         all.filter(|m| m.family == Family::Wooting)
             .all(opened_only_for_settings)
     );
-    assert!(!rules().to_lowercase().contains("31e3"));
+    let rules = rules().to_lowercase();
+    for id in ["31e3", "41e4", "\"300d\"", "\"3024\""] {
+        assert!(!rules.contains(id), "{id}");
+    }
 }
 
 #[test]

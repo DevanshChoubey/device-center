@@ -137,6 +137,18 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
 
+### MCHOSE M HUB (magnetic keys)
+
+By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/input-id-audit.md`, "Magnetic keys of MCHOSE".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/mchose_he/change.rs` | device | never tried by us |
+| Snap Tap and other pairs, tap and hold, toggle, DKS | medium | no: shown as "other" and left alone | device | needs changes in three tables |
+| Dead zones, steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | the finest steps stop the keys of one model |
+| What the keys do, lights, profiles, polling rate, macros | high | no: what the keys do is only shown | device | not built |
+| Calibration, live depth, reset, firmware | low | no; `protocol/input/mchose_he/mod.rs` | device | on the never-sent list |
+
 ### Keychron Launcher (magnetic keys)
 
 By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".

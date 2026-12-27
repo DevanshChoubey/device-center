@@ -20,6 +20,7 @@ pub mod keys;
 pub mod logitech;
 pub mod macros;
 pub mod mchose;
+pub mod mchose_he;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -66,6 +67,8 @@ pub enum Family {
     Mchose,
     /// Wooting keyboards with the ARM firmware ([`wooting`]).
     Wooting,
+    /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
+    MchoseHe,
 }
 
 /// How it is connected.
@@ -109,7 +112,7 @@ pub enum Channel {
     /// Short numbered feature reports for questions, and numbered output reports for changes; the answers are input reports. A [`Frame`] and an answer
     /// start with the number. Only for a collection of the maker's own usage page, as with [`Channel::Interrupt`].
     Commands {
-        /// The length of the feature report with its number. No output report is as long.
+        /// The length of the feature report with its number, 0 where there is none. No output report is as long.
         feature: usize,
         /// The output and input reports: number, and length without it.
         reports: &'static [(u8, usize)],
@@ -145,7 +148,7 @@ impl Channel {
             Self::Commands {
                 feature, reports, ..
             } => (
-                bytes.len() == feature && bytes.first() == Some(&1),
+                feature > 0 && bytes.len() == feature && bytes.first() == Some(&1),
                 reports.iter().any(|r| output(r.0, r.1)),
             ),
         };
@@ -272,6 +275,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
         .chain(wooting::MODELS)
+        .chain(mchose_he::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -295,7 +299,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Via
             | Family::Atk
             | Family::Mchose
-            | Family::Wooting,
+            | Family::Wooting
+            | Family::MchoseHe,
             _,
         ) => None,
     }
@@ -306,7 +311,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
-        Family::Via | Family::CorsairNxp | Family::Wooting => false,
+        Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
         Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
@@ -335,7 +340,8 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Wooting => false,
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -353,7 +359,8 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Wooting => false,
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -371,7 +378,8 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Wooting => false,
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -379,7 +387,7 @@ pub fn keys_not_known(model: &Model) -> bool {
 /// get what another one asked it: how deep each key is.
 #[must_use]
 pub fn opened_only_for_settings(model: &Model) -> bool {
-    model.family == Family::Wooting
+    matches!(model.family, Family::Wooting | Family::MchoseHe)
 }
 
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
@@ -396,7 +404,8 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::CorsairNxp
         | Family::Via
         | Family::Mchose
-        | Family::Wooting => ask(model),
+        | Family::Wooting
+        | Family::MchoseHe => ask(model),
     }
 }
 
@@ -414,7 +423,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Via
         | Family::Atk
         | Family::Mchose
-        | Family::Wooting => None,
+        | Family::Wooting
+        | Family::MchoseHe => None,
     }
 }
 
@@ -432,6 +442,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
         Family::Wooting => Box::new(wooting::Battery),
+        Family::MchoseHe => Box::new(mchose_he::Battery),
     }
 }
 

@@ -5,7 +5,9 @@
 
 use thiserror::Error;
 
-use super::{Family, atk, corsair, logitech, mchose, razer, rongyuan, steelseries, via, wooting};
+use super::{
+    Family, atk, corsair, logitech, mchose, mchose_he, razer, rongyuan, steelseries, via, wooting,
+};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +235,7 @@ impl Frame {
             | Family::Atk
             | Family::Mchose
             | Family::Wooting
+            | Family::MchoseHe
             | Family::Via => None,
         };
         let never = |c: u16| never_sent(model.family).iter().any(|n| n.command == c);
@@ -254,7 +257,7 @@ impl Frame {
     }
 }
 
-const FAMILIES: [Family; 10] = [
+const FAMILIES: [Family; 11] = [
     Family::Razer,
     Family::RongYuan,
     Family::Logitech,
@@ -265,6 +268,7 @@ const FAMILIES: [Family; 10] = [
     Family::Atk,
     Family::Mchose,
     Family::Wooting,
+    Family::MchoseHe,
 ];
 
 /// What is sent to a family.
@@ -281,6 +285,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Atk => atk::SENT,
         Family::Mchose => mchose::SENT,
         Family::Wooting => wooting::SENT,
+        Family::MchoseHe => mchose_he::SENT,
     }
 }
 
@@ -298,6 +303,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Atk => atk::NEVER_SENT,
         Family::Mchose => mchose::NEVER_SENT,
         Family::Wooting => wooting::NEVER_SENT,
+        Family::MchoseHe => mchose_he::NEVER_SENT,
     }
 }
 
@@ -327,6 +333,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
         Family::Atk => atk::command_of(bytes),
         Family::Mchose => mchose::command_of(bytes),
         Family::Wooting => wooting::command_of(bytes),
+        Family::MchoseHe => mchose_he::command_of(bytes),
     };
     command.and_then(|c| on_list(family, c))
 }

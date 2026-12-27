@@ -15,11 +15,12 @@ use dc_core::{Freshness, Timestamp};
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
-use super::settings::READ_BY_ANOTHER;
 use super::*;
 
 const A: KeyPosition = KeyPosition(64);
 const S: KeyPosition = KeyPosition(65);
+const READ_BY_ANOTHER: &str =
+    "another program, such as Wootility, is reading this keyboard now. Close it, then try again";
 /// Where the depths start in an answer.
 const HEAD: [u8; 7] = [3, 0xD1, 0xDA, 0x4A, 0x88, 0xA8, 0];
 /// A made-up depth, for each key.
@@ -376,6 +377,13 @@ fn nothing_of_the_live_depths_is_in_a_log_the_state_or_the_report() {
             assert!(!text.to_lowercase().contains(bytes), "{what}: {text}");
         }
     }
+}
+
+#[test]
+fn the_other_program_is_named_for_the_maker() {
+    let mchose = settings::read_by_another(Family::MchoseHe);
+    assert!(mchose.contains("M HUB") && !mchose.contains("Wootility"));
+    assert_eq!(settings::read_by_another(Family::Wooting), READ_BY_ANOTHER);
 }
 
 // The copy that a conversation was given is overwritten, whatever came.

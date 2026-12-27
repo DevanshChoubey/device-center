@@ -2094,3 +2094,7 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 
 - "Second jobs" has "Nothing more" and "Last key wins". On the page about keys nothing can be chosen.
 - While another program reads the keyboard, nothing is asked or changed, and the line under the slider, or the page when nothing was read yet, says: "Another program, such as Wootility, is reading this keyboard now. Close it, then try again."
+
+## Magnetic keys of MCHOSE (no page of its own)
+
+The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.

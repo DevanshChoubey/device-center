@@ -1,0 +1,389 @@
+//! What these keyboards hold of how their keys react, and what they do: 128 places with eight bytes each.
+//!
+//! Source: `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/mchose-support.md`, `src/mchose/codec.ts` and `src/mchose/keymap.ts`: a reading of M HUB, the
+//! maker's app.
+
+use dc_core::input_keys::{
+    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyJobs, KeyMap, KeyOffer, KeyStroke,
+    OtherAction, PressDepth,
+};
+
+use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
+use crate::input::rongyuan::keymap;
+
+/// The table of how the keys react: eight bytes for each of 128 places.
+pub(super) const TABLE: usize = 1024;
+const EACH: usize = 8;
+/// What the keys do: three bytes each.
+pub(super) const MAP: usize = 384;
+/// Every model has at least 68 keys.
+const LEAST: usize = 60;
+
+const FN: &str = "the Fn key always stays the Fn key";
+const NOT_THIS: &str = "this key is for the keyboard itself, and is not changed from here";
+const ONLY_REACT: &str = "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does";
+
+/// The keys along the rows of a small keyboard, by the numbers that they type.
+const ROWS: &[u8] = &[
+    0x29, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x35, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2D, 0x2E, 0x2A, 0x49, 0x4A,
+    0x4B, 0x2B, 0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C, 0x12, 0x13, 0x2F, 0x30, 0x31, 0x4C,
+    0x4D, 0x4E, 0x39, 0x04, 0x16, 0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x33, 0x34, 0x28, 0x1D,
+    0x1B, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0x52, 0x2C, 0x50, 0x51, 0x4F,
+];
+
+/// How one key reacts. The bits that are not named stay as they are: the kind of its switch, how much of the way is dead, and which key of a pair counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Record(pub(super) [u8; EACH]);
+
+/// A number of nine bits, one less than what it means.
+fn nine(low: u8, high: u8) -> u16 {
+    (u16::from(high & 1) << 8 | u16::from(low)).saturating_add(1)
+}
+
+/// The two bytes of such a number, with the other seven bits of the second.
+fn put(count: u16, high: u8) -> Option<[u8; 2]> {
+    let [low, bit] = count.checked_sub(1).filter(|c| *c < 512)?.to_le_bytes();
+    Some([low, high & 0xFE | bit])
+}
+
+/// How many thousandths of a millimetre one step of rapid trigger is.
+fn step(precision: u8) -> Option<u16> {
+    match precision & 3 {
+        0 => Some(10),
+        1 => Some(5),
+        // On an Ace 68 II keys stopped working with it. It is shown and never set.
+        2 => Some(1),
+        _ => None,
+    }
+}
+
+impl Record {
+    /// Whether it is one of a key: every key that was read had this mark.
+    fn is_key(self) -> bool {
+        self.0[0] >> 4 == 0xA
+    }
+
+    /// What it says. `None` when a number is not one that the source has.
+    pub(super) fn read(self) -> Option<Reacts> {
+        let [_, mode, d0, d1, p0, p1, r0, r1] = self.0;
+        let depth = nine(d0, d1).checked_mul(10)?;
+        let on = match mode & 0x0F {
+            0 => false,
+            1 | 2 => true,
+            _ => return None,
+        };
+        let distances = [
+            nine(p0, p1).checked_mul(step(d1 >> 3)?)?,
+            nine(r0, r1).checked_mul(step(d1 >> 1)?)?,
+        ];
+        let of = |PressDepth(d): PressDepth| d.saturating_mul(10);
+        (of(LIMITS.min)..=of(LIMITS.max))
+            .contains(&depth)
+            .then_some(Reacts {
+                depth,
+                on,
+                distances,
+            })
+    }
+
+    /// With another depth, in hundredths of a millimetre.
+    pub(super) fn with_depth(mut self, PressDepth(depth): PressDepth) -> Option<Self> {
+        [self.0[2], self.0[3]] = put(depth, self.0[3])?;
+        Some(self)
+    }
+
+    /// With rapid trigger on or off. There are two kinds of on; it gets the one that the key has in the copy, or that with which the keyboards ship.
+    pub(super) fn with_rapid(mut self, on: bool, Self(before): Self) -> Self {
+        let mode = match (on, before[1] & 0x0F) {
+            (false, _) => 0,
+            (true, mode @ (1 | 2)) => mode,
+            (true, _) => 2,
+        };
+        self.0[1] = self.0[1] & 0xF0 | mode;
+        self
+    }
+
+    /// With other distances for rapid trigger, in hundredths of a millimetre, and counted in those.
+    pub(super) fn with_distances(
+        mut self,
+        press: Option<PressDepth>,
+        release: Option<PressDepth>,
+    ) -> Option<Self> {
+        if let Some(PressDepth(press)) = press {
+            [self.0[4], self.0[5]] = put(press, self.0[5])?;
+            self.0[3] &= !0x18;
+        }
+        if let Some(PressDepth(release)) = release {
+            [self.0[6], self.0[7]] = put(release, self.0[7])?;
+            self.0[3] &= !0x06;
+        }
+        Some(self)
+    }
+}
+
+/// How one key reacts, in thousandths of a millimetre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Reacts {
+    pub(super) depth: u16,
+    pub(super) on: bool,
+    /// Down, and up.
+    pub(super) distances: [u16; 2],
+}
+
+/// 0.1 to 3.4 mm: M HUB, for every switch it has for these models.
+pub(super) const LIMITS: DepthLimits = DepthLimits {
+    min: PressDepth(10),
+    max: PressDepth(340),
+};
+
+/// Whether these bytes of a table, from `from` on, can be sent: there is a key in them, and every one that is whole has numbers of the
+/// source.
+pub(super) fn is_sound(from: usize, data: &[u8]) -> bool {
+    // The last piece starts inside of a key.
+    let skip = from.next_multiple_of(EACH).saturating_sub(from);
+    let (whole, _) = data.get(skip..).unwrap_or_default().as_chunks::<EACH>();
+    let records = || whole.iter().map(|bytes| Record(*bytes));
+    let known = |r: Record| !r.is_key() || r.read().is_some();
+    records().any(Record::is_key) && records().all(known)
+}
+
+/// All that was read of a keyboard, byte for byte.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(in crate::input) struct Values {
+    pub(super) profile: u8,
+    pub(super) table: Vec<u8>,
+    /// What the keys do now, and what they did when it was new, which says where they are.
+    pub(super) map: Vec<u8>,
+    pub(super) factory: Vec<u8>,
+}
+
+/// What an entry of three bytes does, in a form of our own: the first byte says what, the others are the entry.
+fn block(entry: [u8; 3]) -> [u8; 7] {
+    let [kind, one, two] = entry;
+    let what = match entry {
+        [0x10, 0, 0] => OFF,
+        [0x10, ..] => TYPES,
+        [0xF0, 0xFF, _] => LAYER,
+        _ => OTHER,
+    };
+    [what, kind, one, two, 0, 0, 0]
+}
+
+const OFF: u8 = 0;
+const TYPES: u8 = 1;
+const LAYER: u8 = 2;
+const OTHER: u8 = 3;
+
+/// What the bytes of a key in a copy say.
+pub(in crate::input) fn decode(block: crate::input::razer::buttons::Block) -> KeyAction {
+    match block {
+        [OFF, ..] => KeyAction::Off,
+        [TYPES, _, modifiers, usage, ..] => KeyStroke::new(modifiers, usage)
+            .map_or(KeyAction::Other(OtherAction::Unknown), KeyAction::Key),
+        [LAYER, ..] => KeyAction::Other(OtherAction::Layer),
+        _ => KeyAction::Other(OtherAction::Unknown),
+    }
+}
+
+fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
+    map.as_chunks::<3>().0.get(usize::from(place)).copied()
+}
+
+impl Values {
+    pub(super) fn record(&self, place: u8) -> Option<Record> {
+        let (all, _) = self.table.as_chunks::<EACH>();
+        all.get(usize::from(place)).copied().map(Record)
+    }
+
+    pub(super) fn set_record(&mut self, place: u8, Record(bytes): Record) -> Option<()> {
+        let (all, _) = self.table.as_chunks_mut::<EACH>();
+        *all.get_mut(usize::from(place))? = bytes;
+        Some(())
+    }
+
+    /// The places that have a key: where the keyboard did something when it was new.
+    pub(super) fn places(&self) -> Vec<u8> {
+        let is_key = |place: &u8| {
+            let entry = entry(&self.factory, *place);
+            entry.is_some_and(|e| matches!(e[0], 0x10 | 0xF0) && e[1..] != [0, 0])
+        };
+        (0..128).filter(is_key).collect()
+    }
+
+    /// Whether a key does something in the keyboard itself, such as Fn.
+    fn is_its_own(&self, place: u8) -> bool {
+        entry(&self.factory, place).is_none_or(|e| e[0] == 0xF0)
+    }
+
+    pub(super) fn raw_keys(&self) -> Option<Vec<RawKey>> {
+        let one = |place: u8| {
+            Some(RawKey {
+                layer: 0,
+                position: place,
+                block: block(entry(&self.map, place)?),
+            })
+        };
+        self.places().into_iter().map(one).collect()
+    }
+
+    /// How every key reacts. `None` when some key has something that is not known.
+    pub(super) fn raw_depths(&self) -> Option<Vec<RawDepth>> {
+        let one = |place: u8| {
+            let reacts = self.record(place).filter(|r| r.is_key())?.read()?;
+            // More than one action, and every kind of pair.
+            let other = matches!(entry(&self.map, place), Some([0x90..=0x95, ..]));
+            let job = if other { keymap::jobs::BY_DEPTH } else { 0 };
+            Some(RawDepth {
+                position: place,
+                count: reacts.depth,
+                per_mm: 1000,
+                mode: Some(keymap::reacting(reacts.on) | job),
+                steps: Some(reacts.distances),
+                job: Some(RawJob {
+                    partner: keymap::jobs::NOBODY,
+                    hold: 0,
+                    tap: [0; 4],
+                }),
+            })
+        };
+        self.places().into_iter().map(one).collect()
+    }
+
+    /// Whether everything in it is known, and there are as many keys as such a keyboard has.
+    pub(super) fn is_known(&self) -> bool {
+        (self.table.len(), self.map.len(), self.factory.len()) == (TABLE, MAP, MAP)
+            && self.places().len() >= LEAST
+            && self.raw_keys().is_some()
+            && self.raw_depths().is_some()
+    }
+
+    pub(super) fn to_store(&self) -> Vec<u8> {
+        [&[self.profile][..], &self.table, &self.map, &self.factory].concat()
+    }
+
+    pub(super) fn stored(copy: &[u8]) -> Option<Self> {
+        let (profile, rest) = copy.split_first()?;
+        let (table, rest) = rest.split_at_checked(TABLE)?;
+        let (map, factory) = rest.split_at_checked(MAP)?;
+        let values = Self {
+            profile: *profile,
+            table: table.to_vec(),
+            map: map.to_vec(),
+            factory: factory.to_vec(),
+        };
+        values.is_known().then_some(values)
+    }
+
+    /// The keys that do not react the same in both.
+    pub(super) fn differing(&self, now: &Self) -> Vec<u8> {
+        let places = self.places().into_iter();
+        places
+            .filter(|p| self.record(*p) != now.record(*p))
+            .collect()
+    }
+
+    /// What is printed on a key, and where it comes in a list: along the rows, and what no small keyboard has behind that.
+    fn cap(&self, place: u8) -> (String, usize) {
+        let was = entry(&self.factory, place).map_or(KeyAction::Off, |e| decode(block(e)));
+        let label = match was {
+            KeyAction::Other(OtherAction::Layer) => Some("Fn".to_owned()),
+            KeyAction::Other(_)
+            | KeyAction::Key(_)
+            | KeyAction::Mouse(_)
+            | KeyAction::Media(_)
+            | KeyAction::Function(_)
+            | KeyAction::Off => crate::input::via::keycode::label(was),
+        };
+        let usage = entry(&self.factory, place).map(|e| e[2]);
+        let rank = ROWS.iter().position(|u| Some(*u) == usage);
+        let number = u16::from(place).saturating_add(1);
+        (
+            label.unwrap_or_else(|| format!("Key {number}")),
+            rank.unwrap_or(ROWS.len()),
+        )
+    }
+}
+
+/// Everything about a keyboard, to show and to change. `tried`: whether somebody was seen to change depths on this model, and rapid trigger.
+pub(super) fn reading(
+    (vendor, product): (u16, u16),
+    firmware: u16,
+    tried: [bool; 2],
+    values: &Values,
+) -> KeyReading {
+    let raw = values.raw_keys().unwrap_or_default();
+    let depths = values.raw_depths().unwrap_or_default();
+    let mut shown: Vec<(&RawKey, (String, usize))> = raw
+        .iter()
+        .map(|key| (key, values.cap(key.position)))
+        .collect();
+    shown.sort_by_key(|(_, (_, rank))| *rank);
+    let offers = shown.iter().map(|(key, (name, _))| {
+        let read_only = values.is_its_own(key.position).then(|| {
+            let is_fn = decode(key.block) == KeyAction::Other(OtherAction::Layer);
+            if is_fn { FN } else { NOT_THIS }.to_owned()
+        });
+        KeyOffer {
+            position: key.position.into(),
+            name: name.clone(),
+            read_only,
+        }
+    });
+    KeyReading {
+        layout: Some(Layout::MchoseHe { vendor, product }),
+        offers: offers.collect(),
+        map: KeyMap {
+            profile: values.profile,
+            keys: raw
+                .iter()
+                .map(|key| KeyBinding {
+                    position: key.position.into(),
+                    action: decode(key.block),
+                })
+                .collect(),
+        },
+        depths: depths
+            .iter()
+            .map(|d| KeyDepth {
+                position: d.position.into(),
+                press: PressDepth(d.count / 10),
+                rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
+                moves: keymap::moves(d),
+                job: keymap::jobs::job(d),
+            })
+            .collect(),
+        limits: Some(LIMITS),
+        not_tried: false,
+        fixed: Some(ONLY_REACT),
+        rapid_needs_one: false,
+        farthest_move: None,
+        layer_not_tried: false,
+        layer_unsure: false,
+        media_not_tried: false,
+        functions: Vec::new(),
+        depths_not_tried: !tried[0],
+        rapid_not_tried: !tried[1],
+        jobs: KeyJobs::default(),
+        kept: true,
+        firmware: Some(firmware),
+        raw,
+        raw_depths: depths,
+        stored: values.to_store(),
+        name: String::new(),
+    }
+}
+
+/// Whether a copy is whole.
+pub(in crate::input) fn is_whole(
+    profile: u8,
+    keys: &[RawKey],
+    copy: &[u8],
+    depths: &[RawDepth],
+) -> bool {
+    Values::stored(copy).is_some_and(|v| {
+        v.profile == profile
+            && v.raw_keys().as_deref() == Some(keys)
+            && v.raw_depths().as_deref() == Some(depths)
+    })
+}

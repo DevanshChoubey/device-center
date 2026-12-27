@@ -1,5 +1,5 @@
 //! `dcx input` with the magnetic keys of a Keychron keyboard, on recordings, run as a process: the real conversation with a Q0 HE. Its answers
-//! are synthetic, as the firmware gives them that the maker published (`dc_protocol::input::via::he`).
+//! are synthetic, as the firmware gives them that the maker published (the audit, "Magnetic keys of Keychron and Lemokey").
 #![cfg(feature = "replay")]
 #![allow(
     clippy::unwrap_used,

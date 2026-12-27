@@ -273,7 +273,12 @@ pub fn change(
         Family::Logitech => logitech::dialog::change_for_now(model, slot, setting)?,
         Family::SteelSeries => steelseries::settings::change(model, setting)?,
         Family::CorsairNxp => corsair::nxp::change(model, known, setting)?,
-        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose | Family::Wooting => {
+        Family::RongYuan
+        | Family::Corsair
+        | Family::Atk
+        | Family::Mchose
+        | Family::Wooting
+        | Family::MchoseHe => {
             return None;
         }
     };
@@ -334,9 +339,12 @@ pub(super) fn is_not_stored(family: Family, command: u16, bytes: &[u8]) -> bool 
             let mut saves = unread::sent(family).iter();
             saves.all(|s| s.command != command)
         }
-        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose | Family::Wooting => {
-            false
-        }
+        Family::RongYuan
+        | Family::Corsair
+        | Family::Atk
+        | Family::Mchose
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 

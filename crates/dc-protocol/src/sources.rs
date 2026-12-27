@@ -39,6 +39,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the command classes by getCommandVersion, and static/device/*/json/v3.json",
     },
     Official {
+        starts: "https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/mchose-support.md",
+        app: "MCHOSE M HUB (www.mchose.com.cn/cizhou), main.7d734adfcc65efb81c4d.js",
+        place: "the command set that it calls glw, and its pages for the travel of the keys and for the trigger",
+    },
+    Official {
         starts: "https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/",
         app: "the firmware of the Rival 3 Gen 2",
         place: "its command table, and the function of each command",

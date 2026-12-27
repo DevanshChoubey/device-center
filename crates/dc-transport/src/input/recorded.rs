@@ -233,6 +233,15 @@ impl InputBus for RecordedInput {
         })
     }
 
+    fn may_open(&self, interface: &Interface) -> Result<(), HidError> {
+        let denied = self.with(|d| d.iter().any(|d| d.interface == *interface && d.denied));
+        if denied {
+            Err(HidError::PermissionDenied)
+        } else {
+            Ok(())
+        }
+    }
+
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
         let index = self.with(|d| {
             let index = d

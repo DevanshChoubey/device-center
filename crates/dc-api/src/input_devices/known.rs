@@ -168,7 +168,8 @@ impl Known {
             | Family::CorsairNxp
             | Family::Atk
             | Family::Mchose
-            | Family::Wooting => false,
+            | Family::Wooting
+            | Family::MchoseHe => false,
             Family::Via => true,
         };
         // It may come back with other firmware.

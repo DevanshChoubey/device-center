@@ -9,7 +9,7 @@
 //! [`HidError::PermissionDenied`], before anything that would make macOS ask for it.
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, find};
+use dc_protocol::input::{Channel, Family, Model, find};
 #[cfg(target_os = "macos")]
 use dc_protocol::input::{Frame, ReportKind};
 use dc_transport_macos::{HidFailure, HidUse, RawHid};
@@ -67,8 +67,10 @@ fn problem(failure: HidFailure) -> HidError {
 }
 
 /// What a device is opened for.
-fn purpose(channel: Channel) -> HidUse {
-    match channel {
+fn purpose(model: &Model) -> HidUse {
+    match model.channel {
+        // Found only because nothing that is typed or moved is in its descriptor.
+        Channel::Commands { .. } if model.family == Family::MchoseHe => HidUse::UndefinedReports,
         Channel::Feature(_) | Channel::Numbered(_) => HidUse::Features,
         // Output reports can only be sent to a device that is listened to; what it sends is dropped.
         Channel::Interrupt { .. } | Channel::Both { .. } | Channel::Commands { .. } => {
@@ -113,7 +115,7 @@ impl InputBus for MacInput {
             return Err(HidError::PermissionDenied);
         }
         let channel = interface.model.channel;
-        let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
+        let link = HidLink::open(entry, purpose(interface.model)).map_err(problem)?;
         Ok(Box::new(Device {
             link,
             channel,
@@ -327,22 +329,17 @@ mod tests {
 
     #[test]
     fn a_device_asked_by_feature_reports_is_never_listened_to() {
-        assert_eq!(purpose(Channel::Feature(90)), HidUse::Features);
-        let interrupt = Channel::Interrupt {
-            reports: &[(0, 64)],
-            limit: std::time::Duration::ZERO,
-        };
-        assert_eq!(purpose(interrupt), HidUse::Reports);
-        let both = Channel::Both {
-            feature: 256,
-            output: 64,
-        };
-        assert_eq!(purpose(both), HidUse::Reports);
-        let commands = Channel::Commands {
-            feature: 8,
-            reports: &[(1, 32)],
-            limit: std::time::Duration::ZERO,
-        };
-        assert_eq!(purpose(commands), HidUse::Reports);
+        let of = |vendor, product| purpose(find(vendor, product).unwrap());
+        assert_eq!(of(0x1532, 0x00AB), HidUse::Features);
+        assert_eq!(of(0x31E3, 0x1320), HidUse::Reports);
+        // The five whose settings are on no page of a maker's.
+        assert_eq!(of(0x41E4, 0x2132), HidUse::UndefinedReports);
+        let others = dc_protocol::input::models().filter(|m| m.family != Family::MchoseHe);
+        for model in others {
+            assert_ne!(purpose(model), HidUse::UndefinedReports);
+            if let Channel::Interrupt { .. } | Channel::Both { .. } = model.channel {
+                assert_eq!(purpose(model), HidUse::Reports);
+            }
+        }
     }
 }
