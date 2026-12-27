@@ -12,6 +12,7 @@ use dc_core::input_keys::{
 use proptest::prelude::*;
 
 use super::super::VENDOR;
+use super::change::{LEAST_GAP, reacting};
 use super::*;
 use crate::input::keys::{
     back_up, change, change_depths, change_job, changed_depths, changed_jobs, changed_rapid, read,
@@ -275,7 +276,8 @@ fn several_keys_get_a_depth_in_what_it_does_now() {
     // One message, and the same way back up as before.
     assert_eq!(keyboard.changes(), [0x19]);
     assert_eq!(keyboard.keys[usize::from(A)].0, [11_466, 13_104]);
-    assert_eq!(keyboard.keys[usize::from(D)].0, [0, 13_104]);
+    // From 4.0 mm all the way up: that is too far for 0.8 mm, so it is half of the way.
+    assert_eq!(keyboard.keys[usize::from(D)].0, [6_552, 13_104]);
     assert_eq!(depth(&reading, A).press, PressDepth(80));
     assert_eq!(
         changed_depths(&backup, &reading).unwrap(),
@@ -287,6 +289,39 @@ fn several_keys_get_a_depth_in_what_it_does_now() {
     assert!(!backup.is_cut_off());
     confirmed(keyboard.depths(&mut backup, &[A, D], DepthChange::Original));
     assert_eq!(keyboard.keys, before);
+}
+
+// A key that is let go only at 0 stays down with the least noise of its sensor (review of 2026-12-27).
+#[test]
+fn a_new_depth_never_leaves_a_key_that_is_let_go_only_at_the_very_top() {
+    let most = 40_u16;
+    for old in (1..=most).map(|n| n * TENTH) {
+        // Each distance it can have now, in steps that no number of the keyboard has in common, and both ends.
+        for gap in (1..=old).step_by(97).chain([1, LEAST_GAP, old - 1, old]) {
+            let is = Key {
+                number: A,
+                release: old - gap,
+                press: old,
+                rapid: false,
+                up: 8_190,
+                down: 8_190,
+            };
+            for tenths in 1..=most {
+                let to = DepthChange::To(PressDepth(tenths * 10));
+                let new = reacting(is, to, is).unwrap();
+                assert_eq!(new.press, tenths * TENTH);
+                let now = new.press - new.release;
+                assert!(new.release > 0 && new.release < new.press, "{is:?} {new:?}");
+                assert!(now <= new.press / 2 && now >= LEAST_GAP, "{is:?} {new:?}");
+                // The distance it had, wherever there is room for it.
+                if (LEAST_GAP..=new.press / 2).contains(&gap) {
+                    assert_eq!(now, gap);
+                }
+            }
+            // What it had goes back as it was, also a release of 0.
+            assert_eq!(reacting(is, DepthChange::Original, is), Ok(is));
+        }
+    }
 }
 
 #[test]

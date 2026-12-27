@@ -390,6 +390,45 @@ pub fn opened_only_for_settings(model: &Model) -> bool {
     matches!(model.family, Family::Wooting | Family::MchoseHe)
 }
 
+/// Whether every program that may open the interface with the settings of `model` can ask there how deep each key is now, and so see what is typed. Device
+/// Center never asks that. Where a source names the command: [`Family::Wooting`] `49` and `4A`, [`Family::MchoseHe`] the debug mode, Razer `02/9C`,
+/// `RongYuan` `E5` with table FE. The keyboards of VIA have words of their own in the app.
+#[must_use]
+pub fn tells_how_deep(model: &Model) -> bool {
+    match model.family {
+        Family::Wooting | Family::MchoseHe => true,
+        Family::Razer => razer::hall::is(model),
+        Family::RongYuan => model.kind == Kind::Keyboard,
+        Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Mchose => false,
+    }
+}
+
+/// Whether the rules for Linux that come with Device Center may have `model`: not one that [`tells_how_deep`] its keys are, unless a release opened it before
+/// that was known. Taking those away again would break what works, and is for the owner to decide (2026-12-27).
+#[must_use]
+pub fn rule_comes_along(model: &Model) -> bool {
+    let released = match model.family {
+        Family::Razer => razer::hall::rule_was_released(model),
+        Family::RongYuan => true,
+        Family::Wooting
+        | Family::MchoseHe
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Mchose => false,
+    };
+    released || !tells_how_deep(model)
+}
+
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
 /// batteries the system never reads asks as [`ask`] does.
 #[must_use]

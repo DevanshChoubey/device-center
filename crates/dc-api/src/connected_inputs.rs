@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use dc_core::DeviceId;
-use dc_protocol::input::Family;
+use dc_protocol::input::{Family, rule_comes_along};
 use dc_transport::input::{HidError, Listed};
 
 pub use dc_transport::input::Way;
@@ -102,6 +102,8 @@ struct Device {
     receiver: Option<DeviceId>,
     slot: Option<u8>,
     family: Option<Family>,
+    /// No rule for it comes along, because it tells every program how deep its keys are.
+    tells: bool,
     batteries: Vec<SystemEntryIds>,
 }
 
@@ -112,6 +114,7 @@ impl Device {
             receiver: listed.receiver.map(|r| plugged_id(key, &r)),
             slot: listed.slot,
             family: listed.model.map(|m| m.family),
+            tells: listed.model.is_some_and(|m| !rule_comes_along(m)),
             batteries: batteries.map(|e| system_entry_ids(key, e)).collect(),
             entry: ConnectedInput {
                 id: plugged_id(key, &listed.identity),
@@ -153,15 +156,17 @@ impl Device {
         device.control = match self.family {
             _ if ours.iter().any(|i| i.state == InputState::NoAccess) => {
                 Control::NoAccess(match self.family {
+                    _ if self.tells => TELLS_NO_ACCESS,
                     Some(Family::Via) => VIA_NO_ACCESS,
-                    Some(Family::Wooting | Family::MchoseHe) => TELLS_NO_ACCESS,
                     Some(
                         Family::Razer
                         | Family::RongYuan
                         | Family::Logitech
                         | Family::SteelSeries
                         | Family::Corsair
-                        | Family::CorsairNxp,
+                        | Family::CorsairNxp
+                        | Family::Wooting
+                        | Family::MchoseHe,
                     )
                     | None => NO_ACCESS,
                     Some(Family::Atk | Family::Mchose) => {

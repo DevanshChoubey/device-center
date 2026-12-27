@@ -628,8 +628,11 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
 - **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
 - **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
   the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.
-- **Where a key is let go** keeps its distance from where it counts, and at least 256 units (`minBreak` in Synapse).
+- **Where a key is let go** keeps its distance from where it counts: at least 256 units (`minBreak` in Synapse), and at most half of the new depth. Else a key that was let go 0.6 mm above 1.2 mm would be let go at 0 with a depth of
+  0.1 mm, and the least noise of its sensor would keep it down. The source says no more about it. An original goes back as it was, also one with 0.
 - **How many bytes a question announces** is taken from the answer in the source's own test (`packet.rs` L120: 7 for one key). No answer of a real keyboard to `02/99`, `02/9A` or `02/A1` is published. A keyboard that refuses them shows only what its keys do.
+- **Linux.** Every program that may open interface 3 can ask `02/9C`: how deep keys are now, many at a time, and so what is typed. So 02B0, 02CF, 02D0, 02D8, 02E5 and 02E6, which are new, have no rule from us; the page shows one to
+  copy, with the first sentence of Wooting. The interface has one feature report and nothing that is typed (protocol.md L35); with anything else on it there is no rule. For 02A6 and 02A7: "What the released rules let other programs ask" below.
 - **Never sent:** `02/9C` (how deep a key is now: it says what is held down) and `00/04` (the mode in which the keyboard tells that by itself, in report `0B`).
 
 ## RongYuan (MonsGeek, Akko and others)
@@ -2101,6 +2104,21 @@ rapid trigger and pairs. Its authors changed them on a real one with firmware 1.
   the keys and eight bytes for each key, but does not name the commands.
 - A blog about a sister model (thefriendlyghost.nl, "Unshackling the AULA Mini 60 HE Pro") may have them. It was seen only in the results of a search on 2026-12-27, and not read.
 - The vendor id is that of a maker of chips, which many keyboards share. Such a keyboard must be recognised by more than its ids.
+
+### What the released rules let other programs ask
+
+A rule gives a device to every program of the person at the computer, not only to Device Center. For these keyboards the rules up to 0.1.30 did that before it was known what can be asked there. They stay for now, because without
+them the lights, keys and depths that work today would stop; the owner decides. Device Center never sends any of these commands: they are on the never-sent lists, and the guard refuses them.
+
+| Keyboards with a rule | What any program can ask | How sure |
+|---|---|---|
+| Razer 02A6 (Huntsman V3 Pro), 02A7 (its Tenkeyless) | `02/9C`: how deep keys are now | a reading of the firmware and of Synapse ([protocol.md L77](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md?plain=1#L77)); not seen on a real one |
+| Razer 02EA (Huntsman V3 HE Magnetic Tenkeyless) | perhaps the same | no source has its commands; its sisters have it, so it is taken as possible |
+| Razer 0266 (Huntsman V2 Analog), 0282 (Huntsman Mini Analog) | not `02/9C`, which their firmware does not have; in the mode of the factory `FE/A7`, the raw value of the sensor of each key | [protocol.md L336-L346, L364-L369](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L336-L346), on a real 0266; the 0282 only by reading |
+| RongYuan keyboards with magnetic keys (MonsGeek, Akko and others) | `E5` with table FE: how deep each key is now, answered on the interface that the rule opens | [sharkfin L667](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L667); older firmware (yc500) does not have it |
+| the same | `1B` turns on reports of each key that moves. The switch is on the interface that the rule opens; the reports come on another one (FFFF:0001), which it does not open | the same source, L759-L806, on real keyboards |
+
+A RongYuan keyboard without magnetic keys cannot tell a depth. Many models share one id, so a rule cannot tell them apart.
 
 ### Access on Linux
 

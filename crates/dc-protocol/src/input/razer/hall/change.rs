@@ -17,7 +17,7 @@ const SAME: &str = "a key cannot be a pair with itself";
 const NO_KEY: &str = "this key does not type a key now, and it is not known how it works in a pair";
 const NOT_THIS: &str = "this key is not changed from here";
 /// The least between where a key counts as pressed and where it is let go: `minBreak` of the maker's app.
-const LEAST_GAP: u16 = 256;
+pub(super) const LEAST_GAP: u16 = 256;
 
 /// What is to be another way, and of which keys.
 #[derive(Debug, Clone)]
@@ -184,13 +184,15 @@ fn old_pair(backup: &KeyBackup) -> Result<[u8; 3], NotChanged> {
 }
 
 /// How the key `is` reacts after `change`.
-fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Key, NotChanged> {
+pub(super) fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Key, NotChanged> {
     let mut new = is;
     match change {
         DepthChange::To(depth) => {
-            // It is let go as far above as before.
-            let gap = is.press.saturating_sub(is.release).max(LEAST_GAP);
+            // It is let go as far above as before, but never above the half of its new way: at 0 the least noise of the sensor would keep it down.
+            // The source has no more on this than the least distance.
             new.press = units(depth)?;
+            let gap = is.press.saturating_sub(is.release);
+            let gap = gap.min(new.press / 2).max(LEAST_GAP);
             new.release = new.press.saturating_sub(gap);
         }
         DepthChange::Rapid(on) => new.rapid = on,

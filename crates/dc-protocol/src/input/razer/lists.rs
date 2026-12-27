@@ -116,7 +116,6 @@ macro_rules! freenapse {
     };
 }
 
-/// A source that saw it on a real device.
 /// The analog keys of the Huntsman V3 Pro family: a reading of the maker's app and of its firmware.
 macro_rules! easyrazer {
     ($lines:literal) => {
@@ -145,6 +144,7 @@ const fn hall_changes(command: u16, name: &'static str, read_back: u16, url: &'s
     }
 }
 
+/// A source that saw it on a real device.
 const fn seen(url: &'static str) -> Proof {
     Proof { url, real: true }
 }

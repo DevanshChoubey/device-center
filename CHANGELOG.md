@@ -18,7 +18,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   On Linux the app shows the rule that allows it. Not checked on a real device.
 - Razer Huntsman V3 Pro, its Tenkeyless, Mini, 8KHz and Low-profile models, the Huntsman V3 Tenkeyless 8KHz and the Huntsman Signature Edition: how deep a key must go, rapid trigger and its distances, for one key or several, and one
   pair of which the last key wins (Snap Tap). The keyboard forgets it when it is unplugged, and the app says so. Rapid trigger can be changed only while some key has it already. What the keys do is only shown. Also in `dcx input`. Six of these models are new in
-  Device Center, also with their light. Not checked on a real device.
+  Device Center, also with their light. For these six Linux needs a rule, which the app shows to copy with what it costs: every program you run can then ask how deep each key is. Not checked on a real device.
 - Wooting keyboards with the newer firmware (Two HE ARM, 60HE ARM, 60HE+, 60HE v2, 80HE, 80HE+, UwU, UwU RGB), by cable: how deep a key must go, rapid trigger and its distances, for one key or several, and last key wins (Snap Tap),
   stored in the profile in use. What the keys do is only shown. Such a keyboard tells every program that has it open how deep each key is while Wootility asks for that. So the app opens it only to read or change its keys, stops
   at once when such an answer comes, and asks you to close the other program. On Linux it shows a rule to copy, and what that costs. Also in `dcx input`. Not checked on a real device.
@@ -41,7 +41,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 ### Fixed
 
 - The app and `dcx` no longer talk with a keyboard at the same time. Each could take the answer to a question of the other for its own, so a change of keys could be based on wrong values. Now one waits
-  for up to 10 seconds, then says that the other one is busy.
+  for up to 10 seconds, then says that the other one is busy. Update the app and `dcx` together: `dcx` 0.1.30 and older do not wait for the app.
 - A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
   of a Logitech mouse, because nobody says where the mouse keeps it. The light now changes without that command; the scroll direction is set by hand only, as the page of the scene says. Not checked on a real device.
 - One wrong message on the message bus of a Linux desktop (D-Bus) could cut off our tray icon, notifications, shortcuts, player control and battery list, because of a flaw in a library we use (RUSTSEC-2026-0724).

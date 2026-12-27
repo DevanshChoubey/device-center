@@ -64,6 +64,9 @@ pub(super) struct Hall {
     pub(super) most: u8,
     /// Whether somebody is known to have changed them on this model.
     pub(super) tried: bool,
+    /// Whether the rules for Linux had it already in version 0.1.30, for its light. No new one gets a rule: `02/9C` tells every program how deep its
+    /// keys are.
+    released: bool,
 }
 
 const fn hall(product: u16, most: u8, tried: bool) -> Hall {
@@ -71,6 +74,16 @@ const fn hall(product: u16, most: u8, tried: bool) -> Hall {
         product,
         most,
         tried,
+        released: false,
+    }
+}
+
+impl Hall {
+    const fn released(self) -> Self {
+        Self {
+            released: true,
+            ..self
+        }
     }
 }
 
@@ -78,9 +91,9 @@ const fn hall(product: u16, most: u8, tried: bool) -> Hall {
 #[rustfmt::skip]
 pub(super) static HALL: &[Hall] = &[
     // Huntsman V3 Pro and its 8KHz.
-    hall(0x02A6, 40, false), hall(0x02CF, 40, false),
+    hall(0x02A6, 40, false).released(), hall(0x02CF, 40, false),
     // Tenkeyless, its 8KHz, Signature Edition.
-    hall(0x02A7, 40, false), hall(0x02D0, 40, false), hall(0x02D8, 40, false),
+    hall(0x02A7, 40, false).released(), hall(0x02D0, 40, false), hall(0x02D8, 40, false),
     // Mini: tried by the author of the source.
     hall(0x02B0, 40, true),
     // V3 TKL 8KHz, and the Low-profile Tenkeyless 8KHz, whose switches are shallower.
@@ -94,6 +107,11 @@ pub(super) fn of(product: u16) -> Option<&'static Hall> {
 /// Whether the keys of `model` react so.
 pub(in crate::input) fn is(model: &Model) -> bool {
     model.vendor == super::VENDOR && of(model.product).is_some()
+}
+
+/// Whether a rule for `model` came with Device Center before it was known what every program can ask it.
+pub(in crate::input) fn rule_was_released(model: &Model) -> bool {
+    is(model) && of(model.product).is_some_and(|h| h.released)
 }
 
 /// What the backups of `model` are called.
