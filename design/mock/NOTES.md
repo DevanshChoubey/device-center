@@ -2014,6 +2014,14 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
 
+## The rule for one keyboard (proposed 2026-12-27)
+
+`access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
+
+- **On the keyboard's page** the banner says why it is not opened, and a row leads to the rule. Where there is none, the row says why: what is typed comes over the same interface, Linux does not say for certain, or it is the Flatpak version.
+- **The page of the rule** starts with the price, then the rule for exactly this keyboard (its ids and the number of its interface, from what Linux says), one button to copy it, and how to install and undo it.
+- **Device Center never installs it**, and never opens a keyboard to find out.
+
 ## What else a key can do (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `magnetic.js`, group "Mice and keyboards: what else a key can do", scenes `in-more*`. A page of its own, reached from a row in the group "Keys" of the keyboard's page, "Second jobs", and only for models on

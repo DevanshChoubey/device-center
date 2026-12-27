@@ -90,7 +90,7 @@ const INP = (() => {
       case "unplugged": if (by === "bluetooth") return B("info", `<b>The ${w} is not connected.</b>${at} It is asleep, off, out of reach or with another computer. This page fills in when it connects.`); return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
       case "noanswer": return B("warn", `<b>The ${w} does not answer.</b> It is plugged in. It is asked again every minute.`);
       case "failed": return B("warn", `<b>Device Center could not read this ${w}.</b> The system reported: input/output error. It is tried again every minute.`);
-      case "noaccess": if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
+      case "noaccess": if (d.id === "invia") return ACC.banner(); if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
     }
     return "";
   };
@@ -318,6 +318,7 @@ const INP = (() => {
       return out(`${fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: n ? `${n} changed` : "Nothing is changed here", link: true, go: "sub:in-map" })])}<p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "Device Center knows no other settings of this keyboard yet."}</p>`); }
     if (x.none) return out(`<div class="banner info">${I.info}<span class="grow"><b>This ${w} can't be controlled yet.</b> ${x.pct != null ? "Device Center reads its battery. It" : "Device Center"} does not know a safe way to change its settings, so none are shown. The ${w} works as usual.</span></div>`);
     if (state(d.id) === "reading") return out(`<div class="group-title">Settings</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Waiting for the ${w} to say which settings it has.</p>`);
+    if (d.id === "invia" && state(d.id) === "noaccess") return out(ACC.ways(d));
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
     const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
@@ -357,8 +358,8 @@ const INP = (() => {
         ...kr({ type: "switch", key: "swap", title: "Swap W A S D and the arrow keys", sub: "Each does what the other did", value: x.vals.swap })])}
       ${light}${fgrp("Sleep", timers, "In minutes without use.")}${fgrp("Connection", [...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
   };
-  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : S.sub === "in-more" ? "Second jobs" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
-  const sub = d => S.sub === "in-depth" ? deepPage(d) : S.sub === "in-more" ? MAG.more(d, { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : keysPage(d);
+  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : S.sub === "in-more" ? "Second jobs" : S.sub === "in-access" ? "Access" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
+  const sub = d => S.sub === "in-access" ? ACC.page(d) : S.sub === "in-depth" ? deepPage(d) : S.sub === "in-more" ? MAG.more(d, { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : keysPage(d);
   const dialog = d => { const key = "map", v = val(d, key), deep = X(d).deep, n = new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = thing(d), what = `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
     if (beside(d)) return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>Every button does again what it did before the first change made here, and ${beside(d)} are as they were then, too. Your changes will be gone.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>All buttons, the DPI stages and the polling rate, in the profile in use</b></div><div><span>Effect</span><b>${n ? `${n} button${n > 1 ? "s" : ""} and ` : ""}${beside(d)} put back</b></div><div><span>Stays as it is</span><b>Other profiles, lights, settings</b></div></div>
@@ -423,7 +424,7 @@ const INP = (() => {
       "in-home-attention": ["Notifications: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home", notices: true })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };
-  Object.assign(scenes, UNB.scenes(sc), MAG.scenes(sc, F6));
+  Object.assign(scenes, UNB.scenes(sc), MAG.scenes(sc, F6), ACC.scenes(sc));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
