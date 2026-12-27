@@ -17,7 +17,7 @@ const A: usize = 9;
 const S: usize = 15;
 const D: usize = 21;
 const WASD: [usize; 4] = [W, A, S, D];
-/// The place and the usage of the letters and digits, as printed on it (`dc_protocol::input::rongyuan::keymap`).
+/// The place and the usage of the letters and digits, as printed on it.
 #[rustfmt::skip]
 const PRINTED: [(usize, u8); 36] = [
     (7, 0x1E), (13, 0x1F), (19, 0x20), (25, 0x21), (31, 0x22), (37, 0x23), (43, 0x24), (49, 0x25), (55, 0x26),
@@ -26,7 +26,7 @@ const PRINTED: [(usize, u8); 36] = [
     (51, 0x0E), (57, 0x0F), (16, 0x1D), (22, 0x1B), (28, 0x06), (34, 0x19), (40, 0x05), (46, 0x11), (52, 0x10),
 ];
 
-/// Every place of this model (`dc_protocol::input::rongyuan::keymap`).
+/// Every place of this model.
 #[rustfmt::skip]
 const FUN60: [usize; 61] = [
     1, 7, 13, 19, 25, 31, 37, 43, 49, 55, 61, 67, 73, 79, 2, 8, 14, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74, 80,
