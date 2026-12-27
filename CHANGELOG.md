@@ -27,6 +27,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Our own parts use the corrected version now. The part for screen readers still has the old one until its makers release a newer one.
 - When the connection to the desktop ends, the page of shortcuts no longer shows them as set, and a scene that follows the program in front on Plasma says that it cannot see it any more. Before,
   both went on as if nothing had happened. Notifications and player control connect again by themselves.
+- Linux: when the Bluetooth service crashes, or the connection to the message bus ends, devices are shown as not connected at once, and found again when it is back. Before, they stayed as they were last, and
+  after the end of the bus until Device Center was started again. Tried with a made-up Bluetooth service, not with a real one.
 
 ### Changed
 
