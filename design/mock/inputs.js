@@ -100,7 +100,7 @@ const INP = (() => {
   const offNote = d => ({ asleep: `Changes are off until the ${word(d)} answers.`, unplugged: X(d).by === "bluetooth" ? `Changes are off until the ${word(d)} is connected.` : `Changes are off until the ${X(d).by === "receiver" ? "receiver" : word(d)} is plugged in.` })[state(d.id)];
   const isOld = d => ["asleep", "unplugged"].includes(state(d.id));
   const noValues = d => ["reading", "noaccess", "noanswer", "failed"].includes(state(d.id));
-  const busy = d => (d.id === "inaerox" && fv("in.rgb", "").endsWith("/wait")) || Object.entries(S.f).some(([k, v]) => k.startsWith(d.id + ".") && String(v).includes(">"));
+  const busy = d => (d.id === "inaerox" && /\/(wait|saving|checking)$/.test(fv("in.rgb", ""))) || Object.entries(S.f).some(([k, v]) => k.startsWith(d.id + ".") && String(v).includes(">"));
   const ctx = d => ({ live: !isOld(d), lock: isOld(d) || busy(d), old: isOld(d), why: "" });
 
   /* The status line under a control: waiting, or not confirmed with the value that is still set. */
@@ -181,16 +181,17 @@ const INP = (() => {
       colour, speed, status(d, key, say, c), ...x.logi ? [] : kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
   };
 
-  /* The Gen 2 mouse reports DPI and polling rate, but never the colour. Only Send makes a request. */
+  /* The Gen 2 sends the draft to onboard memory only when Send is clicked. */
   const liveLights = c => {
     const [zone, pick, status] = fv("in.rgb", "All zones").split("/"), own = fv("in.colour", "");
-    const locked = c.lock || status === "wait" ? "disabled" : "", draft = status ? "" : pick;
+    const locked = c.lock || status === "wait" ? "disabled" : "", draft = status ? "" : pick || "";
     const say = pick === "rainbow" ? "rainbow on all zones" : `${pick === "000000" ? "lights off" : "#" + (pick || "").toUpperCase()} on ${zone === "All zones" ? "all zones" : "the " + zone.toLowerCase() + " zone"}`;
     const choose = v => `${locked} data-rgb="${zone}/${v}"`;
-    const line = status === "wait" ? fwait(`Sending ${say}…`) : status === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${say}. The mouse does not say whether it took it.</div>`
+    const line = status === "wait" ? fwait(`Saving ${say} to the mouse…`)
+      : status === "sent" ? `<div class="status-line" role="status">The mouse acknowledged the lighting save at 14:32 (${say}).</div>`
       : status === "failed" ? '<div class="status-line err" role="status">The device sleeps or is out of reach.</div>' : "";
     return fgrp("Lighting", [
-      fr("RGB lighting", "Changes are temporary. The mouse does not report its colours."),
+      fr("RGB lighting", "Send applies the lighting and saves it to the mouse."),
       `<div class="f-pick"><span class="chips">${["All zones", "Top", "Middle", "Bottom"].map(z => `<button class="chip" aria-label="Zone: ${z}" aria-pressed="${z === zone}" ${locked} data-fx="${ui("rgb", z + "/" + (draft && draft !== "rainbow" ? draft : ""))}">${z}</button>`).join("")}</span></div>`,
       `<div class="in-colours">${SWATCH.map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="Colour: ${n}" title="${n}" aria-pressed="${draft === h}" ${choose(h)}></button>`).join("")}
         <button class="chip" aria-pressed="${draft === "000000"}" ${choose("000000")}>Off</button>
@@ -433,7 +434,8 @@ const INP = (() => {
   const scenes = {
     "Mice and keyboards: mouse": {
       "in-rgb": ["Aerox 3 Wireless Gen 2", sc("inaerox")], "in-rgb-chosen": ["RGB colour chosen", sc("inaerox", { "in.rgb": "Middle/34d058" })],
-      "in-rgb-sent": ["RGB sent, no readback", sc("inaerox", { "in.rgb": "Middle/34d058/sent" })],
+      "in-rgb-sent": ["Mouse acknowledged lighting save", sc("inaerox", { "in.rgb": "Middle/34d058/sent" })],
+      "in-rgb-failed": ["Lighting save failed", sc("inaerox", { "in.rgb": "All zones/rainbow/failed" })],
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],

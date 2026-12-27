@@ -48,7 +48,7 @@ pub enum LiveLights {
         /// The colour to send.
         colour: Colour,
     },
-    /// Return all three lights to the mouse's rainbow effect.
+    /// Release the temporary override on all three lights. The default program is rainbow.
     Rainbow,
 }
 

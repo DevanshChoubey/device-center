@@ -1,4 +1,4 @@
-//! `dcx input send`: settings a mouse cannot report. What was sent is never called what the mouse has.
+//! `dcx input send` sends settings a mouse cannot report. A receipt only confirms delivery.
 
 use clap::{Args, ValueEnum};
 use dc_api::input_devices::{
@@ -58,7 +58,9 @@ pub(crate) fn value_of(text: &str) -> Result<u16, String> {
 
 #[derive(Debug, Clone, Copy, Args)]
 pub(crate) struct Lights {
-    /// Live RGB for the Aerox 3 Wireless Gen 2. Send six hex digits, `off`, or `rainbow` for all three zones.
+    /// Temporary RGB for the Aerox 3 Wireless Gen 2. Use six hex digits or `off`.
+    /// Use `rainbow` to return all zones to the onboard effect (rainbow by default).
+    /// To save a choice on the mouse, click Send in Device Center's Lighting panel.
     #[arg(long, value_name = "RRGGBB|off|rainbow", value_parser = light_of, conflicts_with_all = ["what", "keep"])]
     lights: Option<LiveLights>,
     /// Where to send a colour or `off`. Defaults to all three zones.
@@ -136,7 +138,10 @@ pub(crate) fn run(
                 "  --lights 2f6bff or --lights off for all zones. Add --zone top, middle or bottom to change just one.",
             )?;
             say(
-                "  --lights rainbow restores the rainbow on all three zones. Live colours cannot be saved with --keep.",
+                "  --lights rainbow returns all zones to the onboard effect (rainbow by default).",
+            )?;
+            say(
+                "  --lights is temporary and cannot be used with --keep. To save a choice on the mouse, click Send in Device Center's Lighting panel.",
             )?;
         }
         for offer in offers {
@@ -171,7 +176,9 @@ pub(crate) fn run(
 
 fn sent_lights(lights: LiveLights) -> String {
     let line = live_lights_line(lights);
-    format!("Sent {line}. Device Center cannot check the result. Look at the mouse.")
+    format!(
+        "Sent {line}. The CLI cannot check the live colours. Look at the mouse. To save a choice, click Send in Device Center's Lighting panel."
+    )
 }
 
 fn sent(what: Unread, value: u16) -> String {
@@ -259,7 +266,7 @@ mod tests {
         assert_eq!(parse(&["polling-rate", "500", "--keep"]).unwrap(), None);
         let text = sent_lights(LiveLights::Rainbow);
         assert!(
-            text.contains("rainbow") && text.contains("cannot check"),
+            text.contains("onboard") && text.contains("rainbow") && text.contains("cannot check"),
             "{text}"
         );
     }

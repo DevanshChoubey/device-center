@@ -1,6 +1,6 @@
 //! Draws "Send" and "Keep in the mouse" (design/mock/try-it.js, approved 2026-12-26 by the coordinator, under the owner's delegation).
 
-use dc_api::input_devices::{Colour, LiveLights, LiveZone, Sending, live_lights_line};
+use dc_api::input_devices::{Colour, LiveLights, LiveZone, Sending};
 use egui::{Align, Color32, Id, Layout, Rect, Ui, UiBuilder, vec2};
 
 use super::super::sony_touch::pick_specs;
@@ -12,7 +12,7 @@ use crate::theme::tokens::Palette;
 use crate::view::input::Shown;
 use crate::view::input::unread::{
     KEEP, KEEP_TITLE, SEND, UnreadIntent, UnreadLine, UnreadPage, UnreadRow, UnreadState, keep_row,
-    keep_sub,
+    keep_sub, onboard_line,
 };
 use crate::view::time::Now;
 use crate::widgets::button::{BtnKind, btn};
@@ -152,7 +152,7 @@ impl Sends<'_> {
         let editor = id.with("custom");
         let (mut zone, mut choice): (LiveZone, Option<LiveLights>) =
             ui.data(|d| d.get_temp(id)).unwrap_or((LiveZone::All, None));
-        let sub = "Changes are temporary. The mouse does not report its colours.";
+        let sub = "Send applies the lighting and saves it to the mouse.";
         row(ui, svgs, &plain("RGB lighting", Some(sub), None), self.pal);
         let now = match choice {
             Some(LiveLights::Colour { colour, .. }) => Some(colour),
@@ -180,7 +180,7 @@ impl Sends<'_> {
         }
         let editing = ui.data(|d| d.get_temp::<Colour>(editor)).is_some();
         let ready = choice.filter(|_| enabled && !editing);
-        let sub = ready.map(live_lights_line);
+        let sub = ready.map(onboard_line);
         let title = if ready.is_some() {
             "Ready to send"
         } else {
@@ -252,7 +252,7 @@ impl Page<'_> {
         self.sends().rows(ui, page, svgs).map(UnreadIntent::Send)
     }
 
-    /// Lights that cannot be read back go alongside the settings that can.
+    /// Send a lighting choice separately from the general settings save.
     pub(super) fn live_lights(
         &self,
         ui: &mut Ui,
@@ -266,7 +266,7 @@ impl Page<'_> {
             asked = self.sends().lighting(ui, enabled, svgs);
             status(ui, &line, self.pal);
         });
-        let send = UnreadIntent::Send(Sending::Lights(asked?));
+        let send = UnreadIntent::Send(Sending::Onboard(asked?));
         Some(Intent::Unread(self.device, send))
     }
 

@@ -1197,9 +1197,9 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 
 ## SteelSeries
 
-Vendor `1038`. Batteries of wireless mice and keyboards, and the settings and buttons of those that can tell them. Read
-2026-12-23 and 2026-12-24; nothing was tried on hardware by us. Research, with everything that stays off and the test that
-would settle it: `docs/research/input/steelseries.md`.
+Vendor `1038`. The [initial research](research/input/steelseries.md) on 2026-12-23 and 2026-12-24 covered
+batteries, settings and buttons. The [Gen 2 lighting report](research/input/aerox-gen2-lighting.md)
+includes a hardware test on 2026-12-28.
 
 **When two sources are two (2026-12-24, with the rule at the top).** Until then GG, the maker's software, was one source, whoever
 read it. Now projects that each read GG on their own (its definition files, its web app, a capture of its traffic, a
@@ -1241,8 +1241,8 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed**; sleep, **changed** by the receiver alone | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both); sleep S 7f97b20b `aerox/src/device.rs` 324-327, 389-395 |
 | 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it** | the row above only. The battery is shown because R names this edition for it: `aerox9_wireless_wired.py` L16-L21 (1876) with L137-L143, and `aerox9_wireless_wireless.py` L39 (1874) |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
-| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | Live RGB and rainbow (Send), DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
-| 1892 | the same, cable | yes | Live RGB and rainbow (Send), DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
+| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | Onboard lighting (Send) and temporary CLI colours, DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen  · [All zones Off persisted](research/input/aerox-gen2-lighting.md#evidence-and-scope) |
+| 1892 | the same, cable | yes | Onboard lighting (persistence unverified) and temporary CLI colours, DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
 | 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, **changed** | L 526-545 and its README (all three, firmware 1.04), W |
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
@@ -1257,24 +1257,30 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 same family with the same table of commands, but S found in its firmware 1.5.2 the same handlers only for the version, the radio link, DPI and lighting: so its report rate and buttons are not asked for. Rival 3 Wireless Gen 2 (1872): W
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
-"Keep in the mouse" is closed for 1890: the sources give two different commands for it (`docs/try-it.md`, "Keep in the mouse").
+The sources disagree on the general save command for 1890, so [Keep in the mouse](try-it.md#keep-in-the-mouse) is unavailable there.
 
 ### Aerox 3 Wireless Gen 2 live lighting
 
-On 1890 and 1892 the mouse accepts colours but cannot report which ones it shows. These commands belong to **Send**.
-They leave the readable DPI, polling rate and button settings available. Changing the lights never enables **Keep in the mouse**.
-The mouse may drop the colours when it sleeps. Device Center does not reapply them on wake.
+On 1890 and 1892, **Send** in the app's **Lighting** panel checks the onboard layout, stages the chosen colours or animation
+and reads them back. It commits lighting alone (`11 02` by cable, `51 02` by receiver), reads the program again and releases
+the live override. On 1890 it checks both the mouse and the receiver's copy. This never enables **Keep in the mouse**.
+An owner confirmed that all three zones stayed **Off** after quitting Device Center, switching the mouse off and on
+and reconnecting through 1890 on 2026-12-28. The [onboard lighting protocol](research/input/aerox-gen2-lighting.md)
+describes the evidence and limits of that test.
+
+The CLI's `--lights` uses the temporary commands below. The mouse cannot report the live colours and may drop them
+when it sleeps. The saved lighting program is unchanged.
 
 | Cable | Receiver | Effect |
 | --- | --- | --- |
 | `21 01 z r g b` | `61 01 z r g b` | One RGB triple, each byte 0–255. Top, middle and bottom use 0, 1 and 2. Black turns that zone off. |
-| `22 FF` | `62 FF` | Return all three zones to rainbow. |
+| `22 FF` | `62 FF` | Clear the live override on all three zones. The onboard effect resumes, a rainbow at factory settings. |
 
 Each output uses report 0 and 64 bytes, padded with zeros. For all zones, send one colour report per zone in order on the same link.
 Wait for the matching command and status zero before continuing. This confirms receipt only. Stop on a missing receipt without
 retrying or claiming a complete change. No brightness, dim timer, sensitivity, startup effect or save command accompanies a colour.
 
-Sources checked 2026-12-27, protocol facts only.
+Sources for the live commands were checked on 2026-12-27.
 
 - [rivalcfg cable](https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_wired.py#L44-L70)
   and [rainbow](https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_wired.py#L132-L139)
@@ -1353,11 +1359,14 @@ DPI, wheel up, wheel down.
 
 A 0 percent without steps is not taken for a level: it is also what an empty answer says.
 
-**What can be lost when it is unplugged or off** (`Offer::kept` is false): the report rate of the Rival 3 Gen 2 (V 2731), the
-brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
-working memory), the Aerox 9 Wireless (C 43: the report rate was back at 1000 Hz) and the Rival Pro, with their buttons. For the Aerox 3
-R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that saves is
-sent only when the person asks for it ("Keep in the mouse", owner, 2026-12-26; `docs/try-it.md`). **A Rival 3 Gen 2 stores its DPI without it:** a real one came back with it after it was unplugged, and its report rate did not
+**Settings that can be lost when unplugged or switched off** have `Offer::kept` set to false. These include the report
+rate of the Rival 3 Gen 2 (V 2731), brightness of the Apex 3 TKL (E 51-53, P 218) and settings and buttons on the
+Aerox 9 Wireless (C 43) and Rival Pro. On the Aerox 3 Wireless Gen 2, DPI, report rate and button changes can be
+lost (B 44), though R issue 276 reports that DPI set by cable stayed. The general save requires
+[Keep in the mouse](try-it.md#keep-in-the-mouse). Aerox 3 Wireless Gen 2 lighting has its own save command,
+which **Send** in the app issues automatically. CLI lighting changes remain temporary.
+
+**A Rival 3 Gen 2 stores its DPI without the general save.** A real one came back with it after it was unplugged, and its report rate did not
 (Ven0m0/steelseriesgg-rs 7805ec17, `.claude/rules/experimental-protocol.md` L85-L93). Its buttons are in the same part of its memory (F `types.h`, `runtime_cfg_t`), so a change of them can stay, too. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
 (`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
 
@@ -1386,7 +1395,7 @@ chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by r
 | Aerox 9 Wireless by its cable, and the WoW ones | sleep `E9`, `69` | the firmware that was read is that of the receiver and of the plain one; in the WoW firmware these handlers are others (S 7f97b20b `aerox/README.md` L46) |
 | Aerox 9 Wireless WoW Edition (1874, 1876) | report rate and buttons: not asked, not shown (closed 2026-12-26) | the same line of S: in its firmware 1.5.2 only the handlers for the version, the radio link, DPI and lighting came out the same as in 1.2.4. R and W give it the commands of the plain model: readings that disagree, and a wrong value in the right form would not be noticed. Both read on a real one, compared with GG, and changed, opens them |
 | the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
-| Aerox 3 Wireless Gen 2 | high efficiency, dimming, lights | no two sources on a question and its answer, or no setting here that fits |
+| Aerox 3 Wireless Gen 2 | high efficiency, dimming, reading live colours | no two sources on a question and its answer, or no setting here that fits |
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
 | Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
 | Rival 3 Gen 2 | debounce; colours | no setting here that fits, or they cannot be read back |

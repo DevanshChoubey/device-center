@@ -5,8 +5,8 @@
 //! was sent.
 
 use dc_api::input_devices::{
-    InputState, Sending, SentNote, Unread, UnreadOffer, has_live_lights, live_lights_line,
-    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
+    InputState, LiveLights, Sending, SentNote, Unread, UnreadOffer, has_live_lights,
+    live_lights_line, not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
 };
 
 use super::{Banner, Shown, sentence, word};
@@ -95,10 +95,19 @@ fn group_of(what: Unread) -> &'static str {
     }
 }
 
+/// The live "Rainbow" command only releases an override. Saving restores the animation itself.
+pub(crate) fn onboard_line(lights: LiveLights) -> String {
+    match lights {
+        LiveLights::Rainbow => "rainbow on all zones".to_owned(),
+        LiveLights::Colour { .. } => live_lights_line(lights),
+    }
+}
+
 fn said(what: Sending) -> String {
     match what {
         Sending::Value(what, value) => unread_line(what, value),
         Sending::Lights(lights) => live_lights_line(lights),
+        Sending::Onboard(lights) => onboard_line(lights),
         Sending::Keep => "what it has now is to be kept".to_owned(),
     }
 }
@@ -110,6 +119,12 @@ fn line_of(
     it: &str,
 ) -> UnreadLine {
     if let Some(what) = state.waits.filter(|w| ours(*w)) {
+        if let Sending::Onboard(lights) = what {
+            return UnreadLine::Waits(format!(
+                "Saving {} to the mouse\u{2026}",
+                onboard_line(lights)
+            ));
+        }
         return UnreadLine::Waits(format!("Sending {}\u{2026}", said(what)));
     }
     if let Some((_, why)) = state.failed.filter(|(what, _)| ours(*what)) {
@@ -123,6 +138,9 @@ fn line_of(
                 Sending::Value(..) | Sending::Lights(_) => {
                     format!("Sent at {time}: {what}. The {it} does not say whether it took it.")
                 }
+                Sending::Onboard(_) => {
+                    format!("The mouse acknowledged the lighting save at {time} ({what}).")
+                }
                 Sending::Keep => format!(
                     "Sent at {time}. The {it} does not say whether it kept them: unplug it once and look."
                 ),
@@ -132,7 +150,7 @@ fn line_of(
     }
 }
 
-/// The mouse can report its ordinary settings but not these temporary lights.
+/// Show only the last receipt for lighting, never a guessed current colour.
 pub(crate) fn lighting_row(
     s: &Shown,
     state: UnreadState<'_>,
@@ -142,7 +160,12 @@ pub(crate) fn lighting_row(
     if s.state == InputState::NoAccess || !has_live_lights(s) {
         return None;
     }
-    let line = line_of(state, |w| matches!(w, Sending::Lights(_)), now, word(s));
+    let line = line_of(
+        state,
+        |w| matches!(w, Sending::Lights(_) | Sending::Onboard(_)),
+        now,
+        word(s),
+    );
     Some((s.state == InputState::On && !busy, line))
 }
 

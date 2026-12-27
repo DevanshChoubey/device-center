@@ -94,6 +94,7 @@ mod macros;
 mod made_up;
 mod more;
 mod not_tried;
+mod onboard;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
@@ -883,6 +884,8 @@ mod tests_logitech;
 mod tests_macros;
 #[cfg(test)]
 mod tests_mchose;
+#[cfg(test)]
+mod tests_onboard;
 #[cfg(test)]
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]

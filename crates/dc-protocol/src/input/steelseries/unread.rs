@@ -6,7 +6,7 @@
 //! | Bytes by cable; by receiver with the bit `40` | What |
 //! |---|---|
 //! | `21 01 z r g b` | one live colour on zone 0, 1 or 2 (Gen 2 only) |
-//! | `22 FF` | return all zones to rainbow (Gen 2 only) |
+//! | `22 FF` | release all live overrides (Gen 2 only) |
 //! | `2B r` | report rate: 0 to 3 are 1000, 500, 250, 125 Hz |
 //! | `2D 1 0 s` | one DPI stage, with its sensor value |
 //! | `29` and milliseconds (24 bits, low byte first) | time until it sleeps, 0 is never |

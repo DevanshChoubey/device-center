@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use dc_core::{DeviceId, Timestamp};
+use dc_protocol::input::steelseries::onboard::Lighting;
 pub use dc_protocol::input::unread::{LiveLights, LiveZone, Unread, UnreadOffer};
 use dc_protocol::input::{find, unread};
 
@@ -31,6 +32,8 @@ pub enum Sending {
     Value(Unread, u16),
     /// A temporary colour or effect. This never makes an onboard save available.
     Lights(LiveLights),
+    /// Explicitly save just the selected lighting to a supported mouse.
+    Onboard(LiveLights),
     /// Keep in its memory what it has now ([`InputDevices::can_keep`]).
     Keep,
 }
@@ -70,7 +73,7 @@ pub fn has_live_lights(snapshot: &InputSnapshot) -> bool {
 #[must_use]
 pub fn live_lights_line(lights: LiveLights) -> String {
     let LiveLights::Colour { zone, colour } = lights else {
-        return "rainbow on all zones".to_owned();
+        return "the onboard effect (rainbow by default) on all zones".to_owned();
     };
     let where_to = match zone {
         LiveZone::All => "all zones",
@@ -209,6 +212,18 @@ impl Worker {
         let deliveries = match what {
             Sending::Value(what, value) => unread::send(model, what, value).map(|one| vec![one]),
             Sending::Lights(lights) => unread::lights(model, lights),
+            Sending::Onboard(choice) => {
+                let lighting = Lighting::for_model(model).ok_or(refused(NOT_HERE))?;
+                let _turn = shared.turn()?;
+                let slot = desk.awake(known, id)?;
+                desk.onboard(known, slot, lighting, choice)?;
+                let note = SentNote {
+                    what,
+                    at: desk.clock.now(),
+                };
+                shared.unread().entry(id).or_default().last = Some(note);
+                return Ok(note);
+            }
             Sending::Keep => {
                 if !shared.unread().get(&id).is_some_and(|n| n.changed) {
                     return Err(refused(NOTHING_CHANGED));

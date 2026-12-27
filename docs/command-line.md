@@ -54,12 +54,17 @@ Use the 2.4 GHz receiver or USB cable. Replace `<id>` with the mouse id from `dc
 dcx input send <id> --lights 2f6bff                # all three zones
 dcx input send <id> --lights ff8000 --zone middle  # top, middle or bottom
 dcx input send <id> --lights off                   # add --zone to turn off just one
-dcx input send <id> --lights rainbow               # restore the rainbow on all zones
+dcx input send <id> --lights rainbow               # return all zones to the onboard effect
 ```
 
 Use six hex digits for red, green and blue. Check the lights on the mouse after sending.
-Device Center cannot read the colours or put back the previous ones. These commands only
-control live lighting and cannot be combined with `--keep`.
+The mouse cannot report its live colours. `--lights rainbow` clears the temporary override on
+all three zones. The factory effect is a rainbow. If you saved static colours or Off on the
+mouse, those settings return instead.
+
+`--lights` makes temporary changes and cannot be combined with `--keep`. To save a choice on the mouse,
+open [Lighting in Device Center](try-it.md#aerox-3-wireless-gen-2-lights), select the colour, **Off** or
+**Rainbow**, then click **Send** once.
 
 ## Recording and replaying
 
