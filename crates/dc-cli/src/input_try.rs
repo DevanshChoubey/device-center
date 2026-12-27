@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    ANSWER_WITHIN, Because, InputDevices, StuckBy, Trial, TrialStage, TrialView, trial_ways,
-    trial_words,
+    ANSWER_WITHIN, Because, InputDevices, StuckBy, Trial, TrialStage, TrialView, trial_goes_back,
+    trial_ways, trial_words,
 };
 use dc_core::DeviceId;
 
@@ -28,6 +28,10 @@ pub(crate) enum Which {
     LogoLight,
     /// The stored profile in use.
     Profile,
+    /// Of two magnetic keys the last one pressed wins.
+    LastWins,
+    /// A magnetic key that types another key when it is only tapped.
+    TapHold,
 }
 
 impl Which {
@@ -38,6 +42,8 @@ impl Which {
             Self::LogoBrightness => Trial::LogoBrightness,
             Self::LogoLight => Trial::LogoLight,
             Self::Profile => Trial::Profile,
+            Self::LastWins => Trial::LastWins,
+            Self::TapHold => Trial::TapHold,
         }
     }
 
@@ -48,6 +54,8 @@ impl Which {
             Trial::LogoBrightness => Self::LogoBrightness,
             Trial::LogoLight => Self::LogoLight,
             Trial::Profile => Self::Profile,
+            Trial::LastWins => Self::LastWins,
+            Trial::TapHold => Self::TapHold,
         }
     }
 
@@ -203,11 +211,15 @@ fn before(trial: Trial, way: u8) -> String {
     format!(
         "Try it: {}\n\nWhat is not certain\n  {unsure}\n  No harm from it is known on this model or one like it.\n\nWhat will \
          happen\n  1. What the device has now is saved on this computer.\n  2. One change is sent. {}\n  3. The device is asked \
-         whether it has it. If not, the old value goes back at once.\n  4. You say whether it worked, within {} seconds. Without \
-         a yes the old value goes back.\n\nIf this is cut off, `dcx input try <device> put-back` or the app puts it back.",
+         whether it has it. If not, the old value goes back at once.\n  4. You say whether it worked, within {} seconds. {}\n\nIf this is cut off, `dcx input try <device> put-back` or the app puts it back.",
         words.title,
         words.change,
-        ANSWER_WITHIN.as_secs()
+        ANSWER_WITHIN.as_secs(),
+        if trial_goes_back(trial) {
+            "Then the old value goes back in any case. A yes opens the setting for you."
+        } else {
+            "Without a yes the old value goes back."
+        }
     )
 }
 
@@ -265,12 +277,18 @@ fn start(
     ended(devices)
 }
 
+/// After a yes to a trial of which the old value goes back all the same.
+const OPEN: &str = "It works, and it is open now: `dcx input job` sets it. The keys of the trial are as before. This counts for every device of this model \
+                    with this firmware on this computer. After an update of the firmware it is closed again.";
+
 /// How it ended, and the report.
 fn ended(devices: &InputDevices) -> Result<u8, Failure> {
     let Some(trial) = devices.trial() else {
         return Ok(0);
     };
     let (line, code) = end(trial.stage, &trial.old);
+    let opened = trial.stage == TrialStage::Kept && trial_goes_back(trial.trial);
+    let line = if opened { OPEN.to_owned() } else { line };
     say(&format!("\n{line}"))?;
     if let Some(report) = &trial.report {
         say(&format!("\n{report}"))?;

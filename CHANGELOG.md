@@ -7,6 +7,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Magnetic keys of MonsGeek, Akko and related keyboards: how deep they must go, rapid trigger and its distances can be changed for several keys at once, for W A S D,
+  a choice of keys, or all of them. The app says which keys took the change and which did not, and puts the originals of all of them back. If a cable is pulled in the
+  middle of such a change, the app says so afterwards. Also in `dcx input depth`, `rapid-trigger` and `rapid-distances`, with `w,a,s,d` or `all`.
+  Not checked on a real device.
+- Second jobs for magnetic keys of the MonsGeek M1 V5 TMR (also ISO) and FUN60 Ultra and the Attack Shark X65HE: last key wins (also called Snap Tap or SOCD), another key on a tap, and a key that stays on. The page says that some games forbid the first: check the
+  rules of your game. On other keyboards of this kind the first two can be tried. Also as `dcx input job`. Not checked on a real device.
+- Linux: for a keyboard with VIA that the app may not open, its page shows the rule that allows it for this one keyboard, to copy and install yourself, and says what that costs. Also as `dcx input access`.
+  Not checked on a real device.
 - Games: another DPI, light or noise control while a game runs, and the values from before when it ends. Under Settings, Games: "Add a game" shows the games of Steam and those in the
   menu of the computer, or takes one that you start once. It works on GNOME with Wayland too, where scenes cannot follow the program in front. Off until you turn it on in a game; then Device
   Center looks every 5 seconds at the names of the programs you have running, and of a game from Steam at its number, and keeps none of it. Only what a device is known not to store can change with a

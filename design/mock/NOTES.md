@@ -1342,8 +1342,8 @@ changes. Names are the models' own, values are made up. Pictures: `review/input-
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
 `read_only` is its value and the reason, without a control. On the page about what a key does, names, reasons and actions are those of
-`crates/dc-core/src/input_keys.rs`. How deep a key must go is set for **one key at a time**, as the service takes it, and only where `InputKeys::limits` is there; elsewhere it is only
-shown. The page that sets several keys at once is approved and is **for later**.
+`crates/dc-core/src/input_keys.rs`. How deep a key must go is set for one key or several at once, and only where `InputKeys::limits` is there; elsewhere it is only
+shown. Several keys at once: "Several magnetic keys at once" below.
 
 | Page | Scenes |
 |---|---|
@@ -1354,7 +1354,7 @@ shown. The page that sets several keys at once is approved and is **for later**.
 | What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro`, `-untried`, `-forgets` |
 | The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
 | Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
-| Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
+| Depth of several keys | `in-depth-several*`, see "Several magnetic keys at once" |
 | Cannot be controlled yet | `in-other`, `in-other-battery` |
 | Home and Batteries | `in-home`, `-attention`, `-asleep`; `in-batteries`, `-asleep` |
 
@@ -1384,7 +1384,6 @@ shown. The page that sets several keys at once is approved and is **for later**.
   otherwise only its number. Choosing asks nothing first and waits for the mouse. Then the page shows the values of that profile, and "Reading…" while they are not
   read, never those of the profile before. With one profile, or when the mouse did not say, there is the reason and no choice. Profiles 2 to 5 always have five DPI
   stages: in their list a value can be changed, and none added or removed.
-- **Depth of several keys (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
 - **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
 - **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
 - **W A S D and the arrow keys** change places with one switch.
@@ -1985,6 +1984,63 @@ list of stages without two of its buttons, and two sentences about the helper pr
   keys (`atk-helper-missing`), and nothing else is on the page. Both say exactly what happens to the keys and nothing softer.
 
 **Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).
+
+## Several magnetic keys at once (approved 2026-12-27 by the coordinator, under the owner's delegation)
+
+`magnetic.js`, group "Mice and keyboards: depth of several keys". It takes the place of the page "for later" that was approved on 2026-12-23: the same slider, now on the page of one key and
+with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
+
+| What | Scenes |
+|---|---|
+| The row of choices above the keyboard, "One key" chosen: the page is as before | `in-depth` |
+| W A S D; keys of one's own choice; all keys; none | `in-depth-several`, `-own`, `-all`, `-none` |
+| Waiting; the originals on their way back | `-wait`, `-back` |
+| Some keys did not take it; none did; no answer; cut off in the middle | `-some`, `-failed`, `-silent`, `-cut` |
+| Rapid trigger: waiting; one key did not take it; no distances yet; a distance nobody knows; different distances | `-rapid-wait`, `-rapid-some`, `-zero`, `-odd`, `-mixed` |
+| Unplugged | `-unplugged` |
+
+- **Which keys:** "One key", "W A S D", "Several", "All keys". Choosing sends nothing. A click on a key adds it or takes it out, also after "W A S D" or "All keys", and the choice is then
+  "Several". A key that cannot be changed (Fn) is never chosen, and the footnote of "All keys" says so.
+  The title then has the number: "All 60 keys".
+- **Different values:** the range in words and no thumb. The slider gives all chosen keys the same. It asks once, where it is let go.
+- **Rapid trigger:** a switch while the chosen keys agree. Otherwise two buttons, "Turn on for all" and "Turn off for all", and a line that says for which it is on.
+- **Distances of 0:** "Set both to 0.2 mm" only for the keys that have none. The others keep theirs. Rapid trigger can be turned on afterwards.
+- **A distance nobody knows:** that key keeps its rapid trigger, is named, and is left out. Its depth changes with the others.
+- **After it:** the page names the keys that took it and those that did not, with what those still have. "Try again" sends only what is still missing.
+- **Cut off in the middle:** the keyboard stores only with the last report of a change. Closing the app waits for that one (a second or two). After a pulled cable or a crash the page says that what the
+  keyboard says may not be in effect. The originals are on disk since before the first change, so they can be put back at the next start.
+- **"Put the originals back"** is for the chosen keys: depth, rapid trigger and distances, each key its own.
+- **No ready sets:** the only numbers found are those of the maker's older keyboards.
+
+**Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
+
+## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
+
+`access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
+
+- **On the keyboard's page** the banner says why it is not opened, and a row leads to the rule. Where there is none, the row says why: what is typed comes over the same interface, Linux does not say for certain, or it is the Flatpak version.
+- **The page of the rule** starts with the price, then the rule for exactly this keyboard (its ids and the number of its interface, from what Linux says), one button to copy it, and how to install and undo it.
+- **Device Center never installs it**, and never opens a keyboard to find out.
+
+## What else a key can do (approved 2026-12-27 by the coordinator, under the owner's delegation)
+
+`magnetic.js`, group "Mice and keyboards: what else a key can do", scenes `in-more*`. A page of its own, reached from a row in the group "Keys" of the keyboard's page, "Second jobs", and only for models on
+which a source says what these jobs do. Values are made up. Pictures: `review/in-more*.png`.
+
+| Job | Also called | Scenes |
+|---|---|---|
+| Nothing more | | `in-more` |
+| Last key wins | Snap Tap, SOCD | `in-more-snap`, `-pick`, `-ready`, `-taken`, `-wait`, `-failed`, `-half`, `-set` |
+| Tap and hold | mod-tap | `in-more-hold` |
+| Stays on | toggle | `in-more-stay` |
+| Several in use; unplugged | | `in-more-several`, `in-more-unplugged` |
+
+- **Choosing a job sends nothing.** "Use it" sends it, and is there only when everything is chosen. "Take it off" makes the key what it was before.
+- **The second key** is chosen in the drawing: "Choose a key…", then a click. The app never asks to press a key, because it does not read what is typed.
+- **Last key wins** always shows the sentence that some games forbid it. Both keys get the job, or neither: when one did not take it the page says so and offers to take it off.
+- **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
+- **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
+- **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 

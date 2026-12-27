@@ -73,6 +73,25 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             value: "another stored profile",
             then: "You can now choose the stored profile on the page of this mouse.",
         },
+        Trial::LastWins => TrialWords {
+            title: "Last key wins",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "A and D become a pair: while both are held, only the one pressed last counts. Open a place where you can type. Hold A, then hold D as \
+                     well: the d comes. Let go of D and keep A: the a comes again. Let go of both when you are done.",
+            question: "Did the a come again when you let go of D and still held A?",
+            value: "A and D as a pair",
+            then: "A and D are ordinary keys again. You can now choose pairs of your own on the page \"Second jobs\" of this keyboard.",
+        },
+        Trial::TapHold => TrialWords {
+            title: "Tap and hold",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "F types b when it is only tapped, and f when it is held. Open a place where you can type. Tap F once, then hold it for a second.",
+            question: "Did a tap of F type b, and holding it f? With another layout of the letters: two different letters?",
+            value: "F with another letter when it is only tapped",
+            then: "F is an ordinary key again. You can now choose this for other keys on the page \"Second jobs\" of this keyboard.",
+        },
     }
 }
 
@@ -117,5 +136,8 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
         }
         // Not asked for before the trial, and not shown.
         Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
+        // Only such keys are tried.
+        Trial::LastWins => Some("two ordinary keys".to_owned()),
+        Trial::TapHold => Some("an ordinary key".to_owned()),
     }
 }

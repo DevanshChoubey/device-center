@@ -568,7 +568,9 @@ impl AppCore {
             && idle.is_none_or(|left| !left.is_zero());
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
-            Route::Input(id, InputSub::Keys | InputSub::Depth) if seen => Some((id, Part::Keys)),
+            Route::Input(id, InputSub::Keys | InputSub::Depth | InputSub::Jobs) if seen => {
+                Some((id, Part::Keys))
+            }
             // The settings were read on the page before it, and are read again by the trial.
             Route::Input(id, InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro)
                 if seen =>

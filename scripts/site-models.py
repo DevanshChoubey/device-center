@@ -107,7 +107,6 @@ SAYS = {
         r"; firmware only: ",
         r"; readings only: ",
         r"; batteries and charging; where the earbuds are",
-        r"; battery(?: and balance)? \(\[headset",
     ],
     "change": [
         r"^the app and `dcx` change ",
@@ -118,7 +117,6 @@ SAYS = {
         r"|transparency|bass boost|low latency|detection|out|wind noise|voice prompts|game mode|Double Gold|settings) in the app \(G\d+\)",
         r"if the device reports it, noise control",
         r"what is refused is in the Samsung notes",
-        r"power-off timer(?:[;,]| \()",
     ],
 }
 
@@ -126,6 +124,49 @@ SYSTEMS = {
     ("Linux", "Windows", "macOS"): "",
     ("Linux", "Windows"): "Linux and Windows",
     ("Linux",): "Linux only",
+}
+
+# --- Gaming headsets with a USB dongle: every word of the last column has to be known.
+
+HEADSET = "Gaming headset (USB dongle)"
+BY_HAND = "with access you give yourself"
+# What the row says of the systems: the marks it needs, and the limit on the page.
+HEADSET_SYSTEMS = {
+    "Linux and Windows": (("Linux", "Windows"), "Linux and Windows"),
+    'Linux and Windows, with the switch of the base on "PC"': (("Linux", "Windows"), 'Linux and Windows, with the switch of the base on "PC"'),
+    "Linux and Windows, but the Xbox dongle on Linux only where you gave yourself access to it, because we have no rule for it yet":
+        (("Linux", "Windows"), f"Linux and Windows; the Xbox dongle on Linux only {BY_HAND}"),
+    "Windows, and Linux only where you gave yourself access": (("Linux", "Windows"), f"Windows; Linux only {BY_HAND}"),
+    "Windows, and Linux with the receiver 0552, else only where you gave yourself access":
+        (("Linux", "Windows"), f"Windows; Linux with the receiver 0552, else only {BY_HAND}"),
+    "Linux only (Windows: its usage page is not one of the maker's own, so it is not opened)": (("Linux",), "Linux only"),
+}
+# What a headset can have: only read, or changed as well.
+HEADSET_READS = [
+    "battery in words", "battery", "the batteries of both earbuds and the case", "game and chat balance", "balance (read)", "balance",
+    "the volume limiter only read",
+]
+HEADSET_CHANGES = [
+    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "noise filter of the microphone",
+    "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
+    "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
+    "function key",
+]
+# What else is said about one of these, and adds or takes nothing.
+HEADSET_ASIDES = [
+    r"no battery level", r"both read", r"which the headset tells by itself when it is switched on and when the level changes",
+]
+# Whole clauses that say nothing of what it has.
+HEADSET_NOTES = [
+    r"(?:on the Nova 7 and 7X )?we know of nobody who tried the changes", r"nobody tried them with the headset switched on", r"no timer",
+    r"(?:with|over) the (?:Xbox dongle|PlayStation dongle|receivers 0583 and 0A49) nobody is known to have tried a change",
+    r"read every five minutes", r"the same", r"a change lasts until the base loses power", r"the base does not say whether the headset is on",
+    r"asked only once, because asking often breaks the radio link",
+]
+# A part that only one headset of the row has: how it starts, whose it is, and what the page adds for that one.
+HEADSET_ONLY = {
+    "on the V3 Pro also ": ("BlackShark V3 Pro", ""),
+    "with the newer receiver of the Barracuda (0584) also ": ("Barracuda", "; changes only with the newer receiver, 0584"),
 }
 
 # Lists of names in the code: the file, how a name stands there, and the brand's words before a model's name.
@@ -157,6 +198,7 @@ CELLS = {
     ("SteelSeries", "Arctis Nova 5 and 5X"): ["Arctis Nova 5", "Arctis Nova 5X"],
     ("SteelSeries", "Arctis 7P+ and 7X+"): ["Arctis 7P+", "Arctis 7X+"],
     ("SteelSeries", "Arctis Nova 3P and 3X Wireless"): ["Arctis Nova 3P Wireless", "Arctis Nova 3X Wireless"],
+    ("Razer", "V3"): ["BlackShark V3"],
     ("Edifier", 'X5 Pro (listed as "Edifier headphones or earbuds")'): ["X5 Pro"],
 }
 # Names that the page writes otherwise than the code.
@@ -178,6 +220,52 @@ def state_of(brand, text, where):
     if len(fits) != 1:
         raise Unreadable(f"{where}: {'no state fits' if not fits else ' and '.join(fits) + ' both fit'}: {text}")
     return fits[0]
+
+
+def headset_has(text, where):
+    """Whether a list such as "battery, sidetone and power-off timer" has something that can be changed."""
+    changes, rest = False, text
+    while rest:
+        known = [w for w in HEADSET_READS + HEADSET_CHANGES if re.match(rf"{re.escape(w)}(?=, | and |$)", rest)]
+        if known:
+            word = max(known, key=len)
+            changes |= word in HEADSET_CHANGES
+        else:
+            aside = next((m for m in (re.match(rf"(?:{a})(?=, |$)", rest) for a in HEADSET_ASIDES) if m), None)
+            if aside is None:
+                raise Unreadable(f"{where}: not known what this is: {rest}")
+            word = aside[0]
+        rest = re.sub(r"^(?:, | and )", "", rest[len(word):])
+    return changes
+
+
+def headsets(names, text, systems, where):
+    """State and limit of each headset of a row. Every clause has to be one that is known."""
+    said = re.fullmatch(r"not tested on hardware by us; (.*) \(\[headset-id-audit\.md\]\(headset-id-audit\.md\)\)", text)
+    if not said:
+        raise Unreadable(f"{where}: not in the form of a headset with a dongle: {text}")
+    on, *clauses = said[1].split("; ")
+    if on not in HEADSET_SYSTEMS:
+        raise Unreadable(f"{where}: these systems are not known: {on}")
+    marks, limit = HEADSET_SYSTEMS[on]
+    if marks != systems:
+        raise Unreadable(f"{where}: the systems of the row are {', '.join(systems)}, and it says: {on}")
+    lists = [c for c in clauses if not any(re.fullmatch(note, c) for note in HEADSET_NOTES)]
+    if len(lists) != 1:
+        raise Unreadable(f"{where}: {len(lists)} clauses say what it has, expected one: {lists}")
+    whole, only = lists[0], {}
+    for start, (name, adds) in HEADSET_ONLY.items():
+        if f", {start}" in whole:
+            whole, part = whole.split(f", {start}")
+            if name not in names:
+                raise Unreadable(f"{where}: '{start}' is about {name}, which is not in the row")
+            only[name] = (headset_has(part, where), adds)
+    changes = headset_has(whole, where)
+    out = {}
+    for name in names:
+        more, adds = only.get(name, (False, ""))
+        out[name] = ("change" if changes or more else "shown", limit + adds)
+    return out
 
 
 def names_in_code(root, brand):
@@ -235,7 +323,13 @@ def headphones(root):
         marks = {s: row[s] for s in ("Linux", "Windows", "macOS")}
         if set(marks.values()) - {"✅", "🟡", "—"}:
             raise Unreadable(f"{where}: a mark that is not one of the three: {marks}")
-        systems = SYSTEMS.get(tuple(s for s, m in marks.items() if m != "—"))
+        on = tuple(s for s, m in marks.items() if m != "—")
+        if row["Class"] == HEADSET and "✅" not in marks.values():
+            for name, (state, limit) in headsets(take_apart(cell, brand, None, where), row["What was checked"], on, where).items():
+                said.setdefault(brand, set()).add(name)
+                out.append((brand, name, state, limit))
+            continue
+        systems = SYSTEMS.get(on)
         if systems is None:
             raise Unreadable(f"{where}: these systems were not expected: {marks}")
         state = "tried" if "✅" in marks.values() else state_of(brand, row["What was checked"], where)

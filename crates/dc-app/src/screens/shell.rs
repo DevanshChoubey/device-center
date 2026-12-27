@@ -470,6 +470,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
                     InputSub::Depth => input::has_depths(s, read),
+                    InputSub::Jobs => input::has_jobs(s, read),
+                    InputSub::Access => input::access::access_page(s).is_some(),
                     InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
                     InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
                     // How it ended is shown also when there is nothing to try any more.
@@ -836,6 +838,8 @@ fn screen(
         Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
             InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
             InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
+            InputSub::Access => super::input::access::show(ui, s, svgs, pal),
+            InputSub::Jobs => super::input::jobs(ui, core, s, svgs, pal),
             InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
             InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
             InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),

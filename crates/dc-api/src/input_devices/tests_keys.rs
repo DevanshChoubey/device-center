@@ -647,9 +647,12 @@ impl InputLink for Cable {
             (0x8F, _) => [&[0x8F, 3, 9, 0, 0, 0, 0, 6, 3][..], &[0; 55]].concat(),
             // The first profile.
             (0x84, _) => [&[0x84, 0][..], &frame[2..]].concat(),
+            // No key has a second job: no other key, no time, and nothing for a tap.
+            (0x8A, _) if frame[4] == 1 => page(&[0; 512]),
+            (0xE5, 9) => page(&[255; 128]),
             (0x8A, _) => page(&tables.keys),
             (0xE5, 0) => page(&tables.depths),
-            (0xE5, 7) => page(&[0; 128]),
+            (0xE5, 5 | 7) => page(&[0; 128]),
             // How far a key moves for rapid trigger, down and up: 0.50 mm.
             (0xE5, 2 | 3) => page(&[50, 0].repeat(128)),
             (0x0A, _) => put(&mut tables.keys, frame[2], &frame[8..12]),

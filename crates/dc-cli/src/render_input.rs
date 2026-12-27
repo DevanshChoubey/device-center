@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits,
-    NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word, distance_words, effect_word,
+    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect,
+    Limits, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word, distance_words, effect_word,
     function_word, key_action_word, key_light_words, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
@@ -421,7 +421,31 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
         };
         format!(", at {} mm{rapid}", mm(d.press))
     });
-    does(offer, map) + &at
+    let job = depth.and_then(|d| d.job);
+    let job = job.and_then(|job| job_word(keys, job));
+    does(offer, map) + &at + &job.map_or_else(String::new, |j| format!(", second job: {j}"))
+}
+
+/// The second job of a key; `None` when it has none.
+fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
+    Some(match job {
+        KeyJob::None => return None,
+        KeyJob::LastWins { with } => {
+            let mut offers = keys.offers.iter();
+            let name = offers.find(|o| o.position == with).map(|o| &o.name);
+            let name = name.map_or_else(|| format!("#{}", with.0), Clone::clone);
+            format!("last key wins, with {name}")
+        }
+        KeyJob::TapHold { tap, within } => {
+            let tap = key_action_word(KeyAction::Key(tap));
+            format!("{tap} when it is let go within {within} ms")
+        }
+        KeyJob::Stays { repeats: false } => "stays on until the next press".to_owned(),
+        KeyJob::Stays { repeats: true } => {
+            "pressed again and again until the next press".to_owned()
+        }
+        KeyJob::Other => "one that is only shown".to_owned(),
+    })
 }
 
 /// The lines about the keys: how current they are, then one for each.
@@ -467,6 +491,21 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     }
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
+    }
+    if keys.jobs.any() {
+        let KeyJobs {
+            last_wins,
+            tap_hold,
+            stays,
+            not_tried: _,
+        } = keys.jobs;
+        let all = [
+            (last_wins, "last-wins"),
+            (tap_hold, "tap-hold"),
+            (stays, "stays"),
+        ];
+        let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
+        lines.push(render::value_line("Second jobs", &words.join(", ")));
     }
     let Some(map) = keys.map.value() else {
         return lines;

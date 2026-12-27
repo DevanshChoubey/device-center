@@ -4,10 +4,12 @@
 //! What only the page itself keeps (the light that is open, a list of stages or a colour that is not sent
 //! yet) is in egui's memory, by device; the device is asked about none of it.
 
+pub mod access;
 pub(crate) mod both;
 mod depth;
 mod dpi;
 pub mod extras;
+mod jobs;
 mod keys;
 pub(super) mod light;
 pub mod macros;
@@ -164,6 +166,7 @@ fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
     ui.data(|d| Opened {
         key: d.get_temp(page.id.with("key")),
         layer: d.get_temp(page.id.with("layer")),
+        picks: d.get_temp(page.id.with("picks")).unwrap_or_default(),
     })
 }
 
@@ -210,6 +213,29 @@ pub fn depth(
     let read = hub.keys_read_ended(id);
     let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     draw.depth(ui, &page, svgs)
+}
+
+/// Draws the page of what else a magnetic key can do. Returns what a click asks for.
+pub fn jobs(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &Shown,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    let name = input::name(device);
+    let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
+    let (id, hub) = (device.peripheral.id, &core.input_devices);
+    let read = hub.keys_read_ended(id);
+    let draft = ui.data(|d| d.get_temp(draw.id.with(jobs::DRAFT)));
+    let open = (opened(ui, &draw).key, draft);
+    let page = input::jobs_page(device, read, hub.ask_keys(id), open, &now);
+    draw.jobs(ui, &page, svgs)
 }
 
 /// Has this button open on the page of the buttons, with the kind of what it does.
@@ -370,13 +396,14 @@ impl Page<'_> {
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {
                     let icon = match page {
-                        InputSub::Depth => Icon::Depth,
+                        InputSub::Depth | InputSub::Jobs => Icon::Depth,
                         InputSub::Keys
                         | InputSub::Macros
                         | InputSub::Macro(_)
                         | InputSub::NewMacro
                         | InputSub::Knobs
                         | InputSub::OwnKeys
+                        | InputSub::Access
                         | InputSub::Try(_) => Icon::Hand,
                     };
                     let spec = RowSpec {
@@ -387,6 +414,10 @@ impl Page<'_> {
                     if row(ui, svgs, &spec, self.pal).clicked() {
                         *go = Some(To::Page(*page));
                     }
+                    None
+                }
+                InputRow::Said { title, sub } => {
+                    row(ui, svgs, &plain(title, Some(sub), None), self.pal);
                     None
                 }
                 InputRow::Button {

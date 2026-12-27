@@ -37,6 +37,13 @@ pub enum InputRow {
         /// The page.
         page: InputSub,
     },
+    /// A row that only says something.
+    Said {
+        /// The title.
+        title: &'static str,
+        /// The line under it.
+        sub: &'static str,
+    },
     /// A row with a button: something to try, or what a trial opened.
     Button {
         /// The title.

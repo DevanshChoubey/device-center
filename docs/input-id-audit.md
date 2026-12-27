@@ -1974,8 +1974,8 @@ udev rule alone cannot look at the usage page. The options:
 | Open every `hidraw` node | No. Every program could then read what is typed, and talk to security keys. |
 | Open the nodes of known keyboards by a list of ids | No. Ids are reused by hobby boards, and the list is another project's (GPL-3.0). |
 | A helper that udev runs, which reads the descriptor and opens only FF60:61 | Exact, but a program that runs as root for every HID device. And see below. |
-| A rule that the user writes for one keyboard | Exact, and the user decides. |
-| No access | **Chosen.** |
+| A rule that the user writes for one keyboard | Exact, and the user decides. **Chosen 2026-12-27 (coordinator, under the owner's delegation):** the app and `dcx input access` show it for this keyboard, to copy. Neither installs it. |
+| No access | What there is until then. |
 
 Even exact access has a price: through this interface every program of the user can change what the keys do, and on some
 firmware read which keys are held down (02 03). That must be the user's decision. The app says so
@@ -1989,4 +1989,8 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="01", ENV{MY_KE
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{idVendor}=="feed", ATTRS{idProduct}=="0001", TAG+="uaccess"
 ```
 
-Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system.
+Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system; `udevadm verify` and `scripts/check-input-udev-rules.sh` on fake devices take it.
+
+**For which keyboards it is shown** (`crates/dc-api/src/input_devices/rule.rs`): those that Linux does not let the app open, that look like VIA, and whose rows and columns are in our list (`via/boards.txt`), so that there are keys to change. They are of every maker in that list, Keychron among them. Never for one
+that is open already, for one we have no settings for, or for another family. **It is refused** when a collection below FF00 is on the interface (what is typed could come with it), when its descriptor was not read or has none, when the keyboard has two interfaces that look the same, and in the Flatpak.
+**What goes into it:** two ids as four hexadecimal digits and the number of the interface as two, made from numbers and checked again. Never a name, a serial number or anything else that a device says, because the text is installed with `sudo`.

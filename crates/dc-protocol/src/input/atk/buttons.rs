@@ -250,6 +250,7 @@ impl Buttons {
             ],
             depths_not_tried: false,
             rapid_not_tried: false,
+            jobs: dc_core::input_keys::KeyJobs::default(),
             // See the same of the settings.
             kept: second || numbers != (1, 3),
             firmware: None,

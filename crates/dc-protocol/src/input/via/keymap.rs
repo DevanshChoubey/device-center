@@ -729,6 +729,7 @@ impl Keys {
             layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
+            jobs: dc_core::input_keys::KeyJobs::default(),
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
             limits: None,

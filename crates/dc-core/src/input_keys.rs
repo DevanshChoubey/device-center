@@ -35,6 +35,64 @@ impl From<u8> for KeyPosition {
     }
 }
 
+/// Some keys of one keyboard, for a change of all of them at once. In the order of their places, whatever order they were added in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeySet([u64; 4]);
+
+impl KeySet {
+    /// These keys. `None` for a place no keyboard with such a change has: they count to 255.
+    #[must_use]
+    pub fn of(keys: impl IntoIterator<Item = KeyPosition>) -> Option<Self> {
+        let mut set = Self::default();
+        for key in keys {
+            let (at, bit) = Self::place(key)?;
+            *set.0.get_mut(at)? |= bit;
+        }
+        Some(set)
+    }
+
+    fn place(KeyPosition(key): KeyPosition) -> Option<(usize, u64)> {
+        let bit = 1_u64.checked_shl(u32::from(key % 64))?;
+        let at = usize::from(key / 64);
+        (at < 4).then_some((at, bit))
+    }
+
+    /// Whether `key` is one of them.
+    #[must_use]
+    pub fn contains(&self, key: KeyPosition) -> bool {
+        Self::place(key).is_some_and(|(at, bit)| self.0.get(at).is_some_and(|w| w & bit != 0))
+    }
+
+    /// The same with `key`, or without it when it is one of them.
+    #[must_use]
+    pub fn toggled(mut self, key: KeyPosition) -> Self {
+        if let Some((at, bit)) = Self::place(key)
+            && let Some(word) = self.0.get_mut(at)
+        {
+            *word ^= bit;
+        }
+        self
+    }
+
+    /// Each of them.
+    pub fn iter(&self) -> impl Iterator<Item = KeyPosition> + use<> {
+        let set = *self;
+        (0..=255).map(KeyPosition).filter(move |k| set.contains(*k))
+    }
+
+    /// How many they are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.iter().count()
+    }
+
+    /// Whether there is none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0 == [0; 4]
+    }
+}
+
 /// A button of a mouse, or a step of its wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum MouseButton {
@@ -306,6 +364,73 @@ pub struct KeyDepth {
     pub rapid: bool,
     /// How far it has to move for that; `None` when that was not read.
     pub moves: Option<RapidMoves>,
+    /// What it does besides, by how it is pressed; `None` on a model of which that is not known.
+    pub job: Option<KeyJob>,
+}
+
+/// What a magnetic key does besides its usual job, by how it is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyJob {
+    /// Nothing.
+    None,
+    /// While it and `with` are both held, only the one pressed last counts. Also called Snap Tap or SOCD.
+    LastWins {
+        /// The other key, which has the same job with this one.
+        with: KeyPosition,
+    },
+    /// Held, it is the key it always was; only tapped, it is `tap`. Also called mod-tap.
+    TapHold {
+        /// What a tap types.
+        tap: KeyStroke,
+        /// How long a tap is at most, in milliseconds.
+        within: u16,
+    },
+    /// One press turns it on and the next one off. Also called toggle.
+    Stays {
+        /// It is pressed again and again while it is on, and not held.
+        repeats: bool,
+    },
+    /// Something that can be shown and not chosen here.
+    Other,
+}
+
+impl KeyJob {
+    /// How long a tap can be, in milliseconds: in steps of 10.
+    pub const TAP_MS: std::ops::RangeInclusive<u16> = 10..=1000;
+}
+
+/// Which second jobs a keyboard is known to have, or the person found that it has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one keyboard"
+)]
+pub struct KeyJobs {
+    /// Of two keys the last one that is pressed wins.
+    pub last_wins: bool,
+    /// A tap types another key than holding.
+    pub tap_hold: bool,
+    /// A press stays until the next one.
+    pub stays: bool,
+    /// Nobody is known to have said how they work on this model.
+    pub not_tried: bool,
+}
+
+impl KeyJobs {
+    /// Whether there is one at all.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.last_wins || self.tap_hold || self.stays
+    }
+}
+
+/// What a person asks for the second job of a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JobChange {
+    /// It gets this one. It must have none now.
+    Use(KeyJob),
+    /// It has none any more; of two keys of [`KeyJob::LastWins`] both.
+    Off,
 }
 
 /// A distance as the device counts it. It is shown as it is, also when it is none this app would set.
@@ -419,6 +544,21 @@ mod tests {
             assert_eq!(KeyStroke::new(modifiers, usage), None);
             assert!(KeyStroke::try_from((modifiers, usage)).is_err());
         }
+    }
+
+    #[test]
+    fn a_set_of_keys_has_each_once_and_in_order() {
+        let keys = [255, 14, 0, 64, 14, 63].map(KeyPosition);
+        let set = KeySet::of(keys).unwrap();
+        let all: Vec<u16> = set.iter().map(|k| k.0).collect();
+        assert_eq!((all, set.len()), (vec![0, 14, 63, 64, 255], 5));
+        assert!(set.contains(KeyPosition(64)) && !set.contains(KeyPosition(65)));
+        assert!(!set.contains(KeyPosition(256)));
+        assert_eq!(KeySet::of([KeyPosition(256)]), None);
+        let other = set.toggled(KeyPosition(14)).toggled(KeyPosition(15));
+        assert!(!other.contains(KeyPosition(14)) && other.contains(KeyPosition(15)));
+        assert_eq!(set.toggled(KeyPosition(256)), set);
+        assert!(KeySet::default().is_empty() && !set.is_empty());
     }
 
     #[test]

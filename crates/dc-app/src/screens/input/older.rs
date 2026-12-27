@@ -12,6 +12,7 @@ use crate::theme::size::ROW_PAD_X;
 use crate::theme::text::BANNER;
 use crate::view::input::OlderCopies;
 use crate::widgets::button::{BtnKind, btn};
+use crate::widgets::chips::{ChipSpec, chips_left};
 use crate::widgets::galley;
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
@@ -74,23 +75,54 @@ impl Page<'_> {
 
     /// `.in-cats`: a strip of parts inside a card, which breaks into lines; the part that was clicked.
     pub(super) fn strip(&self, ui: &mut Ui, labels: &[&str], on: Option<usize>) -> Option<usize> {
-        let width = ui.available_width();
-        let top_left = ui.cursor().min + vec2(ROW_PAD_X, 12.0);
-        let room = vec2(width - 2.0 * ROW_PAD_X, f32::INFINITY);
-        let mut inner = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(top_left, room))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
         let look = GalaxySeg {
             pending: None,
             tone: self.tone,
             wrap: true,
         };
-        let picked = seg_galaxy(&mut inner, labels, on, true, look, self.pal);
-        let used = inner.min_rect().height();
-        ui.allocate_exact_size(vec2(width, used + 24.0), Sense::hover());
-        not_a_row(ui);
-        picked
+        in_cats(ui, |ui| seg_galaxy(ui, labels, on, true, look, self.pal))
     }
+
+    /// `.in-cats .chips`: the same as chips.
+    pub(super) fn chips(&self, ui: &mut Ui, labels: &[&str], on: Option<usize>) -> Option<usize> {
+        self.chips_if(ui, labels, on, true)
+    }
+
+    /// The same, which may not be clicked now.
+    pub(super) fn chips_if(
+        &self,
+        ui: &mut Ui,
+        labels: &[&str],
+        on: Option<usize>,
+        enabled: bool,
+    ) -> Option<usize> {
+        let all: Vec<ChipSpec<'_>> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| ChipSpec {
+                label,
+                on: on == Some(i),
+                pending: false,
+                enabled,
+                dot: None,
+            })
+            .collect();
+        in_cats(ui, |ui| chips_left(ui, &all, self.tone, self.pal))
+    }
+}
+
+fn in_cats<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = ui.available_width();
+    let top_left = ui.cursor().min + vec2(ROW_PAD_X, 12.0);
+    let room = vec2(width - 2.0 * ROW_PAD_X, f32::INFINITY);
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_size(top_left, room))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let drawn = add(&mut inner);
+    let used = inner.min_rect().height();
+    ui.allocate_exact_size(vec2(width, used + 24.0), Sense::hover());
+    not_a_row(ui);
+    drawn
 }

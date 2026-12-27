@@ -1,7 +1,7 @@
 /* Mice and keyboards (approved 2026-12-23 by the owner). Loaded before the main script of index.html, which calls it only while a
    scene of this file is open, so every approved scene is as before. Values are made up. The settings, their values and their limits are those
    of crates/dc-core/src/input.rs: a control is drawn only for an Offer, and one that is only read says why. What each key or button does
-   is crates/dc-core/src/input_keys.rs: names and reasons are a KeyOffer's. How deep a key must go is set for one key at a time; several at once is for later.
+   is crates/dc-core/src/input_keys.rs: names and reasons are a KeyOffer's. How deep a key must go is set for one key, or for several at once (magnetic.js).
    S.f, by "<device>.<key>": "a" confirmed, "a>b" b waits, "a!b" b was not confirmed (as in the page kit). "in.*" is what the page itself
    keeps (the zone, the key that is chosen), which no device is asked about. "in.state": "reading" | "asleep" | "unplugged" | "noaccess" |
    "noanswer" | "failed", for the device of the scene. */
@@ -90,7 +90,7 @@ const INP = (() => {
       case "unplugged": if (by === "bluetooth") return B("info", `<b>The ${w} is not connected.</b>${at} It is asleep, off, out of reach or with another computer. This page fills in when it connects.`); return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
       case "noanswer": return B("warn", `<b>The ${w} does not answer.</b> It is plugged in. It is asked again every minute.`);
       case "failed": return B("warn", `<b>Device Center could not read this ${w}.</b> The system reported: input/output error. It is tried again every minute.`);
-      case "noaccess": if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
+      case "noaccess": if (d.id === "invia") return ACC.banner(); if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
     }
     return "";
   };
@@ -272,8 +272,9 @@ const INP = (() => {
       <p class="footnote">${foot}${ACN.button.on() ? " " + ACN.button.foot() : ""}</p>`;
   };
 
-  /* ---------- How deep each key must go: one key at a time, as InputDevices::set_depth takes it. Without InputKeys::limits it is only read. ---------- */
+  /* ---------- How deep each key must go: one key, or several (magnetic.js). Without InputKeys::limits it is only read. ---------- */
   const deepPage = d => {
+    if (X(d).deep && MAG.chosen() !== "one") return MAG.page(d, { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO });
     const c = ctx(d), v = val(d, "depth"), at = depthOf(v.now), sel = fv("in.key", "w"), one = at(sel), P = partsOf(d), y = p => 26 + p * 22, can = X(d).deep, locked = c.lock || !!+fv("in.older", "0"), k = `${d.id}.depth`;
     const ids = rowsOf(d).flat().map(q => q.id), n = ids.filter(i => at(i) !== ORIG).length, keys = Object.keys(parse(val(d, "map").now, "~")), both = new Set([...keys, ...ids.filter(i => at(i) !== ORIG)]).size;
     const put = to => join(Object.fromEntries(ids.map(i => [i, i === sel ? to : at(i)]).filter(([, x]) => x !== ORIG)), ",");
@@ -284,7 +285,7 @@ const INP = (() => {
     const slide = can ? `<div class="in-slide"><input type="range" min="1" max="${TOP * 10}" value="${Math.round(one * 10)}" aria-label="Depth of ${P[sel].full}" aria-valuetext="${one} millimetres" data-indeep="${k}:${v.now}" ${locked ? "disabled" : ""}><span class="in-ends"><i>Light touch, 0.1 mm</i><i>All the way, ${TOP} mm</i></span></div>
         <div class="in-foot"><span>${+one <= .3 ? "This shallow, a resting finger can press the key." : ""}</span><button class="btn small in-back" ${locked || one === ORIG ? "disabled" : ""} data-fx="${fto(k, v.now, put(ORIG))}">${ICO.back}Put the original back</button></div>` : "";
     return `${banner(d)}${older(d)}${can ? "" : `<div class="banner info" role="status">${I.info}<span class="grow"><b>Key depth can be seen here and not changed yet.</b> Device Center does not know a safe way to set it on this keyboard.</span></div>`}
-      <div class="group-title">How deep each key must go</div><div class="group"><div class="in-draw">${board(q => ({ on: q.id === sel, cls: `deep ${can && at(q.id) !== ORIG ? "changed" : ""} ${wants && wants(q.id) !== at(q.id) ? "pending" : ""}`, aria: `${q.full}, ${at(q.id)} millimetres`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${q.l}</span><small>${at(q.id)}</small>` }), rowsOf(d))}</div>
+      <div class="group-title">How deep each key must go</div><div class="group">${can && !+fv("in.older", "0") ? MAG.which(ui) : ""}<div class="in-draw">${board(q => ({ on: q.id === sel, cls: `deep ${can && at(q.id) !== ORIG ? "changed" : ""} ${wants && wants(q.id) !== at(q.id) ? "pending" : ""}`, aria: `${q.full}, ${at(q.id)} millimetres`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${q.l}</span><small>${at(q.id)}</small>` }), rowsOf(d))}</div>
         <div class="in-legend">${can && n ? "<i></i>" : ""}${can ? n ? `${n} changed` : "Nothing is changed here" : ""}<span>The number is the depth in millimetres. Choose a key for more.</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group"><div class="in-depth">${side}<div>
         ${fr("Counts as pressed after", can ? one === ORIG ? "Not changed here." : `The original is ${ORIG} mm.` : "", `<span class="row-value in-big">${one} mm</span>`)}${slide}
@@ -294,39 +295,14 @@ const INP = (() => {
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
   };
 
-  /* ---------- FOR LATER: the depth of several keys at once. Approved, and not built: the service sets one key at a time. ---------- */
   const ORIG = "2.0", TOP = 3.4;
-  const depthOf = t => { const m = parse(t, ","); return id => m[id] || m.all || ORIG; };
-  const WASD = "w,a,s,d";
-  const depthPage = d => {
-    const c = ctx(d), v = val(d, "depth"), k = `${d.id}.depth`, at = depthOf(v.now), ids = Object.keys(KEYS), raw = fv("in.sel", WASD), sel = raw === "all" ? ids : raw === "none" ? [] : raw.split(",");
-    const want = v.wait ? depthOf(v.wait) : null, vals = [...new Set(sel.map(at))].sort(), one = vals.length === 1 ? vals[0] : null;
-    const names = raw === "all" ? "All keys" : sel.length === 0 ? "No key chosen" : sel.length <= 4 ? sel.map(i => KEYS[i].full).join(", ") : `${sel.length} keys`;
-    const put = to => { const m = {}; ids.forEach(i => { const x = sel.includes(i) ? to : at(i); if (x !== ORIG) m[i] = x; }); return join(m, ","); };
-    const changed = ids.filter(i => at(i) !== ORIG).length, some = sel.some(i => at(i) !== ORIG);
-    const toggle = id => { const s = raw === "all" ? [id] : sel.includes(id) ? sel.filter(i => i !== id) : [...sel, id]; return ui("sel", s.join(",") || "none"); };
-    const draw = board(q => { const x = at(q.id); return { on: sel.includes(q.id), cls: `deep ${x !== ORIG ? "changed" : ""} ${want && want(q.id) !== x ? "pending" : ""}`, style: "", aria: `${q.full}, ${x} millimetres`, fx: toggle(q.id), html: `<span>${q.l}</span><small>${x}</small>` }; });
-    const first = v.wait || v.bad, pick = first ? ids.filter(i => depthOf(first)(i) !== at(i)) : [], sayD = t => { const f = depthOf(t), s = [...new Set(pick.map(f))]; return s.length === 1 ? `${s[0]} mm` : "as before"; };
-    const y = p => 26 + p * 22;
-    const side = `<svg class="in-side" viewBox="0 0 150 120" role="img" aria-label="${one ? `A key counts as pressed after ${one} of ${TOP} millimetres` : "No single depth"}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26l6-16h46l6 16z" fill="var(--in-body)"/><path d="M59 26v10" opacity=".5"/><path d="M20 ${y(0)}h78M20 ${y(TOP)}h78" opacity=".35"/>
-      ${one ? `<rect x="30" y="${y(0)}" width="58" height="${y(+one) - y(0)}" fill="color-mix(in srgb, var(--tone) 30%, transparent)" stroke="none"/><path d="M20 ${y(+one)}h84" stroke="var(--tone)" stroke-width="3"/><text x="110" y="${y(+one) + 4}">${one}</text>` : ""}${!one || +one > .5 ? `<text x="110" y="${y(0) + 4}" class="dim">0</text>` : ""}${!one || +one < 2.9 ? `<text x="110" y="${y(TOP) + 4}" class="dim">${TOP}</text>` : ""}</svg>`;
-    const quick = (id, l) => `<button class="chip" aria-pressed="${raw === id}" ${raw === id ? "" : `data-fx="${ui("sel", id)}"`}>${l}</button>`;
-    return `${banner(d)}<div class="group-title">Which keys</div><div class="group"><div class="in-cats"><span class="chips">${quick("all", "All keys")}${quick(WASD, "W A S D")}${quick("none", "None")}</span></div><div class="in-draw">${draw}</div>
-        <div class="in-legend"><i></i>${changed ? `${changed} changed` : "Nothing is changed"}<span>Choose one key or several. The number is the depth in millimetres.</span></div></div>
-      <div class="group-title">${names}</div><div class="group"><div class="in-depth">${side}<div>
-        ${fr("Counts as pressed after", one ? one === ORIG ? "This is the original." : `The original is ${ORIG} mm.` : sel.length ? "These keys have different depths. Moving the slider gives them all the same." : "Choose a key first.", `<span class="row-value in-big">${one ? `${one} mm` : sel.length ? `${vals[0]} to ${vals.at(-1)} mm` : "—"}</span>`)}
-        <div class="in-slide"><input type="range" class="${one ? "" : "nothumb"}" min="1" max="${TOP * 10}" value="${one ? Math.round(one * 10) : 1}" aria-label="Depth of ${names}" aria-valuetext="${one ? one + " millimetres" : "different depths"}" data-indepth="${k}:${v.now}" ${c.lock || !sel.length ? "disabled" : ""}><span class="in-ends"><i>Light touch, 0.1 mm</i><i>All the way, ${TOP} mm</i></span></div>
-        <div class="in-foot"><span>${one && +one <= .3 ? "This shallow, a resting finger can press the key." : ""}</span><button class="btn small in-back" ${c.lock || !some ? "disabled" : ""} data-fx="${fto(k, v.now, put(ORIG))}">${ICO.back}Put the original back</button></div></div></div>
-        ${status(d, "depth", sayD, c)}</div>
-      <div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: changed ? `${changed} key${changed > 1 ? "s" : ""} changed` : "Nothing is changed", danger: !!changed && !c.lock, act: changed && !c.lock ? "in-depth-several" : "" })}</div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "The keyboard keeps this itself, also on another computer."}</p>`;
-  };
+  const depthOf = t => { const m = parse(t, ","); return id => m[id] || ORIG; };
   document.addEventListener("change", e => {
     const t = e.target, q = t.dataset || {};
     if (q.indeep) { const i = q.indeep.indexOf(":"), k = q.indeep.slice(0, i), now = q.indeep.slice(i + 1), to = (t.value / 10).toFixed(1), at = depthOf(now), sel = fv("in.key", "w"), m = {};
       Object.keys(KEYS).forEach(id => { const x = id === sel ? to : at(id); if (x !== ORIG) m[id] = x; }); return fxRun(fto(k, now, join(m, ","))); }
-    if (q.indepth) { const i = q.indepth.indexOf(":"), k = q.indepth.slice(0, i), now = q.indepth.slice(i + 1), to = (t.value / 10).toFixed(1), at = depthOf(now), raw = fv("in.sel", WASD), sel = raw === "all" ? Object.keys(KEYS) : raw.split(","), m = {};
-      Object.keys(KEYS).forEach(id => { const x = sel.includes(id) ? to : at(id); if (x !== ORIG) m[id] = x; }); return fxRun(fto(k, now, join(m, ","))); }
+    if (q.indepth) { const i = q.indepth.indexOf(":"), k = q.indepth.slice(0, i), now = q.indepth.slice(i + 1), to = (t.value / 10).toFixed(1), at = depthOf(now), raw = MAG.chosen(), ids = ROWS60.flat().map(q => q.id), sel = raw === "all" ? ids.filter(i => i !== "fn") : raw.split(","), m = {};
+      ids.forEach(id => { const x = sel.includes(id) ? to : at(id); if (x !== ORIG) m[id] = x; }); return fxRun(fto(k, now, join(m, ","))); }
     if (q.inhex) { const p = S.f["in.colour"].match(/../g); p[+q.inhex] = (+t.value).toString(16).padStart(2, "0"); S.f["in.colour"] = p.join(""); return render(); }
     if (q.inslide) { const [k, now, tpl] = q.inslide.split(":"), v = q.indpi ? fromPos(DEVICES.inmouse.dpi, +t.value) : t.value;
       if (k === "in.edit") { S.f[k] = tpl.replace("@", v).replace("#", "@"); return render(); }
@@ -342,6 +318,7 @@ const INP = (() => {
       return out(`${fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: n ? `${n} changed` : "Nothing is changed here", link: true, go: "sub:in-map" })])}<p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "Device Center knows no other settings of this keyboard yet."}</p>`); }
     if (x.none) return out(`<div class="banner info">${I.info}<span class="grow"><b>This ${w} can't be controlled yet.</b> ${x.pct != null ? "Device Center reads its battery. It" : "Device Center"} does not know a safe way to change its settings, so none are shown. The ${w} works as usual.</span></div>`);
     if (state(d.id) === "reading") return out(`<div class="group-title">Settings</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Waiting for the ${w} to say which settings it has.</p>`);
+    if (d.id === "invia" && state(d.id) === "noaccess") return out(ACC.ways(d));
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
     const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
@@ -381,14 +358,14 @@ const INP = (() => {
         ...kr({ type: "switch", key: "swap", title: "Swap W A S D and the arrow keys", sub: "Each does what the other did", value: x.vals.swap })])}
       ${light}${fgrp("Sleep", timers, "In minutes without use.")}${fgrp("Connection", [...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
   };
-  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
-  const sub = d => S.sub === "in-depth" ? deepPage(d) : S.sub === "in-depth-several" ? depthPage(d) : keysPage(d);
-  const dialog = d => { const depth = S.dialog.kind === "in-depth-several", key = depth ? "depth" : "map", v = val(d, key), deep = !depth && X(d).deep, n = depth ? Object.keys(parse(v.now, ",")).length : new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = depth ? "key" : thing(d), what = depth ? `Every key counts as pressed after ${ORIG} mm again.` : `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
+  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : S.sub === "in-more" ? "Second jobs" : S.sub === "in-access" ? "Access" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
+  const sub = d => S.sub === "in-access" ? ACC.page(d) : S.sub === "in-depth" ? deepPage(d) : S.sub === "in-more" ? MAG.more(d, { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : keysPage(d);
+  const dialog = d => { const key = "map", v = val(d, key), deep = X(d).deep, n = new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = thing(d), what = `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
     if (beside(d)) return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>Every button does again what it did before the first change made here, and ${beside(d)} are as they were then, too. Your changes will be gone.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>All buttons, the DPI stages and the polling rate, in the profile in use</b></div><div><span>Effect</span><b>${n ? `${n} button${n > 1 ? "s" : ""} and ` : ""}${beside(d)} put back</b></div><div><span>Stays as it is</span><b>Other profiles, lights, settings</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1" data-fx="${fto(`${d.id}.${key}`, v.now, "-")}">Put back</button></div></div></div>`;
     return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>${what} Your ${n} change${n > 1 ? "s" : ""} will be gone.</p>
-      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>${depth ? "Depth of all keys" : deep ? "All keys and depths, in this profile" : `All ${t}s, in the profile in use`}</b></div><div><span>Effect</span><b>${n} ${t}${n > 1 ? "s" : ""} put back</b></div><div><span>Stays as it is</span><b>${depth ? "Keys, lights, other settings" : "Other profiles, lights, settings"}</b></div></div>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>${deep ? "All keys and depths, in this profile" : `All ${t}s, in the profile in use`}</b></div><div><span>Effect</span><b>${n} ${t}${n > 1 ? "s" : ""} put back</b></div><div><span>Stays as it is</span><b>Other profiles, lights, settings</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1" data-fx="${fto(`${d.id}.${key}`, v.now, "-")}">Put back</button></div></div></div>`; };
 
   /* ---------- Home and Batteries ---------- */
@@ -403,7 +380,7 @@ const INP = (() => {
   const register = () => { for (const [id, x] of Object.entries(DEVICES)) D[id] = { id, input: true, dongle: true, link: "live", seen: "now", cls: x.kind, tone: x.tone, name: x.name, brand: "", model: `${KIND[x.kind]} · ${x.by === "bluetooth" ? "Bluetooth" : `USB ${x.by}`}`, parts: x.pct == null ? [] : [{ key: "one", label: "Battery", pct: x.pct }], battLine: x.noBattery, about: {} };
     Object.assign(ART, ART_IN); };
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
-  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
+  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, rp = { sub: "in-depth" };
   const scenes = {
     "Mice and keyboards: mouse": {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
@@ -442,15 +419,12 @@ const INP = (() => {
       "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
       "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],
       "in-depth-read": ["Only read", sc(KB, {}, rp)] },
-    "Mice and keyboards: depth of several keys (for later)": {
-      "in-depth-several": ["W A S D", sc(KB, {}, dp)], "in-depth-several-all": ["All keys, different depths", sc(KB, { "in.sel": "all" }, dp)], "in-depth-several-wait": ["Waiting", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.8,s=0.8,d=0.8" }, dp)], "in-depth-several-failed": ["Not confirmed", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.8,s=0.8,d=0.8" }, dp)],
-      "in-depth-several-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth-several" })] },
     "Mice and keyboards: where they are": {
       "in-keys-only": ["Only its keys are known", sc("inapex", { "in.forgets": "1" })], "in-keys-untried-media": ["Its keys: Off and media keys nobody has tried", sc("inapex", { "in.forgets": "1" }, mp)], "in-keys-other-profile": ["Its keys may be of another profile: nothing is changed", sc("inapex", { "in.forgets": "1", "in.other": "1" }, mp)], "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
       "in-home-attention": ["Notifications: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home", notices: true })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };
-  Object.assign(scenes, UNB.scenes(sc));
+  Object.assign(scenes, UNB.scenes(sc), MAG.scenes(sc, F6), ACC.scenes(sc));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };

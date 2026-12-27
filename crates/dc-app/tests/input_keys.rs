@@ -12,12 +12,12 @@ mod rig;
 
 use dc_api::input_devices::{
     DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyCopyChoice,
-    KeyPosition, KeyRequest, KeyStroke, KeyWrite, MediaKey, OtherAction, PressDepth,
+    KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, OtherAction, PressDepth,
     RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Timestamp};
 use egui::accesskit::Role;
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
@@ -884,6 +884,235 @@ fn a_depth_that_was_not_confirmed_says_what_it_still_is() {
     shows("notices", &rig, &["W: still 0.4 mm"]);
 }
 
+/// The keys of `names`, as the page asks for them.
+fn set(places: impl IntoIterator<Item = u16>) -> KeySet {
+    KeySet::of(places.into_iter().map(KeyPosition)).unwrap()
+}
+
+const WASD: [u16; 4] = [14, 9, 15, 21];
+
+/// Every key has these distances, and W, A, S and D rapid trigger, as in the mock.
+fn all_with(count: u16) -> InputSnapshot {
+    let mut s = fun60();
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        depth.moves = Some(moves(if depth.rapid { 50 } else { count }));
+    }
+    s
+}
+
+// `in-depth-several`, `-own`, `-all`, `-none`: choosing sends nothing, and a change is one for all of them.
+#[test]
+fn several_keys_are_chosen_and_changed_at_once() {
+    let (mut rig, fake) = depths_of(&all_with(50));
+    let choices = ["One key", "W A S D", "Several", "All keys"];
+    shows("choices", &rig, &choices);
+    rig.click("W A S D");
+    let hint = "Click a key to add it or to take it out.";
+    let texts = ["W, A, S and D", "0.4 mm", "The original is 2.0 mm."];
+    shows("wasd", &rig, &texts);
+    assert!(rig.painted_texts().iter().any(|(t, ..)| t == hint));
+    assert_eq!(fake.key_sets(), []);
+    let end = rig.sliders()[0].0.right_center() - egui::vec2(10.0, 0.0);
+    rig.click_at(end);
+    let deepest = DepthChange::To(PressDepth(340));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depths(set(WASD), deepest)]);
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm 3.4 mm for W, A, S and D\u{2026}";
+    shows("waits", &rig, &[waits, "0.4 mm"]);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+
+    // A key is added, and the page goes on from there. Now they have different depths.
+    let (mut rig, fake) = depths_of(&all_with(50));
+    rig.click("W A S D");
+    rig.click("Q, 2.0 millimetres");
+    let mixed = "These keys have different depths. The slider gives them all the same.";
+    shows("five", &rig, &["5 keys", "0.4 to 2.0 mm", mixed]);
+    rig.click("Put the originals back");
+    let back = KeyRequest::Depths(set([14, 9, 15, 21, 8]), DepthChange::Original);
+    assert_eq!(fake.key_sets(), [back]);
+
+    // One left is one key, and none can do nothing.
+    let (mut rig, fake) = depths_of(&all_with(50));
+    rig.click("Q, 2.0 millimetres");
+    rig.click("Several");
+    shows("one", &rig, &["Q", "Not changed here."]);
+    rig.click_at(rig.sliders()[0].0.right_center() - egui::vec2(10.0, 0.0));
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depth(KeyPosition(8), deepest)]
+    );
+    let (mut rig, _) = depths_of(&all_with(50));
+    rig.click("Q, 2.0 millimetres");
+    rig.click("Several");
+    rig.click("Q, 2.0 millimetres");
+    shows(
+        "none",
+        &rig,
+        &["No key is chosen", "Choose keys in the drawing first."],
+    );
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+    hides("none", &rig, &["Rapid trigger"]);
+}
+
+#[test]
+fn all_keys_say_how_many_and_which_stay() {
+    let (mut rig, fake) = depths_of(&all_with(50));
+    rig.click("All keys");
+    shows("all", &rig, &["All 60 keys", "0.4 to 2.0 mm"]);
+    let foot = "Every key but Fn, which stays as it is.";
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, ..)| t.starts_with(foot))
+    );
+    rig.click_at(rig.sliders()[0].0.right_center() - egui::vec2(10.0, 0.0));
+    let sets = fake.key_sets();
+    let [KeyRequest::Depths(keys, _)] = sets.as_slice() else {
+        panic!("{sets:?}");
+    };
+    assert_eq!(keys.len(), 60);
+    // Fn, at place 65, is not one of them, and a click on it changes nothing.
+    assert!(!keys.contains(KeyPosition(65)));
+    let (mut rig, _) = depths_of(&all_with(50));
+    rig.click("All keys");
+    rig.click("Fn, 2.0 millimetres");
+    shows("still", &rig, &["All 60 keys"]);
+}
+
+// `in-depth-several-own`, `-rapid-wait`, `-mixed`: keys that do not agree have two buttons in place of a switch.
+#[test]
+fn rapid_trigger_of_several_keys() {
+    let (mut rig, fake) = depths_of(&all_with(50));
+    rig.click("W A S D");
+    assert!(rig.switch_on("Rapid trigger"));
+    rig.click("Rapid trigger");
+    let off = KeyRequest::Depths(set(WASD), DepthChange::Rapid(false));
+    assert_eq!(fake.key_sets(), [off]);
+
+    let (mut rig, fake) = depths_of(&all_with(50));
+    rig.click("W A S D");
+    rig.click("E, 2.0 millimetres");
+    let sub =
+        "Also reacts when a key changes direction further down. On for W, A, S and D, off for E.";
+    shows("do not agree", &rig, &[sub]);
+    assert_eq!(rig.count_with_role(Role::CheckBox, "Rapid trigger"), 0);
+    rig.click("Turn on for all");
+    let on = KeyRequest::Depths(set([14, 9, 15, 21, 20]), DepthChange::Rapid(true));
+    assert_eq!(fake.key_sets(), [on]);
+
+    let mut mixed = all_with(50);
+    let depths = &mut mixed.keys.as_mut().unwrap().depths;
+    let w = depths.iter_mut().find(|d| d.position == KeyPosition(14));
+    w.unwrap().moves = Some(moves(20));
+    let (mut rig, fake) = depths_of(&mixed);
+    rig.click("W A S D");
+    let sub = "How far down a key must move again. The slider gives them all the same.";
+    shows("mixed", &rig, &["0.2 to 0.5 mm", sub]);
+    rig.click_at(rig.sliders()[1].0.right_center() - egui::vec2(10.0, 0.0));
+    let down = DepthChange::Distances(RapidDistances {
+        press: Some(PressDepth(200)),
+        release: None,
+    });
+    assert_eq!(fake.key_sets(), [KeyRequest::Depths(set(WASD), down)]);
+}
+
+// `in-depth-several-zero`, `-odd`: a key without distances gets both first, and one with others keeps what it has.
+#[test]
+fn keys_without_distances_get_both_and_odd_ones_are_left_out() {
+    let (mut rig, fake) = depths_of(&all_with(0));
+    rig.click("All keys");
+    let sub = "56 of these keys have no distances for rapid trigger yet (the keyboard says 0 mm). Set both first; you can change \
+               them afterwards. The others keep theirs.";
+    shows("zero", &rig, &[sub]);
+    rig.click("Set both to 0.2 mm");
+    let sets = fake.key_sets();
+    let both = DepthChange::Distances(RapidDistances::both(PressDepth(20)));
+    let [KeyRequest::Depths(keys, asked)] = sets.as_slice() else {
+        panic!("{sets:?}");
+    };
+    assert_eq!((keys.len(), *asked), (56, both));
+    assert!(WASD.iter().all(|k| !keys.contains(KeyPosition(*k))));
+
+    let mut odd = all_with(50);
+    let depths = &mut odd.keys.as_mut().unwrap().depths;
+    let q = depths.iter_mut().find(|d| d.position == KeyPosition(8));
+    q.unwrap().moves = Some(moves(255));
+    let (mut rig, fake) = depths_of(&odd);
+    rig.click("W A S D");
+    rig.click("Q, 2.0 millimetres");
+    let sub = "Q keeps its rapid trigger as it is: the keyboard says a distance Device Center does not know.";
+    shows("odd", &rig, &[sub, "Check my device"]);
+    rig.click("Rapid trigger");
+    let off = KeyRequest::Depths(set(WASD), DepthChange::Rapid(false));
+    assert_eq!(fake.key_sets(), [off]);
+}
+
+// `in-depth-several-cut`.
+#[test]
+fn a_change_that_was_cut_off_says_that_it_may_not_be_in_effect() {
+    let mut s = fun60();
+    s.keys.as_mut().unwrap().cut_off = true;
+    let text = "A change of several keys was cut off, so what the keyboard says of them may not be in effect. Change the \
+                keys again, or put the originals back.";
+    shows("cut", &depths_of(&s).0, &[text]);
+    hides("not", &depths_of(&fun60()).0, &[text]);
+}
+
+// `in-depth-several-some`, `-failed`, `-silent`, `-wait`: the words about a change of several keys.
+#[test]
+fn a_change_of_several_keys_says_which_did_not_take_it() {
+    let [w, a, s, d] = [14, 9, 15, 21].map(KeyPosition);
+    let requested = |change| KeyRequest::Depths(KeySet::of([w, a, s, d]).unwrap(), change);
+    let failed = |change, differing| {
+        let requested = requested(change);
+        let change = KeyWrite::NotConfirmed {
+            requested,
+            differing,
+        };
+        told(fun60(), change)
+    };
+    let to = DepthChange::To(PressDepth(80));
+    let mut one = failed(to, vec![d]);
+    for depth in &mut one.keys.as_mut().unwrap().depths {
+        if [w, a, s].contains(&depth.position) {
+            depth.press = PressDepth(80);
+        }
+    }
+    let (mut rig, fake) = depths_of(&one);
+    let text =
+        "MonsGeek FUN60 Ultra took 0.8 mm for W, A and S, but not for D. D is still at 0.4 mm.";
+    shows("one", &rig, &[text]);
+    rig.click("Try again");
+    assert_eq!(fake.key_sets(), [requested(to)]);
+    let mut rig = home(&Fake::with(vec![one]), ThemeMode::Dark);
+    rig.open_notices();
+    shows(
+        "notices",
+        &rig,
+        &["Not every key took the change of its depth"],
+    );
+
+    let (rig, _) = depths_of(&failed(to, vec![w, a, s, d]));
+    let text =
+        "MonsGeek FUN60 Ultra did not confirm 0.8 mm for W, A, S and D. They are still at 0.4 mm.";
+    shows("none", &rig, &[text]);
+    let (rig, _) = depths_of(&failed(to, Vec::new()));
+    let text = "MonsGeek FUN60 Ultra did not say whether it took 0.8 mm for W, A, S and D. The numbers are what it said before.";
+    shows("silent", &rig, &[text]);
+    let rapid = DepthChange::Rapid(false);
+    let (rig, _) = depths_of(&failed(rapid, vec![w, a]));
+    let text = "MonsGeek FUN60 Ultra turned rapid trigger off for S and D, but not for W and A. They are still with rapid trigger.";
+    shows("rapid", &rig, &[text]);
+
+    let since = Timestamp::from_millis(0);
+    let waits = KeyWrite::Pending {
+        requested: requested(to),
+        since,
+    };
+    let (rig, _) = depths_of(&told(fun60(), waits));
+    let text = "Waiting for MonsGeek FUN60 Ultra to confirm 0.8 mm for W, A, S and D\u{2026}";
+    shows("waits", &rig, &[text]);
+}
+
 #[test]
 fn a_very_light_touch_has_a_warning() {
     let mut s = fun60();
@@ -1132,6 +1361,51 @@ fn rapid_trigger_and_its_distances_match_their_snapshots() {
             let (mut rig, _) = open_in(&s, InputSub::Depth, mode);
             rig.resize(1140.0, height, 1.0);
             rig.snapshot(&format!("input_depth_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+// design/mock/review/in-depth-several*.png.
+#[cfg(feature = "snapshots")]
+#[test]
+fn several_keys_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let some = {
+        let requested = KeyRequest::Depths(set(WASD), DepthChange::To(PressDepth(80)));
+        let differing = vec![KeyPosition(21)];
+        let mut s = told(
+            all_with(50),
+            KeyWrite::NotConfirmed {
+                requested,
+                differing,
+            },
+        );
+        for depth in &mut s.keys.as_mut().unwrap().depths {
+            if [14, 9, 15].map(KeyPosition).contains(&depth.position) {
+                depth.press = PressDepth(80);
+            }
+        }
+        s
+    };
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, clicks, height) in [
+            ("wasd", all_with(50), &["W A S D"][..], 1120.0),
+            (
+                "own",
+                all_with(50),
+                &["W A S D", "E, 2.0 millimetres"],
+                1000.0,
+            ),
+            ("all", all_with(0), &["All keys"], 1000.0),
+            ("some", some.clone(), &["W A S D"], 1160.0),
+        ] {
+            let (mut rig, _) = open_in(&s, InputSub::Depth, mode);
+            for click in clicks {
+                rig.click(click);
+            }
+            rig.resize(1140.0, height, 1.0);
+            rig.snapshot(&format!("input_depth_several_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
     }
