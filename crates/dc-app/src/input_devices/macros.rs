@@ -126,11 +126,18 @@ impl InputHub {
             | MacroIntent::Record(_)
             | MacroIntent::Heard(_) => {
                 if self.macros.draft.as_ref().is_some_and(|d| d.device == id) {
-                    self.macros.edit(intent, Instant::now());
+                    let now = self.macros.heard_at.unwrap_or_else(Instant::now);
+                    self.macros.edit(intent, now);
                 }
                 None
             }
         }
+    }
+
+    /// Hears every key of a recording at the time `at`, however long the computer takes between them (tests).
+    #[cfg(feature = "test-seams")]
+    pub fn hear_keys_at(&mut self, at: Instant) {
+        self.macros.heard_at = Some(at);
     }
 
     /// Storing a macro failed after its page was left: it is told behind the bell.

@@ -177,11 +177,11 @@ mod linux {
     use std::collections::HashMap;
     use std::time::Duration;
 
-    use zbus::blocking::Connection;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
     use super::{Notice, Notifier};
     use crate::DesktopError;
+    use crate::bus::{Connection, Kept, Which, error_name};
 
     const NAME: &str = "org.freedesktop.Notifications";
     const PATH: &str = "/org/freedesktop/Notifications";
@@ -195,7 +195,7 @@ mod linux {
     /// `org.freedesktop.Notifications` on the session bus. Blocking: call it from a worker thread
     /// (the [`crate::service::Desktop`] thread), never from the UI thread.
     pub struct DbusNotifier {
-        bus: Connection,
+        bus: Kept,
     }
 
     impl DbusNotifier {
@@ -204,34 +204,34 @@ mod linux {
         /// # Errors
         /// [`DesktopError::NoBus`] when there is none.
         pub fn connect() -> Result<Self, DesktopError> {
-            let bus = zbus::blocking::connection::Builder::session()
-                .and_then(|b| b.method_timeout(TIMEOUT).build())
+            let bus = Kept::new(|| Connection::open(Which::Session, Some(TIMEOUT)))
                 .map_err(|e| DesktopError::NoBus(e.to_string()))?;
             Ok(Self { bus })
         }
     }
 
     fn error_of(error: &zbus::Error) -> DesktopError {
-        if let zbus::Error::MethodError(name, _, _) = error
-            && (name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown"
-                || name.as_str() == "org.freedesktop.DBus.Error.NameHasNoOwner")
-        {
-            return DesktopError::NoService;
+        match error_name(error).as_deref() {
+            Some(
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner",
+            ) => DesktopError::NoService,
+            _ => DesktopError::Refused(error.to_string()),
         }
-        DesktopError::Refused(error.to_string())
     }
 
     impl Notifier for DbusNotifier {
         fn probe(&self) -> Result<(), DesktopError> {
             self.bus
-                .call_method(Some(NAME), PATH, Some(NAME), "GetServerInformation", &())
+                .get()
+                .and_then(|bus| bus.call(NAME, PATH, (NAME, "GetServerInformation"), &()))
                 .map(drop)
                 .map_err(|e| error_of(&e))
         }
 
         fn notify(&self, notice: &Notice) -> Result<(), DesktopError> {
             let actions: Vec<&str> = Vec::new();
-            let hints: HashMap<&str, Value<'_>> = HashMap::new();
+            let hints: HashMap<&str, Variant<'_>> = HashMap::new();
             // -1: the server's own time on screen.
             let body = (
                 APP_NAME,
@@ -244,7 +244,8 @@ mod linux {
                 -1_i32,
             );
             self.bus
-                .call_method(Some(NAME), PATH, Some(NAME), "Notify", &body)
+                .get()
+                .and_then(|bus| bus.call(NAME, PATH, (NAME, "Notify"), &body))
                 .map(drop)
                 .map_err(|e| error_of(&e))
         }

@@ -17,7 +17,7 @@ use reis::ei::{self, keyboard::KeyState};
 use reis::event::{DeviceCapability, EiEvent, EiEventConverter};
 use reis::handshake::EiHandshaker;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use zbus::zvariant::{OwnedFd, OwnedObjectPath, Value};
+use zbus::{OwnedFd, OwnedObjectPath, Variant};
 
 use super::layout::{Codes, Layout, MAX_LAYOUT, Now, codes_of};
 use super::{Hands, Leave, TypeError};
@@ -127,10 +127,10 @@ impl Session {
         session
             .portals
             .request_for(patience, "SelectDevices", |mut options| {
-                options.insert("types", Value::from(KEYBOARD));
-                options.insert("persist_mode", Value::from(UNTIL_REVOKED));
+                options.insert("types", Variant::from(KEYBOARD));
+                options.insert("persist_mode", Variant::from(UNTIL_REVOKED));
                 if let Some(token) = &used {
-                    options.insert("restore_token", Value::from(token.clone()));
+                    options.insert("restore_token", Variant::from(token.clone()));
                 }
                 let args = (&session.handle, options);
                 remote.call_method("SelectDevices", &args).map(drop)

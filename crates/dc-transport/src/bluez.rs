@@ -58,6 +58,7 @@ use crate::{
 };
 use link::{connect_and_accept, supervise, supervise_packets};
 use profiles::{Profiles, Registration};
+use service::{Follower, Service, Word};
 
 /// Overall limit for `open`: register, connect and accept.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -287,7 +288,7 @@ impl Followed {
 /// (see `bluez_scan`), so that ending it, or clearing an orphaned discovery, can close it.
 #[derive(Clone)]
 pub struct BluezTransport {
-    session: Session,
+    service: Service,
     runtime: Handle,
     /// Serialises pairings (see `bluez_pair`); shared by clones, since a pairing is per adapter.
     pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
@@ -317,7 +318,7 @@ impl BluezTransport {
             .await
             .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
         Ok(Self {
-            session,
+            service: Service::new(session),
             runtime: Handle::current(),
             pair_slot: std::sync::Arc::default(),
             profiles: Arc::default(),
@@ -328,7 +329,7 @@ impl BluezTransport {
 
     /// The paired device at `addr`, on the adapter it is connected to, if any.
     async fn paired(&self, address: Address) -> Result<Device, TransportError> {
-        let found = adapters::paired_as(&self.session, address).await?;
+        let found = adapters::paired_as(&self.service.session(), address).await?;
         found.into_iter().next().ok_or(TransportError::NotPaired)
     }
 
@@ -344,7 +345,8 @@ impl BluezTransport {
 
     /// The adapter `device` is on.
     fn adapter_of(&self, device: &Device) -> Result<Adapter, TransportError> {
-        self.session
+        self.service
+            .session()
             .adapter(device.adapter_name())
             .map_err(|e| map_bluer_error(&e, Stage::Adapter))
     }
@@ -409,7 +411,7 @@ impl BluezTransport {
         let device = self.connected(address).await?;
         notes.note(LinkStep::DeviceReady);
         let profile = Arc::clone(&self.profiles)
-            .acquire(self.session.clone(), uuid, address)
+            .acquire(self.service.session(), uuid, address)
             .await?;
         Ok((device, profile))
     }
@@ -456,6 +458,35 @@ async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
         |_| follow_all(&session, tx),
     )
     .await;
+}
+
+/// Runs [`watch`] while the Bluetooth service is there, and says so when it is not any more.
+async fn watch_service(service: &Service, profiles: &Profiles, tx: &mpsc::Sender<TransportEvent>) {
+    loop {
+        let Some(mut follower) = Follower::start().await else {
+            return watch(service.session(), tx).await;
+        };
+        loop {
+            let word = tokio::select! {
+                word = follower.next() => word,
+                () = watch(service.session(), tx), if !service.is_gone() => return,
+            };
+            let was_gone = service.is_gone();
+            service.is(word != Word::There);
+            // Waited for: this one must not be dropped, or old state stays shown (rule A1).
+            let _closed = tx.send(TransportEvent::Adapter).await;
+            if !was_gone {
+                // The next one does not know what was registered with this one.
+                profiles.forget().await;
+            }
+            if word == Word::NoBus {
+                break;
+            }
+        }
+        drop(follower);
+        service.connect_again(ADAPTER_POLL).await;
+        service.is(false);
+    }
 }
 
 /// Follows every adapter until one comes or goes. `false` when none could be followed.
@@ -539,7 +570,10 @@ impl Transport for BluezTransport {
         Box::pin(async move {
             let mut out = BTreeMap::new();
             let mut listing = Listing::default();
-            for adapter in adapters::powered(&self.session).await? {
+            if self.service.is_gone() {
+                return Err(TransportError::AdapterMissing);
+            }
+            for adapter in adapters::powered(&self.service.session()).await? {
                 let addresses = adapter
                     .device_addresses()
                     .await
@@ -578,7 +612,11 @@ impl Transport for BluezTransport {
 
     fn health(&self) -> BoxFuture<'_, RadioHealth> {
         Box::pin(async move {
-            let on = adapters::powered(&self.session).await.map(|_| ());
+            let on = if self.service.is_gone() {
+                Err(TransportError::AdapterMissing)
+            } else {
+                adapters::powered(&self.service.session()).await.map(|_| ())
+            };
             RadioHealth {
                 // BlueZ asks nobody.
                 permission: Permission::NotNeeded,
@@ -664,7 +702,7 @@ impl Transport for BluezTransport {
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move {
             let address = Address(addr.0);
-            let found = adapters::paired_as(&self.session, address).await?;
+            let found = adapters::paired_as(&self.service.session(), address).await?;
             if found.is_empty() {
                 return Err(TransportError::NotPaired);
             }
@@ -705,11 +743,11 @@ impl Transport for BluezTransport {
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         let (tx, rx) = mpsc::channel(EVENT_CAPACITY);
-        let session = self.session.clone();
+        let (service, profiles) = (self.service.clone(), Arc::clone(&self.profiles));
         self.runtime.spawn(async move {
             tokio::select! {
                 () = tx.closed() => {}
-                () = watch(session, &tx) => {}
+                () = watch_service(&service, &profiles, &tx) => {}
             }
         });
         rx
@@ -720,7 +758,10 @@ impl Transport for BluezTransport {
     }
 
     fn pair(&self, addr: BtAddr) -> BoxFuture<'_, Result<PairSession, PairError>> {
-        bluez_pair::pair(&self.session, &self.runtime, &self.pair_slot, addr)
+        let session = self.service.session();
+        Box::pin(
+            async move { bluez_pair::pair(&session, &self.runtime, &self.pair_slot, addr).await },
+        )
     }
 }
 
@@ -815,5 +856,6 @@ mod held;
 mod l2cap;
 mod link;
 mod profiles;
+mod service;
 #[cfg(test)]
 mod tests;

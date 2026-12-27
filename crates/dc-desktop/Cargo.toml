@@ -19,11 +19,13 @@ serde_json = "1"
 # Linux: ksni and zbus, no GTK.
 [target.'cfg(target_os = "linux")'.dependencies]
 # StatusNotifierItem tray icon and its menu. Unlicense: a per-crate exception in deny.toml
-# (coordinator ruling A, 2026-12-05). `async-io`, not tokio: the app starts no runtime, and the
-# tree's zbus (accesskit) is on async-io already.
-ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
-# org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# (coordinator ruling A, 2026-12-05). `zruntime`, not tokio: this part of the app starts no runtime.
+ksni = { version = "0.4", default-features = false, features = ["zruntime", "blocking"] }
+# The desktop's own services on the session bus. Waiting for an answer is in `src/bus.rs`. Accesskit still brings zbus 5 beside it
+# (deny.toml).
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy", "service"] }
+# What a call takes and gives (dc-desktop/src/bus.rs).
+serde.workspace = true
 # Which program is in front (`src/front/`), at the versions the tree already builds for the window. All MIT, or Apache-2.0
 # with others. Nothing is linked: they speak the protocols themselves.
 rustix = { version = "1", features = ["event", "pipe"] }
@@ -68,6 +70,10 @@ proptest.workspace = true
 tempfile = "3"
 # The pure types of the macOS microphone, so its logic is tested on every target over a fake.
 dc-desktop-macos.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Two ends of a connection, without a bus.
+zbus = { version = "6.9", default-features = false, features = ["p2p"] }
 
 [lints]
 workspace = true

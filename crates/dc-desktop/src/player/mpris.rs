@@ -6,20 +6,21 @@
 //! names never leave this file: not in logs, not in errors.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::time::Duration;
 
-use zbus::blocking::{Connection, MessageIterator};
+use zbus::OwnedVariant;
 use zbus::message::Type;
-use zbus::zvariant::OwnedValue;
 
 use super::{
     Observation, Observations, PauseReport, PlayStatus, PlayerToken, Players, ResumeReport,
     read_back,
 };
 use crate::DesktopError;
+use crate::bus::{Connection, Signals, Which};
 
 /// The well-known names of MPRIS players start with this.
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -35,7 +36,7 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 const READ_BACK_TRIES: u32 = 10;
 const READ_BACK_EVERY: Duration = Duration::from_millis(100);
 /// Reports that may wait for the desktop thread; more are lost (and counted as such).
-const QUEUE: usize = 64;
+const QUEUE: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
 /// The players of the session bus. Blocking, with every call bounded by `TIMEOUT` (2 s).
 pub struct Mpris {
@@ -71,6 +72,19 @@ impl Mpris {
         })
     }
 
+    /// Connects again after the bus went away. The players of before are forgotten: on another bus their names are others'.
+    fn renew(
+        &mut self,
+        open: impl FnOnce() -> Result<Connection, DesktopError>,
+    ) -> Result<(), DesktopError> {
+        if self.bus.has_ended() {
+            self.bus = open()?;
+            self.tokens.clear();
+            self.watch = None;
+        }
+        Ok(())
+    }
+
     fn token(&mut self, name: &str) -> PlayerToken {
         if let Some(token) = self.tokens.get(name) {
             return *token;
@@ -92,7 +106,7 @@ impl Mpris {
     fn players(&self) -> Result<Vec<String>, DesktopError> {
         let names: Vec<String> = self
             .bus
-            .call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "ListNames", &())
+            .call(DBUS, DBUS_PATH, (DBUS, "ListNames"), &())
             .and_then(|reply| reply.body().deserialize())
             .map_err(|_| DesktopError::Refused("the players could not be listed".to_owned()))?;
         let mut owners: Vec<String> = names
@@ -100,7 +114,7 @@ impl Mpris {
             .filter(|n| n.starts_with(PREFIX))
             .filter_map(|n| {
                 self.bus
-                    .call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", n)
+                    .call(DBUS, DBUS_PATH, (DBUS, "GetNameOwner"), n)
                     .and_then(|reply| reply.body().deserialize::<String>())
                     .ok()
             })
@@ -112,23 +126,15 @@ impl Mpris {
 
     fn status(&self, name: &str) -> Option<PlayStatus> {
         self.bus
-            .call_method(
-                Some(name),
-                PATH,
-                Some(PROPERTIES),
-                "Get",
-                &(PLAYER, "PlaybackStatus"),
-            )
-            .and_then(|reply| reply.body().deserialize::<OwnedValue>())
+            .call(name, PATH, (PROPERTIES, "Get"), &(PLAYER, "PlaybackStatus"))
+            .and_then(|reply| reply.body().deserialize::<OwnedVariant>())
             .ok()
             .and_then(|value| String::try_from(value).ok())
             .map(|s| status_of(&s))
     }
 
     fn call(&self, name: &str, method: &str) -> bool {
-        self.bus
-            .call_method(Some(name), PATH, Some(PLAYER), method, &())
-            .is_ok()
+        self.bus.call(name, PATH, (PLAYER, method), &()).is_ok()
     }
 
     /// Starts the watcher, once. A watcher that does not start leaves the players unwatched: the
@@ -137,7 +143,7 @@ impl Mpris {
         if self.watch.is_some() {
             return;
         }
-        let (tx, reports) = sync_channel(QUEUE);
+        let (tx, reports) = sync_channel(QUEUE.get());
         let lost = Arc::new(AtomicBool::new(false));
         if start_watcher(&tx, &lost).is_err() {
             lost.store(true, Ordering::Relaxed);
@@ -149,13 +155,15 @@ impl Mpris {
 
 impl Players for Mpris {
     fn probe(&self) -> Result<(), DesktopError> {
-        self.bus
-            .call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetId", &())
+        let again = self.bus.has_ended().then(session).transpose()?;
+        let bus = again.as_ref().unwrap_or(&self.bus);
+        bus.call(DBUS, DBUS_PATH, (DBUS, "GetId"), &())
             .map(drop)
             .map_err(|_| DesktopError::NoService)
     }
 
     fn pause_playing(&mut self) -> Result<PauseReport, DesktopError> {
+        self.renew(session)?;
         // Watch before pausing, so a use right after the pause is not missed.
         self.watch();
         let mut report = PauseReport::default();
@@ -186,6 +194,7 @@ impl Players for Mpris {
     }
 
     fn resume(&mut self, players: &[PlayerToken]) -> Result<ResumeReport, DesktopError> {
+        self.renew(session)?;
         let mut report = ResumeReport::default();
         for token in players {
             let played = self.name_of(*token).map(str::to_owned).is_some_and(|name| {
@@ -231,9 +240,7 @@ impl Players for Mpris {
 }
 
 fn session() -> Result<Connection, DesktopError> {
-    zbus::blocking::connection::Builder::session()
-        .and_then(|b| b.method_timeout(TIMEOUT).build())
-        .map_err(|e| DesktopError::NoBus(e.to_string()))
+    Connection::open(Which::Session, Some(TIMEOUT)).map_err(|e| DesktopError::NoBus(e.to_string()))
 }
 
 /// Starts the two watcher threads, each on its own connection: player statuses, and clients
@@ -243,21 +250,21 @@ fn start_watcher(tx: &SyncSender<Raw>, lost: &Arc<AtomicBool>) -> Result<(), Des
     let changes = zbus::MatchRule::builder()
         .msg_type(Type::Signal)
         .interface(PROPERTIES)
-        .and_then(|b| b.member("PropertiesChanged"))
-        .and_then(|b| b.path(PATH))
-        .and_then(|b| b.arg(0, PLAYER))
-        .map_err(refused)?
-        .build();
+        .member("PropertiesChanged")
+        .path(PATH)
+        .arg(0, PLAYER)
+        .build()
+        .map_err(refused)?;
     let leaving = zbus::MatchRule::builder()
         .msg_type(Type::Signal)
         .sender(DBUS)
-        .and_then(|b| b.interface(DBUS))
-        .and_then(|b| b.member("NameOwnerChanged"))
-        .map_err(refused)?
-        .build();
+        .interface(DBUS)
+        .member("NameOwnerChanged")
+        .build()
+        .map_err(refused)?;
     let bus = session()?;
-    let changes = MessageIterator::for_match_rule(changes, &bus, Some(QUEUE)).map_err(refused)?;
-    let leaving = MessageIterator::for_match_rule(leaving, &bus, Some(QUEUE)).map_err(refused)?;
+    let changes = bus.matching(changes, QUEUE).map_err(refused)?;
+    let leaving = bus.matching(leaving, QUEUE).map_err(refused)?;
     spawn(changes, tx.clone(), Arc::clone(lost), status_report)?;
     spawn(leaving, tx.clone(), Arc::clone(lost), leaving_report)?;
     Ok(())
@@ -265,7 +272,7 @@ fn start_watcher(tx: &SyncSender<Raw>, lost: &Arc<AtomicBool>) -> Result<(), Des
 
 /// Forwards what `read` makes of each message. A full queue marks reports as lost.
 fn spawn(
-    messages: MessageIterator,
+    messages: Signals<zbus::MessageStream>,
     tx: SyncSender<Raw>,
     lost: Arc<AtomicBool>,
     read: fn(&zbus::Message) -> Option<Raw>,
@@ -297,7 +304,7 @@ fn spawn(
 /// A `PropertiesChanged` of a player: its new status, if the status changed.
 fn status_report(message: &zbus::Message) -> Option<Raw> {
     let name = message.header().sender()?.to_string();
-    let (_, changed, invalidated): (String, HashMap<String, OwnedValue>, Vec<String>) =
+    let (_, changed, invalidated): (String, HashMap<String, OwnedVariant>, Vec<String>) =
         message.body().deserialize().ok()?;
     let status = status_change(changed.get("PlaybackStatus"), &invalidated)?;
     Some(Raw {
@@ -308,7 +315,7 @@ fn status_report(message: &zbus::Message) -> Option<Raw> {
 
 /// The status a `PropertiesChanged` reports: the new value, or [`PlayStatus::Other`] when it was
 /// only invalidated (we cannot tell what it is now). `None` when the status is not in it.
-fn status_change(changed: Option<&OwnedValue>, invalidated: &[String]) -> Option<PlayStatus> {
+fn status_change(changed: Option<&OwnedVariant>, invalidated: &[String]) -> Option<PlayStatus> {
     match changed {
         Some(value) => Some(
             value
@@ -347,9 +354,32 @@ fn status_of(value: &str) -> PlayStatus {
 
 #[cfg(test)]
 mod tests {
-    use zbus::zvariant::{OwnedValue, Str};
+    use zbus::Str;
 
     use super::*;
+
+    #[test]
+    fn after_the_bus_went_away_no_player_of_before_is_known() {
+        let (bus, other) = Connection::pair();
+        let mut players = Mpris {
+            bus,
+            tokens: BTreeMap::new(),
+            next: 0,
+            watch: None,
+        };
+        let token = players.token(":1.42");
+        players.renew(|| panic!("the bus is there")).unwrap();
+        assert_eq!(players.name_of(token), Some(":1.42"));
+        other.close();
+        players.bus.wait_for_end();
+        let (again, _other) = Connection::pair();
+        players.renew(move || Ok(again)).unwrap();
+        assert!(!players.bus.has_ended());
+        assert_eq!(players.name_of(token), None);
+        assert!(players.watch.is_none());
+        // The same name on the new bus is another player.
+        assert_ne!(players.token(":1.42"), token);
+    }
 
     // derived-doc: MPRIS D-Bus Interface Specification v2.2, org.mpris.MediaPlayer2.Player,
     // PlaybackStatus ("Playing", "Paused", "Stopped"),
@@ -364,8 +394,8 @@ mod tests {
         assert_eq!(status_of(""), PlayStatus::Other);
     }
 
-    fn text(s: &str) -> OwnedValue {
-        OwnedValue::from(Str::from(s.to_owned()))
+    fn text(s: &str) -> OwnedVariant {
+        OwnedVariant::from(Str::from(s.to_owned()))
     }
 
     #[test]
@@ -382,7 +412,7 @@ mod tests {
         assert_eq!(status_change(None, &["Metadata".to_owned()]), None);
         // A status that is not text is not a status we know.
         assert_eq!(
-            status_change(Some(&OwnedValue::from(4_u32)), &[]),
+            status_change(Some(&OwnedVariant::from(4_u32)), &[]),
             Some(PlayStatus::Other)
         );
     }

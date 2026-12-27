@@ -226,6 +226,8 @@ pub(crate) struct MacroDesk {
     pub(crate) missed: Option<Missed>,
     /// How many of these there were, so that each is told by itself.
     misses: usize,
+    /// Every key is heard at this time (tests); `None`: when it is.
+    pub(crate) heard_at: Option<Instant>,
 }
 
 /// Where somebody sees how a change of the macros ends.
