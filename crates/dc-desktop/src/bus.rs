@@ -5,6 +5,7 @@
 //! itself, and `zbus` panics there.
 
 use std::pin::Pin;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -109,6 +110,11 @@ impl Connection {
         Ok(Signals(Box::pin(stream)))
     }
 
+    /// Whether the connection has ended: nothing gets through any more.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.0.is_closed()
+    }
+
     /// Waits until the connection has ended, by whoever.
     pub(crate) fn wait_for_end(&self) {
         block_on(self.0.closed());
@@ -118,6 +124,32 @@ impl Connection {
     pub(crate) fn close(&self) {
         // It is not used any more, whatever comes of it.
         let _ended = block_on(self.0.clone().close());
+    }
+}
+
+/// A connection that is opened again after it ended. What was asked meanwhile is not sent later.
+pub(crate) struct Kept {
+    open: Box<dyn Fn() -> zbus::Result<Connection> + Send + Sync>,
+    now: Mutex<Connection>,
+}
+
+impl Kept {
+    /// `open` is asked at once, and again each time the connection has ended.
+    pub(crate) fn new(
+        open: impl Fn() -> zbus::Result<Connection> + Send + Sync + 'static,
+    ) -> zbus::Result<Self> {
+        let now = Mutex::new(open()?);
+        let open = Box::new(open);
+        Ok(Self { open, now })
+    }
+
+    /// The connection to use now.
+    pub(crate) fn get(&self) -> zbus::Result<Connection> {
+        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        if now.has_ended() {
+            *now = (self.open)()?;
+        }
+        Ok(now.clone())
     }
 }
 
@@ -192,7 +224,30 @@ impl Proxy {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+
+    #[test]
+    fn a_connection_that_ended_is_opened_again_when_it_is_needed() {
+        let opened = Arc::new(AtomicUsize::new(0));
+        let others = Arc::new(Mutex::new(Vec::new()));
+        let (count, ends) = (Arc::clone(&opened), Arc::clone(&others));
+        let kept = Kept::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            let (ours, other) = Connection::pair();
+            ends.lock().unwrap().push(other);
+            Ok(ours)
+        });
+        let kept = kept.unwrap();
+        let first = kept.get().unwrap();
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
+        others.lock().unwrap()[0].close();
+        first.wait_for_end();
+        assert!(!kept.get().unwrap().has_ended());
+        assert_eq!(opened.load(Ordering::Relaxed), 2);
+    }
 
     // derived-upstream: zbus 6.9.0 `src/connection/mod.rs` L540-L542: "error replies whose name is defined by fdo::Error are returned as
     // Error::FDO, and all other error replies as Error::MethodError". Before version 6 all of them were the second.

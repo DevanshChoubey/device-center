@@ -12,7 +12,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - One wrong message on the message bus of a Linux desktop (D-Bus) could cut off our tray icon, notifications, shortcuts, player control and battery list, because of a flaw in a library we use (RUSTSEC-2026-0724).
   Our own parts use the corrected version now. The part for screen readers still has the old one until its makers release a newer one.
 - When the connection to the desktop ends, the page of shortcuts no longer shows them as set, and a scene that follows the program in front on Plasma says that it cannot see it any more. Before,
-  both went on as if nothing had happened.
+  both went on as if nothing had happened. Notifications and player control connect again by themselves.
 
 ## 0.1.30
 

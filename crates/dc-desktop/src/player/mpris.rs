@@ -72,6 +72,19 @@ impl Mpris {
         })
     }
 
+    /// Connects again after the bus went away. The players of before are forgotten: on another bus their names are others'.
+    fn renew(
+        &mut self,
+        open: impl FnOnce() -> Result<Connection, DesktopError>,
+    ) -> Result<(), DesktopError> {
+        if self.bus.has_ended() {
+            self.bus = open()?;
+            self.tokens.clear();
+            self.watch = None;
+        }
+        Ok(())
+    }
+
     fn token(&mut self, name: &str) -> PlayerToken {
         if let Some(token) = self.tokens.get(name) {
             return *token;
@@ -142,13 +155,15 @@ impl Mpris {
 
 impl Players for Mpris {
     fn probe(&self) -> Result<(), DesktopError> {
-        self.bus
-            .call(DBUS, DBUS_PATH, (DBUS, "GetId"), &())
+        let again = self.bus.has_ended().then(session).transpose()?;
+        let bus = again.as_ref().unwrap_or(&self.bus);
+        bus.call(DBUS, DBUS_PATH, (DBUS, "GetId"), &())
             .map(drop)
             .map_err(|_| DesktopError::NoService)
     }
 
     fn pause_playing(&mut self) -> Result<PauseReport, DesktopError> {
+        self.renew(session)?;
         // Watch before pausing, so a use right after the pause is not missed.
         self.watch();
         let mut report = PauseReport::default();
@@ -179,6 +194,7 @@ impl Players for Mpris {
     }
 
     fn resume(&mut self, players: &[PlayerToken]) -> Result<ResumeReport, DesktopError> {
+        self.renew(session)?;
         let mut report = ResumeReport::default();
         for token in players {
             let played = self.name_of(*token).map(str::to_owned).is_some_and(|name| {
@@ -341,6 +357,29 @@ mod tests {
     use zbus::Str;
 
     use super::*;
+
+    #[test]
+    fn after_the_bus_went_away_no_player_of_before_is_known() {
+        let (bus, other) = Connection::pair();
+        let mut players = Mpris {
+            bus,
+            tokens: BTreeMap::new(),
+            next: 0,
+            watch: None,
+        };
+        let token = players.token(":1.42");
+        players.renew(|| panic!("the bus is there")).unwrap();
+        assert_eq!(players.name_of(token), Some(":1.42"));
+        other.close();
+        players.bus.wait_for_end();
+        let (again, _other) = Connection::pair();
+        players.renew(move || Ok(again)).unwrap();
+        assert!(!players.bus.has_ended());
+        assert_eq!(players.name_of(token), None);
+        assert!(players.watch.is_none());
+        // The same name on the new bus is another player.
+        assert_ne!(players.token(":1.42"), token);
+    }
 
     // derived-doc: MPRIS D-Bus Interface Specification v2.2, org.mpris.MediaPlayer2.Player,
     // PlaybackStatus ("Playing", "Paused", "Stopped"),

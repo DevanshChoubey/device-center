@@ -181,7 +181,7 @@ mod linux {
 
     use super::{Notice, Notifier};
     use crate::DesktopError;
-    use crate::bus::{Connection, Which, error_name};
+    use crate::bus::{Connection, Kept, Which, error_name};
 
     const NAME: &str = "org.freedesktop.Notifications";
     const PATH: &str = "/org/freedesktop/Notifications";
@@ -195,7 +195,7 @@ mod linux {
     /// `org.freedesktop.Notifications` on the session bus. Blocking: call it from a worker thread
     /// (the [`crate::service::Desktop`] thread), never from the UI thread.
     pub struct DbusNotifier {
-        bus: Connection,
+        bus: Kept,
     }
 
     impl DbusNotifier {
@@ -204,7 +204,7 @@ mod linux {
         /// # Errors
         /// [`DesktopError::NoBus`] when there is none.
         pub fn connect() -> Result<Self, DesktopError> {
-            let bus = Connection::open(Which::Session, Some(TIMEOUT))
+            let bus = Kept::new(|| Connection::open(Which::Session, Some(TIMEOUT)))
                 .map_err(|e| DesktopError::NoBus(e.to_string()))?;
             Ok(Self { bus })
         }
@@ -223,7 +223,8 @@ mod linux {
     impl Notifier for DbusNotifier {
         fn probe(&self) -> Result<(), DesktopError> {
             self.bus
-                .call(NAME, PATH, (NAME, "GetServerInformation"), &())
+                .get()
+                .and_then(|bus| bus.call(NAME, PATH, (NAME, "GetServerInformation"), &()))
                 .map(drop)
                 .map_err(|e| error_of(&e))
         }
@@ -243,7 +244,8 @@ mod linux {
                 -1_i32,
             );
             self.bus
-                .call(NAME, PATH, (NAME, "Notify"), &body)
+                .get()
+                .and_then(|bus| bus.call(NAME, PATH, (NAME, "Notify"), &body))
                 .map(drop)
                 .map_err(|e| error_of(&e))
         }
