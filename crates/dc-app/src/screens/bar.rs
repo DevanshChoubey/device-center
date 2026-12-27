@@ -57,6 +57,14 @@ fn to_home(title: Option<String>) -> Bar {
     }
 }
 
+/// The bar of a page under the games.
+fn games() -> Bar {
+    Bar::Both {
+        to: Route::Scenes(ScenesPage::Games),
+        name: super::games::HEAD.to_owned(),
+    }
+}
+
 pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
         Route::Home => Bar::Empty,
@@ -65,7 +73,7 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
         | Route::Settings
         | Route::AddDevice
         | Route::OneColour
-        | Route::Scenes(ScenesPage::List) => to_home(None),
+        | Route::Scenes(ScenesPage::List | ScenesPage::Games) => to_home(None),
         Route::Device(id) => {
             let name = core.name_of(id);
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
@@ -104,6 +112,8 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
                 .or_else(|| core.checks.name().map(str::to_owned))
                 .unwrap_or_else(|| "Device".to_owned()),
         },
+        Route::Scenes(ScenesPage::PickGame | ScenesPage::StartGame | ScenesPage::Game) => games(),
+        Route::Scenes(ScenesPage::New) if super::games::is_new(core) => games(),
         Route::Scenes(ScenesPage::One | ScenesPage::New | ScenesPage::Import) => Bar::Both {
             to: Route::Scenes(ScenesPage::List),
             name: super::scenes::HEAD.to_owned(),

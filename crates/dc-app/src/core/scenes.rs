@@ -12,12 +12,12 @@ use dc_core::DeviceId;
 use super::AppCore;
 use crate::desktop::shortcuts::KeysView;
 use crate::route::Route;
-use crate::scenes::{Draft, Ended, ScenesPage};
+use crate::scenes::{Draft, Ended, ScenesPage, is_profile};
 use crate::screens::scenes::SceneIntent;
 use crate::view::headset;
 
 /// A device's answer to a write of a Bluetooth setting, as [`crate::writes::Writes::poll`] gives it.
-type Written = (DeviceId, Result<WriteOutcome, ApiError>);
+pub(super) type Written = (DeviceId, Result<WriteOutcome, ApiError>);
 
 /// What a run sent and has no answer to, and whether a notification tells how it ends.
 #[derive(Debug, Default)]
@@ -85,6 +85,7 @@ impl AppCore {
         if let Some(run) = &mut self.scenes.run {
             run.changed_by_hand(id, item);
         }
+        self.games.changed_by_hand(id, item);
         if is_light(item) {
             self.leave_lights_of(id);
         }
@@ -114,6 +115,8 @@ impl AppCore {
                 Do::Set(id, item) => {
                     if run.by() == By::Program {
                         self.sent_by_program(id, &item);
+                    } else {
+                        self.games.changed_by_hand(id, &item);
                     }
                     // The scene is the newer wish: a run that waits for it does not go on with this device.
                     if is_light(&item) {
@@ -142,7 +145,7 @@ impl AppCore {
     }
 
     /// Whether another change of the device waits for its answer.
-    fn busy(&self, id: DeviceId) -> bool {
+    pub(super) fn busy(&self, id: DeviceId) -> bool {
         self.writes.pending(id)
             || self.input_devices.busy(id)
             || matches!(self.headsets.ask(id), headset::Ask::Waiting(_))
@@ -159,25 +162,7 @@ impl AppCore {
         }
         let sent = std::mem::take(&mut self.putting.sent);
         for (id, item) in sent {
-            let answer = match &item {
-                Item::Bluetooth(_) => writes
-                    .iter()
-                    .find(|(of, _)| *of == id)
-                    .map(|(_, answer)| answer.clone()),
-                Item::Headset(setting) => match self.headsets.ask(id) {
-                    headset::Ask::Waiting(_) => None,
-                    headset::Ask::Ended(what, answer) if what == *setting => Some(answer.clone()),
-                    headset::Ask::Ended(..) | headset::Ask::Nothing => {
-                        Some(Ok(WriteOutcome::NotConfirmed))
-                    }
-                },
-                Item::Input(setting) => stands(&self.input_devices.ask(id), setting),
-                Item::Key { position, does } => {
-                    let asked = KeyRequest::One(*position, *does);
-                    stands(&self.input_devices.ask_keys(id).change, &asked)
-                }
-            };
-            match answer {
+            match self.answer_to(id, &item, writes) {
                 Some(answer) => {
                     if run.by() == By::Program {
                         self.answered_program(id, &answer);
@@ -193,15 +178,46 @@ impl AppCore {
         changed
     }
 
+    /// How the device answered the change to `item`; `None` while it has not.
+    pub(super) fn answer_to(
+        &self,
+        id: DeviceId,
+        item: &Item,
+        writes: &[Written],
+    ) -> Option<Result<WriteOutcome, ApiError>> {
+        match item {
+            Item::Bluetooth(_) => writes
+                .iter()
+                .find(|(of, _)| *of == id)
+                .map(|(_, answer)| answer.clone()),
+            Item::Headset(setting) => match self.headsets.ask(id) {
+                headset::Ask::Waiting(_) => None,
+                headset::Ask::Ended(what, answer) if what == *setting => Some(answer.clone()),
+                headset::Ask::Ended(..) | headset::Ask::Nothing => {
+                    Some(Ok(WriteOutcome::NotConfirmed))
+                }
+            },
+            Item::Input(setting) => stands(&self.input_devices.ask(id), setting),
+            Item::Key { position, does } => {
+                let asked = KeyRequest::One(*position, *does);
+                stands(&self.input_devices.ask_keys(id).change, &asked)
+            }
+        }
+    }
+
     /// Sends one change by the way every page sends it.
     fn send(&mut self, run: &mut Run, id: DeviceId, item: Item) {
-        match &item {
-            Item::Bluetooth(setting) => {
-                if !self.send_write(id, *setting) {
-                    run.answered(id, &Err(ApiError::NotConnected));
-                    return;
-                }
-            }
+        if self.send_item(id, &item) {
+            self.putting.sent.insert(id, item);
+        } else {
+            run.answered(id, &Err(ApiError::NotConnected));
+        }
+    }
+
+    /// The same for a scene and a game. Whether it is on its way.
+    pub(super) fn send_item(&mut self, id: DeviceId, item: &Item) -> bool {
+        match item {
+            Item::Bluetooth(setting) => return self.send_write(id, *setting),
             Item::Headset(setting) => self.headsets.request(id, *setting),
             Item::Input(setting) => self.input_devices.request(id, setting.clone()),
             Item::Key { position, does } => {
@@ -209,7 +225,7 @@ impl AppCore {
                     .request_keys(id, KeyRequest::One(*position, *does));
             }
         }
-        self.putting.sent.insert(id, item);
+        true
     }
 
     /// Asks the manager for a change of a Bluetooth setting, whoever wants it.
@@ -234,7 +250,7 @@ impl AppCore {
     }
 
     /// Has what a new scene can be made of read again: only a mouse or keyboard has to be asked.
-    fn read_for_draft(&mut self, group: Group) {
+    pub(super) fn read_for_draft(&mut self, group: Group) {
         for place in self.scene_places() {
             if place.away.is_none() && read_first(place.reach) {
                 self.input_devices
@@ -268,6 +284,9 @@ impl AppCore {
                 if let Some((group, name)) = self.scenes.open.take() {
                     self.drop_shortcut(group, &name);
                     self.scenes.change(|l| l.remove(group, &name));
+                    if group == Group::Games {
+                        return page(ScenesPage::Games);
+                    }
                 }
                 return page(ScenesPage::List);
             }
@@ -299,11 +318,7 @@ impl AppCore {
                 draft.refused = None;
             }
             SceneIntent::Choose(id, title) => {
-                let chosen = &mut self.scenes.draft.as_mut()?.chosen;
-                let key = (id, title);
-                if !chosen.remove(&key) {
-                    chosen.insert(key);
-                }
+                self.choose(id, title);
             }
             SceneIntent::Save => return self.save_draft(),
             SceneIntent::Export => {
@@ -324,8 +339,35 @@ impl AppCore {
             }
             SceneIntent::Shortcut(on) => self.set_shortcut(on),
             SceneIntent::Programs(intent) => self.apply_program(intent),
+            SceneIntent::Game(intent) => return self.apply_game(intent),
         }
         None
+    }
+
+    /// Takes a setting into the draft, or leaves it out. With a profile of the device, a game takes nothing else of it: the
+    /// profile brings its own values.
+    fn choose(&mut self, id: DeviceId, title: String) {
+        let places = self.scene_places();
+        let Some(draft) = self.scenes.draft.as_mut() else {
+            return;
+        };
+        let key = (id, title);
+        if draft.chosen.remove(&key) {
+            return;
+        }
+        if draft.group == Group::Games {
+            let found = places.iter().find(|p| p.id == id).map(|p| &p.found);
+            let profile = |title: &str| {
+                let mut all = found.into_iter().flatten();
+                let one = all.find(|f| f.title == title);
+                one.is_some_and(|f| f.now.as_ref().is_ok_and(is_profile))
+            };
+            let new = profile(&key.1);
+            draft
+                .chosen
+                .retain(|(of, title)| *of != id || !new && !profile(title));
+        }
+        draft.chosen.insert(key);
     }
 
     /// Opens the page of a new scene with these settings chosen, each as its device says it then.
@@ -349,7 +391,11 @@ impl AppCore {
             Ok(()) => {
                 self.scenes.draft = None;
                 self.scenes.open = Some((group, name));
-                Some(Route::Scenes(ScenesPage::One))
+                Some(Route::Scenes(if group == Group::Games {
+                    ScenesPage::Game
+                } else {
+                    ScenesPage::One
+                }))
             }
             Err(error) => {
                 self.scenes.draft.as_mut()?.refused = Some(error);
@@ -428,7 +474,13 @@ impl AppCore {
     #[must_use]
     pub fn scenes_page_fits(&self, page: ScenesPage) -> bool {
         match page {
-            ScenesPage::List => true,
+            ScenesPage::List | ScenesPage::Games | ScenesPage::PickGame | ScenesPage::StartGame => {
+                true
+            }
+            ScenesPage::Game => {
+                let open = self.scenes.opened();
+                open.is_some_and(|(group, _)| group == Group::Games)
+            }
             ScenesPage::One => self.scenes.opened().is_some(),
             ScenesPage::New => self.scenes.draft().is_some(),
             ScenesPage::Import => self.scenes.importing().is_some(),
@@ -437,16 +489,18 @@ impl AppCore {
 }
 
 /// A draft of `group`: empty, or with the things a scene has now and the device can still give.
-fn draft(group: Group, again: Option<(&Scene, &Vec<Place>)>) -> Draft {
+pub(super) fn draft(group: Group, again: Option<(&Scene, &Vec<Place>)>) -> Draft {
     let mut draft = Draft {
         group,
         name: String::new(),
         chosen: std::collections::BTreeSet::new(),
         again: None,
+        game: None,
         refused: None,
     };
     if let Some((scene, places)) = again {
         draft.name.clone_from(&scene.name);
+        draft.game.clone_from(&scene.game);
         draft.again = Some(scene.name.clone());
         for part in &scene.parts {
             if let dc_api::scenes::Meant::One(place) = dc_api::scenes::meant(part, places) {

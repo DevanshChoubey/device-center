@@ -72,6 +72,11 @@ pub(crate) fn program_in_front() -> Option<String> {
     if process == 0 {
         return None;
     }
+    path_of_process(process)
+}
+
+/// The full path of a program; `None` when it does not let itself be asked.
+pub(crate) fn path_of_process(process: u32) -> Option<String> {
     // SAFETY: plain values. The right asked for is the least that gives the name.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) }.ok()?;
     let path = path_of(handle);

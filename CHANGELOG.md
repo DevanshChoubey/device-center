@@ -5,6 +5,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- Games: another DPI, light or noise control while a game runs, and the values from before when it ends. Under Settings, Games: "Add a game" shows the games of Steam and those in the
+  menu of the computer, or takes one that you start once. It works on GNOME with Wayland too, where scenes cannot follow the program in front. Off until you turn it on in a game; then Device
+  Center looks every 5 seconds at the names of the programs you have running, and of a game from Steam at its number, and keeps none of it. Only what a device is known not to store can change with a
+  game; the page says "By hand only" for the rest. The old values are on the disk first, and go back when the game ends, when Device Center is closed, or at the next start after a crash. What you
+  change yourself meanwhile stays. Not possible in the Flatpak. Tried on Linux without devices; on Windows and macOS not at all. No change was tried on a real device.
+- `dcx scene list` shows the games and what each does, and the file of `dcx scene export` and `import` has them.
+
 ## 0.1.30
 
 Settings that are not certain can now be tried on your own device, some devices that never say how they are set can be sent settings, and there are

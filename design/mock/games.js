@@ -1,7 +1,7 @@
 /* Games: what mouse, keyboard and headset do while a game runs, and gone afterwards. A game is a scene of its own kind (profiles.js):
    made from what the devices say, put on by the start of the game. Loaded before the main script of index.html, which calls it only while a
    state of this file is open, so every approved state is as before. Notes: NOTES.md, "Games". Values are made up.
-   Proposed 2026-12-27. */
+   Approved 2026-12-27 by the coordinator, under the owner's delegation. */
 const GAM = (() => {
   const at = () => FX() && S.f && S.f.gam;
   const go = (k, label, cls = "small", aria) => `<button class="btn ${cls}" data-fx="gam::${k}:" ${aria ? `aria-label="${aria}"` : ""}>${label}</button>`;
@@ -17,12 +17,15 @@ const GAM = (() => {
   /* The one sentence on what is looked at. */
   const LOOKS = "While this is on, Device Center looks every 5 seconds at the names of the programs you have running, and of a game from Steam at its number. It compares them with your games and keeps, shows and logs nothing else.";
   const HAND = "By hand only: the device may store this";
+  /* What is not stored, and what happens when a device forgets it during a game. */
+  const AGAIN = "This is not stored in the device. If it sleeps or is switched off during the game, it is set again when it wakes. A change you make with a button of the device just before it sleeps cannot be told from that.";
   const NOTHERE = "In this Flatpak, Device Center cannot see which programs run, so nothing changes with a game. The packages on the download page can.";
 
   const said = k => ({
     run: banner("info", "Hades is running.", "3 of 3 set at 20:14. They go back when it ends."),
     part: banner("warn", "Hades is running.", "2 of 3 set. Studio Cans is not connected, so Noise control was not changed."),
     two: banner("info", "Hades is running.", "3 of 3 set at 20:14. SuperTuxKart runs too: the game that was started last counts."),
+    woke: banner("info", "Hades is running.", "3 of 3 set at 20:14. They go back when it ends. Basilisk V3 Pro was away and got its values again at 20:52."),
     back: banner("info", "Hades has ended.", "Everything is back as it was, at 21:40. Each device confirmed it."),
     going: `<div class="group">${spin("Hades has ended. Putting back: 1 of 3…")}</div>`,
     kept: banner("info", "Hades has ended.", "Back as it was, but for DPI now on Basilisk V3 Pro: you changed that yourself."),
@@ -34,7 +37,7 @@ const GAM = (() => {
 
   const list = k => `${head("Games")}${said(k) || ""}
     ${lead("What your mouse, keyboard and headset do while a game runs. When it ends, the values from before go back.")}
-    <div class="group">${line("Hades", `3 settings on Basilisk V3 Pro and Studio Cans${["run", "part", "two"].includes(k) ? " · running" : ""}`, "", { to: "one" })}${line("SuperTuxKart", "1 setting on Basilisk V3 Pro · off", "", { to: "one" })}</div>
+    <div class="group">${line("Hades", `3 settings on Basilisk V3 Pro and Studio Cans${["run", "part", "two", "woke"].includes(k) ? " · running" : ""}`, "", { to: "one" })}${line("SuperTuxKart", "1 setting on Basilisk V3 Pro · off", "", { to: "one" })}</div>
     <div class="chk-actions">${go("pick", "Add a game", "primary")}</div>
     <p class="footnote">They stay on while the game runs, also when another window is in front. When two of them run, the one that was started last counts. Meanwhile scenes do not switch by the program in front.</p>`;
 
@@ -54,10 +57,10 @@ const GAM = (() => {
 
   const MOUSE = (sw) => grp("Basilisk V3 Pro", [
     line("DPI now", "800", tick(true, "DPI now")), line("Light: logo", "One colour, red", tick(true, "Light: logo")),
-    line("Polling rate", HAND, val("1000 Hz"), { dim: true })], "Set for now only: the mouse forgets it when it is switched off or sleeps.");
+    line("Polling rate", HAND, val("1000 Hz"), { dim: true })], AGAIN);
   const make = k => `${head(k === "again" ? "Hades" : "Hollow Knight")}${lead("Set your devices now the way you want them in the game, then choose what to take over. You can set them back afterwards.")}
-    ${k === "newnone" ? grp("Basilisk V3 Pro", [line("Nothing to choose", "This mouse may store everything it is told, so nothing can change with a game.", val("—"), { dim: true })]) : MOUSE()}
-    ${k === "newnone" ? "" : grp("G502 X", [line("DPI now", "One of the steps in the mouse: 400, 800, 1600, 3200", tick(false, "DPI now of G502 X")), line("Profile in use", "2", tick(false, "Profile in use"))])}
+    ${k === "newnone" ? grp("Basilisk V3 Pro", [line("Nothing to choose", "This device may store everything it is told, so nothing can change with a game.", val("—"), { dim: true })]) : MOUSE()}
+    ${k === "newnone" ? "" : grp("G502 X", [line("DPI now", "One of the steps in the mouse: 400, 800, 1600, 3200", tick(false, "DPI now of G502 X")), line("Profile in use", "2", tick(true, "Profile in use"))], "The profile brings its own values for the rest of this device.")}
     ${k === "newnone" ? "" : grp("Studio Cans", [line("Noise control", "Noise cancelling", tick(true, "Noise control")), line("Equalizer", HAND, val("Bass boost"), { dim: true })])}
     <p class="footnote">Left out: Arctis 7+ is off or out of reach.</p>
     <div class="chk-actions">${go("one", "Save", "primary")}${go("list", "Cancel", "")}</div>`;
@@ -65,7 +68,7 @@ const GAM = (() => {
   const one = k => `${head("Hades")}${said(k === "oneon" ? "run" : k) || ""}
     <div class="group" style="margin-top:14px">${line("Change with this game", k === "one" ? "Off. Until you turn it on, Device Center does not look at what runs." : "On when Hades starts, back when it has ended", k === "flatpak" ? val("—") : tick(k !== "one", "Change with this game"))}</div>
     <p class="footnote">${k === "flatpak" ? NOTHERE : LOOKS}</p>
-    ${grp("Basilisk V3 Pro", [line("DPI now", "", val("800")), line("Light: logo", "", val("One colour, red"))], "Set for now only: the mouse forgets it when it is switched off or sleeps. As far as we know, nobody has tried this with Device Center yet.")}
+    ${grp("Basilisk V3 Pro", [line("DPI now", "", val("800")), line("Light: logo", "", val("One colour, red"))], AGAIN)}
     ${grp("Studio Cans", [line("Noise control", "", val("Noise cancelling"))], "Noise control changes at most once in 30 seconds this way, and what you change yourself stays.")}
     ${k === "del" ? `<div class="group" style="margin-top:14px">${line("Remove Hades?", "The game stays on your computer. Your devices stay as they are.", `<span class="row-actions">${go("oneon", "Keep")}${go("list", "Remove")}</span>`)}</div>` : `<div class="chk-actions">${go("again", "Set again from the devices", "")}${go("del", "Remove…", "")}</div>`}`;
 
@@ -86,7 +89,7 @@ const GAM = (() => {
     "gm-pick": ["Add: which game", V("pick")], "gm-pick-reading": ["Add: looking", V("pickread")], "gm-pick-none": ["Add: none found", V("picknone")], "gm-once": ["Add: start it once", V("once")], "gm-once-found": ["Add: what was started", V("oncefound")],
     "gm-new": ["What the devices do", V("new")], "gm-new-none": ["Nothing can change with a game", V("newnone")],
     "gm-one": ["A game, off", V("one")], "gm-one-on": ["A game, on and running", V("oneon")], "gm-one-delete": ["Remove?", V("del")], "gm-one-flatpak": ["A game, in the Flatpak", V("flatpak")],
-    "gm-run": ["It runs", V("run")], "gm-run-part": ["It runs, a device is away", V("part")], "gm-run-two": ["Two run", V("two")], "gm-unsaved": ["The old values could not be saved", V("unsaved")],
+    "gm-run": ["It runs", V("run")], "gm-run-part": ["It runs, a device is away", V("part")], "gm-run-two": ["Two run", V("two")], "gm-run-again": ["The mouse slept and got its values again", V("woke")], "gm-unsaved": ["The old values could not be saved", V("unsaved")],
     "gm-going": ["It ended: putting back", V("going")], "gm-back": ["Back as it was", V("back")], "gm-kept": ["The person changed something", V("kept")], "gm-away": ["A device is away", V("away")], "gm-failed": ["Not confirmed", V("failed")], "gm-crash": ["After a crash", V("crash")]
   };
   const inOne = () => /^(pick|once|new|again|one|del|flatpak)/.test(at());

@@ -395,6 +395,8 @@ pub struct State {
     pub reads: Vec<DeviceId>,
     pub read_ends: Option<Result<(), ApiError>>,
     pub sets: Vec<InputSetting>,
+    /// Whether a change is in the list at once, as the device says it afterwards.
+    pub applies: bool,
     pub set_ends: Option<Result<WriteOutcome, ApiError>>,
     pub check_ends: Option<Result<dc_api::check::Report, ApiError>>,
     pub key_reads: usize,
@@ -450,8 +452,17 @@ impl InputService for Fake {
         Box::new(move || state.lock().unwrap().read_ends.clone())
     }
 
-    fn set(&self, _id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
-        self.0.lock().unwrap().sets.push(setting);
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        let mut now = self.0.lock().unwrap();
+        if now.applies {
+            let field = setting.field();
+            for s in now.list.iter_mut().filter(|s| s.peripheral.id == id) {
+                let said = read(WriteState::Confirmed(setting.clone()));
+                *s = with(s.clone(), field, said);
+            }
+        }
+        now.sets.push(setting);
+        drop(now);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
     }

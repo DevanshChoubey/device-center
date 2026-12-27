@@ -1986,7 +1986,7 @@ list of stages without two of its buttons, and two sentences about the helper pr
 
 **Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).
 
-## Games (proposed 2026-12-27)
+## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `games.js`; states `#scene=gm-*`, group "Games" of the state list; pictures `review/games-*.png`. What was found about systems and devices: `docs/research/games.md`. No approved scene changes.
 
@@ -1999,7 +1999,7 @@ A game is a scene with one difference: the values from before go back. So it has
 | Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
 | What the devices do | `gm-new`, `-none` |
 | One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
-| It runs | `gm-run`, `-part`, `-two`, `gm-unsaved` |
+| It runs | `gm-run`, `-part`, `-two`, `-again`, `gm-unsaved` |
 | It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
 
 - **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.
@@ -2008,5 +2008,7 @@ A game is a scene with one difference: the values from before go back. So it has
   still runs, they stay on.
 - **What the person changed meanwhile stays.** It is named.
 - **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
+- **A device that slept or was off during the game** has the value from before again. When it is back and says so, it gets the game's value once more, at most 6 times in an hour for a device. Not when the person changed it: here, or on
+  the device as far as that was seen (the device is read every 2 minutes while the game is on). When the device was not seen to be away, nothing is set. Only for what is known not to be stored.
 - **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
 - **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.

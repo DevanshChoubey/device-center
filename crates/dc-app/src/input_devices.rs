@@ -671,6 +671,15 @@ impl InputHub {
         runs(false) || runs(true)
     }
 
+    /// How the last such reading ended, while nobody took it.
+    #[must_use]
+    pub(crate) fn aside_ended(&self, id: DeviceId) -> Option<&Result<(), ApiError>> {
+        match self.aside.get(&(id, false))? {
+            Aside::Ended(result) => Some(result),
+            Aside::Waits(_) => None,
+        }
+    }
+
     /// How such a reading ended, once.
     pub(crate) fn take_aside(&mut self, id: DeviceId, keys: bool) -> Option<Result<(), ApiError>> {
         match self.aside.remove(&(id, keys))? {

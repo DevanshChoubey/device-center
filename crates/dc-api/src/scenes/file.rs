@@ -8,6 +8,7 @@ use dc_core::DeviceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::game::Sign;
 use super::item::{Item, Reach};
 use super::library::{Group, Library, MAX_SETS, Part, Scene, check};
 use super::words;
@@ -119,6 +120,9 @@ struct RawFile {
     keys: Vec<RawScene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     equalizers: Vec<RawScene>,
+    /// Since 0.1.31. A file without games stays one that older versions read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    games: Vec<RawScene>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     otherwise: Option<String>,
 }
@@ -130,6 +134,8 @@ struct RawScene {
     devices: Vec<RawPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     programs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game: Option<Sign>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_program: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +182,7 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
         (Group::Scenes, raw.scenes),
         (Group::Keys, raw.keys),
         (Group::Equalizers, raw.equalizers),
+        (Group::Games, raw.games),
     ] {
         if sets.len() > MAX_SETS {
             return Err(FileError::TooMany { what: "scenes" });
@@ -238,6 +245,7 @@ fn scene_of(raw: RawScene) -> Result<Scene, FileError> {
             .map(part)
             .collect::<Result<_, _>>()?,
         programs: raw.programs,
+        game: raw.game,
         by_program: raw.by_program,
         shortcut: raw.shortcut,
     })
@@ -283,6 +291,7 @@ fn raw_of(scene: &Scene, kind: Kind) -> Option<RawScene> {
         name: scene.name.clone(),
         devices,
         programs: scene.programs.clone(),
+        game: scene.game.clone(),
         by_program: scene.by_program && kind == Kind::Local,
         shortcut: scene.shortcut.filter(|_| kind == Kind::Local),
     })
@@ -306,6 +315,7 @@ impl Library {
             scenes: sets(Group::Scenes),
             keys: sets(Group::Keys),
             equalizers: sets(Group::Equalizers),
+            games: sets(Group::Games),
             otherwise: self.otherwise.clone().filter(|_| kind == Kind::Local),
         };
         // Plain data with text keys: it always has a text.
@@ -393,7 +403,7 @@ fn same(a: &Scene, b: &Scene) -> bool {
             .map(|p| (p.reach, p.model.clone(), p.items.clone()))
             .collect()
     };
-    a.programs == b.programs && what(a) == what(b)
+    a.programs == b.programs && a.game == b.game && what(a) == what(b)
 }
 
 /// What taking a set would do.
@@ -432,5 +442,10 @@ pub fn lines(set: &Scene) -> Vec<String> {
     if !set.programs.is_empty() {
         all.push(format!("Programs: {}", set.programs.join(", ")));
     }
+    all.extend(
+        set.game
+            .iter()
+            .map(|g| format!("While it runs: {}", g.words())),
+    );
     all
 }

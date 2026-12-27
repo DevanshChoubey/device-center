@@ -105,6 +105,30 @@ fn a_file_is_shown_first_and_taken_only_when_asked() {
     assert!(list.contains("Office") && list.contains("Razer Basilisk V3 Pro: DPI now: 1000"));
 }
 
+/// A game in a file is listed with what it does, is off, and is not put on from here.
+#[test]
+fn a_game_is_listed_and_left_to_the_app() {
+    let env = Env::new();
+    let text_of = FROM_ANOTHER.replace("\"scenes\"", "\"games\"").replace(
+        "{ \"name\": \"Office\",",
+        "{ \"name\": \"Hades\", \"game\": { \"steam\": { \"number\": 1145360, \"folder\": \"Hades\" } },",
+    );
+    let text_of = text_of.replace(
+        "{ \"name\": \"Game\",",
+        "{ \"name\": \"Kart\", \"game\": { \"program\": \"supertuxkart\" },",
+    );
+    let file = env.file("in.json", &text_of);
+    let taken = env.run(&["scene", "import", file.to_str().unwrap(), "--yes"]);
+    assert_eq!(taken.status.code(), Some(0));
+    let list = text(&env.run(&["scene", "list"]));
+    assert!(list.contains("Games") && list.contains("While it runs: Steam, number 1145360"));
+    assert!(list.contains("While it runs: supertuxkart"));
+    assert!(list.contains("Change with this game: off"));
+    let used = env.run(&["scene", "use", "Hades"]);
+    assert_eq!(used.status.code(), Some(2));
+    assert!(text(&used).contains("This is a game."));
+}
+
 #[test]
 fn a_file_with_something_unknown_in_it_is_refused_whole() {
     let env = Env::new();

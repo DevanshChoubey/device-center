@@ -648,10 +648,19 @@ fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
 /// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes, which can follow the
 /// program in front once the person wants that.
 fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
+    use dc_api::desktop::running::{Running, Started};
     let changed = waker.repaint();
     core.watch_programs_with(Box::new(move || {
         dc_api::desktop::front::Front::start(std::sync::Arc::clone(&changed))
     }));
+    let (changed, since) = (waker.repaint(), waker.repaint());
+    core.watch_games_with(
+        Box::new(move |signs: Vec<dc_api::scenes::Sign>| {
+            let signs = signs.iter().map(Into::into).collect();
+            Running::start(signs, std::sync::Arc::clone(&changed))
+        }),
+        Box::new(move || Started::since_now(std::sync::Arc::clone(&since))),
+    );
     let Some(dir) = dir else { return core };
     let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());
     let mut core = core.with_sound_presets(presets);

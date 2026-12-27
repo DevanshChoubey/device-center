@@ -131,6 +131,7 @@ fn shown(
     for (title, groups) in [
         (super::HEAD, &[Group::Scenes][..]),
         (KEYS_AND_EQUALIZERS, &[Group::Keys, Group::Equalizers][..]),
+        (crate::screens::games::HEAD, &[Group::Games][..]),
     ] {
         let sets: Vec<_> = all.iter().filter(|i| groups.contains(&i.group)).collect();
         if sets.is_empty() {

@@ -11,8 +11,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 
 use dc_api::Repaint;
+use dc_api::desktop::games::{InstalledGame, installed};
+use dc_api::desktop::programs::NoList;
+use dc_api::input_devices::InputSetting;
 use dc_api::scenes::{
-    self, FileError, Found, Group, Item, Library, Part, Place, Run, Scene, StoreError,
+    self, FileError, Found, Group, Held, Item, Library, Part, Place, Run, Scene, Sign, StoreError,
 };
 use dc_core::{DeviceId, Timestamp};
 
@@ -27,6 +30,14 @@ pub enum ScenesPage {
     New,
     /// Taking some from a file.
     Import,
+    /// The games.
+    Games,
+    /// Adding a game: which one.
+    PickGame,
+    /// The same, by starting it once.
+    StartGame,
+    /// The game that was clicked.
+    Game,
 }
 
 /// Whether the scenes are there.
@@ -73,6 +84,8 @@ pub struct Draft {
     pub chosen: BTreeSet<(DeviceId, String)>,
     /// The scene it replaces, when one is set again.
     pub again: Option<String>,
+    /// The game it is for, in [`Group::Games`].
+    pub game: Option<Sign>,
     /// Why it was not kept.
     pub refused: Option<FileError>,
 }
@@ -82,6 +95,13 @@ impl Draft {
     pub fn offered<'a>(&self, place: &'a Place) -> Vec<&'a Found> {
         match self.group {
             Group::Scenes => place.found.iter().collect(),
+            Group::Games => {
+                // The steps would come and go with the one in use: where a device tells both, a game has the resolution.
+                let dpi = place.found.iter().any(|f| f.now.as_ref().is_ok_and(is_dpi));
+                let all = place.found.iter();
+                all.filter(|f| !(dpi && f.now.as_ref().is_ok_and(is_stages)))
+                    .collect()
+            }
             Group::Keys => place.keys.iter().collect(),
             Group::Equalizers => {
                 let all = place.found.iter();
@@ -94,12 +114,14 @@ impl Draft {
     /// The scene of what was chosen, as the devices say it now: a value that is gone since is not in it.
     pub fn scene(&self, places: &[Place]) -> Scene {
         let mut scene = Scene::new(self.name.trim().to_owned());
+        scene.game.clone_from(&self.game);
         for place in places {
             let chosen = |f: &&&Found| self.chosen.contains(&(place.id, f.title.clone()));
             let items: Vec<Item> = self
                 .offered(place)
                 .iter()
                 .filter(chosen)
+                .filter(|f| self.group != Group::Games || goes_by_itself(f))
                 .filter_map(|f| f.now.as_ref().ok().cloned())
                 .collect();
             if !items.is_empty() {
@@ -113,6 +135,27 @@ impl Draft {
         }
         scene
     }
+}
+
+/// Whether a game, or the program in front, may change this: the device is known not to store it.
+#[must_use]
+pub fn goes_by_itself(found: &Found) -> bool {
+    let now = found.now.as_ref();
+    now.is_ok_and(|item| item.memory(found.kept).by_program())
+}
+
+fn is_dpi(item: &Item) -> bool {
+    matches!(item, Item::Input(InputSetting::Dpi(_)))
+}
+
+fn is_stages(item: &Item) -> bool {
+    matches!(item, Item::Input(InputSetting::DpiStages(_)))
+}
+
+/// Whether it chooses a profile of the device, which brings its own values for the rest.
+#[must_use]
+pub fn is_profile(item: &Item) -> bool {
+    matches!(item, Item::Input(InputSetting::Profile(_)))
 }
 
 /// Taking scenes from a file.
@@ -142,10 +185,15 @@ enum Job {
     Take(String),
     /// A file that was dropped on the window.
     TakePath(PathBuf),
+    /// The values from before a game.
+    Hold(Option<Held>),
+    Games,
 }
 
 enum Done {
-    Loaded(Result<Library, StoreError>),
+    Loaded(Result<Library, StoreError>, Option<Held>),
+    Held(bool),
+    Games(Result<Vec<InstalledGame>, NoList>),
     Saved(bool),
     Exported(Option<String>),
     Found(Vec<String>),
@@ -175,6 +223,12 @@ pub struct SceneHub {
     pub(crate) note: Option<Note>,
     pub(crate) run: Option<Run>,
     pub(crate) ended: Option<Ended>,
+    /// What the disk held of a game when the app started, once.
+    held: Option<Option<Held>>,
+    /// How the writings of what is held ended, in order.
+    holds: Vec<bool>,
+    /// The games that are installed, once they were looked for.
+    games: Option<Result<Vec<InstalledGame>, NoList>>,
     /// The scene the tray's lines stand for, by number; a number is never given to another name.
     names: Vec<String>,
 }
@@ -194,6 +248,9 @@ impl Default for SceneHub {
             note: None,
             run: None,
             ended: None,
+            held: Some(None),
+            holds: Vec::new(),
+            games: None,
             names: Vec::new(),
         }
     }
@@ -205,7 +262,15 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Done {
         StoreError::File(_) => tracing::warn!("a file of scenes was not taken"),
     };
     match job {
-        Job::Load => Done::Loaded(scenes::load(dir).inspect_err(kind)),
+        Job::Load => Done::Loaded(
+            scenes::load(dir).inspect_err(kind),
+            scenes::load_held(dir).inspect_err(kind).ok().flatten(),
+        ),
+        Job::Hold(held) => {
+            let kept = scenes::save_held(dir, held.as_ref());
+            Done::Held(kept.inspect_err(kind).is_ok())
+        }
+        Job::Games => Done::Games(installed()),
         Job::Save(library) => Done::Saved(scenes::save(dir, &library).inspect_err(kind).is_ok()),
         Job::Export(day, library) => Done::Exported(downloads().and_then(|to| {
             scenes::export_into(&to, &day, &library)
@@ -269,6 +334,7 @@ impl SceneHub {
                 thread: Some(thread),
             }),
             kept: Kept::Reading,
+            held: None,
             ..Self::default()
         }
     }
@@ -376,6 +442,45 @@ impl SceneHub {
         Some(out)
     }
 
+    /// What the disk held of a game when the app started, once.
+    pub(crate) fn take_held(&mut self) -> Option<Option<Held>> {
+        self.held.take()
+    }
+
+    /// Has the values from before a game written. How that ended is in [`Self::take_holds`].
+    pub(crate) fn hold(&mut self, held: Option<Held>) {
+        if self.disk.is_none() {
+            // As the scenes then: kept while the app runs.
+            self.holds.push(true);
+        } else if !self.ask(Job::Hold(held)) {
+            self.holds.push(false);
+        }
+    }
+
+    pub(crate) fn take_holds(&mut self) -> Vec<bool> {
+        std::mem::take(&mut self.holds)
+    }
+
+    /// Has the installed games looked for.
+    pub(crate) fn find_games(&mut self) {
+        self.games = None;
+        if !self.ask(Job::Games) {
+            self.games = Some(Err(NoList::Nothing));
+        }
+    }
+
+    /// The installed games; `None` while they are looked for.
+    #[must_use]
+    pub fn found_games(&self) -> Option<&Result<Vec<InstalledGame>, NoList>> {
+        self.games.as_ref()
+    }
+
+    /// Shows these as the installed games (tests).
+    #[cfg(feature = "test-seams")]
+    pub fn show_games(&mut self, games: Option<Result<Vec<InstalledGame>, NoList>>) {
+        self.games = games;
+    }
+
     /// Writes the file for others into the Downloads folder.
     pub(crate) fn export(&mut self, day: String) {
         self.note = None;
@@ -478,11 +583,18 @@ impl SceneHub {
 
     fn done(&mut self, done: Done) {
         match done {
-            Done::Loaded(Ok(library)) => {
-                self.library = library;
-                self.kept = Kept::Ready;
+            Done::Loaded(library, held) => {
+                self.held = Some(held);
+                match library {
+                    Ok(library) => {
+                        self.library = library;
+                        self.kept = Kept::Ready;
+                    }
+                    Err(error) => self.kept = Kept::Failed(error),
+                }
             }
-            Done::Loaded(Err(error)) => self.kept = Kept::Failed(error),
+            Done::Held(kept) => self.holds.push(kept),
+            Done::Games(found) => self.games = Some(found),
             Done::Saved(true) => {
                 if self.note == Some(Note::NotSaved) {
                     self.note = None;

@@ -91,6 +91,7 @@ pub mod confirm;
 pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
+pub mod games;
 pub mod headphones;
 pub mod headset;
 mod hero;

@@ -29,7 +29,7 @@ use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::one_colour::OneColour;
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{InputSub, Route, SubPage};
-use crate::scenes::SceneHub;
+use crate::scenes::{SceneHub, ScenesPage};
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
@@ -53,6 +53,7 @@ const MINUTE_MS: i64 = 60_000;
 pub mod actions;
 mod batteries;
 mod find;
+mod games;
 mod music;
 mod notices;
 mod one_colour;
@@ -191,6 +192,7 @@ pub struct AppCore {
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
     programs: programs::Programs,
+    games: games::Games,
     /// The presets stored in the headphones.
     sound_presets: SoundPresets,
     /// The forgets in flight and the last one each device refused.
@@ -285,6 +287,7 @@ impl AppCore {
             actions: crate::actions::ActionHub::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
+            games: games::Games::default(),
             // No folder here: a test gives its own, the app the real one.
             sound_presets: SoundPresets::default(),
             forgets: Forgets::new(),
@@ -507,7 +510,9 @@ impl AppCore {
             // Before the scenes: one can ask the same device next, and then its answer is gone.
             | self.tick_one_colour()
             | self.tick_actions()
+            | self.tick_game_answers(&writes)
             | self.tick_scenes(&writes)
+            | self.tick_games()
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -518,6 +523,9 @@ impl AppCore {
             repaint_after = repaint_after.min(due);
         }
         if let Some(due) = self.programs_due_in() {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
+        }
+        if let Some(due) = self.games_due_in() {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(due) = self.sound_presets_due() {
@@ -1375,6 +1383,9 @@ impl AppCore {
                 self.buds_trials.leave_page();
                 self.checks.leave();
             }
+            if self.route == Route::Scenes(ScenesPage::StartGame) {
+                self.leave_started();
+            }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
             }
@@ -1553,6 +1564,10 @@ impl AppCore {
             } else {
                 CloseStep::Wait
             };
+        }
+        // What a game changed goes back while the devices are still connected.
+        if self.close_games() {
+            return CloseStep::Wait;
         }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.
         if self.poll_boot() {

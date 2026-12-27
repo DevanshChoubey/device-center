@@ -557,6 +557,75 @@ fn the_file_for_others_has_no_id_and_nothing_of_this_computer() {
     assert_eq!(back.keys[0].parts[0].items, [copy_key()]);
 }
 
+/// "Hades" of Steam, on this computer's mouse, switched on.
+fn games() -> Library {
+    let mut library = Library::default();
+    let mut hades = scene("Hades", vec![mouse_part(7, vec![dpi(800)])]);
+    hades.game = Some(Sign::Steam {
+        number: 1_145_360,
+        folder: "Hades".to_owned(),
+    });
+    hades.by_program = true;
+    library.keep(Group::Games, hades).unwrap();
+    library
+}
+
+#[test]
+fn a_game_travels_with_its_number_and_comes_in_switched_off() {
+    let mine = games();
+    let here = parse(mine.to_text(Kind::Local).as_bytes(), Kind::Local);
+    assert_eq!(here, Ok(mine.clone()));
+    let text = mine.to_text(Kind::ForOthers);
+    assert!(!text.contains("\"id\"") && !text.contains("by_program"));
+    let sent = parse(text.as_bytes(), Kind::ForOthers).unwrap();
+    let mut other = Library::default();
+    assert_eq!(other.take_in(&sent, &|_, _| true), Ok(1));
+    let game = other.get(Group::Games, "Hades").unwrap();
+    assert_eq!(
+        (game.game.as_ref(), game.by_program),
+        (mine.games[0].game.as_ref(), false)
+    );
+    assert!(lines(game).contains(&"While it runs: Steam, number 1145360".to_owned()));
+    // One without games is still a file that versions before them read.
+    assert!(!library().to_text(Kind::ForOthers).contains("games"));
+}
+
+#[test]
+fn a_strange_game_in_a_file_is_refused() {
+    let text = games().to_text(Kind::ForOthers);
+    let with = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}: {text}");
+        parse(text.replacen(from, to, 1).as_bytes(), Kind::ForOthers)
+    };
+    let folder = "\"folder\": \"Hades\"";
+    assert_eq!(with("1145360", "0"), Err(FileError::BadProgram));
+    let path = with(folder, "\"folder\": \"/home/somebody/Hades\"");
+    assert_eq!(path, Err(FileError::BadProgram));
+    assert_eq!(
+        with(folder, "\"where\": \"Hades\""),
+        Err(FileError::UnknownField)
+    );
+    // A game among the scenes, and a scene among the games.
+    assert_eq!(with("\"games\"", "\"scenes\""), Err(FileError::NotOurs));
+    let mut plain = games();
+    plain.games[0].game = None;
+    let plain = plain.to_text(Kind::ForOthers);
+    assert_eq!(
+        parse(plain.as_bytes(), Kind::ForOthers),
+        Err(FileError::NotOurs)
+    );
+}
+
+#[test]
+fn a_game_gets_a_name_that_fits_and_that_no_other_game_has() {
+    let library = games();
+    assert_eq!(library.name_for_game("Portal 2"), "Portal 2");
+    assert_eq!(library.name_for_game("Hades"), "Hades 2");
+    assert_eq!(library.name_for_game("\u{200B} "), "Game");
+    let long = library.name_for_game(&"x".repeat(100));
+    assert!(super::valid_name(&long));
+}
+
 #[test]
 fn a_device_without_a_known_model_stays_out_of_the_file() {
     let mut library = Library::default();
