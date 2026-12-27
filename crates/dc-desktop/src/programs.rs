@@ -83,6 +83,18 @@ pub fn installed() -> Result<Vec<Installed>, NoList> {
     Ok(all)
 }
 
+/// The entries with the category `Game` that the menu shows: the name of each, and its command.
+#[cfg(target_os = "linux")]
+pub(crate) fn games() -> Vec<(String, Vec<String>)> {
+    system::games()
+}
+
+/// Every app of this Mac: its name and where it is.
+#[cfg(target_os = "macos")]
+pub(crate) fn apps() -> Vec<(String, PathBuf)> {
+    system::apps()
+}
+
 /// How the program with this id is started.
 pub(crate) fn call(id: &str) -> Result<Call, OpenError> {
     // An id from a file never leads out of the folders of the programs.
@@ -153,6 +165,26 @@ mod system {
 
     /// The entries of `folders` that the desktop's menu shows.
     pub(super) fn list(folders: &[PathBuf], here: &Here) -> Vec<Installed> {
+        let all = entries(folders, here).into_iter();
+        all.map(|(id, name, _, _)| Installed { name, id }).collect()
+    }
+
+    /// Those of them that are games, with their commands.
+    pub(super) fn games() -> Vec<(String, Vec<String>)> {
+        games_in(&folders(), &Here::now())
+    }
+
+    pub(super) fn games_in(folders: &[PathBuf], here: &Here) -> Vec<(String, Vec<String>)> {
+        let all = entries(folders, here).into_iter();
+        all.filter(|(_, _, entry, _)| entry.is_game())
+            .filter_map(|(_, name, entry, path)| Some((name, entry.command(&path, here)?)))
+            .collect()
+    }
+
+    /// The id, the name, the entry and its file.
+    type Shown = (String, String, entry::Entry, PathBuf);
+
+    fn entries(folders: &[PathBuf], here: &Here) -> Vec<Shown> {
         let mut seen = std::collections::BTreeSet::new();
         let mut all = Vec::new();
         for folder in folders {
@@ -163,8 +195,10 @@ mod system {
                 if !seen.insert(id.clone()) {
                     continue;
                 }
-                if let Some(name) = entry::read(&path).and_then(|e| e.listed(here)) {
-                    all.push(Installed { name, id });
+                if let Some(entry) = entry::read(&path)
+                    && let Some(name) = entry.listed(here)
+                {
+                    all.push((id, name, entry, path));
                 }
             }
         }
@@ -254,6 +288,12 @@ mod system {
         by_file(&folders(), "app")
     }
 
+    pub(super) fn apps() -> Vec<(String, PathBuf)> {
+        let all = folders().into_iter().flat_map(|f| super::files(&f, "app"));
+        all.filter_map(|(short, path)| Some((short.file_stem()?.to_str()?.to_owned(), path)))
+            .collect()
+    }
+
     pub(super) fn call(id: &str) -> Result<Call, OpenError> {
         let path = find(&folders(), id, "app")?;
         Ok(Call {
@@ -316,6 +356,23 @@ mod tests {
             let why = system::start(&folders, not, &here).err();
             assert_eq!(why, Some(OpenError::NotFound), "{not}");
         }
+    }
+
+    #[test]
+    fn only_entries_of_the_category_game_are_games() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().to_owned();
+        let kart = "Name=Kart\nExec=sh -x %U\nCategories=Game;ArcadeGame;\n";
+        write(&folder, "kart.desktop", kart).unwrap();
+        let files = "Name=Files\nExec=sh\nCategories=Utility;GameTool;\n";
+        write(&folder, "files.desktop", files).unwrap();
+        let hidden = "Name=Quiet\nExec=sh\nNoDisplay=true\nCategories=Game;\n";
+        write(&folder, "quiet.desktop", hidden).unwrap();
+        let games = system::games_in(&[folder], &Here::of("GNOME", "C"));
+        assert_eq!(
+            games,
+            [("Kart".to_owned(), vec!["sh".to_owned(), "-x".to_owned()])]
+        );
     }
 
     #[test]

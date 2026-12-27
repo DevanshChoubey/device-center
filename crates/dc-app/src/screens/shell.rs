@@ -18,7 +18,7 @@ use super::report::ReportIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
-    galaxy_sub, headphones, headset, home, notices, one_colour, scenes, settings, sub,
+    galaxy_sub, games, headphones, headset, home, notices, one_colour, scenes, settings, sub,
 };
 use crate::actions::ActionsPage;
 use crate::core::AppCore;
@@ -431,13 +431,21 @@ pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
         Route::Input(id, InputSub::Macro(_)) => Route::Input(id, InputSub::Macros),
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
         Route::Check(None) | Route::Actions(ActionsPage::List) => Route::Settings,
-        Route::Scenes(page) if page != ScenesPage::List => Route::Scenes(ScenesPage::List),
+        Route::Scenes(page) => match page {
+            ScenesPage::List | ScenesPage::Games => Route::Home,
+            ScenesPage::New if games::is_new(core) => Route::Scenes(ScenesPage::Games),
+            ScenesPage::PickGame | ScenesPage::StartGame | ScenesPage::Game => {
+                Route::Scenes(ScenesPage::Games)
+            }
+            ScenesPage::One | ScenesPage::New | ScenesPage::Import => {
+                Route::Scenes(ScenesPage::List)
+            }
+        },
         Route::Actions(_) => Route::Actions(ActionsPage::List),
         Route::Home
         | Route::Batteries
         | Route::Device(_)
         | Route::Settings
-        | Route::Scenes(_)
         | Route::OneColour
         | Route::AddDevice => Route::Home,
     }
@@ -481,7 +489,11 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
         Route::Device(id) | Route::Sub(id, _) => id,
         // The report about a device that is gone is still the person's.
         Route::Scenes(page) if !core.scenes_page_fits(page) => {
-            core.go(Route::Scenes(ScenesPage::List));
+            core.go(Route::Scenes(if page == ScenesPage::Game {
+                ScenesPage::Games
+            } else {
+                ScenesPage::List
+            }));
             return;
         }
         Route::Actions(page) if !core.actions_page_fits(page) => {

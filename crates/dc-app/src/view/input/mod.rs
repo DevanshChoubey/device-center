@@ -186,6 +186,8 @@ impl Shown {
                 profile_lights: BTreeMap::new(),
                 not_tried: Vec::new(),
                 new_effects: Vec::new(),
+                unstored: Vec::new(),
+                unstored_tried: Vec::new(),
                 light_traits: LightTraits::default(),
                 left_out: None,
             }),

@@ -436,6 +436,7 @@ computer; a device whose model is not known is left out.
 | Member | What it is |
 |---|---|
 | `scenes`, `keys`, `equalizers` | Lists of sets, each with `name`, `devices` and, for a scene, `programs` |
+| `games` | The same for the games, only there when there are some: `name`, `devices` and `game`, which is `{"steam":{"number":620,"folder":"Portal 2"}}` or `{"program":"supertuxkart"}`. Whether one is switched on is not in the file |
 | `devices[].by` | How the device is reached: `bluetooth`, `headset` (a USB dongle) or `input` (mouse or keyboard) |
 | `devices[].model` | The model, as the app names it |
 | `devices[].settings[]` | One setting, as the crates name it. `dcx scene list` without `--json` has them in words |

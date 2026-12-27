@@ -59,6 +59,8 @@ pub(super) enum Mood {
     Pressed,
     /// Nothing comes.
     Silent,
+    /// What it is told to do now it also stores in the profile it uses.
+    Stores,
 }
 
 /// A made-up mouse. What it says is synthetic; the layouts are those of the audit.
@@ -162,6 +164,11 @@ impl Mouse {
             says[0] = 0;
         }
         let at = key(question, a);
+        if self.mood == Mood::Stores && at.1 == 0 {
+            let mut stored = says.clone();
+            stored[0] = self.used;
+            self.says.insert((at.0, self.used, at.2), stored);
+        }
         let old = self.says.insert(at, says.clone()).unwrap();
         self.old = (self.mood == Mood::Slow).then_some((at, old));
         // What the used profile gets is also what the mouse does.

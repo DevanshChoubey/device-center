@@ -22,6 +22,7 @@ mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod front;
+pub mod games;
 pub mod login;
 pub mod mic;
 pub mod notify;
@@ -30,6 +31,7 @@ pub mod output;
 pub mod player;
 pub mod power;
 pub mod programs;
+pub mod running;
 pub mod sandbox;
 pub mod service;
 pub mod shortcuts;

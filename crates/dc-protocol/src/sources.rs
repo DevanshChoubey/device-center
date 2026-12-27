@@ -113,6 +113,11 @@ pub static OFFICIAL: &[Official] = &[
         app: "MCHOSE M HUB (mchose.com.cn)",
         place: "mouseDiffConfig, the entry of the A5 V3",
     },
+    Official {
+        starts: "https://github.com/qmk/qmk_firmware/blob/6edd6171afbf32db7149817868f47aadf6259ebe/quantum/via.c",
+        app: "the published firmware QMK",
+        place: "the handlers of id_custom_set_value and id_custom_save of each light",
+    },
 ];
 
 /// The day the sources of mice, keyboards and gaming headsets were last read.

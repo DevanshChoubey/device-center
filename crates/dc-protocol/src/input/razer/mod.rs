@@ -13,6 +13,7 @@ use settings::Command;
 
 pub mod buttons;
 pub(super) mod dialog;
+pub(super) mod for_now;
 pub(super) mod glance;
 mod has;
 pub mod keyboards;
@@ -320,6 +321,8 @@ impl Conversation for Battery {
     }
 }
 
+#[cfg(test)]
+mod for_now_tests;
 #[cfg(test)]
 mod models_tests;
 #[cfg(test)]

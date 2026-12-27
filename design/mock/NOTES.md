@@ -2041,3 +2041,31 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 - **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
 - **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
 - **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
+
+## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
+
+`games.js`; states `#scene=gm-*`, group "Games" of the state list; pictures `review/games-*.png`. What was found about systems and devices: `docs/research/games.md`. No approved scene changes.
+
+A game is a scene with one difference: the values from before go back. So it has a list of its own, "Games", and uses the words of the scenes for the rest. Not "game profile": "Profile" is what a device has stored.
+
+| What | Scenes |
+|---|---|
+| The row in Settings; the line on Home, only while a game is on or something was not put back | `gm-settings`, `gm-home`, `gm-home-away` |
+| The page | `gm-empty`, `gm-list`, `gm-flatpak` |
+| Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
+| What the devices do | `gm-new`, `-none` |
+| One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
+| It runs | `gm-run`, `-part`, `-two`, `-again`, `gm-unsaved` |
+| It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
+
+- **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.
+- **Only what a device does not store** can be chosen. The rest is listed with "By hand only: the device may store this", so nobody looks for it in vain.
+- **The values from before are on the disk first.** Without that nothing is changed. They go back when the game has ended, when Device Center is closed, and at the next start after a crash, each confirmed. After a restart while the game
+  still runs, they stay on.
+- **What the person changed meanwhile stays.** It is named.
+- **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
+- **A device that slept or was off during the game** has the value from before again. When it is back and says so, it gets the game's value once more, at most 6 times in an hour for a device. Not when the person changed it: here, or on
+  the device as far as that was seen (the device is read every 2 minutes while the game is on). When the device was not seen to be away, nothing is set. Only for what is known not to be stored.
+- **"Nobody is known to have tried this kind of change on this model."** stands under a device where that is so: no real one was seen to take it without storing it. The page of a scene that follows the program in front says it too.
+- **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
+- **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.

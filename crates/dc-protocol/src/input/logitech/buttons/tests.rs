@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use dc_core::Timestamp;
-use dc_core::input::{Dpi, DpiStages, InputSetting, Limits};
+use dc_core::input::{Dpi, DpiStages, InputSetting, Limits, Unstored};
 use dc_core::input_keys::{KeyAction, KeyStroke, MediaKey, MouseButton, MouseFunction};
 use proptest::prelude::*;
 
@@ -15,7 +15,7 @@ use super::super::wire::{
 };
 use super::*;
 use crate::input::settings::{self, Settings};
-use crate::input::{Family, find, guard, keys};
+use crate::input::{Family, find, guard, keys, unstored};
 
 /// What goes wrong when it is written to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -893,3 +893,46 @@ proptest! {
 }
 
 mod more;
+
+#[test]
+fn a_game_chooses_a_step_or_a_profile_and_the_memory_is_never_written() {
+    let mut mouse = Mouse::default();
+    let known = settings_of(&mut mouse);
+    let open = unstored::of(model(), &known);
+    let steps = (InputField::Dpi, Unstored::Steps);
+    assert_eq!(open, [steps]);
+    // One of the steps: function 12 alone.
+    let before = mouse.memory.clone();
+    let to = InputSetting::Dpi(dpi(800));
+    let talk = unstored::change(model(), 1, &known, &to).unwrap();
+    let said = run!(talk, mouse).settings();
+    assert_eq!(value(&said, InputField::Dpi), to);
+    assert_eq!((mouse.step, mouse.did()), (0, vec![0xC]));
+    assert_eq!(mouse.memory, before);
+    // Any other would have to be stored, and so would the rate and the steps.
+    for stored in [
+        InputSetting::Dpi(dpi(850)),
+        InputSetting::PollingRate(500),
+        InputSetting::DpiStages(DpiStages {
+            stages: vec![dpi(400)],
+            active: 0,
+        }),
+    ] {
+        assert!(!unstored::takes(model(), &known, &stored));
+        assert!(unstored::change(model(), 1, &known, &stored).is_none());
+    }
+}
+
+#[test]
+fn what_stores_a_profile_ends_a_change_that_must_not_be_stored() {
+    let mut mouse = Mouse::default();
+    let mut copy = copy_of(&mut mouse);
+    let known = settings_of(&mut mouse);
+    let to = InputSetting::Dpi(dpi(850));
+    let stores = settings::change_stored(model(), 1, &known, &to, &mut copy, rested()).unwrap();
+    let before = mouse.memory.clone();
+    let end = run!(unstored::checked(stores), mouse).settings();
+    assert_eq!(mouse.did(), [0_u8; 0]);
+    assert_eq!(mouse.memory, before);
+    assert!(end.values.iter().all(|(_, value)| value.is_err()));
+}

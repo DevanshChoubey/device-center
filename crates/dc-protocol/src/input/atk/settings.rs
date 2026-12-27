@@ -338,6 +338,7 @@ impl Dialog for Talk {
             not_tried,
             new_effects: Vec::new(),
             stored: None,
+            unstored: Vec::new(),
         }
     }
 

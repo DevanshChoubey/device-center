@@ -248,7 +248,8 @@ fn a_brightness_the_keyboard_rounds_is_confirmed_as_it_says_it() {
 }
 
 // `09` writes the memory of the keyboard (QMK 0.18.17, `quantum/via.c` L332-L341), and each change of the light ends with it.
-// That nobody showed such a change to be there after unplugging does not mean that nothing was written.
+// That nobody showed such a change to be there after unplugging does not mean that nothing was written. A program and a game send
+// the change without it.
 #[test]
 fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
     use crate::scenes::{By, Do, Item, Part, Reach, Run, Scene, places};
@@ -266,7 +267,7 @@ fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
             _ => None,
         })
         .expect("the light is read");
-    let items = vec![Item::Input(dim.clone()), in_green(&light)];
+    let items = vec![Item::Input(dim), in_green(&light)];
     let mut scene = Scene::new("Game".to_owned());
     scene.parts.push(Part {
         reach: Reach::Input,
@@ -274,17 +275,21 @@ fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
         id: Some(r.id),
         items,
     });
+    let mut set = 0;
     let mut run = Run::new(&scene, &here(), By::Program);
     assert_eq!(run.due(&here(), &|_| false), [Do::Read(r.id)]);
     run.was_read(r.id, &Ok(()));
     while let [Do::Set(id, Item::Input(setting))] = &run.due(&here(), &|_| false)[..] {
-        let answer = r.service.set(*id, setting.clone()).wait();
+        let answer = r.service.set_for_now(*id, setting.clone()).wait();
+        assert_eq!(answer, Ok(WriteOutcome::Confirmed));
         run.answered(*id, &answer);
+        set += 1;
     }
     assert_eq!(r.keyboard.with(|k| k.kept), 0, "the memory was written");
-    assert!(run.done() && run.nothing_to_do(), "{:?}", run.steps());
+    assert_eq!((run.done(), set), (true, 2), "{:?}", run.steps());
     // A person's own change is still kept, once.
-    let set = r.service.set(r.id, dim).wait();
+    let by_hand = InputSetting::Brightness(zone, 100);
+    let set = r.service.set(r.id, by_hand).wait();
     assert_eq!(
         (set, r.keyboard.with(|k| k.kept)),
         (Ok(WriteOutcome::Confirmed), 1)

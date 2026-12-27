@@ -10,7 +10,7 @@ use proptest::prelude::*;
 use super::super::read::{colour, nearest};
 use super::super::{MESSAGE, MODEL};
 use super::*;
-use crate::input::settings;
+use crate::input::{settings, unstored};
 
 const ZONE: LightZone = LightZone::Keys;
 
@@ -525,4 +525,51 @@ fn a_colour_that_was_read_goes_back_to_the_same_one_or_a_hair_beside() {
         }
     }
     assert_eq!(nearest(Colour { r: 0, g: 0, b: 0 }), None);
+}
+
+/// A change of a game: what was sent for it.
+fn for_now(board: &mut Board, setting: &InputSetting) -> (Result<InputSetting, ReadError>, bool) {
+    let known = board.known();
+    let dialog = unstored::change(&MODEL, 0, &known, setting).unwrap();
+    let dialog = board.hold(dialog);
+    let value = dialog.settings().values.remove(0).1;
+    (value, dialog.taken_as().is_some())
+}
+
+#[test]
+fn a_change_that_is_gone_with_the_power_never_sends_what_keeps_it() {
+    // The last versions, and the only light of a version before 11.
+    for (channel, zone) in [(3, ZONE), (2, LightZone::Below), (0, LightZone::Whole)] {
+        let mut board = Board::other(channel);
+        let kept = board.kept;
+        let half = InputSetting::Brightness(zone, 50);
+        assert_eq!(for_now(&mut board, &half), (Ok(half.clone()), true));
+        let one = Light {
+            effect: LightEffect::Static,
+            colour: Some(RED),
+            speed: None,
+        };
+        let red = InputSetting::Light(zone, one);
+        assert_eq!(for_now(&mut board, &red), (Ok(red.clone()), true));
+        // Three writes or more, all of them `07`.
+        assert!(board.sent.len() >= 3);
+        assert!(board.sent.iter().all(|sent| sent[0] == 7), "{channel}");
+        assert_eq!(board.kept, kept);
+        // By hand it is kept, as before.
+        assert!(board.change(&InputSetting::Brightness(zone, 20)).1);
+        assert_eq!(board.sent.last().unwrap()[0], 9);
+    }
+}
+
+#[test]
+fn the_command_that_keeps_a_light_ends_a_change_that_must_not_be_kept() {
+    let mut board = Board::new();
+    let known = board.known();
+    let half = InputSetting::Brightness(ZONE, 50);
+    let usual = settings::change(&MODEL, 0, &known, &half).unwrap();
+    let dialog = board.hold(unstored::checked(usual));
+    assert_eq!(board.sent, [[7, 3, 1, 127]]);
+    // What it has now is not known, and it does not count as done.
+    assert_eq!(dialog.settings().values[0].1, Err(ReadError::NotReadYet));
+    assert_eq!(dialog.taken_as(), None);
 }

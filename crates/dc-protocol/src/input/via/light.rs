@@ -57,6 +57,8 @@ pub(in crate::input) struct Change {
     now: Vec<Value>,
     /// Whether the light is what was asked for, and is kept if it was changed.
     taken: bool,
+    /// Whether it is kept: not, when it is to be gone with the power.
+    keeps: bool,
 }
 
 /// Which light `field` is of, by what the keyboard offers.
@@ -135,7 +137,14 @@ impl Change {
             before: Vec::new(),
             now: Vec::new(),
             taken: false,
+            keeps: true,
         })
+    }
+
+    /// The same change, never kept: the firmware changes the light in its working memory (`super::super::unstored`).
+    pub(in crate::input) fn for_now(mut self) -> Self {
+        self.keeps = false;
+        self
     }
 
     /// Whether the light is what was asked for.
@@ -236,6 +245,10 @@ impl Change {
                 }
                 if self.step == Step::After {
                     if self.is_as_asked() {
+                        if !self.keeps {
+                            self.taken = true;
+                            return None;
+                        }
                         self.step = Step::Keep;
                         return Some(Ask::SaveLight(self.form));
                     }
@@ -318,6 +331,7 @@ impl Dialog for Change {
             values: vec![(self.offer.field, self.value().ok_or(ReadError::NoReply))],
             not_tried: Vec::new(),
             stored: None,
+            unstored: Vec::new(),
         }
     }
 

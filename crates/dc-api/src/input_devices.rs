@@ -40,7 +40,7 @@ pub(crate) use backups::keys_in_copies;
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightTraits, LightZone, Limits, NEVER_FREED, Offer, WheelMode,
+    LightTraits, LightZone, Limits, NEVER_FREED, Offer, Unstored, WheelMode,
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
@@ -213,11 +213,19 @@ pub struct InputSettings {
     pub not_tried: Vec<InputField>,
     /// The effects of its lights nobody was seen to choose on this model, though others were.
     pub new_effects: Vec<LightEffect>,
+    /// The settings that can be changed without the device storing them ([`InputDevices::set_for_now`]), and how. What is in no
+    /// such list may be stored.
+    pub unstored: Vec<(InputField, Unstored)>,
+    /// Those of them that somebody is known to have changed so on this model.
+    pub unstored_tried: Vec<InputField>,
     /// What is particular about its lights.
     pub light_traits: LightTraits,
     /// What its sister has and is neither asked nor shown here, as a sentence.
     pub left_out: Option<&'static str>,
 }
+
+/// Why a change was taken back that the device was not to store: from then on it may be made by hand only.
+pub const STORED_ALL_THE_SAME: &str = dc_protocol::input::unstored::MOVED;
 
 enum Order {
     Listed(Completer<()>),
@@ -232,6 +240,7 @@ enum Order {
     Set {
         id: DeviceId,
         setting: InputSetting,
+        lasts: settings::Lasts,
         done: Completer<WriteOutcome>,
     },
     Check {
@@ -294,6 +303,8 @@ struct Shared {
     /// What was sent to devices that never say how they are set, and which can keep what was changed.
     unread: Mutex<BTreeMap<DeviceId, unread::Notes>>,
     extras: Mutex<extras::Table>,
+    /// What a device stored although it was not to ([`STORED_ALL_THE_SAME`]): that is changed by hand only while this program runs.
+    stored: Mutex<BTreeSet<(DeviceId, InputField)>>,
     /// The device whose page is open.
     followed: Mutex<Option<DeviceId>>,
     /// How many orders wait for the thread.
@@ -400,6 +411,7 @@ impl InputDevices {
             trials: Mutex::default(),
             unread: Mutex::default(),
             extras: Mutex::default(),
+            stored: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
@@ -483,11 +495,34 @@ impl InputDevices {
     /// is answered with [`ApiError::WritePending`], and nothing is sent.
     #[must_use]
     pub fn set(&self, id: DeviceId, setting: InputSetting) -> Ticket<WriteOutcome> {
+        self.set_that_lasts(id, setting, settings::Lasts::Usual)
+    }
+
+    /// The same in the form that the device does not store, so that it is gone when the device loses power: for a game, or for the
+    /// program in front, which may ask for it many times a day. [`ApiError::Refused`] for what is not known to have such a form
+    /// ([`InputSettings::unstored`]). A device that stored it all the same gets its old value again; then the answer is
+    /// [`ApiError::Refused`] with [`STORED_ALL_THE_SAME`].
+    #[must_use]
+    pub fn set_for_now(&self, id: DeviceId, setting: InputSetting) -> Ticket<WriteOutcome> {
+        self.set_that_lasts(id, setting, settings::Lasts::UntilNoPower)
+    }
+
+    fn set_that_lasts(
+        &self,
+        id: DeviceId,
+        setting: InputSetting,
+        lasts: settings::Lasts,
+    ) -> Ticket<WriteOutcome> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
         }
         let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
-        self.order(Order::Set { id, setting, done });
+        self.order(Order::Set {
+            id,
+            setting,
+            lasts,
+            done,
+        });
         ticket
     }
 
@@ -699,8 +734,13 @@ impl Worker {
                 }
                 done.complete(read);
             }
-            Order::Set { id, setting, done } => {
-                let outcome = self.set(id, &setting);
+            Order::Set {
+                id,
+                setting,
+                lasts,
+                done,
+            } => {
+                let outcome = self.set(id, &setting, lasts);
                 // Refused can mean that another profile is in use.
                 let refused = matches!(outcome, Err(ApiError::Refused { .. }));
                 if setting.field() == InputField::Profile || refused {
@@ -918,6 +958,8 @@ mod tests_one_colour;
 mod tests_one_entry;
 #[cfg(test)]
 mod tests_razer;
+#[cfg(test)]
+mod tests_scenes;
 #[cfg(test)]
 mod tests_settings;
 #[cfg(test)]

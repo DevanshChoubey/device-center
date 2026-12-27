@@ -153,6 +153,12 @@ impl Entry {
         self.name(here).filter(|_| shown)
     }
 
+    /// Whether the menu has it among the games.
+    pub(super) fn is_game(&self) -> bool {
+        let list = self.0.get("Categories").map_or("", String::as_str);
+        list.split(';').any(|c| c == "Game")
+    }
+
     /// The folder it wants to be started in.
     pub(super) fn folder(&self) -> Option<PathBuf> {
         let folder = PathBuf::from(self.get("Path")?);

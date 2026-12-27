@@ -119,10 +119,12 @@ pub enum SceneIntent {
     Shortcut(bool),
     /// Something about switching by program.
     Programs(programs::ProgramIntent),
+    /// Something about the games.
+    Game(super::games::GameIntent),
 }
 
 /// The intent of the shell for `intent`.
-fn ask(intent: SceneIntent) -> Intent {
+pub(super) fn ask(intent: SceneIntent) -> Intent {
     Intent::Scene(intent)
 }
 
@@ -138,8 +140,14 @@ pub fn show(
     match page {
         ScenesPage::List => list(ui, core, svgs, pal),
         ScenesPage::One => one(ui, core, svgs, pal),
+        ScenesPage::New if super::games::is_new(core) => {
+            super::games::make::show(ui, core, svgs, pal)
+        }
         ScenesPage::New => make::show(ui, core, svgs, pal),
         ScenesPage::Import => import::show(ui, core, svgs, pal),
+        ScenesPage::Games | ScenesPage::PickGame | ScenesPage::StartGame | ScenesPage::Game => {
+            super::games::show(ui, core, page, svgs, pal)
+        }
     }
 }
 
@@ -206,8 +214,8 @@ pub(super) fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
 pub fn holds(group: Group, scene: &Scene, devices: &[String]) -> String {
     let n = scene.len();
     let what = match (group, n) {
-        (Group::Scenes, 1) => "1 setting".to_owned(),
-        (Group::Scenes, _) => format!("{n} settings"),
+        (Group::Scenes | Group::Games, 1) => "1 setting".to_owned(),
+        (Group::Scenes | Group::Games, _) => format!("{n} settings"),
         (Group::Keys, 1) => "1 key".to_owned(),
         (Group::Keys, _) => format!("{n} keys"),
         (Group::Equalizers, _) => "Equalizer".to_owned(),
@@ -528,6 +536,8 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
         });
         if place.is_none() {
             footnote_of(ui, &not_here(part, &places), pal);
+        } else if scene.by_program && untried(&part.items, place) {
+            footnote_of(ui, UNTRIED, pal);
         }
     }
     if kind == Group::Keys {
@@ -553,7 +563,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
 }
 
 /// Why a part of a scene cannot be put on here.
-fn not_here(part: &dc_api::scenes::Part, places: &[Place]) -> String {
+pub(super) fn not_here(part: &dc_api::scenes::Part, places: &[Place]) -> String {
     match meant(part, places) {
         Meant::Several => "There are several devices of this model here, so it is not known which one is meant. Set the \
                            scene again from the devices."
@@ -562,7 +572,7 @@ fn not_here(part: &dc_api::scenes::Part, places: &[Place]) -> String {
     }
 }
 
-fn item_row(
+pub(super) fn item_row(
     ui: &mut Ui,
     kind: Group,
     item: &Item,
@@ -573,8 +583,9 @@ fn item_row(
     let title = item_title(item, place);
     let value = dc_api::scenes::value(item);
     // Only a scene can go by program; the keys say it once for all of them.
-    let sub =
-        (kind == Group::Scenes && memory(item, place) == Memory::MayBeStored).then_some(BY_HAND);
+    let sub = (matches!(kind, Group::Scenes | Group::Games)
+        && memory(item, place) == Memory::MayBeStored)
+        .then_some(BY_HAND);
     let line = RowSpec {
         value: Some(&value),
         ..spec(&title, sub)
@@ -586,7 +597,19 @@ fn item_row(
 fn memory(item: &Item, place: Option<&Place>) -> Memory {
     let title = item_title(item, place);
     let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
-    item.memory(found.and_then(|f| f.kept))
+    item.memory(found.and_then(|f| f.kept(item)))
+}
+
+/// Under what goes by itself, where nobody is known to have tried it.
+pub const UNTRIED: &str = "Nobody is known to have tried this kind of change on this model.";
+
+/// Whether [`UNTRIED`] is to be said of one of `items`.
+pub(super) fn untried(items: &[Item], place: Option<&Place>) -> bool {
+    items.iter().any(|item| {
+        let title = item_title(item, place);
+        let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
+        memory(item, place) == Memory::NotStored && found.is_some_and(|f| !f.tried_for_now)
+    })
 }
 
 /// What an item is called on its device.

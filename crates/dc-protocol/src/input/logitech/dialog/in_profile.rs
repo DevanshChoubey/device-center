@@ -80,6 +80,13 @@ impl Talk {
         if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(offer).cloned()
             && let Some((at, mut steps)) = used
         {
+            if self.for_now {
+                let step = steps.iter().position(|s| *s == dpi.x);
+                if let Some(step) = step.and_then(|s| u8::try_from(s).ok()) {
+                    self.line.use_step(step)?;
+                }
+                return Ok(AFTER);
+            }
             if let Some(step) = steps.get_mut(at) {
                 *step = dpi.x;
             }

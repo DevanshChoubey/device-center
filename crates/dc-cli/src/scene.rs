@@ -30,7 +30,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// What to do with the scenes.
 #[derive(Debug, Subcommand)]
 pub(crate) enum SceneCommand {
-    /// Every scene, and every set of keys and equalizer, with what it sets.
+    /// Every scene, set of keys, equalizer and game, with what it sets. The app puts the settings of a game on while it runs.
     List,
     /// Put one on: sends each change once and waits for its device to confirm it.
     Use {
@@ -82,6 +82,7 @@ const fn heading(group: Group) -> &'static str {
         Group::Scenes => "Scenes",
         Group::Keys => "Keys",
         Group::Equalizers => "Equalizers",
+        Group::Games => "Games",
     }
 }
 
@@ -126,6 +127,10 @@ fn list(library: &Library, as_json: bool) -> Result<u8, Failure> {
             for line in scenes::lines(set) {
                 say(&format!("    {line}"))?;
             }
+            if group == Group::Games {
+                let on = if set.by_program { "on" } else { "off" };
+                say(&format!("    Change with this game: {on}"))?;
+            }
         }
     }
     if !any {
@@ -141,12 +146,19 @@ fn find<'a>(
     name: &str,
     kind: Option<SceneKind>,
 ) -> Result<&'a Scene, Failure> {
+    // A game is put on by the app alone, which also puts the values from before back.
+    let is_game = kind.is_none() && library.get(Group::Games, name).is_some();
     let groups = Group::ALL
         .into_iter()
+        .filter(|g| *g != Group::Games)
         .filter(|g| kind.is_none_or(|k| k.group() == *g));
     let found: Vec<&Scene> = groups.filter_map(|g| library.get(g, name)).collect();
     match found.as_slice() {
         [one] => Ok(one),
+        [] if is_game => Err(Failure::new(
+            USAGE,
+            "This is a game. Device Center puts its settings on while it runs, and the values from before back.",
+        )),
         [] => Err(Failure::new(
             USAGE,
             "There is no scene of this name. `dcx scene list` shows them.",
@@ -370,5 +382,6 @@ const fn one_of(group: Group) -> &'static str {
         Group::Scenes => "scene",
         Group::Keys => "keys",
         Group::Equalizers => "equalizer",
+        Group::Games => "game",
     }
 }

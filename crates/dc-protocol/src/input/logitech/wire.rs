@@ -191,6 +191,8 @@ const THUMB_SET: u16 = 0xF06A;
 const LIGHT_INFO: u16 = 0xF070;
 const LIGHT_ZONE: u16 = 0xF071;
 const LIGHT_EFFECT_INFO: u16 = 0xF072;
+/// Where a change of a light says whether it is stored, in the long report: after four bytes and twelve parameters.
+const KEEP_AT: usize = 16;
 const LIGHT_GET: u16 = 0xF073;
 const LIGHT_SET: u16 = 0xF074;
 const BRIGHT_INFO: u16 = 0xF080;
@@ -1247,6 +1249,17 @@ fn shortened(bytes: &[u8]) -> Option<Vec<u8>> {
 pub fn command_of_feature(feature: u16, bytes: &[u8]) -> Option<u16> {
     let stretched = || exact_command(feature, &shortened(bytes)?);
     exact_command(feature, bytes).or_else(stretched)
+}
+
+/// Whether the change `command` with these bytes stores nothing in the device: it chooses a step or a profile that is stored already,
+/// it is a light whose last byte says "volatile", or a brightness, of which the device says itself that it does not store it.
+pub(in crate::input) fn is_not_stored(command: u16, bytes: &[u8]) -> bool {
+    match command {
+        LEVEL_SET | PROFILE_SET | BRIGHT_SET => true,
+        LIGHT_SET => bytes.get(KEEP_AT) == Some(&0),
+        // An open list: every other number may store something.
+        _ => false,
+    }
 }
 
 fn exact_command(feature: u16, bytes: &[u8]) -> Option<u16> {

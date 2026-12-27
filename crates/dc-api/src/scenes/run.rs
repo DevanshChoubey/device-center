@@ -14,6 +14,7 @@ use dc_core::DeviceId;
 use super::item::{Item, Memory, Reach};
 use super::library::{Part, Scene};
 use super::place::{Meant, Place, meant};
+use super::play::HeldItem;
 use super::words;
 use crate::input_devices::InputSetting;
 use crate::{ApiError, WriteOutcome};
@@ -25,6 +26,19 @@ pub enum By {
     Hand,
     /// The program in front.
     Program,
+    /// A game that started or ended ([`Play`](super::Play)).
+    Game,
+}
+
+impl By {
+    /// Whether no person asks for it: then what a device may store stays as it is, and so does what the person changed.
+    #[must_use]
+    pub const fn itself(self) -> bool {
+        match self {
+            Self::Hand => false,
+            Self::Program | Self::Game => true,
+        }
+    }
 }
 
 /// What to do next.
@@ -92,6 +106,8 @@ pub struct Step {
 pub struct Run {
     name: String,
     by: By,
+    /// See [`Run::back`].
+    back: bool,
     steps: Vec<Step>,
     /// Mice and keyboards to read before their next change.
     to_read: BTreeSet<DeviceId>,
@@ -126,6 +142,7 @@ impl Run {
         let mut run = Self {
             name: scene.name.clone(),
             by,
+            back: false,
             steps: Vec::new(),
             to_read: BTreeSet::new(),
             reading: BTreeSet::new(),
@@ -136,6 +153,47 @@ impl Run {
             run.add(part, places);
         }
         run
+    }
+
+    /// Starts putting back what a game changed: each value goes back only where the device still has the one of the game.
+    pub(super) fn back(name: &str, held: &[HeldItem], places: &[Place]) -> Self {
+        let mut run = Self::new(&Scene::new(name.to_owned()), &[], By::Game);
+        run.back = true;
+        // The last one first: what was set before it may have decided where it went.
+        for one in held.iter().rev() {
+            let place = places.iter().find(|p| p.id == one.id);
+            let away = place.map_or(Some("is not here"), |p| p.away);
+            run.steps.push(Step {
+                id: Some(one.id),
+                device: place.map_or_else(|| one.device.clone(), |p| p.name.clone()),
+                title: words::title(&one.before),
+                item: one.before.clone(),
+                before: Some(one.now.clone()),
+                state: away.map_or(State::Waiting, |why| State::Not(Why::Away(why))),
+            });
+            if away.is_none() && matches!(one.before, Item::Input(_)) {
+                run.to_read.insert(one.id);
+            }
+        }
+        run
+    }
+
+    /// Starts giving a device the values of a game again that it forgot: only where it says the ones from before.
+    pub(super) fn again(name: &str, held: &[&HeldItem], places: &[Place]) -> Self {
+        let turned = |i: &&HeldItem| HeldItem {
+            before: i.now.clone(),
+            now: i.before.clone(),
+            ..(*i).clone()
+        };
+        let turned: Vec<HeldItem> = held.iter().rev().map(turned).collect();
+        Self::back(name, &turned, places)
+    }
+
+    /// Nothing more is sent: what waits was not set, with this reason.
+    pub(super) fn give_up(&mut self, error: &ApiError) {
+        for step in self.steps.iter_mut().filter(|s| s.state == State::Waiting) {
+            step.state = State::Not(Why::Refused(error.to_string()));
+        }
     }
 
     fn add(&mut self, part: &Part, places: &[Place]) {
@@ -203,7 +261,7 @@ impl Run {
     pub fn only_waits(&self) -> bool {
         let sent = self.steps.iter().any(|s| s.state == State::Sent);
         let mut waiting = self.steps.iter().filter(|s| s.state == State::Waiting);
-        self.by == By::Program
+        self.by.itself()
             && !sent
             && self.reading.is_empty()
             && waiting.all(|s| s.id.is_some_and(|id| self.resting.contains(&id)))
@@ -256,16 +314,16 @@ impl Run {
                 step.state = State::Set;
                 continue;
             }
-            let memory = step.item.memory(now.and_then(|f| f.kept));
-            if by == By::Program && !memory.by_program() {
+            let memory = step.item.memory(now.and_then(|f| f.kept(&step.item)));
+            if by.itself() && !memory.by_program() {
                 step.state = State::Not(Why::ByHandOnly);
                 continue;
             }
-            if by == By::Program && self.alone.contains(&id) {
+            if by.itself() && self.alone.contains(&id) {
                 step.state = State::Not(Why::LeftAlone);
                 continue;
             }
-            if by == By::Program && memory == Memory::Often {
+            if by == By::Game || by == By::Program && memory == Memory::Often {
                 let Some(is) = now.and_then(|f| f.now.as_ref().ok()) else {
                     step.state = State::Not(Why::Away("does not say what it is set to"));
                     continue;
@@ -275,7 +333,7 @@ impl Run {
                     step.state = State::Not(Why::Changed);
                     continue;
                 }
-                if resting {
+                if resting && memory == Memory::Often {
                     continue;
                 }
             }
@@ -314,8 +372,9 @@ impl Run {
             Ok(WriteOutcome::NotConfirmed) => State::Not(Why::NotConfirmed),
             Err(error) => State::Not(Why::Refused(error.to_string())),
         };
-        // One mode can switch another: that is not the person's doing.
-        for step in self.steps.iter_mut().filter(|s| s.id == Some(id)) {
+        // One mode can switch another: that is not the person's doing. On the way back it is told by what the game had set.
+        let back = self.back;
+        for step in self.steps.iter_mut().filter(|s| s.id == Some(id) && !back) {
             step.before = None;
         }
         // Another profile has other values for the rest.
@@ -361,7 +420,7 @@ impl Run {
     /// Whether the program that asked for it could change nothing: all of it is for the person to put on.
     #[must_use]
     pub fn nothing_to_do(&self) -> bool {
-        self.by == By::Program && self.count().1 == 0
+        self.by.itself() && self.count().1 == 0
     }
 
     /// "4 of 5 set".

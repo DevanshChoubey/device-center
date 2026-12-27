@@ -19,6 +19,8 @@ pub(super) enum Mood {
     Forgetful,
     /// It takes a change of the profile, answers this many questions about that, and then falls asleep.
     AsleepAfter(u8),
+    /// What it is to do only now it also stores in the profile it uses.
+    StoresAll,
 }
 
 pub(super) struct State {
@@ -121,8 +123,13 @@ impl State {
             }
             _ if command & 0x80 == 0 => {
                 self.writes = self.writes.saturating_add(1);
-                if self.mood == Mood::Well {
+                if matches!(self.mood, Mood::Well | Mood::StoresAll) {
                     let at = place(command | 0x80, &a);
+                    if self.mood == Mood::StoresAll && at.1 == 0 {
+                        let mut stored = a.clone();
+                        stored[0] = self.profile;
+                        self.says.insert((at.0, self.profile, at.2), stored);
+                    }
                     let mut kept = a;
                     if at.0 == 0x0F82 {
                         kept[0] = 0;
@@ -429,4 +436,56 @@ fn a_change_that_a_sleeping_mouse_never_got_is_refused_with_the_reason() {
     assert_eq!(ended, Err(ApiError::Refused { reason }));
     assert!(matches!(before, Some(WriteState::Confirmed(_))));
     assert_eq!(r.value(InputField::Dpi), before);
+}
+
+const DPI: InputField = InputField::Dpi;
+
+fn dpi(value: u16) -> InputSetting {
+    InputSetting::Dpi(Dpi { x: value, y: value })
+}
+
+/// The resolution that is stored in the first profile.
+fn stored_dpi(mouse: &Mouse) -> Vec<u8> {
+    mouse.with(|m| m.says[&(0x0485, 1, 0)][1..3].to_vec())
+}
+
+#[test]
+fn a_change_for_a_game_is_confirmed_and_no_profile_has_it() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    let open: Vec<_> = r.settings().unstored.iter().map(|(f, _)| *f).collect();
+    assert!(
+        open.contains(&DPI) && open.contains(&WHEEL_LIGHT),
+        "{open:?}"
+    );
+    assert!(!open.contains(&InputField::PollingRate));
+    let before = stored_dpi(&r.0);
+    let set = r.1.set_for_now(r.2, dpi(1600)).wait();
+    assert_eq!(set, Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.value(DPI), Some(WriteState::Confirmed(dpi(1600))));
+    assert_eq!((r.0.with(|m| m.writes), stored_dpi(&r.0)), (1, before));
+    // The polling rate is always stored: nothing goes out for it.
+    let rate = r.1.set_for_now(r.2, InputSetting::PollingRate(500)).wait();
+    assert!(matches!(rate, Err(ApiError::Refused { .. })), "{rate:?}");
+    assert_eq!(r.0.with(|m| m.writes), 1);
+}
+
+#[test]
+fn a_mouse_that_stores_it_all_the_same_is_changed_by_hand_only_from_then_on() {
+    let r = rig();
+    r.0.with(|m| m.mood = Mood::StoresAll);
+    r.1.read_settings(r.2).wait().unwrap();
+    let set = r.1.set_for_now(r.2, dpi(1600)).wait();
+    let reason = STORED_ALL_THE_SAME;
+    assert_eq!(set, Err(ApiError::Refused { reason }));
+    // The change, and the old value.
+    assert_eq!(r.0.with(|m| m.writes), 2);
+    assert_eq!(stored_dpi(&r.0), [0x03, 0x20]);
+    r.1.read_settings(r.2).wait().unwrap();
+    assert!(r.settings().unstored.iter().all(|(f, _)| *f != DPI));
+    let again = r.1.set_for_now(r.2, dpi(1600)).wait();
+    assert!(matches!(again, Err(ApiError::Refused { .. })), "{again:?}");
+    assert_eq!(r.0.with(|m| m.writes), 2);
+    // By hand it goes on as before.
+    assert_eq!(r.set(dpi(1600)), Ok(WriteOutcome::Confirmed));
 }
