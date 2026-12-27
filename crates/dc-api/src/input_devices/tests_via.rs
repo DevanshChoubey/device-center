@@ -14,6 +14,8 @@ use super::*;
 const COLS: usize = 5;
 
 pub(super) struct State {
+    /// Of the protocol. Up to 10 the light has no channel.
+    version: u8,
     /// Four layers of five keys.
     codes: [u16; 4 * COLS],
     /// Brightness, effect, speed, colour.
@@ -35,6 +37,7 @@ impl Keyboard {
             *key = code;
         }
         let state = State {
+            version: 12,
             codes,
             light: [[255, 0], [1, 0], [128, 0], [0, 255]],
             kept: 0,
@@ -54,7 +57,7 @@ impl State {
         let mut answer = sent.to_vec();
         let at = |s: &[u8]| usize::from(s[2]) * COLS + usize::from(s[4]);
         match sent[1] {
-            1 => answer[3] = 12,
+            1 => answer[3] = self.version,
             0x11 => answer[2] = 4,
             0x12 => {
                 let from = usize::from(sent[3]) / 2;
@@ -80,7 +83,13 @@ impl State {
             8 if sent[2] == 3 => {
                 answer[4..6].copy_from_slice(&self.light[usize::from(sent[3]) - 1]);
             }
-            9 if sent[2] == 3 => self.kept += 1,
+            7 if self.version < 11 && sent[2] >= 0x80 => {
+                self.light[usize::from(sent[2]) - 0x80] = [sent[3], sent[4]];
+            }
+            8 if self.version < 11 && sent[2] >= 0x80 => {
+                answer[3..5].copy_from_slice(&self.light[usize::from(sent[2]) - 0x80]);
+            }
+            9 if sent[2] == 3 || self.version < 11 => self.kept += 1,
             _ => answer[1] = 0xFF,
         }
         answer
@@ -236,4 +245,62 @@ fn a_brightness_the_keyboard_rounds_is_confirmed_as_it_says_it() {
     let value = settings.values[&InputField::Brightness(zone)].value();
     let as_it_is = InputSetting::Brightness(zone, 49);
     assert_eq!(value, Some(&dc_core::WriteState::Confirmed(as_it_is)));
+}
+
+// `09` writes the memory of the keyboard (QMK 0.18.17, `quantum/via.c` L332-L341), and each change of the light ends with it.
+// That nobody showed such a change to be there after unplugging does not mean that nothing was written.
+#[test]
+fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
+    use crate::scenes::{By, Do, Item, Part, Reach, Run, Scene, places};
+    let r = rig(KB03);
+    r.keyboard.with(|k| k.version = 9);
+    r.service.read_settings(r.id).wait().unwrap();
+    let zone = LightZone::Whole;
+    let dim = InputSetting::Brightness(zone, 0);
+    let here = || places(&[], &[], &r.service.snapshots());
+    let light = here()[0]
+        .found
+        .iter()
+        .find_map(|f| match &f.now {
+            Ok(item @ Item::Input(InputSetting::Light(..))) => Some(item.clone()),
+            _ => None,
+        })
+        .expect("the light is read");
+    let items = vec![Item::Input(dim.clone()), in_green(&light)];
+    let mut scene = Scene::new("Game".to_owned());
+    scene.parts.push(Part {
+        reach: Reach::Input,
+        model: None,
+        id: Some(r.id),
+        items,
+    });
+    let mut run = Run::new(&scene, &here(), By::Program);
+    assert_eq!(run.due(&here(), &|_| false), [Do::Read(r.id)]);
+    run.was_read(r.id, &Ok(()));
+    while let [Do::Set(id, Item::Input(setting))] = &run.due(&here(), &|_| false)[..] {
+        let answer = r.service.set(*id, setting.clone()).wait();
+        run.answered(*id, &answer);
+    }
+    assert_eq!(r.keyboard.with(|k| k.kept), 0, "the memory was written");
+    assert!(run.done() && run.nothing_to_do(), "{:?}", run.steps());
+    // A person's own change is still kept, once.
+    let set = r.service.set(r.id, dim).wait();
+    assert_eq!(
+        (set, r.keyboard.with(|k| k.kept)),
+        (Ok(WriteOutcome::Confirmed), 1)
+    );
+}
+
+/// The light in another colour.
+fn in_green(item: &crate::scenes::Item) -> crate::scenes::Item {
+    let crate::scenes::Item::Input(InputSetting::Light(zone, light)) = item else {
+        panic!("not a light");
+    };
+    let green = dc_core::input::Colour { r: 0, g: 255, b: 0 };
+    assert_ne!(light.colour, Some(green));
+    let colour = Some(green);
+    crate::scenes::Item::Input(InputSetting::Light(
+        *zone,
+        dc_core::input::Light { colour, ..*light },
+    ))
 }

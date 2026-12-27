@@ -5,6 +5,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Fixed
+
+- A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
+  of a Logitech mouse, because nobody says where the mouse keeps it. Both are now set by hand only, as the page of the scene says. Not checked on a real device.
+
 ## 0.1.30
 
 Settings that are not certain can now be tried on your own device, some devices that never say how they are set can be sent settings, and there are
