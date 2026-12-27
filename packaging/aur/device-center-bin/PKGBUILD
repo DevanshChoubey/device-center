@@ -1,7 +1,7 @@
 # Maintainer: Device Center contributors <https://github.com/DevanshChoubey/device-center>
 # Version, checksums and .SRCINFO are written by scripts/aur.py of the project.
 pkgname=device-center-bin
-pkgver=0.1.29
+pkgver=0.1.30
 pkgrel=1
 pkgdesc='Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line'
 arch=('x86_64' 'aarch64')
@@ -24,8 +24,8 @@ conflicts=('device-center')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/device-center_${pkgver}_amd64.deb")
 source_aarch64=("$url/releases/download/v$pkgver/device-center_${pkgver}_arm64.deb")
-sha256sums_x86_64=('ee0aa7fead276742ea669b1c4dbe2f086229f735d941a749715c4b18100c58a3')
-sha256sums_aarch64=('487f80132d7e5082c4578a4ca13eb7328bc3704cba7f24574e54b0647e77e07f')
+sha256sums_x86_64=('f8020109983471276da30bd61a12981129df9078d47909967ba02a8623b9f6dc')
+sha256sums_aarch64=('52b3ba29c484f51c56588f48dc39f9ea9a50f5d4c02ad00c2601dd7a2fa14fd1')
 
 package() {
   # The .deb is the release file that also holds the desktop file and the icons. makepkg has
