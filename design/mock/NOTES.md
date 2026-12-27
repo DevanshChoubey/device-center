@@ -2013,3 +2013,23 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **No ready sets:** the only numbers found are those of the maker's older keyboards.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
+
+## What else a key can do (proposed 2026-12-27)
+
+`magnetic.js`, group "Mice and keyboards: what else a key can do", scenes `in-more*`. A page of its own, reached from a row in the group "Keys" of the keyboard's page, "Second jobs", and only for models on
+which a source says what these jobs do. Values are made up. Pictures: `review/in-more*.png`.
+
+| Job | Also called | Scenes |
+|---|---|---|
+| Nothing more | | `in-more` |
+| Last key wins | Snap Tap, SOCD | `in-more-snap`, `-pick`, `-ready`, `-taken`, `-wait`, `-failed`, `-half`, `-set` |
+| Tap and hold | mod-tap | `in-more-hold` |
+| Stays on | toggle | `in-more-stay` |
+| Second key deeper down | DKS, in one simple form | `in-more-deep` |
+| Several in use; unplugged | | `in-more-several`, `in-more-unplugged` |
+
+- **Choosing a job sends nothing.** "Use it" sends it, and is there only when everything is chosen. "Take it off" makes the key what it was before.
+- **The second key** is chosen in the drawing: "Choose a key…", then a click. The app never asks to press a key, because it does not read what is typed.
+- **Last key wins** always shows the sentence that some games forbid it. Both keys get the job, or neither: when one did not take it the page says so and offers to take it off.
+- **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
+- **The footnote** says that nobody has reported how it feels on the model, as long as that is so.
