@@ -254,8 +254,8 @@ fn adapter_notice(adapter: &AdapterView) -> Option<String> {
             Some("Bluetooth discovery is stuck. Restart Device Center, then try again.".to_owned())
         }
         AdapterView::ServiceUnavailable { error } => Some(format!(
-            "The Bluetooth service is not running. Start it from your system, then try again. \
-             Bluetooth error: {error}."
+            "{} Bluetooth error: {error}.",
+            dc_api::SERVICE_GONE
         )),
         AdapterView::NotOnThisPlatform => Some(
             "Adding devices is not available on this system yet. Pair it in the system Bluetooth \

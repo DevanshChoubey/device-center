@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use dc_api::desktop::running::{Running, RunningState, Started, in_sandbox};
-use dc_api::scenes::{Act, Group, Item, Left, Play, Sign, Stands};
+use dc_api::scenes::{Act, Group, Item, Left, Play, Sign, Standing, Stands};
 use dc_core::DeviceId;
 
 use super::AppCore;
@@ -89,6 +89,13 @@ impl AppCore {
             .play
             .as_ref()
             .map_or(Stands::Nothing, Play::stands)
+    }
+
+    /// What the devices have now of the game that is on.
+    #[must_use]
+    pub fn game_standing(&self) -> Option<Standing> {
+        let play = self.games.play.as_ref()?;
+        play.standing(&self.scene_places())
     }
 
     /// The device that slept during this game and got its values again, by name, and when.
@@ -283,6 +290,11 @@ impl AppCore {
         let page = |page| Some(Route::Scenes(page));
         match intent {
             GameIntent::Pick => {
+                if let Some(waiting) = self.scenes.waiting.take() {
+                    self.scenes.draft = Some(waiting);
+                    self.read_for_draft(Group::Games);
+                    return page(ScenesPage::New);
+                }
                 self.games.search.clear();
                 self.scenes.find_games();
                 return page(ScenesPage::PickGame);

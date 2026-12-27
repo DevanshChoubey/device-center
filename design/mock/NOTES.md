@@ -423,6 +423,8 @@ clicks and follow "Device answer to writes".
 | Shortcuts | Settings, new group | `keys`, `keys-wait`, `keys-set`, `keys-refused`, `keys-own`, `keys-record`, `keys-used`, `keys-os`, `keys-done`, `keys-failed`, `keys-nodev`; proposed (G122): `keys-muted`, `keys-mutefail`, `keys-connected`, `keys-connectfail`, `keys-unclear`, `keys-nolast`, `keys-nomode`, `keys-nomic`, `keys-taken`, `keys-forget`, `keys-ownset`, `keys-twice`, `keys-setfail`, `keys-words` |
 | Command line | Settings, new group | `dcx-other`, `dcx-failed` (the normal state is in `settings`) |
 
+**The Bluetooth service does not run (approved by the coordinator 2026-12-27, for the owner).** `connect-noservice`: "**The Bluetooth service of this computer is not running.** Devices show up again when it is.", with no button: nothing here starts the service, and no command is shown. The line goes by itself when the service runs again. It stands only where "Bluetooth is off" and "no adapter" do; Home has no place for it. "Add a device" (`bt-unavailable`) has the same words, and so has `dcx`.
+
 **Connect copy added after approval (approved by the coordinator 2026-12-05; the owner may revise; gap G111).** `connect-noadapter`: "**No Bluetooth adapter found.** Nothing was connected. Device Center needs a Bluetooth adapter to connect devices." with "Open Bluetooth settings". `disconnected-unseen`: "**You disconnected it.** Device Center does not reconnect it by itself." when no time is known. The "Try again" button after a failed connect has the accessible name "Try again to connect {name} to this computer" (its title stays "Connect {name} to this computer"); Connect's accessible name is its title.
 
 **Tray, alert and login copy added after approval (approved by the coordinator 2026-12-05; the owner may revise; gap G111).** Settings rows on a system or in a run with no backend (Linux, Windows and macOS have one; a replay has none), each with a dash and no switch: `tray-os` "Device Center cannot show a tray icon on this system yet.", `login-os` "Device Center cannot open at login on this system yet.", `alerts-os` "Device Center cannot show notifications on this system yet." The tray popover's foot gains "Quit" after "Settings…". `alert-case`: "{name}: case battery is low" / "{n}% left, reported at hh:mm." `alert-read`: a reading the app asked for, rather than one the device sent by itself, says "read at hh:mm." in place of "reported at hh:mm.".
@@ -2055,7 +2057,7 @@ A game is a scene with one difference: the values from before go back. So it has
 | Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
 | What the devices do | `gm-new`, `-none` |
 | One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
-| It runs | `gm-run`, `-part`, `-two`, `-again`, `gm-unsaved` |
+| It runs | `gm-run`, `-part`, `-two`, `-again`, `-hand`, `-gone` (these two approved 2026-12-27 by the coordinator, under the owner's delegation), `gm-unsaved` |
 | It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
 
 - **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.
@@ -2063,6 +2065,8 @@ A game is a scene with one difference: the values from before go back. So it has
 - **The values from before are on the disk first.** Without that nothing is changed. They go back when the game has ended, when Device Center is closed, and at the next start after a crash, each confirmed. After a restart while the game
   still runs, they stay on.
 - **What the person changed meanwhile stays.** It is named.
+- **While it runs, only what the devices have now is counted as set.** A device that went away since, and what the person changed, are named (`gm-run-hand`, `gm-run-gone`), on Home too.
+- **A game that is being added waits** while the person sets a device on its page: "Add a game" leads back to it, until Cancel or the end of the app.
 - **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
 - **A device that slept or was off during the game** has the value from before again. When it is back and says so, it gets the game's value once more, at most 6 times in an hour for a device. Not when the person changed it: here, or on
   the device as far as that was seen (the device is read every 2 minutes while the game is on). When the device was not seen to be away, nothing is set. Only for what is known not to be stored.

@@ -165,6 +165,23 @@ fn adapter_and_device_lookups_map_not_found() {
     }
 }
 
+// The names are those of [`bluez_scan::NOT_RUNNING`]. A service that does not answer may run all the same.
+#[test]
+fn a_service_that_does_not_run_is_told_apart_from_a_missing_adapter() {
+    let named = |name: &str| {
+        let kind = ErrorKind::Internal(InternalErrorKind::DBus(name.to_owned()));
+        map_bluer_error(&err(kind, ""), Stage::Adapter)
+    };
+    for name in [
+        "org.freedesktop.DBus.Error.ServiceUnknown",
+        "org.freedesktop.systemd1.UnitMasked",
+    ] {
+        assert_eq!(named(name), TransportError::ServiceGone);
+    }
+    let silent = named("org.freedesktop.DBus.Error.NoReply");
+    assert!(matches!(silent, TransportError::Os(_)), "{silent:?}");
+}
+
 const A: Address = Address([2, 0, 0, 0, 0, 1]);
 const B: Address = Address([2, 0, 0, 0, 0, 2]);
 

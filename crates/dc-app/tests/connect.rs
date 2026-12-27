@@ -110,6 +110,25 @@ fn connect_btoff_points_to_the_settings() {
     assert_eq!(rig.count(CONNECT), 1);
 }
 
+// derived-doc: design/mock/index.html `fBanner` case "noservice" (approved 2026-12-27 by the coordinator, for the owner). It says no
+// more than is true: once the service runs again the line is gone (rule A1).
+#[test]
+fn without_the_bluetooth_service_the_reason_is_said_until_it_runs_again() {
+    let mut rig = lost_page();
+    rig.with_panel("dc-no-such-panel");
+    rig.service_runs(false);
+    rig.click(CONNECT);
+    rig.advance_ms(500);
+    assert_eq!(request(&rig), Some(LinkRequest::ServiceGone));
+    assert!(rig.has("The Bluetooth service of this computer is not running."));
+    assert!(rig.has("Devices show up again when it is."));
+    assert_eq!((rig.count(CONNECT), rig.count(SETTINGS)), (0, 0));
+    rig.service_runs(true);
+    rig.advance_ms(500);
+    assert_eq!(request(&rig), None);
+    assert_eq!(rig.count(CONNECT), 1);
+}
+
 // derived-doc: design/mock/index.html `fBanner` case "nobackend".
 #[test]
 fn connect_os_says_this_system_cannot_connect() {
@@ -339,6 +358,15 @@ mod snapshots {
     fn connect_btoff() {
         scene("btoff", || {
             answered(lost_page(), CONNECT, LinkAnswer::BluetoothOff)
+        });
+    }
+
+    #[test]
+    fn connect_noservice() {
+        scene("noservice", || {
+            let rig = lost_page();
+            rig.service_runs(false);
+            answered(rig, CONNECT, LinkAnswer::Os)
         });
     }
 

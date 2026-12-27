@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,10 @@ fn on_a_bus_of_its_own(name: &str, test: impl AsyncFnOnce(PathBuf, Bus)) {
 /// A Bluetooth service with one adapter, and one device that is paired and connected as long as `connected`.
 struct Service {
     stop: Arc<AtomicBool>,
+    /// It takes its objects back first.
+    orderly: Arc<AtomicBool>,
+    /// How many calls came in.
+    calls: Arc<AtomicUsize>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -91,6 +95,8 @@ impl Service {
     fn start(connected: bool) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stops = Arc::clone(&stop);
+        let (orderly, calls) = (Arc::<AtomicBool>::default(), Arc::<AtomicUsize>::default());
+        let (goes_orderly, counts) = (Arc::clone(&orderly), Arc::clone(&calls));
         let bus = Connection::new_system().unwrap();
         let named = bus.request_name("org.bluez", false, true, true).unwrap();
         assert_eq!(named, RequestNameReply::PrimaryOwner);
@@ -100,15 +106,30 @@ impl Service {
                 let Ok(Some(call)) = bus.channel().blocking_pop_message(wait) else {
                     continue;
                 };
+                counts.fetch_add(1, Ordering::Relaxed);
                 if let Some(answer) = answer(&call, connected) {
                     bus.channel().send(answer).unwrap();
                 }
             }
+            if goes_orderly.load(Ordering::Relaxed) {
+                for message in farewell(connected) {
+                    bus.channel().send(message).unwrap();
+                }
+                bus.channel().flush();
+            }
         });
         Self {
             stop,
+            orderly,
+            calls,
             thread: Some(thread),
         }
+    }
+
+    /// It is stopped by the system: the devices go, then the adapter, then the service itself.
+    fn stop(self) {
+        self.orderly.store(true, Ordering::Relaxed);
+        self.crash();
     }
 
     /// It is gone at once, and says nothing of its objects: as after a crash.
@@ -118,10 +139,32 @@ impl Service {
     }
 }
 
-fn properties(path: &str, connected: bool) -> Option<(&'static str, PropMap)> {
-    fn of<T: RefArg + 'static>(value: T) -> Variant<Box<dyn RefArg>> {
-        Variant(Box::new(value))
+/// What a service says that ends in good order: its objects leave one by one (derived-doc: the D-Bus specification,
+/// `org.freedesktop.DBus.ObjectManager`). Made up: that BlueZ says it in this order was not captured from a real one.
+fn farewell(connected: bool) -> Vec<Message> {
+    let mut all = Vec::new();
+    if connected {
+        let changed = PropMap::from([("Connected".to_owned(), of(false))]);
+        let interface = "org.freedesktop.DBus.Properties";
+        let signal = Message::new_signal(DEVICE, interface, "PropertiesChanged").unwrap();
+        all.push(signal.append3("org.bluez.Device1", changed, Vec::<String>::new()));
     }
+    for (path, interface) in [
+        (DEVICE, "org.bluez.Device1"),
+        (ADAPTER, "org.bluez.Adapter1"),
+    ] {
+        let manager = "org.freedesktop.DBus.ObjectManager";
+        let signal = Message::new_signal("/", manager, "InterfacesRemoved").unwrap();
+        all.push(signal.append2(dbus::Path::from(path), vec![interface]));
+    }
+    all
+}
+
+fn of<T: RefArg + 'static>(value: T) -> Variant<Box<dyn RefArg>> {
+    Variant(Box::new(value))
+}
+
+fn properties(path: &str, connected: bool) -> Option<(&'static str, PropMap)> {
     let (interface, all) = match path {
         ADAPTER => (
             "org.bluez.Adapter1",
@@ -208,9 +251,9 @@ async fn listed_after_an_event(
     );
 }
 
-/// No device is said to be connected: there is no adapter.
+/// No device is said to be connected, and the reason is the true one.
 fn gone(listed: &Result<Vec<bool>, TransportError>) -> bool {
-    matches!(listed, Err(TransportError::AdapterMissing))
+    matches!(listed, Err(TransportError::ServiceGone))
 }
 
 fn one(connected: bool) -> impl Fn(&Result<Vec<bool>, TransportError>) -> bool {
@@ -229,6 +272,57 @@ fn a_service_that_crashed_is_told_at_once_and_its_return_too() {
         listed_after_an_event(&transport, &mut events, gone, "after the crash").await;
         let _service = Service::start(false);
         listed_after_an_event(&transport, &mut events, one(false), "after its return").await;
+    });
+}
+
+// `systemctl stop bluetooth`: the reason is the same as after a crash.
+#[test]
+fn a_service_that_is_stopped_is_told_and_is_not_asked_again() {
+    let name = "a_service_that_is_stopped_is_told_and_is_not_asked_again";
+    on_a_bus_of_its_own(name, async |_, _bus| {
+        let service = Service::start(true);
+        let transport = BluezTransport::new().await.unwrap();
+        let mut events = transport.events();
+        listed_after_an_event(&transport, &mut events, one(true), "at the start").await;
+        service.stop();
+        listed_after_an_event(&transport, &mut events, gone, "after the stop").await;
+        // The bus hands a call to whoever has the name, or has the system start one. No call goes out while it is stopped.
+        let device = dc_transport::BtAddr([2, 0, 0, 0, 0, 0x0A]);
+        assert_eq!(
+            transport.connect(device).await,
+            Err(TransportError::ServiceGone)
+        );
+        assert_eq!(
+            transport.disconnect(device).await,
+            Err(TransportError::ServiceGone)
+        );
+        assert_eq!(
+            transport.forget(device).await,
+            Err(TransportError::ServiceGone)
+        );
+        assert_eq!(
+            transport.health().await.radio,
+            dc_core::steps::Radio::NoService
+        );
+    });
+}
+
+// `systemctl restart bluetooth`: another process has the name a moment later. What counts is what the new one says.
+#[test]
+fn a_service_that_is_restarted_is_asked_anew() {
+    let name = "a_service_that_is_restarted_is_asked_anew";
+    on_a_bus_of_its_own(name, async |_, _bus| {
+        let mut service = Service::start(true);
+        let transport = BluezTransport::new().await.unwrap();
+        let mut events = transport.events();
+        listed_after_an_event(&transport, &mut events, one(true), "at the start").await;
+        for connected in [false, true, false] {
+            service.stop();
+            service = Service::start(connected);
+            let when = "after the restart";
+            listed_after_an_event(&transport, &mut events, one(connected), when).await;
+            assert!(service.calls.load(Ordering::Relaxed) > 0);
+        }
     });
 }
 

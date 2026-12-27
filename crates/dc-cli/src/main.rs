@@ -948,6 +948,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::NoBluetoothAdapter => {
             format!("No Bluetooth adapter was found on this computer, so {device} was not changed.")
         }
+        ApiError::BluetoothServiceGone => dc_api::SERVICE_GONE.to_owned(),
         // A command is retried by running it again (coordinator ruling after #162).
         ApiError::PermissionDenied => format!(
             "{device} was not changed: device-center is not allowed to use Bluetooth; allow it in \

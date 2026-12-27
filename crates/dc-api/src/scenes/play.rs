@@ -135,6 +135,35 @@ pub enum Stands<'a> {
     Ended(&'a str, &'a Run),
 }
 
+/// What the devices have now of the game that is on ([`Play::standing`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    /// How many settings.
+    pub set: usize,
+    /// Of how many.
+    pub of: usize,
+    /// What is to be said of the others, a sentence each.
+    pub notes: Vec<String>,
+}
+
+impl Standing {
+    /// "1 of 2 set."
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!("{} of {} set.", self.set, self.of)
+    }
+
+    /// What becomes of them, if there are any.
+    #[must_use]
+    pub fn end(&self) -> Option<&'static str> {
+        match self.set {
+            0 => None,
+            1 => Some("It goes back when the game ends."),
+            _ => Some("They go back when it ends."),
+        }
+    }
+}
+
 /// What the app is doing for the games.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 enum Phase {
@@ -214,6 +243,12 @@ fn says(places: &[Place], id: DeviceId, item: &Item) -> Option<Item> {
     found.now.clone().ok()
 }
 
+fn has(place: &Place, item: &Item) -> bool {
+    let title = words::title(item);
+    let mut found = place.found.iter();
+    found.any(|f| f.title == title && f.now.as_ref() == Ok(item))
+}
+
 impl Play {
     /// The games with what the disk still holds.
     #[must_use]
@@ -241,12 +276,6 @@ impl Play {
         }
         let still = &self.running;
         self.missing.retain(|g| still.contains(g));
-    }
-
-    /// Whether a game is missing that ran a look ago, so that the next look decides.
-    #[must_use]
-    pub fn is_unsure(&self) -> bool {
-        !self.missing.is_empty()
     }
 
     /// Nobody looks any more: the person turned it off, or the system does not show its programs.
@@ -291,6 +320,39 @@ impl Play {
             Phase::Back(run) => Stands::GoingBack(run.name(), run),
             Phase::Ended(run) => Stands::Ended(run.name(), run),
         }
+    }
+
+    /// What of the game that is on the devices have now, as far as this app knows (rule A1): not what was set once.
+    #[must_use]
+    pub fn standing(&self, places: &[Place]) -> Option<Standing> {
+        let Phase::On(run) = &self.phase else {
+            return None;
+        };
+        let (mut set, mut notes) = (0_usize, run.failures());
+        for step in run.steps().iter().filter(|s| s.state == State::Set) {
+            let place = places.iter().find(|p| Some(p.id) == step.id);
+            let away = place.map_or(Some("is not here"), |p| p.away);
+            let by_hand = step
+                .id
+                .is_some_and(|id| self.by_hand.contains(&(id, step.title.clone())));
+            let note = if let Some(words) = away {
+                format!("{} {words} now.", step.device)
+            } else if by_hand && place.is_some_and(|p| !has(p, &step.item)) {
+                let (title, device) = (&step.title, &step.device);
+                format!("You changed {title} on {device} yourself, so it stays.")
+            } else {
+                set = set.saturating_add(1);
+                continue;
+            };
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        Some(Standing {
+            set,
+            of: run.count().1,
+            notes,
+        })
     }
 
     /// Whether there is nothing to do and nothing to look at: no game is on or runs, and nothing is held.

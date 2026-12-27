@@ -116,6 +116,7 @@ pub(crate) fn end(end: LinkEnd) -> &'static str {
 pub(crate) fn failure(error: &TransportError) -> &'static str {
     match error {
         TransportError::AdapterMissing => "the computer has no Bluetooth adapter",
+        TransportError::ServiceGone => "the computer's Bluetooth service is not running",
         TransportError::AdapterOff => "Bluetooth is switched off",
         TransportError::NotPaired => "the system says that the device is not paired",
         TransportError::NotConnected => "the system says that the device is not connected",

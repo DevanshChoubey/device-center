@@ -30,6 +30,9 @@ pub enum LinkRequest {
     BluetoothOff,
     /// The last connect or disconnect was refused because there is no adapter (gap G111).
     NoAdapter,
+    /// The last connect or disconnect was refused because the Bluetooth service of this computer does not run
+    /// (`connect-noservice`).
+    ServiceGone,
     /// This system cannot connect devices (`connect-os`).
     NotOnSystem,
     /// Windows connects and disconnects only audio devices for apps, and this is not one
@@ -53,6 +56,7 @@ impl LinkRequest {
             LinkRequest::ConnectFailed
             | LinkRequest::BluetoothOff
             | LinkRequest::NoAdapter
+            | LinkRequest::ServiceGone
             | LinkRequest::NotOnSystem
             | LinkRequest::AudioOnly
             | LinkRequest::NotAllowed
@@ -80,6 +84,7 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
     match error {
         ApiError::BluetoothOff => Some(LinkRequest::BluetoothOff),
         ApiError::NoBluetoothAdapter => Some(LinkRequest::NoAdapter),
+        ApiError::BluetoothServiceGone => Some(LinkRequest::ServiceGone),
         ApiError::PermissionDenied => Some(LinkRequest::NotAllowed),
         ApiError::NotSupported { reason } if *reason == AUDIO_ONLY => Some(LinkRequest::AudioOnly),
         ApiError::NotSupported { .. } if connect => Some(LinkRequest::NotOnSystem),
@@ -113,6 +118,8 @@ pub struct LinkRequests {
     outstanding: BTreeMap<DeviceId, (bool, Ticket<LinkChange>)>,
     /// How the last answered request ended, while it still applies.
     ended: BTreeMap<DeviceId, LinkRequest>,
+    /// The Bluetooth service of the computer did not run when it was last looked at.
+    service_gone: bool,
 }
 
 impl LinkRequests {
@@ -181,6 +188,16 @@ impl LinkRequests {
             .retain(|_, r| !matches!(r, LinkRequest::BluetoothOff | LinkRequest::NoAdapter));
     }
 
+    /// Whether the Bluetooth service of the computer does not run now. When it runs again, nothing says any more that it does
+    /// not (rule A1). Returns whether that changed.
+    pub fn service_is_gone(&mut self, gone: bool) -> bool {
+        let changed = std::mem::replace(&mut self.service_gone, gone) != gone;
+        if changed && !gone {
+            self.ended.retain(|_, r| *r != LinkRequest::ServiceGone);
+        }
+        changed
+    }
+
     /// Keeps the requests of the listed devices only.
     pub fn retain(&mut self, listed: &[DeviceId]) {
         self.outstanding.retain(|id, _| listed.contains(id));
@@ -232,6 +249,16 @@ mod tests {
             (true, ApiError::BluetoothOff, LinkRequest::BluetoothOff),
             (false, ApiError::BluetoothOff, LinkRequest::BluetoothOff),
             (true, ApiError::NoBluetoothAdapter, LinkRequest::NoAdapter),
+            (
+                true,
+                ApiError::BluetoothServiceGone,
+                LinkRequest::ServiceGone,
+            ),
+            (
+                false,
+                ApiError::BluetoothServiceGone,
+                LinkRequest::ServiceGone,
+            ),
             (true, not_here.clone(), LinkRequest::NotOnSystem),
             (false, not_here, LinkRequest::DisconnectFailed),
             (true, audio_only.clone(), LinkRequest::AudioOnly),

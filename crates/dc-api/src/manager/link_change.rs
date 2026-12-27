@@ -194,7 +194,7 @@ impl DeviceManager {
     ///
     /// Refusals: [`ApiError::DeviceUnknown`], [`ApiError::WritePending`] (an earlier connect or
     /// disconnect of this device is not answered yet), [`ApiError::NotSupported`] (not on this
-    /// system), [`ApiError::BluetoothOff`], [`ApiError::NoBluetoothAdapter`],
+    /// system), [`ApiError::BluetoothOff`], [`ApiError::NoBluetoothAdapter`], [`ApiError::BluetoothServiceGone`],
     /// [`ApiError::PermissionDenied`], [`ApiError::ConnectFailed`], [`ApiError::LinkNotConfirmed`]
     /// and [`ApiError::Transport`].
     /// Nothing is retried.
@@ -303,7 +303,7 @@ impl Request {
                     None => Err(ApiError::DeviceUnknown),
                 }
             }
-            Err(error) => Err(ApiError::Transport(error.to_string())),
+            Err(error) => Err(super::table::said(&error)),
         }
     }
 
@@ -386,6 +386,7 @@ impl Request {
             TransportError::NotPaired => ApiError::DeviceUnknown,
             TransportError::AdapterOff => ApiError::BluetoothOff,
             TransportError::AdapterMissing => ApiError::NoBluetoothAdapter,
+            TransportError::ServiceGone => ApiError::BluetoothServiceGone,
             TransportError::NotConnected
             | TransportError::ProfileBusy
             | TransportError::HeldBySystem

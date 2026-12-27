@@ -454,20 +454,22 @@ use crate::redact::sanitize;
 
 type Boxed<T> = Pin<Box<dyn Stream<Item = T> + Send>>;
 
-/// The D-Bus errors that mean `org.bluez` is not there, cannot be started or did not answer.
+/// The D-Bus errors that mean `org.bluez` is not there and cannot be started.
 ///
 /// derived-upstream: libdbus `dbus/dbus-protocol.h` (vendored in libdbus-sys 0.2.7):
 /// `DBUS_ERROR_SERVICE_UNKNOWN`, `DBUS_ERROR_NAME_HAS_NO_OWNER`, `DBUS_ERROR_NO_REPLY`; systemd
 /// v259 src/libsystemd/sd-bus/bus-common-errors.h: `BUS_ERROR_NO_SUCH_UNIT`,
 /// `BUS_ERROR_UNIT_MASKED`; read 2026-11-30. That D-Bus activation of a disabled or masked
 /// bluetooth.service answers with the systemd names is pending owner check 13.
-const SERVICE_GONE: [&str; 5] = [
+pub(crate) const NOT_RUNNING: [&str; 4] = [
     "org.freedesktop.DBus.Error.ServiceUnknown",
     "org.freedesktop.DBus.Error.NameHasNoOwner",
-    "org.freedesktop.DBus.Error.NoReply",
     "org.freedesktop.systemd1.NoSuchUnit",
     "org.freedesktop.systemd1.UnitMasked",
 ];
+
+/// It did not answer. It may run all the same.
+const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
 
 /// How long one D-Bus call may take before the scan counts the Bluetooth service as not
 /// answering (bluer's own limit is 120 s, far too long for a screen that shows live rows).
@@ -489,7 +491,7 @@ fn classify(e: &bluer::Error) -> LookupFailure {
         // bluer 0.17.4 `lib.rs` maps `org.bluez.Error.NotReady` to this kind.
         ErrorKind::NotReady => LookupFailure::NotReady,
         ErrorKind::Internal(InternalErrorKind::DBus(name))
-            if SERVICE_GONE.contains(&name.as_str()) =>
+            if name == NO_REPLY || NOT_RUNNING.contains(&name.as_str()) =>
         {
             LookupFailure::ServiceUnknown
         }

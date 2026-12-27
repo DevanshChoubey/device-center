@@ -175,7 +175,8 @@ async fn adapter_notices() {
             AdapterState::ServiceUnavailable {
                 error: "the Bluetooth service did not answer".to_owned(),
             },
-            "Bluetooth error: the Bluetooth service did not answer.",
+            "The Bluetooth service of this computer is not running. Devices show up again when it is. \
+             Bluetooth error: the Bluetooth service did not answer.",
         ),
         // M2: dc-transport's STUCK text (bluez_scan.rs:257, observed by reading the source). The
         // service runs; Device Center must be restarted.
@@ -202,11 +203,7 @@ async fn adapter_notices() {
         if want.contains("stuck") {
             assert!(!t.err.contains("not running"), "{}", t.err);
         } else if want.contains("service did not answer") {
-            assert!(
-                t.err.contains("The Bluetooth service is not running."),
-                "{}",
-                t.err
-            );
+            assert!(t.err.contains(dc_api::SERVICE_GONE), "{}", t.err);
         }
     }
 }

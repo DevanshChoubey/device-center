@@ -25,8 +25,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
@@ -46,8 +46,10 @@ use crate::xdp::{APP_ID, Fault, Options, Patience, Portals, Results, fault_of};
 const GNOME_SETTINGS: &str = "org.gnome.Settings";
 const GNOME_SETTINGS_PATH: &str = "/org/gnome/Settings";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
-/// Said of the shortcuts once nothing is heard any more.
-const BUS_ENDED: &str = "the connection to the desktop ended; start Device Center again";
+/// Said of the shortcuts while nothing is heard any more.
+const BUS_ENDED: &str = "the connection to the desktop ended; Device Center tries to connect again";
+/// How long to wait before each try to connect again.
+const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
 /// How many requests may wait for the portal thread.
 const REQUESTS: usize = 8;
 /// A key that is held is reported again after at most this long. After a longer rest it was let go, although nobody said so.
@@ -67,7 +69,8 @@ impl From<Fault> for ShortcutError {
 /// The portal's shortcuts. Nothing is asked of the desktop until [`ShortcutBackend::start`].
 #[derive(Default)]
 pub struct Portal {
-    requests: Option<SyncSender<ShortcutRequest>>,
+    /// The only one that is kept: the thread ends when it goes.
+    requests: Option<Arc<SyncSender<Inbox>>>,
     stopping: Arc<AtomicBool>,
 }
 
@@ -82,11 +85,13 @@ impl Portal {
 impl ShortcutBackend for Portal {
     fn start(&mut self, sink: ShortcutSink) {
         let (tx, rx) = sync_channel(REQUESTS);
+        let tx = Arc::new(tx);
+        let tell = Arc::downgrade(&tx);
         let stopping = Arc::clone(&self.stopping);
         let ready = Arc::clone(&sink);
         let spawned = std::thread::Builder::new()
             .name("dc-shortcuts".to_owned())
-            .spawn(move || run(&sink, &rx, &stopping));
+            .spawn(move || run::<Session>(&sink, &rx, &tell, &stopping));
         match spawned {
             Ok(_) => self.requests = Some(tx),
             Err(error) => {
@@ -102,7 +107,7 @@ impl ShortcutBackend for Portal {
         let sent = self
             .requests
             .as_ref()
-            .is_some_and(|r| r.try_send(request).is_ok());
+            .is_some_and(|r| r.try_send(Inbox::Asked(request)).is_ok());
         if !sent {
             tracing::warn!("a shortcut request was dropped: the portal thread is not taking them");
         }
@@ -114,51 +119,127 @@ impl ShortcutBackend for Portal {
     }
 }
 
+/// What the portal thread is told.
+enum Inbox {
+    /// The app asks for something.
+    Asked(ShortcutRequest),
+    /// The session ended, not by the app.
+    Ended,
+}
+
+/// Tells the portal thread that its session ended. It does not keep the thread waiting for more after the app stopped asking.
+type Tell = Weak<SyncSender<Inbox>>;
+
+/// A session, as the portal thread uses it.
+trait Live: Sessions + Sized {
+    fn open() -> Result<Self, ShortcutError>;
+
+    /// Passes on each press, on a thread of its own, and says once when the session ends, not by the app.
+    fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>, tell: Tell);
+
+    fn close(&self);
+}
+
 /// The portal thread: connects, reports what is bound, then answers requests until the app
-/// stops asking.
-fn run(sink: &ShortcutSink, requests: &Receiver<ShortcutRequest>, stopping: &Arc<AtomicBool>) {
-    let mut session = match Session::open() {
+/// stops asking. A session that ended is opened again, and gets what the last one had.
+fn run<S: Live>(
+    sink: &ShortcutSink,
+    inbox: &Receiver<Inbox>,
+    tell: &Tell,
+    stopping: &Arc<AtomicBool>,
+) {
+    let mut session = match S::open() {
         Ok(session) => session,
         Err(error) => {
             sink(ShortcutEvent::Ready(Err(error.clone())));
             // Every request is answered, so nothing waits for an answer that never comes.
-            for request in requests {
-                sink(ShortcutEvent::Answer {
-                    request: request.request(),
-                    result: Err(error.clone()),
-                });
+            for told in inbox {
+                refuse(sink, told, &error);
             }
             return;
         }
     };
     let listed = session.list();
-    session.listen(Arc::clone(sink), Arc::clone(stopping));
+    session.listen(Arc::clone(sink), Arc::clone(stopping), Weak::clone(tell));
     sink(ShortcutEvent::Ready(listed));
     let mut keeper = Keeper::new(session);
-    for request in requests {
-        let number = request.request();
-        let Outcome { result, left } = match request {
-            ShortcutRequest::Choose { .. } => keeper.choose(),
-            ShortcutRequest::Actions { keys, .. } => keeper.actions(keys),
-            ShortcutRequest::Restore { actions, keys, .. } => keeper.restore(actions, keys),
-            // The desktop chooses the keys here; the app does not record any.
-            ShortcutRequest::Set { .. } => Outcome {
-                result: Err(DesktopError::NotOnThisSystem.into()),
-                left: None,
-            },
-        };
-        if let Err(error) = &result {
-            tracing::debug!(%error, "the desktop did not set the shortcuts");
-        }
-        sink(ShortcutEvent::Answer {
-            request: number,
-            result,
-        });
-        if let Some(bound) = left {
-            sink(ShortcutEvent::Changed(bound));
+    for told in inbox {
+        match told {
+            Inbox::Asked(request) => serve(&mut keeper, sink, request),
+            Inbox::Ended => {
+                let Some(session) = open_again::<S>(sink, inbox) else {
+                    return;
+                };
+                session.listen(Arc::clone(sink), Arc::clone(stopping), Weak::clone(tell));
+                let Outcome { result, left } = keeper.go_on_with(session);
+                let there = result.or_else(|error| left.ok_or(error));
+                sink(ShortcutEvent::Ready(there.clone()));
+                if let Ok(bound) = there {
+                    // A key can be gone, or back.
+                    sink(ShortcutEvent::Changed(bound));
+                }
+            }
         }
     }
     keeper.sessions.close();
+}
+
+/// Opens a session as soon as there can be one. `None` when the app stops asking before.
+fn open_again<S: Live>(sink: &ShortcutSink, inbox: &Receiver<Inbox>) -> Option<S> {
+    loop {
+        // Not at once: a desktop that restarts needs a moment, and one that ends needs nothing any more.
+        let began = Instant::now();
+        loop {
+            match inbox.recv_timeout(AGAIN.saturating_sub(began.elapsed())) {
+                Ok(told) => refuse(sink, told, &ended()),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+        match S::open() {
+            Ok(session) => return Some(session),
+            Err(error) => tracing::debug!(%error, "the desktop's shortcuts are not back yet"),
+        }
+    }
+}
+
+fn ended() -> ShortcutError {
+    DesktopError::NoBus(BUS_ENDED.to_owned()).into()
+}
+
+/// Answers a request with `error`.
+fn refuse(sink: &ShortcutSink, told: Inbox, error: &ShortcutError) {
+    match told {
+        Inbox::Asked(request) => sink(ShortcutEvent::Answer {
+            request: request.request(),
+            result: Err(error.clone()),
+        }),
+        Inbox::Ended => {}
+    }
+}
+
+fn serve<S: Sessions>(keeper: &mut Keeper<S>, sink: &ShortcutSink, request: ShortcutRequest) {
+    let number = request.request();
+    let Outcome { result, left } = match request {
+        ShortcutRequest::Choose { .. } => keeper.choose(),
+        ShortcutRequest::Actions { keys, .. } => keeper.actions(keys),
+        ShortcutRequest::Restore { actions, keys, .. } => keeper.restore(actions, keys),
+        // The desktop chooses the keys here; the app does not record any.
+        ShortcutRequest::Set { .. } => Outcome {
+            result: Err(DesktopError::NotOnThisSystem.into()),
+            left: None,
+        },
+    };
+    if let Err(error) = &result {
+        tracing::debug!(%error, "the desktop did not set the shortcuts");
+    }
+    sink(ShortcutEvent::Answer {
+        request: number,
+        result,
+    });
+    if let Some(bound) = left {
+        sink(ShortcutEvent::Changed(bound));
+    }
 }
 
 /// The session that counts now, for the thread that hears its signals.
@@ -193,7 +274,7 @@ struct Session {
     layout: Read,
 }
 
-impl Session {
+impl Live for Session {
     fn open() -> Result<Self, ShortcutError> {
         let portals = Portals::connect()?;
         portals.version(SHORTCUTS)?;
@@ -205,6 +286,42 @@ impl Session {
         })
     }
 
+    /// Reports each press of one of this session's shortcuts, on a thread of its own. A portal that ends or restarts forgets the
+    /// session and says nothing, so its name is followed too.
+    fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>, tell: Tell) {
+        let Ok(signals) = self.portal().and_then(|p| {
+            let all = p.signals();
+            all.map_err(|e| ShortcutError::from(fault_of(&e)))
+        }) else {
+            tracing::warn!("shortcut presses cannot be heard");
+            return;
+        };
+        if let Err(error) = self.portals.end_with_the_portal() {
+            tracing::warn!(%error, "a portal that restarts will not be noticed");
+        }
+        let current = Arc::clone(&self.handle);
+        let may_forget = !self.portals.registered;
+        let spawned = std::thread::Builder::new()
+            .name("dc-shortcut-presses".to_owned())
+            .spawn(move || {
+                if hear(signals, &sink, &stopping, &current, may_forget)
+                    && let Some(portal_thread) = tell.upgrade()
+                {
+                    // It is gone with the app only.
+                    let _told = portal_thread.send(Inbox::Ended);
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(error = %error.kind(), "shortcut presses cannot be heard");
+        }
+    }
+
+    fn close(&self) {
+        self.portals.close(&self.handle());
+    }
+}
+
+impl Session {
     fn handle(&self) -> OwnedObjectPath {
         let handle = self.handle.lock().unwrap_or_else(PoisonError::into_inner);
         handle.clone()
@@ -218,31 +335,6 @@ impl Session {
         let listed = results.get("shortcuts").and_then(|v| v.try_clone().ok());
         let listed = listed.and_then(|v| Listed::try_from(v).ok());
         bound_of(listed.unwrap_or_default(), !self.portals.registered)
-    }
-
-    /// Reports each press of one of this session's shortcuts, on a thread of its own.
-    fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>) {
-        let Ok(signals) = self.portal().and_then(|p| {
-            let all = p.signals();
-            all.map_err(|e| ShortcutError::from(fault_of(&e)))
-        }) else {
-            tracing::warn!("shortcut presses cannot be heard");
-            return;
-        };
-        let current = Arc::clone(&self.handle);
-        let may_forget = !self.portals.registered;
-        let spawned = std::thread::Builder::new()
-            .name("dc-shortcut-presses".to_owned())
-            .spawn(move || {
-                hear(signals, &sink, &stopping, &current, may_forget);
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(error = %error.kind(), "shortcut presses cannot be heard");
-        }
-    }
-
-    fn close(&self) {
-        self.portals.close(&self.handle());
     }
 }
 
@@ -359,28 +451,29 @@ impl Held {
     }
 }
 
-/// Passes on what the `signals` say until they end, and says so when it was not the app that ended them.
+/// Passes on what the `signals` say until they end. When it was not the app that ended them, it says so, and is `true`.
 fn hear(
     signals: impl Iterator<Item = zbus::Message>,
     sink: &ShortcutSink,
     stopping: &AtomicBool,
     current: &Current,
     may_forget: bool,
-) {
+) -> bool {
     let mut held = Held::default();
     for message in signals {
         if stopping.load(Ordering::Relaxed) {
-            return;
+            return false;
         }
         if let Some(event) = heard(&message, current, &mut held, may_forget) {
             sink(event);
         }
     }
-    if !stopping.load(Ordering::Relaxed) {
+    let by_itself = !stopping.load(Ordering::Relaxed);
+    if by_itself {
         // They are not known to be in force any more: no press can be heard.
-        let ended = DesktopError::NoBus(BUS_ENDED.to_owned());
-        sink(ShortcutEvent::Ready(Err(ended.into())));
+        sink(ShortcutEvent::Ready(Err(ended())));
     }
+    by_itself
 }
 
 /// What a signal of the portal says, when it is of the session that counts.
@@ -481,6 +574,9 @@ pub(super) fn preferred_trigger(keys: Keys) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+
     use super::*;
 
     // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: the signal and its words, after a key was changed in its Settings. Its body is
@@ -521,13 +617,111 @@ mod tests {
         let current: Current = Arc::new(Mutex::new(session));
         let ends = |stopping| {
             let stopping = AtomicBool::new(stopping);
-            hear(std::iter::empty(), &sink, &stopping, &current, false);
+            let told = hear(std::iter::empty(), &sink, &stopping, &current, false);
+            assert_eq!(told, !stopping.load(Ordering::Relaxed));
             std::mem::take(&mut *said.lock().unwrap())
         };
-        let gone = Err(DesktopError::NoBus(BUS_ENDED.to_owned()).into());
+        let gone = Err(super::ended());
         assert_eq!(ends(false), [ShortcutEvent::Ready(gone)]);
         // The app itself ended it.
         assert_eq!(ends(true), []);
+    }
+
+    thread_local! {
+        /// Whether each try to open a session of the made-up desktop works, one after the other.
+        static OPENS: RefCell<VecDeque<bool>> = const { RefCell::new(VecDeque::new()) };
+    }
+
+    /// A session of a made-up desktop that gives every key.
+    struct Easy(Vec<String>);
+
+    impl Easy {
+        fn has(&self) -> Bound {
+            let described: Vec<_> = self.0.iter().map(|id| (id.clone(), None)).collect();
+            bound_from(&described, false)
+        }
+    }
+
+    impl Sessions for Easy {
+        fn renew(&mut self) -> Result<(), ShortcutError> {
+            self.0.clear();
+            Ok(())
+        }
+
+        fn list(&mut self) -> Result<Bound, ShortcutError> {
+            Ok(self.has())
+        }
+
+        fn bind(&mut self, wanted: &[Wanted]) -> Result<Bound, ShortcutError> {
+            self.0 = wanted.iter().map(|w| w.id.clone()).collect();
+            Ok(self.has())
+        }
+
+        fn open_page(&mut self) -> bool {
+            false
+        }
+
+        fn trigger(&mut self, _: ActionKey) -> String {
+            String::new()
+        }
+    }
+
+    impl Live for Easy {
+        fn open() -> Result<Self, ShortcutError> {
+            let opens = OPENS.with_borrow_mut(VecDeque::pop_front).unwrap_or(false);
+            opens.then(|| Self(Vec::new())).ok_or_else(super::ended)
+        }
+
+        fn listen(&self, _: ShortcutSink, _: Arc<AtomicBool>, _: Tell) {}
+
+        fn close(&self) {}
+    }
+
+    // The desktop, or its portal, starts anew. The person has to do nothing, and is asked for nothing that they did not choose.
+    #[test]
+    fn a_session_that_ended_is_opened_again_with_what_it_had() {
+        let (says, said) = std::sync::mpsc::channel();
+        let sink: ShortcutSink = Arc::new(move |event| drop(says.send(event)));
+        let (tx, rx) = sync_channel(REQUESTS);
+        let thread = std::thread::spawn(move || {
+            // The first try after the end fails: the desktop needs a moment.
+            OPENS.set(VecDeque::from([true, false, true]));
+            run::<Easy>(&sink, &rx, &Weak::new(), &Arc::default());
+        });
+        let next = || said.recv_timeout(Duration::from_secs(20)).unwrap();
+        let key = ActionKey::from_text("f16").unwrap();
+        let has = |event: &ShortcutEvent| {
+            let (ShortcutEvent::Ready(Ok(bound))
+            | ShortcutEvent::Changed(bound)
+            | ShortcutEvent::Answer {
+                result: Ok(bound), ..
+            }) = event
+            else {
+                panic!("{event:?}");
+            };
+            (
+                bound.triggers.contains_key(&Action::Mute),
+                bound.action_keys.contains(&key),
+            )
+        };
+        assert_eq!(has(&next()), (false, false));
+        tx.send(Inbox::Asked(ShortcutRequest::Restore {
+            request: 7,
+            actions: vec![Action::Mute],
+            keys: vec![(key, "Copy".to_owned())],
+        }))
+        .unwrap();
+        assert_eq!(has(&next()), (true, true));
+        tx.send(Inbox::Ended).unwrap();
+        let ready = next();
+        assert!(matches!(ready, ShortcutEvent::Ready(_)), "{ready:?}");
+        assert_eq!(has(&ready), (true, true));
+        assert_eq!(has(&next()), (true, true));
+        // The app ends while there is no session: the thread does too.
+        tx.send(Inbox::Ended).unwrap();
+        drop(tx);
+        thread.join().unwrap();
+        assert!(said.try_recv().is_err());
     }
 
     #[test]

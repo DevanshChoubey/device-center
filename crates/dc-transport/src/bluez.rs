@@ -177,6 +177,11 @@ pub(crate) fn map_bluer_error(e: &bluer::Error, stage: Stage) -> TransportError 
 )]
 fn typed_kind(kind: &ErrorKind) -> Option<TransportError> {
     match kind {
+        ErrorKind::Internal(InternalErrorKind::DBus(name))
+            if bluez_scan::NOT_RUNNING.contains(&name.as_str()) =>
+        {
+            Some(TransportError::ServiceGone)
+        }
         // BlueZ src/device.c `device_connect_profiles` answers NotReady when the adapter is not
         // powered (ERR_BREDR_CONN_ADAPTER_NOT_POWERED).
         ErrorKind::NotReady => Some(TransportError::AdapterOff),
@@ -329,7 +334,7 @@ impl BluezTransport {
 
     /// The paired device at `addr`, on the adapter it is connected to, if any.
     async fn paired(&self, address: Address) -> Result<Device, TransportError> {
-        let found = adapters::paired_as(&self.service.session(), address).await?;
+        let found = adapters::paired_as(&self.service.asked()?, address).await?;
         found.into_iter().next().ok_or(TransportError::NotPaired)
     }
 
@@ -411,7 +416,7 @@ impl BluezTransport {
         let device = self.connected(address).await?;
         notes.note(LinkStep::DeviceReady);
         let profile = Arc::clone(&self.profiles)
-            .acquire(self.service.session(), uuid, address)
+            .acquire(self.service.asked()?, uuid, address)
             .await?;
         Ok((device, profile))
     }
@@ -570,10 +575,7 @@ impl Transport for BluezTransport {
         Box::pin(async move {
             let mut out = BTreeMap::new();
             let mut listing = Listing::default();
-            if self.service.is_gone() {
-                return Err(TransportError::AdapterMissing);
-            }
-            for adapter in adapters::powered(&self.service.session()).await? {
+            for adapter in adapters::powered(&self.service.asked()?).await? {
                 let addresses = adapter
                     .device_addresses()
                     .await
@@ -612,10 +614,9 @@ impl Transport for BluezTransport {
 
     fn health(&self) -> BoxFuture<'_, RadioHealth> {
         Box::pin(async move {
-            let on = if self.service.is_gone() {
-                Err(TransportError::AdapterMissing)
-            } else {
-                adapters::powered(&self.service.session()).await.map(|_| ())
+            let on = match self.service.asked() {
+                Ok(session) => adapters::powered(&session).await.map(|_| ()),
+                Err(gone) => Err(gone),
             };
             RadioHealth {
                 // BlueZ asks nobody.
@@ -702,7 +703,7 @@ impl Transport for BluezTransport {
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move {
             let address = Address(addr.0);
-            let found = adapters::paired_as(&self.service.session(), address).await?;
+            let found = adapters::paired_as(&self.service.asked()?, address).await?;
             if found.is_empty() {
                 return Err(TransportError::NotPaired);
             }

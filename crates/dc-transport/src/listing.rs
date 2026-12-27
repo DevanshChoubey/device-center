@@ -34,6 +34,7 @@ impl Listing {
     pub fn add_unread(&mut self, device: Unread) -> Result<(), TransportError> {
         match device.error {
             TransportError::AdapterMissing
+            | TransportError::ServiceGone
             | TransportError::AdapterOff
             | TransportError::Unsupported { .. }
             | TransportError::PermissionDenied => return Err(device.error),
@@ -88,6 +89,7 @@ mod tests {
         for error in [
             TransportError::AdapterOff,
             TransportError::AdapterMissing,
+            TransportError::ServiceGone,
             TransportError::PermissionDenied,
         ] {
             assert_eq!(listing.add_unread(unread(error.clone())), Err(error));

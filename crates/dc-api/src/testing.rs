@@ -171,6 +171,9 @@ pub struct ForgetProbe {
     refuse: Arc<AtomicBool>,
     keep_listed: Arc<AtomicBool>,
     links: Arc<std::sync::Mutex<LinkAnswer>>,
+    /// The Bluetooth service does not run.
+    gone: Arc<AtomicBool>,
+    device: Arc<OnceLock<RecordedTransport>>,
 }
 
 /// How a probed transport's OS answers a connect or a disconnect.
@@ -223,6 +226,14 @@ impl ForgetProbe {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = answer;
     }
 
+    /// The Bluetooth service of the computer stops, or runs again, and the manager hears of it.
+    pub fn service_runs(&self, runs: bool) {
+        self.gone.store(!runs, Ordering::SeqCst);
+        if let Some(device) = self.device.get() {
+            device.adapter_changed();
+        }
+    }
+
     fn link_answer(&self) -> LinkAnswer {
         *self
             .links
@@ -232,12 +243,20 @@ impl ForgetProbe {
 }
 
 impl Replayed {
+    fn service_gone(&self) -> bool {
+        let probe = self.probe.as_ref();
+        probe.is_some_and(|p| p.gone.load(Ordering::SeqCst))
+    }
+
     /// A connect (`connect`) or disconnect as the probe says the OS answers it.
     fn change_link(
         &self,
         addr: BtAddr,
         connect: bool,
     ) -> BoxFuture<'_, Result<(), TransportError>> {
+        if self.service_gone() {
+            return Box::pin(async { Err(TransportError::ServiceGone) });
+        }
         let answer = self
             .probe
             .as_ref()
@@ -269,6 +288,7 @@ pub fn recorded_probed(
     probe: &ForgetProbe,
 ) -> Result<ReplayTransport, ReplayError> {
     let mut device = replayed_device(fixture_text, options)?;
+    let _set_once = probe.device.set(device.inner.clone());
     device.probe = Some(probe.clone());
     Ok(Arc::new(device))
 }
@@ -541,6 +561,9 @@ impl Drop for Replayed {
 
 impl Transport for Replayed {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        if self.service_gone() {
+            return Box::pin(async { Err(TransportError::ServiceGone) });
+        }
         self.inner.paired_devices()
     }
 

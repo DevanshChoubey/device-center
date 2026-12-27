@@ -18,6 +18,8 @@ use dbus_tokio::connection;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::TransportError;
+
 const BLUEZ: &str = "org.bluez";
 /// The name of the service has another owner, or none.
 const RULE: &str = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',\
@@ -39,6 +41,18 @@ impl Service {
         }
     }
 
+    /// The session to ask the service with, which is not to be kept.
+    ///
+    /// # Errors
+    /// [`TransportError::ServiceGone`] while it is known to be gone. Then it is asked nothing: a call would have the system start
+    /// it again, though the person may have stopped it.
+    pub(super) fn asked(&self) -> Result<Session, TransportError> {
+        if self.is_gone() {
+            return Err(TransportError::ServiceGone);
+        }
+        Ok(self.session())
+    }
+
     /// The session to use now. Not to be kept.
     pub(super) fn session(&self) -> Session {
         let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -49,8 +63,7 @@ impl Service {
         *self.session.lock().unwrap_or_else(PoisonError::into_inner) = new;
     }
 
-    /// Whether it went away. Then it is asked nothing: a call would have the system start it again, though the person may have
-    /// stopped it.
+    /// Whether it went away.
     pub(super) fn is_gone(&self) -> bool {
         self.gone.load(Ordering::Acquire)
     }

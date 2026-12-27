@@ -190,6 +190,9 @@ pub enum TransportError {
     /// There is no Bluetooth adapter.
     #[error("no Bluetooth adapter found")]
     AdapterMissing,
+    /// The Bluetooth service of this computer is not running (Linux: BlueZ), so nothing is known of its adapters.
+    #[error("the Bluetooth service of this computer is not running")]
+    ServiceGone,
     /// The adapter is switched off.
     #[error("the Bluetooth adapter is switched off")]
     AdapterOff,
@@ -246,6 +249,7 @@ pub fn health_of(listed: &Result<(), TransportError>) -> RadioHealth {
         Ok(()) => (Permission::Allowed, Radio::On),
         Err(TransportError::AdapterOff) => (Permission::Allowed, Radio::Off),
         Err(TransportError::AdapterMissing) => (Permission::Allowed, Radio::Missing),
+        Err(TransportError::ServiceGone) => (Permission::Allowed, Radio::NoService),
         Err(TransportError::PermissionDenied) => (Permission::Denied, Radio::NotKnown(None)),
         Err(
             TransportError::NotPaired
@@ -268,7 +272,7 @@ pub trait Transport: Send + Sync {
     /// Lists paired devices.
     ///
     /// Backend contract: while the adapter is off or missing, this never reports a device as
-    /// connected. It returns [`TransportError::AdapterOff`] or [`TransportError::AdapterMissing`],
+    /// connected. It returns [`TransportError::AdapterOff`], [`TransportError::AdapterMissing`] or [`TransportError::ServiceGone`],
     /// or lists every paired device as not connected; leaving devices out of the list is allowed.
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>;
     /// As [`Transport::paired_devices`], but a device that cannot be read is listed with its error

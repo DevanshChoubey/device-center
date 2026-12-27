@@ -263,6 +263,30 @@ fn what_the_person_changed_meanwhile_stays() {
     assert_eq!(w.disk, None);
 }
 
+// Seen in the built app, 2026-12-27: "1 of 1 set" stood there with the mouse unplugged, and after its DPI was changed by hand.
+#[test]
+fn only_what_the_devices_have_now_is_said_to_be_set() {
+    let mut w = World::new(vec![hades()]);
+    w.runs(&["Hades"]);
+    let says = |w: &World| {
+        let now = w.play.standing(&w.places).unwrap();
+        (now.line(), now.end(), now.notes)
+    };
+    let all = Some("They go back when it ends.");
+    assert_eq!(says(&w), ("2 of 2 set.".to_owned(), all, Vec::new()));
+    w.play.changed_by_hand(mouse(), &dpi(3200));
+    w.set(mouse(), &dpi(3200));
+    let changed = "You changed DPI now on Mouse yourself, so it stays.".to_owned();
+    let one = Some("It goes back when the game ends.");
+    assert_eq!(says(&w), ("1 of 2 set.".to_owned(), one, vec![changed]));
+    // By hand to the value of the game.
+    w.set(mouse(), &dpi(800));
+    assert_eq!(says(&w).0, "2 of 2 set.");
+    w.away(mouse(), true);
+    let away = "Mouse is asleep, off or out of reach now.".to_owned();
+    assert_eq!(says(&w), ("0 of 2 set.".to_owned(), None, vec![away]));
+}
+
 #[test]
 fn a_device_that_is_away_is_named_and_waits_for_the_person() {
     let mut w = World::new(vec![hades()]);

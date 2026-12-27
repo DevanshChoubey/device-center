@@ -190,7 +190,7 @@ fn a_game_changes_the_mouse_while_it_runs_and_the_page_says_so() {
     look(&mut rig, &watches, &[0]);
     assert_eq!(fake.sets(), [dpi(800)]);
     assert!(shown(&rig, "Hades is running."));
-    assert!(shown(&rig, "1 of 1 set. They go back when it ends."));
+    assert!(shown(&rig, "1 of 1 set. It goes back when the game ends."));
     rig.go(Route::Home);
     assert!(shown(&rig, "Hades is running"));
     rig.go(Route::Scenes(ScenesPage::Games));
@@ -206,12 +206,103 @@ fn a_game_changes_the_mouse_while_it_runs_and_the_page_says_so() {
     ));
 }
 
+/// Real programs, called as a game is, and the real watch of the system.
+#[cfg(target_os = "linux")]
+mod real {
+    use std::process::{Child, Command};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    use dc_api::desktop::running::Running;
+
+    use super::*;
+
+    /// The time between two looks. Long enough to start a program again before the next one.
+    const EVERY: Duration = Duration::from_secs(1);
+    const LONG: Duration = Duration::from_secs(30);
+
+    struct Kart(Child);
+
+    impl Drop for Kart {
+        fn drop(&mut self) {
+            self.0.kill().unwrap();
+            self.0.wait().unwrap();
+        }
+    }
+
+    fn until(rig: &mut Rig, what: &str, mut is: impl FnMut() -> bool) {
+        let began = Instant::now();
+        while !is() {
+            assert!(began.elapsed() < LONG, "{what}");
+            rig.advance_ms(100);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    // Seen in the built app, 2026-12-27: the watch told only what changed, the games wait for a second look without the game, and
+    // so nothing went back before the app was closed. Each of the two was tested with a made-up other one.
+    #[test]
+    fn the_values_go_back_when_a_real_program_ends_and_not_after_a_gap() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("dc-test-kart");
+        std::fs::copy("/bin/sleep", &program).unwrap();
+        let start = || Kart(Command::new(&program).arg("300").spawn().unwrap());
+        let mut games = Library::default();
+        let mut kart = library(true).games.remove(0);
+        kart.game = Some(Sign::Program("dc-test-kart".to_owned()));
+        games.keep(Group::Games, kart).unwrap();
+        let (mut rig, fake, _) = with_mouse(Library::default());
+        let told = Arc::new(AtomicUsize::new(0));
+        let counts = Arc::clone(&told);
+        rig.core_mut().watch_games_with(
+            Box::new(move |signs| {
+                let counts = Arc::clone(&counts);
+                let changed = move || {
+                    let _before = counts.fetch_add(1, Ordering::SeqCst);
+                };
+                let signs = signs.iter().map(Seen::from).collect();
+                Running::start_quick(EVERY, signs, Arc::new(changed))
+            }),
+            Box::new(|| Started::since_now(Arc::new(|| {}))),
+        );
+        rig.core_mut().scenes = SceneHub::with(games);
+        let game = start();
+        until(&mut rig, "the values of the game are on", || {
+            fake.sets() == [dpi(800)]
+        });
+        // Nothing is left to tell of the start, so that the next thing told is the gap.
+        let began = Instant::now();
+        until(&mut rig, "two looks", || began.elapsed() > EVERY * 2);
+        // Gone for one look, as a game that starts itself anew.
+        let before = told.load(Ordering::SeqCst);
+        drop(game);
+        until(&mut rig, "the look without it", || {
+            told.load(Ordering::SeqCst) > before
+        });
+        let game = start();
+        let began = Instant::now();
+        until(&mut rig, "some looks later", || began.elapsed() > EVERY * 4);
+        assert_eq!(fake.sets(), [dpi(800)], "one look without it is no end");
+        drop(game);
+        until(&mut rig, "the values from before are back", || {
+            fake.sets() == [dpi(800), dpi(1600)]
+        });
+        assert!(!matches!(rig.core().game_stands(), Stands::On(..)));
+    }
+}
+
 #[test]
 fn a_mouse_that_is_away_is_named_on_home_and_goes_back_by_a_click() {
     let (mut rig, fake, watches) = with_mouse(library(true));
     rig.advance_ms(100);
     look(&mut rig, &watches, &[0]);
     fake.0.lock().unwrap().list[0].state = InputState::Off;
+    rig.go(Route::Home);
+    rig.advance_ms(5000);
+    assert!(
+        !shown(&rig, "1 of 1 set") && shown(&rig, "0 of 1 set."),
+        "it is away"
+    );
     look(&mut rig, &watches, &[]);
     look(&mut rig, &watches, &[]);
     assert_eq!(fake.sets(), [dpi(800)]);
@@ -297,6 +388,40 @@ fn a_game_is_chosen_from_the_list_and_takes_only_what_is_not_stored() {
             .get(Group::Games, "Portal 2")
             .is_none()
     );
+}
+
+// The page itself says: "Set your devices now the way you want them". Seen in the built app, 2026-12-27: after that the game had to be
+// chosen again.
+#[test]
+fn a_new_game_waits_while_the_mouse_is_set() {
+    let (mut rig, fake, _watches) = with_mouse(library(false));
+    let ad = InstalledGame {
+        name: "0 A.D.".to_owned(),
+        sign: Seen::Program("0ad".to_owned()),
+    };
+    rig.click(g::ADD);
+    rig.core_mut().scenes.show_games(Some(Ok(vec![ad])));
+    rig.advance_ms(100);
+    assert!(!shown(&rig, g::OTHERS), "others than which");
+    rig.click("0 A.D.");
+    rig.advance_ms(200);
+    rig.click(&format!("{MOUSE}: DPI now"));
+    let mouse = fake.0.lock().unwrap().list[0].peripheral.id;
+    rig.go(Route::Device(mouse));
+    rig.go(Route::Settings);
+    rig.go(Route::Scenes(ScenesPage::Games));
+    rig.click(g::ADD);
+    rig.advance_ms(200);
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::New));
+    let draft = rig.core().scenes.draft().unwrap();
+    assert_eq!((draft.name.as_str(), draft.chosen.len()), ("0 A.D.", 1));
+    // Given up, it does not come back.
+    rig.click("Cancel");
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::Games));
+    rig.go(Route::Home);
+    rig.go(Route::Scenes(ScenesPage::Games));
+    rig.click(g::ADD);
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::PickGame));
 }
 
 #[test]
