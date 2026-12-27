@@ -28,9 +28,9 @@ bluer = { version = "0.17", features = ["bluetoothd", "l2cap", "rfcomm"] }
 dbus = { version = "0.9", features = ["vendored"] }
 futures-util = "0.3"
 # The maker's own channel of a mouse or keyboard on Bluetooth: calls to BlueZ alone, without a signal of the bus, which
-# `bluer` always asks for. The same zbus the tree already builds (dc-desktop, accesskit).
+# `bluer` always asks for. The same zbus as dc-desktop.
 serde.workspace = true
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 # Waiting for a report of a headset dongle (`poll`), without `unsafe` here. Already in the tree.
 rustix = { version = "1", features = ["event", "fs"] }
 tokio = { workspace = true, features = ["io-util", "rt"] }
@@ -42,7 +42,7 @@ tokio = { workspace = true, features = ["test-util"] }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { version = "1", features = ["net"] }
 # A BlueZ of our own to talk with, without a bus.
-zbus = { version = "5.19", default-features = false, features = ["p2p"] }
+zbus = { version = "6.9", default-features = false, features = ["p2p"] }
 
 # `FakeRadio`, a scripted scanner and pairer for tests. Never default; only dc-api's `fake-radio`
 # feature enables it, and that is enabled only from dev-dependencies.

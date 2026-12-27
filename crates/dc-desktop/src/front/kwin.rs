@@ -7,17 +7,21 @@
 //! `kwin_wayland --virtual` (`docs/research/program-in-front.md`).
 
 use std::io::Write as _;
+use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
-use zbus::blocking::{Connection, Proxy, connection, fdo::DBusProxy};
-use zbus::names::{BusName, OwnedUniqueName};
+use rustix::pipe::{PipeFlags, pipe_with};
+use zbus::names::OwnedUniqueName;
 
-use super::linux::{End, Stop};
+use super::linux::{End, Stop, Woke};
 use super::{FrontState, Sink};
+use crate::bus::{Connection, Proxy, Which, error_name};
 
 const KWIN: &str = "org.kde.KWin";
+const DBUS: &str = "org.freedesktop.DBus";
+const DBUS_PATH: &str = "/org/freedesktop/DBus";
 const SCRIPTING: &str = "org.kde.kwin.Scripting";
 /// What the script is called in `KWin`, so that one of a run that crashed is replaced.
 const NAME: &str = "device-center-front";
@@ -37,11 +41,7 @@ pub(super) fn run(sink: &Sink, stop: &Stop) -> End {
         Ok(end) => end,
         Err(error) => {
             // The error's text can have a path with the person's name in it.
-            let refused = if let zbus::Error::MethodError(name, ..) = &error {
-                Some(name.as_str())
-            } else {
-                None
-            };
+            let refused = error_name(&error);
             tracing::debug!(refused, "KWin did not take the script");
             End::Lost
         }
@@ -71,11 +71,9 @@ impl Object {
 }
 
 fn follow(sink: &Sink, stop: &Stop) -> zbus::Result<End> {
-    let connection = connection::Builder::session()?
-        .method_timeout(TIMEOUT)
-        .build()?;
-    let owner = DBusProxy::new(&connection)?.get_name_owner(BusName::try_from(KWIN)?);
-    let Ok(kwin) = owner else {
+    let connection = Connection::open(Which::Session, Some(TIMEOUT))?;
+    let owner = connection.call(DBUS, DBUS_PATH, (DBUS, "GetNameOwner"), &KWIN);
+    let Ok(kwin) = owner.and_then(|o| o.body().deserialize()) else {
         return Ok(End::NotOffered);
     };
     let (first, started) = sync_channel(1);
@@ -84,8 +82,8 @@ fn follow(sink: &Sink, stop: &Stop) -> zbus::Result<End> {
         kwin,
         first,
     };
-    connection.object_server().at(OURS, object)?;
-    let Some(us) = connection.unique_name().map(ToString::to_string) else {
+    connection.serve(OURS, object)?;
+    let Some(us) = connection.unique_name() else {
         return Ok(End::Lost);
     };
     let Some(file) = std::env::var_os("XDG_RUNTIME_DIR")
@@ -101,9 +99,30 @@ fn follow(sink: &Sink, stop: &Stop) -> zbus::Result<End> {
         return Ok(End::Lost);
     }
     sink.state(FrontState::Watching);
-    stop.wait_for_end();
+    let end = until_it_ends(&connection, stop);
     drop(loaded);
-    Ok(End::Stopped)
+    connection.close();
+    Ok(end)
+}
+
+/// Waits for the end of the watch, or of the connection.
+fn until_it_ends(connection: &Connection, stop: &Stop) -> End {
+    let watched = connection.clone();
+    let started = pipe_with(PipeFlags::CLOEXEC).map_err(std::io::Error::from);
+    let ended = started.and_then(|(ended, tells)| {
+        // It ends with the connection, which the caller closes.
+        std::thread::Builder::new()
+            .name("dc-front-bus".to_owned())
+            .spawn(move || {
+                watched.wait_for_end();
+                drop(tells);
+            })?;
+        Ok(ended)
+    });
+    match ended.and_then(|ended| stop.wait(ended.as_fd())) {
+        Ok(Woke::Stop) => End::Stopped,
+        Ok(Woke::Ready) | Err(_) => End::Lost,
+    }
 }
 
 /// The script's file, removed when this is dropped.
@@ -134,21 +153,21 @@ impl Drop for File {
 }
 
 /// The script while `KWin` runs it.
-struct Loaded<'a>(Proxy<'a>);
+struct Loaded(Proxy);
 
-impl Loaded<'_> {
+impl Loaded {
     fn load(connection: &Connection, file: &Path) -> zbus::Result<Self> {
-        let scripting = Proxy::new(connection, KWIN, "/Scripting", SCRIPTING)?;
+        let scripting = Proxy::new(connection, KWIN, "/Scripting".to_owned(), SCRIPTING)?;
         let _was_there: bool = scripting.call("unloadScript", &(NAME,))?;
         let file = file.to_string_lossy();
         let _number: i32 = scripting.call("loadScript", &(file.as_ref(), NAME))?;
         let this = Self(scripting);
-        this.0.call::<_, _, ()>("start", &())?;
+        this.0.call::<_, ()>("start", &())?;
         Ok(this)
     }
 }
 
-impl Drop for Loaded<'_> {
+impl Drop for Loaded {
     fn drop(&mut self) {
         let gone: zbus::Result<bool> = self.0.call("unloadScript", &(NAME,));
         if gone.is_err() {
@@ -160,6 +179,30 @@ impl Drop for Loaded<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Rule A1: what is in front is not known any more, so the watch does not go on as if it were.
+    #[test]
+    fn when_the_bus_goes_away_the_watch_is_lost() {
+        let (bus, other) = Connection::pair();
+        let (read, write) = pipe_with(PipeFlags::CLOEXEC).unwrap();
+        let (tx, ended) = sync_channel(1);
+        let waits = std::thread::spawn(move || {
+            tx.send(until_it_ends(&bus, &Stop::of(read))).unwrap();
+        });
+        other.close();
+        let end = ended.recv_timeout(Duration::from_secs(10));
+        drop(write);
+        waits.join().unwrap();
+        assert_eq!(end, Ok(End::Lost));
+    }
+
+    #[test]
+    fn a_watch_that_is_over_is_not_a_lost_one() {
+        let (bus, _other) = Connection::pair();
+        let (read, write) = pipe_with(PipeFlags::CLOEXEC).unwrap();
+        drop(write);
+        assert_eq!(until_it_ends(&bus, &Stop::of(read)), End::Stopped);
+    }
 
     #[test]
     fn the_script_calls_the_object_that_listens() {

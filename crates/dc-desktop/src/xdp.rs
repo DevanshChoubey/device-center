@@ -5,17 +5,16 @@
 //! `flatpak/xdg-desktop-portal` 1.21.1, `data/org.freedesktop.portal.RemoteDesktop.xml`, 2026-12-25.
 
 use std::collections::HashMap;
-use std::pin::{Pin, pin};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use zbus::export::futures_core::Stream;
-
-use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::DesktopError;
+use crate::bus::{Connection, Proxy, Which, error_name};
 use crate::typing::Stop;
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
@@ -31,8 +30,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const LOOK: Duration = Duration::from_millis(5);
 
 /// The options and results of a portal call.
-pub(crate) type Options<'a> = HashMap<&'a str, Value<'a>>;
-pub(crate) type Results = HashMap<String, OwnedValue>;
+pub(crate) type Options<'a> = HashMap<&'a str, Variant<'a>>;
+pub(crate) type Results = HashMap<String, OwnedVariant>;
 
 /// Why a portal did not do it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,15 +92,13 @@ pub(crate) struct Portals {
 impl Portals {
     /// Connects, and tells the portal which app this is, before any other call.
     pub(crate) fn connect() -> Result<Self, Fault> {
-        let bus = zbus::blocking::connection::Builder::session()
-            .and_then(|b| b.method_timeout(TIMEOUT).build())
+        let bus = Connection::open(Which::Session, Some(TIMEOUT))
             .map_err(|e| Fault::Desktop(DesktopError::NoBus(e.to_string())))?;
         let registered = bus
-            .call_method(
-                Some(DESTINATION),
+            .call(
+                DESTINATION,
                 PATH,
-                Some(REGISTRY),
-                "Register",
+                (REGISTRY, "Register"),
                 &(APP_ID, Options::new()),
             )
             .is_ok();
@@ -109,17 +106,17 @@ impl Portals {
     }
 
     /// The portal `interface`.
-    pub(crate) fn portal(&self, interface: &'static str) -> Result<Proxy<'static>, Fault> {
+    pub(crate) fn portal(&self, interface: &'static str) -> Result<Proxy, Fault> {
         self.at(PATH.to_owned(), interface)
     }
 
-    fn at(&self, path: String, interface: &'static str) -> Result<Proxy<'static>, Fault> {
+    fn at(&self, path: String, interface: &'static str) -> Result<Proxy, Fault> {
         Proxy::new(&self.bus, DESTINATION, path, interface).map_err(|e| fault_of(&e))
     }
 
     /// Which version of `interface` there is.
     pub(crate) fn version(&self, interface: &'static str) -> Result<u32, Fault> {
-        let version = self.portal(interface)?.get_property::<u32>("version");
+        let version = self.portal(interface)?.number("version");
         version.map_err(|_| Fault::NotOffered)
     }
 
@@ -146,11 +143,10 @@ impl Portals {
             .map(|n| n.trim_start_matches(':').replace('.', "_"))
             .ok_or_else(|| Fault::Desktop(DesktopError::NoBus("no name on the bus".to_owned())))?;
         let request = self.at(format!("{PATH}/request/{sender}/{token}"), REQUEST)?;
-        let responses = request.inner().receive_signal("Response");
-        let responses = zbus::block_on(responses).map_err(|e| fault_of(&e))?;
-        call(Options::from([("handle_token", Value::from(token))])).map_err(|e| fault_of(&e))?;
+        let mut responses = request.signal("Response").map_err(|e| fault_of(&e))?;
+        call(Options::from([("handle_token", Variant::from(token))])).map_err(|e| fault_of(&e))?;
         let refused = |why: String| Fault::Desktop(DesktopError::Refused(format!("{what}: {why}")));
-        let answered = patience.next(pin!(responses)).inspect_err(|_| {
+        let answered = patience.next(responses.stream()).inspect_err(|_| {
             // The answer to this does not matter: the connection ends soon.
             let _closed = request.call_method("Close", &());
         })?;
@@ -170,7 +166,7 @@ impl Portals {
     ) -> Result<OwnedObjectPath, Fault> {
         let portal = self.portal(interface)?;
         let results = self.request_for(patience, "CreateSession", |mut options| {
-            options.insert("session_handle_token", Value::from(token()));
+            options.insert("session_handle_token", Variant::from(token()));
             portal.call_method("CreateSession", &(options,)).map(drop)
         })?;
         let handle = results.get("session_handle").and_then(session_handle);
@@ -197,7 +193,7 @@ impl Portals {
 
 /// What an error of a portal call means.
 pub(crate) fn fault_of(error: &zbus::Error) -> Fault {
-    if let zbus::Error::MethodError(name, _, _) = error {
+    if let Some(name) = error_name(error) {
         match name.as_str() {
             "org.freedesktop.DBus.Error.ServiceUnknown"
             | "org.freedesktop.DBus.Error.NameHasNoOwner"
@@ -230,7 +226,7 @@ fn answer(what: &str, code: u32) -> Result<(), Fault> {
 }
 
 /// `session_handle` is a string in the specification and an object path in some portals.
-fn session_handle(value: &OwnedValue) -> Option<OwnedObjectPath> {
+fn session_handle(value: &OwnedVariant) -> Option<OwnedObjectPath> {
     let value = value.try_clone().ok()?;
     if let Ok(path) = OwnedObjectPath::try_from(value.try_clone().ok()?) {
         return Some(path);
@@ -240,6 +236,8 @@ fn session_handle(value: &OwnedValue) -> Option<OwnedObjectPath> {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::pin;
+
     use super::*;
 
     // derived-doc: the portal's `Request::Response` codes (0 success, 1 user cancelled, 2 other),

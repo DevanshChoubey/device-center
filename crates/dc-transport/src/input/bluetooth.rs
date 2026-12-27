@@ -21,8 +21,7 @@ use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{Channel, Frame, Plug, find};
-use zbus::blocking::Connection;
-use zbus::zvariant::{DynamicType, OwnedValue, Type, Value};
+use zbus::{Connection, DBusError as _, DynamicType, OwnedVariant, Type, Variant, block_on};
 
 use super::listed::has_the_makers_collection;
 use super::listing::{batteries, ids_on, own_identity, uevent, unique};
@@ -118,9 +117,8 @@ impl BluetoothInput {
         let hid = self.hid(&interface.node).ok_or(HidError::Unplugged)?;
         let uevent = uevent(&hid).ok_or(HidError::Unplugged)?;
         let address = address(&uevent).ok_or(HidError::Unplugged)?;
-        let bus = zbus::blocking::connection::Builder::system()
-            .and_then(|b| b.method_timeout(PATIENCE).build())
-            .map_err(|e| failure(&e))?;
+        let bus = zbus::connection::Builder::system().method_timeout(PATIENCE);
+        let bus = block_on(bus.build()).map_err(|e| failure(&e))?;
         let link = Link::open(bus, &address, interface.model.channel, limit)?;
         Ok(Box::new(link))
     }
@@ -136,10 +134,14 @@ fn address(uevent: &str) -> Option<String> {
 
 /// Our word for a failure. Without its text, which can have the address in it (rule D7).
 fn failure(error: &zbus::Error) -> HidError {
-    let zbus::Error::MethodError(name, ..) = error else {
-        return HidError::Os("the Bluetooth service could not be asked".to_owned());
-    };
-    named(name.as_str())
+    // The well-known errors have a type of their own in `zbus`, and every other its name.
+    if let zbus::Error::FDO(known) = error {
+        named(known.name().as_str())
+    } else if let zbus::Error::MethodError(name, ..) = error {
+        named(name.as_str())
+    } else {
+        HidError::Os("the Bluetooth service could not be asked".to_owned())
+    }
 }
 
 /// What the name of an error says.
@@ -171,7 +173,8 @@ where
     T: serde::de::DeserializeOwned + Type,
 {
     let (interface, name) = method;
-    let answer = bus.call_method(Some(BLUEZ), path, Some(interface), name, arguments)?;
+    let answer = bus.call_method(Some(BLUEZ), path, Some(interface), name, arguments);
+    let answer = block_on(answer)?;
     answer.body().deserialize()
 }
 
@@ -198,11 +201,11 @@ fn children(xml: &str) -> Vec<String> {
 /// One property of an object, and no other.
 fn property<T>(bus: &Connection, path: &str, interface: &str, name: &str) -> zbus::Result<T>
 where
-    T: TryFrom<OwnedValue>,
+    T: TryFrom<OwnedVariant>,
     T::Error: Into<zbus::Error>,
 {
     let get = ("org.freedesktop.DBus.Properties", "Get");
-    let value: OwnedValue = call(bus, path, get, &(interface, name))?;
+    let value: OwnedVariant = call(bus, path, get, &(interface, name))?;
     T::try_from(value).map_err(Into::into)
 }
 
@@ -255,16 +258,18 @@ fn characteristic(bus: &Connection, address: &str) -> Result<String, HidError> {
 
 /// The socket with the notifications of the characteristic. `BlueZ` ends them when it is closed.
 fn acquire(bus: &Connection, characteristic: &str) -> zbus::Result<OwnedFd> {
-    let options: HashMap<&str, Value<'_>> = HashMap::new();
+    let options: HashMap<&str, Variant<'_>> = HashMap::new();
     let method = (GATT_CHARACTERISTIC, "AcquireNotify");
+    let options = (options,);
     let answer = bus.call_method(
         Some(BLUEZ),
         characteristic,
         Some(method.0),
         method.1,
-        &(options,),
-    )?;
-    let (socket, _longest): (zbus::zvariant::OwnedFd, u16) = answer.body().deserialize()?;
+        &options,
+    );
+    let answer = block_on(answer)?;
+    let (socket, _longest): (zbus::OwnedFd, u16) = answer.body().deserialize()?;
     Ok(socket.into())
 }
 
@@ -317,7 +322,7 @@ impl InputLink for Link {
             }
         }
         // With the device's word that it came: without it, one that does not fit in is lost without a sign.
-        let options = HashMap::from([("type", Value::from("request"))]);
+        let options = HashMap::from([("type", Variant::from("request"))]);
         let method = (GATT_CHARACTERISTIC, "WriteValue");
         call(&self.bus, &self.characteristic, method, &(bytes, options)).map_err(|e| failure(&e))
     }
@@ -462,6 +467,20 @@ mod tests {
         assert_eq!(children(xml), ["service0028", "dev_02_00_00_00_00_0A"]);
     }
 
+    // derived-upstream: zbus 6.9.0 `src/connection/mod.rs` L540-L542: the errors of the D-Bus specification come as a type of
+    // their own, all others by name.
+    #[test]
+    fn a_well_known_error_is_told_apart_like_every_other() {
+        let of = |known| failure(&zbus::Error::FDO(Box::new(known)));
+        let gone = zbus::fdo::Error::UnknownObject(String::new());
+        assert_eq!(of(gone), HidError::Unplugged);
+        let stopped = zbus::fdo::Error::ServiceUnknown(String::new());
+        assert_eq!(
+            of(stopped),
+            named("org.freedesktop.DBus.Error.ServiceUnknown")
+        );
+    }
+
     #[test]
     fn a_failure_says_nothing_of_the_device() {
         assert_eq!(named("org.bluez.Error.NotConnected"), HidError::Unplugged);
@@ -484,21 +503,21 @@ mod tests {
     ) -> (std::thread::JoinHandle<Vec<String>>, Receiver<()>) {
         use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
         use std::io::Write as _;
+        use zbus::export::futures_core::Stream as _;
         const DEVICE: &str = "/org/bluez/hci0/dev_02_00_00_00_00_0A";
         let (ready, listens) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
-            let bus = zbus::blocking::connection::Builder::async_io_unix_stream(end)
+            let bus = zbus::connection::Builder::unix_stream(end)
                 .server(zbus::Guid::generate())
-                .unwrap()
-                .p2p()
-                .build()
-                .unwrap();
+                .p2p();
+            let bus = block_on(bus.build()).unwrap();
             let mut calls = Vec::new();
             let mut ours: Option<File> = None;
-            let messages = zbus::blocking::MessageIterator::from(&bus);
+            let mut messages = std::pin::pin!(zbus::MessageStream::from(&bus));
             ready.send(()).unwrap();
-            for message in messages {
-                let Ok(message) = message else { break };
+            let next = |context: &mut std::task::Context<'_>| messages.as_mut().poll_next(context);
+            let mut next = next;
+            while let Some(Ok(message)) = block_on(std::future::poll_fn(&mut next)) {
                 let header = message.header();
                 let path = header.path().unwrap().as_str().to_owned();
                 let member = header.member().unwrap().as_str().to_owned();
@@ -516,21 +535,21 @@ mod tests {
                             p if p.ends_with("service0028") => &["char0029"],
                             _ => &[],
                         };
-                        bus.reply(&header, &nodes(names)).unwrap();
+                        block_on(bus.reply(&header, &nodes(names))).unwrap();
                     }
                     "Get" => {
                         let (_, name): (String, String) = message.body().deserialize().unwrap();
                         calls.push(format!("Get {name} {path}"));
                         let value = match (name.as_str(), path.rsplit('/').next().unwrap()) {
-                            ("Connected", _) => Value::from(connected),
+                            ("Connected", _) => Variant::from(connected),
                             ("UUID", "service0010") => {
-                                Value::from("00001812-0000-1000-8000-00805f9b34fb")
+                                Variant::from("00001812-0000-1000-8000-00805f9b34fb")
                             }
-                            ("UUID", "service0028") => Value::from(SERVICE),
-                            ("UUID", "char0029") => Value::from(CHARACTERISTIC),
+                            ("UUID", "service0028") => Variant::from(SERVICE),
+                            ("UUID", "char0029") => Variant::from(CHARACTERISTIC),
                             other => panic!("{other:?} was asked for"),
                         };
-                        bus.reply(&header, &value).unwrap();
+                        block_on(bus.reply(&header, &value)).unwrap();
                     }
                     "AcquireNotify" => {
                         calls.push(format!("AcquireNotify {path}"));
@@ -538,20 +557,20 @@ mod tests {
                         let flags = SocketFlags::NONBLOCK;
                         let (a, b) = socketpair(AddressFamily::UNIX, kind, flags, None).unwrap();
                         ours = Some(File::from(a));
-                        let theirs = zbus::zvariant::OwnedFd::from(b);
-                        bus.reply(&header, &(theirs, 23_u16)).unwrap();
+                        let theirs = zbus::OwnedFd::from(b);
+                        block_on(bus.reply(&header, &(theirs, 23_u16))).unwrap();
                     }
                     "WriteValue" => {
                         let body = message.body();
-                        let (value, options): (Vec<u8>, HashMap<String, Value<'_>>) =
+                        let (value, options): (Vec<u8>, HashMap<String, Variant<'_>>) =
                             body.deserialize().unwrap();
-                        assert_eq!(options.get("type"), Some(&Value::from("request")));
+                        assert_eq!(options.get("type"), Some(&Variant::from("request")));
                         calls.push(format!("WriteValue {path} {value:02x?}"));
                         // The answer comes as a notification: the same function, then what it says.
                         let mut answer = vec![value[0], value[1], 4, 5, value[4]];
                         answer.resize(18, 0);
                         ours.as_mut().unwrap().write_all(&answer).unwrap();
-                        bus.reply(&header, &()).unwrap();
+                        block_on(bus.reply(&header, &())).unwrap();
                     }
                     other => panic!("{other} was called"),
                 }
@@ -562,11 +581,10 @@ mod tests {
     }
 
     fn client(end: std::os::unix::net::UnixStream, listens: &Receiver<()>) -> Connection {
-        let bus = zbus::blocking::connection::Builder::async_io_unix_stream(end)
+        let bus = zbus::connection::Builder::unix_stream(end)
             .p2p()
-            .method_timeout(PATIENCE)
-            .build()
-            .unwrap();
+            .method_timeout(PATIENCE);
+        let bus = block_on(bus.build()).unwrap();
         listens.recv().unwrap();
         bus
     }

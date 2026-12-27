@@ -17,6 +17,8 @@
 //!
 //! Nothing here logs a device name or address: notification and menu text are never logged.
 
+#[cfg(target_os = "linux")]
+mod bus;
 pub mod codec;
 mod error;
 #[cfg(feature = "fake")]
