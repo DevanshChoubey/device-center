@@ -76,6 +76,53 @@ class Models(Copy):
             with self.subTest(brand=brand, model=model):
                 self.assertEqual(self.state(brand, model), state)
 
+    def test_headsets_with_a_dongle(self):
+        # By hand from the rows of docs/devices.md.
+        linux_by_hand = "Windows; Linux only with access you give yourself"
+        for brand, model, state, limit in [
+            ("Audeze", "Maxwell (first generation)", "change", "Linux and Windows; the Xbox dongle on Linux only with access you give yourself"),
+            ("Audeze", "Maxwell 2", "change", "Linux and Windows"),
+            ("Sony", "INZONE Buds", "change", "Linux and Windows"),
+            ("Sony", "INZONE H5", "shown", linux_by_hand),
+            ("Razer", "Kraken V4 Pro", "change", linux_by_hand),
+            ("Razer", "Barracuda X (2022)", "change", "Windows; Linux with the receiver 0552, else only with access you give yourself"),
+            ("Razer", "BlackShark V2 Pro for PlayStation", "shown", linux_by_hand),
+            ("Razer", "BlackShark V3", "change", "Linux and Windows"),
+            ("Razer", "BlackShark V3 Pro", "change", "Linux and Windows"),
+            ("Astro", "A50 (generation 4)", "change", 'Linux and Windows, with the switch of the base on "PC"'),
+            ("Astro", "A50 X", "shown", linux_by_hand),
+            ("HyperX", "Cloud III S Wireless", "change", "Linux only"),
+            ("SteelSeries", "Arctis 9", "change", "Linux and Windows"),
+            ("SteelSeries", "Arctis 7+", "shown", "Linux and Windows"),
+        ]:
+            with self.subTest(brand=brand, model=model):
+                found = next(e for e in sm.models(self.root) if e[:2] == [brand, model])
+                self.assertEqual((found[2], found[3]), (state, limit))
+
+    def test_one_row_of_two_headsets_says_what_only_one_of_them_has(self):
+        found = {e[1]: e[2:4] for e in sm.models(self.root) if e[0] == "Razer" and e[1].startswith("Barracuda")}
+        by_hand = "Windows; Linux only with access you give yourself"
+        self.assertEqual(found["Barracuda"], ["change", f"{by_hand}; changes only with the newer receiver, 0584"])
+        self.assertEqual(found["Barracuda Pro"], ["shown", by_hand])
+        self.change("docs/devices.md", "with the newer receiver of the Barracuda (0584)", "with the newer receiver of the Barracuda Max (0584)")
+        self.refused("Barracuda Max")
+
+    def test_a_headset_row_must_be_understood_to_the_last_word(self):
+        row = "| Gaming headset (USB dongle) | Audeze | Maxwell 2 | 🟡 | 🟡 | — |"
+        text = "battery, sidetone, noise filter of the microphone and equalizer preset; no timer"
+        for old, new, says in [
+            (text, text.replace("sidetone", "side tone"), "side tone"),
+            (text, text.replace("no timer", "perhaps a timer"), "perhaps a timer"),
+            (text, "no timer", "what it has"),
+            (text, text + "; battery", "what it has"),
+            (row, row.replace("🟡 | —", "— | —"), "systems"),
+            (row, row.replace("—", "🟡"), "systems"),
+        ]:
+            with self.subTest(new=new):
+                self.setUp()
+                self.change("docs/devices.md", old, new)
+                self.refused(says)
+
     def test_only_what_an_owner_reported_is_tried(self):
         tried = [e for e in sm.models(self.root) if e[2] == "tried"]
         self.assertEqual(len(tried), sm.read(self.root, "docs/confirmed.json").count('"model":'))
