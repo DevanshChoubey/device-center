@@ -24,7 +24,7 @@ dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
 dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
 dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
-dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
+dcx input send <id-or-name>       # list settings you can send but the mouse cannot report
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
@@ -45,6 +45,21 @@ A device is named by at least 4 characters of the id `dcx list` prints, or by it
 long, off) or both; a part not given is kept from the value the device reported on this link, and
 refused if there is none. `auto-power-off on` means "when taken off" (the XM4); the times work only
 on models with timed power off.
+
+## Aerox 3 Wireless Gen 2 RGB lights
+
+Use the 2.4 GHz receiver or USB cable. Replace `<id>` with the mouse id from `dcx input list`.
+
+```bash
+dcx input send <id> --lights 2f6bff                # all three zones
+dcx input send <id> --lights ff8000 --zone middle  # top, middle or bottom
+dcx input send <id> --lights off                   # add --zone to turn off just one
+dcx input send <id> --lights rainbow               # restore the rainbow on all zones
+```
+
+Use six hex digits for red, green and blue. Check the lights on the mouse after sending.
+Device Center cannot read the colours or put back the previous ones. These commands only
+control live lighting and cannot be combined with `--keep`.
 
 ## Recording and replaying
 

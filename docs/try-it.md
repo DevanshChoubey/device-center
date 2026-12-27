@@ -96,6 +96,13 @@ steelmc 7f97b20b, which says that it checked every command against the firmware 
 For the Aerox 5 Wireless and Prime Wireless nobody is on record by name who saw each command work. **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
 
+## Aerox 3 Wireless Gen 2 lights
+
+On the Gen 2 (1890 and 1892), **Lighting** appears alongside the settings the mouse can report. Choose a zone or all three, pick a
+colour or **Off**, then choose **Send**. **Rainbow** followed by **Send** restores the effect on all three zones.
+These colours are temporary. The app cannot read them back, save them or put them back after sleep.
+See the [lighting commands](input-id-audit.md#aerox-3-wireless-gen-2-live-lighting) and [dcx examples](command-line.md#aerox-3-wireless-gen-2-rgb-lights).
+
 ## Headsets
 
 The Arctis headsets that never say what they are set to (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the

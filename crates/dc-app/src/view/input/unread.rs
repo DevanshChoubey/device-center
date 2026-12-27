@@ -5,8 +5,8 @@
 //! was sent.
 
 use dc_api::input_devices::{
-    InputState, Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line,
-    unread_offers, unread_title, unread_value,
+    InputState, Sending, SentNote, Unread, UnreadOffer, has_live_lights, live_lights_line,
+    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
 };
 
 use super::{Banner, Shown, sentence, word};
@@ -98,6 +98,7 @@ fn group_of(what: Unread) -> &'static str {
 fn said(what: Sending) -> String {
     match what {
         Sending::Value(what, value) => unread_line(what, value),
+        Sending::Lights(lights) => live_lights_line(lights),
         Sending::Keep => "what it has now is to be kept".to_owned(),
     }
 }
@@ -119,7 +120,7 @@ fn line_of(
             let time = clock_time(note.at, &now.tz);
             let what = said(note.what);
             UnreadLine::Sent(match note.what {
-                Sending::Value(..) => {
+                Sending::Value(..) | Sending::Lights(_) => {
                     format!("Sent at {time}: {what}. The {it} does not say whether it took it.")
                 }
                 Sending::Keep => format!(
@@ -129,6 +130,20 @@ fn line_of(
         }
         None => UnreadLine::None,
     }
+}
+
+/// The mouse can report its ordinary settings but not these temporary lights.
+pub(crate) fn lighting_row(
+    s: &Shown,
+    state: UnreadState<'_>,
+    busy: bool,
+    now: &Now,
+) -> Option<(bool, UnreadLine)> {
+    if s.state == InputState::NoAccess || !has_live_lights(s) {
+        return None;
+    }
+    let line = line_of(state, |w| matches!(w, Sending::Lights(_)), now, word(s));
+    Some((s.state == InputState::On && !busy, line))
 }
 
 fn row(offer: &UnreadOffer, state: UnreadState<'_>, on: bool, now: &Now, it: &str) -> UnreadRow {

@@ -109,7 +109,8 @@ pub fn show(
     }
     let put_right = trial::banner(ui, core, Some(device), svgs, pal);
     let mut go = None;
-    let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
+    let state = hub.unread_state(id);
+    let sends = input::unread::unread_page(device, state, &now);
     let (sent, write) = ui
         .push_id(("input", id), |ui| match &sends {
             Some(sends) => (draw.unread(ui, sends, svgs), None),
@@ -117,7 +118,9 @@ pub fn show(
         })
         .inner;
     let sent = sent.map(|step| Intent::Unread(id, step));
-    let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
+    let lights = input::unread::lighting_row(device, state, hub.busy(id), &now);
+    let sent = draw.live_lights(ui, lights, svgs).or(sent);
+    let sent = draw.keep(ui, state, device, &now, svgs).or(sent);
     let sent = draw.extras(ui, core, svgs).or(sent);
     // Below everything, also what is not of the page.
     let footnote = sends.as_ref().map(|s| s.footnote.as_str());

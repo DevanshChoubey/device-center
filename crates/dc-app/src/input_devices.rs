@@ -711,7 +711,7 @@ impl InputHub {
     /// Whether a change of the device waits for its answer.
     #[must_use]
     pub fn busy(&self, id: DeviceId) -> bool {
-        self.asked.contains_key(&id) || self.macro_waits(id)
+        self.asked.contains_key(&id) || self.macro_waits(id) || self.unread.asked.contains_key(&id)
     }
 
     /// Whether a change of its macros waits for its answer.
@@ -722,7 +722,7 @@ impl InputHub {
     /// Which setting was last asked for here.
     #[must_use]
     pub fn ask(&self, id: DeviceId) -> Ask<'_> {
-        if self.macro_waits(id) {
+        if self.macro_waits(id) || self.unread.asked.contains_key(&id) {
             return Ask::Busy;
         }
         match (self.asked.get(&id), self.ended.get(&id)) {
@@ -876,7 +876,7 @@ impl InputHub {
             self.open = None;
             return None;
         };
-        let macro_waits = self.macro_waits(id);
+        let busy = self.busy(id);
         let stores = self.get(id).is_some_and(|s| s.stores_macros);
         let service = self.service.as_ref()?;
         let open = match &mut self.open {
@@ -895,7 +895,7 @@ impl InputHub {
             (open.settings.asked, open.keys.asked) = (None, None);
             open.macros.asked = None;
         }
-        if !on || self.asked.contains_key(&id) || macro_waits {
+        if !on || busy {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.
@@ -939,6 +939,7 @@ impl InputHub {
         let pending =
             |r: &Reading<WriteState<_>>| matches!(r.value(), Some(WriteState::Pending { .. }));
         !self.asked.is_empty()
+            || !self.unread.asked.is_empty()
             || self.macros.asked.is_some()
             || self
                 .list

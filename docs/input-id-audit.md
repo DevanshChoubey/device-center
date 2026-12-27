@@ -1241,8 +1241,8 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed**; sleep, **changed** by the receiver alone | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both); sleep S 7f97b20b `aerox/src/device.rs` 324-327, 389-395 |
 | 1874, 1876 | the same, WoW | yes | DPI stages and brightness, **changed; nobody was seen to do it** | the row above only. The battery is shown because R names this edition for it: `aerox9_wireless_wired.py` L16-L21 (1876) with L137-L143, and `aerox9_wireless_wireless.py` L39 (1874) |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
-| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
-| 1892 | the same, cable | yes | DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
+| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | Live RGB and rainbow (Send), DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
+| 1892 | the same, cable | yes | Live RGB and rainbow (Send), DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
 | 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, **changed** | L 526-545 and its README (all three, firmware 1.04), W |
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
@@ -1258,6 +1258,33 @@ same family with the same table of commands, but S found in its firmware 1.5.2 t
 lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
 (`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
 "Keep in the mouse" is closed for 1890: the sources give two different commands for it (`docs/try-it.md`, "Keep in the mouse").
+
+### Aerox 3 Wireless Gen 2 live lighting
+
+On 1890 and 1892 the mouse accepts colours but cannot report which ones it shows. These commands belong to **Send**.
+They leave the readable DPI, polling rate and button settings available. Changing the lights never enables **Keep in the mouse**.
+The mouse may drop the colours when it sleeps. Device Center does not reapply them on wake.
+
+| Cable | Receiver | Effect |
+| --- | --- | --- |
+| `21 01 z r g b` | `61 01 z r g b` | One RGB triple, each byte 0–255. Top, middle and bottom use 0, 1 and 2. Black turns that zone off. |
+| `22 FF` | `62 FF` | Return all three zones to rainbow. |
+
+Each output uses report 0 and 64 bytes, padded with zeros. For all zones, send one colour report per zone in order on the same link.
+Wait for the matching command and status zero before continuing. This confirms receipt only. Stop on a missing receipt without
+retrying or claiming a complete change. No brightness, dim timer, sensitivity, startup effect or save command accompanies a colour.
+
+Sources checked 2026-12-27, protocol facts only.
+
+- [rivalcfg cable](https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_wired.py#L44-L70)
+  and [rainbow](https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_wired.py#L132-L139)
+  give the payloads. Its [receiver profile](https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_wireless.py#L3-L32)
+  adds the `40` bit. An [owner tested the lights on both connections](https://github.com/flozz/rivalcfg/issues/276#issuecomment-5458483816).
+- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/commit/67a81f219d9b16767cfaf26f60bb8ed706296140) registers 1890 with
+  [the same colour and rainbow payloads](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/67a81f219d9b16767cfaf26f60bb8ed706296140/Controllers/SteelSeriesController/SteelSeriesAeroxWirelessController/SteelSeriesAeroxWirelessController.cpp#L149-184)
+  and [the receiver bit](https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/67a81f219d9b16767cfaf26f60bb8ed706296140/Controllers/SteelSeriesController/SteelSeriesAeroxWirelessController/SteelSeriesAeroxWirelessController.cpp#L214-228).
+  The wired Gen 2 evidence comes from the owner above. [webGG](https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/packages/drivers/src/aerox3-gen2/aerox3-gen2-driver.ts#L402-L424)
+  also sends the three single-zone reports on both connections.
 
 ### Commands
 

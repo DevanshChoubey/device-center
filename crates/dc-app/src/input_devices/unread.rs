@@ -11,7 +11,7 @@ use crate::view::input::unread::{UnreadIntent, UnreadState};
 
 #[derive(Default)]
 pub(super) struct UnreadDesk {
-    asked: BTreeMap<DeviceId, (Sending, Answer<SentNote>)>,
+    pub(super) asked: BTreeMap<DeviceId, (Sending, Answer<SentNote>)>,
     failed: BTreeMap<DeviceId, (Sending, String)>,
     /// The device whose dialog "Keep what the mouse has now?" is open.
     pub(super) keeping: Option<DeviceId>,
@@ -52,7 +52,7 @@ impl InputHub {
     }
 
     fn send_unread(&mut self, id: DeviceId, what: Sending) {
-        if self.unread.asked.contains_key(&id) {
+        if self.busy(id) {
             return;
         }
         self.unread.failed.remove(&id);

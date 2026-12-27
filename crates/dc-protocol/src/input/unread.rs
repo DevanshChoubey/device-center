@@ -7,6 +7,8 @@
 //!
 //! [`keep`] sends the command that makes a mouse write what it has now into its memory.
 
+use dc_core::input::Colour;
+
 use super::guard::{Frame, Sent};
 use super::{Exchange, Family, Model, logitech, steelseries};
 
@@ -21,6 +23,33 @@ pub enum Unread {
     SleepAfter,
     /// Seconds without use until its lights get dark; 0 is never. The same command sets full brightness.
     DimAfter,
+}
+
+/// Which of a mouse's three lights to address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LiveZone {
+    /// All three, in order.
+    All,
+    /// The top light.
+    Top,
+    /// The middle light.
+    Middle,
+    /// The bottom light.
+    Bottom,
+}
+
+/// A temporary lighting override. The mouse never reports the colour it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveLights {
+    /// Show one colour. Black switches the selected lights off.
+    Colour {
+        /// Which lights to change.
+        zone: LiveZone,
+        /// The colour to send.
+        colour: Colour,
+    },
+    /// Return all three lights to the mouse's rainbow effect.
+    Rainbow,
 }
 
 /// One of them, with the values that are offered.
@@ -75,6 +104,21 @@ pub fn offers(model: &Model) -> &'static [UnreadOffer] {
         | Family::Mchose
         | Family::Via => &[],
     }
+}
+
+/// Whether this mouse takes temporary colours alongside its readable settings.
+#[must_use]
+pub fn has_live_lights(model: &Model) -> bool {
+    steelseries::unread::light_route(model).is_some()
+}
+
+/// One report per addressed zone, or one for rainbow. Check every frame before sending the first.
+#[must_use]
+pub fn lights(model: &'static Model, request: LiveLights) -> Option<Vec<Delivery>> {
+    steelseries::unread::lights(model, request)?
+        .into_iter()
+        .map(|bytes| Delivery::new(model, bytes))
+        .collect()
 }
 
 /// Whether `model` can be told to keep what it has now, where it would else be lost.
@@ -147,6 +191,9 @@ impl Delivery {
     /// The answer of the last exchange; empty when none came.
     pub fn answer(&mut self, report: &[u8]) {
         self.reads = self.reads.saturating_add(1);
+        if report.len() != steelseries::REPORT + 1 {
+            return;
+        }
         match report {
             [0, command, 0, ..] if *command == self.command => self.end = Delivered::Received,
             [0, 0x40, 0xFF, ..] => self.end = Delivered::Asleep,

@@ -1,9 +1,9 @@
-//! `dcx input send`: a mouse that never says how it is set. What was sent is never called what the mouse has.
+//! `dcx input send`: settings a mouse cannot report. What was sent is never called what the mouse has.
 
-use clap::ValueEnum;
+use clap::{Args, ValueEnum};
 use dc_api::input_devices::{
-    InputDevices, Sending, Unread, not_tried_to_send, unread_line, unread_offers, unread_title,
-    unread_value,
+    Colour, InputDevices, LiveLights, LiveZone, Sending, Unread, has_live_lights, live_lights_line,
+    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
 };
 
 use crate::input::{failed, find};
@@ -56,22 +56,89 @@ pub(crate) fn value_of(text: &str) -> Result<u16, String> {
     number.ok_or_else(|| "give a number, or never".to_owned())
 }
 
-const NEVER_SAYS: &str = "This mouse never says how it is set, so nobody can check what is sent, and there is no old value to put back.";
+#[derive(Debug, Clone, Copy, Args)]
+pub(crate) struct Lights {
+    /// Live RGB for the Aerox 3 Wireless Gen 2. Send six hex digits, `off`, or `rainbow` for all three zones.
+    #[arg(long, value_name = "RRGGBB|off|rainbow", value_parser = light_of, conflicts_with_all = ["what", "keep"])]
+    lights: Option<LiveLights>,
+    /// Where to send a colour or `off`. Defaults to all three zones.
+    #[arg(long, requires = "lights", value_name = "all|top|middle|bottom", value_parser = zone_of)]
+    zone: Option<LiveZone>,
+}
+
+impl Lights {
+    pub(crate) fn request(self) -> Result<Option<LiveLights>, Failure> {
+        let zone = self.zone.unwrap_or(LiveZone::All);
+        match self.lights {
+            Some(LiveLights::Colour { colour, .. }) => {
+                Ok(Some(LiveLights::Colour { zone, colour }))
+            }
+            Some(LiveLights::Rainbow) if zone != LiveZone::All => Err(Failure::new(
+                USAGE,
+                "Rainbow needs all three zones. Omit --zone or use --zone all.",
+            )),
+            None | Some(LiveLights::Rainbow) => Ok(self.lights),
+        }
+    }
+}
+
+fn light_of(text: &str) -> Result<LiveLights, String> {
+    let colour = match text {
+        "rainbow" => return Ok(LiveLights::Rainbow),
+        "off" => Colour { r: 0, g: 0, b: 0 },
+        hex => crate::args_input::colour(hex).map_err(|e| format!("{e}, `off` or `rainbow`"))?,
+    };
+    Ok(LiveLights::Colour {
+        zone: LiveZone::All,
+        colour,
+    })
+}
+
+fn zone_of(text: &str) -> Result<LiveZone, String> {
+    match text {
+        "all" => Ok(LiveZone::All),
+        "top" => Ok(LiveZone::Top),
+        "middle" => Ok(LiveZone::Middle),
+        "bottom" => Ok(LiveZone::Bottom),
+        _ => Err("give all, top, middle or bottom".to_owned()),
+    }
+}
+
+const NEVER_SAYS: &str = "The mouse cannot report these settings. Device Center cannot check the result or put back the previous value.";
 
 pub(crate) fn run(
     devices: &InputDevices,
     query: &str,
     asked: Option<(What, u16)>,
     keep: bool,
+    lights: Option<LiveLights>,
 ) -> Result<u8, Failure> {
     let device = find(devices, query)?;
     let offers = unread_offers(&device);
-    if offers.is_empty() {
+    let rgb = has_live_lights(&device);
+    if offers.is_empty() && !rgb {
         let text = "Nothing is sent to this device without a check. `dcx input status` shows its settings.";
         return Err(Failure::new(1, text));
     }
+    if let Some(lights) = lights {
+        if !rgb {
+            return Err(Failure::new(USAGE, "This mouse does not offer --lights."));
+        }
+        let ticket = devices.send_unread(device.peripheral.id, Sending::Lights(lights));
+        ticket.wait().map_err(|e| failed(&e))?;
+        say(&sent_lights(lights))?;
+        return Ok(0);
+    }
     let Some((what, value)) = asked else {
         say(NEVER_SAYS)?;
+        if rgb {
+            say(
+                "  --lights 2f6bff or --lights off for all zones. Add --zone top, middle or bottom to change just one.",
+            )?;
+            say(
+                "  --lights rainbow restores the rainbow on all three zones. Live colours cannot be saved with --keep.",
+            )?;
+        }
         for offer in offers {
             let of = |v: &u16| unread_value(offer.what, *v).to_lowercase();
             let values: Vec<String> = offer.values.iter().map(of).collect();
@@ -79,7 +146,9 @@ pub(crate) fn run(
             let name = What::of(offer.what).word();
             say(&format!("{name}: {}\n  {title}. {sub}.", values.join(", ")))?;
         }
-        say(not_tried_to_send(&device))?;
+        if !offers.is_empty() {
+            say(not_tried_to_send(&device))?;
+        }
         return Ok(0);
     };
     let what = what.unread();
@@ -98,6 +167,11 @@ pub(crate) fn run(
         self::keep(devices, query)?;
     }
     Ok(0)
+}
+
+fn sent_lights(lights: LiveLights) -> String {
+    let line = live_lights_line(lights);
+    format!("Sent {line}. Device Center cannot check the result. Look at the mouse.")
 }
 
 fn sent(what: Unread, value: u16) -> String {
@@ -121,7 +195,88 @@ pub(crate) fn keep(devices: &InputDevices, query: &str) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+    use crate::args::{Cli, Command};
+    use crate::input::InputCommand;
+
+    // provenance: synthetic command lines from docs/command-line.md. The letters are the user's
+    // RRGGBB colour, unrelated to any reading from the mouse.
+    #[test]
+    fn live_lights_default_to_all_zones_and_never_claim_a_reading() {
+        let parse = |args: &[&str]| {
+            let cli = Cli::try_parse_from([&["dcx", "input", "send", "abcd"][..], args].concat())
+                .unwrap();
+            let Command::Input {
+                command: InputCommand::Send { lights, .. },
+            } = cli.command
+            else {
+                panic!("expected an input send command");
+            };
+            lights.request()
+        };
+        let blue = Colour {
+            r: 0x2f,
+            g: 0x6b,
+            b: 0xff,
+        };
+        assert_eq!(
+            parse(&["--lights", "2f6bff"]).unwrap(),
+            Some(LiveLights::Colour {
+                zone: LiveZone::All,
+                colour: blue
+            })
+        );
+        for (name, zone) in [
+            ("top", LiveZone::Top),
+            ("middle", LiveZone::Middle),
+            ("bottom", LiveZone::Bottom),
+            ("all", LiveZone::All),
+        ] {
+            assert_eq!(
+                parse(&["--lights", "#2F6BFF", "--zone", name]).unwrap(),
+                Some(LiveLights::Colour { zone, colour: blue })
+            );
+            assert_eq!(
+                parse(&["--zone", name, "--lights", "off"]).unwrap(),
+                Some(LiveLights::Colour {
+                    zone,
+                    colour: Colour { r: 0, g: 0, b: 0 }
+                })
+            );
+        }
+        assert_eq!(
+            parse(&["--lights", "rainbow"]).unwrap(),
+            Some(LiveLights::Rainbow)
+        );
+        assert_eq!(
+            parse(&["--lights", "rainbow", "--zone", "top"])
+                .unwrap_err()
+                .code,
+            USAGE
+        );
+        assert_eq!(parse(&["polling-rate", "500", "--keep"]).unwrap(), None);
+        let text = sent_lights(LiveLights::Rainbow);
+        assert!(
+            text.contains("rainbow") && text.contains("cannot check"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn lights_cannot_be_saved_or_mixed_with_another_change() {
+        for args in [
+            &["--lights", "red"][..],
+            &["--lights", "off", "--zone", "wheel"],
+            &["--zone", "middle"],
+            &["--lights", "off", "--keep"],
+            &["dpi", "500", "--lights", "2f6bff"],
+        ] {
+            let command = [&["dcx", "input", "send", "abcd"][..], args].concat();
+            assert!(Cli::try_parse_from(command).is_err(), "{args:?}");
+        }
+    }
 
     #[test]
     fn a_value_is_a_number_or_never() {

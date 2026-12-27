@@ -13,6 +13,7 @@ struct State {
     sleeps: bool,
     /// It takes a change and says nothing.
     mute: bool,
+    mute_at: Option<usize>,
     unplugged: bool,
     changes: Vec<Vec<u8>>,
     rate: u8,
@@ -45,7 +46,10 @@ impl State {
                 if command == 0x2B && self.product == 0x1870 {
                     self.rate = frame[2];
                 }
-                match (self.sleeps, self.mute) {
+                match (
+                    self.sleeps,
+                    self.mute || self.mute_at == Some(self.changes.len()),
+                ) {
                     (true, _) => vec![0, 0x40, 0xFF],
                     (_, true) => return Vec::new(),
                     _ => vec![0, command, 0],
@@ -172,4 +176,73 @@ fn a_value_that_is_not_offered_is_not_sent() {
         assert!(service.send_unread(id, what).wait().is_err());
     }
     assert_eq!(mouse.changes().len(), 0);
+}
+
+// provenance: derived-upstream, flozz/rivalcfg 77200c92, aerox3_wireless_gen2_{wired,wireless}.py.
+// ovurrsl/webGG 13441a9a, aerox3-gen2-driver.ts L402-424 sends each of the three zones in order.
+const BLUE: Sending = Sending::Lights(LiveLights::Colour {
+    zone: LiveZone::All,
+    colour: Colour {
+        r: 0,
+        g: 12,
+        b: 255,
+    },
+});
+
+#[test]
+fn live_lights_do_not_change_the_snapshot_or_enable_keeping() {
+    for (product, rgb, rainbow) in [(0x1890, 0x61, 0x62), (0x1892, 0x21, 0x22)] {
+        let Rig(mouse, service, id) = rig(product);
+        let before = service.snapshots().remove(0);
+        assert!(has_live_lights(&before));
+        assert_eq!(unread_offers(&before), []);
+        assert_eq!(mouse.changes().len(), 0);
+        let note = service.send_unread(id, BLUE).wait().unwrap();
+        assert_eq!(note.what, BLUE);
+        assert_eq!(service.last_sent(id), Some(note));
+        let reset = Sending::Lights(LiveLights::Rainbow);
+        assert_eq!(service.send_unread(id, reset).wait().unwrap().what, reset);
+        assert!(!service.can_keep(id));
+        assert!(service.send_unread(id, Sending::Keep).wait().is_err());
+        assert_eq!(service.snapshots()[0].settings, before.settings);
+        assert_eq!(
+            mouse.changes(),
+            [
+                [rgb, 1, 0, 0, 12, 255, 0],
+                [rgb, 1, 1, 0, 12, 255, 0],
+                [rgb, 1, 2, 0, 12, 255, 0],
+                [rainbow, 255, 0, 0, 0, 0, 0],
+            ]
+        );
+    }
+}
+
+#[test]
+fn live_lights_stop_when_the_mouse_sleeps_and_never_go_to_gen1() {
+    let Rig(mouse, service, id) = rig(0x1890);
+    mouse.with(|m| m.sleeps = true);
+    assert!(service.send_unread(id, BLUE).wait().is_err());
+    assert_eq!(mouse.changes().len(), 1);
+    assert_eq!(service.last_sent(id), None);
+    let Rig(mouse, service, id) = rig(0x1838);
+    assert!(!has_live_lights(&service.snapshots()[0]));
+    assert!(service.send_unread(id, BLUE).wait().is_err());
+    assert_eq!(mouse.changes().len(), 0);
+}
+
+// provenance: synthetic loss of a receipt during the three-report sequence above.
+#[test]
+fn a_missing_receipt_stops_the_batch_without_claiming_all_zones_were_sent() {
+    for lost in 1..=3 {
+        let Rig(mouse, service, id) = rig(0x1892);
+        mouse.with(|m| m.mute_at = Some(lost));
+        let error = service.send_unread(id, BLUE).wait().unwrap_err();
+        assert!(
+            error.to_string().contains("Some zones may have changed"),
+            "{error}"
+        );
+        assert_eq!(mouse.changes().len(), lost);
+        assert_eq!(service.last_sent(id), None);
+        assert!(!service.can_keep(id));
+    }
 }

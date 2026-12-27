@@ -11,7 +11,10 @@
 mod rig;
 
 use dc_api::ApiError;
-use dc_api::input_devices::{InputSnapshot, Sending, SentNote, Unread};
+use dc_api::input_devices::{
+    Colour, InputField, InputSetting, InputSnapshot, InputState, Limits, LiveLights, LiveZone,
+    Sending, SentNote, Unread,
+};
 use dc_api::peripherals::Kind;
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
@@ -40,6 +43,109 @@ fn says(rig: &Rig, wanted: &str) -> bool {
 
 fn sent(fake: &Fake) -> Vec<Sending> {
     fake.0.lock().unwrap().sent.clone()
+}
+
+// provenance: derived-doc: design/mock/inputs.js, in-rgb, in-rgb-chosen and in-rgb-sent.
+// The Gen 2 reports its polling rate but can't report the colour sent to a zone.
+fn gen2() -> InputSnapshot {
+    let mut s = charged(device(1, "Aerox 3 Wireless Gen 2", Kind::Mouse, false), 56);
+    s.ids = (0x1038, 0x1890);
+    s.settings = Some(settings(&[(
+        can(
+            InputField::PollingRate,
+            Limits::Choices(vec![125, 500, 1000]),
+        ),
+        InputSetting::PollingRate(1000),
+    )]));
+    s
+}
+
+#[test]
+fn rgb_is_sent_only_on_request_and_does_not_replace_the_settings() {
+    let (mut rig, fake) = page(gen2());
+    assert!(says(&rig, "Polling rate"));
+    assert!(says(&rig, "The mouse does not report its colours"));
+    assert!(rig.disabled("Send lighting"));
+    rig.click("Zone: Middle");
+    rig.click("Colour: Green");
+    rig.click("Other colour\u{2026}");
+    assert_eq!(rig.count("Colour as a code"), 1);
+    assert!(rig.disabled("Send lighting"));
+    rig.click("Use it");
+    assert_eq!(sent(&fake), []);
+    rig.click("Send lighting");
+    let what = Sending::Lights(LiveLights::Colour {
+        zone: LiveZone::Middle,
+        colour: GREEN,
+    });
+    assert_eq!(sent(&fake), [what]);
+    assert!(rig.disabled("Send lighting"));
+    assert!(rig.disabled("Colour: Blue"));
+    assert!(rig.disabled("Polling rate: 500"));
+    let note = SentNote {
+        what,
+        at: at("14:32"),
+    };
+    {
+        let mut state = fake.0.lock().unwrap();
+        (state.last_sent, state.send_ends) = (Some(note), Some(Ok(note)));
+    }
+    rig.advance_ms(200);
+    assert!(says(&rig, "Sent at"));
+    assert!(says(&rig, "The mouse does not say whether it took it."));
+    assert!(rig.disabled("Send lighting"));
+    assert!(!rig.disabled("Polling rate: 500"));
+    assert!(!says(&rig, "Keep in the mouse"));
+    assert_eq!(fake.sets(), []);
+}
+
+#[test]
+fn rgb_off_and_rainbow_need_send_too() {
+    for (pick, lights) in [
+        (
+            "Off",
+            LiveLights::Colour {
+                zone: LiveZone::All,
+                colour: Colour { r: 0, g: 0, b: 0 },
+            },
+        ),
+        ("Rainbow", LiveLights::Rainbow),
+    ] {
+        let mut s = gen2();
+        s.by_cable = true;
+        s.ids.1 = 0x1892;
+        let (mut rig, fake) = page(s);
+        fake.0.lock().unwrap().send_ends = Some(Err(ApiError::Refused {
+            reason: "the device sleeps",
+        }));
+        rig.click(pick);
+        assert_eq!(sent(&fake), []);
+        rig.click("Send lighting");
+        rig.advance_ms(200);
+        assert_eq!(sent(&fake), [Sending::Lights(lights)]);
+        assert!(says(&rig, "The device sleeps"));
+        assert!(!says(&rig, "Sent at"));
+    }
+}
+
+#[test]
+fn rgb_is_for_this_model_only_and_an_awake_mouse() {
+    assert_eq!(page(aerox()).0.count("Send lighting"), 0);
+    assert!(
+        page(away(gen2(), InputState::Off))
+            .0
+            .disabled("Send lighting")
+    );
+    assert_eq!(
+        page(unread(gen2(), InputState::NoAccess))
+            .0
+            .count("Send lighting"),
+        0
+    );
+    let (mut rig, _) = page(gen2());
+    rig.click("Colour: Pink");
+    rig.click("Polling rate: 500");
+    assert!(rig.disabled("Send lighting"));
 }
 
 #[test]

@@ -1,8 +1,12 @@
+//! Live lighting of the Aerox 3 Wireless Gen 2 (rivalcfg 77200c92, `aerox3_wireless_gen2_{wired,wireless}.py`,
+//! and `OpenRGB` 67a81f21, `SteelSeriesAeroxWirelessController.cpp`). See the hardware report in `docs/input-id-audit.md`.
 //! Changes of the first Aerox 3 Wireless, Aerox 5 Wireless and Prime Wireless, which no question reads back, and the command that keeps
 //! what a mouse has ([`crate::input::unread`]).
 //!
 //! | Bytes by cable; by receiver with the bit `40` | What |
 //! |---|---|
+//! | `21 01 z r g b` | one live colour on zone 0, 1 or 2 (Gen 2 only) |
+//! | `22 FF` | return all zones to rainbow (Gen 2 only) |
 //! | `2B r` | report rate: 0 to 3 are 1000, 500, 250, 125 Hz |
 //! | `2D 1 0 s` | one DPI stage, with its sensor value |
 //! | `29` and milliseconds (24 bits, low byte first) | time until it sleeps, 0 is never |
@@ -15,12 +19,14 @@
 
 use super::settings::sensor_value;
 use super::{Proof, Purpose, Sent, packet};
-use crate::input::Model;
-use crate::input::unread::{Unread, UnreadOffer};
+use crate::input::unread::{LiveLights, LiveZone, Unread, UnreadOffer};
+use crate::input::{Family, Model, Plug};
 use dc_core::input::Dpi;
 
 /// The bit for a mouse behind its receiver.
 const BY_RECEIVER: u8 = 0x40;
+const RGB: u8 = 0x21;
+const RAINBOW: u8 = 0x22;
 const RATE: u8 = 0x2B;
 const STAGES: u8 = 0x2D;
 const SLEEP: u8 = 0x29;
@@ -159,9 +165,47 @@ const fn seen(url: &'static str) -> Proof {
     Proof { url, real: true }
 }
 
+// The Gen 2 profile, tested by ccoenen on both connections (rivalcfg issue 276).
+macro_rules! gen2 {
+    ($at:literal) => {
+        seen(concat!(
+            "https://github.com/flozz/rivalcfg/blob/77200c925cbaab04ebc53e0551535b3b8d9aa71b/rivalcfg/devices/aerox3_wireless_gen2_",
+            $at
+        ))
+    };
+}
+
+const COLOUR_SOURCE: &str = "https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/67a81f219d9b16767cfaf26f60bb8ed706296140/Controllers/SteelSeriesController/SteelSeriesAeroxWirelessController/SteelSeriesAeroxWirelessController.cpp#L159-184";
+const RAINBOW_SOURCE: &str = "https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/67a81f219d9b16767cfaf26f60bb8ed706296140/Controllers/SteelSeriesController/SteelSeriesAeroxWirelessController/SteelSeriesAeroxWirelessController.cpp#L149-157";
+const VIA_RADIO: Proof = gen2!("wireless.py#L3-L32");
+
 /// Every command here, with the places for an Aerox 3 Wireless or the model in the name; those of each product are in [`MODELS`] and
 /// [`KEEPS`]. By cable a real 183A took them, by receiver a real 1838.
 pub(in crate::input) static SENT: &[Sent] = &[
+    listed(
+        RGB,
+        "live colour, Aerox 3 Wireless Gen 2 by cable",
+        COLOUR_SOURCE,
+        gen2!("wired.py#L44-L70"),
+    ),
+    listed(
+        RGB | BY_RECEIVER,
+        "live colour, Aerox 3 Wireless Gen 2 by receiver",
+        COLOUR_SOURCE,
+        VIA_RADIO,
+    ),
+    listed(
+        RAINBOW,
+        "rainbow, Aerox 3 Wireless Gen 2 by cable",
+        RAINBOW_SOURCE,
+        gen2!("wired.py#L132-L139"),
+    ),
+    listed(
+        RAINBOW | BY_RECEIVER,
+        "rainbow, Aerox 3 Wireless Gen 2 by receiver",
+        RAINBOW_SOURCE,
+        VIA_RADIO,
+    ),
     listed(
         RATE,
         "send the report rate, by cable",
@@ -272,13 +316,53 @@ pub(in crate::input) fn report(model: &Model, what: Unread, value: u16) -> Optio
     Some(packet(&bytes))
 }
 
+/// Only the Gen 2 takes these commands here. Keep them separate from the older mice's numeric offers and save command.
+pub(in crate::input) fn light_route(model: &Model) -> Option<u8> {
+    match (model.family, model.vendor, model.product, model.plug) {
+        (Family::SteelSeries, 0x1038, 0x1890, Plug::Receiver) => Some(BY_RECEIVER),
+        (Family::SteelSeries, 0x1038, 0x1892, Plug::Cable) => Some(0),
+        _ => None,
+    }
+}
+
+/// Each zone is a separate report. Nothing touches sensitivity, smart lighting, timers or saved profiles.
+pub(in crate::input) fn lights(model: &Model, request: LiveLights) -> Option<Vec<Vec<u8>>> {
+    let route = light_route(model)?;
+    let LiveLights::Colour { zone, colour } = request else {
+        return Some(vec![packet(&[RAINBOW | route, 0xFF])]);
+    };
+    let zones: &[u8] = match zone {
+        LiveZone::All => &[0, 1, 2],
+        LiveZone::Top => &[0],
+        LiveZone::Middle => &[1],
+        LiveZone::Bottom => &[2],
+    };
+    let one = |z: &u8| packet(&[RGB | route, 1, *z, colour.r, colour.g, colour.b]);
+    Some(zones.iter().map(one).collect())
+}
+
+fn is_live_light(model: &Model, bytes: &[u8]) -> bool {
+    let Some(route) = light_route(model) else {
+        return false;
+    };
+    if bytes.len() != super::REPORT + 1 {
+        return false;
+    }
+    match bytes {
+        [0, op, 1, 0..=2, _, _, _, rest @ ..] if *op == RGB | route => rest.iter().all(|b| *b == 0),
+        [0, op, 0xFF, rest @ ..] if *op == RAINBOW | route => rest.iter().all(|b| *b == 0),
+        _ => false,
+    }
+}
+
 /// The command of `bytes`, when it is exactly one of the reports for `model`.
 pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u8> {
     let of_offer = |o: &UnreadOffer| {
         let mut all = o.values.iter().filter_map(|v| report(model, o.what, *v));
         all.any(|r| r == bytes)
     };
-    let known = offers(model.product).iter().any(of_offer)
+    let known = is_live_light(model, bytes)
+        || offers(model.product).iter().any(of_offer)
         || keeps(model.product) && keep(model.product) == bytes;
     known.then(|| bytes.get(1).copied())?
 }
