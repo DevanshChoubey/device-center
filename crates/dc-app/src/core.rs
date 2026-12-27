@@ -1391,7 +1391,8 @@ impl AppCore {
                 self.leave_started();
             }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
-                self.scenes.leave();
+                let new = self.route == Route::Scenes(ScenesPage::New);
+                self.scenes.leave(new);
             }
             let of_actions = |r: &Route| matches!(r, Route::Actions(_));
             if of_actions(&self.route) && !of_actions(&route) {

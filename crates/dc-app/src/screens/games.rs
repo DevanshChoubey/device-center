@@ -74,7 +74,7 @@ pub const NO_GAMES: &str =
 pub const SEARCH: &str = "Search";
 /// The two groups of the list.
 pub const STEAM: &str = "From Steam";
-/// The second.
+/// The second, when there is a first.
 pub const OTHERS: &str = "Other games";
 /// Under them.
 pub const LOCAL: &str =
@@ -206,10 +206,13 @@ pub(super) fn home_row(
         return intent;
     }
     let (title, sub) = match core.game_stands() {
-        Stands::On(name, run, _) => (
-            format!("{name} is running"),
-            format!("{}. They go back when it ends.", run.line()),
-        ),
+        Stands::On(name, ..) => {
+            let now = core.game_standing()?;
+            let words = [Some(now.line()), now.end().map(str::to_owned)];
+            let words = words.into_iter().flatten().chain(now.notes);
+            let sub = words.collect::<Vec<_>>().join(" ");
+            (format!("{name} is running"), sub)
+        }
         Stands::GoingBack(name, run) => (format!("{name} has ended"), going(run)),
         Stands::Nothing | Stands::Ended(..) => return None,
     };
@@ -282,15 +285,17 @@ fn running(
         let rest = "The values from before could not be saved on this computer, and without them they could not be put back.";
         return (BannerKind::Warn, bold, rest.to_owned());
     }
-    let mut rest = vec![format!("{}.", run.line())];
-    let failures = run.failures();
     let kind = if run.all_set() {
-        rest.push("They go back when it ends.".to_owned());
         BannerKind::Info
     } else {
         BannerKind::Warn
     };
-    rest.extend(failures);
+    let mut rest = Vec::new();
+    if let Some(standing) = core.game_standing() {
+        rest.push(standing.line());
+        rest.extend(standing.end().map(str::to_owned));
+        rest.extend(standing.notes);
+    }
     if let Some((device, at)) = core.set_again() {
         let when = at_phrase(at, now);
         rest.push(format!(
@@ -308,6 +313,12 @@ fn running(
     (kind, format!("{name} is running."), rest.join(" "))
 }
 
+/// "Back as it was, but for DPI now on Basilisk V3 Pro: you changed that yourself."
+fn but_for(changed: &[String]) -> String {
+    let all = changed.join(", ");
+    format!("Back as it was, but for {all}: you changed that yourself.")
+}
+
 fn ended(name: &str, run: &Run, left: Option<&[Left]>) -> (BannerKind, String, String) {
     let bold = format!("{name} has ended.");
     let failures = run.failures();
@@ -316,8 +327,12 @@ fn ended(name: &str, run: &Run, left: Option<&[Left]>) -> (BannerKind, String, S
         return (BannerKind::Info, bold, rest.to_owned());
     }
     match left {
-        // Only what the person changed.
-        None => (BannerKind::Info, bold, failures.join(" ")),
+        None => {
+            let rest = run
+                .only_changed()
+                .map_or_else(|| failures.join(" "), |all| but_for(&all));
+            (BannerKind::Info, bold, rest)
+        }
         Some(left) => {
             let rest = format!(
                 "{} {} Nothing is tried again by itself.",
@@ -446,7 +461,8 @@ fn pick(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<I
         .iter()
         .filter(fits)
         .partition(|g| matches!(Sign::from(g.sign.clone()), Sign::Steam { .. }));
-    for (title, games) in [(STEAM, &steam), (OTHERS, &others)] {
+    let rest = if steam.is_empty() { HEAD } else { OTHERS };
+    for (title, games) in [(STEAM, &steam), (rest, &others)] {
         if !games.is_empty() {
             group_title(ui, title, pal);
             intent = rows(ui, core, games, svgs, pal).or(intent);

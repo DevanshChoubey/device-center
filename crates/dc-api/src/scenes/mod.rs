@@ -26,7 +26,9 @@ pub use library::{
     Group, Library, MAX_NAME, MAX_PROGRAMS, Part, SHORTCUTS, Scene, valid_name, valid_program,
 };
 pub use place::{Meant, Place, meant, places};
-pub use play::{Act, HELD_FILE, Held, HeldItem, Left, Play, Stands, load_held, save_held};
+pub use play::{
+    Act, HELD_FILE, Held, HeldItem, Left, Play, Standing, Stands, load_held, save_held,
+};
 pub use run::{By, Do, Run, State, Step, Why, read_first};
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
 pub use switch::{SETTLES_AFTER_MS, Switcher};

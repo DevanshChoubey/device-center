@@ -2001,7 +2001,7 @@ A game is a scene with one difference: the values from before go back. So it has
 | Add a game: which one | `gm-pick`, `-reading`, `-none`, `gm-once`, `-found` |
 | What the devices do | `gm-new`, `-none` |
 | One game | `gm-one`, `-on`, `-delete`, `-flatpak` |
-| It runs | `gm-run`, `-part`, `-two`, `-again`, `gm-unsaved` |
+| It runs | `gm-run`, `-part`, `-two`, `-again`, `-hand`, `-gone` (these two not yet approved), `gm-unsaved` |
 | It ended | `gm-going`, `gm-back`, `gm-kept`, `gm-away`, `gm-failed`, `gm-crash` |
 
 - **Off until the person turns it on**, in each game, and off for a game that is taken from a file. The page says in one sentence what is looked at.
@@ -2009,6 +2009,8 @@ A game is a scene with one difference: the values from before go back. So it has
 - **The values from before are on the disk first.** Without that nothing is changed. They go back when the game has ended, when Device Center is closed, and at the next start after a crash, each confirmed. After a restart while the game
   still runs, they stay on.
 - **What the person changed meanwhile stays.** It is named.
+- **While it runs, only what the devices have now is counted as set.** A device that went away since, and what the person changed, are named (`gm-run-hand`, `gm-run-gone`), on Home too.
+- **A game that is being added waits** while the person sets a device on its page: "Add a game" leads back to it, until Cancel or the end of the app.
 - **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
 - **A device that slept or was off during the game** has the value from before again. When it is back and says so, it gets the game's value once more, at most 6 times in an hour for a device. Not when the person changed it: here, or on
   the device as far as that was seen (the device is read every 2 minutes while the game is on). When the device was not seen to be away, nothing is set. Only for what is known not to be stored.

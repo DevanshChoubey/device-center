@@ -190,7 +190,7 @@ fn a_game_changes_the_mouse_while_it_runs_and_the_page_says_so() {
     look(&mut rig, &watches, &[0]);
     assert_eq!(fake.sets(), [dpi(800)]);
     assert!(shown(&rig, "Hades is running."));
-    assert!(shown(&rig, "1 of 1 set. They go back when it ends."));
+    assert!(shown(&rig, "1 of 1 set. It goes back when the game ends."));
     rig.go(Route::Home);
     assert!(shown(&rig, "Hades is running"));
     rig.go(Route::Scenes(ScenesPage::Games));
@@ -295,6 +295,12 @@ fn a_mouse_that_is_away_is_named_on_home_and_goes_back_by_a_click() {
     rig.advance_ms(100);
     look(&mut rig, &watches, &[0]);
     fake.0.lock().unwrap().list[0].state = InputState::Off;
+    rig.go(Route::Home);
+    rig.advance_ms(5000);
+    assert!(
+        !shown(&rig, "1 of 1 set") && shown(&rig, "0 of 1 set."),
+        "it is away"
+    );
     look(&mut rig, &watches, &[]);
     look(&mut rig, &watches, &[]);
     assert_eq!(fake.sets(), [dpi(800)]);
@@ -380,6 +386,40 @@ fn a_game_is_chosen_from_the_list_and_takes_only_what_is_not_stored() {
             .get(Group::Games, "Portal 2")
             .is_none()
     );
+}
+
+// The page itself says: "Set your devices now the way you want them". Seen in the built app, 2026-12-27: after that the game had to be
+// chosen again.
+#[test]
+fn a_new_game_waits_while_the_mouse_is_set() {
+    let (mut rig, fake, _watches) = with_mouse(library(false));
+    let ad = InstalledGame {
+        name: "0 A.D.".to_owned(),
+        sign: Seen::Program("0ad".to_owned()),
+    };
+    rig.click(g::ADD);
+    rig.core_mut().scenes.show_games(Some(Ok(vec![ad])));
+    rig.advance_ms(100);
+    assert!(!shown(&rig, g::OTHERS), "others than which");
+    rig.click("0 A.D.");
+    rig.advance_ms(200);
+    rig.click(&format!("{MOUSE}: DPI now"));
+    let mouse = fake.0.lock().unwrap().list[0].peripheral.id;
+    rig.go(Route::Device(mouse));
+    rig.go(Route::Settings);
+    rig.go(Route::Scenes(ScenesPage::Games));
+    rig.click(g::ADD);
+    rig.advance_ms(200);
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::New));
+    let draft = rig.core().scenes.draft().unwrap();
+    assert_eq!((draft.name.as_str(), draft.chosen.len()), ("0 A.D.", 1));
+    // Given up, it does not come back.
+    rig.click("Cancel");
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::Games));
+    rig.go(Route::Home);
+    rig.go(Route::Scenes(ScenesPage::Games));
+    rig.click(g::ADD);
+    assert_eq!(rig.route(), Route::Scenes(ScenesPage::PickGame));
 }
 
 #[test]
