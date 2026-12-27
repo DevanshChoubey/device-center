@@ -151,6 +151,18 @@ enum Phase {
     Ended(Run),
 }
 
+/// How far the reading of a device is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Look {
+    /// None is on its way.
+    #[default]
+    Rests,
+    /// It was asked for.
+    Asked,
+    /// It is there, and nobody looked at it yet.
+    Answered,
+}
+
 /// What a device said when it was last looked at during a game.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Watched {
@@ -158,9 +170,8 @@ struct Watched {
     had_all: bool,
     /// It was away since.
     away: bool,
-    /// It is being read, or was and nobody looked at it yet.
-    reading: bool,
-    read: bool,
+    /// How far a reading of it is.
+    look: Look,
     /// When it is read again.
     look_at: i64,
     /// When it got the values again.
@@ -451,7 +462,6 @@ impl Play {
     fn turn(&mut self, library: &Library, places: &[Place]) {
         let wish = self.wish(library).map(str::to_owned);
         match &self.phase {
-            Phase::Waking => return,
             Phase::On(run) if wish.as_deref() == Some(run.name()) => return,
             Phase::On(run) => {
                 // Its last answer first: a change on its way is not known to have been taken.
@@ -464,7 +474,7 @@ impl Play {
             Phase::Back(run) if run.done() => self.end_back(),
             // What waits for its turn on some headphones is taken over by the next game.
             Phase::Back(run) if run.only_waits() && wish.is_some() => {}
-            Phase::Back(_) => return,
+            Phase::Waking | Phase::Back(_) => return,
             Phase::Idle | Phase::Ended(_) => {}
         }
         let scene = wish.and_then(|name| library.get(Group::Games, &name));
@@ -567,7 +577,7 @@ impl Play {
             device: device.map_or_else(String::new, |p| p.name.clone()),
             before: now,
             now: item.clone(),
-            forgets: item.memory(found.and_then(|f| f.kept)) == Memory::NotStored,
+            forgets: item.memory(found.and_then(|f| f.kept(item))) == Memory::NotStored,
             waits: false,
         });
         self.held = Some(held);
@@ -591,9 +601,7 @@ impl Play {
             held.items
                 .retain(|i| i.id != id || words::title(&i.before) != title);
         }
-        let error = ApiError::Refused {
-            reason: NOT_KEPT.into(),
-        };
+        let error = ApiError::Refused { reason: NOT_KEPT };
         if let Phase::On(run) = &mut self.phase {
             run.answered(id, &Err(error.clone()));
             run.give_up(&error);
@@ -604,8 +612,10 @@ impl Play {
 
     /// The reading of [`Act::Read`] ended.
     pub fn was_read(&mut self, id: DeviceId, result: &Result<(), ApiError>) {
-        if let Some(watched) = self.watched.get_mut(&id) {
-            watched.reading = false;
+        if let Some(watched) = self.watched.get_mut(&id)
+            && watched.look == Look::Asked
+        {
+            watched.look = Look::Answered;
         }
         for run in self.runs() {
             run.was_read(id, result);
@@ -694,24 +704,23 @@ impl Play {
             }
             if places.iter().all(|p| p.id != id || p.away.is_some()) {
                 watched.away = true;
-                watched.reading = false;
+                watched.look = Look::Rests;
                 watched.look_at = now;
                 continue;
             }
-            if watched.reading || self.again.is_some() || busy(id) {
+            if watched.look == Look::Asked || self.again.is_some() || busy(id) {
                 continue;
             }
             if watched.look_at <= now {
                 watched.look_at = now.saturating_add(LOOK_MS);
-                watched.reading = true;
-                watched.read = true;
+                watched.look = Look::Asked;
                 acts.push(Act::Read(id));
                 continue;
             }
-            if !watched.read {
+            if watched.look != Look::Answered {
                 continue;
             }
-            watched.read = false;
+            watched.look = Look::Rests;
             let all_now = has(&|i| says(places, id, &i.now).as_ref() == Some(&i.now));
             let all_before = has(&|i| says(places, id, &i.now).as_ref() == Some(&i.before));
             let by_hand = mine
@@ -746,7 +755,10 @@ impl Play {
                 ))
             }
             Phase::On(_) => {
-                let looks = self.watched.values().filter(|w| !w.reading && !w.away);
+                let looks = self
+                    .watched
+                    .values()
+                    .filter(|w| w.look != Look::Asked && !w.away);
                 looks.map(|w| w.look_at).min().map(Timestamp::from_millis)
             }
             Phase::Idle | Phase::Back(_) | Phase::Ended(_) => None,

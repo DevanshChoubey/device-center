@@ -13,7 +13,7 @@ use dc_core::DeviceId;
 use super::AppCore;
 use super::scenes::{Written, draft};
 use crate::route::Route;
-use crate::scenes::{Kept, ScenesPage};
+use crate::scenes::{Kept, OnDisk, ScenesPage};
 use crate::screens::games::GameIntent;
 
 /// How long closing the app waits for the values from before a game to go back. What takes longer goes back at the next start.
@@ -131,7 +131,7 @@ impl AppCore {
     /// The answers of the devices and the disk to what a game asked for. Before the scenes: one can ask the same device next,
     /// and then its answer is gone.
     pub(super) fn tick_game_answers(&mut self, writes: &[Written]) -> bool {
-        if let Some(held) = self.scenes.take_held() {
+        if let Some(OnDisk(held)) = self.scenes.take_held() {
             self.games.play = Some(Play::new(held));
         }
         let Some(mut play) = self.games.play.take() else {
@@ -161,6 +161,9 @@ impl AppCore {
                 continue;
             };
             self.answered_program(id, &answer);
+            if let Stands::On(name, ..) = play.stands() {
+                self.by_hand_from_now(Group::Games, name, &answer);
+            }
             if let Some(Act::Keep(held)) = play.answered(id, &item, &answer, &self.scene_places()) {
                 self.scenes.hold(held);
             }
@@ -203,7 +206,7 @@ impl AppCore {
     }
 
     fn send_for_game(&mut self, play: &mut Play, id: DeviceId, item: Item) {
-        if self.send_item(id, &item) {
+        if self.send_item(id, &item, true) {
             self.sent_by_program(id, &item);
             self.games.sent.insert(id, item);
         } else {

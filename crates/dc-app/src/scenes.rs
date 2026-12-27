@@ -141,7 +141,7 @@ impl Draft {
 #[must_use]
 pub fn goes_by_itself(found: &Found) -> bool {
     let now = found.now.as_ref();
-    now.is_ok_and(|item| item.memory(found.kept).by_program())
+    now.is_ok_and(|item| item.memory(found.kept(item)).by_program())
 }
 
 fn is_dpi(item: &Item) -> bool {
@@ -207,6 +207,10 @@ struct Disk {
     thread: Option<JoinHandle<()>>,
 }
 
+/// What the disk held of a game; nothing, when none was on.
+#[derive(Debug)]
+pub(crate) struct OnDisk(pub(crate) Option<Held>);
+
 /// The scenes of this person.
 pub struct SceneHub {
     disk: Option<Disk>,
@@ -224,7 +228,7 @@ pub struct SceneHub {
     pub(crate) run: Option<Run>,
     pub(crate) ended: Option<Ended>,
     /// What the disk held of a game when the app started, once.
-    held: Option<Option<Held>>,
+    held: Option<OnDisk>,
     /// How the writings of what is held ended, in order.
     holds: Vec<bool>,
     /// The games that are installed, once they were looked for.
@@ -248,7 +252,7 @@ impl Default for SceneHub {
             note: None,
             run: None,
             ended: None,
-            held: Some(None),
+            held: Some(OnDisk(None)),
             holds: Vec::new(),
             games: None,
             names: Vec::new(),
@@ -443,7 +447,7 @@ impl SceneHub {
     }
 
     /// What the disk held of a game when the app started, once.
-    pub(crate) fn take_held(&mut self) -> Option<Option<Held>> {
+    pub(crate) fn take_held(&mut self) -> Option<OnDisk> {
         self.held.take()
     }
 
@@ -584,7 +588,7 @@ impl SceneHub {
     fn done(&mut self, done: Done) {
         match done {
             Done::Loaded(library, held) => {
-                self.held = Some(held);
+                self.held = Some(OnDisk(held));
                 match library {
                     Ok(library) => {
                         self.library = library;

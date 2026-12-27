@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use dc_api::desktop::notify::Notice;
-use dc_api::input_devices::{InputSetting, KeyRequest, once_each};
+use dc_api::input_devices::{InputSetting, KeyRequest, STORED_ALL_THE_SAME, once_each};
 use dc_api::scenes::{By, Do, Group, Item, Place, Reach, Run, Scene, places, read_first};
 use dc_api::{ApiError, Setting, WriteOutcome};
 use dc_core::DeviceId;
@@ -166,6 +166,7 @@ impl AppCore {
                 Some(answer) => {
                     if run.by() == By::Program {
                         self.answered_program(id, &answer);
+                        self.by_hand_from_now(Group::Scenes, run.name(), &answer);
                     }
                     run.answered(id, &answer);
                     changed = true;
@@ -176,6 +177,24 @@ impl AppCore {
             }
         }
         changed
+    }
+
+    /// The device stored what `name` changed by itself, though it was not to: that one does nothing by itself any more, also after a
+    /// restart, until the person switches it on again.
+    pub(super) fn by_hand_from_now(
+        &mut self,
+        group: Group,
+        name: &str,
+        answer: &Result<WriteOutcome, ApiError>,
+    ) {
+        let stored = |e: &ApiError| matches!(e, ApiError::Refused { reason } if *reason == STORED_ALL_THE_SAME);
+        if answer.as_ref().is_err_and(stored) {
+            self.scenes.change(|library| {
+                if let Some(scene) = library.get_mut(group, name) {
+                    scene.by_program = false;
+                }
+            });
+        }
     }
 
     /// How the device answered the change to `item`; `None` while it has not.
@@ -207,7 +226,7 @@ impl AppCore {
 
     /// Sends one change by the way every page sends it.
     fn send(&mut self, run: &mut Run, id: DeviceId, item: Item) {
-        if self.send_item(id, &item) {
+        if self.send_item(id, &item, run.by().itself()) {
             self.putting.sent.insert(id, item);
         } else {
             run.answered(id, &Err(ApiError::NotConnected));
@@ -215,10 +234,14 @@ impl AppCore {
     }
 
     /// The same for a scene and a game. Whether it is on its way.
-    pub(super) fn send_item(&mut self, id: DeviceId, item: &Item) -> bool {
+    /// `itself`: no person asked for it now, so the device must not store it; to choose a profile it has stores nothing.
+    pub(super) fn send_item(&mut self, id: DeviceId, item: &Item, itself: bool) -> bool {
         match item {
             Item::Bluetooth(setting) => return self.send_write(id, *setting),
             Item::Headset(setting) => self.headsets.request(id, *setting),
+            Item::Input(setting) if itself && !matches!(setting, InputSetting::Profile(_)) => {
+                self.input_devices.request_for_now(id, setting.clone());
+            }
             Item::Input(setting) => self.input_devices.request(id, setting.clone()),
             Item::Key { position, does } => {
                 self.input_devices

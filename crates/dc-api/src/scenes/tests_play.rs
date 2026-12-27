@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use dc_core::{DeviceId, Timestamp};
 
 use super::play::{Act, Held, Play, Stands, load_held, save_held};
-use super::{Found, Group, Item, Library, Part, Place, Reach, Scene, Sign, title};
+use super::{ForNow, Found, Group, Item, Library, Part, Place, Reach, Scene, Sign, title};
 use crate::input_devices::{Dpi, InputSetting, Light, LightEffect, LightZone};
 use crate::{ApiError, ListeningMode, NcAsmSetting, Setting, WriteOutcome};
 
@@ -43,7 +43,8 @@ fn place(id: DeviceId, reach: Reach, name: &str, items: &[Item]) -> Place {
     let found = items.iter().map(|item| Found {
         title: title(item),
         now: Ok(item.clone()),
-        kept: Some(false),
+        for_now: ForNow::Any,
+        tried_for_now: true,
     });
     Place {
         id,
@@ -133,20 +134,20 @@ impl World {
             self.disk = held;
         }
         if let Some((id, item)) = self.play.kept(self.writes) {
-            self.send(id, item);
+            self.send(id, &item);
         }
     }
 
-    fn send(&mut self, id: DeviceId, item: Item) {
+    fn send(&mut self, id: DeviceId, item: &Item) {
         // Whatever is sent, the disk has what it takes the place of.
         self.sent.push((id, item.clone()));
         let answer = if self.silent {
             Ok(WriteOutcome::NotConfirmed)
         } else {
-            self.set(id, &item);
+            self.set(id, item);
             Ok(WriteOutcome::Confirmed)
         };
-        if let Some(Act::Keep(held)) = self.play.answered(id, &item, &answer, &self.places) {
+        if let Some(Act::Keep(held)) = self.play.answered(id, item, &answer, &self.places) {
             self.write(held);
         }
     }
@@ -167,7 +168,7 @@ impl World {
                 match act {
                     Act::Read(id) => self.play.was_read(id, &Ok(())),
                     Act::Keep(held) => self.write(held),
-                    Act::Set(id, item) => self.send(id, item),
+                    Act::Set(id, item) => self.send(id, &item),
                 }
             }
         }

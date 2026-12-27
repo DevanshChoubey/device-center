@@ -4,7 +4,7 @@
 //! [`super::guard`] lets through. [`read`] asks for all of them. [`change`] sends one change and then asks for that
 //! setting again: only what the device then says is its value (rule H5).
 
-use dc_core::input::{Colour, InputField, InputSetting, LightEffect, LightTraits, Offer};
+use dc_core::input::{Colour, InputField, InputSetting, LightEffect, LightTraits, Offer, Unstored};
 use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
@@ -29,6 +29,9 @@ pub struct Settings {
     /// The stored profile that keeps the resolution and the rate of a Logitech mouse, when they can be changed in it:
     /// that needs a copy of it ([`change_stored`]).
     pub stored: Option<u8>,
+    /// What the device itself says can be changed without being stored, and how. What is known of its model is in
+    /// [`super::unstored`]. Only [`read`] fills it.
+    pub unstored: Vec<(InputField, Unstored)>,
 }
 
 /// Talks with one device about its settings.

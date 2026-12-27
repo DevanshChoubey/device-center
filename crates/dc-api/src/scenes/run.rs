@@ -314,7 +314,7 @@ impl Run {
                 step.state = State::Set;
                 continue;
             }
-            let memory = step.item.memory(now.and_then(|f| f.kept));
+            let memory = step.item.memory(now.and_then(|f| f.kept(&step.item)));
             if by.itself() && !memory.by_program() {
                 step.state = State::Not(Why::ByHandOnly);
                 continue;

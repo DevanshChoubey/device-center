@@ -60,7 +60,7 @@ const GAM = (() => {
     line("Polling rate", HAND, val("1000 Hz"), { dim: true })], AGAIN);
   const make = k => `${head(k === "again" ? "Hades" : "Hollow Knight")}${lead("Set your devices now the way you want them in the game, then choose what to take over. You can set them back afterwards.")}
     ${k === "newnone" ? grp("Basilisk V3 Pro", [line("Nothing to choose", "This device may store everything it is told, so nothing can change with a game.", val("—"), { dim: true })]) : MOUSE()}
-    ${k === "newnone" ? "" : grp("G502 X", [line("DPI now", "One of the steps in the mouse: 400, 800, 1600, 3200", tick(false, "DPI now of G502 X")), line("Profile in use", "2", tick(true, "Profile in use"))], "The profile brings its own values for the rest of this device.")}
+    ${k === "newnone" ? "" : grp("G502 X", [line("DPI now", "One of the steps in the mouse: 400, 800, 1600, 3200", tick(false, "DPI now of G502 X")), line("Profile in use", "2", tick(true, "Profile in use"))], "Nobody is known to have tried this kind of change on this model. The profile brings its own values for the rest of this device.")}
     ${k === "newnone" ? "" : grp("Studio Cans", [line("Noise control", "Noise cancelling", tick(true, "Noise control")), line("Equalizer", HAND, val("Bass boost"), { dim: true })])}
     <p class="footnote">Left out: Arctis 7+ is off or out of reach.</p>
     <div class="chk-actions">${go("one", "Save", "primary")}${go("list", "Cancel", "")}</div>`;

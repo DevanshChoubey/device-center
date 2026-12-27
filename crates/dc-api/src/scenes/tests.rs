@@ -97,7 +97,8 @@ fn says(item: Item, kept: bool) -> Found {
     Found {
         title: title(&item),
         now: Ok(item),
-        kept: Some(kept),
+        for_now: if kept { ForNow::No } else { ForNow::Any },
+        tried_for_now: true,
     }
 }
 
@@ -862,6 +863,17 @@ fn a_scene_that_goes_is_not_the_one_for_otherwise_any_more() {
 fn a_program_leaves_a_direction_that_only_the_computer_sets_back() {
     let reversed = Item::Input(InputSetting::ScrollReversed(true));
     assert_eq!(reversed.memory(Some(false)), Memory::MayBeStored);
+}
+
+#[test]
+fn a_program_chooses_only_a_step_that_the_mouse_has_stored() {
+    let steps = Found {
+        for_now: ForNow::OneOf(vec![dpi(400), dpi(800)]),
+        ..says(dpi(400), true)
+    };
+    let of = |item: Item| item.memory(steps.kept(&item));
+    assert_eq!(of(dpi(800)), Memory::NotStored);
+    assert_eq!(of(dpi(850)), Memory::MayBeStored);
 }
 
 #[test]

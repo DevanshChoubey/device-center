@@ -453,7 +453,7 @@ fn pick(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<I
         }
     }
     if steam.is_empty() && others.is_empty() {
-        let text = format!("No game has \u{201c}{}\u{201d} in its name.", wanted);
+        let text = format!("No game has \u{201c}{wanted}\u{201d} in its name.");
         footnote_of(ui, &text, pal);
     }
     footnote_of(ui, LOCAL, pal);
@@ -566,6 +566,9 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
                 item_row(ui, Group::Games, item, place, svgs, pal);
             }
         });
+        if super::scenes::untried(&part.items, place) {
+            footnote_of(ui, super::scenes::UNTRIED, pal);
+        }
         if let Some(note) = make::note(&part.items, place) {
             footnote_of(ui, note, pal);
         }

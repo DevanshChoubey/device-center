@@ -2010,5 +2010,6 @@ A game is a scene with one difference: the values from before go back. So it has
 - **A device that is away** is named, on the page and on Home, with "Put back". It is not put back by itself when it comes. When it has the old value already (a mouse that forgot), the line goes.
 - **A device that slept or was off during the game** has the value from before again. When it is back and says so, it gets the game's value once more, at most 6 times in an hour for a device. Not when the person changed it: here, or on
   the device as far as that was seen (the device is read every 2 minutes while the game is on). When the device was not seen to be away, nothing is set. Only for what is known not to be stored.
+- **"Nobody is known to have tried this kind of change on this model."** stands under a device where that is so: no real one was seen to take it without storing it. The page of a scene that follows the program in front says it too.
 - **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
 - **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.

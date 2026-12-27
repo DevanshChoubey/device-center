@@ -111,7 +111,7 @@ fn of_steam(root: &Path) -> Vec<InstalledGame> {
     let manifests = files.filter(|file| {
         let name = file.file_name();
         let name = name.to_str().unwrap_or_default();
-        name.starts_with("appmanifest_") && name.ends_with(".acf")
+        name.starts_with("appmanifest_") && Path::new(name).extension().is_some_and(|e| e == "acf")
     });
     manifests
         .take(MOST)
@@ -376,8 +376,7 @@ mod tests {
         }
         let write = |path: PathBuf, text: &str| std::fs::write(path, text).unwrap();
         let list = format!(
-            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t{:?}\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t{:?}\n\t}}\n}}\n",
-            root, other
+            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t{root:?}\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t{other:?}\n\t}}\n}}\n"
         );
         write(root.join("steamapps/libraryfolders.vdf"), &list);
         write(root.join("steamapps/appmanifest_620.acf"), PORTAL);

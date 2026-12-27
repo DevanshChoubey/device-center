@@ -409,6 +409,20 @@ pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
     (whole && within(&command)).then_some(id)
 }
 
+/// Whether `bytes` is, byte for byte, a report that is on the list with the first stored profile in place of [`LIVE`].
+pub(super) fn live_command_of(bytes: &[u8]) -> bool {
+    let whole = || {
+        let id = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
+        let mut command = Command::new(id, *bytes.get(LENGTH)?, bytes.get(ARGUMENTS)?.to_vec());
+        let whole = bytes == report(*bytes.get(TRANSACTION)?, &command);
+        let profile = command.arguments.first_mut()?;
+        let live = *profile == LIVE;
+        *profile = FIRST;
+        Some(whole && live && within(&command))
+    };
+    whole().unwrap_or(false)
+}
+
 /// Whether `bytes` is, byte for byte, a change of a light that is right but for the number of the light, which is
 /// [`lighting::ANY_LED`]; if so, which.
 pub(super) fn command_by_zero(bytes: &[u8]) -> Option<u16> {

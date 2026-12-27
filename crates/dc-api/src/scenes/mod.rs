@@ -19,7 +19,7 @@ mod switch;
 mod words;
 
 pub use file::{Effect, FileError, Incoming, Kind, MAX_BYTES, VERSION, lines, parse};
-pub use find::{Found, Gap, changes, key_title};
+pub use find::{ForNow, Found, Gap, changes, key_title};
 pub use game::Sign;
 pub use item::{Item, Memory, Reach};
 pub use library::{

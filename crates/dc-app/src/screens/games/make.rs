@@ -35,7 +35,7 @@ pub(super) fn note(items: &[Item], place: Option<&Place>) -> Option<&'static str
     let kept = |item: &Item| {
         let title = dc_api::scenes::title(item);
         let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
-        found.and_then(|f| f.kept)
+        found.and_then(|f| f.kept(item))
     };
     let has = |memory: Memory| items.iter().any(|i| i.memory(kept(i)) == memory);
     if items.iter().any(is_profile) {
@@ -164,6 +164,9 @@ fn device(
             });
         }
     });
+    if crate::screens::scenes::untried(&chosen, Some(place)) {
+        footnote_of(ui, crate::screens::scenes::UNTRIED, pal);
+    }
     if let Some(note) = note(&chosen, Some(place)) {
         footnote_of(ui, note, pal);
     }

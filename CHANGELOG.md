@@ -12,12 +12,24 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Center looks every 5 seconds at the names of the programs you have running, and of a game from Steam at its number, and keeps none of it. Only what a device is known not to store can change with a
   game; the page says "By hand only" for the rest. The old values are on the disk first, and go back when the game ends, when Device Center is closed, or at the next start after a crash. What you
   change yourself meanwhile stays. Not possible in the Flatpak. Tried on Linux without devices; on Windows and macOS not at all. No change was tried on a real device.
+- What a game can change, each with a source that the device does not store it: on the Razer Basilisk V3, V3 Pro and V3 Pro 35K the DPI and the lights, on the V3 35K the DPI; on Logitech mice with profiles of
+  their own one of the DPI steps in the mouse, or another of its profiles; the lights of Logitech devices that say where a light is kept; the light of keyboards with VIA; the polling rate of the SteelSeries
+  Rival 3 Gen 2 and of the Aerox 9 Wireless by its receiver; the brightness of the Apex 3 TKL; the DPI stages of the Corsair Nightsword RGB; sidetone and preset of the Astro A50 of 2016 and 2019; the noise
+  control of headphones. Such a change is sent in the form that the device does not store. The Razer mice are asked afterwards whether they stored it: if so, the old value goes back and the game is
+  switched off.
 - `dcx scene list` shows the games and what each does, and the file of `dcx scene export` and `import` has them.
 
 ### Fixed
 
 - A scene that switches by the program in front no longer writes the memory of a keyboard with VIA up to version 10 each time it changes the light, and no longer changes the scroll direction
-  of a Logitech mouse, because nobody says where the mouse keeps it. Both are now set by hand only, as the page of the scene says. Not checked on a real device.
+  of a Logitech mouse, because nobody says where the mouse keeps it. The light now changes without that command; the scroll direction is set by hand only, as the page of the scene says. Not checked on a real device.
+
+### Changed
+
+- A scene that switches by the program in front changes only what a device is known not to store, the same list as for games. So it can now change the DPI and the lights of the Basilisk mice named there, and it no
+  longer changes these, for which nobody has shown it or the sources disagree; the page of the scene says "By hand only": the settings of the SteelSeries Aerox 3 Wireless Gen 2, Rival Pro, Rival 3 Wireless and Rival 3
+  Wireless Gen 2, those of the Aerox 9 but for the polling rate by its receiver, the brightness of the
+  Rival 3 Gen 2, the polling rate of the Prime Mini, the settings of the ATK A9 Ultimate, the DPI stages of the Corsair Ironclaw RGB, and whether the profiles of a Logitech mouse count. By hand all of them work as before.
 
 ## 0.1.30
 

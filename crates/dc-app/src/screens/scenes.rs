@@ -536,6 +536,8 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
         });
         if place.is_none() {
             footnote_of(ui, &not_here(part, &places), pal);
+        } else if scene.by_program && untried(&part.items, place) {
+            footnote_of(ui, UNTRIED, pal);
         }
     }
     if kind == Group::Keys {
@@ -595,7 +597,19 @@ pub(super) fn item_row(
 fn memory(item: &Item, place: Option<&Place>) -> Memory {
     let title = item_title(item, place);
     let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
-    item.memory(found.and_then(|f| f.kept))
+    item.memory(found.and_then(|f| f.kept(item)))
+}
+
+/// Under what goes by itself, where nobody is known to have tried it.
+pub const UNTRIED: &str = "Nobody is known to have tried this kind of change on this model.";
+
+/// Whether [`UNTRIED`] is to be said of one of `items`.
+pub(super) fn untried(items: &[Item], place: Option<&Place>) -> bool {
+    items.iter().any(|item| {
+        let title = item_title(item, place);
+        let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
+        memory(item, place) == Memory::NotStored && found.is_some_and(|f| !f.tried_for_now)
+    })
 }
 
 /// What an item is called on its device.

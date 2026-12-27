@@ -54,6 +54,12 @@ pub trait InputService: Send {
     fn read(&self, id: DeviceId) -> Answer<()>;
     /// Changes a setting of a device.
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome>;
+    /// The same in the form that the device does not store, for a game or for the program in front. Never [`Self::set`] in its place:
+    /// that may store it.
+    fn set_for_now(&self, _id: DeviceId, _setting: InputSetting) -> Answer<WriteOutcome> {
+        let reason = "it is changed by hand only";
+        Box::new(move || Some(Err(ApiError::Refused { reason })))
+    }
     /// Reads what the keys of a device do.
     fn read_keys(&self, id: DeviceId) -> Answer<()>;
     /// Changes what a key does, or puts every key back.
@@ -190,6 +196,10 @@ impl InputService for Services {
         InputService::set(&self.devices, id, setting)
     }
 
+    fn set_for_now(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        InputService::set_for_now(&self.devices, id, setting)
+    }
+
     fn read_keys(&self, id: DeviceId) -> Answer<()> {
         InputService::read_keys(&self.devices, id)
     }
@@ -293,6 +303,11 @@ impl InputService for InputDevices {
 
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
         let ticket = InputDevices::set(self, id, setting);
+        Box::new(move || ticket.poll())
+    }
+
+    fn set_for_now(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        let ticket = InputDevices::set_for_now(self, id, setting);
         Box::new(move || ticket.poll())
     }
 
@@ -777,6 +792,13 @@ impl InputHub {
         self.send(id, Change::Setting(setting));
     }
 
+    /// The same for a game or for the program in front: the device must not store it.
+    pub(crate) fn request_for_now(&mut self, id: DeviceId, setting: InputSetting) {
+        self.send_with(id, Change::Setting(setting), |service, id, setting| {
+            service.set_for_now(id, setting)
+        });
+    }
+
     /// Asks for a change of one key, at once: its original can be put back at any time. For all of them the dialog
     /// asks first.
     pub(crate) fn request_keys(&mut self, id: DeviceId, requested: KeyRequest) {
@@ -805,6 +827,16 @@ impl InputHub {
     }
 
     fn send(&mut self, id: DeviceId, change: Change) {
+        self.send_with(id, change, |service, id, setting| service.set(id, setting));
+    }
+
+    /// `set`: which way a setting is changed.
+    fn send_with(
+        &mut self,
+        id: DeviceId,
+        change: Change,
+        set: fn(&dyn InputService, DeviceId, InputSetting) -> Answer<WriteOutcome>,
+    ) {
         self.count_change(id, buttons_of(&change));
         if self.busy(id) {
             // The pages offer none meanwhile, and what is done without one waits until the device is free.
@@ -816,7 +848,7 @@ impl InputHub {
             Some(service) => {
                 self.ended.remove(&id);
                 let answer = match &change {
-                    Change::Setting(setting) => service.set(id, setting.clone()),
+                    Change::Setting(setting) => set(service.as_ref(), id, setting.clone()),
                     Change::Keys(requested) => service.set_keys(id, *requested),
                     Change::Copy(choice) => {
                         let kept = service.choose_copy(id, *choice);

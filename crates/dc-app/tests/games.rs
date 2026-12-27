@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use dc_api::desktop::games::InstalledGame;
 use dc_api::desktop::programs::NoList;
 use dc_api::desktop::running::{FakeRunning, RunningState, Sign as Seen, Started};
-use dc_api::input_devices::{Dpi, InputField, InputSetting, InputState};
+use dc_api::input_devices::{Dpi, InputField, InputSetting, InputState, Unstored};
 use dc_api::scenes::{Group, Item, Library, Part, Reach, Scene, Sign, Stands};
 use dc_app::route::Route;
 use dc_app::scenes::{SceneHub, ScenesPage};
@@ -68,9 +68,8 @@ fn with_mouse(library: Library) -> (Rig, Fake, Watches) {
 fn with_mouse_in(library: Library, theme: ThemeMode) -> (Rig, Fake, Watches) {
     let mut mouse = mouse_on(1);
     // Its resolution is known not to be stored.
-    let offers = &mut mouse.settings.as_mut().unwrap().offers;
-    let offer = offers.iter_mut().find(|o| o.field == InputField::Dpi);
-    offer.unwrap().kept = false;
+    let settings = mouse.settings.as_mut().unwrap();
+    settings.unstored.push((InputField::Dpi, Unstored::Any));
     let fake = Fake::with(vec![mouse]);
     let mut rig = page_in(&fake, theme);
     {
@@ -144,6 +143,7 @@ fn every_text_is_the_mocks() {
         g::make::NOTHING,
         g::make::NOTHING_SUB,
         g::make::PROFILE,
+        s::UNTRIED,
     ] {
         assert!(MOCK.contains(text), "{text}");
     }
@@ -334,6 +334,33 @@ fn without_a_list_the_game_is_started_once() {
     assert!(shown(&rig, g::WAITING) && shown(&rig, g::START_LOOKS));
     rig.click("Back to Games");
     assert_eq!(rig.route(), Route::Scenes(ScenesPage::Games));
+}
+
+#[test]
+fn what_a_game_changes_is_sent_so_that_the_mouse_does_not_store_it() {
+    let (mut rig, fake, watches) = with_mouse(library(true));
+    look(&mut rig, &watches, &[0]);
+    look(&mut rig, &watches, &[]);
+    look(&mut rig, &watches, &[]);
+    let state = fake.0.lock().unwrap();
+    assert_eq!(state.sets.len(), 2, "{:?}", state.sets);
+    assert_eq!(state.for_now, state.sets);
+}
+
+#[test]
+fn a_game_whose_change_was_stored_all_the_same_is_switched_off() {
+    let (mut rig, fake, watches) = with_mouse(library(true));
+    {
+        let mut state = fake.0.lock().unwrap();
+        state.applies = false;
+        let reason = dc_api::input_devices::STORED_ALL_THE_SAME;
+        state.set_ends = Some(Err(dc_api::ApiError::Refused { reason }));
+    }
+    look(&mut rig, &watches, &[0]);
+    let library = rig.core().scenes.library();
+    let on = |name: &str| library.get(Group::Games, name).unwrap().by_program;
+    assert!(!on("Hades"));
+    assert!(on("Kart"));
 }
 
 #[test]
