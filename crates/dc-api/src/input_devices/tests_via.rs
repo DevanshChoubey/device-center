@@ -267,7 +267,7 @@ fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
             _ => None,
         })
         .expect("the light is read");
-    let items = vec![Item::Input(dim.clone()), in_green(&light)];
+    let items = vec![Item::Input(dim), in_green(&light)];
     let mut scene = Scene::new("Game".to_owned());
     scene.parts.push(Part {
         reach: Reach::Input,
@@ -288,7 +288,8 @@ fn a_switch_by_program_never_has_an_older_keyboard_keep_its_light() {
     assert_eq!(r.keyboard.with(|k| k.kept), 0, "the memory was written");
     assert_eq!((run.done(), set), (true, 2), "{:?}", run.steps());
     // A person's own change is still kept, once.
-    let set = r.service.set(r.id, dim).wait();
+    let by_hand = InputSetting::Brightness(zone, 100);
+    let set = r.service.set(r.id, by_hand).wait();
     assert_eq!(
         (set, r.keyboard.with(|k| k.kept)),
         (Ok(WriteOutcome::Confirmed), 1)

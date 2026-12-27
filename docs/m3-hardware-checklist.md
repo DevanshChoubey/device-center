@@ -271,6 +271,11 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   scene is put on about three seconds later, and settings marked "By hand only" are not changed. (3) Change one of the
   settings by hand, use another window and go back to Notepad: your change stays. (4) Close the window to the tray and
   repeat (2) with a second scene and program. (5) Turn the switch off: nothing changes any more.
+- **W-23 Settings while a game runs** (`pending`: the whole row; needs a mouse or keyboard of the list in `docs/research/games.md`). (1) Settings, Games, "Add a game": the games of Steam are listed; choose one, take over "DPI now", save,
+  and turn "Change with this game" on. (2) Start the game: within ten seconds the page says that it runs, and the mouse has the DPI. (3) Go to another window: it stays. (4) End the game: within fifteen seconds the DPI from before is
+  back. (5) Start it again and unplug the mouse for a moment: it has the DPI of the game again after it is back. (6) End the game and unplug the mouse: it has its own stored DPI, not the game's. (7) While the game runs, end Device Center
+  in the Task Manager and start it after the game: the DPI from before goes back. (8) "It is not in the list": start a program once; its name is shown and can be chosen. The same on Linux (a Steam game with and without Proton, and
+  one from the menu) and on macOS.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
