@@ -881,8 +881,10 @@ fn a_report_rate_that_can_change_the_dpi_has_everything_read_again() {
 }
 
 /// A keyboard with VIA that the system does not open, with what its interfaces say.
+#[cfg(target_os = "linux")]
 struct Denied(Vec<Vec<(u16, u16)>>);
 
+#[cfg(target_os = "linux")]
 impl InputBus for Denied {
     fn interfaces(&self) -> Result<Vec<Interface>, dc_transport::input::HidError> {
         let one = |(at, collections): (usize, &Vec<(u16, u16)>)| Interface {
