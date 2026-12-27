@@ -116,13 +116,13 @@ impl Shared {
             return Ok(None);
         }
         // A test that needs no waits needs this one neither.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let patience = if super::talk::QUICK.get() {
             PATIENCE
         } else {
             LONG_PATIENCE
         };
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "testing")))]
         let patience = LONG_PATIENCE;
         match self.turn_within(patience, TALKS) {
             Err(error) if error == refused(NO_LOCK) => Ok(Some(self.takes(None))),

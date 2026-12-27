@@ -165,6 +165,7 @@ struct Rig {
 fn rig_in(dir: &Path, mouse: &Mouse) -> Rig {
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(mouse.clone());
+    talk::QUICK.set(true);
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     service.keep_backups_in(dir);
     service.listed().wait().unwrap();
@@ -700,6 +701,7 @@ fn it_says_which_keys_and_depths_were_changed() {
         depths: [200, 0].repeat(128),
     })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    talk::QUICK.set(true);
     let service = InputDevices::on(
         Box::new(keyboard),
         [7; 32],

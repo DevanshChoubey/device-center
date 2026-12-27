@@ -1033,6 +1033,12 @@ walks! {
     razer_1: tests_macros::Mouse, 1;
     razer_2: tests_macros::Mouse, 2;
     razer_3: tests_macros::Mouse, 3;
+    razer_4: tests_macros::Mouse, 4;
+    razer_5: tests_macros::Mouse, 5;
+    razer_6: tests_macros::Mouse, 6;
+    razer_7: tests_macros::Mouse, 7;
+    razer_8: tests_macros::Mouse, 8;
+    razer_9: tests_macros::Mouse, 9;
     logitech_0: tests_logitech::Mouse, 0;
     logitech_1: tests_logitech::Mouse, 1;
     logitech_2: tests_logitech::Mouse, 2;

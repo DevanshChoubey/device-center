@@ -128,7 +128,7 @@ fn stores() -> String {
 
 fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
     let path = dir.join("keyboard.txt");
-    let start = format!("via 3434 0b00 {NAME}\n") + &asks(&[1], &[0, 12]);
+    let start = format!("no waits\nvia 3434 0b00 {NAME}\n") + &asks(&[1], &[0, 12]);
     std::fs::write(&path, start + recording).unwrap();
     let Output {
         status,

@@ -388,7 +388,7 @@ impl InputDevices {
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
     /// When its first line is `made-up settings`, the settings are the ones the recording itself describes
-    /// (`made_up.rs`), not what a real device was asked.
+    /// (`made_up.rs`), not what a real device was asked. With `no waits` before it or alone, nothing waits for the device.
     ///
     /// # Errors
     /// [`ApiError::InvalidValue`] when it is not a recording, and as [`Self::start`].
@@ -399,7 +399,7 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        let (dialogs, recording) = made_up::dialogs_for(recording);
+        let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
         Self::with(recorded(recording)?, key, clock, repaint, true, dialogs)
     }
 
@@ -414,7 +414,7 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        let (dialogs, recording) = made_up::dialogs_for(recording);
+        let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
         Self::with(recorded(recording)?, key, clock, repaint, false, dialogs)
     }
 
@@ -486,10 +486,10 @@ impl InputDevices {
             trial: None,
             turn: None,
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let quick = talk::QUICK.get();
         let run = move || {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             talk::QUICK.set(quick);
             worker.run(&inbox);
         };
@@ -733,7 +733,7 @@ impl Worker {
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
             // A test that needs no waits says itself when to look.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             let rest = if talk::QUICK.get() {
                 Duration::from_mins(60)
             } else {

@@ -182,6 +182,7 @@ struct Rig {
 fn rig_in(dir: tempfile::TempDir, members: Vec<Arc<Member>>) -> Rig {
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(Desk(Arc::new(members)));
+    talk::QUICK.set(true);
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     service.keep_backups_in(dir.path());
     service.listed().wait().unwrap();

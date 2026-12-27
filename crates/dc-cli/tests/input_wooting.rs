@@ -56,7 +56,7 @@ fn read() -> String {
 
 fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
     let path = dir.join("keyboard.txt");
-    std::fs::write(&path, format!("device 31e3 1320\n{recording}")).unwrap();
+    std::fs::write(&path, format!("no waits\ndevice 31e3 1320\n{recording}")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_dcx"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("HOME", dir)

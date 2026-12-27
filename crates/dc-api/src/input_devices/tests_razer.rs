@@ -185,6 +185,7 @@ fn rig() -> Rig {
     let mouse = Mouse::new();
     let clock = Clock::fixed(Timestamp::from_millis(0));
     let bus = Box::new(mouse.clone());
+    talk::QUICK.set(true);
     let service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
     service.listed().wait().unwrap();
     let id = service.snapshots()[0].peripheral.id;

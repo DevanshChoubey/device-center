@@ -322,17 +322,12 @@ fn put(bytes: &mut [u8], at: usize, value: u8) {
     }
 }
 
-/// CRC-16 with the polynomial 1021, begun at FFFF.
+/// CRC-16 with the polynomial 1021, begun at FFFF. A whole byte at a time: every look at a mouse checks thousands of them.
 fn crc(bytes: &[u8]) -> u16 {
-    bytes.iter().fold(0xFFFF, |crc, byte| {
-        (0..8).fold(crc ^ (u16::from(*byte) << 8), |crc: u16, _| {
-            let next = crc << 1;
-            if crc & 0x8000 == 0 {
-                next
-            } else {
-                next ^ 0x1021
-            }
-        })
+    bytes.iter().fold(0xFFFF, |crc: u16, byte| {
+        let top = (crc >> 8) ^ u16::from(*byte);
+        let top = top ^ (top >> 4);
+        (crc << 8) ^ (top << 12) ^ (top << 5) ^ top
     })
 }
 
@@ -591,6 +586,28 @@ pub(super) mod tests {
     /// What the memory of a G502 X LIGHTSPEED is like, by its report; the profile above has the same layout.
     pub(in crate::input::logitech) fn shape() -> Shape {
         Shape::of(&[1, 3, 1, 5, 2, 0x0B, 0x10, 0, 0xFF, 0x0A, 4]).unwrap()
+    }
+
+    /// The same as it is defined, a bit at a time.
+    fn by_bits(bytes: &[u8]) -> u16 {
+        bytes.iter().fold(0xFFFF, |crc, byte| {
+            (0..8).fold(crc ^ (u16::from(*byte) << 8), |crc: u16, _| {
+                let next = crc << 1;
+                if crc & 0x8000 == 0 {
+                    next
+                } else {
+                    next ^ 0x1021
+                }
+            })
+        })
+    }
+
+    #[test]
+    fn the_crc_of_every_byte_after_every_kind_of_byte_is_that_of_the_definition() {
+        for (first, second) in (0..=255_u8).flat_map(|a| (0..=255_u8).map(move |b| (a, b))) {
+            let bytes = [first, second, first ^ 0x5A];
+            assert_eq!(crc(&bytes), by_bits(&bytes), "{bytes:02X?}");
+        }
     }
 
     #[test]

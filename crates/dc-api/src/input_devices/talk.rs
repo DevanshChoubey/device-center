@@ -83,9 +83,9 @@ pub(super) fn exchange(
     if let Some(frame) = &next.frame {
         link.send(frame)?;
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     let quick = QUICK.get();
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "testing")))]
     let quick = false;
     let mut left = if quick { Duration::ZERO } else { next.wait };
     while !left.is_zero() && !stop.load(Ordering::Relaxed) {
@@ -129,7 +129,7 @@ impl Known {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 std::thread_local! {
     /// Whether a made-up device needs none of the waits: set before a service is made, which takes it over.
     pub(super) static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

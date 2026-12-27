@@ -18,6 +18,21 @@ use super::settings::Dialogs;
 /// The first line of such a recording.
 const MARK: &str = "made-up settings";
 
+/// The first line of a recording whose device answers at once, so that nothing waits for it. Only for tests and `--replay`; the waits themselves
+/// are in the conversations (`dc_protocol`), and are checked there.
+const NO_WAITS: &str = "no waits";
+
+/// The recording without the line [`NO_WAITS`], which is taken over for the service that is made next on this thread.
+pub(super) fn without_waits(recording: &str) -> &str {
+    match recording.split_once('\n') {
+        Some((first, rest)) if first.trim() == NO_WAITS => {
+            super::talk::QUICK.set(true);
+            rest
+        }
+        Some(_) | None => recording,
+    }
+}
+
 /// The dialogs for a recording, and the recording without the mark.
 pub(super) fn dialogs_for(recording: &str) -> (Dialogs, &str) {
     match recording.split_once('\n') {

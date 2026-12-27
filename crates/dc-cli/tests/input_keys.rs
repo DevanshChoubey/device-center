@@ -95,7 +95,7 @@ fn changes(from: Block, to: Block, then: Block) -> String {
 
 fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
     let path = dir.join("mouse.txt");
-    std::fs::write(&path, recording).unwrap();
+    std::fs::write(&path, "no waits\n".to_owned() + recording).unwrap();
     let Output {
         status,
         stdout,

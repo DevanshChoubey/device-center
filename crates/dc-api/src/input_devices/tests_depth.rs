@@ -41,6 +41,8 @@ pub(super) struct State {
     /// How many have it open now, and the most there ever were: it answers whoever asks last.
     open: (usize, usize),
     asked: usize,
+    /// It takes a little time for each answer, so that two programs would meet.
+    slow: bool,
 }
 
 #[derive(Clone)]
@@ -70,6 +72,7 @@ impl Keyboard {
             second: None,
             open: (0, 0),
             asked: 0,
+            slow: false,
         })))
     }
 
@@ -199,6 +202,9 @@ impl InputLink for Link {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        if self.0.with(|k| k.slow) {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
         Ok(self.1.clone())
     }
 }
@@ -322,7 +328,7 @@ fn two_device_centers_never_talk_with_a_keyboard_at_once() {
     let dcx = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
     dcx.keep_backups_in(r.dir.path());
     dcx.listed().wait().unwrap();
-    r.keyboard.with(|k| k.open = (0, 0));
+    r.keyboard.with(|k| (k.open, k.slow) = ((0, 0), true));
     let app = r.service.set_depth(r.id, Q, to(80));
     let other = dcx.read_keys(r.id);
     let settings = dcx.read_settings(r.id);

@@ -121,6 +121,7 @@ fn rig() -> (Keyboard, InputDevices, Clock, DeviceId, tempfile::TempDir) {
     })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(keyboard.clone());
+    talk::QUICK.set(true);
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     service.keep_backups_in(dir.path());
