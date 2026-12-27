@@ -2,7 +2,9 @@ use dc_core::input_keys::KeyDepth;
 use proptest::prelude::*;
 
 use super::*;
-use crate::input::keys::{back_up, change, change_depth, plan as plan_of, read, restore};
+use crate::input::keys::{
+    back_up, change, change_depth, change_depths, plan as plan_of, read, restore,
+};
 use crate::input::{Channel, Kind, Plug};
 use dc_core::Timestamp;
 
@@ -23,6 +25,8 @@ static CABLE: Model = Model {
     charging: false,
     wait: Duration::from_millis(20),
 };
+
+mod several;
 
 /// A keyboard built from the layouts the sources describe. Synthetic: no bytes of a real one.
 struct Board {
@@ -48,6 +52,10 @@ struct Board {
     deaf_modes: bool,
     /// The tables that were written to.
     sets: Vec<u8>,
+    /// Those whose report said to store.
+    stores: Vec<u8>,
+    /// A key that takes a depth and does not keep it.
+    deaf_key: Option<u8>,
     /// How far each key moves for rapid trigger, down and up.
     steps: [Vec<u8>; 2],
     /// Keeps this instead of what is written.
@@ -93,6 +101,8 @@ impl Board {
             deaf_steps: false,
             deaf_modes: false,
             sets: Vec::new(),
+            stores: Vec::new(),
+            deaf_key: None,
             // The same table: 50 for both.
             steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
             stubborn: None,
@@ -154,6 +164,9 @@ impl Board {
     /// Keeps a depth, a mode or a distance, and uses it once one says to store.
     fn set_reaction(&mut self, frame: &[u8]) {
         self.sets.push(frame[1]);
+        if frame[4] == 1 {
+            self.stores.push(frame[1]);
+        }
         assert_eq!(frame[2], 0);
         if frame[1] == 7 {
             self.waiting_modes.push((frame[3], frame[8]));
@@ -196,7 +209,9 @@ impl Board {
         if frame[4] == 1 {
             for (place, value) in self.waiting_depths.split_off(0) {
                 let (depths, _) = self.depths.as_chunks_mut::<2>();
-                depths[usize::from(place)] = value;
+                if self.deaf_key != Some(place) {
+                    depths[usize::from(place)] = value;
+                }
             }
         }
     }

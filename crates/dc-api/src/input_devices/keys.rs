@@ -5,6 +5,7 @@
 //! one counts ([`InputDevices::choose_key_copy`]). The rules that keep a mouse usable are in `dc_protocol::input::keys`.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
@@ -21,9 +22,9 @@ use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyBinding,
-    KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, Known, MouseFunction, Order, PressDepth,
-    RapidMoves, Shared, Worker, exchange,
+    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyAction,
+    KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, KeySet, Known, MouseFunction,
+    Order, OtherAction, PressDepth, RapidMoves, Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -52,6 +53,9 @@ const NO_FUNCTION: &str = "a button of this device cannot do this";
 const DEPTH_READ_ONLY: &str = "how far the keys of this device are pressed cannot be changed here";
 const NO_WAY_BACK: &str = "the distances this key has for rapid trigger now are none Device Center knows, and it could not put them \
                            back, so they stay";
+/// For what is not broken off when the app closes.
+static NEVER: AtomicBool = AtomicBool::new(false);
+const BY_PRESS: &str = "this key does different things depending on how it is pressed";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -144,6 +148,9 @@ pub struct InputKeys {
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
+    /// A change of several keys was begun and its end was not seen, also by an earlier run of this program: what the keyboard
+    /// says of its depths may not be in effect ([`InputSnapshot::cut_off`]). The next change of depths settles it.
+    pub cut_off: bool,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -211,6 +218,21 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Depth(position, change))
     }
 
+    /// The same change for several magnetic keys at once. Before anything is sent, each of them must be one that can take it
+    /// ([`InputKeys::can_react`]). It counts once against the changes of a day, and the keyboard stores its memory for all of
+    /// them together.
+    ///
+    /// As [`Self::set_depth`]. Not confirmed when some key did not take it; [`KeyWrite::NotConfirmed`] says which.
+    #[must_use]
+    pub fn set_depths(
+        &self,
+        id: DeviceId,
+        keys: KeySet,
+        change: DepthChange,
+    ) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Depths(keys, change))
+    }
+
     /// Says which copy a device goes back to, when [`InputKeys::older`] has some. Nothing is sent that changes the
     /// device, and no copy is replaced or deleted.
     #[must_use]
@@ -248,6 +270,8 @@ pub enum KeyRequest {
     One(KeyPosition, KeyChange),
     /// How far one key is pressed, or whether it has rapid trigger.
     Depth(KeyPosition, DepthChange),
+    /// The same for several keys at once: all of them, or none when one cannot.
+    Depths(KeySet, DepthChange),
     /// One button gets a macro of ours ([`InputDevices::store_macro`]).
     Macro(KeyPosition),
     /// Every key as in the copy, and how far it is pressed.
@@ -414,6 +438,7 @@ impl InputSnapshot {
             changed_rapid,
             changed_moves,
             changed_settings: changed_settings.unwrap_or_default(),
+            cut_off: backup.is_some_and(KeyBackup::is_cut_off),
             change,
         });
     }
@@ -555,39 +580,68 @@ impl InputKeys {
                     ) => Ok(()),
                 }
             }
-            KeyRequest::Depth(position, change) => {
-                let offer = self.offers.iter().find(|o| o.position == position);
-                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
-                if let Some(why) = &offer.read_only {
-                    return Err(refused(super::settings::reason(why)));
-                }
-                let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
-                let depth = self.depths.iter().find(|d| d.position == position);
-                let depth = depth.ok_or(refused(NO_DEPTH))?;
-                match change {
-                    DepthChange::To(depth) if !limits.contains(depth) => {
-                        Err(ApiError::InvalidValue { what: "depth" })
-                    }
-                    DepthChange::Rapid(true)
-                        if let Some(moves) = depth.moves.filter(|m| !m.are_known()) =>
-                    {
-                        let why = super::words::unknown_distances(moves);
-                        Err(refused(super::settings::reason(&why)))
-                    }
-                    DepthChange::Distances(new) if !new.fit() => {
-                        Err(ApiError::InvalidValue { what: "distance" })
-                    }
-                    DepthChange::Distances(_)
-                        if !depth.moves.is_some_and(RapidMoves::can_change) =>
-                    {
-                        Err(refused(NO_WAY_BACK))
-                    }
-                    DepthChange::To(_)
-                    | DepthChange::Rapid(_)
-                    | DepthChange::Distances(_)
-                    | DepthChange::Original => Ok(()),
-                }
+            KeyRequest::Depth(position, change) => self.can_react(position, change),
+            KeyRequest::Depths(keys, _) if keys.is_empty() => {
+                Err(ApiError::InvalidValue { what: "key" })
             }
+            KeyRequest::Depths(keys, change) => keys.iter().try_for_each(|position| {
+                self.can_react(position, change)
+                    .map_err(|error| self.naming(position, error))
+            }),
+        }
+    }
+
+    /// The same error, with the name of the key it is about.
+    fn naming(&self, position: KeyPosition, error: ApiError) -> ApiError {
+        let mut offers = self.offers.iter();
+        let name = offers.find(|o| o.position == position).map(|o| &o.name);
+        match (name, error) {
+            (Some(name), ApiError::Refused { reason }) => {
+                refused(super::settings::reason(&format!("{name}: {reason}")))
+            }
+            (_, error) => error,
+        }
+    }
+
+    /// Whether `change` can be asked for on the key at `position`, by what the keyboard said when it was read.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn can_react(&self, position: KeyPosition, change: DepthChange) -> Result<(), ApiError> {
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        if let Some(why) = &offer.read_only {
+            return Err(refused(super::settings::reason(why)));
+        }
+        let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
+        let depth = self.depths.iter().find(|d| d.position == position);
+        let depth = depth.ok_or(refused(NO_DEPTH))?;
+        let does = self.map.value().and_then(|m| m.action(position));
+        match change {
+            DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Distances(_)
+                if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
+            {
+                Err(refused(BY_PRESS))
+            }
+            DepthChange::To(depth) if !limits.contains(depth) => {
+                Err(ApiError::InvalidValue { what: "depth" })
+            }
+            DepthChange::Rapid(true)
+                if let Some(moves) = depth.moves.filter(|m| !m.are_known()) =>
+            {
+                let why = super::words::unknown_distances(moves);
+                Err(refused(super::settings::reason(&why)))
+            }
+            DepthChange::Distances(new) if !new.fit() => {
+                Err(ApiError::InvalidValue { what: "distance" })
+            }
+            DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
+                Err(refused(NO_WAY_BACK))
+            }
+            DepthChange::To(_)
+            | DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Original => Ok(()),
         }
     }
 }
@@ -600,6 +654,20 @@ fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: D
     let others = backups.others(id, copy.profile());
     let others: Vec<&KeyBackup> = others.iter().map(|(_, k)| &k.backup).collect();
     copy.complete(reading, &others)
+}
+
+/// Notes in the copy that the last change of several keys is over. When that cannot be written the next one stores once more, which
+/// does no harm.
+fn round_ended(id: DeviceId, profile: u8, backups: &Backups) {
+    let Ok(Some(mut kept)) = backups.load(id, profile) else {
+        return;
+    };
+    if kept.backup.is_cut_off() {
+        kept.backup.round_ended();
+        if let Err(failure) = backups.update(id, &kept) {
+            let _ = not_kept(failure);
+        }
+    }
 }
 
 /// How a conversation about keys went.
@@ -679,15 +747,20 @@ impl Desk<'_> {
         match self.bus.open(&known.interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
-                while !self.pausing()
-                    && let Some(next) = dialog.next()
-                {
+                loop {
+                    // Closing waits for the end of a round, and for its pauses: a part of one would not be in effect.
+                    let in_a_round = dialog.is_in_a_round();
+                    if self.pausing() && !in_a_round {
+                        break;
+                    }
+                    let Some(next) = dialog.next() else { break };
                     if gives_way.is_some_and(|id| self.shared.changing().contains(&id)) {
                         gave_way = true;
                         break;
                     }
                     changes = changes.saturating_add(usize::from(changes_something(&next)));
-                    match exchange(&mut *link, &next, self.stop()) {
+                    let stop = if in_a_round { &NEVER } else { self.stop() };
+                    match exchange(&mut *link, &next, stop) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
                         Err(e) => {
@@ -959,8 +1032,12 @@ impl Desk<'_> {
         let make = match requested {
             KeyRequest::One(_, KeyChange::Original)
             | KeyRequest::Depth(_, DepthChange::Original)
+            | KeyRequest::Depths(_, DepthChange::Original)
             | KeyRequest::PutAllBack => false,
-            KeyRequest::One(..) | KeyRequest::Depth(..) | KeyRequest::Macro(_) => true,
+            KeyRequest::One(..)
+            | KeyRequest::Depth(..)
+            | KeyRequest::Depths(..)
+            | KeyRequest::Macro(_) => true,
         };
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
@@ -974,6 +1051,7 @@ impl Desk<'_> {
             return end;
         }
         let mut kept = self.backup(known, slot, id, backups, make)?;
+        let was_cut_off = kept.backup.is_cut_off();
         let (model, now) = (known.interface.model, self.clock.now());
         let dialog = match requested {
             KeyRequest::One(position, change) => {
@@ -981,6 +1059,10 @@ impl Desk<'_> {
             }
             KeyRequest::Depth(position, change) => {
                 keys::change_depth(model, &mut kept.backup, position, change, now)
+            }
+            KeyRequest::Depths(all, change) => {
+                let all: Vec<KeyPosition> = all.iter().collect();
+                keys::change_depths(model, &mut kept.backup, &all, change, now)
             }
             KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
             // Only what was read back goes on a button (`macros.rs`).
@@ -990,6 +1072,9 @@ impl Desk<'_> {
         // It has the time of this change now, which must outlive this program.
         backups.update(id, &kept).map_err(not_kept)?;
         let end = self.run_keys(known, slot, (requested, dialog), backups, note);
+        if note.sent == Some(0) && !was_cut_off {
+            round_ended(id, kept.backup.profile(), backups);
+        }
         if requested == KeyRequest::PutAllBack
             && let Some(snapshot) = known.snapshots.get_mut(&slot)
         {
@@ -1024,6 +1109,14 @@ impl Desk<'_> {
                 .is_some_and(|k| !k.changed_settings.is_empty())
         };
         let had = requested == KeyRequest::PutAllBack && others(known);
+        // The keyboard was read after the report that stores.
+        if let KeyOutcome::Read(reading)
+        | KeyOutcome::Confirmed(reading)
+        | KeyOutcome::Differs(reading, _) = &heard.outcome
+            && let Some(id) = known.snapshots.get(&slot).map(|s| s.peripheral.id)
+        {
+            round_ended(id, reading.map.profile, backups);
+        }
         let result = self.changed(known, slot, requested, &heard, backups);
         if had && result.is_ok() {
             // The DPI and the polling rate went back with the buttons. A failure is told by the settings.

@@ -164,6 +164,7 @@ fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
     ui.data(|d| Opened {
         key: d.get_temp(page.id.with("key")),
         layer: d.get_temp(page.id.with("layer")),
+        picks: d.get_temp(page.id.with("picks")).unwrap_or_default(),
     })
 }
 

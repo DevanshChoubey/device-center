@@ -35,6 +35,64 @@ impl From<u8> for KeyPosition {
     }
 }
 
+/// Some keys of one keyboard, for a change of all of them at once. In the order of their places, whatever order they were added in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeySet([u64; 4]);
+
+impl KeySet {
+    /// These keys. `None` for a place no keyboard with such a change has: they count to 255.
+    #[must_use]
+    pub fn of(keys: impl IntoIterator<Item = KeyPosition>) -> Option<Self> {
+        let mut set = Self::default();
+        for key in keys {
+            let (at, bit) = Self::place(key)?;
+            *set.0.get_mut(at)? |= bit;
+        }
+        Some(set)
+    }
+
+    fn place(KeyPosition(key): KeyPosition) -> Option<(usize, u64)> {
+        let bit = 1_u64.checked_shl(u32::from(key % 64))?;
+        let at = usize::from(key / 64);
+        (at < 4).then_some((at, bit))
+    }
+
+    /// Whether `key` is one of them.
+    #[must_use]
+    pub fn contains(&self, key: KeyPosition) -> bool {
+        Self::place(key).is_some_and(|(at, bit)| self.0.get(at).is_some_and(|w| w & bit != 0))
+    }
+
+    /// The same with `key`, or without it when it is one of them.
+    #[must_use]
+    pub fn toggled(mut self, key: KeyPosition) -> Self {
+        if let Some((at, bit)) = Self::place(key)
+            && let Some(word) = self.0.get_mut(at)
+        {
+            *word ^= bit;
+        }
+        self
+    }
+
+    /// Each of them.
+    pub fn iter(&self) -> impl Iterator<Item = KeyPosition> + use<> {
+        let set = *self;
+        (0..=255).map(KeyPosition).filter(move |k| set.contains(*k))
+    }
+
+    /// How many they are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.iter().count()
+    }
+
+    /// Whether there is none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0 == [0; 4]
+    }
+}
+
 /// A button of a mouse, or a step of its wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum MouseButton {
@@ -419,6 +477,21 @@ mod tests {
             assert_eq!(KeyStroke::new(modifiers, usage), None);
             assert!(KeyStroke::try_from((modifiers, usage)).is_err());
         }
+    }
+
+    #[test]
+    fn a_set_of_keys_has_each_once_and_in_order() {
+        let keys = [255, 14, 0, 64, 14, 63].map(KeyPosition);
+        let set = KeySet::of(keys).unwrap();
+        let all: Vec<u16> = set.iter().map(|k| k.0).collect();
+        assert_eq!((all, set.len()), (vec![0, 14, 63, 64, 255], 5));
+        assert!(set.contains(KeyPosition(64)) && !set.contains(KeyPosition(65)));
+        assert!(!set.contains(KeyPosition(256)));
+        assert_eq!(KeySet::of([KeyPosition(256)]), None);
+        let other = set.toggled(KeyPosition(14)).toggled(KeyPosition(15));
+        assert!(!other.contains(KeyPosition(14)) && other.contains(KeyPosition(15)));
+        assert_eq!(set.toggled(KeyPosition(256)), set);
+        assert!(KeySet::default().is_empty() && !set.is_empty());
     }
 
     #[test]

@@ -1985,7 +1985,7 @@ list of stages without two of its buttons, and two sentences about the helper pr
 
 **Built (2026-12-26):** all of it (`view/input/rows.rs`, `screens/input/dpi.rs`; tests in `tests/atk_mice.rs`, pictures `atk_*`).
 
-## Several magnetic keys at once (proposed 2026-12-27)
+## Several magnetic keys at once (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `magnetic.js`, group "Mice and keyboards: depth of several keys". It takes the place of the page "for later" that was approved on 2026-12-23: the same slider, now on the page of one key and
 with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
@@ -1995,16 +1995,21 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 | The row of choices above the keyboard, "One key" chosen: the page is as before | `in-depth` |
 | W A S D; keys of one's own choice; all keys; none | `in-depth-several`, `-own`, `-all`, `-none` |
 | Waiting; the originals on their way back | `-wait`, `-back` |
-| Some keys did not take it; none did; no answer | `-some`, `-failed`, `-silent` |
+| Some keys did not take it; none did; no answer; cut off in the middle | `-some`, `-failed`, `-silent`, `-cut` |
 | Rapid trigger: waiting; one key did not take it; no distances yet; a distance nobody knows; different distances | `-rapid-wait`, `-rapid-some`, `-zero`, `-odd`, `-mixed` |
 | Unplugged | `-unplugged` |
 
 - **Which keys:** "One key", "W A S D", "Several", "All keys". Choosing sends nothing. A click on a key adds it or takes it out, also after "W A S D" or "All keys", and the choice is then
   "Several". A key that cannot be changed (Fn) is never chosen, and the footnote of "All keys" says so.
+  The title then has the number: "All 60 keys".
 - **Different values:** the range in words and no thumb. The slider gives all chosen keys the same. It asks once, where it is let go.
 - **Rapid trigger:** a switch while the chosen keys agree. Otherwise two buttons, "Turn on for all" and "Turn off for all", and a line that says for which it is on.
 - **Distances of 0:** "Set both to 0.2 mm" only for the keys that have none. The others keep theirs. Rapid trigger can be turned on afterwards.
 - **A distance nobody knows:** that key keeps its rapid trigger, is named, and is left out. Its depth changes with the others.
 - **After it:** the page names the keys that took it and those that did not, with what those still have. "Try again" sends only what is still missing.
+- **Cut off in the middle:** the keyboard stores only with the last report of a change. Closing the app waits for that one (a second or two). After a pulled cable or a crash the page says that what the
+  keyboard says may not be in effect. The originals are on disk since before the first change, so they can be put back at the next start.
 - **"Put the originals back"** is for the chosen keys: depth, rapid trigger and distances, each key its own.
 - **No ready sets:** the only numbers found are those of the maker's older keyboards.
+
+**Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).

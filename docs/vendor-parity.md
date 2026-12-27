@@ -131,8 +131,8 @@ search. So on Linux and Macs we compete with little.
 | Light effects, brightness, speed, colour [AK1] | high | yes on nearly all of 234 boards (169 names), a free colour on 32; `protocol/input/rongyuan/boards.rs` | device | which byte means "one colour" differs per board |
 | A colour for each key [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | on the never-sent list |
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
-| Press depth [AK1] | high on magnetic keyboards | yes on about 120 models; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
-| Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | read only (on or off); `app/screens/input/depth.rs` | device | not built; the sources are there, see section 4 |
+| Press depth [AK1] | high on magnetic keyboards | yes on about 120 models, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
+| Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | yes, with both distances, one key or several at once; `app/screens/input/depth.rs` | device | never tried by us |
 | SOCD (Snap Key), DKS, mod-tap, toggle keys [AK1, AK2] | medium | no; `protocol/input/rongyuan/magnetic.rs` | device | the tables are known; nobody confirmed by hand what they do |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |
 | Profiles, debounce, sleep | medium | yes, sleep on newer boards only; `protocol/input/rongyuan/settings.rs` | device | the older boards' sleep command erases pictures on others |
@@ -446,7 +446,7 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 
 | # | Feature | Brand, models | Evidence we have | What is missing |
 |---|---|---|---|---|
-| 1 | Rapid Trigger on and off, and its two depths | MonsGeek, Akko and others, newer magnetic keyboards | the tables 2, 3 and 7 of `65` and `E5`, from several projects with real keyboards (`docs/research/input/rongyuan-settings.md`, section 7) | on and off: nothing, built on 2026-12-25 (`65`, table 7). The two distances are left as they are; three projects have the same range now (0.01 to 2.00 mm). The owner has such a keyboard, an M1 V5 TMR, to try it on |
+| 1 | Rapid Trigger on and off, and its two depths | MonsGeek, Akko and others, newer magnetic keyboards | the tables 2, 3 and 7 of `65` and `E5`, from several projects with real keyboards (`docs/research/input/rongyuan-settings.md`, section 7) | nothing: built on 2026-12-25, for several keys at once on 2026-12-27. The owner has such a keyboard, an M1 V5 TMR, to try it on |
 | 2 | A colour for each key | the same, newer boards | `0C`, two real (the same file, section 5) | the owner (d); reading it back is disputed (`8C`), so it may never be confirmed |
 | 3 | What the Fn layer does | the same | `90` and `10`, two real (section 6) | the owner (d). One source says that writing the wrong one of its layers overwrites the other |
 | 4 | Mouse buttons | Attack Shark, AJAZZ and others | `50` and `D0`, two projects on real mice ([input-id-audit.md](input-id-audit.md), "Not supported") | the owner (d): the same number writes the model number on keyboards |

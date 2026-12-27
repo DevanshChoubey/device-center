@@ -115,7 +115,7 @@ pub(crate) enum InputCommand {
     Depth {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
-        /// The key, as for `dcx input key`.
+        /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
         /// Millimetres, such as 1.5, or `original`. `dcx input keys <device>` shows the limits.
         #[arg(value_parser = input_keys::depth_of)]
@@ -142,7 +142,7 @@ pub(crate) enum InputCommand {
     RapidTrigger {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
-        /// The key, as for `dcx input key`.
+        /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
         /// On or off.
         state: OnOff,
@@ -152,7 +152,7 @@ pub(crate) enum InputCommand {
     RapidDistances {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
-        /// The key, as for `dcx input key`.
+        /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
         /// Down, until it counts as pressed again, in millimetres, such as 0.2.
         #[arg(value_parser = input_keys::distance_of)]

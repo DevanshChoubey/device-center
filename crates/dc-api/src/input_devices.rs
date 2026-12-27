@@ -44,7 +44,7 @@ pub use dc_core::input::{
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
+    KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
     RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
@@ -540,7 +540,8 @@ impl Drop for InputDevices {
         self.shared.stop.store(true, Ordering::Relaxed);
         self.orders = None;
         if let Some(thread) = self.thread.take() {
-            // Not longer than `SLICE` and one report; with a trial, until its old value is back.
+            // Not longer than `SLICE` and one report; with a trial, until its old value is back; with a change of several keys, until
+            // the report that stores it, a second or two.
             let _ = thread.join();
         }
     }

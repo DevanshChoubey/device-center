@@ -160,7 +160,7 @@ impl Page<'_> {
         let icon = back_icon(ui, svgs, self.pal, chosen.back);
         let spec = plain(&chosen.does, Some(&chosen.sub), None);
         row_with(ui, svgs, &spec, self.pal, |ui| {
-            back = self.back_button(ui, chosen.back, &icon);
+            back = self.back_button(ui, super::keys::BACK, chosen.back, &icon);
         });
         let which = chosen.options.first().map(|o| match o.target {
             ExtraAsk::Set(which, _) | ExtraAsk::Back(which) => which,

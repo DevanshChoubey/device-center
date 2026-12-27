@@ -294,6 +294,8 @@ pub struct KeyBackup {
     written: Vec<Timestamp>,
     /// The buttons whose original is not known: they played a macro of this app when the copy was made.
     unknown: Vec<KeyPosition>,
+    /// As [`KeyBackup::is_cut_off`].
+    cut_off: bool,
 }
 
 /// [`KeyBackup`] in a file.
@@ -317,6 +319,8 @@ struct Stored {
     written: Vec<Timestamp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unknown: Vec<KeyPosition>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cut_off: bool,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -347,6 +351,7 @@ impl TryFrom<Stored> for KeyBackup {
             tried,
             written,
             unknown,
+            cut_off,
         } = stored;
         let whole = match family(layout) {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
@@ -381,6 +386,7 @@ impl TryFrom<Stored> for KeyBackup {
             tried,
             written,
             unknown,
+            cut_off,
         })
     }
 }
@@ -397,6 +403,7 @@ impl From<KeyBackup> for Stored {
             tried: backup.tried,
             written: backup.written,
             unknown: backup.unknown,
+            cut_off: backup.cut_off,
         }
     }
 }
@@ -579,6 +586,18 @@ impl KeyBackup {
         self.unknown.len() != before
     }
 
+    /// Whether a change of several keys was begun and its end was not seen. The keyboard stores only with the last of its reports,
+    /// so what it says then may not be in effect. The next change of depths stores it.
+    #[must_use]
+    pub fn is_cut_off(&self) -> bool {
+        self.cut_off
+    }
+
+    /// The keyboard was read after a change of several keys, or nothing of it was sent.
+    pub fn round_ended(&mut self) {
+        self.cut_off = false;
+    }
+
     /// The buttons whose original is not known.
     #[must_use]
     pub fn unknown(&self) -> &[KeyPosition] {
@@ -713,6 +732,12 @@ pub trait KeyDialog: Send {
 
     /// How it ended, or how it stands when it is broken off here.
     fn outcome(&self) -> KeyOutcome;
+
+    /// Whether the device has a part of a change that takes effect only with a later report: it is not to be broken off here by
+    /// choice. That is over after a bounded number of reports, none of which is answered.
+    fn is_in_a_round(&self) -> bool {
+        false
+    }
 }
 
 /// Asks the device in `slot` of `model`, plugged in with the USB ids `ids`, what its keys do. `None` when its keys are
@@ -748,6 +773,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         tried: Vec::new(),
         written: Vec::new(),
         unknown: Vec::new(),
+        cut_off: false,
     })
     .ok()
 }
@@ -831,12 +857,28 @@ pub fn change_depth(
     change: DepthChange,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    change_depths(model, backup, &[position], change, now)
+}
+
+/// The same for several keys at once. It counts once against the limit, and the keyboard stores its memory once for
+/// all of them, not once per key.
+///
+/// # Errors
+/// [`NotChanged`] when one of them cannot be changed, or there is none: then nothing is sent for any of them.
+pub fn change_depths(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    positions: &[KeyPosition],
+    change: DepthChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
     if model.family != Family::RongYuan {
         return Err(NotChanged::Model);
     }
     check(model, backup)?;
-    let dialog = keymap::Keys::change_depth(model, backup, position, change)?;
+    let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
     backup.count(now)?;
+    backup.cut_off |= positions.len() > 1;
     Ok(Box::new(dialog))
 }
 
@@ -1097,6 +1139,8 @@ pub fn restore(
         Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
     };
     backup.note(now);
+    // Depths are stored in rounds, also when they go back.
+    backup.cut_off |= !backup.depths.is_empty();
     Ok(dialog)
 }
 

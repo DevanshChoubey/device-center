@@ -1,5 +1,5 @@
-//! The page of how deep each magnetic key must go (design/mock/inputs.js `deepPage`): one key at a time, as the
-//! service takes it, and whether it has rapid trigger. A keyboard whose depths are only read has no control.
+//! The page of how deep each magnetic key must go (design/mock/inputs.js `deepPage`): one key or several at once
+//! (design/mock/magnetic.js), and whether they have rapid trigger. A keyboard whose depths are only read has no control.
 
 use dc_api::input_devices::{DepthChange, KeyPosition, KeyRequest, PressDepth, RapidDistances};
 use egui::{
@@ -7,7 +7,7 @@ use egui::{
     pos2, vec2,
 };
 
-use super::keys::{Cell, back_icon};
+use super::keys::{BACK, Cell, back_icon};
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
@@ -20,12 +20,13 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, RapidWay, depth_mark,
+    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, Picked,
+    Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
-use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
+use crate::widgets::slider::{RangeOutcome, range_in_words, range_of_several, slider_under_row};
 use crate::widgets::switch::{SwitchState, switch};
 use crate::widgets::{faded, galley, radius};
 
@@ -41,6 +42,7 @@ const FITS: u16 = 400;
 const FOOT: f32 = 50.0;
 const SHALLOW: PressDepth = PressDepth(30);
 /// What a key with distances nobody knows gets first ([`BOTH`]).
+const BACK_SEVERAL: &str = "Put the originals back";
 const SET_BOTH: &str = "Set both to 0.2 mm";
 /// `.in-big`.
 const BIG: TextSpec = TextSpec {
@@ -85,8 +87,15 @@ impl Page<'_> {
         }
         group_title(ui, DEPTH_TITLE, pal);
         group(ui, pal, |ui| {
+            let opens = view.choice.and_then(|c| self.choose(ui, &c));
             let picked = self.depths(ui, view);
-            self.remember(ui, picked);
+            let clicks = view.choice.zip(picked).and_then(|(c, key)| c.click(key));
+            if let Some(picks) = opens.or(clicks) {
+                ui.data_mut(|d| d.insert_temp(self.id.with("picks"), picks));
+                ui.ctx().request_repaint();
+            }
+            let one = view.choice.is_none_or(|c| c.now == Picked::One);
+            self.remember(ui, picked.filter(|_| one));
             self.legend(ui, view.count.as_ref(), view.hint);
         });
         let mut write = None;
@@ -108,6 +117,7 @@ impl Page<'_> {
                         write = rapid(ui, chosen, svgs, pal).or(write.take());
                     }
                     write = distances(ui, chosen, svgs, pal).or(write.take());
+                    check |= odd(ui, chosen, svgs, pal);
                 }
             });
         }
@@ -120,8 +130,16 @@ impl Page<'_> {
             .or(asked)
     }
 
+    /// The row of choices above the keyboard; what a click opens.
+    fn choose(&self, ui: &mut Ui, choice: &Choice) -> Option<Picks> {
+        let shown = choice.shown();
+        let labels: Vec<&str> = shown.iter().map(|p| p.label()).collect();
+        let now = shown.iter().position(|p| *p == choice.now);
+        let clicked = self.chips(ui, &labels, now)?;
+        shown.get(clicked).map(|p| choice.open(*p))
+    }
+
     fn depths(&self, ui: &mut Ui, view: &DepthView) -> Option<KeyPosition> {
-        let chosen = view.chosen.as_ref().map(|c| c.position);
         let cells: Vec<Cell<'_>> = view
             .keys
             .iter()
@@ -137,7 +155,7 @@ impl Page<'_> {
                 below: Some(&k.depth),
                 changed: k.changed,
                 pending: k.pending,
-                on: chosen == Some(k.position),
+                on: k.on,
             })
             .collect();
         match &view.drawing {
@@ -202,18 +220,9 @@ impl Page<'_> {
         svgs: &mut Svgs,
     ) -> Option<KeyRequest> {
         let pal = self.pal;
-        let places = (slider.at, slider.min, slider.max);
         let words = format!("{}, {}", chosen.name, chosen.words);
-        let moved = slider_under_row(ui, |ui| {
-            range_in_words(ui, places, &words, slider.enabled, pal)
-        });
-        let mut asked = match moved {
-            RangeOutcome::Released(to) if to != slider.at => Some(KeyRequest::Depth(
-                chosen.position,
-                DepthChange::To(DepthSlider::depth(to)),
-            )),
-            RangeOutcome::Released(_) | RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
-        };
+        let to = range(ui, slider, &words, pal);
+        let mut asked = to.map(|to| chosen.target.ask(DepthChange::To(DepthSlider::depth(to))));
         let bottom = ui.cursor().top();
         let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
         for (place, what, first) in [
@@ -232,7 +241,7 @@ impl Page<'_> {
         }
         ui.add_space(18.0);
         if self.put_back_line(ui, chosen, slider, svgs) {
-            asked = Some(KeyRequest::Depth(chosen.position, DepthChange::Original));
+            asked = Some(chosen.target.ask(DepthChange::Original));
         }
         asked
     }
@@ -254,9 +263,15 @@ impl Page<'_> {
                 .layout(Layout::right_to_left(Align::Center)),
         );
         let icon = back_icon(ui, svgs, pal, slider.back);
-        let clicked = self.back_button(&mut inner, slider.back, &icon);
+        let (back, note) = match chosen.target {
+            Target::One(_) => (BACK, "This shallow, a resting finger can press the key."),
+            Target::Several(_) => (
+                BACK_SEVERAL,
+                "This shallow, a resting finger can press the keys.",
+            ),
+        };
+        let clicked = self.back_button(&mut inner, back, slider.back, &icon);
         if chosen.press.is_some_and(|p| p <= SHALLOW) {
-            let note = "This shallow, a resting finger can press the key.";
             let room = inner.available_width() - 8.0;
             let text = galley(ui, note, ROW_SUB, pal.text_2a, room);
             let at = pos2(row.left(), row.center().y - text.size().y / 2.0);
@@ -317,6 +332,41 @@ impl Page<'_> {
     }
 }
 
+/// The place where the slider was let go, when that is another one.
+fn range(ui: &mut Ui, slider: DepthSlider, words: &str, pal: &Palette) -> Option<i8> {
+    let ends = (slider.min, slider.max);
+    let moved = slider_under_row(ui, |ui| {
+        if slider.mixed {
+            range_of_several(ui, ends, words, slider.enabled, pal)
+        } else {
+            let places = (slider.at, slider.min, slider.max);
+            range_in_words(ui, places, words, slider.enabled, pal)
+        }
+    });
+    match moved {
+        RangeOutcome::Released(to) if slider.mixed || to != slider.at => Some(to),
+        RangeOutcome::Released(_) | RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
+    }
+}
+
+/// The keys whose rapid trigger stays as it is; whether "Check my device" was clicked.
+fn odd(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> bool {
+    let Some(text) = &chosen.odd else {
+        return false;
+    };
+    let mut clicked = false;
+    row_with(
+        ui,
+        svgs,
+        &plain("Not for every key", Some(text), None),
+        pal,
+        |ui| {
+            clicked = btn(ui, "Check my device", BtnKind::Plain, true, true, pal).clicked();
+        },
+    );
+    clicked
+}
+
 /// Whether the key also reacts to a change of direction: a switch, or only the value where it is only read.
 fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> Option<KeyRequest> {
     let row = chosen.rapid.as_ref()?;
@@ -327,7 +377,19 @@ fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> O
             clicked = btn(ui, SET_BOTH, BtnKind::Plain, true, enabled, pal).clicked();
         });
         let to = DepthChange::Distances(RapidDistances::both(BOTH));
-        return clicked.then_some(KeyRequest::Depth(chosen.position, to));
+        return clicked.then(|| row.target.ask(to));
+    }
+    if let Some(enabled) = row.for_all {
+        let mut asked = None;
+        row_with(ui, svgs, &plain(title, Some(&row.sub), None), pal, |ui| {
+            // From the right, as the row lays them out.
+            for (text, on) in [("Turn off for all", false), ("Turn on for all", true)] {
+                if btn(ui, text, BtnKind::Plain, true, enabled, pal).clicked() {
+                    asked = Some(row.target.ask(DepthChange::Rapid(on)));
+                }
+            }
+        });
+        return asked;
     }
     let Some(can) = row.switch else {
         let value = if row.on { "On" } else { "Off" };
@@ -345,7 +407,7 @@ fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> O
         clicked = switch(ui, state, can.pending, can.enabled, pal).clicked();
     });
     let to = DepthChange::Rapid(!row.on);
-    clicked.then_some(KeyRequest::Depth(chosen.position, to))
+    clicked.then(|| row.target.ask(to))
 }
 
 /// The row of a key with distances nobody knows; whether "Check my device" was clicked.
@@ -366,19 +428,16 @@ fn distances(
     pal: &Palette,
 ) -> Option<KeyRequest> {
     let mut asked = None;
-    for row in chosen.rapid.iter().flat_map(|r| &r.distances) {
+    for (rapid, row) in chosen
+        .rapid
+        .iter()
+        .flat_map(|r| r.distances.iter().map(move |d| (r, d)))
+    {
         let spec = plain(row.title, Some(&row.sub), Some(&row.words));
         row_with(ui, svgs, &spec, pal, |_| {});
-        let slider = row.slider;
-        let places = (slider.at, slider.min, slider.max);
         let words = format!("{}, {}, {}", chosen.name, row.title, row.words);
-        let moved = slider_under_row(ui, |ui| {
-            range_in_words(ui, places, &words, slider.enabled, pal)
-        });
-        if let RangeOutcome::Released(to) = moved
-            && to != slider.at
-        {
-            asked = Some(KeyRequest::Depth(chosen.position, row.to(to)));
+        if let Some(to) = range(ui, row.slider, &words, pal) {
+            asked = Some(rapid.target.ask(row.to(to)));
         }
     }
     asked

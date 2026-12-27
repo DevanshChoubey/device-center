@@ -492,11 +492,10 @@ enum Job {
     Change {
         new: RawKey,
     },
-    /// With what the backup has for that key.
-    Depth {
-        position: u8,
+    /// With what the backup has for each of these keys.
+    Depths {
         to: Depth,
-        old: RawDepth,
+        old: Vec<RawDepth>,
     },
     Restore {
         backup: KeyBackup,
@@ -667,6 +666,8 @@ pub struct Keys {
     later: Vec<Write>,
     /// Whether a write went out that stores something.
     wrote: bool,
+    /// The change before was cut off: this one stores, also when nothing is left to be written.
+    stores_anyway: bool,
     outcome: Option<KeyOutcome>,
 }
 
@@ -698,6 +699,52 @@ fn place(backup: &KeyBackup, position: KeyPosition) -> Result<u8, NotChanged> {
     }
 }
 
+/// What `backup` has for the key at `position`, when `change` can be asked for with it.
+fn changeable(
+    backup: &KeyBackup,
+    position: KeyPosition,
+    change: DepthChange,
+) -> Result<RawDepth, NotChanged> {
+    let position = place(backup, position)?;
+    let id = id_of(backup.layout()).ok_or(NotChanged::Model)?;
+    let limits = board(id).and_then(|b| b.limits(id));
+    if limits.is_none() {
+        return Err(NotChanged::Model);
+    }
+    let mut depths = backup.depths().iter();
+    let old = depths.find(|d| d.position == position);
+    let old = *old.ok_or(NotChanged::BadBackup)?;
+    // What is there now must be one that can be written back.
+    if !magnetic::fits(old, limits) {
+        return Err(NotChanged::NoWayBack);
+    }
+    match change {
+        // Without it there is no way back.
+        DepthChange::Rapid(_) if !old.mode.is_some_and(magnetic::is_plain) => {
+            return Err(NotChanged::NoWayBack);
+        }
+        DepthChange::Distances(new) => {
+            let then = moves(&old).ok_or(NotChanged::NoWayBack)?;
+            let mode = old.mode.filter(|m| magnetic::is_plain(*m));
+            let rapid = mode.is_some_and(magnetic::is_rapid);
+            if mode.is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            if !then.can_change() || (rapid && !then.are_known()) {
+                return Err(NotChanged::Steps);
+            }
+            if !new.fit() {
+                return Err(NotChanged::Depth);
+            }
+        }
+        DepthChange::To(depth) if !limits.is_some_and(|l| l.contains(depth)) => {
+            return Err(NotChanged::Depth);
+        }
+        DepthChange::Original | DepthChange::Rapid(_) | DepthChange::To(_) => {}
+    }
+    Ok(old)
+}
+
 impl Keys {
     fn new(model: &'static Model, job: Job, backup: Option<&KeyBackup>) -> Self {
         Self {
@@ -720,6 +767,7 @@ impl Keys {
             writes: Vec::new(),
             later: Vec::new(),
             wrote: false,
+            stores_anyway: backup.is_some_and(KeyBackup::is_cut_off),
             outcome: None,
         }
     }
@@ -751,54 +799,25 @@ impl Keys {
         Ok(Self::new(model, Job::Change { new }, Some(backup)))
     }
 
-    pub(in crate::input) fn change_depth(
+    pub(in crate::input) fn change_depths(
         model: &'static Model,
         backup: &KeyBackup,
-        position: KeyPosition,
+        positions: &[KeyPosition],
         change: DepthChange,
     ) -> Result<Self, NotChanged> {
-        let position = place(backup, position)?;
-        let id = id_of(backup.layout()).ok_or(NotChanged::Model)?;
-        let limits = board(id).and_then(|b| b.limits(id));
-        if limits.is_none() {
-            return Err(NotChanged::Model);
-        }
-        let mut depths = backup.depths().iter();
-        let old = depths.find(|d| d.position == position);
-        let old = *old.ok_or(NotChanged::BadBackup)?;
-        // What is there now must be one that can be written back.
-        if !magnetic::fits(old, limits) {
-            return Err(NotChanged::NoWayBack);
+        let keys = positions.iter();
+        let old = keys.map(|position| changeable(backup, *position, change));
+        let old = old.collect::<Result<Vec<RawDepth>, NotChanged>>()?;
+        if old.is_empty() {
+            return Err(NotChanged::NoSuchKey);
         }
         let to = match change {
             DepthChange::Original => Depth::Old,
-            // Without it there is no way back.
-            DepthChange::Rapid(_) if !old.mode.is_some_and(magnetic::is_plain) => {
-                return Err(NotChanged::NoWayBack);
-            }
             DepthChange::Rapid(on) => Depth::Rapid(on),
-            DepthChange::Distances(new) => {
-                let then = moves(&old).ok_or(NotChanged::NoWayBack)?;
-                let mode = old.mode.filter(|m| magnetic::is_plain(*m));
-                let rapid = mode.is_some_and(magnetic::is_rapid);
-                if mode.is_none() {
-                    return Err(NotChanged::NoWayBack);
-                }
-                if !then.can_change() || (rapid && !then.are_known()) {
-                    return Err(NotChanged::Steps);
-                }
-                if !new.fit() {
-                    return Err(NotChanged::Depth);
-                }
-                Depth::Distances(new)
-            }
-            DepthChange::To(depth) if limits.is_some_and(|l| l.contains(depth)) => {
-                Depth::New(depth)
-            }
-            DepthChange::To(_) => return Err(NotChanged::Depth),
+            DepthChange::Distances(new) => Depth::Distances(new),
+            DepthChange::To(depth) => Depth::New(depth),
         };
-        let job = Job::Depth { position, to, old };
-        Ok(Self::new(model, job, Some(backup)))
+        Ok(Self::new(model, Job::Depths { to, old }, Some(backup)))
     }
 
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
@@ -814,7 +833,7 @@ impl Keys {
         let (modes, depths) = match self.job {
             _ if !magnetic => (0, 0),
             Job::Change { .. } => (magnetic::MODE.1, 0),
-            Job::Read | Job::Depth { .. } | Job::Restore { .. } => {
+            Job::Read | Job::Depths { .. } | Job::Restore { .. } => {
                 (magnetic::MODE.1, magnetic::DEPTH.1)
             }
         };
@@ -1115,29 +1134,11 @@ impl Keys {
                     return Err(NotChanged::NoWayBack);
                 }
             }
-            Job::Depth { position, to, old } => {
-                let mut depths = self.asked_depths.iter_mut();
-                let depth = depths.find(|d| d.position == position);
-                let depth = depth.ok_or(NotChanged::NoSuchKey)?;
-                let before = *depth;
-                let after = depth_after(to, &old, &before)?;
-                *depth = after;
-                if after != before {
-                    if !self.is_plain(position) || !after.mode.is_some_and(magnetic::is_plain) {
-                        return Err(NotChanged::ReadOnly(BY_PRESS));
-                    }
-                    if !magnetic::fits(before, board.limits(id)) {
-                        return Err(NotChanged::NoWayBack);
-                    }
+            Job::Depths { to, old } => {
+                for old in &old {
+                    self.decide_depth(board, id, to, old)?;
                 }
-                keeps_working(&old, &before, &after)?;
-                if after.count != before.count {
-                    self.writes.push(Write::Depth(after));
-                }
-                if after.mode != before.mode {
-                    self.writes.push(Write::Rapid(position, on(&after)));
-                }
-                self.writes.extend(steps_to(&after, &before));
+                self.store_anyway(id, now);
             }
             Job::Restore { backup } => {
                 let turns_on;
@@ -1147,6 +1148,7 @@ impl Keys {
                 if turns_on && self.writes.is_empty() {
                     return Err(NotChanged::Steps);
                 }
+                self.store_anyway(id, now);
                 // The keys can all have been changed; each goes back to the place it was read from.
                 return Ok(());
             }
@@ -1156,6 +1158,51 @@ impl Keys {
         } else {
             Err(NotChanged::OtherPlaces)
         }
+    }
+
+    /// After a change that was cut off: some depth is written again as it is, so that everything the keyboard holds is stored and in effect.
+    fn store_anyway(&mut self, id: u32, now: &KeyReading) {
+        let stores = |w: &Write| !matches!(w, Write::Key(_));
+        if !self.stores_anyway || self.writes.iter().any(stores) {
+            return;
+        }
+        let mut depths = now.raw_depths.iter().copied().map(Write::Depth);
+        self.writes
+            .extend(depths.find(|w| may_send(id, self.firmware, *w)));
+    }
+
+    /// The same for one key and its depth; `old` is what the backup has for it.
+    fn decide_depth(
+        &mut self,
+        board: &Board,
+        id: u32,
+        to: Depth,
+        old: &RawDepth,
+    ) -> Result<(), NotChanged> {
+        let position = old.position;
+        let mut depths = self.asked_depths.iter_mut();
+        let depth = depths.find(|d| d.position == position);
+        let depth = depth.ok_or(NotChanged::NoSuchKey)?;
+        let before = *depth;
+        let after = depth_after(to, old, &before)?;
+        *depth = after;
+        if after != before {
+            if !self.is_plain(position) || !after.mode.is_some_and(magnetic::is_plain) {
+                return Err(NotChanged::ReadOnly(BY_PRESS));
+            }
+            if !magnetic::fits(before, board.limits(id)) {
+                return Err(NotChanged::NoWayBack);
+            }
+        }
+        keeps_working(old, &before, &after)?;
+        if after.count != before.count {
+            self.writes.push(Write::Depth(after));
+        }
+        if after.mode != before.mode {
+            self.writes.push(Write::Rapid(position, on(&after)));
+        }
+        self.writes.extend(steps_to(&after, &before));
+        Ok(())
     }
 
     fn compare(&mut self, reading: KeyReading) {
@@ -1321,6 +1368,13 @@ impl KeyDialog for Keys {
             Step::Write(_) | Step::Done => {}
         }
         self.last = report.to_vec();
+    }
+
+    fn is_in_a_round(&self) -> bool {
+        let Step::Write(index) = self.step else {
+            return false;
+        };
+        index.checked_sub(1).is_some_and(|sent| !self.stores(sent))
     }
 
     fn outcome(&self) -> KeyOutcome {

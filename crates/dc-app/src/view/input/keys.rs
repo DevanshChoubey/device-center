@@ -46,6 +46,8 @@ pub struct Opened {
     pub key: Option<KeyPosition>,
     /// The layer, counted from 1.
     pub layer: Option<u16>,
+    /// Which keys the page of the depths is about.
+    pub picks: Picks,
 }
 
 /// Copies of what the keys did that were made under another name. Nothing can be changed before one is chosen, and
@@ -61,6 +63,11 @@ pub struct OlderCopies {
     /// The line about the choice.
     pub line: WriteLine,
 }
+
+mod several;
+
+pub use several::{Choice, Picked, Picks, Target};
+use several::{asked_moves, hint_of_several};
 
 /// The page of the keys, or of their depths.
 #[derive(Debug, Clone, PartialEq)]
@@ -465,6 +472,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
             );
             format!("{}: {still}", told.named(*position))
         }
+        KeyRequest::Depths(..) => "Not every key took the change of its depth".to_owned(),
         KeyRequest::Depth(position, change) => {
             let depth = told.depth(*position).filter(|_| !told.old);
             let still = depth.map_or_else(
@@ -890,7 +898,7 @@ impl<'a> Told<'a> {
             pending: match self.waits {
                 Some(KeyRequest::One(of, _) | KeyRequest::Macro(of)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::Depth(..)) | None => false,
+                Some(KeyRequest::Depth(..) | KeyRequest::Depths(..)) | None => false,
             },
         }
     }
@@ -960,6 +968,7 @@ impl<'a> Told<'a> {
                     None => format!("the original of {key}"),
                 }
             }
+            KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
                 let key = self.named(position);
                 match change {
@@ -967,11 +976,7 @@ impl<'a> Told<'a> {
                     DepthChange::Rapid(true) => format!("rapid trigger of {key}"),
                     DepthChange::Rapid(false) => format!("{key} without rapid trigger"),
                     DepthChange::Distances(new) => {
-                        let one =
-                            |d: Option<PressDepth>, way| d.map(|d| format!("{} {way}", mm(d)));
-                        let both = [one(new.press, "down"), one(new.release, "up")];
-                        let both: Vec<String> = both.into_iter().flatten().collect();
-                        format!("rapid trigger of {key} with {}", both.join(" and "))
+                        format!("rapid trigger of {key} with {}", asked_moves(new))
                     }
                     DepthChange::Original => format!("the original depth of {key}"),
                 }
@@ -1022,9 +1027,19 @@ impl<'a> Told<'a> {
                 | Ask::Waiting(_)
                 | Ask::Ended(_, Ok(WriteOutcome::Confirmed)),
                 Some(KeyWrite::Pending { .. }) | None,
-            ) => return (WriteLine::None, None),
+            ) => {
+                let cut_off = self.s.cut_off().filter(|_| !self.old);
+                let line = cut_off.map(|text| WriteLine::Refused(text.to_owned()));
+                return (line.unwrap_or(WriteLine::None), None);
+            }
         };
+        if let KeyRequest::Depths(keys, change) = requested {
+            let text = self.not_all_took(keys, change, differing);
+            let again = self.enabled.then_some(requested);
+            return (WriteLine::NotConfirmed { text }, again);
+        }
         let still = match requested {
+            KeyRequest::Depths(..) => String::new(),
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
             _ if self.old => " What it does now is not known.".to_owned(),
             KeyRequest::One(position, _) | KeyRequest::Macro(position) => self
@@ -1175,6 +1190,8 @@ pub struct DepthCell {
     pub changed: bool,
     /// A change of it waits.
     pub pending: bool,
+    /// It is one of those the page is about.
+    pub on: bool,
 }
 
 /// The slider of a depth: its places are tenths of a millimetre.
@@ -1190,6 +1207,8 @@ pub struct DepthSlider {
     pub enabled: bool,
     /// Whether "Put the original back" can be used.
     pub back: bool,
+    /// The keys it is for have different values: it is at none of them.
+    pub mixed: bool,
 }
 
 impl DepthSlider {
@@ -1206,6 +1225,7 @@ impl DepthSlider {
             max,
             enabled,
             back,
+            mixed: false,
         })
     }
 
@@ -1216,11 +1236,11 @@ impl DepthSlider {
     }
 }
 
-/// The depth of the key that is chosen.
+/// The depth of the key that is chosen, or of several.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChosenDepth {
-    /// Which one.
-    pub position: KeyPosition,
+    /// Which.
+    pub target: Target,
     /// Its name.
     pub name: String,
     /// When it counts as pressed; `None` when that is not known.
@@ -1235,11 +1255,15 @@ pub struct ChosenDepth {
     pub slider: Option<DepthSlider>,
     /// Whether it also reacts to a change of direction further down; `None` when that is not known.
     pub rapid: Option<RapidRow>,
+    /// Of several keys, those whose rapid trigger stays as it is, in a sentence.
+    pub odd: Option<String>,
 }
 
 /// The row of rapid trigger.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RapidRow {
+    /// Which keys it changes.
+    pub target: Target,
     /// Whether it is on.
     pub on: bool,
     /// What it is, and what it was before the first change here.
@@ -1248,6 +1272,9 @@ pub struct RapidRow {
     pub switch: Option<RapidSwitch>,
     /// What there is in place of the switch, for a key with distances nobody knows.
     pub way: Option<RapidWay>,
+    /// Two buttons in place of the switch, "Turn on for all" and "Turn off for all", for keys that do not agree: whether they can
+    /// be used now.
+    pub for_all: Option<bool>,
     /// The two distances, down and up, while it is on.
     pub distances: Vec<DistanceRow>,
 }
@@ -1312,6 +1339,8 @@ pub struct DepthView {
     pub older: Option<OlderCopies>,
     /// No depth of this keyboard is changed here.
     pub only_read: bool,
+    /// Which keys can be chosen at once; `None` when no depth can be changed.
+    pub choice: Option<Choice>,
     /// Every key, in the order of the offers.
     pub keys: Vec<DepthCell>,
     /// How they are drawn.
@@ -1374,12 +1403,20 @@ impl Told<'_> {
         let can = keys.limits.is_some();
         let (line, retry) = self.line();
         let from = from_words(&keys.map, now);
+        let one = picked.or(offers.first()).copied();
+        let choice = (can && self.chose()).then(|| self.choice(opened.picks, one));
+        let several = choice.filter(|c| c.now != Picked::One).map(|c| c.keys);
+        let on = |p: KeyPosition| {
+            several.map_or_else(|| one.is_some_and(|o| o.position == p), |s| s.contains(p))
+        };
         DepthView {
             older: self.older(copy, now).filter(|_| can),
             only_read: !can,
-            keys: offers.iter().map(|o| self.depth_cell(o)).collect(),
+            keys: offers.iter().map(|o| self.depth_cell(o, on)).collect(),
             count: (can && self.chose()).then(|| count(changed_in_depth(keys).count())),
+            choice,
             hint: match &drawing {
+                Drawing::Board(board) if several.is_some() => hint_of_several(board.as_built),
                 Drawing::Board(board) if !board.as_built => {
                     "The number is the depth in millimetres. The keys are in the order of a list, not as on the \
                      keyboard."
@@ -1389,7 +1426,10 @@ impl Told<'_> {
                 }
             },
             drawing,
-            chosen: picked.or(offers.first()).map(|o| self.chosen_depth(o)),
+            chosen: match (several, choice) {
+                (Some(keys), Some(choice)) => Some(self.several(keys, choice.now)),
+                (Some(_) | None, _) => one.map(|o| self.chosen_depth(o)),
+            },
             line: if can { line } else { WriteLine::None },
             retry: retry.filter(|_| can),
             back_all: can.then(|| self.back_all()),
@@ -1397,8 +1437,10 @@ impl Told<'_> {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
                 (false, true) => with(
-                    "The keyboard keeps this itself, in the profile in use, also on another computer."
-                        .to_owned(),
+                    format!(
+                        "{}The keyboard keeps this itself, in the profile in use, also on another computer.",
+                        self.left_out(choice)
+                    ),
                     self.s.depth_page_not_tried(),
                 ),
                 (false, false) => {
@@ -1417,7 +1459,7 @@ impl Told<'_> {
         }
     }
 
-    fn depth_cell(&self, offer: &KeyOffer) -> DepthCell {
+    fn depth_cell(&self, offer: &KeyOffer, on: impl Fn(KeyPosition) -> bool) -> DepthCell {
         let position = offer.position;
         let changed = changed_in_depth(self.keys).any(|p| p == position);
         DepthCell {
@@ -1428,8 +1470,10 @@ impl Told<'_> {
                 .depth(position)
                 .map_or_else(|| "\u{2014}".to_owned(), |d| number(d.press)),
             changed,
+            on: on(position),
             pending: match self.waits {
                 Some(KeyRequest::Depth(of, _)) => of == position,
+                Some(KeyRequest::Depths(all, _)) => all.contains(position),
                 Some(KeyRequest::PutAllBack) => changed,
                 Some(KeyRequest::One(..) | KeyRequest::Macro(_)) | None => false,
             },
@@ -1460,7 +1504,8 @@ impl Told<'_> {
         let changed = changed_in_depth(self.keys).any(|p| p == position);
         let back = self.enabled && self.keys.has_backup && changed;
         ChosenDepth {
-            position,
+            target: Target::One(position),
+            odd: None,
             name: full_name(offer),
             press: depth.map(|d| d.press),
             words: depth.map_or_else(|| "\u{2014}".to_owned(), |d| mm(d.press)),
@@ -1498,6 +1543,8 @@ impl Told<'_> {
                 moves_in_words(moves)
             };
             return RapidRow {
+                target: Target::One(depth.position),
+                for_all: None,
                 on: false,
                 sub: if can {
                     format!(
@@ -1521,6 +1568,8 @@ impl Told<'_> {
             };
         }
         RapidRow {
+            target: Target::One(depth.position),
+            for_all: None,
             on: depth.rapid,
             sub,
             // Not before both distances are known.

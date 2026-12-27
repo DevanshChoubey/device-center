@@ -17,14 +17,15 @@ const MAG = (() => {
     const odd = fv("in.odd", "").split(",").filter(i => sel.includes(i)), quick = sel.filter(i => !odd.includes(i)), locked = c.lock || !!v.wait || !!r.wait || !sel.length;
     const put = to => join(Object.fromEntries(ids.map(i => [i, sel.includes(i) ? to : at(i)]).filter(([, x]) => x !== ORIG)), ",");
     const vals = [...new Set(sel.map(at))].sort(), one = vals.length === 1 ? vals[0] : null, changed = ids.filter(i => at(i) !== ORIG), some = sel.some(i => at(i) !== ORIG) || !!fv("in.changed", "");
-    const title = raw === "all" ? "All keys" : !sel.length ? "No key is chosen" : sel.length <= 4 ? list(full(sel)) : `${sel.length} keys`, these = sel.length <= 4 ? title : raw === "all" ? "all keys" : title;
+    const title = raw === "all" ? `All ${can.length} keys` : !sel.length ? "No key is chosen" : sel.length <= 4 ? list(full(sel)) : `${sel.length} keys`, these = sel.length <= 4 ? title : `${sel.length} keys`;
     const toggle = id => { const s = sel.includes(id) ? sel.filter(i => i !== id) : ids.filter(i => sel.includes(i) || i === id); return ui("sel", s.join(",") || "none"); };
     const want = v.wait ? depthOf(v.wait) : null, waits = i => want ? want(i) !== at(i) : !!r.wait && sel.includes(i);
     const draw = board(q => ({ on: sel.includes(q.id), cls: `deep ${at(q.id) !== ORIG ? "changed" : ""} ${waits(q.id) ? "pending" : ""}`, aria: `${q.full}, ${at(q.id)} millimetres${P[q.id].why ? ", stays as it is" : ""}`, fx: P[q.id].why ? "" : toggle(q.id), html: `<span>${q.l}</span><small>${at(q.id)}</small>` }), rowsOf(d));
 
     const wanted = v.wait || v.bad, goal = wanted ? depthOf(wanted) : null, to = goal ? goal(sel[0]) : "", left = goal ? sel.filter(i => goal(i) !== at(i)) : [], took = sel.filter(i => !left.includes(i));
     const err = (t, again) => `<div class="status-line err" role="status">${t} ${fbtn("Try again", again)}</div>`;
-    const line = v.wait ? fwait(to === ORIG ? `Waiting for ${d.name} to put the originals of ${these} back…` : `Waiting for ${d.name} to confirm ${to} mm for ${these}…`)
+    const line = fv("in.cut", "") ? `<div class="status-line err" role="status">A change of several keys was cut off, so what the keyboard says of them may not be in effect. Change the keys again, or put the originals back.</div>`
+      : v.wait ? fwait(to === ORIG ? `Waiting for ${d.name} to put the originals of ${these} back…` : `Waiting for ${d.name} to confirm ${to} mm for ${these}…`)
       : v.bad && fv("in.silent", "") ? err(`${d.name} did not say whether it took ${to} mm for ${these}. The numbers are what it said before.`, fto(k, v.now, v.bad))
       : v.bad ? err(`${took.length ? `${d.name} took ${to} mm for ${few(full(took))}, but not for ${few(full(left))}.` : `${d.name} did not confirm ${to} mm for ${these}.`} ${left.length === 1 ? `${full(left)[0]} is` : "They are"} still at ${few([...new Set(left.map(at))])} mm.`, fto(k, v.now, v.bad)) : "";
 
@@ -44,14 +45,14 @@ const MAG = (() => {
         : fr("Rapid trigger", `${WHAT}. On for ${few(full(yes))}, off for ${quick.length - yes.length <= 4 ? few(full(quick.filter(i => !fast(i)))) : `the other ${quick.length - yes.length}`}.`, `<span class="chips"><button class="btn small" ${locked ? "disabled" : ""} data-fx="${fto(rk, r.now, all(true))}">Turn on for all</button><button class="btn small" ${locked ? "disabled" : ""} data-fx="${fto(rk, r.now, all(false))}">Turn off for all</button></span>`))
       + (!none.length && yes.length === quick.length ? [["Presses again after", "How far down a key must move again", fv("in.down", "0.5")], ["Lets go after", "How far up it must move", "0.5"]].map(([t, what, x]) => { const mixed = x.includes(" to ");
         return fr(t, mixed ? `${what}. The slider gives them all the same.` : what, `<span class="row-value">${x} mm</span>`) + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" class="${mixed ? "nothumb" : ""}" min="1" max="20" value="${mixed ? 1 : Math.round(x * 10)}" aria-label="${these}, ${t}" ${locked ? "disabled" : ""}></div>`; }).join("") : "")
-      + (odd.length ? `<div class="status-line">${full(odd).join(", ")} ${odd.length > 1 ? "keep their" : "keeps its"} rapid trigger as it is: the keyboard says a distance Device Center does not know.<button class="btn small">Check my device</button></div>` : "");
+      + (odd.length ? fr("Not for every key", `${full(odd).join(", ")} ${odd.length > 1 ? "keep their" : "keeps its"} rapid trigger as it is: the keyboard says a distance Device Center does not know.`, `<button class="btn small">Check my device</button>`) : "");
 
     const n = new Set([...Object.keys(parse(val(d, "map").now, "~")), ...changed]).size;
     return `${banner(d)}<div class="group-title">How deep each key must go</div><div class="group">${which(ui)}<div class="in-draw">${draw}</div>
         <div class="in-legend">${changed.length ? "<i></i>" : ""}${changed.length ? `${changed.length} changed` : "Nothing is changed here"}<span>Click a key to add it or to take it out.</span></div></div>
       <div class="group-title">${title}</div><div class="group"><div class="in-depth">${side}<div>${depth}</div></div>${line}${rapid}</div>
       <div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: n ? `${n} key${n > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "All keys are those that can be changed: Fn stays as it is. " : ""}The keyboard keeps this itself, in the profile in use, also on another computer.`}</p>`;
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "Every key but Fn, which stays as it is. " : ""}The keyboard keeps this itself, in the profile in use, also on another computer.`}</p>`;
   };
 
   const scenes = (sc, F6) => {
@@ -65,6 +66,7 @@ const MAG = (() => {
       "in-depth-several-some": ["One key did not take it", s(WASD, { [D]: `w=0.8,a=0.8,s=0.8,d=0.4!${to}` })],
       "in-depth-several-failed": ["No key took it", s(WASD, { [D]: `${now}!${to}` })],
       "in-depth-several-silent": ["The keyboard did not answer", s(WASD, { [D]: `${now}!${to}`, "in.silent": "1" })],
+      "in-depth-several-cut": ["After a pulled cable or a crash in the middle of a change", s(WASD, { "in.cut": "1" })],
       "in-depth-several-back": ["The originals are on their way back", s(WASD, { [D]: `${now}>-` })],
       "in-depth-several-rapid-wait": ["Rapid trigger waiting", s("all", { [R]: `${WASD}>${WASD},q` })],
       "in-depth-several-rapid-some": ["Rapid trigger: one key did not take it", s("q,w,e,a,s,d", { [R]: `${WASD},q!${WASD},q,e` })],

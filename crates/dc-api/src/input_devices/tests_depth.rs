@@ -27,6 +27,12 @@ struct State {
     writes: usize,
     /// It takes a depth and does not keep it.
     forgetful: bool,
+    /// The same for this key alone.
+    deaf_key: Option<KeyPosition>,
+    /// Its cable is pulled after so many reports of a change.
+    leaves_after: Option<usize>,
+    /// Told after the second of them, which then takes a while.
+    second: Option<std::sync::mpsc::Sender<()>>,
 }
 
 #[derive(Clone)]
@@ -47,6 +53,9 @@ impl Keyboard {
             steps: [[[50, 0]; 128]; 2],
             writes: 0,
             forgetful: false,
+            deaf_key: None,
+            leaves_after: None,
+            second: None,
         })))
     }
 
@@ -89,7 +98,8 @@ impl State {
             }
             0x65 => {
                 self.writes = self.writes.saturating_add(1);
-                if !self.forgetful {
+                let deaf = self.deaf_key == Some(KeyPosition::from(frame[3]));
+                if !self.forgetful && !deaf {
                     self.depths[usize::from(frame[3])] = [frame[8], frame[9]];
                 }
             }
@@ -128,7 +138,18 @@ struct Link(Keyboard, Vec<u8>);
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        if self
+            .0
+            .with(|k| k.leaves_after.is_some_and(|n| k.writes >= n))
+        {
+            return Err(HidError::Unplugged);
+        }
         self.1 = self.0.with(|k| k.respond(frame.bytes()));
+        let second = self.0.with(|k| (k.writes == 2).then(|| k.second.take()));
+        if let Some(told) = second.flatten() {
+            told.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
         Ok(())
     }
 
@@ -142,13 +163,15 @@ struct Rig {
     service: InputDevices,
     clock: Clock,
     id: DeviceId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 fn rig() -> Rig {
-    let dir = tempfile::tempdir().unwrap();
-    let keyboard = Keyboard::new();
     let clock = Clock::fixed(Timestamp::from_millis(0));
+    rig_of(Keyboard::new(), tempfile::tempdir().unwrap(), clock)
+}
+
+fn rig_of(keyboard: Keyboard, dir: tempfile::TempDir, clock: Clock) -> Rig {
     let bus = Box::new(keyboard.clone());
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     service.keep_backups_in(dir.path());
@@ -159,7 +182,7 @@ fn rig() -> Rig {
         service,
         clock,
         id,
-        _dir: dir,
+        dir,
     }
 }
 
@@ -182,6 +205,180 @@ impl Rig {
         self.clock.advance(2_000);
         self.service.set_depth(self.id, key, change).wait()
     }
+}
+
+/// W, A, S and D.
+const WASD: [KeyPosition; 4] = [W, KeyPosition(9), KeyPosition(15), KeyPosition(21)];
+
+impl Rig {
+    fn set_all(
+        &self,
+        keys: impl IntoIterator<Item = KeyPosition>,
+        change: DepthChange,
+    ) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        let keys = KeySet::of(keys).unwrap();
+        self.service.set_depths(self.id, keys, change).wait()
+    }
+}
+
+#[test]
+fn several_keys_are_changed_after_one_copy_and_go_back() {
+    let r = rig();
+    r.keyboard.with(|k| k.depths[21] = 120_u16.to_le_bytes());
+    assert_eq!(r.set_all(WASD, to(80)), Ok(WriteOutcome::Confirmed));
+    assert!(r.keys().has_backup);
+    assert!(WASD.iter().all(|k| r.depth(*k) == 80) && r.depth(Q) == 200);
+    let mut changed: Vec<u16> = r.keys().changed_depths.iter().map(|(k, _)| k.0).collect();
+    changed.sort_unstable();
+    assert_eq!(changed, [9, 14, 15, 21]);
+    let back = r.set_all(WASD, DepthChange::Original);
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    // Each has its own again.
+    assert_eq!(WASD.map(|k| r.depth(k)), [200, 200, 200, 120]);
+    assert_eq!(r.keys().changed_depths, []);
+}
+
+#[test]
+fn of_several_keys_the_one_that_did_not_take_it_is_named() {
+    let r = rig();
+    let d = WASD[3];
+    r.keyboard.with(|k| k.deaf_key = Some(d));
+    assert_eq!(r.set_all(WASD, to(80)), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!((r.depth(W), r.depth(d)), (80, 200));
+    let requested = KeyRequest::Depths(KeySet::of(WASD).unwrap(), to(80));
+    let differing = vec![d];
+    let told = KeyWrite::NotConfirmed {
+        requested,
+        differing,
+    };
+    assert_eq!(r.keys().change, Some(told));
+    // Asked again, only what is missing goes out.
+    r.keyboard.with(|k| (k.deaf_key, k.writes) = (None, 0));
+    assert_eq!(r.set_all(WASD, to(80)), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keyboard.with(|k| k.writes), 1);
+}
+
+/// The program ends and is started again, with the same keyboard and the same files.
+fn started_again(r: Rig) -> Rig {
+    r.clock.advance(60_000);
+    let Rig {
+        keyboard,
+        service,
+        clock,
+        dir,
+        ..
+    } = r;
+    drop(service);
+    keyboard.with(|k| (k.leaves_after, k.writes) = (None, 0));
+    let r = rig_of(keyboard, dir, clock);
+    r.service.read_keys(r.id).wait().unwrap();
+    r
+}
+
+#[test]
+fn a_cable_that_is_pulled_in_the_middle_leaves_the_way_back_on_disk() {
+    let r = rig();
+    r.keyboard.with(|k| k.leaves_after = Some(2));
+    // Without the report that stores nothing is in effect, so this is no change that waits for a word.
+    assert_eq!(r.set_all(WASD, to(80)), Err(ApiError::NotConnected));
+    assert_eq!(r.keyboard.with(|k| k.writes), 2);
+    // This keyboard shows the two that arrived, and they may not be in effect.
+    let r = started_again(r);
+    let snapshot = r.service.snapshots().remove(0);
+    let says = snapshot.cut_off().unwrap();
+    assert!(says.contains("may not be in effect"), "{says}");
+    assert_eq!(r.keys().changed_depths.len(), 2);
+    let back = r.set_all(WASD, DepthChange::Original);
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    assert_eq!(WASD.map(|k| r.depth(k)), [200; 4]);
+    assert!(!r.keys().cut_off);
+    assert!(!started_again(r).keys().cut_off);
+}
+
+#[test]
+fn closing_in_the_middle_waits_for_the_report_that_stores() {
+    let mut r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let (told, second) = std::sync::mpsc::channel();
+    r.keyboard.with(|k| k.second = Some(told));
+    let _ticket = r
+        .service
+        .set_depths(r.id, KeySet::of(WASD).unwrap(), to(80));
+    second.recv().unwrap();
+    r = {
+        let Rig {
+            keyboard,
+            service,
+            clock,
+            dir,
+            ..
+        } = r;
+        drop(service);
+        assert_eq!(
+            keyboard.with(|k| k.writes),
+            4,
+            "the round went on to its end"
+        );
+        rig_of(keyboard, dir, clock)
+    };
+    r.service.read_keys(r.id).wait().unwrap();
+    // Nobody read it back before the end, so it is not called done.
+    assert!(r.keys().has_backup && r.keys().cut_off);
+    r.clock.advance(60_000);
+    let back = r.service.restore_keys(r.id).wait();
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    assert_eq!(WASD.map(|k| r.depth(k)), [200; 4]);
+}
+
+#[test]
+fn a_change_that_was_refused_does_not_count_as_cut_off() {
+    let r = rig();
+    assert_eq!(r.set_all(WASD, to(80)), Ok(WriteOutcome::Confirmed));
+    // Changed at the keyboard since it was read: S does several things now.
+    r.keyboard.with(|k| k.modes[15] = 2);
+    assert!(r.set_all(WASD, to(120)).is_err());
+    r.service.read_keys(r.id).wait().unwrap();
+    assert!(!r.keys().cut_off);
+}
+
+#[test]
+fn a_key_that_cannot_take_it_is_named_before_anything_is_sent() {
+    let r = rig();
+    r.keyboard.with(|k| k.steps[1][15] = 255_u16.to_le_bytes());
+    r.service.read_keys(r.id).wait().unwrap();
+    let Err(ApiError::Refused { reason }) = r.set_all(WASD, DepthChange::Rapid(true)) else {
+        panic!("it was turned on");
+    };
+    assert!(reason.starts_with("S: for rapid trigger"), "{reason}");
+    let keys = r.keys();
+    let can = |k: &KeyPosition| keys.can_react(*k, DepthChange::Rapid(true)).is_ok();
+    assert_eq!(WASD.iter().filter(|k| can(k)).count(), 3);
+    assert_eq!(
+        r.set_all([], to(80)),
+        Err(ApiError::InvalidValue { what: "key" })
+    );
+    // The right Fn key of this model, which always stays as it is.
+    assert!(r.set_all([W, KeyPosition(65)], to(80)).is_err());
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
+    assert!(!r.keys().has_backup);
+}
+
+#[test]
+fn a_key_of_several_steps_is_known_before_it_is_asked() {
+    let r = rig();
+    r.keyboard.with(|k| k.modes[9] = 2);
+    r.service.read_keys(r.id).wait().unwrap();
+    let keys = r.keys();
+    for change in [to(80), DepthChange::Rapid(true), TWO] {
+        assert!(
+            keys.can_react(KeyPosition(9), change).is_err(),
+            "{change:?}"
+        );
+        assert!(keys.can_react(W, change).is_ok(), "{change:?}");
+    }
+    assert!(r.set_all(WASD, to(80)).is_err());
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
 }
 
 fn to(depth: u16) -> DepthChange {

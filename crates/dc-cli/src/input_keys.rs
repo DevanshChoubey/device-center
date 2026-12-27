@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputKeys, InputSnapshot, KeyChange, KeyCopyChoice,
-    KeyPosition, OlderCopy, PressDepth,
+    self, DepthChange, InputDevices, InputKeys, InputSnapshot, KeyChange, KeyCopyChoice, KeyOffer,
+    KeyPosition, KeySet, OlderCopy, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -105,6 +105,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             say(&text)?;
         }
         let not_tried = [
+            device.cut_off().map(str::to_owned),
             device.keys_not_tried(),
             device.layer_not_tried(),
             device.layer_unsure().map(str::to_owned),
@@ -148,6 +149,33 @@ pub(crate) fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failur
             ))
         }
     }
+}
+
+/// The keys `query` names, for one change of all of them: one key, several with a comma between them, or `all` for every key
+/// that can take `change`. With the names of those that `all` leaves out.
+pub(crate) fn keys_of(
+    has: &InputKeys,
+    query: &str,
+    change: DepthChange,
+) -> Result<(KeySet, Vec<String>), Failure> {
+    let set = |keys: Vec<KeyPosition>| {
+        KeySet::of(keys).ok_or_else(|| Failure::new(USAGE, "These keys have no depth."))
+    };
+    if query.trim().eq_ignore_ascii_case("all") {
+        let can = |o: &&KeyOffer| has.can_react(o.position, change).is_ok();
+        let (can, cannot): (Vec<_>, Vec<_>) = has.offers.iter().partition(can);
+        let left = cannot.iter().map(|o| o.name.clone()).collect();
+        return Ok((set(can.iter().map(|o| o.position).collect())?, left));
+    }
+    // The key that is called "," is one key.
+    let one = has.offers.iter().any(|o| o.name == query.trim());
+    let names: Vec<&str> = if one {
+        vec![query]
+    } else {
+        query.split(',').collect()
+    };
+    let keys = names.iter().map(|name| key_of(has, name));
+    Ok((set(keys.collect::<Result<_, _>>()?)?, Vec::new()))
 }
 
 /// The keys of a device, read now.
@@ -196,10 +224,22 @@ pub(crate) fn change(
     let device = find(devices, device)?;
     let id = device.peripheral.id;
     let has = read(devices, &device)?;
-    let key = key_of(&has, key)?;
     let outcome = match asked {
-        Asked::Does(action) => devices.set_key(id, key, action).wait(),
-        Asked::Depth(depth) => devices.set_depth(id, key, depth).wait(),
+        Asked::Does(action) => devices.set_key(id, key_of(&has, key)?, action).wait(),
+        Asked::Depth(depth) => {
+            let (keys, left) = keys_of(&has, key, depth)?;
+            if keys.is_empty() {
+                return Err(Failure::new(1, "No key of this device can take that."));
+            }
+            if !left.is_empty() && !json {
+                say(&format!("These stay as they are: {}.", left.join("; ")))?;
+            }
+            let one = keys.iter().next().filter(|_| keys.len() == 1);
+            match one {
+                Some(key) => devices.set_depth(id, key, depth).wait(),
+                None => devices.set_depths(id, keys, depth).wait(),
+            }
+        }
     };
     let outcome = outcome.map_err(|e| match (&e, asked, has.limits) {
         (ApiError::InvalidValue { .. }, Asked::Depth(DepthChange::To(_)), Some(limits)) => {

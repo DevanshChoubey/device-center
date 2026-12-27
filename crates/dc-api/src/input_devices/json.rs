@@ -123,6 +123,9 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.depths_not_tried().is_some() {
             all.insert("depths_not_tried".to_owned(), json!(true));
         }
+        if s.cut_off().is_some() {
+            all.insert("cut_off".to_owned(), json!(true));
+        }
         if s.rapid_not_tried().is_some() {
             all.insert("rapid_not_tried".to_owned(), json!(true));
         }

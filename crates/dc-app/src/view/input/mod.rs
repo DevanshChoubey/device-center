@@ -16,10 +16,10 @@ pub mod trial;
 pub mod unread;
 
 pub use keys::{
-    ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
+    ActionChip, BOTH, Choice, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
     DepthView, Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies,
-    Opened, PutBack, RapidWay, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title,
-    part, put_back,
+    Opened, Picked, Picks, PutBack, RapidWay, Target, depth_mark, depth_page, has_depths, has_keys,
+    keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};

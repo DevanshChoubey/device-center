@@ -5,6 +5,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- Magnetic keys of MonsGeek, Akko and related keyboards: how deep they must go, rapid trigger and its distances can be changed for several keys at once, for W A S D,
+  a choice of keys, or all of them. The app says which keys took the change and which did not, and puts the originals of all of them back. If a cable is pulled in the
+  middle of such a change, the app says so afterwards. Also in `dcx input depth`, `rapid-trigger` and `rapid-distances`, with `w,a,s,d` or `all`.
+  Not checked on a real device.
+
 ## 0.1.30
 
 Settings that are not certain can now be tried on your own device, some devices that never say how they are set can be sent settings, and there are

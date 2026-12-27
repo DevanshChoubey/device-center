@@ -11,7 +11,17 @@ pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
 const LAYER_UNSURE: &str = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked about \
                             layer 2.";
 
+/// Said in the app and by `dcx`.
+const CUT_OFF: &str = "A change of several keys was cut off, so what the keyboard says of them may not be in effect. Change the keys \
+                       again, or put the originals back.";
+
 impl InputSnapshot {
+    /// That a change of several keys did not come to its end.
+    #[must_use]
+    pub fn cut_off(&self) -> Option<&'static str> {
+        self.keys.as_ref()?.cut_off.then_some(CUT_OFF)
+    }
+
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.
     #[must_use]
     pub fn settings_not_tried(&self) -> Option<String> {

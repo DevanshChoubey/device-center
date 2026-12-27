@@ -171,6 +171,33 @@ pub fn range_in_words(
     drawn(ui, (value, min, max), false, enabled, 0.0, Some(words), pal)
 }
 
+/// The same for things that have different values: it has no thumb until it is moved.
+pub(crate) fn range_of_several(
+    ui: &mut Ui,
+    (min, max): (i8, i8),
+    words: &str,
+    enabled: bool,
+    pal: &Palette,
+) -> RangeOutcome {
+    let hidden = Shown::OnlyWhileMoved;
+    drawn_as(
+        ui,
+        (min, min, max),
+        (false, 0.0),
+        enabled,
+        Some(words),
+        hidden,
+        pal,
+    )
+}
+
+/// When the thumb of a range is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Always,
+    OnlyWhileMoved,
+}
+
 fn drawn(
     ui: &mut Ui,
     (value, min, max): (i8, i8, i8),
@@ -178,6 +205,27 @@ fn drawn(
     enabled: bool,
     length: f32,
     words: Option<&str>,
+    pal: &Palette,
+) -> RangeOutcome {
+    let places = (value, min, max);
+    drawn_as(
+        ui,
+        places,
+        (vertical, length),
+        enabled,
+        words,
+        Shown::Always,
+        pal,
+    )
+}
+
+fn drawn_as(
+    ui: &mut Ui,
+    (value, min, max): (i8, i8, i8),
+    (vertical, length): (bool, f32),
+    enabled: bool,
+    words: Option<&str>,
+    thumb: Shown,
     pal: &Palette,
 ) -> RangeOutcome {
     let size = if vertical {
@@ -217,7 +265,12 @@ fn drawn(
             shown = v;
         }
     }
-    paint(ui, rect, (shown, min, max), vertical, enabled, pal);
+    let moved = matches!(outcome, RangeOutcome::Dragging(_));
+    if thumb == Shown::Always || moved {
+        paint(ui, rect, (shown, min, max), vertical, enabled, pal);
+    } else {
+        paint_track(ui, track_of(rect, vertical), enabled, pal);
+    }
     outcome
 }
 
@@ -282,27 +335,16 @@ fn paint(
 ) {
     let opacity = if enabled { 1.0 } else { RANGE_DISABLED_OPACITY };
     let painter = ui.painter();
-    let (track, thumb_center) = if vertical {
-        let x = rect.center().x;
-        let track = Rect::from_center_size(rect.center(), vec2(RANGE_TRACK_HEIGHT, rect.height()));
+    let thumb_center = if vertical {
         let y = rect.bottom() - along_of(shown, rect.height(), min, max);
-        (track, pos2(x, y))
+        pos2(rect.center().x, y)
     } else {
-        let y = rect.center().y;
-        let track = Rect::from_center_size(rect.center(), vec2(rect.width(), RANGE_TRACK_HEIGHT));
-        (
-            track,
-            pos2(rect.left() + along_of(shown, rect.width(), min, max), y),
-        )
+        let x = rect.left() + along_of(shown, rect.width(), min, max);
+        pos2(x, rect.center().y)
     };
     let thumb = Rect::from_center_size(thumb_center, vec2(RANGE_THUMB, RANGE_THUMB));
     let round = radius(RANGE_THUMB / 2.0);
-    let track_fill = if enabled {
-        pal.fill_2
-    } else {
-        faded(pal.fill_2, opacity)
-    };
-    painter.rect_filled(track, radius(RANGE_TRACK_RADIUS), track_fill);
+    paint_track(ui, track_of(rect, vertical), enabled, pal);
     painter.add(black_shadow(RANGE_THUMB_SHADOW, opacity).as_shape(thumb, round));
     if !enabled {
         // `input:disabled { opacity: .4 }` fades the whole input (design/mock/index.html:196):
@@ -312,6 +354,25 @@ fn paint(
         painter.rect_filled(thumb, round, group_base(pal));
     }
     painter.rect_filled(thumb, round, faded(Color32::WHITE, opacity));
+}
+
+fn track_of(rect: Rect, vertical: bool) -> Rect {
+    let size = if vertical {
+        vec2(RANGE_TRACK_HEIGHT, rect.height())
+    } else {
+        vec2(rect.width(), RANGE_TRACK_HEIGHT)
+    };
+    Rect::from_center_size(rect.center(), size)
+}
+
+fn paint_track(ui: &Ui, track: Rect, enabled: bool, pal: &Palette) {
+    let fill = if enabled {
+        pal.fill_2
+    } else {
+        faded(pal.fill_2, RANGE_DISABLED_OPACITY)
+    };
+    ui.painter()
+        .rect_filled(track, radius(RANGE_TRACK_RADIUS), fill);
 }
 
 /// The colour of a group's surface: `--surface` over the window, opaque.

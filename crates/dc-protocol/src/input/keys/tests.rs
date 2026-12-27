@@ -27,6 +27,7 @@ fn backup() -> KeyBackup {
         tried: Vec::new(),
         written: Vec::new(),
         unknown: Vec::new(),
+        cut_off: false,
     };
     stored.try_into().unwrap()
 }
