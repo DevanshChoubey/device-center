@@ -427,10 +427,10 @@ fn several_keyboards_wait_for_the_other_device_center_once() {
     };
     let clock = Clock::fixed(Timestamp::from_millis(0));
     let bus = Box::new(Eight(Keyboard::new()));
-    let began = std::time::Instant::now();
+    let start = std::time::Instant::now();
     let service = InputDevices::begin(bus, [7; 32], clock, Arc::new(|| {}), &begin).unwrap();
     service.listed().wait().unwrap();
-    let took = began.elapsed();
+    let took = start.elapsed();
     assert_eq!(service.snapshots().len(), 8);
     // One wait is 0.3 s here.
     assert!(took < std::time::Duration::from_millis(1_800), "{took:?}");
