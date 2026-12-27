@@ -706,6 +706,8 @@ pub struct Keys {
     /// What the person found out about second jobs, and the one that is tried now.
     opened: Vec<Opened>,
     trying: Option<Trial>,
+    /// It did not answer a question about second jobs: nothing more is asked about them.
+    silent_on_jobs: bool,
     /// Every write that went out: none goes out twice.
     sent: Vec<Write>,
     /// What every key should do in the end.
@@ -818,6 +820,7 @@ impl Keys {
             seconds: [Vec::new(), Vec::new(), Vec::new()],
             opened: Vec::new(),
             trying: None,
+            silent_on_jobs: false,
             sent: Vec::new(),
             asked: Vec::new(),
             asked_depths: Vec::new(),
@@ -925,7 +928,27 @@ impl Keys {
             Job::Second { backup, .. } | Job::Restore { backup } => had(backup),
             Job::Read | Job::Change { .. } | Job::Depths { .. } => false,
         };
-        self.kinds().any() || had
+        !self.silent_on_jobs && (self.kinds().any() || had)
+    }
+
+    /// A question was not answered. One about second jobs ends only what is asked about those: what else was read stands, and no such job is
+    /// offered. Not where the conversation is about them.
+    fn no_reply(&mut self) {
+        let about_jobs = match self.step {
+            Step::Page(index) => matches!(
+                page(index),
+                Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_))
+            ),
+            Step::Info | Step::Between(_) | Step::Profile(_) | Step::Write(_) | Step::Done => false,
+        };
+        let goes_on = matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none();
+        if about_jobs && goes_on {
+            self.silent_on_jobs = true;
+            self.seconds.iter_mut().for_each(Vec::clear);
+            self.before_page(self.pages());
+        } else {
+            self.fail(ReadError::NoReply);
+        }
     }
 
     /// The report of the write at `index`; `None` for one that is not sent to this keyboard.
@@ -1512,7 +1535,7 @@ impl KeyDialog for Keys {
     fn answer(&mut self, report: &[u8]) {
         if !self.is_answer(report) {
             if self.tries >= TRIES {
-                self.fail(ReadError::NoReply);
+                self.no_reply();
             }
             return;
         }

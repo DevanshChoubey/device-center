@@ -1,6 +1,6 @@
 //! Second jobs of a key. The keyboard is synthetic, and fails the test when a key would be half of a pair without the other.
 
-use dc_core::input_keys::{JobChange, KeyJob};
+use dc_core::input_keys::{JobChange, KeyJob, KeyJobs};
 
 use super::super::jobs::KNOWN;
 use super::*;
@@ -391,4 +391,35 @@ fn a_round_broken_off_anywhere_can_be_put_back() {
         assert!(good, "{leaves}: {first:?} {outcome:?}");
         assert_eq!(everything(&board), before, "{leaves}");
     }
+}
+
+// ravileal/epomaker-linux 792cf516, README.md: a HE65 V2 hung after a wrong layer byte. Whoever does not answer is not asked on.
+#[test]
+fn a_keyboard_that_does_not_answer_for_the_second_layer_is_asked_nothing_further() {
+    let mut board = Board::new();
+    board.no_taps = true;
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("its keys and depths were read");
+    };
+    assert_eq!(
+        board.asked_taps,
+        usize::from(TRIES),
+        "one page, and no other after it"
+    );
+    assert_eq!(reading.jobs, KeyJobs::default());
+    assert!(reading.depths.iter().all(|d| d.job.is_none()));
+    let mut backup = back_up(&reading).unwrap();
+    let outcome = ask(&mut board, &mut backup, A, STAYS, 0);
+    assert_eq!(outcome, KeyOutcome::NotRead(ReadError::NoReply));
+    assert_eq!(board.sets, [0_u8; 0]);
+    // Everything else goes on as without second jobs.
+    let to = DepthChange::To(PressDepth(80));
+    let talk = change_depth(&CABLE, &mut backup, A.into(), to, at(10_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+
+    let mut board = Board::new();
+    (board.no_taps, board.hangs) = (true, true);
+    let outcome = board.run();
+    assert_eq!(outcome, KeyOutcome::NotRead(ReadError::NoReply));
+    assert_eq!(board.asked_taps, usize::from(TRIES));
 }

@@ -75,6 +75,11 @@ struct Board {
     waiting_bytes: Vec<(u8, u8, u8)>,
     /// It takes the other key of a pair and does not keep it.
     deaf_partners: bool,
+    /// It answers no question about what a tap types, and nothing after one when it hangs.
+    no_taps: bool,
+    hangs: bool,
+    /// How often it was asked for that.
+    asked_taps: usize,
 }
 
 const FUN60_ULTRA: u32 = 2307;
@@ -128,6 +133,9 @@ impl Board {
             taps: vec![0; 512],
             waiting_bytes: Vec::new(),
             deaf_partners: false,
+            no_taps: false,
+            hangs: false,
+            asked_taps: 0,
         }
     }
 
@@ -146,6 +154,15 @@ impl Board {
         }
         if frame[0] == magnetic::SET {
             self.set_reaction(frame);
+            return Vec::new();
+        }
+        if frame[0] == KEYS && frame[4] == 1 {
+            self.asked_taps = self.asked_taps.saturating_add(1);
+        }
+        if self.no_taps
+            && self.asked_taps > 0
+            && (self.hangs || (frame[0] == KEYS && frame[4] == 1))
+        {
             return Vec::new();
         }
         if self.busy > 0 {

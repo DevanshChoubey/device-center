@@ -2014,7 +2014,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
 
-## The rule for one keyboard (proposed 2026-12-27)
+## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
 
