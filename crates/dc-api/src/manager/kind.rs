@@ -6,6 +6,7 @@ use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
 use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::{CambridgeMatch, OtherModel, other_melomania};
+use dc_protocol::earbuds::models::{Reach, reach};
 use dc_protocol::edifier::catalog::{EdifierModel, UNKNOWN, by_name as edifier_by_name};
 use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::buds_on;
@@ -125,8 +126,10 @@ pub(crate) enum Kind {
     EdifierModel(&'static EdifierModel),
     /// A vivo model a public project tried, recognised by the control service and its exact name.
     Vivo(&'static VivoModel, Tested),
-    /// A SOUNDPEATS, TRUEFREE or `EarFun` model, recognised by its whole name and the serial port.
-    Earbuds(&'static earbuds::Model),
+    /// A model of `crate::earbuds`, recognised by its whole name and, where it is reached over the serial port, that
+    /// service. With it the Fast Pair service of one that is reached over Bluetooth LE, if the device lists it: it is read
+    /// when no LE link is opened.
+    Earbuds(&'static earbuds::Model, Option<Uuid128>),
     /// Another vivo or iQOO device, sent nothing: the model its name says, if any. Asked for only
     /// after Fast Pair (`not_recognised_or_gfps`).
     VivoListed(Option<&'static VivoModel>),
@@ -220,7 +223,7 @@ impl Kind {
         // which has less to say; the models known by name only do not.
         // The same for the other earbuds, whose serial port is anyone's too: the name must match whole.
         let jabra = jabra_of(device).map(Self::Jabra);
-        if let Some(kind) = jabra.or_else(|| earbuds_of(device).map(Self::Earbuds)) {
+        if let Some(kind) = jabra.or_else(|| Self::earbuds(device)) {
             return kind;
         }
         match match_device(&facts) {
@@ -290,7 +293,7 @@ impl Kind {
             Self::CambridgeOther(_) => "cambridge audio, not supported yet",
             Self::Edifier | Self::EdifierModel(_) => "edifier",
             Self::Vivo(..) => "vivo",
-            Self::Earbuds(_) => "earbuds with a list of settings",
+            Self::Earbuds(..) => "earbuds with a list of settings",
             Self::VivoListed(_) => "vivo, by name only",
             Self::Jbl { .. } => "jbl",
             Self::Huawei(_) => "huawei",
@@ -324,7 +327,7 @@ impl Kind {
             Self::CambridgeOther(model) => Some(model.name),
             Self::EdifierModel(model) => Some(model.name),
             Self::Vivo(model, _) => Some(model.name),
-            Self::Earbuds(model) => Some(model.name),
+            Self::Earbuds(model, _) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
             Self::Huawei(model) => Some(model.name),
             Self::Jabra(model) => Some(model.name),
@@ -359,7 +362,7 @@ impl Kind {
             Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
             Self::EdifierModel(model) => SessionKind::Edifier { model },
             Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
-            Self::Earbuds(model) => SessionKind::Earbuds { model },
+            Self::Earbuds(model, fast_pair) => SessionKind::Earbuds { model, fast_pair },
             Self::Jbl {
                 model,
                 address,
@@ -375,6 +378,20 @@ impl Kind {
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
         })
+    }
+
+    /// A model of [`crate::earbuds`].
+    fn earbuds(device: &PairedDevice) -> Option<Self> {
+        let model = earbuds_of(device)?;
+        let fast_pair = match reach(model.protocol) {
+            Reach::LowEnergy(_) => match_gfps(&DeviceFacts {
+                name: device.name.as_deref(),
+                modalias: device.modalias.as_deref(),
+                uuids: &device.uuids,
+            }),
+            Reach::Serial(_) => None,
+        };
+        Some(Self::Earbuds(model, fast_pair))
     }
 
     /// The last fallbacks. A JBL model of our table is recognised by its name alone, the weakest
@@ -456,7 +473,9 @@ impl Kind {
             Self::Vivo(model, tested) => {
                 vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
             }
-            Self::Earbuds(model) => earbuds::earbuds_unreadable(s, model, &ReadError::NotConnected),
+            Self::Earbuds(model, _) => {
+                earbuds::earbuds_unreadable(s, model, &ReadError::NotConnected);
+            }
             Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
             Self::Huawei(model) => huawei_unreadable(s, model, &ReadError::NotConnected),
             Self::Jabra(model) => jabra_unreadable(s, model, &ReadError::NotConnected),
@@ -529,7 +548,7 @@ impl Kind {
                 vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
                 s
             }
-            Self::Earbuds(model) => earbuds_listed(id, name, model),
+            Self::Earbuds(model, _) => earbuds_listed(id, name, model),
             Self::VivoListed(model) => {
                 let mut s = vivo_named(id, name, model);
                 vivo_unsupported(&mut s, model, crate::vivo::nothing_sent(model));

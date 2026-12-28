@@ -239,7 +239,13 @@ fn what_the_audit_leaves_out_is_not_offered() {
     assert!(model("SOUNDPEATS Cove Pro").offer(What::Bass).is_none());
     for m in all() {
         for offer in m.offers() {
+            // On these three the maker's app, or an owner of one, changes it and nothing drops.
+            let stays = matches!(
+                m.maker,
+                models::Maker::Haylou | models::Maker::Qcy | models::Maker::Tozo
+            );
             let drops = offer.what == What::TwoDevices
+                && !stays
                 && !matches!(
                     m.name,
                     "EarFun Free Pro 3"

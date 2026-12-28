@@ -372,6 +372,9 @@ impl OppoModel {
             Brand::Moondrop => "Moondrop",
             Brand::Motorola => "Motorola",
             Brand::Baseus => "Baseus",
+            Brand::Haylou => "Haylou",
+            Brand::Qcy => "QCY",
+            Brand::Tozo => "TOZO",
         };
         format!("{brand} {}", self.name)
     }

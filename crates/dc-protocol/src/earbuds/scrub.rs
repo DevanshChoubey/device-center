@@ -23,6 +23,14 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::OneMore => 0x004E,
         // The model id: numbers too, whose meaning beyond the first two is not known.
         Protocol::Technics => 0x0000,
+        // Three or four numbers, or both earbuds'.
+        Protocol::Qcy => 0x0305,
+        Protocol::QcyNew => 0xFE30,
+        Protocol::Tozo => 0x0001,
+        // Only single numbers are read; the others hold its address.
+        Protocol::Haylou => {
+            return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 1;
+        }
     };
     let body = frame.payload.as_slice();
     if frame.command == firmware {
@@ -32,6 +40,9 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         if protocol == Protocol::OneMore {
             return body.is_empty()
                 || matches!(body, [0 | 1, rest @ ..] if rest.len() == 9 || rest.len() == 10);
+        }
+        if matches!(protocol, Protocol::Qcy | Protocol::QcyNew | Protocol::Tozo) {
+            return body.len() <= 3 || (body.len() == 6 && body.iter().all(|b| *b < 0x80));
         }
         let body = body.strip_prefix(&[0]).unwrap_or(body);
         return body.len() <= 3 || text(body).is_some_and(|t| is_version(&t));
@@ -112,7 +123,15 @@ impl EarbudsScrubber {
             | Protocol::OneMore
             | Protocol::Moondrop
             | Protocol::Baseus
-            | Protocol::Technics => {}
+            | Protocol::Technics
+            | Protocol::Haylou
+            | Protocol::Qcy
+            | Protocol::QcyNew => {}
+            Protocol::Tozo => {
+                if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
+                    *sum = 0;
+                }
+            }
             Protocol::Motorola => {
                 let end = at.saturating_add(len);
                 let crc = crc32(raw.get(..end).unwrap_or(&[])).to_le_bytes();

@@ -1,4 +1,4 @@
-//! What `dcx` prints for the settings of SOUNDPEATS, TRUEFREE and `EarFun` devices.
+//! What `dcx` prints for the settings of the devices in `dc_api::earbuds`.
 
 use dc_api::DeviceSnapshot;
 use dc_api::earbuds::{Choice, EarbudsReadings, EarbudsSetting, model_of, settings_not_tried};

@@ -86,6 +86,12 @@ pub enum Brand {
     Motorola,
     /// Baseus.
     Baseus,
+    /// Haylou.
+    Haylou,
+    /// QCY.
+    Qcy,
+    /// TOZO.
+    Tozo,
 }
 
 /// A stable 16-byte device identifier.

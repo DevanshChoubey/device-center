@@ -1,4 +1,4 @@
-//! Which paired devices the manager takes for SOUNDPEATS, TRUEFREE and `EarFun`.
+//! Which paired devices the manager takes for a model of `crate::earbuds`.
 
 use dc_protocol::earbuds::models::AIROHA_UUID;
 use dc_protocol::model::{GFPS_UUID, SPP_UUID};
@@ -72,4 +72,45 @@ fn anything_less_is_not_opened_as_one() {
         kind("EarFun Air", &[SPP_UUID, GFPS_UUID]),
         Kind::Gfps(GFPS_UUID)
     );
+}
+
+// provenance: docs/earbuds-id-audit.md, "Haylou", "QCY" and "TOZO"
+#[test]
+fn a_model_on_low_energy_needs_no_service_and_keeps_its_fast_pair() {
+    for (name, brand, batteries) in [
+        ("QCY H3 Pro", Brand::Qcy, 1),
+        ("QCY MeloBuds N30", Brand::Qcy, 3),
+        ("TOZO AeroSound6 Pro", Brand::Tozo, 2),
+        ("TOZO H20", Brand::Tozo, 1),
+    ] {
+        let found = kind(name, &[]);
+        let s = found.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+        assert_eq!(
+            (s.model, s.brand, s.battery.len()),
+            (Some(name), Some(brand), batteries)
+        );
+        let with = kind(name, &[SPP_UUID, GFPS_UUID]);
+        assert!(matches!(with, Kind::Earbuds(_, Some(GFPS_UUID))), "{name}");
+    }
+    // on the serial port Fast Pair has less to say
+    assert!(matches!(
+        kind("SOUNDPEATS H3", &[SPP_UUID, GFPS_UUID]),
+        Kind::Earbuds(_, None)
+    ));
+    // QCY with another chip, and TOZO with another protocol
+    for name in ["QCY MeloBuds Pro", "TOZO-NC7"] {
+        assert_eq!(kind(name, &[SPP_UUID]), Kind::NotRecognised, "{name}");
+    }
+}
+
+#[test]
+fn a_haylou_s40_has_the_service_of_its_maker() {
+    use dc_protocol::earbuds::models::HAYLOU_UUID;
+    let found = kind("Haylou S40", &[SPP_UUID, HAYLOU_UUID]);
+    let s = found.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(
+        (s.model, s.brand),
+        (Some("Haylou S40"), Some(Brand::Haylou))
+    );
+    assert_eq!(kind("Haylou S40", &[SPP_UUID]), Kind::NotRecognised);
 }

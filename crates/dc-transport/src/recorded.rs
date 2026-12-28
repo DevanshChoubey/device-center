@@ -437,7 +437,8 @@ mod tests {
     async fn a_gatt_link_replays_each_line_as_one_notification() {
         let t = transport("0 out 01 02\n10 in 03\n10 in 04 05\n");
         let profile = LinkProfile::Gatt {
-            manufacturer: 0x07E0,
+            claim: dc_protocol::address::AddressClaim::Starts(0x07E0),
+            service: None,
             notify: Uuid128([1; 16]),
             write: Uuid128([2; 16]),
             discover: true,

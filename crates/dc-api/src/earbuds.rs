@@ -1,4 +1,4 @@
-//! The part of a device snapshot for earbuds and headphones whose settings are a list: SOUNDPEATS, TRUEFREE and `EarFun`.
+//! The part of a device snapshot for earbuds and headphones whose settings are a list: see [`Maker`].
 //!
 //! What a model has comes from its table (`docs/earbuds-id-audit.md`), so a front end draws and names every setting from
 //! the list alone. This module is the only place a front end imports these types from.
@@ -8,7 +8,8 @@ use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timesta
 pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
-use dc_protocol::earbuds::models::all;
+use dc_protocol::earbuds::models::{Reach, all, reach};
+use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
 use crate::input_devices::NOT_TRIED_START;
@@ -168,6 +169,7 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::Connection
             | What::AdaptiveCancelling
             | What::Delay
+            | What::WindNoise
             | What::TakenOut => offer.what.label().to_lowercase(),
         };
         if !names.contains(&name) {
@@ -195,6 +197,31 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Moondrop => Brand::Moondrop,
         Maker::Motorola => Brand::Motorola,
         Maker::Baseus => Brand::Baseus,
+        Maker::Haylou => Brand::Haylou,
+        Maker::Qcy => Brand::Qcy,
+        Maker::Tozo => Brand::Tozo,
+    }
+}
+
+/// How a model's control channel is opened.
+pub(crate) fn earbuds_profile(model: &Model) -> LinkProfile {
+    match reach(model.protocol) {
+        Reach::Serial(service) => LinkProfile::Rfcomm { service },
+        Reach::LowEnergy(le) => LinkProfile::Gatt {
+            claim: le.claim,
+            service: le.service,
+            notify: le.notify,
+            write: le.write,
+            discover: true,
+        },
+    }
+}
+
+/// Whether a model is reached over Bluetooth LE.
+pub(crate) const fn on_low_energy(model: &Model) -> bool {
+    match reach(model.protocol) {
+        Reach::Serial(_) => false,
+        Reach::LowEnergy(_) => true,
     }
 }
 
@@ -223,6 +250,7 @@ pub(crate) fn earbuds_unreadable(s: &mut DeviceSnapshot, model: &Model, why: &Re
     } else {
         SettingsSupport::ReadingsOnly
     };
+    s.gfps = None;
     s.parts = parts(model);
     s.battery = s
         .parts

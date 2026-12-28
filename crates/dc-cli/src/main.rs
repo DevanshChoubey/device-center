@@ -893,7 +893,7 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Vivo(vivo) => of_brand(s.vivo.as_ref(), "vivo", |r| {
             render_vivo::confirmed_value(r, vivo)
         }),
-        Setting::Earbuds(earbuds) => of_brand(s.earbuds.as_ref(), "SOUNDPEATS or EarFun", |r| {
+        Setting::Earbuds(earbuds) => of_brand(s.earbuds.as_ref(), "`earbuds`", |r| {
             render_earbuds::confirmed_value(r, earbuds)
         }),
         Setting::Jbl(jbl) => of_brand(s.jbl.as_ref(), "JBL", |r| {

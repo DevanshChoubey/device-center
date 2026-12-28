@@ -93,6 +93,32 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::Technics, What::Equalizer, 0x0901, 0x0900, 3),
     command(Protocol::Technics, What::Delay, 0x003A, 0x003B, 1),
     command(Protocol::Technics, What::AutoOff, 0x0006, 0x0007, 2),
+    command(Protocol::Haylou, What::Noise, 0x0909, 0x0804, 1),
+    command(Protocol::Haylou, What::GameMode, 0x090B, 0x0805, 1),
+    command(Protocol::Haylou, What::TwoDevices, 0x0911, 0x0809, 1),
+    command(Protocol::Haylou, What::WindNoise, 0x0914, 0x080C, 1),
+    command(Protocol::Qcy, What::Noise, 0xFE17, 0xFF17, 3),
+    command(Protocol::Qcy, What::GameMode, 0xC105, 0xC005, 1),
+    command(Protocol::Qcy, What::TwoDevices, 0xFE24, 0xFF24, 1),
+    command(Protocol::Qcy, What::WindNoise, 0xFE2A, 0xFF2A, 1),
+    command(Protocol::QcyNew, What::Noise, 0xFE17, 0xFF17, 3),
+    command(Protocol::QcyNew, What::GameMode, 0xFE09, 0xFF09, 1),
+    command(Protocol::QcyNew, What::TwoDevices, 0xFE24, 0xFF24, 1),
+    command(Protocol::QcyNew, What::DynamicEq, 0xFE27, 0xFF27, 1),
+    command(Protocol::QcyNew, KEY, 0xFE2B, 0xFF2B, 2),
+    command(Protocol::Tozo, What::Noise, 0x0030, 0x1004, 1),
+    command(Protocol::Tozo, What::GameMode, 0x0006, 0x1006, 1),
+    command(Protocol::Tozo, What::InEar, 0x0016, 0x1016, 1),
+    command(Protocol::Tozo, What::TwoDevices, 0x0025, 0x1025, 1),
+    command(Protocol::Tozo, KEY, 0x0003, 0x1003, 10),
+];
+
+/// Changes with a command of their own beside the one in [`COMMANDS`]: TOZO switches each noise control mode on by itself.
+#[rustfmt::skip]
+pub static MORE_CHANGES: &[(Protocol, u16, &str)] = &[
+    (Protocol::Tozo, 0x1005, "transparency"),
+    (Protocol::Tozo, 0x1007, "noise control against wind"),
+    (Protocol::Tozo, 0x1011, "adaptive noise control"),
 ];
 
 /// The questions that are no setting: the firmware and the batteries.
@@ -122,6 +148,13 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::Technics, 0x0CD4, "which earbud leads"),
     (Protocol::Technics, 0x0CD6, "the battery of one earbud, or of the headphones"),
     (Protocol::Technics, 0x0040, "the battery of the case"),
+    (Protocol::Haylou, 0x0202, "the battery"),
+    (Protocol::Qcy, 0x0305, "the firmware"),
+    (Protocol::Qcy, 0xC100, "the batteries"),
+    (Protocol::QcyNew, 0xFE30, "the firmware"),
+    (Protocol::QcyNew, 0xFE2F, "the batteries"),
+    (Protocol::Tozo, 0x0001, "the firmware"),
+    (Protocol::Tozo, 0x0002, "the batteries"),
 ];
 
 /// The commands of `what`.
@@ -146,6 +179,7 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         | What::Connection
         | What::AdaptiveCancelling
         | What::Delay
+        | What::WindNoise
         | What::TakenOut => what,
     };
     COMMANDS
@@ -153,10 +187,29 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         .find(|c| c.protocol == protocol && c.what == what)
 }
 
-/// What the command `id` of `protocol` rests on: the maker's own app, read by somebody who names the class.
-#[must_use]
-pub fn basis(protocol: Protocol, id: u16) -> Basis {
-    let (app, place, url) = match protocol {
+const HAYLOU_ONE: &str = "https://github.com/santiagorelancio/haylou-s40-windows/blob/a2a335e643fa6a7e7c54ef17d06e07ca6dceb718/docs/PROTOCOLO-S40.md";
+const HAYLOU_TWO: &str = "https://github.com/Flopster101/HLControl/blob/5066d36e43f0f8287e48cf3237f370979a376386/assets/scripts/haylou_control.py";
+
+/// The maker's app, the place in it, and who read it; `None` for Haylou.
+fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
+    Some(match protocol {
+        Protocol::Haylou => return None,
+        Protocol::Qcy | Protocol::QcyNew => (
+            "QCY 4.0.7 and QCY Audio 1.2.2 for Android, and QCY's control panels",
+            "JLDeviceImpl, QCYConnectManager, DataBean and ItemViewSwitch",
+            concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+                "docs/qcy/PROTOCOL.md"
+            ),
+        ),
+        Protocol::Tozo => (
+            "TOZO 5.5.2 and 5.5.3 for Android",
+            "BleBasicCmd, DataEncoderImpl, DeviceDataEncoder and FunctionSupportHelp",
+            concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+                "docs/tozo/PROTOCOL.md"
+            ),
+        ),
         Protocol::Soundpeats => (
             "PeatsAudio 1.9.45 and SOUNDPEATS 2.5.3 for Android",
             "FunctionEnum, FunctionStatusEnum and DefaultSppDeviceModel; FeatureConstant in 2.5.3",
@@ -213,15 +266,25 @@ pub fn basis(protocol: Protocol, id: u16) -> Basis {
                 "docs/technics/PROTOCOL.md"
             ),
         ),
+    })
+}
+
+/// What the command `id` of `protocol` rests on: the maker's own app, read by somebody who names the class, or for Haylou
+/// two people who each tried it on their own S40.
+#[must_use]
+pub fn basis(protocol: Protocol, id: u16) -> Basis {
+    let source = |url| Source::Command {
+        name: guard::name_of(protocol, id).unwrap_or(""),
+        id,
+        url,
+        date: "2026-12-28",
     };
-    Basis::Official {
-        app,
-        place,
-        read_in: Source::Command {
-            name: guard::name_of(protocol, id).unwrap_or(""),
-            id,
-            url,
-            date: "2026-12-28",
+    match read_in(protocol) {
+        Some((app, place, url)) => Basis::Official {
+            app,
+            place,
+            read_in: source(url),
         },
+        None => Basis::Separate([source(HAYLOU_ONE), source(HAYLOU_TWO)]),
     }
 }

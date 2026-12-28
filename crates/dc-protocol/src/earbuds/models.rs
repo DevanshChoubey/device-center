@@ -7,14 +7,18 @@
 mod baseus;
 mod earfun;
 mod groups;
+mod haylou;
 mod moondrop;
 mod motorola;
 mod onemore;
+mod qcy;
 mod soundpeats;
 mod technics;
+mod tozo;
 
 use super::words::{Choice, Key, Press, Side, What};
 use super::{Offer, Protocol};
+use crate::address::AddressClaim;
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// Whose name is on the box.
@@ -36,6 +40,12 @@ pub enum Maker {
     Motorola,
     /// Baseus.
     Baseus,
+    /// Haylou.
+    Haylou,
+    /// QCY.
+    Qcy,
+    /// TOZO.
+    Tozo,
 }
 
 /// The shape of the device, which decides the batteries.
@@ -108,6 +118,9 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(moondrop::MOONDROP)
         .chain(motorola::MOTOROLA)
         .chain(baseus::BASEUS)
+        .chain(haylou::HAYLOU)
+        .chain(qcy::QCY)
+        .chain(tozo::TOZO)
 }
 
 /// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
@@ -123,20 +136,62 @@ pub fn model_by_name(name: &str) -> Option<&'static Model> {
     })
 }
 
-/// The service these earbuds are talked to over: the serial port, Motorola's own, or that of Technics' chip.
+/// How a maker's earbuds are reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// A serial link to this service of the paired device: the serial port, the maker's own, or the chip maker's.
+    Serial(Uuid128),
+    /// Bluetooth LE, on an address of its own.
+    LowEnergy(LowEnergy),
+}
+
+/// A pair of characteristics on Bluetooth LE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LowEnergy {
+    /// How the advert names the paired device.
+    pub claim: AddressClaim,
+    /// The service that must hold both, where another service has characteristics of the same number.
+    pub service: Option<Uuid128>,
+    /// What the earbuds tell on.
+    pub notify: Uuid128,
+    /// What is written to.
+    pub write: Uuid128,
+}
+
+const QCY: Reach = Reach::LowEnergy(LowEnergy {
+    claim: AddressClaim::Qcy,
+    service: Some(Uuid128::from_short(0xA002)),
+    notify: Uuid128::from_short(0x0002),
+    write: Uuid128::from_short(0x0001),
+});
+/// The service differs from model to model; the numbers of the two do not.
+const TOZO: Reach = Reach::LowEnergy(LowEnergy {
+    claim: AddressClaim::Tozo,
+    service: None,
+    notify: Uuid128::from_short(0xB612),
+    write: Uuid128::from_short(0xB611),
+});
+
+/// How the earbuds of `protocol` are reached.
 #[must_use]
-pub const fn service(protocol: Protocol) -> Uuid128 {
+pub const fn reach(protocol: Protocol) -> Reach {
     match protocol {
         Protocol::Soundpeats
         | Protocol::EarfunGaia
         | Protocol::Earfun
         | Protocol::OneMore
         | Protocol::Moondrop
-        | Protocol::Baseus => SPP_UUID,
-        Protocol::Motorola => MOTOROLA_UUID,
-        Protocol::Technics => AIROHA_UUID,
+        | Protocol::Baseus => Reach::Serial(SPP_UUID),
+        Protocol::Motorola => Reach::Serial(MOTOROLA_UUID),
+        Protocol::Technics => Reach::Serial(AIROHA_UUID),
+        Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
+        Protocol::Qcy | Protocol::QcyNew => QCY,
+        Protocol::Tozo => TOZO,
     }
 }
+
+/// The serial service of Haylou's maker, as HL Control names it.
+pub const HAYLOU_UUID: Uuid128 = Uuid128::from_short(0xFD3D);
 
 /// Motorola's own service.
 pub const MOTOROLA_UUID: Uuid128 = Uuid128([
@@ -148,14 +203,17 @@ pub const AIROHA_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
 ]);
 
-/// The model of a paired device: the name fits and it has the service that these earbuds are talked to over.
+/// The model of a paired device: the name fits, and it has the service that these earbuds are talked to over. Those on
+/// Bluetooth LE list no such service when they are paired; there the link is opened only to an address whose advert names the
+/// paired one in the maker's own way.
 #[must_use]
 pub fn detect(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
     let model = facts.name.and_then(model_by_name)?;
-    facts
-        .uuids
-        .contains(&service(model.protocol))
-        .then_some(model)
+    let there = match reach(model.protocol) {
+        Reach::Serial(service) => facts.uuids.contains(&service),
+        Reach::LowEnergy(_) => true,
+    };
+    there.then_some(model)
 }
 
 const fn press(side: Side, press: Press) -> Key {

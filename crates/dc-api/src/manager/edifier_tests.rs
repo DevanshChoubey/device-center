@@ -49,7 +49,8 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
     assert_eq!(
         session.profile(),
         LinkProfile::Gatt {
-            manufacturer: MANUFACTURER,
+            claim: dc_protocol::address::AddressClaim::Starts(MANUFACTURER),
+            service: None,
             notify: NOTIFY,
             write: WRITE,
             discover: true,

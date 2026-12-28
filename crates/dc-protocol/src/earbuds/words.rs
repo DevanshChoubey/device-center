@@ -161,6 +161,8 @@ pub enum What {
     AdaptiveCancelling,
     /// How the sound's delay is handled.
     Delay,
+    /// Less wind noise.
+    WindNoise,
     /// What a gesture does.
     Key(Key),
 }
@@ -309,6 +311,7 @@ impl What {
             Self::TakenOut => "When an earbud is taken out".to_owned(),
             Self::AdaptiveCancelling => "Adaptive noise cancelling".to_owned(),
             Self::Delay => "Audio delay".to_owned(),
+            Self::WindNoise => "Wind noise reduction".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -335,6 +338,7 @@ impl What {
             Self::TakenOut => "taken-out".to_owned(),
             Self::AdaptiveCancelling => "adaptive-noise-cancelling".to_owned(),
             Self::Delay => "audio-delay".to_owned(),
+            Self::WindNoise => "wind-noise-reduction".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }

@@ -247,7 +247,7 @@ pub struct DeviceSnapshot {
     /// the batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub vivo: Option<crate::vivo::VivoReadings>,
-    /// The settings of SOUNDPEATS, TRUEFREE and `EarFun` devices, as a list; `None` on every other device. On such a
+    /// The settings of the devices in `crate::earbuds`, as a list; `None` on every other device. On such a
     /// device the batteries and firmware are in the generic fields above, and every Sony-only field is `Unsupported`.
     pub earbuds: Option<crate::earbuds::EarbudsReadings>,
     /// The readings only JBL devices have; `None` on every other device. On such a device the
@@ -549,7 +549,7 @@ pub enum Setting {
     Edifier(crate::edifier::EdifierSetting),
     /// A vivo or iQOO setting; only a vivo session accepts it.
     Vivo(crate::vivo::VivoSetting),
-    /// A SOUNDPEATS, TRUEFREE or `EarFun` setting; only an earbuds session accepts it.
+    /// A setting of `crate::earbuds`; only an earbuds session accepts it.
     Earbuds(crate::earbuds::EarbudsSetting),
     /// A JBL setting; only a JBL session accepts it.
     Jbl(crate::jbl::JblSetting),

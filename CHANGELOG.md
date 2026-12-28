@@ -14,6 +14,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 1MORE (46 models), Technics (9), Moondrop (7), Motorola (8) and the Baseus Bowie MH1: batteries, and what each has of noise control, equalizer presets, game mode, spatial audio, bass boost, in-ear detection,
   gestures and more, in the app and `dcx set <device> earbuds …`. On the 1MORE PistonBuds PRO Q30, Technics EAH-AZ100 and Moondrop Space Travel, Space Travel 2 and EDGE other people changed settings with other
   programs; on the rest nobody that we know of has. Moondrop's own names of the presets of its newer earbuds are only on its server, so they are "Preset 1" to "Preset 5". Not checked on a real device.
+- Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
+  the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
+  connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
 - Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
   firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, GameSir Nova 2 and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
   itself says. Only the battery is read, never what is pressed, and no controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full

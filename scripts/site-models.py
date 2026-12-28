@@ -187,6 +187,8 @@ NAMES = {
     "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
     "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
     "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
+    "QCY": ("earbuds/models/qcy.rs", r'\bqcy\("([^"]+)"', ("QCY",)),
+    "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),

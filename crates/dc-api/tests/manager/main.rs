@@ -16,6 +16,7 @@ mod adapter_off;
 mod basic;
 mod bose;
 mod contended;
+mod earbuds;
 mod edifier;
 mod forget;
 mod galaxy;

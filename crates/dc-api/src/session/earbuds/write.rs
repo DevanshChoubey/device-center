@@ -216,6 +216,7 @@ const fn feature(what: What) -> &'static str {
         What::TakenOut => "setting for taking an earbud out",
         What::AdaptiveCancelling => "adaptive noise cancelling",
         What::Delay => "audio delay",
+        What::WindNoise => "wind noise reduction",
         What::Key(_) => "gesture",
     }
 }

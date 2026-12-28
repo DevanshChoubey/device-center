@@ -727,7 +727,7 @@ impl DeviceManager {
                 | Kind::EdifierModel(_)
                 | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
-                | Kind::Earbuds(_)
+                | Kind::Earbuds(..)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
                 | Kind::Huawei(_)
@@ -942,7 +942,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Edifier
         | Kind::EdifierModel(_)
         | Kind::Vivo(..)
-        | Kind::Earbuds(_)
+        | Kind::Earbuds(..)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
         | Kind::Jabra(_)

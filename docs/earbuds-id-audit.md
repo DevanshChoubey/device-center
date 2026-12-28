@@ -1,13 +1,13 @@
-# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus
+# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO
 
 Every frame that the shared earbuds module sends or reads, with its sources. Written 2026-12-28. The lists are in
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola and one of Baseus. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 61 of QCY and 63 of TOZO. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
-Moondrop Space Travel, Space Travel 2 and EDGE. On every other model nobody is known to have tried a change, and the app and `dcx` say so.
+Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3 and H3 Pro, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
 
 ## Sources
 
@@ -319,6 +319,180 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Sent:** firmware 19, battery 02, noise control 33/34 (off, transparency, five scenes), game mode 23/24, bass boost 53/54.
 - **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit, and the other
   Baseus models: their answers have other lengths and nobody has recorded them.
+
+## Haylou
+
+- **Sources:** two people who each have a **real S40** and do not take from each other (rule H2, two separate sources): Flopster101/HLControl `5066d36` (GPL-3.0; over the serial link on Linux, "confirmed
+  working") and santiagorelancio/haylou-s40-windows `a2a335e` (MIT; over Bluetooth LE on Windows, each value written and read back). revolutedigital/haylou-s30-pro-windows `b87d65c` (MIT) has whole answers
+  of a real S30 Pro in the same frame.
+- **Frames:** `AA BB CC type operation length(2) sequence values DD EE FF`; an answer has a status before the sequence. A question carries a mask with one bit per value; we ask for one value at a time, because the
+  whole state begins with the headphones' Bluetooth address.
+- **Recognised by** the whole name "Haylou S40" and the serial service `FD3D`, which HL Control names as that of Haylou's maker. **Weak point:** HL Control opens the serial channel by its number, 10, and only then
+  tries `FD3D` and the serial port. Nobody wrote down which service an S40 lists for channel 10. Without `FD3D` in its list the S40 is not opened.
+- **Sent:** battery 02 (value 2); noise control 09 (value 9), written with 08 04; game mode 0B, 08 05; two devices 11, 08 09; wind noise reduction 14, 08 0C. Reported by itself: battery 0E 05, noise control 0E 08.
+  An answer to a change is the same when the S40 ignores it, so only the value read back counts.
+- **Closed:** LDAC (restarts the headphones), the equalizer (what is read back is not what was written), spatial audio (two kinds, and nobody says what they do), the strength of noise cancelling, wear detection and
+  "anti-leak" (taken without any effect on a real S40), renaming, and HL Control's 16 other models, which its author does not have.
+
+## QCY
+
+- **Source:** PairFree `67877f47`, `docs/qcy/PROTOCOL.md`, `data/qcy/`: a reading of QCY 4.0.7 and QCY Audio 1.2.2 that names classes, and QCY's own control panels per model (**official**). Its reports hold what a
+  **real** H3 Pro, T13 ANC2, MeloBuds N30 and N65 answered. lucianothesilva/qcy-menubar `645e6c1` and GMarzochi/QCY_H3_WIndowsEdition `0f98016` (both MIT) change noise control on their authors' own H3 and H3 Pro with
+  the same bytes, the first also game mode.
+- **Link:** Bluetooth LE, Linux only: service `A002`, written on `0001`, told on `0002`. The LE address is taken only when its advert, under QCY's company number `521C`, holds the paired device's address; two more
+  projects read that place from their own earbuds (hamidriaz1998/qcy `bf2ffa8`, Samakz777/qcy-pc `90c67ed`).
+- **Frames:** the chip maker JieLi's: `FE DC BA flags operation length(2) sequence values EF`; an answer has a status before the sequence. QCY's own items go inside operation FF: `FE 01 item` asks, `item length value`
+  changes. On the older models the battery and game mode are attributes of JieLi's (C1 asks, C0 changes).
+- **Sent:** firmware 03 (older) or item 30; batteries attribute 0 or item 2F; noise control item 17 (mode, scene, strength); game mode attribute 5 or item 09; two devices item 24; dynamic equalizer 27; wind noise 2A;
+  gestures item 2B, one per change. The scenes for noise, for the way to work and for indoors are all shown as "Noise cancelling"; choosing it sends the scene and strength that QCY's panel begins with.
+- **Closed:** the 99 models with other chips: their battery is on a characteristic of its own (`0008`), and our LE link carries one pair of characteristics; the names that exist with two kinds of chip (among them
+  QCY T13, T5, T7, T8, MeloBuds A30); LDAC, and two devices where a panel says that it switches LDAC (restarts); "sleep mode" (QCY's two apps read its byte the opposite way); noise control of the T13 ANC,
+  T13 ANC2 and DT10 (goes with gains); gestures of the older models; every equalizer curve. **Weak point:** the earbuds ask questions of their own, and we do not answer them.
+
+| Model | Items | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| QCY AT02 | older | left, right, case | batteries and firmware only |
+| QCY AilyBuds Clear | older | left, right, case | game mode |
+| QCY AilyBuds E10 | older | left, right, case | game mode |
+| QCY AilyBuds E20 | older | left, right, case | noise control (off and adaptive), wind noise reduction, game mode |
+| QCY AilyBuds Lite | older | left, right, case | game mode |
+| QCY AilyPods | older | left, right, case | game mode |
+| QCY Ailypods Neo | older | left, right, case | batteries and firmware only |
+| QCY Air | older | left, right, case | game mode |
+| QCY ArcBuds Lite | older | left, right, case | game mode |
+| QCY Buds | older | left, right, case | game mode |
+| QCY Buds ANC | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY CT01 APP | older | left, right, case | game mode, two devices |
+| QCY Crossky C10 | older | left, right, case | game mode, two devices |
+| QCY Crossky C50i | newer | left, right, case | game mode, gestures |
+| QCY Crossky GTR | older | left, right, case | game mode |
+| QCY Crossky GTR2 | older | left, right, case | game mode |
+| QCY DT08 | older | left, right, case | game mode |
+| QCY DT10 | older | left, right, case | game mode |
+| QCY Era 7 | older | one | game mode |
+| QCY FairyBuds | older | left, right, case | game mode |
+| QCY H2 | older | one | game mode |
+| QCY H2 Pro | older | one | game mode |
+| QCY H2APP PRO HEADSET | older | one | game mode |
+| QCY H3 | older | one | noise control, game mode |
+| QCY H3 ANC HEADSET | older | one | noise control, game mode |
+| QCY H3 Lite | older | one | noise control, game mode |
+| QCY H3 Lite ANC APP | older | one | noise control, game mode |
+| QCY H3 PRO ANC | older | one | noise control, game mode |
+| QCY H3 Pro | older | one | noise control, game mode |
+| QCY H3S | older | one | noise control |
+| QCY H3S EXTREME ANC | older | one | noise control |
+| QCY HT12 MeloBuds N50 | older | left, right, case | noise control, game mode, two devices |
+| QCY HT16 MeloBuds | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY HT20 MeloBuds NEO BT6 | newer | left, right, case | noise control, gestures, two devices |
+| QCY M18 | older | left, right, case | batteries and firmware only |
+| QCY MeloBuds N20 | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY MeloBuds N20 Pro | newer | left, right, case | noise control, gestures |
+| QCY MeloBuds N30 | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY MeloBuds N50 | older | left, right, case | noise control, game mode, two devices |
+| QCY MeloBuds N65 | newer | left, right, case | noise control, dynamic equalizer, gestures |
+| QCY MeloBuds Neo | older | left, right, case | game mode |
+| QCY T13 ANC | older | left, right, case | game mode |
+| QCY T13 ANC2 | older | left, right, case | game mode |
+| QCY T13 ANC2 APP | older | left, right, case | game mode |
+| QCY T13 PRO ANC BT6 | newer | left, right, case | noise control, gestures, two devices |
+| QCY T13 Plus | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY T13X | older | left, right, case | game mode |
+| QCY T13X APP | older | left, right, case | game mode |
+| QCY T17 | older | left, right, case | batteries and firmware only |
+| QCY T19 | older | left, right, case | game mode |
+| QCY T1C Pro | older | left, right, case | batteries and firmware only |
+| QCY T29 APP | older | left, right, case | game mode |
+| QCY T30 AIR | older | left, right, case | game mode |
+| QCY T31 MeloBuds Neo | older | left, right, case | game mode |
+| QCY T41 Motif | older | left, right, case | game mode |
+| QCY T43 Buds | older | left, right, case | game mode |
+| QCY TWS QT26 | older | left, right, case | game mode |
+| QCY TWS QT27 | older | left, right, case | game mode |
+| QCY TWS QT29 | older | left, right, case | game mode |
+| QCY-T35 AilyBuds | older | left, right, case | game mode |
+| QCY-T37 ANC AilyBuds | older | left, right, case | noise control (off and adaptive), wind noise reduction, game mode |
+
+## TOZO
+
+- **Source:** PairFree `67877f47`, `docs/tozo/PROTOCOL.md`, `data/tozo/`: a reading of TOZO 5.5.2 and 5.5.3 that names classes (**official**), TOZO's own product list, and recordings of the maker's app with a **real
+  AeroSound6 Pro**; a report of a real NC9 Pro. OurKode/tozo-control `edb421b` (GPL-3.0; its author's AeroSound3) sends the same bytes for noise control and game mode; vvr3ddy/tozo-eq `4908681` (MIT) has frame and
+  advert from a real Open EarRing.
+- **Link:** Bluetooth LE, Linux only: written on `B611`, told on `B612`, in whatever service holds them. The LE address is taken only when its advert holds the paired device's address and the letters `WR` or `WOER`.
+- **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
+- **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
+  0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
+- **Closed:** the models on another chip maker's protocol (TOZO-NC2, -NC7, -NC9, -T10, -T6 and others, Gaming Pods, T9); names that exist with both; cases and speakers; noise control of the NC9 Pro and
+  Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
+  earbuds); the equalizer.
+- **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
+  under a long number of the maker's own, which we do not look for. The TOZO HT3 also talks over a serial channel (PatrickFanella/tozo-control `56a3891`); not built, because the service is not named.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| TOZO NC9 Pro | left, right | game mode, gestures, two devices |
+| TOZO A1 | left, right | game mode, gestures |
+| TOZO A3 | left, right | batteries and firmware only |
+| TOZO A5 NC | left, right | noise control, game mode, gestures, two devices |
+| TOZO AeroSound | left, right | noise control, game mode |
+| TOZO AeroSound Pro | left, right | noise control, game mode, gestures, two devices |
+| TOZO AeroSound2 | left, right | noise control, game mode |
+| TOZO AeroSound3 | left, right | noise control, game mode, gestures |
+| TOZO AeroSound4 | left, right | noise control, game mode, gestures |
+| TOZO AeroSound6 Pro | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO Agile Dots | left, right | batteries and firmware only |
+| TOZO Agile Dots 2 | left, right | batteries and firmware only |
+| TOZO Agile Nova | left, right | game mode |
+| TOZO Agile Solo | left, right | game mode |
+| TOZO Agile Vela | left, right | game mode, gestures |
+| TOZO Anybuds Fits | left, right | batteries and firmware only |
+| TOZO Anybuds Pro | left, right | noise control |
+| TOZO Color Pods | left, right | noise control, game mode |
+| TOZO Crystal Buds | left, right | batteries and firmware only |
+| TOZO Crystal Pods | left, right | noise control, game mode, gestures |
+| TOZO E1 | left, right | game mode |
+| TOZO E2 | left, right | game mode |
+| TOZO E20 | left, right | batteries and firmware only |
+| TOZO E21 | left, right | batteries and firmware only |
+| TOZO E3 | left, right | game mode, gestures |
+| TOZO Golden X1 | left, right | noise control |
+| TOZO H10 | one | noise control |
+| TOZO H100 | one | batteries and firmware only |
+| TOZO H20 | one | noise control, game mode, two devices |
+| TOZO HA1 | one | batteries and firmware only |
+| TOZO HT1 | one | batteries and firmware only |
+| TOZO HT2 | one | noise control |
+| TOZO HT3 | one | noise control, game mode |
+| TOZO NC11 | left, right | noise control, game mode, gestures |
+| TOZO NC20 | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO NC20 Pro | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO NC3 | left, right | noise control, game mode |
+| TOZO NC9 | left, right | noise control, game mode |
+| TOZO O2 | left, right | batteries and firmware only |
+| TOZO Open EarRing | left, right | game mode |
+| TOZO Open EarRing 2 | left, right | game mode, gestures |
+| TOZO Open X2 Pro | left, right | game mode, gestures, two devices |
+| TOZO OpenBuds | left, right | batteries and firmware only |
+| TOZO OpenEgo | left, right | batteries and firmware only |
+| TOZO OpenReal | one | batteries and firmware only |
+| TOZO OpenRhyme | left, right | game mode |
+| TOZO OpenRhyme 2 | left, right | game mode, gestures |
+| TOZO OpenWear | left, right | game mode, gestures |
+| TOZO OpenZeo | left, right | game mode |
+| TOZO QuietFit | left, right | noise control, game mode, gestures |
+| TOZO T10 | left, right | batteries and firmware only |
+| TOZO T10S | left, right | game mode |
+| TOZO T12S | left, right | batteries and firmware only |
+| TOZO T20 | left, right | batteries and firmware only |
+| TOZO T21 | left, right | batteries and firmware only |
+| TOZO T6 | left, right | batteries and firmware only |
+| TOZO T6S | left, right | game mode |
+| TOZO Tonal Dots | left, right | batteries and firmware only |
+| TOZO Tonal Fits | left, right | batteries and firmware only |
+| TOZO Tonal Pods | left, right | batteries and firmware only |
+| TOZO Z6 | left, right | batteries and firmware only |
+| TOZO-A1 | left, right | batteries and firmware only |
+| TOZO-T12 | left, right | batteries and firmware only |
 
 ## Looked at and not built
 

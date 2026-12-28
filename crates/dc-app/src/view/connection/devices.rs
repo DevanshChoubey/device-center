@@ -156,6 +156,9 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Moondrop
             | Brand::Motorola
             | Brand::Baseus
+            | Brand::Haylou
+            | Brand::Qcy
+            | Brand::Tozo
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

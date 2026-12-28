@@ -240,7 +240,7 @@ what we may send is data, checked in production.
    JBL: `jbl/guard.rs`.
    Huawei and Honor: `huawei/guard.rs`, one list of sent commands each.
    Jabra: `jabra/guard.rs`.
-   SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus: `earbuds/guard.rs`.
+   SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO: `earbuds/guard.rs`.
    Gaming headsets with a USB dongle: `headsets/guard.rs`; only its `Frame` can be written.
    Mice and keyboards on USB: `input/guard.rs`; only its `Frame` can be sent.
    Game controllers: `controllers/ask.rs`; only its `Frame` can be sent, one question for the battery and nothing else.

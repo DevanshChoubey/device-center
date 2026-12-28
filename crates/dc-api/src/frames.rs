@@ -31,9 +31,7 @@ use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
 use dc_protocol::cambridge::scrub::CambridgeScrubber;
 use dc_protocol::earbuds::Protocol as EarbudsProtocol;
-use dc_protocol::earbuds::models::{
-    Model as EarbudsModel, detect as detect_earbuds, service as earbuds_service,
-};
+use dc_protocol::earbuds::models::{Model as EarbudsModel, Reach, detect as detect_earbuds, reach};
 use dc_protocol::earbuds::scrub::EarbudsScrubber;
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::edifier::scrub::EdifierScrubber;
@@ -411,7 +409,7 @@ pub(crate) fn maybe_soundcore_of(device: &PairedDevice) -> Option<&'static Sound
     })
 }
 
-/// The SOUNDPEATS, TRUEFREE or `EarFun` model a paired device matches; the manager and the tap both ask here.
+/// The model of `crate::earbuds` a paired device matches; the manager and the tap both ask here.
 pub(crate) fn earbuds_of(device: &PairedDevice) -> Option<&'static EarbudsModel> {
     detect_earbuds(&DeviceFacts {
         name: device.name.as_deref(),
@@ -452,6 +450,12 @@ pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     })
 }
 
+/// What `map` says of the device at `addr`.
+fn known<T: Copy>(map: &Mutex<HashMap<BtAddr, T>>, addr: BtAddr) -> Option<T> {
+    let map = map.lock().unwrap_or_else(PoisonError::into_inner);
+    map.get(&addr).copied()
+}
+
 /// Whether `addr` is one of the devices of a family.
 fn listed(family: &Mutex<HashSet<BtAddr>>, addr: BtAddr) -> bool {
     family
@@ -485,18 +489,8 @@ impl Tap {
         let is_bose = listed(&self.bose, addr);
         let is_cambridge = listed(&self.cambridge, addr);
         let is_jabra = listed(&self.jabra, addr);
-        let soundcore = self
-            .soundcore
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&addr)
-            .copied();
-        let earbuds = self
-            .earbuds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&addr)
-            .copied();
+        let soundcore = known(&self.soundcore, addr);
+        let earbuds = known(&self.earbuds, addr);
         let is_huawei = listed(&self.huawei, addr);
         let service = match profile {
             LinkProfile::Rfcomm { service } => service,
@@ -504,9 +498,14 @@ impl Tap {
             LinkProfile::L2cap { .. } => {
                 return TapScrubber::Airpods(AirpodsScrubber::new());
             }
-            // Edifier earbuds; JBL devices have a GATT link of their own kind.
+            // Earbuds of the list, else Edifier's; JBL devices have a GATT link of their own kind.
             LinkProfile::Gatt { .. } => {
-                return TapScrubber::Edifier(EdifierScrubber::new());
+                return match earbuds {
+                    Some(protocol) => {
+                        TapScrubber::Earbuds(EarbudsScrubber::new(protocol), protocol)
+                    }
+                    None => TapScrubber::Edifier(EdifierScrubber::new()),
+                };
             }
             LinkProfile::GattNamed { .. } => {
                 return TapScrubber::Jbl(JblScrubber::new(addr.0));
@@ -542,7 +541,7 @@ impl Tap {
                 TapScrubber::Cambridge(CambridgeScrubber::new())
             }
             None if let Some(protocol) = earbuds
-                && service == earbuds_service(protocol) =>
+                && Reach::Serial(service) == reach(protocol) =>
             {
                 TapScrubber::Earbuds(EarbudsScrubber::new(protocol), protocol)
             }
@@ -754,7 +753,7 @@ enum TapScrubber {
     Edifier(EdifierScrubber),
     /// vivo and iQOO frames.
     Vivo(VivoScrubber),
-    /// SOUNDPEATS, TRUEFREE and `EarFun` frames.
+    /// Frames of the earbuds in `crate::earbuds`.
     Earbuds(EarbudsScrubber, EarbudsProtocol),
     /// JBL, over GATT, one or more whole frames per chunk.
     Jbl(JblScrubber),
@@ -903,42 +902,25 @@ pub(crate) fn readers(
         TapScrubber::Edifier(EdifierScrubber::new()),
         TapScrubber::Edifier(EdifierScrubber::serial()),
         TapScrubber::Vivo(VivoScrubber::new()),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Soundpeats),
-            EarbudsProtocol::Soundpeats,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::EarfunGaia),
-            EarbudsProtocol::EarfunGaia,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::OneMore),
-            EarbudsProtocol::OneMore,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Technics),
-            EarbudsProtocol::Technics,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Moondrop),
-            EarbudsProtocol::Moondrop,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Motorola),
-            EarbudsProtocol::Motorola,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Baseus),
-            EarbudsProtocol::Baseus,
-        ),
-        TapScrubber::Earbuds(
-            EarbudsScrubber::new(EarbudsProtocol::Earfun),
-            EarbudsProtocol::Earfun,
-        ),
         TapScrubber::Jbl(JblScrubber::new(rules().address)),
         TapScrubber::Huawei(HuaweiScrubber::new()),
         TapScrubber::Jabra(JabraScrubber::new()),
     ];
+    let earbuds = [
+        EarbudsProtocol::Soundpeats,
+        EarbudsProtocol::EarfunGaia,
+        EarbudsProtocol::Earfun,
+        EarbudsProtocol::OneMore,
+        EarbudsProtocol::Technics,
+        EarbudsProtocol::Moondrop,
+        EarbudsProtocol::Motorola,
+        EarbudsProtocol::Baseus,
+        EarbudsProtocol::Haylou,
+        EarbudsProtocol::Qcy,
+        EarbudsProtocol::QcyNew,
+        EarbudsProtocol::Tozo,
+    ]
+    .map(|p| TapScrubber::Earbuds(EarbudsScrubber::new(p), p));
     let reader = |scrubber: TapScrubber| {
         let family = scrubber.family();
         let masks = Masks {
@@ -948,7 +930,7 @@ pub(crate) fn readers(
         };
         (family, Reader::new(pen(), family, masks))
     };
-    scrubbers.into_iter().map(reader).collect()
+    scrubbers.into_iter().chain(earbuds).map(reader).collect()
 }
 
 /// Watches one link.

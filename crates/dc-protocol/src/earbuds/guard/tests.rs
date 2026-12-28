@@ -61,9 +61,10 @@ fn every_offer_has_its_commands() {
             let read = question(m.protocol, offer.what).unwrap();
             assert!(ask(m, &read, 0).is_ok(), "{} {:?}", m.name, offer.what);
             for (choice, _) in offer.values {
-                // Technics carries two strengths back, `EarFun` seven gestures.
+                // Technics carries two strengths back, `EarFun` and TOZO the other gestures.
                 let last: &[u8] = match (m.protocol, offer.what) {
                     (Protocol::Technics, What::Noise) => &[0, 1, 50, 60],
+                    (Protocol::Tozo, What::Key(_)) => &[0; 10],
                     _ => &[0; 8],
                 };
                 let bytes = change(m, offer.what, *choice, Some(last), 0);
@@ -190,12 +191,16 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     },
                     (Protocol::Motorola, What::SpatialAudio) => vec![*byte, 0],
                     // An answer begins otherwise than a question there; `tests.rs` has a real one.
-                    (Protocol::Baseus, _) => continue,
+                    // A question cannot carry a value on the other three; `le_tests.rs` has the answers.
+                    (Protocol::Baseus | Protocol::Haylou | Protocol::Qcy | Protocol::QcyNew, _) => {
+                        continue;
+                    }
                     (
                         Protocol::Earfun
                         | Protocol::OneMore
                         | Protocol::Moondrop
-                        | Protocol::Motorola,
+                        | Protocol::Motorola
+                        | Protocol::Tozo,
                         _,
                     ) => vec![*byte],
                     (Protocol::Technics, What::Noise) => vec![0, *byte, 50, 60],

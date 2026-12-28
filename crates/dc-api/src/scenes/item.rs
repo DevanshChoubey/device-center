@@ -353,6 +353,7 @@ pub(super) const fn scene_setting(what: What) -> bool {
         | What::Equalizer
         | What::AdaptiveCancelling
         | What::Delay
+        | What::WindNoise
         | What::Bass => true,
         What::TwoDevices
         | What::Connection

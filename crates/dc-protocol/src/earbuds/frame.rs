@@ -10,9 +10,14 @@
 //!   first), payload, CRC-32 of all before it, `TAIL`.
 //! - Baseus: `BA` asks and `AA` answers; then a number and a payload whose length only the number tells.
 //! - Technics: `05`, type, length (2), command (2), payload, the lowest byte first. `5A` asks, `5B` answers and `5D` reports.
+//! - Haylou: `AA BB CC`, type, operation, length (2), an answer's status, sequence, values, `DD EE FF`. A command here is the
+//!   operation and the number of the value.
+//! - QCY's `JieLi` models: `FE DC BA`, flags, operation, length (2), an answer's status, sequence, values, `EF`. A command here
+//!   says item (`FE` asks, `FF` changes) or attribute (`C1` asks, `C0` changes), and its number.
+//! - TOZO: command (2), length, payload, the sum of the payload.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
-use super::{Protocol, baseus, guard, moondrop, motorola};
+use super::{Protocol, baseus, guard, haylou, moondrop, motorola, qcy, tozo};
 use crate::gaia;
 use crate::pixel::hdlc::crc32;
 
@@ -88,6 +93,9 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Earfun => earfun(pending),
         Protocol::OneMore => onemore(pending),
         Protocol::Technics => race(pending),
+        Protocol::Haylou => haylou_frame(pending),
+        Protocol::Qcy | Protocol::QcyNew => rcsp(pending),
+        Protocol::Tozo => tozo_frame(pending),
     }
 }
 
@@ -301,6 +309,230 @@ fn race(pending: &mut Vec<u8>) -> Option<Piece> {
     })
 }
 
+/// Drops what stands before `start`; the start of a frame may still be cut off at the end.
+fn before(pending: &mut Vec<u8>, start: &[u8]) -> Option<Piece> {
+    let found = pending.windows(start.len()).position(|w| w == start);
+    let at = found.unwrap_or_else(|| {
+        let cut = (1..start.len())
+            .rev()
+            .find(|n| pending.ends_with(start.get(..*n).unwrap_or(&[])));
+        pending.len().saturating_sub(cut.unwrap_or(0))
+    });
+    (at > 0).then(|| Piece::Other(pending.drain(..at).collect()))
+}
+
+/// The most a message of Haylou, QCY or TOZO that we read has.
+const LE_MOST: usize = 1024;
+
+/// A frame with a start, a type or flags, an operation, a length (2) and an end.
+struct Envelope {
+    start: [u8; 3],
+    end: &'static [u8],
+}
+
+/// What an [`Envelope`] had in it.
+struct Opened {
+    /// The type or the flags.
+    kind: u8,
+    operation: u8,
+    /// From the status or the sequence number to the end mark.
+    body: Vec<u8>,
+    raw: Vec<u8>,
+}
+
+/// The next whole envelope, or what is no envelope.
+fn envelope(pending: &mut Vec<u8>, of: &Envelope) -> Option<Result<Opened, Piece>> {
+    if let Some(other) = before(pending, &of.start) {
+        return Some(Err(other));
+    }
+    let [_, _, _, kind, operation, high, low, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let len = usize::from(u16::from_be_bytes([high, low]));
+    let end = len.saturating_add(7);
+    let total = end.saturating_add(of.end.len());
+    if len <= LE_MOST && pending.len() < total {
+        return None;
+    }
+    let whole = pending
+        .get(..total)
+        .filter(|w| w.get(end..) == Some(of.end));
+    let Some(body) = whole.and_then(|w| w.get(7..end)) else {
+        // Not a frame after all: only its first byte is given up, a real one may follow inside.
+        return Some(Err(Piece::Other(pending.drain(..1).collect())));
+    };
+    Some(Ok(Opened {
+        kind,
+        operation,
+        body: body.to_vec(),
+        raw: pending.drain(..total).collect(),
+    }))
+}
+
+impl Opened {
+    /// The values: after the sequence number, and in an answer after the status too. What a refusal carries is no value.
+    fn values(&self, answer: bool) -> (&[u8], usize) {
+        match (answer, self.body.as_slice()) {
+            (true, [0, _, rest @ ..]) => (rest, 9),
+            (true, _) => (&[], 9),
+            (false, body) => (body.get(1..).unwrap_or(&[]), 8),
+        }
+    }
+
+    /// A message with one value has the value's own number, `high` before it; any other has the operation's.
+    fn frame(self, answer: bool, high: Option<u8>, items: bool) -> Piece {
+        let (values, at) = self.values(answer);
+        let list = if items {
+            qcy::items(values)
+        } else {
+            qcy::attributes(values)
+        };
+        let (command, payload, payload_at) = match (high, list.as_slice()) {
+            (Some(high), [(number, value)]) => (
+                u16::from_be_bytes([high, *number]),
+                value.to_vec(),
+                at.saturating_add(2),
+            ),
+            _ => (u16::from(self.operation), values.to_vec(), at),
+        };
+        Piece::Frame {
+            frame: Frame { command, payload },
+            raw: self.raw,
+            payload_at,
+        }
+    }
+}
+
+const HAYLOU: Envelope = Envelope {
+    start: [0xAA, 0xBB, 0xCC],
+    end: &[0xDD, 0xEE, 0xFF],
+};
+
+fn haylou_frame(pending: &mut Vec<u8>) -> Option<Piece> {
+    Some(envelope(pending, &HAYLOU)?.map_or_else(
+        |other| other,
+        |opened| {
+            // `C0` is the headphones' own report, `00` an answer. A change is answered with no value.
+            let answer = opened.kind & 0x40 == 0;
+            let high = (opened.operation != haylou::SET).then_some(opened.operation);
+            opened.frame(answer, high, false)
+        },
+    ))
+}
+
+const RCSP: Envelope = Envelope {
+    start: [0xFE, 0xDC, 0xBA],
+    end: &[0xEF],
+};
+/// A command that wants an answer.
+const RCSP_ASK: u8 = 0xC0;
+const RCSP_TARGET: u8 = 0x03;
+
+fn rcsp(pending: &mut Vec<u8>) -> Option<Piece> {
+    Some(envelope(pending, &RCSP)?.map_or_else(
+        |other| other,
+        |opened| {
+            let answer = opened.kind & 0x80 == 0;
+            let items = opened.operation == qcy::SET_ITEM;
+            let high = match opened.operation {
+                qcy::SET_ITEM => Some(qcy::ITEM),
+                qcy::ATTRIBUTE | RCSP_TARGET => Some(opened.operation),
+                _ => None,
+            };
+            opened.frame(answer, high, items)
+        },
+    ))
+}
+
+fn tozo_frame(pending: &mut Vec<u8>) -> Option<Piece> {
+    let [high, low, len, ..] = *pending.as_slice() else {
+        return None;
+    };
+    // `01`, `11` and `21` are the charging case's.
+    if !matches!(high, 0x00 | 0x01 | 0x10 | 0x11 | 0x20 | 0x21) {
+        return Some(Piece::Other(pending.drain(..1).collect()));
+    }
+    let end = usize::from(len).saturating_add(3);
+    let (payload, check) = (pending.get(3..end)?, *pending.get(end)?);
+    if sum(payload) != check {
+        // Not a frame after all: only its first byte is given up, a real one may follow inside.
+        return Some(Piece::Other(pending.drain(..1).collect()));
+    }
+    let told = u16::from_be_bytes([high, low]);
+    let report = tozo::REPORTS.iter().find(|(r, _)| *r == told);
+    let frame = Frame {
+        command: report.map_or(told, |(_, asked)| *asked),
+        payload: payload.to_vec(),
+    };
+    Some(Piece::Frame {
+        frame,
+        raw: pending.drain(..=end).collect(),
+        payload_at: 3,
+    })
+}
+
+/// One bit for value `number` of 32.
+fn mask(number: u8) -> Option<[u8; 4]> {
+    Some(1_u32.checked_shl(u32::from(number))?.to_be_bytes())
+}
+
+fn wrap(of: &Envelope, kind: u8, operation: u8, body: &[u8]) -> Option<Vec<u8>> {
+    let mut out = of.start.to_vec();
+    out.extend([kind, operation]);
+    out.extend(u16::try_from(body.len()).ok()?.to_be_bytes());
+    out.extend(body);
+    out.extend(of.end);
+    Some(out)
+}
+
+fn haylou_bytes(command: u16, payload: &[u8], sequence: u8) -> Option<Vec<u8>> {
+    let [operation, number] = command.to_be_bytes();
+    let mut body = vec![sequence];
+    if operation == haylou::SET {
+        body.extend([u8::try_from(payload.len()).ok()?.checked_add(1)?, number]);
+        body.extend(payload);
+        return wrap(&HAYLOU, 0x80, operation, &body);
+    }
+    if !payload.is_empty() || !matches!(operation, haylou::INFO | haylou::STATE) {
+        return None;
+    }
+    body.extend(mask(number)?);
+    wrap(&HAYLOU, 0xC0, operation, &body)
+}
+
+fn rcsp_bytes(command: u16, payload: &[u8], sequence: u8) -> Option<Vec<u8>> {
+    let [high, number] = command.to_be_bytes();
+    let len = u8::try_from(payload.len()).ok()?;
+    let mut body = vec![sequence];
+    let operation = match high {
+        qcy::ITEM if len == 0 => {
+            body.extend([qcy::ITEM, 1, number]);
+            qcy::SET_ITEM
+        }
+        qcy::SET_ITEM if len > 0 => {
+            body.extend([number, len]);
+            body.extend(payload);
+            qcy::SET_ITEM
+        }
+        qcy::ATTRIBUTE if len == 0 => {
+            body.extend(mask(number)?);
+            qcy::ATTRIBUTE
+        }
+        qcy::SET_ATTRIBUTE if len > 0 => {
+            body.extend([len.checked_add(1)?, number]);
+            body.extend(payload);
+            qcy::SET_ATTRIBUTE
+        }
+        RCSP_TARGET if len == 0 => {
+            body.extend(mask(number)?);
+            body.push(0);
+            RCSP_TARGET
+        }
+        _ => return None,
+    };
+    wrap(&RCSP, RCSP_ASK, operation, &body)
+}
+
 fn sum(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0, |sum: u8, b| sum.wrapping_add(*b))
 }
@@ -364,6 +596,15 @@ pub(super) fn assemble(
             out.extend(len.to_le_bytes());
             out.extend(command.to_le_bytes());
             out.extend(payload);
+            Some(out)
+        }
+        Protocol::Haylou => haylou_bytes(command, payload, sequence.to_le_bytes()[0]),
+        Protocol::Qcy | Protocol::QcyNew => rcsp_bytes(command, payload, sequence.to_le_bytes()[0]),
+        Protocol::Tozo => {
+            let mut out = command.to_be_bytes().to_vec();
+            out.push(u8::try_from(payload.len()).ok()?);
+            out.extend(payload);
+            out.push(sum(payload));
             Some(out)
         }
     }

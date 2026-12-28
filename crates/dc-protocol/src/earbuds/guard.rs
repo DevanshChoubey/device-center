@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::commands::{COMMANDS, QUESTIONS, of};
+use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
 use super::models::Model;
 use super::{Ask, Choice, Protocol, What, frame};
 
@@ -185,13 +185,84 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Technics, 0x1C00, "firmware update"),
     never(Protocol::Technics, 0x1C01, "firmware update"),
     never(Protocol::Technics, 0x2C01, "sound in the earbuds"),
+    never(Protocol::Haylou, 0x0200, "the name"),
+    never(Protocol::Haylou, 0x0900, "the Bluetooth address"),
+    never(Protocol::Haylou, 0x0808, "codec: restarts the headphones"),
+    never(Protocol::Qcy, 0xFF01, "reset"),
+    never(Protocol::Qcy, 0xFF02, "clears the pairings"),
+    never(Protocol::Qcy, 0xFF03, "factory reset"),
+    never(Protocol::Qcy, 0xFF08, "volume"),
+    never(Protocol::Qcy, 0xFF0D, "test mode"),
+    never(Protocol::Qcy, 0xFF11, "fit test: plays a sound in the ear"),
+    never(Protocol::Qcy, 0xFF14, "power off after a time: 0 switches off at once"),
+    never(Protocol::Qcy, 0xFF18, "renames the earbuds"),
+    never(Protocol::Qcy, 0xFF1D, "volume of the prompts"),
+    never(Protocol::Qcy, 0xFF1E, "takes a photo"),
+    never(Protocol::Qcy, 0xFF1F, "power off"),
+    never(Protocol::Qcy, 0xFF23, "codec: restarts the earbuds"),
+    never(Protocol::Qcy, 0xFF25, "restart"),
+    never(Protocol::Qcy, 0xFF26, "resets the gestures"),
+    never(Protocol::Qcy, 0xFF34, "pairs the earbuds with each other"),
+    never(Protocol::Qcy, 0xFF3E, "clock"),
+    never(Protocol::Qcy, 0xFF3F, "alarm"),
+    never(Protocol::Qcy, 0xFF45, "hearing test"),
+    never(Protocol::Qcy, 0xFF46, "hearing test"),
+    never(Protocol::Qcy, 0xFF47, "hearing test"),
+    never(Protocol::Qcy, 0xFF4B, "sound in the earbuds"),
+    never(Protocol::Qcy, 0xFE4D, "names and addresses of the paired phones"),
+    never(Protocol::Qcy, 0xFF4D, "connects or deletes a phone"),
+    never(Protocol::Qcy, 0xFE4F, "address of a phone"),
+    never(Protocol::Qcy, 0xFF4F, "connects or deletes a phone"),
+    never(Protocol::Qcy, 0xFF66, "pairs a new phone"),
+    never(Protocol::Qcy, 0xC001, "renames the earbuds"),
+    never(Protocol::QcyNew, 0xFF01, "reset"),
+    never(Protocol::QcyNew, 0xFF02, "clears the pairings"),
+    never(Protocol::QcyNew, 0xFF03, "factory reset"),
+    never(Protocol::QcyNew, 0xFF08, "volume"),
+    never(Protocol::QcyNew, 0xFF0D, "test mode"),
+    never(Protocol::QcyNew, 0xFF11, "fit test: plays a sound in the ear"),
+    never(Protocol::QcyNew, 0xFF14, "power off after a time: 0 switches off at once"),
+    never(Protocol::QcyNew, 0xFF18, "renames the earbuds"),
+    never(Protocol::QcyNew, 0xFF1D, "volume of the prompts"),
+    never(Protocol::QcyNew, 0xFF1E, "takes a photo"),
+    never(Protocol::QcyNew, 0xFF1F, "power off"),
+    never(Protocol::QcyNew, 0xFF23, "codec: restarts the earbuds"),
+    never(Protocol::QcyNew, 0xFF25, "restart"),
+    never(Protocol::QcyNew, 0xFF26, "resets the gestures"),
+    never(Protocol::QcyNew, 0xFF34, "pairs the earbuds with each other"),
+    never(Protocol::QcyNew, 0xFF3E, "clock"),
+    never(Protocol::QcyNew, 0xFF3F, "alarm"),
+    never(Protocol::QcyNew, 0xFF45, "hearing test"),
+    never(Protocol::QcyNew, 0xFF46, "hearing test"),
+    never(Protocol::QcyNew, 0xFF47, "hearing test"),
+    never(Protocol::QcyNew, 0xFF4B, "sound in the earbuds"),
+    never(Protocol::QcyNew, 0xFE4D, "names and addresses of the paired phones"),
+    never(Protocol::QcyNew, 0xFF4D, "connects or deletes a phone"),
+    never(Protocol::QcyNew, 0xFE4F, "address of a phone"),
+    never(Protocol::QcyNew, 0xFF4F, "connects or deletes a phone"),
+    never(Protocol::QcyNew, 0xFF66, "pairs a new phone"),
+    never(Protocol::QcyNew, 0xC001, "renames the earbuds"),
+    never(Protocol::Tozo, 0x1010, "switches the earbuds off"),
+    never(Protocol::Tozo, 0x0020, "the case's Bluetooth address"),
+    never(Protocol::Tozo, 0x0109, "the Bluetooth address"),
+    never(Protocol::Tozo, 0x1009, "adjusts a noise cancelling microphone"),
+    never(Protocol::Tozo, 0x100A, "adjusts a noise cancelling microphone"),
+    never(Protocol::Tozo, 0x1013, "spatial audio: may restart the earbuds, and resets the equalizer"),
+    never(Protocol::Tozo, 0x1014, "calibration"),
+    never(Protocol::Tozo, 0x1021, "talks to the charging case"),
+    never(Protocol::Tozo, 0x1027, "the player's keys"),
+    never(Protocol::Tozo, 0x1028, "volume"),
+    never(Protocol::Tozo, 0x1029, "codec: restarts the earbuds"),
+    never(Protocol::Tozo, 0x102D, "fit test: plays a sound in the ear"),
+    never(Protocol::Tozo, 0x102E, "fit test"),
+    never(Protocol::Tozo, 0x102C, "posture monitoring"),
 ];
 
 /// What the command is for, in our words, if it is one that is sent.
 #[must_use]
 pub fn name_of(protocol: Protocol, id: u16) -> Option<&'static str> {
-    QUESTIONS
-        .iter()
+    let more = QUESTIONS.iter().chain(MORE_CHANGES);
+    more.clone()
         .find(|(p, q, _)| *p == protocol && *q == id)
         .map(|(_, _, name)| *name)
         .or_else(|| {

@@ -1,5 +1,5 @@
 //! Earbuds and headphones of makers whose settings are a short list: SOUNDPEATS, `EarFun`, 1MORE, Technics,
-//! Moondrop, Motorola and Baseus.
+//! Moondrop, Motorola, Baseus, Haylou, QCY and TOZO.
 //!
 //! Each maker has a wire format of its own ([`frame`]), its commands ([`commands`]) and its models ([`models`]). What a model
 //! has is a list of [`Offer`]s: a setting and the values it takes, in our words. Everything above this crate works on that
@@ -16,11 +16,14 @@ pub mod scrub;
 
 mod baseus;
 mod earfun;
+mod haylou;
 mod moondrop;
 mod motorola;
 mod onemore;
+mod qcy;
 mod soundpeats;
 mod technics;
+mod tozo;
 mod words;
 
 pub use words::{Choice, Key, Preset, Press, Side, What};
@@ -47,6 +50,14 @@ pub enum Protocol {
     /// Technics: Airoha's RACE frames with Panasonic's commands. Other makers' devices with the same chip take other
     /// meanings from the same numbers, so the model id comes before anything else.
     Technics,
+    /// Haylou: `AA BB CC … DD EE FF`.
+    Haylou,
+    /// QCY's older models with `JieLi`'s chips: the chip maker's frames, `FE DC BA … EF`.
+    Qcy,
+    /// QCY's newer ones: the same frames, with QCY's own items for everything.
+    QcyNew,
+    /// TOZO: a command, a length, a payload and its sum.
+    Tozo,
 }
 
 /// A setting of a model.
@@ -161,6 +172,9 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Motorola => motorola::opening(),
         Protocol::Baseus => baseus::opening(),
         Protocol::Technics => vec![Ask::read(technics::MODEL)],
+        Protocol::Haylou => haylou::opening(),
+        Protocol::Qcy | Protocol::QcyNew => qcy::opening(model.protocol),
+        Protocol::Tozo => tozo::opening(),
     }
 }
 
@@ -174,13 +188,17 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::OneMore
         | Protocol::Moondrop
         | Protocol::Motorola
-        | Protocol::Baseus => Vec::new(),
+        | Protocol::Baseus
+        | Protocol::Haylou
+        | Protocol::Qcy
+        | Protocol::QcyNew
+        | Protocol::Tozo => Vec::new(),
         Protocol::Technics => technics::batteries(model),
     }
 }
 
 /// Whether the maker's firmware version is read. Technics' is asked for with a number of the firmware updates, and Motorola's
-/// comes with the serial numbers, so those are not.
+/// comes with the serial numbers, so those are not. How the Haylou S40 tells its own is not known.
 #[must_use]
 pub const fn tells_firmware(protocol: Protocol) -> bool {
     match protocol {
@@ -189,8 +207,11 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::Earfun
         | Protocol::OneMore
         | Protocol::Moondrop
-        | Protocol::Baseus => true,
-        Protocol::Motorola | Protocol::Technics => false,
+        | Protocol::Baseus
+        | Protocol::Qcy
+        | Protocol::QcyNew
+        | Protocol::Tozo => true,
+        Protocol::Motorola | Protocol::Technics | Protocol::Haylou => false,
     }
 }
 
@@ -206,6 +227,9 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Motorola => motorola::heard(frame),
         Protocol::Baseus => baseus::heard(frame),
         Protocol::Technics => technics::heard(model, frame),
+        Protocol::Haylou => haylou::heard(frame),
+        Protocol::Qcy | Protocol::QcyNew => qcy::heard(model, frame),
+        Protocol::Tozo => tozo::heard(model, frame),
     }
 }
 
@@ -228,6 +252,9 @@ pub(crate) fn change(
         Protocol::Motorola => motorola::change(offer.what, byte),
         Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
+        Protocol::Haylou => Some(vec![byte]),
+        Protocol::Qcy | Protocol::QcyNew => qcy::change(offer.what, byte),
+        Protocol::Tozo => return tozo::change(command, offer.what, byte, last),
     }?;
     Some(Ask { command, payload })
 }
@@ -249,5 +276,7 @@ fn text(bytes: &[u8]) -> Option<String> {
     fine.then(|| text.to_owned())
 }
 
+#[cfg(test)]
+mod le_tests;
 #[cfg(test)]
 mod tests;

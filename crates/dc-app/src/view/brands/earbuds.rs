@@ -63,9 +63,11 @@ enum Group {
 impl Group {
     const fn of(what: What) -> Self {
         match what {
-            What::Noise | What::AdaptiveCancelling | What::Cancelling | What::Ambient => {
-                Self::Noise
-            }
+            What::Noise
+            | What::AdaptiveCancelling
+            | What::Cancelling
+            | What::Ambient
+            | What::WindNoise => Self::Noise,
             What::GameMode
             | What::MovieMode
             | What::SpatialAudio

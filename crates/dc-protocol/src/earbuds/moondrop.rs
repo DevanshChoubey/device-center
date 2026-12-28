@@ -97,6 +97,7 @@ pub(super) fn change(what: What, byte: u8) -> Option<Vec<u8>> {
         | What::TakenOut
         | What::AdaptiveCancelling
         | What::Delay
+        | What::WindNoise
         | What::Key(_) => Some(vec![byte]),
     }
 }

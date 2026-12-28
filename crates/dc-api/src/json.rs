@@ -273,7 +273,7 @@ words! {
         Huawei: "huawei", Honor: "honor",
         Jabra: "jabra",
         Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun", OneMore: "1more", Technics: "technics", Moondrop: "moondrop",
-        Motorola: "motorola", Baseus: "baseus",
+        Motorola: "motorola", Baseus: "baseus", Haylou: "haylou", Qcy: "qcy", Tozo: "tozo",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",

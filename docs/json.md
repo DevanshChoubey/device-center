@@ -602,7 +602,7 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `game_mode`, `wear_detection` | On or off |
 | `wear` | `left` and `right`: `worn`, `in-case`, `out` |
 
-### SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus
+### SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO
 
 Only the settings that the model has are there, each under its own name. A value this app does not know is `{"unknown": n}`.
 
@@ -616,7 +616,7 @@ Only the settings that the model has are there, each under its own name. A value
 | `connection` | `standard`, `game-mode`, `high-quality` (LDAC) |
 | `audio_delay` | `automatic`, `music`, `video` |
 | `taken_out` | What an earbud taken out does: `pause`, `pause-and-play`, `nothing` |
-| `game_mode`, `movie_mode`, `spatial_audio`, `dynamic_equalizer`, `bass_boost`, `two_devices`, `in_ear_detection`, `touch_controls` | `on` or `off` |
+| `game_mode`, `movie_mode`, `spatial_audio`, `dynamic_equalizer`, `bass_boost`, `two_devices`, `wind_noise_reduction`, `in_ear_detection`, `touch_controls` | `on` or `off` |
 | `microphone` | `automatic`, `left`, `right` |
 | `auto_power_off` | `never`, or the minutes as text: `5` to `120` |
 | `left_single`, `left_double`, `left_triple`, `left_hold`, and the same with `right` | `nothing`, `play-pause`, `next`, `previous`, `volume-up`, `volume-down`, `assistant`, `game-mode`, `noise-control`, `noise-switch`, `spatial-audio`, `redial` |

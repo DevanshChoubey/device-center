@@ -1088,6 +1088,7 @@ left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode"
 "Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
 For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
 switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
+Haylou, QCY and TOZO have the same page; new is the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)

@@ -196,6 +196,35 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             let xor = head.iter().fold(0, |x, b| x ^ b);
             with(&[&head[..], &[xor]].concat())
         }
+        Earbuds::Haylou => {
+            let kind = if to_device { 0xC0 } else { 0x00 };
+            let status: &[u8] = if to_device { &[] } else { &[0] };
+            let counted = len + 3 + status.len() as u8;
+            let head = [0xAA, 0xBB, 0xCC, kind, high, 0, counted];
+            let mut out = with(&[&head[..], status, &[7, len + 1, low]].concat());
+            out.extend([0xDD, 0xEE, 0xFF]);
+            out
+        }
+        Earbuds::Qcy | Earbuds::QcyNew => {
+            let (kind, operation, item) = match high {
+                0xFE => (0x00, 0xFF, true),
+                0xFF => (0xC0, 0xFF, true),
+                0xC1 | 0x03 => (0x00, high, false),
+                _ => return None,
+            };
+            let status: &[u8] = if kind == 0 { &[0] } else { &[] };
+            let counted = len + 3 + status.len() as u8;
+            let value = if item { [low, len] } else { [len + 1, low] };
+            let head = [0xFE, 0xDC, 0xBA, kind, operation, 0, counted];
+            let mut out = with(&[&head[..], status, &[7], &value].concat());
+            out.push(0xEF);
+            out
+        }
+        Earbuds::Tozo => {
+            let mut out = with(&[high, low, len]);
+            out.push(sum(payload));
+            out
+        }
         Earbuds::Earfun => {
             let mut out = with(&[0xEF, high, low, len]);
             out.extend([sum(&out[3..]), 0xFE]);
@@ -345,6 +374,15 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
             .chain(0x0900..=0x0901)
             .chain(0x0CD0..=0x0CDF)
+            .collect(),
+        Family::Earbuds(Earbuds::Haylou) => (0x0200..=0x02FF).chain(0x0900..=0x09FF).collect(),
+        Family::Earbuds(Earbuds::Qcy | Earbuds::QcyNew) => (0x0300..=0x03FF)
+            .chain(0xC100..=0xC1FF)
+            .chain(0xFE00..=0xFEFF)
+            .collect(),
+        Family::Earbuds(Earbuds::Tozo) => (0..=0xFF)
+            .chain(0x1000..=0x10FF)
+            .chain(0x2000..=0x20FF)
             .collect(),
         Family::Earbuds(Earbuds::Earfun) => (0x1000..=0x10FF).chain(0x2000..=0x24FF).collect(),
         Family::Pixel | Family::Unknown => Vec::new(),

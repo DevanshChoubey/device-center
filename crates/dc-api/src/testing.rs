@@ -463,8 +463,12 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
         .or_else(|| edifier_uuids(model))
         .or_else(|| {
-            crate::earbuds::model_by_name(model)
-                .map(|m| vec![dc_protocol::earbuds::models::service(m.protocol)])
+            crate::earbuds::model_by_name(model).map(|m| match dc_protocol::earbuds::models::reach(
+                m.protocol,
+            ) {
+                dc_protocol::earbuds::models::Reach::Serial(service) => vec![service],
+                dc_protocol::earbuds::models::Reach::LowEnergy(_) => Vec::new(),
+            })
         })
 }
 

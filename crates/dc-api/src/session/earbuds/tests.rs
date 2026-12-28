@@ -10,14 +10,14 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use dc_core::{DeviceId, Part, Timestamp};
-use dc_protocol::earbuds::models::{model_by_name, service};
+use dc_protocol::earbuds::models::model_by_name;
 use dc_protocol::earbuds::{Choice, Key, Press, Side};
-use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
+use dc_transport::{BtAddr, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use super::*;
-use crate::earbuds::EarbudsSetting;
+use crate::earbuds::{EarbudsSetting, earbuds_profile};
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -101,7 +101,6 @@ struct Device {
 
 async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
     let model = model_by_name(name).unwrap();
-    let service = service(model.protocol);
     let mut text = format!("# provenance: derived-doc\n# model: {name}\n");
     for (at, frame) in lines {
         writeln!(text, "{at} {frame}").unwrap();
@@ -110,13 +109,12 @@ async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
         addr: ADDR,
         name: Some(name.to_owned()),
         modalias: None,
-        uuids: vec![service],
+        uuids: Vec::new(),
         connected: true,
         identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
-    let profile = LinkProfile::Rfcomm { service };
-    let link = transport.open(ADDR, profile).await.unwrap();
+    let link = transport.open(ADDR, earbuds_profile(model)).await.unwrap();
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
         Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
@@ -591,4 +589,154 @@ async fn another_model_id_ends_the_questions_to_a_technics_model() {
     assert!(matches!(e.reading(NOISE), Reading::Unsupported { .. }));
     assert_eq!(e.levels()[0], (Part::Left, None));
     e.check();
+}
+
+/// The lines of a fixture of the app's, and what follows them, counted from when the link opened.
+fn after(fixture: &str, more: &[(u32, &str)]) -> Vec<(u32, String)> {
+    let start = fixture.lines().filter(|l| !l.starts_with('#'));
+    let start = start.map(|l| {
+        let (at, frame) = l.split_once(' ').unwrap();
+        (at.parse().unwrap(), frame.to_owned())
+    });
+    start
+        .chain(more.iter().map(|(at, frame)| (*at, (*frame).to_owned())))
+        .collect()
+}
+
+const S40: &str = include_str!("../../../../dc-app/tests/fixtures/haylou_s40_init_derived.txt");
+const H3_PRO: &str = include_str!("../../../../dc-app/tests/fixtures/qcy_h3_pro_init_derived.txt");
+const AEROSOUND: &str =
+    include_str!("../../../../dc-app/tests/fixtures/tozo_aerosound6_pro_init_derived.txt");
+
+/// Haylou: a change is answered the same whether it was taken or not, so only the value read back counts.
+#[tokio::test(start_paused = true)]
+async fn a_haylou_s40_is_read_and_changed() {
+    let lines = [
+        (200, "out aa bb cc 80 08 00 04 05 02 04 02 dd ee ff"),
+        (210, "in aa bb cc 00 08 00 02 00 05 dd ee ff"),
+        (1200, "out aa bb cc c0 09 00 05 06 00 00 02 00 dd ee ff"),
+        (1210, "in aa bb cc 00 09 00 05 00 06 02 09 02 dd ee ff"),
+        // the button on the headphones
+        (3000, "in aa bb cc c0 0e 00 04 0a 02 08 00 dd ee ff"),
+    ];
+    let e = connect("Haylou S40", &after(S40, &lines)).await;
+    assert_eq!(e.levels(), [(Part::Single, Some(100))]);
+    // nobody knows how it tells its firmware
+    assert_eq!(
+        e.state.borrow().firmware,
+        Reading::Error(ReadError::NotReported)
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::NoiseCancelling));
+    assert_eq!(e.value(What::WindNoise), is(Choice::Off));
+    assert_eq!(e.value(What::TwoDevices), is(Choice::On));
+    assert_eq!(e.set(NOISE, Choice::Transparency).await, CONFIRMED);
+    assert_eq!(e.value(NOISE), is(Choice::Transparency));
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(e.value(NOISE), is(Choice::Off));
+    e.check();
+}
+
+/// The S40 answers "taken" to a change that it does not make.
+#[tokio::test(start_paused = true)]
+async fn a_haylou_change_that_is_only_said_to_be_taken_is_not_confirmed() {
+    let old = "in aa bb cc 00 09 00 05 00 06 02 0b 00 dd ee ff";
+    let ask = |n: u8| format!("out aa bb cc c0 09 00 05 {n:02x} 00 00 08 00 dd ee ff");
+    let (one, two, three) = (ask(6), ask(7), ask(8));
+    let lines = [
+        (200, "out aa bb cc 80 08 00 04 05 02 05 01 dd ee ff"),
+        (210, "in aa bb cc 00 08 00 02 00 05 dd ee ff"),
+        (1200, &one),
+        (1210, old),
+        (4200, &two),
+        (4210, old),
+        (7200, &three),
+        (7210, old),
+    ];
+    let e = connect("Haylou S40", &after(S40, &lines)).await;
+    assert_eq!(e.set(What::GameMode, Choice::On).await, NOT_CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_qcy_h3_pro_is_read_and_changed() {
+    let lines = [
+        (200, "out fe dc ba c0 ff 00 06 04 17 03 02 00 00 ef"),
+        (210, "in fe dc ba 00 ff 00 02 00 04 ef"),
+        (1200, "out fe dc ba c0 ff 00 04 05 fe 01 17 ef"),
+        (1210, "in fe dc ba 00 ff 00 07 00 05 17 03 02 00 00 ef"),
+        // the button on the headphones: noise cancelling, scene 3
+        (3000, "in fe dc ba 80 ff 00 06 09 17 03 01 03 01 ef"),
+    ];
+    let e = connect("QCY H3 Pro", &after(H3_PRO, &lines)).await;
+    assert_eq!(e.levels(), [(Part::Single, Some(100))]);
+    assert_eq!(
+        e.state.borrow().firmware.value().map(String::as_str),
+        Some("0.5.3.3")
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::Adaptive));
+    assert_eq!(e.value(What::GameMode), is(Choice::Off));
+    assert_eq!(e.set(NOISE, Choice::Off).await, CONFIRMED);
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(e.value(NOISE), is(Choice::NoiseCancelling));
+    e.check();
+}
+
+/// Its noise control modes have commands of their own, and a gesture goes with the other seven.
+#[tokio::test(start_paused = true)]
+async fn a_tozo_aerosound6_pro_is_read_and_changed() {
+    let left_tap = What::Key(Key {
+        side: Side::Left,
+        press: Press::Single,
+    });
+    let lines = [
+        (200, "out 10 11 01 01 01"),
+        (210, "in 10 11 01 00 00"),
+        // told by itself, before it is asked
+        (300, "in 20 30 01 06 06"),
+        (300, "out 10 03 0a 01 03 0a 06 00 01 02 00 05 00 1c"),
+        (310, "in 10 03 01 00 00"),
+        (1300, "out 00 03 00 00"),
+        (1310, "in 00 03 0a 01 03 0a 06 00 01 02 00 05 00 1c"),
+    ];
+    let e = connect("TOZO AeroSound6 Pro", &after(AEROSOUND, &lines)).await;
+    assert_eq!(
+        e.levels(),
+        [(Part::Left, Some(100)), (Part::Right, Some(99))]
+    );
+    assert_eq!(
+        e.state.borrow().firmware.value().map(String::as_str),
+        Some("0.0.69")
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::NoiseCancelling));
+    assert_eq!(e.set(NOISE, Choice::Adaptive).await, CONFIRMED);
+    assert_eq!(e.set(left_tap, Choice::PlayPause).await, CONFIRMED);
+    e.check();
+}
+
+/// Switched off or asleep: nothing answers, nothing is shown, and nothing can be changed.
+#[tokio::test(start_paused = true)]
+async fn the_ones_on_low_energy_that_say_nothing_show_nothing() {
+    for (name, first, second) in [
+        (
+            "QCY H3 Pro",
+            "out fe dc ba c0 03 00 06 00 00 00 00 20 00 ef",
+            "out fe dc ba c0 c1 00 05 01 00 00 00 01 ef",
+        ),
+        ("TOZO NC9", "out 00 01 00 00", "out 00 02 00 00"),
+    ] {
+        let lines = [(0, first.to_owned()), (2000, second.to_owned())];
+        let e = connect(name, &lines).await;
+        sleep(Duration::from_secs(20)).await;
+        assert!(e.levels().iter().all(|(_, level)| level.is_none()));
+        assert_eq!(
+            e.reading(NOISE),
+            Reading::Error(ReadError::NoReply),
+            "{name}"
+        );
+        assert!(e.set(NOISE, Choice::Off).await.is_err());
+        e.check();
+    }
 }
