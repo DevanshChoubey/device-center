@@ -1114,6 +1114,23 @@ fn bose(r: &mut Readings, b: &BoseReadings) {
         "auto_power_off",
         reading(&b.auto_power_off, |w| written(w, power_off)),
     );
+    for own in crate::bose::bose_own_shown(b) {
+        if let Some(on) = b.own.get(&own) {
+            r.setting(crate::bose::bose_own_key(own), on);
+        }
+    }
+    let action = |action: &u8| match crate::bose::bose_action(*action) {
+        Some(word) => json!(word.to_lowercase()),
+        None => json!({ "unknown": action }),
+    };
+    for shortcut in &b.shortcuts {
+        let key = match shortcut.button {
+            3 => "shortcut_right",
+            4 => "shortcut_left",
+            _ => "shortcut",
+        };
+        r.put(key, reading(&shortcut.action, |w| written(w, action)));
+    }
 }
 
 fn nothing(r: &mut Readings, n: &NothingReadings) {

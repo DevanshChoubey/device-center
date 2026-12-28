@@ -3,6 +3,7 @@
 //! the same words.
 
 use dc_core::DeviceClass;
+use dc_protocol::bose::{guard as bose, models::BOSE_MODELS};
 use dc_protocol::{edifier, galaxy, nothing, sony};
 
 use crate::DeviceSnapshot;
@@ -13,7 +14,26 @@ use crate::input_devices::NOT_TRIED_START;
 fn settings(s: &DeviceSnapshot) -> Vec<String> {
     let mut all: Vec<_> = of_the_model(s).iter().map(|n| (*n).to_owned()).collect();
     all.extend(crate::sony::listed_not_tried(s));
+    all.extend(bose_not_tried(s).map(ToOwned::to_owned));
+    all.extend(crate::bose_own::not_tried(s));
     all
+}
+
+/// Only what the device said it has: a setting without a value cannot be changed.
+fn bose_not_tried(s: &DeviceSnapshot) -> impl Iterator<Item = &'static str> {
+    let model = BOSE_MODELS.iter().find(|m| Some(m.name) == s.model);
+    let named = model.map_or_else(Vec::new, |m| bose::not_tried(m.id));
+    named.into_iter().filter(|name| {
+        s.bose.as_ref().is_some_and(|b| match *name {
+            "equalizer" => b.eq.value().is_some(),
+            "sidetone" => b.sidetone.value().is_some(),
+            "auto pause" => b.auto_pause.value().is_some(),
+            "auto answer" => b.auto_answer.value().is_some(),
+            "auto transparency" => b.auto_transparency.value().is_some(),
+            "voice prompts" => b.voice_prompts.value().is_some(),
+            _ => false,
+        })
+    })
 }
 
 fn of_the_model(s: &DeviceSnapshot) -> &'static [&'static str] {

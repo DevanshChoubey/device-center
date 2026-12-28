@@ -290,12 +290,12 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 |---|---|---|---|---|
 | Modes (Quiet, Aware, own ones) | high | yes: choosing one; `api/bose_snapshot.rs` | device | never tried by us |
 | Making and changing own modes [BO1, BO2] | medium | no; [bose-id-audit.md](bose-id-audit.md), "Never sent" | device | known in part from BudsLink; not ported |
-| Equalizer: bass, middle, treble, presets [BO1] | medium | yes, on models where it was shown; `api/bose_offer.rs` | device | |
+| Equalizer: bass, middle, treble, presets [BO1] | medium | yes, on every model we read but three open earbuds; `api/bose_offer.rs` | device | |
 | Immersive Audio [BO1] | medium | partly; `api/bose_offer.rs` | device | which models: the audit |
-| Shortcut on the touch strip or button [BO2] | medium | no; `api/bose_snapshot.rs` | device | not built |
+| Shortcut on the touch strip or button [BO2] | medium | yes, what the device lists; `protocol/bose/own.rs` | device | never tried by us |
 | Two devices at once: on and off [BO2] | high | partly; `api/bose_offer.rs` | device | |
 | Choosing or forgetting a paired device | medium | no; the audit, "Never sent" | device | can cut our own link |
-| Self voice, in-ear detection, answering, power-off time [BO3, BO4] | low, set once | partly; `api/bose_offer.rs` | device | per model |
+| Self voice, in-ear detection, answering, touch controls, adaptive volume, power-off time [BO3, BO4] | low, set once | yes where the device answers for it; `api/bose_offer.rs` | device | per model |
 | SimpleSync with a Bose speaker, finding (not verified) | low | no | device | left out: a sound that can hurt; the other for speakers |
 | CustomTune [BO4] | high, by itself | needs nothing | device | |
 
@@ -556,10 +556,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | What pressing and holding does | AirPods | (b) and (f) | the same test, with Siri and noise control chosen on an iPhone | the same |
 | Rename; case sounds, hearing, head tracking | AirPods | (g) our decision; hearing is health | | the same |
 | Anything | AirPods on Windows and macOS | (g) Windows gives apps no such link; on macOS it is not built | | [brands.md](brands.md) |
-| Equalizer, sidetone, prompts and more | Bose QC Earbuds II, Sport Earbuds, QC Earbuds (2020), QC Ultra Earbuds 2 (its equalizer is open), QC Headphones 2 | (a) for the change on that model | the usual recording with the Bose app | the same |
 | Two devices at once | Bose QC Ultra Earbuds, both generations | (b) on the byte | the Bose app switching it off and on: `01 0A` | the same |
 | The same | Bose QC Earbuds (2020), Ultra Open Earbuds | (a) | the same | the same |
-| Sidetone, voice prompts | Bose QC Ultra Earbuds | (a) BudsLink; the maker's app does not say which models have it | the usual recording | the same |
 | Voice prompts | Bose QC45, QC Headphones | (f), and (e): on a QC45 one bit was lost for good | nothing: leave closed | the same |
 | Noise cancelling level | Bose QC Ultra models, QC45, QC Headphones | (e) no effect, or refused without the maker's key | nothing: the mode sets it | the same |
 | Power-off time | Bose QC Headphones | (e) two owners changed it; one pair went away 38 seconds later and nobody knows why | the owner, or a second report that nothing happens | the same |

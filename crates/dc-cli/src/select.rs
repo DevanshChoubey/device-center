@@ -228,7 +228,9 @@ fn bose_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&b.auto_transparency)
         || waiting(&b.sidetone)
         || waiting(&b.voice_prompts)
-        || waiting(&b.auto_power_off))
+        || waiting(&b.auto_power_off)
+        // What else it has is known once every question was asked.
+        || s.awaiting_first_read)
 }
 
 /// Whether a write to a Bose setting waits for the device.
@@ -246,6 +248,8 @@ fn bose_pending(s: &DeviceSnapshot) -> bool {
             || pending(&b.sidetone)
             || pending(&b.voice_prompts)
             || pending(&b.auto_power_off)
+            || b.own.values().any(pending)
+            || b.shortcuts.iter().any(|s| pending(&s.action))
     })
 }
 

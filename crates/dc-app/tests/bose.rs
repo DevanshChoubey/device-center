@@ -144,7 +144,14 @@ fn the_nc700_page_has_a_noise_cancelling_switch_and_level() {
         assert!(rig.has(text), "{text}");
     }
     assert_eq!(rig.sliders().len(), 4, "the level, bass, mid and treble");
-    assert_eq!(rig.drawn_switches().len(), 1, "noise cancelling");
+    // The last one and the shortcut are there because the headphones answered for them (scene `bose-nc700`).
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(
+        titles,
+        ["Noise cancelling", "Remember the noise cancelling level"]
+    );
+    assert_eq!(rig.selected("Shortcut: Battery level"), Some(true));
+    assert_eq!(rig.selected("Shortcut: Spotify"), Some(false));
     assert!(!rig.has("Mode"));
 }
 

@@ -430,7 +430,9 @@ fn bose(setting: BoseSetting) -> bool {
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => false,
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => false,
     }
 }
 

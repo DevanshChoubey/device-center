@@ -13,6 +13,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   saving, and the ways of listening: background music, cinema, voice boost, less leakage. Each is there only when the device itself lists it, and the app names those that nobody is known to have tried on the model.
   Also as `dcx set <device> listed`. Not checked on a real device.
 - Sony LinkBuds Clip: the ten bands and the presets of its equalizer, DSEE and voice messages can be changed; until now they were only shown. Not checked on a real device.
+- Bose: what the shortcut or action button does, and the small switches the headphones or earbuds answer for, such as adaptive volume, touch controls, noticing when they are worn, ringing or vibrating for calls, turning off when upside
+  down or lying still, and keeping the noise cancelling level. Only what the device itself lists is offered. Also as `dcx set <device> bose shortcut` and `bose other`. Not checked on a real device.
+- Bose QuietComfort Earbuds II, QuietComfort Ultra Earbuds (both generations), QuietComfort Earbuds (2020), Sport Earbuds, Ultra Open Earbuds and QuietComfort Headphones (2nd Gen): more can be changed, such as the equalizer, sidetone, auto pause, auto
+  answer and voice prompts, once the device has answered for it. The app says what nobody is known to have tried. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 

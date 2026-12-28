@@ -393,7 +393,9 @@ fn bose(setting: BoseSetting) -> Words {
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => other(),
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => other(),
     }
 }
 

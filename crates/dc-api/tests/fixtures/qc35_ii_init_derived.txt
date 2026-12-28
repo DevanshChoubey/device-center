@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, does not subscribe to notifications, and does not ask for charging or multipoint (docs/bose-id-audit.md)
+# answers: the questions 01 08 to 01 22 and 01 09 are answered with error 4, as a QC35 refuses what it has not (bose/captures/qc35_3.0.3.txt)
 0 out 00 01 01 00
 20 in 00 01 03 00
 42 out 00 05 01 00
@@ -18,3 +19,5 @@
 188 in 01 03 03 05 01 00 00 00 03
 189 out 01 04 01 00
 209 in 01 04 03 01 14
+210 out 01 09 01 00
+211 in 01 09 04 01 04

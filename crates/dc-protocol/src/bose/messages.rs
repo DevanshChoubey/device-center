@@ -14,6 +14,7 @@ use thiserror::Error;
 use super::frame::{Frame, FrameError, Operator, encode};
 use super::guard::{Refusal, check_model, cnc_switch_off, read_off};
 use super::models::{AnrValues, BoseCaps, BoseModel, SidetoneValues};
+use super::own::{self, ACTIONS, Own, Shortcut};
 
 /// Function ids (`CommandType`, `boseBudsConfig.js:38-77`).
 pub mod function {
@@ -35,20 +36,32 @@ pub mod function {
     pub const ANR: u16 = 0x0106;
     /// Equalizer.
     pub const EQ: u16 = 0x0107;
+    /// How a call is told.
+    pub const ALERTS: u16 = 0x0108;
     /// Buttons.
     pub const BUTTONS: u16 = 0x0109;
     /// Multipoint (`DUALCONNECTION`).
     pub const DUAL_CONNECTION: u16 = 0x010A;
     /// Sidetone.
     pub const SIDETONE: u16 = 0x010B;
+    /// The noise cancelling level is kept.
+    pub const KEEP_LEVEL: u16 = 0x010E;
     /// In-ear settings.
     pub const IN_EAR_SETTINGS: u16 = 0x0110;
+    /// Off when it lies still.
+    pub const OFF_WHEN_STILL: u16 = 0x0114;
+    /// Off when it is turned upside down.
+    pub const FLIP_TO_OFF: u16 = 0x0116;
     /// Auto pause.
     pub const AUTO_PAUSE: u16 = 0x0118;
     /// Auto answer.
     pub const AUTO_ANSWER: u16 = 0x011B;
     /// Auto transparency.
     pub const AUTO_TRANSPARENCY: u16 = 0x011D;
+    /// The volume follows the noise around.
+    pub const AUTO_VOLUME: u16 = 0x0120;
+    /// The touch surface.
+    pub const TOUCH_CONTROLS: u16 = 0x0122;
     /// Battery.
     pub const BATTERY: u16 = 0x0202;
     /// Charging state.
@@ -380,6 +393,9 @@ pub struct VoicePrompts {
     pub supported: u32,
     /// Battery announcement: `None` when the device does not report support.
     pub battery_announce: Option<bool>,
+    /// The user may switch the prompts on and off (bit 7 of byte 0, as the vendor's app reads it).
+    #[serde(default)]
+    pub may_switch: bool,
 }
 
 /// A request we send. One variant per GET and SET.
@@ -421,6 +437,10 @@ pub enum Request {
     GetVoicePrompts,
     /// Auto power off GET.
     GetAutoPowerOff,
+    /// What a shortcut does, GET.
+    GetShortcut,
+    /// The switches of one function ([`own::FUNCTIONS`]), GET.
+    GetOwn(u16),
     /// ANR SETGET.
     SetAnr(AnrMode),
     /// Noise-cancelling SETGET.
@@ -463,6 +483,24 @@ pub enum Request {
     },
     /// Auto power off SETGET, minutes.
     SetAutoPowerOff(u8),
+    /// What a shortcut does, SETGET.
+    SetShortcut {
+        /// The button, as reported.
+        button: u8,
+        /// How it is pressed, as reported.
+        press: u8,
+        /// The action, one of [`ACTIONS`].
+        action: u8,
+    },
+    /// A switch, SETGET.
+    SetOwn {
+        /// Which.
+        own: Own,
+        /// On or off.
+        on: bool,
+        /// The switches that are on now, by [`Own::bit`]: one message sets all of a function.
+        kept: u16,
+    },
 }
 
 /// A decoded reply.
@@ -505,6 +543,10 @@ pub enum Message {
     VoicePrompts(VoicePrompts),
     /// Auto power off, minutes.
     AutoPowerOff(u8),
+    /// What a shortcut does.
+    Shortcut(Shortcut),
+    /// Every switch of one function; never empty.
+    Own(Vec<(Own, bool)>),
     /// The notification blocks the device holds.
     Notifications([u8; 4]),
     /// The device answered an ERROR frame for this function.
@@ -601,6 +643,10 @@ fn out_of_range(what: &'static str, raw: impl Into<i32>) -> MessageError {
 pub fn encode_request(request: &Request, model: &BoseModel) -> Result<Vec<u8>, MessageError> {
     let (function, operator, payload) = parts(*request, &model.caps)?;
     check_model(function, operator, model)?;
+    let by_answer = function == function::BUTTONS || own::FUNCTIONS.contains(&function);
+    if by_answer && !own::asked(model, function) {
+        return Err(MessageError::NotOnModel { what: "setting" });
+    }
     if let Request::SetCnc { enabled: false, .. } = request
         && let Some(reason) = cnc_switch_off(model)
     {
@@ -636,6 +682,24 @@ fn parts(request: Request, caps: &BoseCaps) -> Result<(u16, Operator, Vec<u8>), 
         Request::GetAutoTransparency => (f::AUTO_TRANSPARENCY, Operator::Get, vec![]),
         Request::GetVoicePrompts => (f::VOICE_PROMPTS, Operator::Get, vec![]),
         Request::GetAutoPowerOff => (f::AUTO_POWER_OFF, Operator::Get, vec![]),
+        Request::GetShortcut => (f::BUTTONS, Operator::Get, vec![]),
+        Request::GetOwn(function) if own::FUNCTIONS.contains(&function) => {
+            (function, Operator::Get, vec![])
+        }
+        Request::GetOwn(_) => return Err(MessageError::NotOnModel { what: "setting" }),
+        Request::SetShortcut {
+            button,
+            press,
+            action,
+        } => {
+            if !ACTIONS.contains(&action) {
+                return Err(out_of_range("shortcut action", action));
+            }
+            (f::BUTTONS, Operator::SetGet, vec![button, press, action])
+        }
+        Request::SetOwn { own, on, kept } => {
+            (own.function(), Operator::SetGet, own::change(own, on, kept))
+        }
         Request::SetAnr(mode) => {
             let v = caps.anr.ok_or(MessageError::NotOnModel {
                 what: "noise cancelling",
@@ -793,6 +857,9 @@ pub fn request_function(request: &Request) -> u16 {
         Request::GetAutoTransparency | Request::SetAutoTransparency(_) => f::AUTO_TRANSPARENCY,
         Request::GetVoicePrompts | Request::SetVoicePrompts { .. } => f::VOICE_PROMPTS,
         Request::GetAutoPowerOff | Request::SetAutoPowerOff(_) => f::AUTO_POWER_OFF,
+        Request::GetShortcut | Request::SetShortcut { .. } => f::BUTTONS,
+        Request::GetOwn(function) => *function,
+        Request::SetOwn { own, .. } => own.function(),
     }
 }
 
@@ -853,6 +920,9 @@ fn gate(function: u16, model: &BoseModel) -> Gate {
         f::AUTO_TRANSPARENCY => on(c.auto_transparency),
         f::VOICE_PROMPTS => on(c.voice_prompt),
         f::AUTO_POWER_OFF => on(c.auto_power_off.is_some()),
+        _ if function == f::BUTTONS || own::FUNCTIONS.contains(&function) => {
+            on(own::asked(model, function))
+        }
         _ => Gate::NotInTable,
     }
 }
@@ -904,7 +974,11 @@ fn decode_payload(function: u16, p: &[u8], model: &BoseModel) -> Result<Message,
     let len = p.len();
     let first = p.first().copied().unwrap_or(0);
     let flag0 = first & 1 == 1;
+    if own::FUNCTIONS.contains(&function) {
+        return own::read(function, p).map(Message::Own);
+    }
     Ok(match function {
+        f::BUTTONS => Message::Shortcut(own::read_shortcut(p)?),
         f::NOTIFICATIONS => match p {
             // A big-endian list, five bytes on some models (`captures/qc_headphones_1.0.6.txt`):
             // blocks 0 to 31 are its last four.
@@ -1065,6 +1139,7 @@ fn decode_voice(p: &[u8]) -> Result<VoicePrompts, MessageError> {
         language: Language::from_code(b0 & 0x1F),
         supported: u32::from_be_bytes([*s0, *s1, *s2, *s3]),
         battery_announce,
+        may_switch: b0 >> 7 == 1,
     })
 }
 
@@ -1442,6 +1517,7 @@ mod tests {
                 enabled,
                 language,
                 supported: 3,
+                may_switch: false,
                 battery_announce: announce,
             }))
         };

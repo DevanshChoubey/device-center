@@ -346,6 +346,8 @@ fn bose_readings(r: &mut BoseReadings, reason: &str) {
         sidetone,
         voice_prompts,
         auto_power_off,
+        own,
+        shortcuts,
     } = r;
     parts(in_ear, reason);
     one(anr, reason);
@@ -360,6 +362,12 @@ fn bose_readings(r: &mut BoseReadings, reason: &str) {
     one(sidetone, reason);
     one(voice_prompts, reason);
     one(auto_power_off, reason);
+    for reading in own.values_mut() {
+        one(reading, reason);
+    }
+    for shortcut in shortcuts {
+        one(&mut shortcut.action, reason);
+    }
 }
 
 fn gfps_readings(r: &mut GfpsReadings, reason: &str) {

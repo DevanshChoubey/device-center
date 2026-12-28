@@ -905,6 +905,10 @@ Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnot
 "Ways of listening" (background music and its room, cinema, voice boost, less leakage; at most one is on, and the note under the card says so), "Touch and gestures" and "Calls"; "Battery" also has
 "Battery care" and "Power saving". A group is there only when the device lists something of it. A setting that nobody is known to have tried on the model is named in the line under the page.
 
+**Bose, what the device answers for** (2026-12-28). Scenes `bose-own`, `bose-own-wait`, and new rows in `bose-nc700`, `bose` and `bose-qc2`; kit rows only. A new group "Controls" has "Touch controls" and one choice for each button
+("Shortcut", "Left shortcut", "Right shortcut", "Action button") with the way it is pressed under it and only what the device lists as options. The other switches join the groups that were there. No model is left with the scene
+`bose-reads`; the app still has the state.
+
 ## Edifier and Cambridge Audio settings (G138, G139)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/edifier.js`, `brands/cambridge.js`.
@@ -1063,8 +1067,8 @@ Plain words (2026-12-21, asked for by the coordinator): a setting that is only s
 Center only shows it." Where most rows have that reason, the footnote says it once, "Device Center only shows the settings without a
 control on this model. Change them in the Bose app.", and the rows are bare values (scene `bose-reads`). Values from earlier and a lost
 link keep their own footnote, and the rows then keep the reason. Voice prompts that the headphones never confirm say "The
-headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts are
-values on the QuietComfort Ultra Earbuds (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
+headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts were
+values on the QuietComfort Ultra Earbuds until 2026-12-28 (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
 
 ## Sennheiser settings (2026-12-21, gap G137)
 

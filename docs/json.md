@@ -689,6 +689,8 @@ A reading the model lacks is `unsupported` with the reason.
 | `voice_prompts` | `enabled`, `language` (a code such as `en-US`), and `battery_announce` where the device says |
 | `auto_power_off` | `off`, or `after_minutes` |
 | `multipoint`, `auto_answer`, `auto_pause`, `auto_transparency` | On or off |
+| `adaptive_volume`, `keep_level`, `touch_controls`, `ring_for_calls`, `vibrate_for_calls`, `notice_when_worn`, `pause_when_taken_off`, `answer_by_wearing`, `let_sound_in`, `off_when_upside_down`, `off_when_still` | On or off. Only what the device answers for. Added 2026-12-28 |
+| `shortcut`, `shortcut_left`, `shortcut_right` | What the button does, such as `voice assistant`, `battery level` or `nothing`; `{"unknown": n}` for one we do not know. Only what the device answers for. Added 2026-12-28 |
 
 ### Other Google Fast Pair devices
 

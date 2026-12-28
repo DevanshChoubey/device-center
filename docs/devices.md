@@ -270,20 +270,20 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
-| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, spatial audio, auto pause, auto answer and auto transparency changed in the app (G132) and `dcx`; shown only: noise cancelling level, sidetone, multipoint, voice prompts |
-| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode and equalizer changed in the app (G132) and `dcx`; shown only: noise cancelling level, sidetone, auto pause, auto answer, multipoint, voice prompts |
-| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, spatial audio, sidetone, auto pause, auto answer, multipoint, voice prompts and auto power off changed in the app (G132) and `dcx`; shown only: noise cancelling level |
-| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone, auto pause, auto answer and multipoint changed in the app (G132) and `dcx`; shown only: noise cancelling level, voice prompts |
-| Headphones | Bose | Noise Cancelling Headphones 700 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling (on, off and its level), equalizer, sidetone and auto power off changed in the app (G132) and `dcx`; shown only: multipoint |
-| Headphones | Bose | QuietComfort 45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode, equalizer, sidetone and multipoint changed in the app (G132) and `dcx`; shown only: noise cancelling level, voice prompts |
-| Headphones | Bose | QuietComfort Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone and multipoint changed in the app (G132) and `dcx`; shown only: noise cancelling level, voice prompts, auto power off |
-| Earbuds | Bose | QuietComfort Earbuds (2020) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling level and mode changed in the app (G132) and `dcx`; shown only: equalizer, sidetone, multipoint, voice prompts |
-| Earbuds | Bose | Ultra Open Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer and mode changed in the app (G132) and `dcx`; shown only: multipoint, voice prompts |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, spatial audio, auto pause, auto answer, auto transparency, sidetone and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level, multipoint |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode, equalizer, sidetone, auto pause, auto answer and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level, multipoint |
+| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, spatial audio, sidetone, auto pause, auto answer, multipoint, voice prompts and auto power off changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level |
+| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone, auto pause, auto answer and multipoint changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level, voice prompts |
+| Headphones | Bose | Noise Cancelling Headphones 700 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling (on, off and its level), equalizer, sidetone and auto power off changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: multipoint |
+| Headphones | Bose | QuietComfort 45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode, equalizer, sidetone and multipoint changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level, voice prompts |
+| Headphones | Bose | QuietComfort Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone and multipoint changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: noise cancelling level, voice prompts, auto power off |
+| Earbuds | Bose | QuietComfort Earbuds (2020) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling level, mode, equalizer, sidetone and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: multipoint |
+| Earbuds | Bose | Ultra Open Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: multipoint |
 | Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling, voice prompts and auto power off changed in the app (G132) and `dcx` |
-| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling, sidetone, voice prompts and auto power off changed in the app (G132) and `dcx` |
-| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; settings shown in the app (G132) and `dcx`, none changed |
-| Earbuds | Bose | Sport Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer and voice prompts shown in the app (G132) and `dcx`, none changed |
-| Headphones | Bose | QuietComfort Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode changed in the app (G132) and `dcx` |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling, sidetone, voice prompts and auto power off changed in the app (G132) and `dcx`, and its action button |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, sidetone, auto pause, auto answer, auto transparency and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for; shown only: mode, noise cancelling level |
+| Earbuds | Bose | Sport Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer and voice prompts changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for |
+| Headphones | Bose | QuietComfort Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode, equalizer and sidetone changed in the app (G132) and `dcx`, and the shortcut and small switches it answers for |
 | Earbuds | Bose | Ultra Open Earbuds (2nd Gen), Sport Open Earbuds, Sport Open Earbuds (2025) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; battery and firmware only |
 | Earbuds | Bose | SoundSport, SoundSport Pulse, SoundSport Free, QuietControl 30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | vivo | TWS 4, TWS 5 Hi-Fi | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` |
@@ -675,12 +675,10 @@ against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [b
 
 - 21 models are recognised by the Bose service and a modalias `v009Ep<id>d` naming one of them. Battery and firmware
   are read on 17; the four oldest are sent nothing. Charging is read on the headphones except the QC35 and QC35 II.
-- A setting is changed only where two separate sources show it on that model. The others are
-  shown, with the reason. On most models the mode sets the noise cancelling level: choose a mode instead.
-- The sidetone and voice prompts of the QuietComfort Ultra Earbuds are only shown again: no source shows a pair accepting
-  the change.
+- A setting is changed where two separate sources show it on that model, or, since 2026-12-28, where Bose's app writes it to every
+  model and the device has answered for it. The others are shown, with the reason. On most models the mode sets the noise cancelling level: choose a mode instead.
 - The QC35 and QC35 II have no multipoint switch. `QC35SE.js` upstream is the QuietComfort 35 II.
-- Not ported: audio-mode lists, names and editing, buttons and gestures, device management
+- Not ported: audio-mode lists, names and editing, device management
   (connect, disconnect, remove, routing, pairing mode), serial number. See
   [m1-follow-ups.md](m1-follow-ups.md).
 - On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and

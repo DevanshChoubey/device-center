@@ -14,6 +14,7 @@ mod address;
 pub mod airpods;
 pub mod alerts;
 mod bose_offer;
+mod bose_own;
 mod bose_snapshot;
 pub mod buds_trials;
 
@@ -22,11 +23,16 @@ pub mod bose {
     pub use crate::bose_offer::{
         BoseFeature, BoseSupport, bose_asks_first, bose_auto_power_off_minutes, bose_change_off,
         bose_eq_read_at, bose_highest_noise_cancelling_level, bose_languages, bose_named_modes,
-        bose_offered_modes, bose_reports_in_ear, bose_support,
+        bose_offered_modes, bose_prompt_switch_off, bose_reports_in_ear, bose_support,
+    };
+    pub use crate::bose_own::{
+        bose_action, bose_button, bose_own_key, bose_own_shown, bose_own_title, bose_press,
+        bose_shortcut_changes,
     };
     pub use crate::bose_snapshot::{
-        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
+        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, BoseShortcut, Cnc, EqBand,
+        Language, Own, Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+        bose_highest_mode,
     };
     /// Why a setting is only shown on a model: no real device was shown taking the change there. The
     /// reason of [`BoseSupport::ReadOnly`] for it, so a page where most settings have it can say it

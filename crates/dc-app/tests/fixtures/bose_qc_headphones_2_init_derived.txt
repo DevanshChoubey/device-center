@@ -1,10 +1,11 @@
 # provenance: derived-upstream
-# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one but for the mode), commit c7d169b
+# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one but for the mode, the equalizer and the sidetone), commit c7d169b
 # model: QuietComfort Headphones (2nd Gen)
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, and subscribes notification block 2 and not block 4 (docs/bose-id-audit.md)
 # mode: derived-doc, `1f 03 01 00` and its answer `1f 03 03 01 slot`, read 2026-12-25: airvzxf/audiovek e8ec809 docs/protocol.md L1860-1870 (a real pair)
+# answers: the questions 01 08 to 01 22 and 01 09 are answered with error 4, as a QC35 refuses what it has not (bose/captures/qc35_3.0.3.txt)
 0 out 09 02 02 05 01 80 00 02 27
 20 in 09 02 03 04 80 00 02 27
 21 out 00 05 01 00
@@ -13,5 +14,25 @@
 62 in 02 02 03 04 3c 00 00 00
 63 out 02 05 01 00
 83 in 02 05 03 01 01
-84 out 1f 03 01 00
-104 in 1f 03 03 01 00
+84 out 01 07 01 00
+104 in 01 07 03 0c f6 0a 00 00 f6 0a 00 01 f6 0a 00 02
+105 out 1f 03 01 00
+125 in 1f 03 03 01 00
+126 out 01 0b 01 00
+146 in 01 0b 03 03 01 02 0f
+147 out 01 08 01 00
+148 in 01 08 04 01 04
+148 out 01 0e 01 00
+149 in 01 0e 04 01 04
+149 out 01 10 01 00
+150 in 01 10 04 01 04
+150 out 01 14 01 00
+151 in 01 14 04 01 04
+151 out 01 16 01 00
+152 in 01 16 04 01 04
+152 out 01 20 01 00
+153 in 01 20 04 01 04
+153 out 01 22 01 00
+154 in 01 22 04 01 04
+154 out 01 09 01 00
+155 in 01 09 04 01 04

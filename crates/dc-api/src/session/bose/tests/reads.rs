@@ -126,6 +126,7 @@ async fn qc_ultra_earbuds_init_reads_every_value() {
                 enabled: true,
                 language: Language::EnglishUs,
                 supported: 3,
+                may_switch: false,
                 battery_announce: Some(false)
             },
             snapshot_at(314)
@@ -191,6 +192,7 @@ async fn qc35_ii_init_reads_every_value() {
                 enabled: false,
                 language: Language::EnglishUs,
                 supported: 3,
+                may_switch: false,
                 battery_announce: None
             },
             snapshot_at(188)
@@ -211,13 +213,13 @@ async fn qc35_ii_init_reads_every_value() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn headphones_with_one_setting_read_the_mode_battery_and_firmware_only() {
+async fn headphones_with_three_settings_read_only_those() {
     let mut h = start(QCH2, BoseModelId::QcHeadphones2, None).await;
     let s = h
-        .until("the mode", |s| {
+        .until("the sidetone", |s| {
             s.bose
                 .as_ref()
-                .is_some_and(|b| b.audio_mode.value().is_some())
+                .is_some_and(|b| b.sidetone.value().is_some())
         })
         .await;
     assert_eq!(
@@ -249,13 +251,13 @@ async fn headphones_with_one_setting_read_the_mode_battery_and_firmware_only() {
                 index: 0,
                 name: Some("Quiet")
             },
-            snapshot_at(104)
+            snapshot_at(125)
         )
     );
-    assert_eq!(b.eq, unsupported(name));
+    assert_eq!(b.eq.value().unwrap().shown().len(), 3);
     assert_eq!(b.spatial, unsupported(name));
     assert_eq!(b.multipoint, unsupported(name));
-    assert_eq!(b.sidetone, unsupported(name));
+    assert_eq!(b.sidetone, confirmed(Sidetone::Medium, snapshot_at(146)));
     assert_eq!(b.voice_prompts, unsupported(name));
     assert_eq!(b.auto_power_off, unsupported(name));
     h.at(1_000).await;
