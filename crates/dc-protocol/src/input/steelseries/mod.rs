@@ -1,7 +1,7 @@
 //! `SteelSeries` mice and keyboards: batteries, and what a few are set to.
 //!
 //! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
-//! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). An Apex Pro has its own set of commands ([`analog`]). Which question a model takes
+//! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). An Apex Pro has its own set of commands (`analog.rs`). Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`], and what its buttons do in
 //! [`buttons`]. What cannot be read back, and the command that saves, are in `unread`; a Rival 3 Gen 2 stores its DPI
 //! without that.
