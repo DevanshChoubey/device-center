@@ -15,6 +15,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
   - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
   - The same in `dcx headset set`: `band`, `bluetooth-band`, `microphone-band`, `microphone-level`, `surround`, `mute-light`, `line-out`, `stream-main`, `screen-brightness`, `screen-off`, `home-screen`, `strips`, `logo`.
+- SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
+  says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- SteelSeries Apex Pro TKL (2023) and Apex Pro TKL Gen 3: "Send" how deep all keys must go, and rapid trigger for all keys. The keyboard does not say whether it took it, and has its stored values again when it is unplugged. Also as `dcx input send`.
+  The Apex Pro TKL Gen 3 is new in Device Center: what its keys do is read and changed. Not checked on a real device.
 
 ## 0.1.31
 

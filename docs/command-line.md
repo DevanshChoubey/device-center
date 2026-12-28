@@ -26,6 +26,7 @@ dcx input try <id-or-name>        # what is not certain on this model: try it, t
 dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
 dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
+dcx input send <id-or-name> depth 1.8            # all magnetic keys of an Apex Pro TKL (2023) or Gen 3; also rapid-trigger on
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change

@@ -1272,8 +1272,12 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 184D (cable only) | Prime Mini | has none | report rate, **changed; nobody was seen to do it** | none |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
-| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**; depth and rapid trigger of all keys: "Send" | see "Apex Pro TKL (2023)" below |
+| 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it**; depth and rapid trigger of all keys: "Send" | as the 1628: see below, and [try-it.md](try-it.md) |
+| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
+| 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same; **on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
+| 1626; 1630, 1632 | Apex Pro Mini Wireless by cable; Apex Pro TKL Wireless | yes | none | nobody named for the battery. The command: the maker's description of its wireless keyboards (Ven0m0/steelseriesgg-rs `15572915` `docs/development/gg-keyboard-apis.md` L140-L142); the answer: steelmc `c3555bcf` `devices/families/keyboards.json` |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
 **Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
@@ -1405,9 +1409,39 @@ never changed. Without a pause after the question an answer can miss its end (Op
 refuses it. The change is in the working memory; the keyboard stores that when its own menu is used, so the page says that it *can* forget it. The keys only a tall Enter has (`32`, `64`) and the Japanese ones are left
 out, because it was not asked which it is.
 
+**The Apex Pro TKL Gen 3 (1642)** is asked and changed the same way. The maker's description of it includes that of the 1628 (Ven0m0/steelseriesgg-rs `15572915` `.claude/rules/experimental-protocol.md` L39), its firmware 1.19.7 has the same commands
+(`docs/development/firmware-notes.md` L299, L305; HallJoy above, from the same firmware), and its interface is 1 (steelmc `c3555bcf` `devices/udev/70-steelmc-devices.rules` L126-L127). Nobody is known to have read or changed a key of a real one.
+
 **Five profiles.** The keyboard stores five, each with its own keys (mdapex `DESIGN.md` L15-L18), and one can be chosen on it (L380). mdapex switches with `B2 n` and hears of a switch as an event; neither it nor steelseriesgg-rs has a question for the
 profile in use. So the app keeps with the copy what it changed. A key that does neither what it did in the copy nor what it was changed to here makes the whole map one of another profile, or of another program: nothing is changed or put back then, and the page says why.
 Not covered: a profile whose keys are the same as those of the changed one, key for key.
+
+#### Apex Pro: 1640, 1610 and 1614
+
+Read 2026-12-28, facts only: milescoviello/steelmc `c3555bcf` (MIT), `apex-analog/README.md` L414-L488, `src/commands.rs`, `src/keyboard.rs` and the recorded bytes in `tests/keyboard.json`. Its author read the handler of each command in the
+firmware 4.16.8 (**official**), and changed, read back and felt these on a real Apex Pro Gen 3; an owner of an Apex Pro (1610) says that depth and rapid trigger work there (its issue 130). It says that the TKL (1614) runs the same code, and that nobody has
+tried it. Ven0m0/steelseriesgg-rs `15572915` has the same numbers from the maker's app (`docs/development/gg-keyboard-apis.md` L202-L218).
+
+Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a number. An answer does not name its question, only the keys that were asked about.
+
+| Bytes | Meaning |
+| :--- | :--- |
+| `E3 00 n`, then `key 0 0 0 0 0` for each, 10 at most | what these keys do in the normal layer: `key does a b c d`, as on the Apex Pro TKL (2023) |
+| `63 00 n`, then `key does a b c d` | sets them |
+| `B1 n`, then `key 0 0` | where a key counts as pressed and as let go, in 255ths of its way: `key press release` |
+| `31 n`, then `key press release` | sets them; it does nothing to the left Windows key |
+| `B2 n`, `32 n`, then `key mode` | 2 is rapid trigger, 0 none; another mode is shown as none and stays as it is |
+| `B4 n`, `34 n`, then `key tenths` | how far a key moves for rapid trigger, down and up, 1 to 40 tenths of a millimetre; from here 2.0 mm at most |
+
+- **Depth.** The 255ths are no even steps. For each tenth of a millimetre from 0.1 to 4.0 we send the pair that the maker's app sends (captured from it by OpenGG, in steelseriesgg-rs `src/devices/keyboards/apex_pro_2024_profile.rs` L89-L130). The
+  curve in the firmware (steelmc `src/curve.rs` L8-L29) has the same places up to 3.0 mm. **They disagree by one step on what a depth is called:** steelmc sends 34 for 1.4 mm, the maker's app 31. We follow the app. A depth that is no pair of the app is
+  not shown, and goes back as it was.
+- **Only the firmware 4.16.8.** Asking for the version (`90`) is on our never-sent list, so the version of the USB device decides, as in the source: `0416`. With another one, or where the system does not tell, nothing is sent and the page says why.
+  **Weak:** `0416` says 4.16, not the last 8.
+- **Gone without power.** Nothing here is stored. `09` would write over one of the five stored sets of settings, whose number the keyboard does not check: it is never sent.
+- **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
+- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner. Protection Mode (`35` to `37`) and
+  the second press (`33`) have no page yet.
 
 ### Never sent
 
