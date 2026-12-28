@@ -232,7 +232,7 @@ pub struct HidCaps {
     /// What is in its reports, in, out and feature: usage page, and the first and last usage. The two are the same for one usage.
     pub usages: Vec<(u16, u16, u16)>,
     /// The version of the device, on USB its `bcdDevice`. derived-doc: MicrosoftDocs/windows-driver-docs-ddi, `hidsdi/ns-hidsdi-_hidd_attributes.md`:
-    /// `VersionNumber` "specifies the manufacturer's revision number for a HIDClass device".
+    /// `VersionNumber` "specifies the manufacturer's revision number for a `HIDClass` device".
     pub version: Option<u16>,
 }
 

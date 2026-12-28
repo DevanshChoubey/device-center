@@ -460,9 +460,10 @@ def steelseries(root):
     if not apex:
         raise Unreadable("input/steelseries/apex.rs: no product id")
     body = re.sub(r"//.*$", "", text, flags=re.M).split("pub static MODELS: &[Model] = &[")[-1].split("\n];")[0]
-    body = body.replace("apex::PRODUCT", apex[1])
-    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
-    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard)\(", body)):
+    third = re.search(r"pub(?:\(\w+\))? const GEN_3: u16 = (0x[0-9A-F]{4});", read(root, f"{PROTOCOL}/input/steelseries/apex.rs"))
+    body = body.replace("apex::PRODUCT", apex[1]).replace("apex::GEN_3", third[1] if third else "apex::GEN_3")
+    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard|analog)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
+    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard|analog)\(", body)):
         raise Unreadable(f"{path}: not every entry could be read")
     states = {}
     for row in table(section(read(root, AUDIT), "## SteelSeries", AUDIT), ("USB ids (receiver, cable)", "Model"), AUDIT):

@@ -1275,7 +1275,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**; depth and rapid trigger of all keys: "Send" | see "Apex Pro TKL (2023)" below |
 | 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it**; depth and rapid trigger of all keys: "Send" | as the 1628: see below, and [try-it.md](try-it.md) |
 | 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
-| 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same; **on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
+| 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same, **changed; on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1626; 1630, 1632 | Apex Pro Mini Wireless by cable; Apex Pro TKL Wireless | yes | none | nobody named for the battery. The command: the maker's description of its wireless keyboards (Ven0m0/steelseriesgg-rs `15572915` `docs/development/gg-keyboard-apis.md` L140-L142); the answer: steelmc `c3555bcf` `devices/families/keyboards.json` |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |

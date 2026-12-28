@@ -30,9 +30,9 @@ impl Write {
             Self::Keys(keys) => keys
                 .iter()
                 .all(|k| can_change(k.position) && may_write(k.block)),
-            Self::Depths(keys) => keys.iter().all(Key::depth_can_be_set),
-            Self::Modes(keys) => keys.iter().all(Key::mode_can_be_set),
-            Self::Moves(keys) => keys.iter().all(Key::moves_can_be_set),
+            Self::Depths(keys) => keys.iter().all(|k| k.depth_can_be_set()),
+            Self::Modes(keys) => keys.iter().all(|k| k.mode_can_be_set()),
+            Self::Moves(keys) => keys.iter().all(|k| k.moves_can_be_set()),
         }
     }
 }
@@ -240,12 +240,12 @@ fn writes(to: &Values, now: &Values) -> Vec<Write> {
     };
     let depths = differ(|a, b| (a.press, a.release) == (b.press, b.release));
     let moves = differ(|a, b| a.moves == b.moves);
-    let modes = differ(|a, b| a.mode == b.mode);
+    let rapid = differ(|a, b| a.mode == b.mode);
     let mut all = Vec::new();
     all.extend(keys.chunks(MANY_KEYS).map(|k| Write::Keys(k.to_vec())));
     all.extend(depths.chunks(MANY).map(|k| Write::Depths(k.to_vec())));
     all.extend(moves.chunks(MANY).map(|k| Write::Moves(k.to_vec())));
-    all.extend(modes.chunks(MANY).map(|k| Write::Modes(k.to_vec())));
+    all.extend(rapid.chunks(MANY).map(|k| Write::Modes(k.to_vec())));
     all
 }
 
@@ -258,9 +258,9 @@ pub(super) fn back(old: &Values, now: &Values) -> Asked {
     for report in &mut reports {
         match report {
             Write::Keys(_) => {}
-            Write::Depths(keys) => keys.retain(Key::depth_can_be_set),
-            Write::Modes(keys) => keys.retain(Key::mode_can_be_set),
-            Write::Moves(keys) => keys.retain(Key::moves_can_be_set),
+            Write::Depths(keys) => keys.retain(|k| k.depth_can_be_set()),
+            Write::Modes(keys) => keys.retain(|k| k.mode_can_be_set()),
+            Write::Moves(keys) => keys.retain(|k| k.moves_can_be_set()),
         }
     }
     reports.retain(|r| match r {

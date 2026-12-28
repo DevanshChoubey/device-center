@@ -31,9 +31,9 @@ struct Keyboard(Arc<Mutex<State>>);
 
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
-        self.asked += 1;
+        self.asked = self.asked.saturating_add(1);
         let command = frame[1];
-        let (rest, each, at) = match command & 0x7F {
+        let (rest, each, at): (_, usize, usize) = match command & 0x7F {
             0x63 => (&frame[3..], 5, 0),
             0x31 => (&frame[2..], 2, 5),
             0x32 => (&frame[2..], 1, 7),
@@ -41,8 +41,11 @@ impl State {
             other => panic!("{other:02x}"),
         };
         let mut answer = vec![0];
-        for field in rest[1..].chunks(each + 1).take(rest[0].into()) {
-            let key = &mut self.keys[usize::from(field[0])][at..at + each];
+        for field in rest[1..]
+            .chunks(each.saturating_add(1))
+            .take(rest[0].into())
+        {
+            let key = &mut self.keys[usize::from(field[0])][at..][..each];
             if command & 0x80 == 0 {
                 key.copy_from_slice(&field[1..]);
             } else {

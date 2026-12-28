@@ -139,25 +139,25 @@ impl Key {
     }
 
     /// Its depth in tenths of a millimetre, when it is one of the maker's.
-    fn tenths(&self) -> Option<u16> {
+    fn tenths(self) -> Option<u16> {
         let at = STEPS.iter().position(|s| *s == (self.press, self.release));
         u16::try_from(at?.saturating_add(1)).ok()
     }
 
     /// Whether its depth may be sent: one of the maker's, or one it had, which can be of the keyboard's own menu.
-    pub(super) fn depth_can_be_set(&self) -> bool {
+    pub(super) fn depth_can_be_set(self) -> bool {
         has_sensor(self.number) && self.press > 0 && self.release > 0 && self.release <= self.press
     }
 
-    pub(super) fn mode_can_be_set(&self) -> bool {
+    pub(super) fn mode_can_be_set(self) -> bool {
         has_sensor(self.number) && [0, RAPID].contains(&self.mode)
     }
 
-    pub(super) fn moves_can_be_set(&self) -> bool {
+    pub(super) fn moves_can_be_set(self) -> bool {
         has_sensor(self.number) && (1..=FARTHEST).contains(&self.moves)
     }
 
-    pub(super) fn is_rapid(&self) -> bool {
+    pub(super) fn is_rapid(self) -> bool {
         self.mode == RAPID
     }
 
@@ -166,7 +166,7 @@ impl Key {
     }
 
     /// In the numbers that the rest of this program has for magnetic keys, which are those of another maker.
-    fn raw(&self) -> RawDepth {
+    fn raw(self) -> RawDepth {
         let (count, per_mm, steps) = match self.tenths() {
             Some(tenths) => {
                 let moves = u16::from(self.moves).saturating_mul(100);
@@ -263,7 +263,7 @@ impl Values {
     }
 
     pub(super) fn raw_depths(&self) -> Vec<RawDepth> {
-        self.keys.iter().map(Key::raw).collect()
+        self.keys.iter().map(|k| k.raw()).collect()
     }
 
     pub(super) fn reading(&self, analog: &Analog) -> KeyReading {
@@ -355,7 +355,7 @@ pub(in crate::input) fn is_whole(
         && places.eq(numbers(analog).into_iter().map(|k| (LAYER, k)))
         && raw.iter().all(|k| matches!(k.block, [.., 0, 0]))
         && keys.iter().map(|k| k.number).eq(sensors())
-        && keys.iter().map(Key::raw).eq(depths.iter().copied())
+        && keys.iter().map(|k| k.raw()).eq(depths.iter().copied())
 }
 
 /// How the keys of a copy react, without what they do.

@@ -117,7 +117,7 @@ impl Board {
             if let Some(answer) = next.frame.and_then(|f| self.respond(f.bytes())) {
                 self.waiting.push(answer);
                 if self.slow > 0 {
-                    self.slow -= 1;
+                    self.slow = self.slow.saturating_sub(1);
                     dialog.answer(&[]);
                     continue;
                 }
@@ -131,10 +131,11 @@ impl Board {
     }
 
     fn read(&mut self, product: u16) -> KeyReading {
-        match self.run(read(model(product), 0, (0x1038, product)).unwrap()) {
-            KeyOutcome::Read(reading) => reading,
-            other => panic!("{other:?}"),
-        }
+        let outcome = self.run(read(model(product), 0, (0x1038, product)).unwrap());
+        let KeyOutcome::Read(reading) = outcome else {
+            panic!("{outcome:?}");
+        };
+        reading
     }
 
     fn depths(&mut self, product: u16, keys: &[u8], to: DepthChange) -> KeyOutcome {
@@ -147,14 +148,14 @@ impl Board {
 }
 
 fn confirmed(outcome: KeyOutcome) -> KeyReading {
-    match outcome {
-        KeyOutcome::Confirmed(reading) => reading,
-        other => panic!("{other:?}"),
-    }
+    let KeyOutcome::Confirmed(reading) = outcome else {
+        panic!("{outcome:?}");
+    };
+    reading
 }
 
 fn mm(tenths: u16) -> DepthChange {
-    DepthChange::To(PressDepth(tenths * 10))
+    DepthChange::To(PressDepth(tenths.saturating_mul(10)))
 }
 
 /// What of a report is not 0 at the end.
@@ -272,7 +273,7 @@ fn another_firmware_is_asked_nothing() {
             matches!(outcome, KeyOutcome::Refused(NotChanged::ReadOnly(_))),
             "{outcome:?}"
         );
-        assert!(board.asked.is_empty());
+        assert_eq!(board.asked, Vec::<u8>::new());
     }
 }
 
