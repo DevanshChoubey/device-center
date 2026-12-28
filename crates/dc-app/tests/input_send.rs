@@ -77,6 +77,22 @@ fn choosing_sends_nothing_and_sending_marks_nothing() {
     assert_eq!(sent(&fake), [RATE]);
 }
 
+// A Rival 5 tells its report rate and not its DPI.
+#[test]
+fn a_mouse_that_says_only_some_has_the_rest_below() {
+    let mut rival = mouse();
+    rival.ids = (0x1038, 0x183C);
+    let (mut rig, _) = page(rival);
+    rig.resize(1140.0, 2400.0, 1.0);
+    rig.advance_ms(100);
+    assert!(says(
+        &rig,
+        "This mouse does not say everything it is set to."
+    ));
+    assert!(says(&rig, "Takes the place of all DPI steps"));
+    assert!(!says(&rig, "never says how it is set"));
+}
+
 #[test]
 fn what_could_not_be_sent_says_why() {
     let (mut rig, fake) = page(aerox());

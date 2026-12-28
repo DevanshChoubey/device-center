@@ -64,6 +64,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "apps/engine/install/deviceSpecifications/rival-3-v2.lisp",
     },
     Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/steelseries/rival-5.ts",
+        app: "SteelSeries GG 121.0.0",
+        place: "rival-5.lisp",
+    },
+    Official {
         starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/aerox-3-wireless-gen2.ts",
         app: "SteelSeries GG 121.0.0",
         place: "apps/engine/install/deviceSpecifications/aerox_3_wireless_gen2_mouse.lisp, _dongle.lisp and _shared.lisp",

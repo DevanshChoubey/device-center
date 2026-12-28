@@ -322,8 +322,8 @@ fn a_mouse_without_a_battery_is_only_there() {
     let (found, _) = play_with(0x1870, &[input(&[0xAB, 1])]);
     assert_eq!((found.presence, found.percent), (Presence::On, None));
     assert!(!has_battery(known(0x1870)));
-    // With the Prime Mini, the Apex 3 TKL, the two of `apex` and the three of `analog`.
-    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 8);
+    // With the Prime Mini, the six older mice with a cable, the Apex 3 TKL, the two of `apex` and the three of `analog`.
+    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 14);
 }
 
 #[test]

@@ -61,6 +61,8 @@ const WIRED: u8 = 7;
 const ZONES: u8 = 8;
 const KEYS: u8 = 9;
 const ANALOG: u8 = 10;
+/// Nothing is asked: no source has a question that it answers.
+const SILENT: u8 = ANALOG;
 
 static WAYS: [Way; 11] = [
     asked(BATTERY, Layout::Steps { charging: false }),
@@ -130,6 +132,14 @@ const fn keyboard(product: u16, name: &'static str, plug: Plug, variant: u8) -> 
     }
 }
 
+/// Its settings are on the first interface, where the mouse itself is, too ([`super::keys_not_known`]).
+const fn rival_5(product: u16, name: &'static str) -> Model {
+    Model {
+        interface: 0,
+        ..model(product, name, Plug::Cable, WIRED)
+    }
+}
+
 /// Its interface: `Ven0m0/steelseriesgg-rs` 15572915, `docs/development/apex-pro-2024-slot-edit.md` L30-L32 (a capture of the maker's app).
 const fn analog(product: u16, name: &'static str) -> Model {
     Model {
@@ -174,6 +184,14 @@ pub static MODELS: &[Model] = &[
     model(0x1870, "Rival 3 Gen 2", Plug::Cable, WIRED),
     // The interface: rivalcfg 189ff05f, `rivalcfg/devices/prime_mini.py` L9-L10.
     model(0x184D, "Prime Mini", Plug::Cable, WIRED),
+    // The two numbers of one mouse, before and after its firmware 0.37, and its interface: rivalcfg 189ff05f, `rivalcfg/devices/rival3.py` L7-L18.
+    model(0x1824, "Rival 3", Plug::Cable, SILENT),
+    model(0x184C, "Rival 3", Plug::Cable, SILENT),
+    // `aerox3.py` and `aerox5.py` there, L7-L12; the usage: OpenRGB 04aeccb4, `SteelSeriesControllerDetect.cpp` L479, L486, L514, also of the next.
+    model(0x1836, "Aerox 3", Plug::Cable, SILENT),
+    model(0x1850, "Aerox 5", Plug::Cable, SILENT),
+    rival_5(0x183C, "Rival 5"),
+    rival_5(0x183E, "Rival 5 Destiny 2 Edition"),
     Model {
         interface: 2,
         ..model(0x1880, "Rival Pro", Plug::Receiver, BASE)

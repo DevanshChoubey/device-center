@@ -160,15 +160,18 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
         return None;
     }
     let (it, on) = (word(s), s.state == InputState::On);
-    let beside = offers
-        .iter()
-        .any(|o| matches!(o.what, Unread::PressDepth | Unread::RapidTrigger));
+    let has = |wanted: &[Unread]| offers.iter().any(|o| wanted.contains(&o.what));
+    let keys = has(&[Unread::PressDepth, Unread::RapidTrigger]);
+    // One that never says anything has its report rate here, too.
+    let beside = keys || !has(&[Unread::PollingRate]);
     Some(UnreadPage {
         beside,
         banner: Banner {
             warn: false,
-            title: if beside {
+            title: if keys {
                 format!("This {it} does not say how its keys react.")
+            } else if beside {
+                format!("This {it} does not say everything it is set to.")
             } else {
                 format!("This {it} never says how it is set.")
             },

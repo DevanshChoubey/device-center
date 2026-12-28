@@ -333,10 +333,10 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
+        Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Razer
         | Family::RongYuan
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
@@ -370,11 +370,11 @@ pub fn through_helper(model: &Model) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Atk
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
@@ -384,10 +384,21 @@ pub fn keys_not_known(model: &Model) -> bool {
 }
 
 /// Whether nothing is asked of `model` to see that it is there, so that it is not opened for that either. Every program that has such a keyboard open can
-/// get what another one asked it: how deep each key is.
+/// get what another one asked it: how deep each key is. Nor is there a question that the older mice of `SteelSeries` with a cable answer.
 #[must_use]
 pub fn opened_only_for_settings(model: &Model) -> bool {
-    matches!(model.family, Family::Wooting | Family::MchoseHe) || steelseries::analog::is(model)
+    match model.family {
+        Family::Wooting | Family::MchoseHe => true,
+        Family::SteelSeries => steelseries::is_silent(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Mchose => false,
+    }
 }
 
 /// Whether every program that may open the interface with the settings of `model` can ask there how deep each key is now, and so see what is typed. Device

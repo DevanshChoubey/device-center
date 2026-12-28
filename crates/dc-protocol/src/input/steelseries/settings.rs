@@ -8,7 +8,7 @@
 //! | Rival 3 Gen 2 | `AB` | the report rate: 1 to 4 are 1000, 500, 250 and 125 Hz |
 //! | the same | `B4` | count, active, then five times the sensor value left-right and the one forward-back |
 //! | the same | `A3` | the brightness in percent |
-//! | Prime Mini | `AB` | the same report rate |
+//! | Prime Mini, Rival 5 | `AB` | the same report rate |
 //! | Aerox 3 Wireless Gen 2 | `ED`, `AD` by cable | count, active, then five times left-right, forward-back (16 bits each), lift |
 //! | the same | `EB`, `AB` by cable | the report rate by radio, the one by cable: 0 to 5 are 4000 to 125 Hz |
 //! | Aerox 9 Wireless | `ED`, `AD` by cable | count, active, then five sensor values |
@@ -292,7 +292,7 @@ fn seconds(bytes: &[u8]) -> Option<u16> {
 fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
     let new = |has: &Has| match model.product {
         // The mice of the same rows were changed: `docs/input-id-audit.md`.
-        0x1872 | 0x1874 | 0x1876 | 0x184D => true,
+        0x1872 | 0x1874 | 0x1876 | 0x184D | 0x183C | 0x183E => true,
         0x1892 => matches!(has, Has::Gen2Rate(_)),
         CORE_PRODUCT => matches!(has, Has::CoreBrightness),
         _ => false,
@@ -340,7 +340,7 @@ enum Has {
 fn has(model: &Model) -> &'static [Has] {
     match model.product {
         CORE_PRODUCT => &[Has::Rate, Has::CoreStages, Has::CoreBrightness],
-        0x184D => &[Has::Rate],
+        0x184D | 0x183C | 0x183E => &[Has::Rate],
         0x1890 => &[Has::Gen2Stages(By::Receiver), Has::Gen2Rate(By::Receiver)],
         0x1892 => &[Has::Gen2Stages(By::Cable), Has::Gen2Rate(By::Cable)],
         0x1858 => &[
@@ -793,8 +793,8 @@ fn sensor(slot: &[u8]) -> Result<Dpi, ReadError> {
     Ok(Dpi { x: dpi, y: dpi })
 }
 
-/// The sensor value of a Rival 3 Gen 2 for a resolution.
-fn core_value(dpi: u16) -> Option<u8> {
+/// The sensor value of a Rival 3 Gen 2 for a resolution, and of a Rival 3 and an Aerox 3.
+pub(super) fn core_value(dpi: u16) -> Option<u8> {
     let (lowest, _, step) = CORE_DPI;
     let at = dpi.checked_sub(lowest)?.checked_div(step)?;
     let value = CORE.get(usize::from(at)).copied();

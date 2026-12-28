@@ -177,6 +177,17 @@ macro_rules! analog_readme {
         )
     };
 }
+macro_rules! rival_5 {
+    ($at:literal) => {
+        at!(
+            "OpenMouse-Project/mouse-protocol",
+            concat!(
+                "ef29e64d2cacd845c9a312715c67a10ecea59a43/src/steelseries/rival-5.ts",
+                $at
+            )
+        )
+    };
+}
 macro_rules! rivalcfg {
     ($at:literal) => {
         at!("flozz/rivalcfg", $at)
@@ -516,6 +527,14 @@ pub static SENT: &[Sent] = &[
         proof(gg!("rival-3-v2.ts#L198-L291"), false),
         proof(firmware!("3401-L3407"), false),
     ]),
+    asks(RATE, "report rate, Rival 5", [
+        proof(rival_5!("#L31"), false),
+        proof(rival_5!("#L67-L68"), false),
+    ]),
+    changes(RATE, "set the report rate, Rival 5", [
+        proof(rival_5!("#L77-L82"), false),
+        proof(at!("milescoviello/steelmc", "c3555bcfa24f039136770b75db4152e506a8bef7/devices/families/mice.json#L6923"), false),
+    ]),
     asks(RATE, "report rate, Prime Mini", [
         proof(gg!("prime-mini.ts#L27-L28"), false),
         proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L322", false),
@@ -615,6 +634,17 @@ pub(super) fn own_of(product: u16, bytes: &[u8]) -> Option<u16> {
         return analog::command_of(bytes);
     }
     settings::own_of(product, bytes).map(u16::from)
+}
+
+/// Whether nothing is asked to see that `model` is there.
+pub(super) fn is_silent(model: &Model) -> bool {
+    models::way(model).layout == Layout::NotAsked
+}
+
+/// Whether no source shows if the keys that its buttons press come over the interface with its settings: that of a Rival 5 is the first one, where the mouse
+/// itself is (`OpenRGB` 04aeccb4 `SteelSeriesControllerDetect.cpp` L514).
+pub(super) fn keys_not_known(model: &Model) -> bool {
+    model.interface == 0
 }
 
 /// Whether `model` has a battery.
