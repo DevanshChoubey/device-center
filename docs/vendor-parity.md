@@ -47,7 +47,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | no; `protocol/input/logitech/buttons.rs` | device or app `?` | not built |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
-| Headset: equalizer | medium | no; `protocol/headsets/guard.rs` | device or app `?` | no source checked by us; G HUB's side not verified |
+| Headset: equalizer, lights | medium | partly: equalizer on the G933, G935 and PRO X 2, lights on the G733, G933 and G935; `protocol/headsets/guard/logitech.rs`, `pro_x_2.rs` | device | G HUB's list has the equalizer in the headset for no other model; there the app does it |
 | Headset: sidetone, power-off time | low | yes: both on six models; `protocol/headsets/models.rs` | device | G HUB's side not verified |
 | Microphone effects (Blue VO!CE): noise reduction, gate, equalizer [GH4] | medium | no; `desktop/mic.rs` only mutes | app | not built; a sound engine of its own |
 | Store a profile in the mouse [GH5] | medium | partly: the profile in use is changed; no new one is made; `protocol/input/logitech/sector.rs` | device | writing the list of profiles is not allowed |
@@ -86,7 +86,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent) | device | not built; no second source looked for |
 | Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
-| Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
+| Headset sound: THX Spatial, equalizer [RZ9] | medium | partly: the stored presets of some models, no own curve; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
 Synapse for Mac needs an Apple Silicon Mac and knows few devices; Synapse Web is for Windows 11 [RZ10, RZ11]. No version for Linux turned up in the
@@ -105,7 +105,7 @@ search. So on Linux and Macs we compete with little.
 | Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | no; `protocol/input/steelseries/mod.rs` | device | the changes have no question that reads them back |
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
-| Headset: sidetone, power-off time | medium | partly: Nova 7 (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Arctis 9; `protocol/headsets/models.rs` | device | the other models give no answer after a change |
+| Headset: sidetone, power-off time, microphone level, equalizer in the headset, lights, Bluetooth | medium | partly: Nova 7 (newer firmware), Nova 5, Nova 3, Nova Pro Wireless (also its base), Arctis 9; `protocol/headsets/nova_offers.rs` | device | the other models give no answer after a change |
 | Moments: record games [SS1] | medium | no | app | left out on purpose |
 | Copy in the cloud (CloudSync; from an old page) [SS5] | low | no | cloud | rule |
 

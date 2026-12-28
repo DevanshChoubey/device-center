@@ -45,6 +45,36 @@ Linux-Arctis-Manager `1ccd4e4` for the Nova Pro Wireless (`base_arctis_nova_pro_
   (steelseriesgg-rs 7805ec17 `nova7.rs` L105-L107); three others have `C1`, and the answer decides.
 - **Nova 3P and 3X:** as the Nova 5; the change of the timer (`A3`) is in HeadsetControl alone, the rest in the maker's file, too.
 
+### The further settings of 2026-12-28
+
+Read for the settings below: Linux-Arctis-Manager `1ccd4e4` (whose `docs/v3-backlog.md` names the maker's files of the Nova Pro Wireless, L303, Nova 7 Gen 2, L389, and Nova 3 Wireless, L416; it names none for the
+Nova 5), HeadsetControl `17fc34f` and `580e62d`, Arctis-Sound-Manager `cf5ece8` (real Nova Pro Wireless `12E0` and Nova 5 `2232`), steelmc `7f97b20b`, g-lite `c73c221` and logirgb `210216e` (which carries Logitech's
+own papers for `8310` and `8070`). Each command has its file and lines beside it in `guard/nova.rs`, `guard/nine.rs`, `guard/logitech.rs` and `guard/pro_x_2.rs`; a test fails for an entry without a source.
+
+| Model | Settings | Source | Read back | Heard or tried on a real one |
+| :--- | :--- | :--- | :--- | :--- |
+| Nova Pro Wireless | microphone level `37`, preset `2E`, ten bands `33`, line-out `43` and its mix `47`, screen `83` `85` `89`, Bluetooth when switched on `B2`, sound during a call `B3`, light of the muted microphone `BF` | official (LAM) | `20`, `B0`, `80` | read by ASM; no change by anybody named |
+| Nova 7 Gen 2 and the newer Nova 7 | microphone level `37`, light `AE`, `B2`, `B3`, three equalizers `33` | official (LAM) | `20`, `A0`, `B0`, `32` | nobody named |
+| Nova 5 | microphone level `37`, light `AE`, equalizer `33`: two sources (HC, LAM). Equalizer for Bluetooth `34`: ASM alone, which changed it on a real one and read it back | see left | `20`, `A0`, `32`, `22` | ASM: the equalizers |
+| Nova 3 Wireless | microphone level `37`, equalizer | official (LAM) | `20`, `32` | nobody named |
+| Arctis 9 | equalizer `0B`, own equalizer `03`, microphone level `05`, surround sound `07` | official (steelmc) | `1B`, `13`, `15`, `17` | steelmc: each, with the headset off |
+| G933, G935 | equalizer `8310`, lights `8070` | official (Logitech's papers) | the same feature | equalizer: g-lite |
+| G733 | lights `8070` | official (Logitech's paper) | the same feature | not said |
+| PRO X 2 | equalizer `0636`, five bands | HC and Solaar, the same bytes | the same feature | g-lite: written and heard |
+
+- **Equalizer of a Nova 7, 5 or 3:** `32` and the number of the curve answers ten bands of six bytes: frequency (low byte first), kind of filter, gain, width (low byte first). A real one has the low byte first, LAM's text says the other way round.
+  The gain is signed tenths of a decibel on the Nova 7 and 3, and half decibels from -10 (20 is 0 dB) on the Nova 5. Only one gain is changed; the other 59 bytes go back as they were read. On a Nova 7 `A7` names the curve and
+  `27` applies it. **On a Nova 5 `27` is the volume limiter**: it is on its never-sent list.
+- **Own preset of a Nova Pro Wireless:** heard only while preset 4, "Custom", is chosen, so the bands are locked on every other one.
+- **Mix of the line-out (`47`):** four bytes; the maker's app repeats the first as the second (ASM's recording), LAM has 0 there. We repeat it.
+- **`B3`:** LAM's labels say off, on, auto; its own backlog and ASM say nothing, 12 dB lower, muted. We use the second: "Mixed", "Lower", "Muted".
+- **Logitech equalizer:** offered only on the G933 and G935, the models for which G HUB's own list has it (g-lite). A PRO X Wireless answers and stores it but nobody heard it; the G733 and G535 are not in the list.
+- **How often it is asked.** Asking a real Nova 5 made it crackle (ASM: 9 times in 3.5 minutes when asked every 2 s, twice in 9 minutes at every 30 s). So the equalizers, lights and the screen are asked for once when the headset is switched on,
+  and after a change. The old questions stay at once a minute.
+- **What the headset stores.** The equalizer of a Nova 7 and Nova Pro Wireless is stored (`09`) once, 10 seconds after the last change or when the app closes. The Nova 5 and 3 get no `09`: only one source has it. The Arctis 9 forgets its settings when
+  its transmitter loses power. A slider sends one value, when it is let go.
+- **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.
+
 ## Logitech PRO X 2
 
 It speaks HID++ 2.0 in shape, in frames of its own, and the headset sits behind a feature of the dongle, the bridge. Sources: **GL** csmarvz/g-lite 584433cc (MIT), `docs/research/prox2.md`
@@ -54,7 +84,8 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 
 - The indexes are asked for. On both real ones the bridge is at 3 and the battery, timer and sidetone at 4, 6 and 7.
 - The sidetone from version 2 on and the timer from version 3 on have another layout: then the setting is said to be missing.
-- Not here: the equalizer (`0636`; GL and HC write it with coefficients worked out for it) and `010A`, firmware update, which is on `NEVER_SENT`.
+- The equalizer (`0636`) has five bands and the coefficients of its filters, worked out for the headset. HC and S have the same bytes, GL wrote and heard it. First the one in use (slot 0), then the stored one (`80`).
+- Not here: `010A`, firmware update, which is on `NEVER_SENT`.
 
 ## Audeze Maxwell
 

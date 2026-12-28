@@ -3,6 +3,19 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- More settings of gaming headsets we already had. Not checked on a real device by us.
+  - SteelSeries Arctis Nova Pro Wireless: microphone level, the presets, your own equalizer (ten bands), the line-out and its mix, the screen of the base, Bluetooth when switched on, what the game does during a call, and the
+    light of the muted microphone. It also shows the battery in the base, noise control and whether the microphone is muted.
+  - Arctis Nova 7 (newer firmware), Nova 5 and Nova 3 Wireless: microphone level and the equalizer in the headset; on the Nova 7 and 5 also for Bluetooth and the light of the muted microphone; on the Nova 7 also the equalizer of the
+    microphone, Bluetooth when switched on and what the game does during a call.
+  - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
+  - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
+  - The same in `dcx headset set`: `band`, `bluetooth-band`, `microphone-band`, `microphone-level`, `surround`, `mute-light`, `line-out`, `stream-main`, `screen-brightness`, `screen-off`, `home-screen`, `strips`, `logo`.
+
 ## 0.1.31
 
 Magnetic keys of five more makers, several keys at once, second jobs for keys such as last key wins (Snap Tap), and settings that change while a game runs. We tried
