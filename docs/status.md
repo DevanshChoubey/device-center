@@ -11,12 +11,13 @@ how a model gets marked tested.
 
 | Area | State |
 | :--- | :--- |
-| Desktop app | Home, Batteries (every wireless device, Linux; untested), Settings, the tray and low-battery alerts |
+| Desktop app | Home, Batteries (every wireless device on Linux, game controllers also on Windows and macOS; untested), Settings, the tray and low-battery alerts |
 | Sony, protocol v1 (such as the WH-1000XM4) | Listening mode, Sound, Controls, Battery, About, Connection and Forget |
 | Samsung Galaxy Buds Pro | Noise Control, Ambient Sound, Sound, Controls & Gestures, Ear Detection, Connection and About. The other 12 Galaxy models get the same pages with what each model takes (untested) |
 | OnePlus, OPPO and realme | A settings page for every model, values only for the unconfirmed ones (untested) |
 | Also with a settings page, untested | Sony protocol v2 (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, vivo, Huawei and Honor, Jabra, JBL (Linux only), Edifier, the Melomania A100 and Fast Pair devices |
 | Mice and keyboards | Razer, Logitech, MonsGeek, Akko and related keyboards, VIA and Vial keyboards, and some by SteelSeries and Corsair, by their own receiver or cable: battery and settings (DPI, polling rate, lights, keys). [What was tried](devices.md#mice-and-keyboards-on-usb), [every model](input-id-audit.md) |
+| Game controllers | The battery only. Linux: what the system knows (PlayStation, Nintendo, Xbox). Windows: Xbox, PlayStation, some 8BitDo, GameSir and Flydigi. macOS: what macOS says. [Which ones](controller-id-audit.md) (untested) |
 | Gaming headsets with a USB dongle | SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony (INZONE), Razer and Astro, on Linux and Windows: [headset-id-audit.md](headset-id-audit.md) (untested) |
 | Also | The sound codec (Linux), the headset microphone, global shortcuts, Connect and Disconnect, and Add device (Linux) |
 | `dcx` command line | Reads and changes what the app does for a device. `dcx scan` and `dcx pair` add a device (Linux), `dcx connect` and `dcx disconnect` connect one, and `dcx shortcut` does what the app's shortcuts do, on desktops that offer apps none. [How to use it](command-line.md) |

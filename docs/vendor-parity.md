@@ -223,6 +223,11 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Save to a file and load [VI1] | medium | partly: a copy kept by itself, put back on the same keyboard; `api/input_devices/backups.rs` | file | no export |
 | Key tester [VI3] | low | no | app | our promise not to read what is typed |
 
+### Game controllers (Xbox Accessories, PlayStation Accessories, 8BitDo Ultimate Software, GameSir Connect, Flydigi Space Station)
+
+We read the battery and nothing else ([controller-id-audit.md](controller-id-audit.md)). Button assignment, stick and trigger curves, vibration, lights, profiles and
+firmware need the maker's app. Untested.
+
 ## Headphones
 
 Two things hold for all of them. The makers' apps are mostly phone apps, so on a computer we often compete with nothing: Sony says that it has no

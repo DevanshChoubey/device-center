@@ -844,6 +844,23 @@ The same program asks most **MCHOSE** mice, because no source shows whether thei
 - Tried by the owner on 2026-12-24 (a test build, Ubuntu 26.10): choosing a profile of the same mouse, and the page follows a change of the
   DPI and of the profile.
 
+### Game controllers
+
+Only the battery is read; nothing was tried by us on a real one. What each system tells of each controller, and the sources: [controller-id-audit.md](controller-id-audit.md).
+
+| Brand | Models | Linux | Windows | macOS | Notes |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| Sony | DualShock 4 (also on its USB adapter), DualSense, DualSense Edge | 🟡 | 🟡 | 🟡 | percentage in steps of 10. Windows, on Bluetooth: only while a game or Steam uses its full reports |
+| Microsoft | Xbox Wireless Controller, Elite Series 2, Adaptive Controller | 🟡 | 🟡 | 🟡 | percentage on Bluetooth with newer firmware, else a word. Linux without xpadneo, older firmware: not reported. Windows, on a cable: not listed |
+| Nintendo | Switch Pro Controller, Joy-Con | 🟡 | — | 🟡 | a word. Windows: not read, because other makers' controllers have the same id |
+| 8BitDo | Ultimate 2 (firmware 1.03 or later), Ultimate 3 | — | 🟡 | 🟡 | percentage |
+| 8BitDo | SF30 Pro, SN30 Pro, Pro 2, Pro 3 | — | 🟡 | 🟡 | Windows: only while a game uses its full reports |
+| 8BitDo | Ultimate 2C | — | — | 🟡 | it does not tell its battery |
+| GameSir | Nova 2, by its receiver | — | 🟡 | — | percentage |
+| Flydigi | Vader 5 Pro, Apex 5, Apex 6 | — | 🟡 | — | percentage in steps of 20 or 10; may be from when it was last on |
+
+macOS 🟡: the app shows what macOS says of any controller it supports.
+
 ### When access is denied
 
 #### On Linux

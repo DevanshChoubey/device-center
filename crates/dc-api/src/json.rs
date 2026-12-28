@@ -292,7 +292,8 @@ words! {
         ServiceMissing: "service-missing", NotAnswering: "not-answering",
         NotOnThisSystem: "not-on-this-system",
     };
-    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device" };
+    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device",
+        GameController: "game-controller" };
     Level {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };

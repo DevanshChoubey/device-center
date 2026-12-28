@@ -3,6 +3,20 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
+  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, GameSir Nova 2 and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
+  itself says. Only the battery is read, never what is pressed, and no controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
+  reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
+
+### Fixed
+
+- Linux: an Xbox controller with the older Bluetooth firmware, without the xpadneo driver, showed about 52% whether its batteries were full or empty. The controller sends flags that the kernel takes for a
+  number. It now shows "not reported", or the real level where the Bluetooth service has it. Copies with the same ids are covered, too. Found in the code, not checked on a real device.
+
 ## 0.1.31
 
 Magnetic keys of five more makers, several keys at once, second jobs for keys such as last key wins (Snap Tap), and settings that change while a game runs. We tried

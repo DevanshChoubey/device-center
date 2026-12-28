@@ -1243,6 +1243,8 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
 - **None:** "No wireless devices" with the button to add headphones.
 - **The system's battery service:** missing with the kernel's list in its place (a note), missing (a warning), not answering (a warning), and
   Windows and macOS, where this is not available yet (a note). The app's own devices are listed in every case.
+  Since 2026-12-28 the app reads game controllers there itself; they are rows like any other. One that does not tell its level has the dash and
+  "battery level not reported" of every unknown battery, and the tooltip says why.
 - **Tray popover:** the approved cards of the app's own devices, then "Other devices": one line each, connected ones only, the low ones
   first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
   be read it says so in one line. On Windows and macOS there is no section.
@@ -1258,7 +1260,7 @@ reported", "values from 14:29"; "Looking for other devices…"; "No wireless dev
 appear here when they are connected." or "Headphones and earbuds appear here once they are paired."; "Add headphones or earbuds"; "Some Bluetooth devices may
 be missing here. The system's battery service (UPower) is not running."; "The batteries of other wireless devices cannot be read. The system's battery
 service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
-not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
+not answer."; "Only headphones, earbuds and game controllers are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
 
 **A headset on a dongle has a page (approved 2026-12-22 by the coordinator, under the owner's delegation, G152).** Its row on the Batteries page has

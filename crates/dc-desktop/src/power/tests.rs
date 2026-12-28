@@ -137,6 +137,7 @@ fn mouse() -> Device {
         state: 2,
         level: 1,
         update_time: u64::try_from(READ / 1000).unwrap(),
+        made_from_flags: false,
     }
 }
 
@@ -487,6 +488,72 @@ fn below_a_receiver(receiver: &str, product: &str, pointer: bool) -> tempfile::T
 }
 
 const BATTERY: &str = "hidpp_battery_3";
+
+/// A controller's battery in the kernel's list, on the bus and with the ids of `hid`.
+fn controller(entry: &str, hid: &str) -> (tempfile::TempDir, Linux<Missing, sysfs::Kernel>) {
+    let files = [
+        ("type", "Battery"),
+        ("scope", "Device"),
+        ("online", "1"),
+        ("status", "Discharging"),
+        ("capacity", "52"),
+        ("model_name", "Made-up Controller"),
+        ("device/uevent", hid),
+        ("device/input/input7/js0/dev", "13:0"),
+    ]
+    .map(|(file, text)| (format!("{entry}/{file}"), text));
+    kernel(&files.each_ref().map(|(path, text)| (path.as_str(), *text)))
+}
+
+const XBOX: &str = "hid-02:00:00:00:00:0a-battery-4";
+
+// derived-upstream: the sources at `dc_core::peripheral::is_battery_flags`. An Xbox One S controller with full batteries
+// sends 87 (135 of 255: 52%), one with nearly empty batteries 84 (132: 51%).
+#[test]
+fn an_xbox_controllers_flags_are_not_a_percentage() {
+    for product in ["02E0", "02FD", "0B05", "0B13", "0B20", "0B21", "0B22"] {
+        let (dir, mut linux) = controller(XBOX, &format!("HID_ID=0005:0000045E:0000{product}"));
+        let found = linux.read(ms(READ)).unwrap().supplies;
+        assert_eq!(found[0].kind, Kind::GameController);
+        assert_eq!(found[0].battery, NOT_REPORTED, "{product}");
+        // The same entry as `UPower` gives it.
+        let said = || Device {
+            native_path: XBOX.to_owned(),
+            serial: "02:00:00:00:00:0a".to_owned(),
+            kind: 12,
+            percentage: Percent::new(52),
+            ..mouse()
+        };
+        let read = |list| supplies(with_kinds(list, dir.path()), ms(READ));
+        assert_eq!(read(vec![said()])[0].battery, NOT_REPORTED, "{product}");
+        // The Bluetooth service has read the real one: that counts, once.
+        let service = Device {
+            native_path: "/org/bluez/hci0/dev_02_00_00_00_00_0A".to_owned(),
+            percentage: Percent::new(80),
+            state: 0,
+            ..said()
+        };
+        let both = read(vec![said(), service]);
+        assert_eq!(both.len(), 1);
+        assert_eq!(both[0].battery, value(pct(80), None));
+    }
+}
+
+#[test]
+fn other_controllers_and_drivers_keep_their_level() {
+    for (entry, hid) in [
+        // xpadneo reads the flags itself.
+        ("xpadneo_battery_0", "HID_ID=0005:0000045E:000002FD"),
+        // Another maker, another Microsoft device, and a cable.
+        (XBOX, "HID_ID=0005:0000054C:000005C4"),
+        (XBOX, "HID_ID=0005:0000045E:0000091B"),
+        (XBOX, "HID_ID=0003:0000045E:000002FD"),
+    ] {
+        let (_dir, mut linux) = controller(entry, hid);
+        let found = linux.read(ms(READ)).unwrap().supplies;
+        assert_eq!(found[0].battery, value(pct(52), Some(false)), "{hid}");
+    }
+}
 
 // derived-upstream: torvalds/linux 204d9a62, `drivers/hid/hid-logitech-dj.c`: every device of a Lightspeed receiver
 // gets a keyboard with lights, and no keyboard but the two of `kbd_builtin_touchpad_ids` a pointer. On a Unifying

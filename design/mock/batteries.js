@@ -33,7 +33,7 @@ const BATT = (() => {
     partly: ["info", "Some Bluetooth devices may be missing here.", "The system's battery service (UPower) is not running."],
     missing: ["warn", "The batteries of other wireless devices cannot be read.", "The system's battery service (UPower) is not installed or not running."],
     silent: ["warn", "The batteries of other wireless devices are not current.", "The system's battery service (UPower) did not answer."],
-    os: ["info", "Only headphones and earbuds are listed.", "The batteries of other wireless devices are not available on this system yet, only on Linux."]
+    os: ["info", "Only headphones, earbuds and game controllers are listed.", "The batteries of other wireless devices are not available on this system yet, only on Linux."]
   };
   const STATES = {
     "bat": ["Normal, one charging", { list: ALL }],

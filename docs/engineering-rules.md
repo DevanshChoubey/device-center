@@ -242,6 +242,7 @@ what we may send is data, checked in production.
    Jabra: `jabra/guard.rs`.
    Gaming headsets with a USB dongle: `headsets/guard.rs`; only its `Frame` can be written.
    Mice and keyboards on USB: `input/guard.rs`; only its `Frame` can be sent.
+   Game controllers: `controllers/ask.rs`; only its `Frame` can be sent, one question for the battery and nothing else.
    Each new brand adds its own before its first write.
 2. Every id we send, a read as well, needs a source besides BudsLink: an official one, a second separate one, or an
    observed capture from a real device (rule G). A change is offered on a model when **one official source** says it, or,

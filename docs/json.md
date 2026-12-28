@@ -65,9 +65,9 @@ dongle reports, and the mice and keyboards this app reads over USB. A device thi
 | `id` | An opaque id for this computer. It holds no serial number and no address. `dcx` accepts it as `<device>` only when `source` is `bluetooth` |
 | `name` | Text, left out when not known |
 | `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
-| `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle` or `input-device` (a mouse or keyboard, by its own receiver or cable) |
+| `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle`, `input-device` (a mouse or keyboard, by its own receiver or cable) or `game-controller` (one this app reads itself, on Windows and macOS; on Linux they are `system`) |
 | `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
-| `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. Left out otherwise |
+| `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. The same for a `game-controller` whose receiver may answer for a controller that is off. Left out otherwise |
 | `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
 | `noise` | [A reading](#a-reading) of the noise control mode, with `source` `bluetooth` only: `noise-cancelling`, `ambient`, `transparency`, `adaptive`, `wind` or `off`. It is the mode the device reported, never one being changed to. Left out when the model has none, and in a mode none of the words fits |
 
@@ -95,13 +95,20 @@ unless the list is complete. It is left out with `--replay`. States can be added
 | `without-service` | The system's battery service (UPower) is missing. The kernel's list is used, and some Bluetooth devices may be missing |
 | `service-missing` | The battery service is missing and there is no other list |
 | `not-answering` | The battery service did not answer. Its devices are the last known, `stale` |
-| `not-on-this-system` | Not available yet on Windows and macOS |
+| `not-on-this-system` | Not available yet on Windows and macOS. Game controllers are in `devices` all the same: this app reads them itself |
 
 An empty list with `state` `listed` means there is no such device. When the other devices cannot be read
 (no system service, or a system this is not available on yet: Windows and macOS), stderr says so and only this
 app's own devices are listed; without Bluetooth, only the other ones. When neither can be read, the exit code
 is 1 and nothing is printed. With `--watch`, a value that is read again unchanged from the system is not
 printed again.
+
+### Game controllers
+
+`kind` `game-controller`: only the battery is read ([controller-id-audit.md](controller-id-audit.md)). On Linux they come from the system. On Windows and
+macOS their `source` is `game-controller`, and they are looked at once a minute. One that is there and does not tell its level is `connected` with an
+`unsupported` reading whose `reason` says why: for example a PlayStation controller on Bluetooth that no game has switched to its full reports.
+One that says nothing is not listed, or `not-connected` with `stale` values if it was there before. On Windows an Xbox controller on its cable is not listed: Windows gives no level for it then.
 
 ### Mice and keyboards on USB
 
