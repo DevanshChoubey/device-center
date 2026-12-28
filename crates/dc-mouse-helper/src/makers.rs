@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use dc_protocol::headsets::descriptor::Collection;
 use dc_protocol::input::{
-    Channel, Family, Kind, Model, Plug, atk, find, mchose, rapoo, through_helper,
+    Channel, Family, Kind, Model, Plug, atk, aula, find, mchose, ninjutso, rapoo, through_helper,
 };
 
 /// Usage pages from here on are the makers' own.
@@ -32,11 +32,11 @@ struct Maker {
     is_answer: fn(&[u8], &[u8]) -> bool,
 }
 
-static MAKERS: [Maker; 3] = [
-    // ATK, VXE and VGN: `docs/input-id-audit.md`, "Linux: the helper program".
+static MAKERS: [Maker; 5] = [
+    // ATK, VXE and VGN, the first mice of Lamzu and Pulsar, and a Redragon: `docs/input-id-audit.md`, "Linux: the helper program".
     Maker {
         family: Family::Atk,
-        cables: "ATK HUB lists each as a mouse by its cable: the readings of its lists at the top of `atk/products.rs`",
+        cables: "ATK HUB lists each as a mouse by its cable: the readings of its lists at the top of `atk/products.rs`; the ones of Lamzu, Pulsar and Redragon: `atk/series.rs`",
         receivers: atk::RECEIVERS,
         // The mouse, a keyboard, the system keys and the media keys.
         beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
@@ -70,6 +70,28 @@ static MAKERS: [Maker; 3] = [
         longer: Duration::ZERO,
         speaks: |_, _| true,
         is_answer: rapoo::is_answer,
+    },
+    // Ninjutso, in feature reports: `docs/input-id-audit.md`, "Ninjutso".
+    Maker {
+        family: Family::Ninjutso,
+        cables: "each used by its cable, or listed so in the maker's app: `ninjutso/models.rs` and `docs/input-id-audit.md`",
+        receivers: ninjutso::RECEIVERS,
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(6, 15)],
+        longer: Duration::ZERO,
+        speaks: |_, _| true,
+        is_answer: ninjutso::is_answer,
+    },
+    // AULA: `docs/input-id-audit.md`, "AULA".
+    Maker {
+        family: Family::Aula,
+        cables: "the maker's app lists each as a mouse by its cable: `docs/input-id-audit.md`, \"AULA\", and `aula/mod.rs`",
+        receivers: aula::RECEIVERS,
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(4, 63)],
+        longer: Duration::ZERO,
+        speaks: |_, _| true,
+        is_answer: aula::is_answer,
     },
 ];
 

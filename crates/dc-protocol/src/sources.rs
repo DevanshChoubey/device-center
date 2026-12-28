@@ -24,6 +24,26 @@ pub struct Official {
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
     Official {
+        starts: "https://github.com/shDavlatbek/aulaar/blob/564ad4e8ac18fd79427c65a040eae4e947f39c29/docs/PROTOCOL.md",
+        app: "AULA HUB (hub.aulacn.com)",
+        place: "the module vision of its Evision SDK: its devices and commands",
+    },
+    Official {
+        starts: "https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/crates/lamzu-core/src/device_db.rs",
+        app: "Lamzu's web app, Aurora 1.0.40",
+        place: "env-models.json: the ids and limits of its 27 models",
+    },
+    Official {
+        starts: "https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md",
+        app: "Lamzu's web app, Aurora 1.0.40",
+        place: "the class sm of index.js, with the name of the function beside each command, and index-CG8bcIP7.js",
+    },
+    Official {
+        starts: "https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json",
+        app: "WLmouse's web app, WL MOUSE HUB 1.0.47",
+        place: "env-models.json, as it is",
+    },
+    Official {
         starts: "https://github.com/hschraep/open-ahub/blob/5b87d0975706feaccf63984abdac507d9b177ded/device-models.json",
         app: "Rapoo's web driver (hub.rapoo.com), AHUB_WEB, index-Cb1PF5vF.js",
         place: "its manifests with type \"mouse\": name, ids, sensor and driver class of each",

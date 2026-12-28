@@ -245,6 +245,46 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Buttons, macros, profiles and their names | high | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
 | Pairing, firmware, factory reset | low | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
+### Lamzu Aurora, WL MOUSE HUB and Pulsar Fusion (Lamzu, WLmouse and Pulsar mice)
+
+By cable or receiver. The newer mice of Lamzu and all of WLmouse on Linux, Windows and macOS; the first ones of Lamzu and Pulsar on Windows and Linux. Sources: `docs/input-id-audit.md`, "Lamzu and WLmouse" and "First Lamzu mice, and Pulsar".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes; `protocol/input/lamzu/battery.rs`, `protocol/input/atk/battery.rs` | device | of the first ones macOS hands the keys over with it |
+| DPI stages, and which one is used | high | yes; `protocol/input/lamzu/values.rs`, `protocol/input/atk/settings.rs` | device | on Pulsar the stage in use only by the button |
+| Polling rate, lift-off, debounce, sleep | high | yes; the same files | device | not tried by us |
+| Straight lines, motion sync, ripple control | medium | yes; the same files | device | not tried by us |
+| Profile in use | medium | on the newer Lamzu and on WLmouse; `protocol/input/lamzu/values.rs` | device | not built for the first ones |
+| Angle, glass mode, frame rate, performance mode, light of the receiver | low | no | device | no row in the app |
+| Buttons, macros | high | no; `protocol/input/lamzu/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/lamzu/mod.rs`, `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### NinjaForce and Glorious CORE (Ninjutso and Glorious mice)
+
+By cable or receiver. Ninjutso on Windows and Linux, Glorious on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "Ninjutso" and "Glorious".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 3 Ninjutso and 13 Glorious models; `protocol/input/ninjutso/battery.rs`, `protocol/input/glorious/battery.rs`, `protocol/input/lamzu/battery.rs` | device | not tried by us |
+| DPI stages | high | yes on 3 and 2 models; `protocol/input/ninjutso/settings.rs`, `protocol/input/glorious/settings.rs` | device | the number of stages stays; on Glorious the stage in use only by the button |
+| Polling rate, lift-off, sleep | high | yes on the same; the same files | device | the older Glorious mice can not be asked what they have |
+| Motion sync | medium | yes, but for the Sora V3; the same files | device | one source for the Sora V3 |
+| Debounce, light, receiver light, angle, system mode | medium | no | device | no row in the app that fits |
+| Buttons, macros | high | no; `NEVER_SENT` in both `mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `NEVER_SENT` in both `mod.rs` | device, file from cloud | left out on purpose |
+
+### Redragon's app and AULA HUB (Redragon and AULA mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Redragon" and "AULA".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery | high | on the M933-ULT with charging, on the AULA V9 and X9 series without; `protocol/input/atk/battery.rs`, `protocol/input/aula/mod.rs` | device | the sources know no sign for charging |
+| DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | not built for AULA |
+| Buttons, macros, light | high | no; `NEVER_SENT` in `protocol/input/atk/mod.rs` and `protocol/input/aula/mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; the same lists | device, file from cloud | left out on purpose |
+
 ### VIA
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

@@ -58,7 +58,11 @@ pub fn sent(family: Family) -> &'static [Sent] {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe
         | Family::Via => &[],
@@ -78,7 +82,11 @@ pub fn offers(model: &Model) -> &'static [UnreadOffer] {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe
         | Family::Via => &[],

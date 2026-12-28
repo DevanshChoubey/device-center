@@ -1,6 +1,6 @@
 //! A small Linux program between the app and a mouse whose settings come with its keys.
 //!
-//! The ATK, VXE and VGN mice have their settings on a USB interface that also sends the keys their buttons press. Linux
+//! The ATK, VXE and VGN mice, and those of other makers with the same protocol, have their settings on a USB interface that also sends the keys their buttons press. Linux
 //! gives every program that opens such an interface all that it sends (`drivers/hid/hidraw.c`, `hidraw_report_event`), so
 //! neither the app nor any other program of the person gets it. This program does, for the moment of one question. Of the V3
 //! mice of MCHOSE no source shows whether keys come along, so they are asked the same way.

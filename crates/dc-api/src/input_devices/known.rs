@@ -169,7 +169,11 @@ impl Known {
             | Family::Atk
             | Family::Mchose
             | Family::Asus
+            | Family::Lamzu
             | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
             | Family::Wooting
             | Family::MchoseHe => false,
             Family::Via => true,

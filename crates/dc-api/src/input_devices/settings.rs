@@ -53,7 +53,11 @@ pub(crate) fn read_by_another(family: Family) -> &'static str {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
-        | Family::Rapoo => {
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
             "another program, such as Wootility, is reading this keyboard now. Close it, then try again"
         }
     }
@@ -203,7 +207,14 @@ fn can_have_nothing(family: Family) -> bool {
         // An ATK receiver can carry a mouse that the maker's list does not name, and an MCHOSE one a mouse of which only the
         // battery is known.
         // So can the Omni receiver of ASUS.
-        Family::Logitech | Family::Atk | Family::Mchose | Family::Asus | Family::Rapoo => true,
+        Family::Logitech
+        | Family::Atk
+        | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious | Family::Aula => true,
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries

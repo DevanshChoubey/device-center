@@ -60,7 +60,11 @@ fn nothing_that_says_it_saves_is_in_a_form_that_is_not_stored() {
         Family::Atk,
         Family::Mchose,
         Family::Asus,
+        Family::Lamzu,
         Family::Rapoo,
+        Family::Ninjutso,
+        Family::Glorious,
+        Family::Aula,
     ];
     let mut changes = 0;
     for family in families {
@@ -88,7 +92,11 @@ fn a_family_of_which_nothing_is_known_has_no_such_change() {
         Family::Atk,
         Family::Mchose,
         Family::Asus,
+        Family::Lamzu,
         Family::Rapoo,
+        Family::Ninjutso,
+        Family::Glorious,
+        Family::Aula,
     ] {
         assert!(!open(family));
     }

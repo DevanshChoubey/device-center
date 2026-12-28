@@ -13,6 +13,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Rapoo mice, by cable and by their own receiver, on Windows and Linux: 89 models with their battery and whether it charges. On 87 of them DPI stages, polling rate up to 8000 Hz, motion sync and sleep can be changed, and on 64 the lift-off distance.
   Everything is read twice before it counts, because the answers of these mice do not say what they answer. Debounce and straight lines are left out: the sources disagree on them. On Linux the helper program of the `.deb` asks them. On macOS they are not opened,
   because their settings come together with the keys of their buttons. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Lamzu and WLmouse mice, by cable and by receiver, on Linux, Windows and macOS: 27 Lamzu mice from the Maya X on and 13 of WLmouse, with battery, profile in use, DPI stages, polling rate up to 8000 Hz, lift-off, straight lines, motion sync, ripple control, sleep and
+  debounce. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. On Linux the rule file must be installed again. Not checked on a real device.
+- The first Lamzu mice (Atlantis, Thorn, Maya, Paro) and the first wireless Pulsar mice (Xlite, X2, X2A, X2H and their variants), by cable and by receiver, on Windows and Linux: battery, DPI stages, polling rate up to 4000 Hz, lift-off, debounce, straight lines, motion sync,
+  ripple control and sleep. On a Pulsar the DPI stage in use changes only with the button on the mouse. On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- Ninjutso TEN, TEN AIR and Sora V3, by cable and by receiver, on Windows and Linux: battery, DPI stages, polling rate up to 8000 Hz, lift-off and sleep, on the TEN and TEN AIR also motion sync. On Linux the helper program of the `.deb` asks them; on macOS they are not opened.
+  The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Glorious mice, by cable and by receiver, on Linux, Windows and macOS: Model O 3 and Model D 3 Wireless with battery, DPI stages, polling rate up to 8000 Hz, lift-off, motion sync and sleep, and 11 older wireless models with their battery. On Linux the rule file must be installed again. Not
+  checked on a real device.
+- The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
+  On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
 
 ## 0.1.31
 

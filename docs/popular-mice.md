@@ -190,6 +190,42 @@ Added 2026-12-28, for Windows and Linux, by cable and by receiver. Sources, ids 
 | VT9 Pro 4K, VT3 Pro HSDM and the others of that line | Battery, DPI, rate to 4000 Hz by receiver, motion sync, sleep. These mice lose some questions: a change can fail, and the app then says so |
 | VT9 Pro (nRF52), MT760 | Battery only |
 
+## Lamzu, WLmouse and Pulsar
+
+Added 2026-12-28, by cable and by receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#lamzu-and-wlmouse) and [the section after it](input-id-audit.md#first-lamzu-mice-and-pulsar). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Lamzu Thorn V2, WLmouse HUAN | On Linux, Windows and macOS for battery, profile, DPI, rate, lift-off, straight lines, motion sync, ripple control, sleep and debounce. Others changed all of these on one. Not for buttons, macros and the angle of the sensor |
+| Lamzu Maya X, WLmouse Beast Max | The same; others tried a part of it |
+| The other newer Lamzu and WLmouse mice | The same by the makers' own lists; nobody is known to have tried it |
+| Lamzu Atlantis, Thorn, Maya, Paro of the first generation | On Windows and Linux for the same without the profile. Others changed all of it on an Atlantis Mini |
+| Pulsar Xlite, Xlite V3, X2, X2V2, X2A, X2H | On Windows and Linux for the same without the profile; the DPI stage in use only with the button on the mouse. Others changed all but sleep on an X2H Mini |
+| Newer Pulsar mice (X2 CrazyLight, X3, Xlite V4, Feinmann) | Not listed yet |
+
+## Ninjutso and Glorious
+
+Added 2026-12-29, by cable and by receiver. Sources, ids and what is closed: [Ninjutso](input-id-audit.md#ninjutso), [Glorious](input-id-audit.md#glorious). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Ninjutso TEN | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off, motion sync and sleep. Another owner changed all but sleep. Not for buttons and the light of the receiver |
+| Ninjutso TEN AIR, Sora V3 | The same, on the Sora V3 without motion sync; nobody is known to have tried it |
+| Ninjutso Sora V2, Sora V1 | Not listed yet: a fact or a source is missing |
+| Glorious Model O 3, Model D 3 Wireless | On Linux, Windows and macOS for battery, DPI, rate to 8000 Hz, lift-off, motion sync and sleep. Others changed all of these. Not for debounce, light and buttons |
+| Glorious Model O, O-, D, D- Wireless, O Pro, O 2 Pro, D 2 Pro, their 4K/8K editions, Series One Pro, Series Two Pro | Battery only: these mice do not say what their settings are |
+| Glorious Model O 2 Wireless, Model I 2 Wireless | No: they can not be asked for anything |
+
+## Redragon and AULA
+
+Added 2026-12-29. Sources, ids and what is missing: [Redragon](input-id-audit.md#redragon), [AULA](input-id-audit.md#aula). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Redragon M933-ULT | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. Two others changed these. Not for the number of stages, buttons and macros |
+| AULA V9 and X9 series | Battery only |
+| AULA SC380 Pro; Redragon M612, M724, M808, M901, M908; and the others of both makers | Not listed yet |
+
 ## MCHOSE
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the

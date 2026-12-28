@@ -144,7 +144,11 @@ fn is_for(interface: &Interface) -> bool {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
-        | Family::Rapoo => false,
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => false,
     }
 }
 
@@ -177,7 +181,11 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
-        | Family::Rapoo => false,
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => false,
     };
     if !named && !layout.collections.iter().all(own) {
         return Some(Access::No(NoRule::TypedKeys));

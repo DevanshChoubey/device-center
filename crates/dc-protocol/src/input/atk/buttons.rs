@@ -495,6 +495,7 @@ impl Buttons {
             | Ask::SetStraight { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
+            | Ask::Handshake
             | Ask::SetButton { .. } => self.go_on(),
         }
     }

@@ -1033,6 +1033,8 @@ mod tests_jobs;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
+mod tests_lamzu;
+#[cfg(test)]
 mod tests_leaving;
 #[cfg(test)]
 mod tests_live;

@@ -10,8 +10,8 @@ use dc_core::{ReadError, Timestamp};
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
 use super::trial::{Opened, Trial};
 use super::{
-    Exchange, Family, Kind, Model, Plug, asus, atk, corsair, logitech, mchose, rapoo, razer,
-    rongyuan, steelseries, via,
+    Exchange, Family, Kind, Model, Plug, asus, atk, corsair, glorious, lamzu, logitech, mchose,
+    ninjutso, rapoo, razer, rongyuan, steelseries, via,
 };
 
 /// What a device said of its settings.
@@ -159,7 +159,11 @@ pub fn glance(
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -179,8 +183,11 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Atk => Some(atk::settings::read(model)),
         Family::Mchose => mchose::settings::read(model),
         Family::Asus => asus::settings::read(model),
+        Family::Lamzu => lamzu::settings::read(model),
         Family::Rapoo => rapoo::settings::read(model),
-        Family::Wooting | Family::MchoseHe => None,
+        Family::Ninjutso => ninjutso::settings::read(model),
+        Family::Glorious => glorious::settings::read(model),
+        Family::Aula | Family::Wooting | Family::MchoseHe => None,
     }
 }
 
@@ -203,11 +210,14 @@ pub fn change(
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
-        Family::Corsair | Family::Wooting | Family::MchoseHe => None,
+        Family::Aula | Family::Corsair | Family::Wooting | Family::MchoseHe => None,
         Family::Atk => atk::settings::change(model, known, setting),
         Family::Mchose => mchose::settings::change(model, setting),
         Family::Asus => asus::settings::change(model, known, setting),
+        Family::Lamzu => lamzu::settings::change(model, setting),
         Family::Rapoo => rapoo::settings::change(model, setting),
+        Family::Ninjutso => ninjutso::settings::change(model, setting),
+        Family::Glorious => glorious::settings::change(model, setting),
     }
 }
 
@@ -229,7 +239,11 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => Vec::new(),
     };
@@ -252,7 +266,11 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => None,
         Family::Mchose => mchose::left_out(model),
@@ -277,7 +295,11 @@ pub fn is_lit(model: &Model, name: &str) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Mchose
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => false,
     }

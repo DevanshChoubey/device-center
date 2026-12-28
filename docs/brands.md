@@ -26,6 +26,15 @@ New on 2026-12-28: **ASUS ROG and TUF** mice (Supported, Untested), by cable, by
 model DPI stages, polling rate, debounce, straight lines, sleep, lift-off, lights and the profile in use ([input-id-audit.md](input-id-audit.md#asus-rog-and-tuf)).
 **Rapoo** mice (Supported, Untested), by cable and by their own receiver, on Windows and Linux: 89 models with their battery, 87 of them with DPI stages, polling rate, motion sync and sleep, and 64 with lift-off ([input-id-audit.md](input-id-audit.md#rapoo)).
 On Linux the helper program asks them; on macOS they are listed and not opened, because their settings come together with the keys of their buttons.
+**Lamzu and WLmouse** mice (Supported, Untested), by cable and by receiver, on Linux, Windows and macOS: 27 Lamzu mice from the Maya X on and 13 of WLmouse with battery, profile, DPI stages, polling rate, lift-off, straight lines, motion sync, ripple control, sleep and debounce
+([input-id-audit.md](input-id-audit.md#lamzu-and-wlmouse)). The first Lamzu mice (Atlantis, Thorn, Maya, Paro) and the first wireless **Pulsar** mice (Xlite, X2, X2A, X2H and their variants, 21 models), on Windows and, with the helper program, Linux: the same but for the profile
+([input-id-audit.md](input-id-audit.md#first-lamzu-mice-and-pulsar)).
+**Ninjutso** TEN, TEN AIR and Sora V3 (Supported, Untested), on Windows and, with the helper program, Linux: battery, DPI stages, polling rate, lift-off and sleep, on the TEN and TEN AIR also motion sync ([input-id-audit.md](input-id-audit.md#ninjutso)). The Sora V2 is missing one
+fact about its interface, and the Sora V1 a second source. **Glorious** (Supported, Untested), on Linux, Windows and macOS: Model O 3 and D 3 Wireless with battery, DPI stages, polling rate, lift-off, motion sync and sleep; 11 older wireless ones with their battery
+([input-id-audit.md](input-id-audit.md#glorious)). The Model O 2 and I 2 Wireless can not be asked for anything.
+**Newer Pulsar** mice (vendor 3710: X2 CrazyLight, X3, Xlite V4, Feinmann) speak three other protocols; [pulsar-mouse-linux](https://github.com/packerlschupfer/pulsar-mouse-linux) and OpenMouse have read them. Not built yet.
+**Redragon** M933-ULT (Supported, Untested), on Windows and, with the helper program, Linux: battery, DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync and ripple control. **AULA** V9 and X9 series (Supported, Untested), the same way: battery only. What is missing for the other mice of both
+is in [input-id-audit.md](input-id-audit.md#redragon) and [the section after it](input-id-audit.md#aula).
 
 ## Status values
 

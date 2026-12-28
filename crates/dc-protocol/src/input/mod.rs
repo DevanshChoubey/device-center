@@ -14,15 +14,19 @@ use crate::headsets::descriptor::Descriptor;
 
 pub mod asus;
 pub mod atk;
+pub mod aula;
 pub mod corsair;
 pub mod extras;
 pub mod fetched;
+pub mod glorious;
 pub mod guard;
 pub mod keys;
+pub mod lamzu;
 pub mod logitech;
 pub mod macros;
 pub mod mchose;
 pub mod mchose_he;
+pub mod ninjutso;
 pub mod rapoo;
 pub mod razer;
 pub mod rongyuan;
@@ -72,6 +76,14 @@ pub enum Family {
     Asus,
     /// Rapoo mice ([`rapoo`]).
     Rapoo,
+    /// Ninjutso mice ([`ninjutso`]).
+    Ninjutso,
+    /// The newer wireless mice of Glorious ([`glorious`]).
+    Glorious,
+    /// AULA mice ([`aula`]).
+    Aula,
+    /// Lamzu mice from the Maya X on, and `WLmouse` mice ([`lamzu`]).
+    Lamzu,
     /// Wooting keyboards with the ARM firmware ([`wooting`]).
     Wooting,
     /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
@@ -292,6 +304,10 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(mchose::MODELS)
         .chain(asus::MODELS)
         .chain(rapoo::MODELS)
+        .chain(ninjutso::MODELS)
+        .chain(glorious::MODELS)
+        .chain(aula::MODELS)
+        .chain(lamzu::models())
         .chain(wooting::MODELS)
         .chain(mchose_he::MODELS)
 }
@@ -318,7 +334,11 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Atk
             | Family::Mchose
             | Family::Asus
+            | Family::Lamzu
             | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
             | Family::Wooting
             | Family::MchoseHe,
             _,
@@ -335,7 +355,15 @@ pub fn has_battery(model: &Model) -> bool {
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Asus => asus::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose | Family::Rapoo => true,
+        Family::RongYuan
+        | Family::Corsair
+        | Family::Atk
+        | Family::Mchose
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
+        | Family::Lamzu => true,
     }
 }
 
@@ -354,8 +382,9 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
-        Family::Rapoo => true,
+        Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
+        | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
@@ -363,6 +392,7 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Via
         | Family::Asus
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -375,8 +405,9 @@ pub fn through_helper(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::through_helper(model),
-        Family::Rapoo => true,
+        Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
+        | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
@@ -384,6 +415,7 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Via
         | Family::Asus
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -396,7 +428,11 @@ pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
         Family::Rapoo => rapoo::keys_not_known(model),
+        // No source lists every collection of the interface.
+        Family::Ninjutso => true,
         Family::Atk
+        | Family::Glorious
+        | Family::Aula
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -405,6 +441,7 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Via
         | Family::Asus
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -433,7 +470,11 @@ pub fn tells_how_deep(model: &Model) -> bool {
         | Family::Atk
         | Family::Via
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Mchose => false,
     }
 }
@@ -454,7 +495,11 @@ pub fn rule_comes_along(model: &Model) -> bool {
         | Family::Atk
         | Family::Via
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Mchose => false,
     };
     released || !tells_how_deep(model)
@@ -475,7 +520,11 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::Via
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => ask(model),
     }
@@ -496,7 +545,11 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Lamzu
         | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -516,7 +569,11 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
         Family::Asus => Box::new(asus::Battery::new(model)),
+        Family::Lamzu => Box::new(lamzu::Battery::new(model)),
         Family::Rapoo => Box::new(rapoo::Battery::new(model)),
+        Family::Ninjutso => Box::new(ninjutso::Battery::new(model)),
+        Family::Glorious => Box::new(glorious::Battery::new(model)),
+        Family::Aula => Box::new(aula::Battery::new(model)),
         Family::Wooting => Box::new(wooting::Battery),
         Family::MchoseHe => Box::new(mchose_he::Battery),
     }

@@ -39,9 +39,10 @@ fn has_listed(model: &Model, d: &Descriptor) -> bool {
 /// for one by one, so what is typed does not come with them; of an MCHOSE mouse no source shows every interface.
 fn must_be_alone(model: &Model) -> bool {
     match model.channel {
-        Channel::Feature(_) => model.family == Family::Mchose,
-        Channel::Numbered(_)
-        | Channel::Both { .. }
+        Channel::Feature(_) => matches!(model.family, Family::Mchose | Family::Lamzu),
+        // The movement of the mouse comes through that interface of a Model O 3, and its keys through another one.
+        Channel::Numbered(_) => model.family != Family::Glorious,
+        Channel::Both { .. }
         | Channel::Interrupt { .. }
         | Channel::Commands { .. }
         | Channel::Fetched { .. } => true,

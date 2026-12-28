@@ -2111,6 +2111,210 @@ the profiles (an empty name resets a profile, R 5.3), macros. The feature report
 - Whether a change of the rate makes a receiver drop off for a moment, as other makers' do.
 - How long a mouse of the first line needs after a change before it can be read again.
 
+## Lamzu and WLmouse
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of either maker. Both makers' newer mice speak the same protocol. The code is in `crates/dc-protocol/src/input/lamzu/`:
+ids and what each mouse has in `models.rs`, the commands and the never-sent list with two links beside each in `mod.rs`, what may follow a command in `report.rs`. The first Lamzu mice speak another protocol: the next section.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md): Lamzu's web app Aurora 1.0.40, its list of mice and receivers (`device_db.rs`) and its commands; its author changed a Maya X on Windows | MIT | official, and a real device |
+| W | [Creationsss/wl-mouse 946cc06f](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json): the list of mice in WL MOUSE HUB 1.0.47, as it is | AGPL-3.0 | official |
+| H | [ARTJ1/WLMouseHub 3166992d](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md): the commands of that app, tried on a HUAN | none | official, and a real device |
+| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): a Thorn V2 on Linux, every setting written and read back | MIT | a real device |
+| B | [man1akmn/BeastHub b366ffbe](https://github.com/man1akmn/BeastHub/tree/b366ffbe): a Beast Max behind its receiver | MIT | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-inca-testing.md): an Inca 8K behind its receiver, with its answers | AGPL-3.0 | a real device |
+
+Facts only were taken; no code.
+
+### How a mouse is recognised
+
+Vendor 373E, 37B0 or 36A7, a listed product id, interface 2 with the collection FFFF:0000 and its one feature report of 64 bytes without a number, and nothing else on that interface. The answer must repeat the target, the class and the command of the question and say that it is
+ready; an older answer that still lies there is left. A receiver that comes with several mice says the ids of the one it has, and one that we do not know shows its battery and no settings. Its receiver answers for itself while the mouse sleeps, so nothing counts but what the mouse says.
+
+The interface sends no keys. So the app opens it itself on **Linux** (with the rule file), **Windows** and **macOS**. Bootloader ids are not listed.
+
+### What is offered
+
+40 mice by their cable and 41 receivers. On all of them battery and charging, the profile in use (1 to 3), DPI stages in steps of 50 and the stage in use, lift-off at 0.7, 1 and 2 mm (1 and 2 mm on the Beast Mini and Beast X), straight lines, motion sync, ripple control,
+polling rate, sleep and debounce. A change is of the profile in use.
+
+| Mice | Highest DPI |
+| --- | --- |
+| **Lamzu:** Maya X, Maya X V2, Tachi, Tachi Lite, Inca, Maya, Paro, Thorn, Thorn V2, Atlantis OG Champion, Atlantis Mini, and those on the nRF54H20: Maya M, Maya, Maya X, Atlantis Mini, DM198, DM198 OP | 30000 |
+| **Lamzu:** Thorn V2 (54H20, two revisions), Orcus, and those of the LM20 line: Maya X, Maya M, Maya, Orcus V2, LX11, Inca V2, Mini | 50000 |
+| **WLmouse:** HUAN, Beast Miao, Strider, Ying, Sword X, Beast Mini Pro, Beast Max, Beast X Pro, Beast G | 30000 |
+| **WLmouse:** HUAN M, Beast X V2 | 50000 |
+| **WLmouse:** Beast Mini, Beast X | 26000 |
+
+Rate: 125 to 1000 Hz by the cable of most; from 500 to 8000 Hz on the Lamzu receivers of 8000 Hz and the cables of the nRF54H20 and LM20 lines; from 125 to 8000 Hz on the receivers of WLmouse and the cables of the HUAN, HUAN M, Beast G and Beast X V2.
+
+Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+
+### What stays closed
+
+- **A resolution for each direction:** the maker's app writes the stages again after it. A mouse that has it on takes no change of its stages here.
+- **No row in the app, or nobody tried it:** angle of the sensor, glass mode, frame rate, high-speed mode, light of the receiver, light, distance.
+- **Buttons and macros:** not built yet.
+
+### Never sent
+
+Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, buttons, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
+
+### Not known
+
+- Whether the receivers of 1000 Hz of the Lamzu Maya X, Tachi, Inca, Maya, Paro, Thorn and Atlantis Mini behave as those of 8000 Hz, which were the ones seen.
+- After another profile is chosen, a Maya X is away for up to a second or so (L): the app waits, and says that it is not certain when that is not enough.
+
+## First Lamzu mice, and Pulsar
+
+The Atlantis generation of Lamzu and the first wireless mice of Pulsar have ids under the shared vendor 3554 and speak the first protocol of ATK ("Compx"), so their code is in `crates/dc-protocol/src/input/atk/`, with what is their own in `series.rs`. Added 2026-12-28; **nothing here was tried by us**.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-atlantis-testing.md): `lamzu-atlantis-testing.md` (an Atlantis Mini by its cable beside Lamzu's own program, an OG V2 by both), `lamzu-maya-testing.md`, `lamzu-thorn-testing.md`, `pulsar-x2h-mini-testing.md`, and `captures/lamzu-maya` | AGPL-3.0 | official (what the maker's program showed; its `Config.ini`), and real devices |
+| L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md), section 14: the same protocol in Lamzu's web app | MIT | official |
+| C | [LeadSun/lamzu-cfg 51c08791](https://github.com/LeadSun/lamzu-cfg/blob/51c087919f731d55ef593b8006030b8aecc97676/src/atlantis.rs): an Atlantis Mini Pro and a Thorn on Linux | Apache-2.0 or MIT | a real device |
+| P | [packerlschupfer/pulsar-mouse-linux 7c7198d4](https://github.com/packerlschupfer/pulsar-mouse-linux/blob/7c7198d4b419eddbb7fef17ce00a9910d9a4998a/src/pulsar_mouse/drivers/nordic.py): `Cfg.ini` of Pulsar Fusion 1.3.3, recordings of that program, and owners' reports | MIT | official, and real devices |
+| G | [Royza/Pulsar-X2A-Gnome-Ext 43530a78](https://github.com/Royza/Pulsar-X2A-Gnome-Ext/tree/43530a78bbc97c572977a5e21b74474d1cd9253a): an X2A Custom by its cable and its 1K receiver, on Linux | MIT | a real device |
+
+**Ids:** Lamzu F50F (cable), F50D (1K receiver, only in the maker's table and in one battery program), F510 (4K receiver). Pulsar F507 (cable), F508 (1K receiver), F509 (4K receiver).
+
+**Which mouse it is,** it says in the answer to the question that opens every conversation of the maker's own program (`01`): Lamzu 11 and Atlantis OG V2, Atlantis Mini, Thorn, Maya, Paro or Atlantis Nordic-R'lyeh; Pulsar 6 and one of 21 models (Xlite, Xlite Mini, X2, X2 Mini, both Bruce Lee,
+Xlite V3, V3 Mini, V3 Large and V3 Custom, X2A, X2A Mini, X2V2, X2V2 Mini, X2H, X2H Mini, X2 Custom). One that refuses that question has the name of its series. One that says another maker's number has its battery and no settings.
+
+| | Lamzu | Pulsar |
+| --- | --- | --- |
+| Battery, charging | percent, as the mouse says it | the same |
+| DPI stages | 1 to 8, 100 to 26000 in steps of 50 | the resolutions; how many there are and which one is used only with the button on the mouse, because it keeps another number and does not act on it (M) |
+| Polling rate | 125 to 1000 Hz, with the 4K receiver to 4000 Hz | the same |
+| Lift-off | 1 and 2 mm | 1 and 2 mm |
+| Debounce | 0 to 15 ms | 0 to 15 ms |
+| Straight lines, motion sync, ripple control | yes | yes |
+| Sleep | 10 s to 10 minutes, in place AD | 10 s to 10 minutes, in place B7: in AD stands 6 whatever Fusion shows (P) |
+
+By the cable the memory can still hold the 2000 or 4000 Hz of the receiver, and the mouse runs at 1000 Hz: that is shown, as in the maker's program (M).
+
+Tried by others: on a Lamzu Atlantis Mini all of it, on an OG V2 DPI, rate and lift-off, on a Thorn the rate, on a Maya all but sleep, straight lines and ripple control (M); on a Pulsar X2H Mini all but sleep (M). The X2A Custom of G does not say which of the 21 it is, so it is not counted.
+
+**Linux:** the interface with the settings also has system and media keys, and which others nobody says for every one, so there is no rule for it and the helper program asks. **Windows** opens only the collection FF02:0002. **macOS:** listed, not opened.
+
+**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** buttons, macros, colours,
+light, profiles, performance mode. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+
+## Ninjutso
+
+Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of Ninjutso. The code is in `crates/dc-protocol/src/input/ninjutso/`.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| R | [Turducken1984/ninjutso-rs 3865bc40](https://github.com/Turducken1984/ninjutso-rs/blob/3865bc40f4ac0689d755853b1dcd099b682d9ea0/README.md): a TEN on Linux behind its receiver, settings written and read back. Its numbers come from M | GPL-3.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/ninjutso/index.ts): the commands of the maker's web app NinjaForce, without the file they are from | AGPL-3.0 | ordinary |
+| C | [Nuitfanee/ClickSync 3a945428](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js): a Sora V3 | GPL-2.0 | ordinary |
+| D | [DrStopor/ninjutso-battery-tray 4c11f581](https://github.com/DrStopor/ninjutso-battery-tray/blob/4c11f581af327afba6bc88c46fdbcfd512a773a7/docs/hid-protocol.md): NinjaForce 1.0.8 (`index-VPYasxOu.js`, `getPrf`, `getRepRate`, `getStage`, `getDpi`), and the answers of a TEN | MIT | official for reading, and a real device |
+| S | [luxiaosaki-alt/SoraV3Battery dd67cfdc](https://github.com/luxiaosaki-alt/SoraV3Battery/blob/dd67cfdc1b68ec40343765e44093b8fb445d20fd/protocol.py): the battery of a Sora V3, and what a receiver says while its mouse sleeps | none | a real device |
+
+**Recognised by** vendor 093A (that of the sensor's maker, which others use, too), product E020 (TEN), EA01 (TEN AIR), E010 (Sora V3), or the receivers EB01 and EB02; interface 2 with the collection FF01:0001 and the feature report 6 of 15 bytes; and an answer that repeats the
+command. A receiver first says whether it reaches its mouse, and then which one it is.
+
+| | TEN, TEN AIR | Sora V3 |
+| --- | --- | --- |
+| Battery, charging | yes | yes |
+| DPI stages: the resolutions, and which is used | 100 to 30000 in steps of 50 | 100 to 26000 in steps of 1: up to there C and M agree |
+| Rate | 1000, 2000, 4000, 8000 Hz | the same |
+| Lift-off | low, medium, high | the same |
+| Motion sync | yes | no: only M has it, and says that some do not answer |
+| Sleep | 1 to 15 minutes | the same |
+
+Tried by others: DPI, rate, lift-off and motion sync on a TEN (R). On the TEN AIR and the Sora V3 nobody is known to have changed anything, and the app and `dcx` say so. The number of stages stays as it is.
+
+An answer does not say which stage it is of, so another question comes between two stages. **Linux:** no source lists every collection of the interface, so there is no rule for it and the helper program asks. **Windows** opens only FF01:0001. **macOS:** listed, not opened.
+
+**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
+
+**Not listed, and what is missing:** the **Sora V2** (1915:AE11 to AE16, receivers AE1C, AE8C and AE8A): four projects read its battery with feature report 5 on usage page FFA0, and none says the usage or the interface; one report of "Check my device" would settle it. The **Sora V1** (248A:5B2E, 5B2F):
+one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/ninjutso-sora-v1-testing.md)); its battery can be read, its settings can not.
+
+## Glorious
+
+Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of Glorious. Two protocols: `crates/dc-protocol/src/input/glorious/` for the newest mice, and the battery of the older ones in `crates/dc-protocol/src/input/lamzu/`, because
+they answer that question in the same way as the mice of Lamzu.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| V | [Virel0/glorious-linux 821955be](https://github.com/Virel0/glorious-linux/blob/821955bec7d73ec390348aae7fd3c82057083594/src/v3.rs): Glorious CORE 2.1.23 (`ModelV3DeviceHandler`), tried on a Model D 3 and a Model O 3 | GPL-3.0 | official, and real devices |
+| O | [andrewandneil/glorious-model-o3-tools 518282c7](https://github.com/andrewandneil/glorious-model-o3-tools/blob/518282c761e181ecde4e7ff4af2370fd84896c41/o3.py): recordings of Glorious CORE with a Model O 3, tried on Linux, macOS and Windows | MIT | a real device |
+| B | [AwesomeTy18/GloriousBatteryMonitor e508d73f](https://github.com/AwesomeTy18/GloriousBatteryMonitor/tree/e508d73f4e2ff870a65eddc2b76746f1a5c35c95/Mice): the ids of the older ones and their battery | MIT | ordinary |
+| K | [Ryu-CZ/hid-glorious-battery b13c2a2f](https://github.com/Ryu-CZ/hid-glorious-battery/blob/b13c2a2f555e621c13694d6ddf799e173aa3cbd6/README.md): the battery of a Model O Wireless by both ways | GPL-2.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/drivers/vendors.ts): the same ids from Glorious CORE, and the answers of a [Series One Pro](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/glorious-series-one-pro.md) and a Model O 2 Pro 4K/8K | AGPL-3.0 | official for the ids, and real devices |
+
+**Model O 3 Wireless** (3794:A312) and **Model D 3 Wireless** (3794:A322) by cable, and their receiver (3794:A300): interface 0, collection FF00:0001, feature report 3 of 63 bytes. Behind the receiver the mouse says its name. Keys come through interface 1 (V, its rule file), so the app opens interface 0
+itself on Linux (with the rule file), Windows and macOS.
+
+| | How |
+| --- | --- |
+| Battery, charging | percent. A Model O 3 has two; the one that is built in is shown, as in Glorious CORE (V), and the other one when that has no state |
+| DPI stages | the resolutions of those that are on, 100 to 26000 in steps of 50. Which one is used changes only with the button on the mouse: what can be sent is the one it begins with, and that cannot be read back (O) |
+| Rate | 125 to 1000 Hz by the cable, to 8000 Hz through the receiver: two settings, and the one of the link in use is shown |
+| Lift-off | 0.7 and 1 mm. V has 2 mm, too, O has not |
+| Motion sync | yes |
+| Sleep | never to 60 minutes |
+
+Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light, buttons. **Never sent:** firmware, serial number, buttons, the stage it begins with.
+
+**Battery only**, by cable and receiver, 258A with interface 2 and the collection FFFF:0000 alone: Model O Wireless (2011, 2022), O- Wireless (2013, 2024), D Wireless (2012, 2023), D- Wireless (2014, 2025), O Pro Wireless (2015, 2027), O 2 Pro (2019, 2033), D 2 Pro (201A, 2034), O 2 Pro 4K/8K (201B, 2035), D 2 Pro
+4K/8K (201C, 2036), Series One Pro (2018, 2031), Series Two Pro (201D, 2039). Their settings can be written and not read, so nothing is changed on them. One project has the ids of the Model O and D the other way round; B, M and K do not.
+
+**Not listed, and what is missing:** the **Model O 2 Wireless** (093A:822D, 822A) and **Model I 2 Wireless** (093A:821D, 821A) can not be asked: their settings are only written, and their battery comes by itself through the interface that has the keys. The **Model I** (22D4:1503): one source, and one write in thirty empties the
+settings until it is sent again. The wired **Model O and D** (258A:0036, 0033) have one block of 520 bytes and no battery; not built.
+
+## Redragon
+
+Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**. One mouse is offered, the **M933-ULT**: 3554:FB36 by its cable, 3554:FB35 behind its receiver. It speaks the first protocol of ATK, so its code is in `crates/dc-protocol/src/input/atk/series.rs`.
+
+| Source | Licence | Kind |
+| --- | --- | --- |
+| [ladishash/m933-configurator a9fa26b2](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs): the places in the memory, found by changing one setting at a time in Redragon's app and comparing the memory of a real one (`configurator/dumps`) | MIT | ordinary, with a real device |
+| [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/redragon-m933-ult.md): another one, by both ways; each setting written, read back and put back | AGPL-3.0 | ordinary, with a real device |
+
+Both agree on every place and value used here. Behind its receiver the mouse says 23 and 47 (`01`), and any other mouse there has no settings; by its cable it refuses that question, and its id is its own.
+Offered, all tried by others: battery and charging, the resolutions of its stages (100 to 45000: steps of 10 up to 10000, then 100, then 200), rate (125 to 1000 Hz by cable, to 8000 Hz by receiver), lift-off (1 and 2 mm), debounce, sleep, straight lines, motion sync, ripple control.
+The number of stages and the stage in use stay as they are: the sources have another highest number. The percentage is the mouse's own, which moves in big steps; Redragon's app works out another one from the voltage. Linux, Windows and macOS as with the first Lamzu mice above.
+
+**Not listed, and what is missing**
+
+| Mice | What is known | Why not |
+| --- | --- | --- |
+| Wired M612 (04D9:FC61), M724 (FC7A), M808 (FC5F), M901 (FC5E), M908 (FC4D) | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/redragon-m724-testing.md) read RDCfg and changed DPI, rate and light on each; [dokutan/mouse_m908](https://github.com/dokutan/mouse_m908) has them, too | good enough sources for settings; not built. They have no battery. A session that is opened and not closed hangs the interface until the mouse is plugged in again, so it needs care |
+| M690 PRO (258A:002E, 002F) | one source, three mice | the id of the receiver is also that of other makers |
+| M719 PRO, M913, M991 (25A7) | one source each; the battery is a level from 1 to 10 | no percentage; the id is shared by many makers |
+
+## AULA
+
+Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
+
+| Source | Licence | Kind |
+| --- | --- | --- |
+| [shDavlatbek/aulaar 564ad4e8](https://github.com/shDavlatbek/aulaar/blob/564ad4e8ac18fd79427c65a040eae4e947f39c29/docs/PROTOCOL.md): AULA HUB (hub.aulacn.com), the module `vision` of its Evision SDK. It is written for a V9 Ultra+; the document does not say which commands were seen on one | GPL-2.0 | official |
+
+| Mice | Ids | Read |
+| --- | --- | --- |
+| V9+, V9 Pro+, V9 Ultra+, V9 Max+ | 320F:22B7 by cable | battery in percent; whether it charges is not known |
+| V9, V9 Pro, V9 Ultra, V9 Max | 320F:22B8 by cable | the same |
+| X9, X9 Pro, X9 Ultra, X9 Max | 320F:22B6 by cable | the same |
+| all of them | receivers 320F:22A0 and 22BA | the same |
+
+Several mice share an id and only a longer conversation says which one it is, so the app names the series. An answer counts only when it repeats the command: a relative of the V9 (WALLHACK, in OpenMouse) does, and of the V9 itself no source shows an answer. If it does not, the app shows no battery.
+The interface also sends keys, so on **Linux** the helper program asks, **Windows** opens only the maker's collection, and on **macOS** they are listed and not opened.
+
+**Settings are not built.** For the V9 and X9 series one official source has them all (DPI, rate, lift-off, motion sync, straight lines, debounce, sleep), in one block of 128 bytes that is written in 3 to 6 pieces between a beginning and an end. **Never sent:** that block, buttons,
+macros, factory reset, pairing.
+
+**Not listed:** the **SC380 Pro** (receiver 258A:0138): [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/aula-sc380-pro.md) read AULA's program and a real one, which is enough for its battery, DPI and
+rate. But its settings come together with keys and its reports have 520 bytes, and the helper program for Linux carries 65: first that has to grow. SC590 Pro (B6A4:4000, 4001: one source), SC680 (it sends its battery unasked, together with keys), SC800, SC830 (one source each, settings only written), Kunlun X5 (one source).
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
