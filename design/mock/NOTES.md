@@ -2109,6 +2109,15 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
 
+## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
+
+"Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so
+"Presses again after" and "Lets go after" are one slider, "Reacts again after", with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
+than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
+
+**The Apex Pro TKL (2023) and Gen 3** do not say how their keys react (`send-keyboard` in `try-it.js`): the row "What each key does" stays, and under it comes "Send" with "This keyboard does not say how its keys react." and two rows, "How deep all keys must go"
+and "Rapid trigger for all keys". No new kind of row.
+
 ## Magnetic keys of Wooting (no page of its own)
 
 The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:

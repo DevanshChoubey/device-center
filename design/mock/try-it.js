@@ -4,12 +4,13 @@
    S.f.try: "row" | "start" | "none" | "sending" | "ask" | "back" | "no" | "late" | "yes" | "nottaken" | "stuck" | "other" | "crash" | "crashback" | "crashstuck" | "open" | "close"
    S.f.send: "" | "chosen" | "wait" | "sent" | "failed"        S.f.nine: which part of the third list a page shows. */
 const TRY = (() => {
-  const KEYS = "trykeys", MOUSE = "trysend", VIAL = "ninevial", SIDE = "nineside", SAVE = "ninesave", OFF = "nineoffice", GLIGHT = "ninelights";
+  const KEYS = "trykeys", MOUSE = "trysend", VIAL = "ninevial", SIDE = "nineside", SAVE = "ninesave", OFF = "nineoffice", GLIGHT = "ninelights", APEX = "sendapex";
   const kb = { kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", zones: {}, effects: [], speeds: 0 };
   const FULL = ["static", "breathing", "spectrum", "wave", "reactive"];
   const devices = {
     [KEYS]: { ...kb, name: "MonsGeek M1 V5 TMR", zones: { keys: ["breathing", "none", 2] }, effects: FULL, speeds: 4,
       vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "-", depth: "-" } },
+    [APEX]: { name: "SteelSeries Apex Pro TKL (2023)", kind: "keyboard", by: "cable", tone: "#6f8cff", zones: {}, effects: [], speeds: 0, vals: { map: "-" } },
     [MOUSE]: { name: "SteelSeries Aerox 3 Wireless", kind: "mouse", by: "receiver", tone: "#ff6a3d", pct: 65, zones: {}, effects: [], speeds: 0,
       dpi: { min: 100, max: 18000, step: 100, stages: 5 }, vals: { dpi: "800", stages: "800@0", poll: "1000", sleep: "300", map: "-" } },
     [VIAL]: { ...kb, name: "Hobby Board", tone: "#5b8def", layers: 4, zones: {}, vals: { map: "k1=F5", layout: "0", tap: "200", permissive: "off" } },
@@ -85,6 +86,13 @@ const TRY = (() => {
       : `<div class="status-line err" role="status">Could not be sent: the receiver is unplugged. ${fbtn("Try again", "send:wait:sent:")}</div>`;
     return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div>
       <div class="f-pick try-send"><span class="chips">${all.map(v => `<button class="chip" aria-label="${title}: ${v}" aria-pressed="${on && v === pick}" ${st === "wait" ? "disabled" : ""} data-fx="send::chosen">${v}</button>`).join("")}</span><button class="btn small primary" aria-label="Send ${title}" ${st === "chosen" && !i ? "" : "disabled"} data-fx="send:wait:sent:">Send</button></div>${line}`; };
+  /* A keyboard that says what its keys do and not how they react: that page stays above. */
+  const KROWS = [["How deep all keys must go", "In millimetres. Every key gets the same, also those you had set to another depth. When it is unplugged, the keyboard goes back to what it has stored", ["0.2", "0.5", "0.8", "1.0", "1.2", "1.5", "1.8", "2.0", "2.5", "3.0", "3.5", "4.0"], "1.0", "1.0 mm for all keys"],
+    ["Rapid trigger for all keys", "Each key reacts as soon as it changes direction. When the keyboard is unplugged, it goes back to what it has stored", ["Off", "On"], "", ""]];
+  const sendKeys = () => `${fgrp("Keys", [row({ icon: I.hand, color: "#6f8cff", title: "What each key does", sub: "Nothing changed", link: true })])}
+    ${note("info", "<b>This keyboard does not say how its keys react.</b> Choose a value and send it. Device Center can't check whether the keyboard took it, and shows no value as the one it has.")}
+    ${KROWS.map((r, i) => fgrp(["Depth", "Rapid trigger"][i], [sendRow(r, i).replace("The mouse does not", "The keyboard does not")])).join("")}
+    <p class="footnote">There is no old value to put back, because the keyboard does not tell it. Others have sent both to this model, but nobody has yet with Device Center.</p>`;
   const sendPage = () => `${note("info", "<b>This mouse never says how it is set.</b> Choose a value and send it. Device Center can't check whether the mouse took it, and shows no value as the one it has.")}
     ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], [sendRow(r, i)])).join("")}
     <p class="footnote">There is no old value to put back, because the mouse does not tell it. As far as we know, nobody has tried these changes on this model yet.</p>`;
@@ -163,6 +171,7 @@ const TRY = (() => {
   const page = (d, was) => {
     if (!mine()) return was;
     const cut = was.lastIndexOf('<p class="footnote">'), put = h => cut < 0 ? was + h : was.slice(0, cut) + h + was.slice(cut);
+    if (d.id === APEX) return was.replace(/<div class="banner[\s\S]*$/, "").replace(/<div class="group-title">[\s\S]*$/, "") + sendKeys();
     if (d.id === MOUSE) return was.replace(/<div class="banner[\s\S]*$/, "").replace(/<div class="group-title">[\s\S]*$/, "") + sendPage();
     if (d.id === VIAL) return was.slice(0, was.indexOf('<div class="group-title">')) + fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true })]) + extra[VIAL]() + `<p class="footnote">Every setting shows what the keyboard last confirmed.</p>`;
     if (d.id === KEYS) { const k = at(), top = was.indexOf('<div class="group-title">'), w = crash() ? was.slice(0, top) + crash() + was.slice(top) : was, c = w.lastIndexOf('<p class="footnote">');
@@ -189,7 +198,8 @@ const TRY = (() => {
       "try-buds": ["The row on their page", b("row")], "try-buds-start": ["Before it starts", b("start", 1)], "try-buds-loud": ["Noise cancelling is on: nothing is tried", { ...b("loud", 1), dev: LOUD }], "try-buds-ask": ["Did it work?", b("ask", 1)],
       "try-buds-no": ["No: the old value is back", b("no", 1)], "try-buds-yes": ["Yes: open on these earbuds", b("yes", 1)], "try-buds-open": ["The setting is open", b("open")] },
     "Send: a device that never answers": {
-      "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },
+      "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })],
+      "send-keyboard": ["A keyboard that says what its keys do, not how they react", sc(APEX, { send: "sent" })] },
     "Nine settings": {
       "nine-vial": ["Knobs, layout, tapping and holding", n(VIAL)], "nine-knob": ["What each knob does", n(VIAL, {}, { sub: "nine-knob" })],
       "nine-side": ["The light at the sides", n(SIDE, { "in.zone": "sides" })], "nine-colours": ["Colour of each key", n(SIDE, {}, { sub: "nine-colours" })],
