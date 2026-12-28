@@ -75,11 +75,6 @@ const FLYDIGI_RULES: Basis = Basis {
     link: "https://github.com/BigTiger12688/BatteryHub/blob/7d0be89ef53b10234480de351bff4dbaa986423c/device-library/rules/",
     place: "37D7-2401.json, 37D7-2501.json, 37D7-2502.json",
 };
-const GAMESIR: Basis = Basis {
-    official: false,
-    link: "https://github.com/WWWyyy452/GamesirBatteryTray/blob/bab189d29a7b60305ce57552067f0eeb5c713aa7/GamesirBatteryTray/GameSirDevice.cs",
-    place: "TryRead; its README: compared with GameSir Connect on a real Nova 2",
-};
 const SWITCH: Basis = Basis {
     official: false,
     link: "https://github.com/libsdl-org/SDL/blob/d5392244d7c6948fb7a867d46a1bb900315b804b/src/joystick/hidapi/SDL_hidapi_switch.c",
@@ -101,7 +96,6 @@ pub static MODELS: &[Model] = &[
     Model { vendor: EIGHTBITDO_VENDOR, products: &[0x6001, 0x6101], name: "8BitDo SN30 Pro", way: Way::Listen(Reports::EightBitDoFull), basis: &[EIGHTBITDO] },
     Model { vendor: EIGHTBITDO_VENDOR, products: &[0x6003, 0x6006], name: "8BitDo Pro 2", way: Way::Listen(Reports::EightBitDoFull), basis: &[EIGHTBITDO] },
     Model { vendor: EIGHTBITDO_VENDOR, products: &[0x6009], name: "8BitDo Pro 3", way: Way::Listen(Reports::EightBitDoFull), basis: &[EIGHTBITDO] },
-    Model { vendor: 0x3537, products: &[0x1098], name: "GameSir Nova 2", way: Way::Ask(Question::GameSirNova2), basis: &[GAMESIR] },
     Model { vendor: 0x37D7, products: &[0x2401], name: "Flydigi Vader 5 Pro", way: Way::Ask(Question::FlydigiVader5), basis: &[FLYDIGI, FLYDIGI_RULES] },
     Model { vendor: 0x37D7, products: &[0x2501], name: "Flydigi Apex 5", way: Way::Ask(Question::FlydigiApex5), basis: &[FLYDIGI, FLYDIGI_RULES] },
     Model { vendor: 0x37D7, products: &[0x2502], name: "Flydigi Apex 6", way: Way::Ask(Question::FlydigiApex6), basis: &[FLYDIGI, FLYDIGI_RULES] },
@@ -152,6 +146,14 @@ mod tests {
         for product in [0x301B, 0x301C, 0x301D, 0x310A] {
             assert_eq!(find(0x2DC8, product), None);
         }
+    }
+
+    // One ordinary project has the question for the GameSir Nova 2, and a second one perhaps from it: not enough for a
+    // question (rule H2). It is no model here, so nothing is sent to it and it is not opened.
+    #[test]
+    fn a_gamesir_nova_2_is_asked_nothing() {
+        assert_eq!(find(0x3537, 0x1098), None);
+        assert!(MODELS.iter().all(|m| m.vendor != 0x3537));
     }
 
     #[test]

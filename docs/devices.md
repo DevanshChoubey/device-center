@@ -861,7 +861,8 @@ The same program asks most **MCHOSE** mice, because no source shows whether thei
 
 ### Game controllers
 
-Only the battery is read; nothing was tried by us on a real one. What each system tells of each controller, and the sources: [controller-id-audit.md](controller-id-audit.md).
+Only the battery is read; nothing was tried by us on a real one. For some controllers on Windows the battery comes in the same report as the buttons: only the battery is kept, the rest is
+dropped at once and never stored, logged or shown. What each system tells of each controller, and the sources: [controller-id-audit.md](controller-id-audit.md).
 
 | Brand | Models | Linux | Windows | macOS | Notes |
 | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -871,7 +872,6 @@ Only the battery is read; nothing was tried by us on a real one. What each syste
 | 8BitDo | Ultimate 2 (firmware 1.03 or later), Ultimate 3 | — | 🟡 | 🟡 | percentage |
 | 8BitDo | SF30 Pro, SN30 Pro, Pro 2, Pro 3 | — | 🟡 | 🟡 | Windows: only while a game uses its full reports |
 | 8BitDo | Ultimate 2C | — | — | 🟡 | it does not tell its battery |
-| GameSir | Nova 2, by its receiver | — | 🟡 | — | percentage |
 | Flydigi | Vader 5 Pro, Apex 5, Apex 6 | — | 🟡 | — | percentage in steps of 20 or 10; may be from when it was last on |
 
 macOS 🟡: the app shows what macOS says of any controller it supports.

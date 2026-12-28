@@ -11,8 +11,6 @@ use super::{Told, Why, percent, word};
 /// One question for one kind of receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Question {
-    /// `GameSir` Nova 2: "device information".
-    GameSirNova2,
     /// Flydigi Vader 5 Pro: "information", in a report without number.
     FlydigiVader5,
     /// Flydigi Apex 5: the same in report 3.
@@ -42,23 +40,19 @@ pub struct Refused;
 
 /// Every command that is sent, after the number of its report: the whole of it, not only its start.
 ///
-/// - `01 01`: `WWWyyy452/GamesirBatteryTray` bab189d2, `GameSirDevice.cs` (`DeviceInfoCommand`), and
-///   `BigTiger12688/BatteryHub` 7d0be89e, `device-library/rules/3537-1098.json`.
-/// - `5A A5 01 02 00`: libsdl-org/SDL d5392244, `SDL_hidapi_flydigi.c` (`SDL_HIDAPI_Flydigi_SendInfoRequest`), which sends it
-///   every 30 seconds while a game runs, and `BatteryHub`, `37D7-2401.json`, `37D7-2501.json` and `37D7-2502.json`.
-pub const SENT: &[&[u8]] = &[&[0x01, 0x01], &[0x5A, 0xA5, 0x01, 0x02, 0x00]];
+/// `5A A5 01 02 00`: libsdl-org/SDL d5392244, `SDL_hidapi_flydigi.c` (`SDL_HIDAPI_Flydigi_SendInfoRequest`), which sends it
+/// every 30 seconds while a game runs, and `BigTiger12688/BatteryHub` 7d0be89e, `device-library/rules/`, `37D7-2401.json`,
+/// `37D7-2501.json` and `37D7-2502.json`.
+pub const SENT: &[&[u8]] = &[&[0x5A, 0xA5, 0x01, 0x02, 0x00]];
 
 /// How commands start that are never sent, whatever is asked for, and what they do.
 ///
 /// Flydigi's are from SDL d5392244 (`FLYDIGI_V2_…` in `SDL_hidapi_flydigi.c`): they take the controller from the game,
-/// switch who maps its keys, or make it shake. `GameSir`'s are from Joule 0c6d1ffc, `GameSirProvider.cs`: `0F F2` starts a
-/// stream of reports, which changes how the controller works, and `0F 04` reads its memory.
+/// switch who maps its keys, or make it shake.
 pub const NEVER_SENT: &[(&[u8], &str)] = &[
     (&[0x5A, 0xA5, 0x11], "sets who uses the controller"),
     (&[0x5A, 0xA5, 0x12], "makes it shake"),
     (&[0x5A, 0xA5, 0x1C], "takes the controller"),
-    (&[0x0F, 0xF2], "starts a stream of reports"),
-    (&[0x0F, 0x04], "reads its memory"),
 ];
 
 fn checked(number: u8, command: &[u8]) -> Result<Frame, Refused> {
@@ -78,7 +72,6 @@ impl Question {
     #[must_use]
     pub const fn page(self) -> u16 {
         match self {
-            Self::GameSirNova2 => 0xFF7A,
             Self::FlydigiVader5 | Self::FlydigiApex5 | Self::FlydigiApex6 => 0xFFA0,
         }
     }
@@ -88,7 +81,7 @@ impl Question {
     pub const fn number(self) -> u8 {
         match self {
             Self::FlydigiApex5 => 0x03,
-            Self::GameSirNova2 | Self::FlydigiVader5 | Self::FlydigiApex6 => 0,
+            Self::FlydigiVader5 | Self::FlydigiApex6 => 0,
         }
     }
 
@@ -98,7 +91,6 @@ impl Question {
     /// [`Refused`], when the lists do not have it.
     pub fn frame(self) -> Result<Frame, Refused> {
         let command: &[u8] = match self {
-            Self::GameSirNova2 => &[0x01, 0x01],
             Self::FlydigiVader5 | Self::FlydigiApex5 | Self::FlydigiApex6 => {
                 &[0x5A, 0xA5, 0x01, 0x02, 0x00]
             }
@@ -110,7 +102,6 @@ impl Question {
     #[must_use]
     pub fn told(self, report: &[u8]) -> Option<Told> {
         match self {
-            Self::GameSirNova2 => gamesir(report),
             Self::FlydigiVader5 => flydigi(report, &[130], 20),
             Self::FlydigiApex5 => flydigi(report, &[128, 129, 133, 134], 20),
             Self::FlydigiApex6 => flydigi(report, &[149, 150, 152], 10),
@@ -118,30 +109,16 @@ impl Question {
     }
 
     /// Whether the receiver may answer for a controller that is off, with what it had when it was last on. No source says
-    /// that Flydigi's does not. `GameSir`'s answers without the address of a controller then.
+    /// that Flydigi's does not.
     #[must_use]
     pub const fn may_be_old(self) -> bool {
         match self {
-            Self::GameSirNova2 => false,
             Self::FlydigiVader5 | Self::FlydigiApex5 | Self::FlydigiApex6 => true,
         }
     }
 }
 
-/// `01`, five bytes that tell the controller, twelve more, and the percentage. FF is "charging, level not known".
-fn gamesir(report: &[u8]) -> Option<Told> {
-    let body = report.strip_prefix(&[0]).unwrap_or(report);
-    let known = body.get(1..6)?.iter().any(|b| *b != 0);
-    if body.first() != Some(&0x01) || !known {
-        return None;
-    }
-    match *body.get(18)? {
-        0 => None,
-        raw => Some(percent(raw, None)),
-    }
-}
-
-/// `5A A5 01`, and at 5 the model, at 11 the battery: four bits of state and four of level, in steps of `step`.
+/// `5A A5 01`, and at 5 the model, at 6 how it is connected (0, 1 or 2), at 11 the battery: four bits of state and four of level, in steps of `step`.
 fn flydigi(report: &[u8], models: &[u8], step: u8) -> Option<Told> {
     let body = match report {
         [0x5A, ..] => report,
@@ -150,6 +127,9 @@ fn flydigi(report: &[u8], models: &[u8], step: u8) -> Option<Told> {
     };
     if body.len() < 31 || !body.starts_with(&[0x5A, 0xA5, 0x01]) || !models.contains(body.get(5)?) {
         return None;
+    }
+    if !matches!(body.get(6)?, 0..=2) {
+        return Some(Told::NotKnown(Why::NoLevel));
     }
     let raw = *body.get(11)?;
     let level = raw & 0x0F;
@@ -174,8 +154,7 @@ mod tests {
     use dc_core::peripheral::Charge;
     use proptest::prelude::*;
 
-    const ALL: [Question; 4] = [
-        Question::GameSirNova2,
+    const ALL: [Question; 3] = [
         Question::FlydigiVader5,
         Question::FlydigiApex5,
         Question::FlydigiApex6,
@@ -192,10 +171,9 @@ mod tests {
     #[test]
     fn each_question_is_the_one_of_its_sources() {
         let bytes = ALL.map(|q| q.frame().unwrap().bytes().to_vec());
-        assert_eq!(bytes[0], [0x00, 0x01, 0x01]);
-        assert_eq!(bytes[1], [0x00, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
-        assert_eq!(bytes[2], [0x03, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
-        assert_eq!(bytes[3], [0x00, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
+        assert_eq!(bytes[0], [0x00, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
+        assert_eq!(bytes[1], [0x03, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
+        assert_eq!(bytes[2], [0x00, 0x5A, 0xA5, 0x01, 0x02, 0x00]);
     }
 
     #[test]
@@ -209,6 +187,8 @@ mod tests {
         for other in [
             &[][..],
             &[0x01],
+            // GameSir's "device information": one ordinary project has it, which is not enough (rule H2)
+            &[0x01, 0x01],
             &[0x01, 0x01, 0x00],
             &[0x01, 0x02],
             &[0x5A, 0xA5, 0x10, 0x02, 0x00],
@@ -219,42 +199,31 @@ mod tests {
         }
     }
 
-    // derived-upstream: GamesirBatteryTray bab189d2, README: `00 | 01 … | … | 49` is 73%. The five bytes after the 01 are
-    // made up here (rule E8).
-    #[test]
-    fn a_nova_2_answers_with_a_percentage() {
-        let mut r = vec![0; 65];
-        r[1] = 0x01;
-        r[2] = 0x02;
-        r[19] = 0x49;
-        assert_eq!(Question::GameSirNova2.told(&r), level(73, None));
-        assert_eq!(Question::GameSirNova2.told(&r[1..]), level(73, None));
-        r[19] = 0xFF;
-        assert_eq!(
-            Question::GameSirNova2.told(&r),
-            Some(Told::NotKnown(Why::NoLevel))
-        );
-        r[19] = 0;
-        assert_eq!(Question::GameSirNova2.told(&r), None);
-    }
-
-    // derived-upstream: the same project's `TryRead`: an answer without an address is from no controller.
-    #[test]
-    fn a_nova_2_that_is_off_is_not_there() {
-        let mut r = vec![0; 65];
-        r[1] = 0x01;
-        r[19] = 0x49;
-        assert_eq!(Question::GameSirNova2.told(&r), None);
-    }
-
     /// A made-up answer with the fields of `HIDAPI_DriverFlydigi_HandleInfoResponse`.
     fn answer(number: u8, model: u8, battery: u8) -> Vec<u8> {
         let mut r = vec![0; 32];
         r[0] = number;
         r[1..4].copy_from_slice(&[0x5A, 0xA5, 0x01]);
         r[6] = model;
+        r[7] = 1;
         r[12] = battery;
         r
+    }
+
+    // derived-upstream: BatteryHub 7d0be89e, 37D7-2401.json, 37D7-2501.json and 37D7-2502.json: byte 6 says how the
+    // controller is connected, 0 and 1 by cable, 1 and 2 by radio. SDL does not look at it.
+    #[test]
+    fn a_flydigi_connected_in_a_way_nobody_describes_has_no_level() {
+        for (link, known) in [(0, true), (1, true), (2, true), (3, false), (0xFF, false)] {
+            let mut r = answer(4, 130, 0x03);
+            r[7] = link;
+            let want = if known {
+                level(60, Some(false))
+            } else {
+                Some(Told::NotKnown(Why::NoLevel))
+            };
+            assert_eq!(Question::FlydigiVader5.told(&r), want, "{link}");
+        }
     }
 
     // derived-upstream: SDL d5392244, `HIDAPI_DriverFlydigi_HandleInfoResponse` L537-L574 and `GetControllerType`.

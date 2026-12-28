@@ -18,8 +18,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
   connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
 - Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
-  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, GameSir Nova 2 and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
-  itself says. Only the battery is read, never what is pressed, and no controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
+  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
+  itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
   reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
 
 ### Fixed

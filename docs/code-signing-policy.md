@@ -40,6 +40,9 @@ deep each key is, while the maker's program asks for that. device-center never a
 you look at its keys or change them. If such an answer comes, it stops at once, does not look at it, keeps and logs nothing
 of it, and asks you to close the other program.
 
+For some game controllers on Windows the battery comes in the same report as the buttons. Only the battery is kept; the rest is
+dropped at once and never stored, logged or shown.
+
 device-center talks to the Bluetooth devices you paired and to the operating system on this
 computer. It has no account, no cloud service and no telemetry. Its only use of the network is the
 update check: after it starts and then once a day, the app asks GitHub

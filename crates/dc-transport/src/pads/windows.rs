@@ -8,11 +8,18 @@ use std::collections::BTreeSet;
 
 use dc_protocol::controllers::models::{Model, Way, find};
 use dc_protocol::controllers::{Told, from_system, from_xinput};
+use dc_transport_windows::hid::HidIds;
 use dc_transport_windows::pads::{PadLink, RawPad, Slot};
 
 use super::Pad;
 
 const MICROSOFT: u16 = 0x045E;
+
+/// Whether a HID device is looked at at all; no other is opened, a keyboard on USB for one. On Bluetooth Windows itself may
+/// have the level of any maker's controller. On USB only a model of the table can be listed.
+fn is_looked_at(ids: HidIds) -> bool {
+    ids.bluetooth || find(ids.vendor, ids.product).is_some()
+}
 
 /// The controllers in `raw` and `slots`, each once. `hear` listens to a controller, or asks its receiver, as the
 /// model says; `None` when nothing came: then it is off, and not listed.
@@ -125,7 +132,7 @@ mod bus {
     use dc_transport_windows::{ReportLink, next_reports, pads, slots};
 
     use super::super::{NoList, Pad, Pads};
-    use super::gather;
+    use super::{gather, is_looked_at};
 
     /// A controller that is on sends many reports a second. A receiver answers within this, too.
     const LIMIT: Duration = Duration::from_millis(900);
@@ -138,7 +145,7 @@ mod bus {
 
     impl Pads for WindowsPads {
         fn read(&mut self) -> Result<Vec<Pad>, NoList> {
-            let raw = pads(&|_| true).map_err(|_| NoList)?;
+            let raw = pads(&is_looked_at).map_err(|_| NoList)?;
             Ok(gather(&raw, &slots(), &mut hear))
         }
     }
@@ -191,7 +198,7 @@ mod tests {
     use dc_core::Percent;
     use dc_core::peripheral::{Charge, Level};
     use dc_protocol::controllers::Why;
-    use dc_transport_windows::hid::{HidCaps, HidIds};
+    use dc_transport_windows::hid::HidCaps;
 
     const GAMEPAD: (u16, u16) = (0x01, 0x05);
 
@@ -344,8 +351,28 @@ mod tests {
         assert!(found[0].may_be_off);
         // Without the report the question goes in, it is not asked.
         control.caps.output_numbers = vec![0];
-        other_page.caps.page = 0xFF7A;
+        other_page.caps.page = 0xFF00;
         assert_eq!(gather(&[game, other_page, control], &[], &mut silent), []);
+    }
+
+    // A keyboard, a mouse and the GameSir Nova 2 on USB are not opened, not even without rights; and what is left out could
+    // not have been listed.
+    #[test]
+    fn on_usb_only_the_models_of_the_table_are_looked_at() {
+        let looked_at = |ids, link| is_looked_at(raw(ids, link, GAMEPAD, "a").ids);
+        for ids in [
+            (0x046D, 0xC31C),
+            (0x045E, 0x0B12),
+            (0x3537, 0x1098),
+            (0x2DC8, 0x310A),
+        ] {
+            assert!(!looked_at(ids, PadLink::Usb), "{ids:04X?}");
+            let pad = raw(ids, PadLink::Usb, GAMEPAD, "a");
+            assert_eq!(gather(&[pad], &[], &mut silent), []);
+        }
+        assert!(looked_at((0x054C, 0x0CE6), PadLink::Usb));
+        assert!(looked_at((0x37D7, 0x2401), PadLink::Usb));
+        assert!(looked_at((0x045E, 0x0B13), PadLink::Bluetooth));
     }
 
     // The receiver of the 8BitDo Ultimate 2C says wired and full; another 8BitDo says "medium" for ever.

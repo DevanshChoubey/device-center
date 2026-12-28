@@ -23,7 +23,7 @@ receiver on Windows and Linux; on macOS only the VXE R1 NK by its cable, because
 that the `.deb` installs asks them. **MCHOSE** mice (Supported, Untested): battery on all listed ones, settings on most and buttons on some, by cable and by receiver on Windows and macOS. On Linux
 the helper program asks most of them and the app itself some; the A7e and two receivers are not opened there ([popular-mice.md](popular-mice.md#mchose)).
 
-**Game controllers** are not in the table either: only their battery is read. PlayStation, Xbox, Nintendo, 8BitDo, GameSir and Flydigi, what each system tells and
+**Game controllers** are not in the table either: only their battery is read. PlayStation, Xbox, Nintendo, 8BitDo and Flydigi, what each system tells and
 what stays closed are in [controller-id-audit.md](controller-id-audit.md) (Supported, Untested).
 
 ## Status values
