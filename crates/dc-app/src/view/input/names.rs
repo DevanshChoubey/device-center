@@ -1,8 +1,8 @@
 //! Keys and buttons in words, and the drawing of a keyboard.
 
 use dc_api::input_devices::{
-    KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction,
-    OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton,
+    MouseFunction, OtherAction,
 };
 
 /// A kind of action to choose from (design/mock/inputs.js `LIST`).
@@ -18,6 +18,10 @@ pub enum Kind {
     Macros,
     /// Sound and playback.
     Media,
+    /// What the computer does: its screen, its programs, its sleep.
+    Computer,
+    /// The profile of a keyboard.
+    Profile,
     /// Keys that type nothing.
     Special,
     /// Letters and digits.
@@ -44,6 +48,7 @@ pub(super) const OF_ITS_OWN_BUTTON: &[Kind] = &[
     Kind::Own,
     Kind::Actions,
     Kind::Media,
+    Kind::Computer,
     Kind::Special,
     Kind::Letters,
     Kind::FKeys,
@@ -55,6 +60,8 @@ pub(super) const OF_A_KEY: &[Kind] = &[
     Kind::Letters,
     Kind::FKeys,
     Kind::Media,
+    Kind::Computer,
+    Kind::Profile,
     Kind::Actions,
     Kind::Nothing,
 ];
@@ -116,6 +123,8 @@ impl Kind {
             Self::Own => "DPI and more",
             Self::Actions => "Actions",
             Self::Media => "Media",
+            Self::Computer => "Computer",
+            Self::Profile => "Profile",
             Self::Special => "Special keys",
             Self::Letters => "Letters, digits",
             Self::FKeys => "F keys",
@@ -143,7 +152,10 @@ impl Kind {
             .to_vec(),
             // They are the person's, and the page of the button has them. A macro is given in its own way: it is read back first.
             Self::Actions | Self::Macros => Vec::new(),
-            Self::Own => functions.iter().copied().map(KeyChange::Function).collect(),
+            Self::Own | Self::Computer | Self::Profile => {
+                let of_it = functions.iter().copied().filter(|f| is_of(*f, self));
+                of_it.map(KeyChange::Function).collect()
+            }
             Self::Media => [
                 MediaKey::Mute,
                 MediaKey::VolumeDown,
@@ -166,6 +178,28 @@ impl Kind {
             Self::FKeys => keys(&mut (0x3A..=0x45).chain(0x68..=0x73).map(|u| (0, u))),
             Self::Nothing => vec![KeyChange::Off],
         }
+    }
+}
+
+/// Whether the device can do such a thing with one of its `functions`.
+fn is_of(function: MouseFunction, kind: Kind) -> bool {
+    let computer = matches!(function, MouseFunction::Computer(_));
+    let profile = matches!(
+        function,
+        MouseFunction::ProfileNext | MouseFunction::ProfilePrevious
+    );
+    match kind {
+        Kind::Computer => computer,
+        Kind::Profile => profile,
+        Kind::Own => !computer,
+        Kind::Mouse
+        | Kind::Actions
+        | Kind::Macros
+        | Kind::Media
+        | Kind::Special
+        | Kind::Letters
+        | Kind::FKeys
+        | Kind::Nothing => false,
     }
 }
 
@@ -281,6 +315,16 @@ fn function_name(function: MouseFunction) -> String {
         MouseFunction::DpiShift => "Shift DPI while held",
         MouseFunction::DpiHeld(dpi) => return format!("{dpi} DPI while held"),
         MouseFunction::ProfileNext => "Next profile",
+        MouseFunction::ProfilePrevious => "Previous profile",
+        MouseFunction::Computer(key) => match key {
+            ComputerKey::ScreenBrighter => "Screen brighter",
+            ComputerKey::ScreenDarker => "Screen darker",
+            ComputerKey::Browser => "Browser",
+            ComputerKey::Mail => "Mail",
+            ComputerKey::Calculator => "Calculator",
+            ComputerKey::Sleep => "Computer sleeps",
+            ComputerKey::Wake => "Computer wakes up",
+        },
         MouseFunction::ScrollLeft => "Scroll left",
         MouseFunction::ScrollRight => "Scroll right",
         MouseFunction::LayerHeld => LAYER_HELD,

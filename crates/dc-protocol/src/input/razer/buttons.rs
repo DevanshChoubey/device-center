@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MouseFunction,
+    ComputerKey, KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MouseFunction,
 };
 
 use super::settings::{Command, PROFILE, PROFILES, profiles};
@@ -40,7 +40,9 @@ use crate::input::macros::{ButtonTo, MacroCopy};
 use crate::input::{Exchange, Family, Model, Plug, find};
 
 pub(in crate::input) use blocks::decode;
-use blocks::{FUNCTIONS, HOLD, can_write, can_write_key, decode_key, encode};
+use blocks::{
+    FUNCTIONS, HOLD, PROFILE_FUNCTIONS, SYSTEM, can_write, can_write_key, decode_key, encode,
+};
 use keyboards::KEYBOARDS;
 use macros::MacroUse;
 use tables::{Button, Kind, MICE, Mouse, Profile, Second, Slots};
@@ -191,19 +193,30 @@ impl Mouse {
 
     /// The bytes for `change`; `None` when it has no such function, or for the original.
     fn encode(&self, change: KeyChange) -> Option<Block> {
-        let of_a_mouse = matches!(change, KeyChange::Mouse(_) | KeyChange::Function(_));
-        let holds = change == KeyChange::Function(MouseFunction::LayerHeld);
-        let has = (self.kind == Kind::Mouse || !of_a_mouse) && (!holds || self.second.is_open());
+        let has = match change {
+            KeyChange::Mouse(_) => self.kind == Kind::Mouse,
+            // Any number in its range, not only those that are shown.
+            KeyChange::Function(MouseFunction::DpiHeld(_)) => self.kind == Kind::Mouse,
+            KeyChange::Function(function) => self.functions().contains(&function),
+            KeyChange::Key(_) | KeyChange::Media(_) | KeyChange::Off | KeyChange::Original => true,
+        };
         encode(change).filter(|_| has)
     }
 
     /// What a button of it can do to the mouse itself.
     fn functions(&self) -> Vec<MouseFunction> {
+        let several = !matches!(self.profile, Profile::Only | Profile::Found(Slots::One));
+        let profiles = PROFILE_FUNCTIONS.into_iter().filter(|_| several);
+        let computer = ComputerKey::OF_MEDIA.map(MouseFunction::Computer);
         match self.kind {
-            Kind::Keyboard(_) => Vec::new(),
+            Kind::Keyboard(_) => {
+                let system = SYSTEM.map(|(key, _)| MouseFunction::Computer(key));
+                profiles.chain(computer).chain(system).collect()
+            }
             Kind::Mouse => {
                 let holds = (self.second.is_open()).then_some(MouseFunction::LayerHeld);
-                FUNCTIONS.into_iter().chain(holds).collect()
+                let own = FUNCTIONS.into_iter().chain(profiles).chain(holds);
+                own.chain(computer).collect()
             }
         }
     }

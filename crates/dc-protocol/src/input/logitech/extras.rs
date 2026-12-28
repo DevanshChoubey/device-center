@@ -14,7 +14,9 @@
 //! marks of other programs), and what moves, names or deletes a computer in `1815`.
 
 use dc_core::ReadError;
-use dc_core::input_keys::{KeyAction, KeyChange, KeyStroke, MediaKey, OtherAction};
+use dc_core::input_keys::{
+    ComputerKey, KeyAction, KeyChange, KeyStroke, MediaKey, MouseFunction, OtherAction,
+};
 
 use super::line::{Line, Question, Walk, first, word};
 use super::wire::{
@@ -135,7 +137,14 @@ pub(in crate::input) fn action_of(value: u32) -> KeyAction {
         (KEY, 0) => KeyStroke::new(modifiers, low).map_or(other, KeyAction::Key),
         (MEDIA, _) if modifiers == 0 => {
             let media = MediaKey::from_usage(u16::from_be_bytes([high, low]));
-            media.map_or(other, KeyAction::Media)
+            let computer = || {
+                let key = ComputerKey::from_usage(u16::from_be_bytes([high, low]))?;
+                Some(KeyAction::Function(MouseFunction::Computer(key)))
+            };
+            media
+                .map(KeyAction::Media)
+                .or_else(computer)
+                .unwrap_or(other)
         }
         _ => other,
     }
@@ -147,6 +156,7 @@ pub(in crate::input) fn code_of(change: KeyChange) -> Option<u32> {
         KeyChange::Key(key) => Some(raw(KEY, key.modifiers(), key.usage().into())),
         KeyChange::Media(key) => Some(raw(MEDIA, 0, key.usage())),
         KeyChange::Off => Some(raw(KEY, 0, 0)),
+        KeyChange::Function(MouseFunction::Computer(key)) => Some(raw(MEDIA, 0, key.usage()?)),
         KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => None,
     }
 }

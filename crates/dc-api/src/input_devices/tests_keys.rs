@@ -783,9 +783,19 @@ fn the_json_has_the_functions_and_the_words_for_them() {
         "dpi-next",
         "dpi-400",
         "dpi-800",
+        "dpi-1600",
+        "dpi-3200",
+        "dpi-6400",
         "scroll-left",
         "scroll-right",
+        "next-profile",
+        "previous-profile",
         "layer-2",
+        "screen-brighter",
+        "screen-darker",
+        "browser",
+        "mail",
+        "calculator",
     ];
     assert_eq!(keys["functions"], serde_json::json!(words));
     let all = keys["map"]["value"]["keys"].as_array().unwrap();

@@ -954,6 +954,12 @@ impl<'a> Told<'a> {
             (None, _) => OF_A_KEY,
         };
         let mut kinds = kinds.to_vec();
+        // What the device cannot do has no place here.
+        let functions = &self.keys.functions;
+        kinds.retain(|k| {
+            let own = matches!(k, Kind::Computer | Kind::Profile);
+            !own || !k.changes(functions).is_empty()
+        });
         if offer.read_only.is_none() && self.macro_chips(position).is_some() {
             // Beside what the app does itself.
             let actions = kinds.iter().position(|k| *k == Kind::Actions);

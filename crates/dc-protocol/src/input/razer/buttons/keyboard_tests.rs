@@ -1,7 +1,7 @@
 use dc_core::Timestamp;
 use proptest::prelude::*;
 
-use dc_core::input_keys::{KeyStroke, MediaKey, MouseButton};
+use dc_core::input_keys::{ComputerKey, KeyStroke, MediaKey, MouseButton};
 
 use super::*;
 use crate::input::find;
@@ -371,5 +371,65 @@ proptest! {
         let block = encode(KeyChange::Key(key)).unwrap();
         prop_assert!(can_write_key(block));
         prop_assert_eq!(decode_key(block), KeyAction::Key(key));
+    }
+}
+
+// derived-doc: janeblower/easyrazer 695830eb, docs/en/devices/huntsman-v2-analog/protocol.md lines 103 and 105 (the firmware of a Huntsman V2
+// Analog); derived-upstream: Couiz/rztray 6518c4db, docs/protocol.md lines 370 to 371.
+#[test]
+fn a_key_changes_the_profile_and_puts_the_computer_to_sleep() {
+    let mut keyboard = Keyboard::new(0x026C);
+    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, 0, (0, 0)).unwrap()) else {
+        panic!("not read");
+    };
+    let computer = MouseFunction::Computer;
+    for (at_ms, (function, block)) in (0_i64..).step_by(5_000).zip([
+        (MouseFunction::ProfileNext, [7, 1, 4, 0, 0, 0, 0]),
+        (MouseFunction::ProfilePrevious, [7, 1, 5, 0, 0, 0, 0]),
+        (computer(ComputerKey::Sleep), [9, 1, 0x82, 0, 0, 0, 0]),
+        (computer(ComputerKey::Wake), [9, 1, 0x83, 0, 0, 0, 0]),
+        (
+            computer(ComputerKey::Calculator),
+            [0x0A, 2, 1, 0x92, 0, 0, 0],
+        ),
+    ]) {
+        assert!(reading.functions.contains(&function), "{function:?}");
+        let mut backup = keyboard.backup();
+        let change = change(
+            keyboard.model,
+            0,
+            &mut backup,
+            KeyPosition(126),
+            KeyChange::Function(function),
+            at(at_ms),
+        );
+        let KeyOutcome::Confirmed(now) = keyboard.run(change.unwrap()) else {
+            panic!("not confirmed: {function:?}");
+        };
+        assert_eq!(
+            now.map.action(KeyPosition(126)),
+            Some(KeyAction::Function(function))
+        );
+        assert_eq!(keyboard.writes.last().unwrap()[3..], block);
+    }
+    // What only a mouse has, and what holds the other layer.
+    for none in [
+        MouseFunction::DpiUp,
+        MouseFunction::DpiHeld(400),
+        MouseFunction::ScrollLeft,
+        MouseFunction::LayerHeld,
+    ] {
+        assert!(!reading.functions.contains(&none));
+        let mut backup = keyboard.backup();
+        let to = KeyChange::Function(none);
+        let refused = change(
+            keyboard.model,
+            0,
+            &mut backup,
+            KeyPosition(126),
+            to,
+            at(90_000),
+        );
+        assert_eq!(refused.err(), Some(NotChanged::NotPossible), "{none:?}");
     }
 }
