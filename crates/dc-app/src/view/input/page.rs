@@ -371,6 +371,35 @@ const STRAIGHT_LINES: &str =
     "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.";
 const MOTION_SYNC: &str =
     "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.";
+/// The rows of the keys or buttons. Not their layout options: those are bits whose meaning differs from model to model.
+const KEYS: [InputField; 12] = [
+    InputField::Debounce,
+    InputField::FnKeysFirst,
+    InputField::KeySystem,
+    InputField::ArrowSwap,
+    InputField::RapidAllTheWay,
+    InputField::Haptics,
+    InputField::KeyOff(LockKey::CapsLock),
+    InputField::KeyOff(LockKey::NumLock),
+    InputField::KeyOff(LockKey::ScrollLock),
+    InputField::KeyOff(LockKey::Insert),
+    InputField::KeyOff(LockKey::Windows),
+    InputField::Layers,
+];
+const DEBOUNCE_MOUSE: &str = "How long a button must be quiet before it counts again. Too short, and one press \
+                 can click twice.";
+const DEBOUNCE_KEYS: &str = "How long a key must be quiet before it counts again. Too short, and one press can \
+                 type twice.";
+const PERFORMANCE: &str = "Reacts as fast as it can and uses more battery. Off saves the battery.";
+const WHEEL_STAGE: &str = "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.";
+const SCROLL_REVERSED: &str =
+    "A page moves the other way when the wheel turns. Your system can have a setting for it, too.";
+const KEY_LIGHT: &str = "Automatic follows the light around the keyboard. A level stays until you choose something else.";
+const POINTER_SPEED: &str =
+    "How far the pointer goes when your hand moves. 100% is the usual speed.";
+const FN_KEYS: &str = "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other \
+                 way round.";
+const ALL_THE_WAY: &str = "A key with rapid trigger goes on with it until you let it go all the way. Off: only below its depth.";
 const RIPPLE_CONTROL: &str =
     "Smooths small trembling of the pointer at a high DPI. The pointer can follow a little later.";
 /// Under "Shift DPI".
@@ -509,21 +538,7 @@ impl Rows<'_> {
             ),
             (
                 keys,
-                // Not its layout options: they are bits whose meaning differs from model to model.
-                [
-                    self.open.clone(),
-                    all(&[
-                        InputField::Debounce,
-                        InputField::FnKeysFirst,
-                        InputField::KeySystem,
-                        InputField::ArrowSwap,
-                        InputField::RapidAllTheWay,
-                        InputField::Haptics,
-                    ]),
-                    all(&LockKey::ALL.map(InputField::KeyOff)),
-                    all(&[InputField::Layers]),
-                ]
-                .concat(),
+                [self.open.clone(), all(&KEYS)].concat(),
                 lost(|f| {
                     matches!(
                         f,
@@ -621,14 +636,8 @@ impl Rows<'_> {
                 "Saves the battery. A touch wakes it."
             }
             InputField::SleepAfter => "Saves the battery. A key wakes it.",
-            InputField::Debounce if self.word == "mouse" => {
-                "How long a button must be quiet before it counts again. Too short, and one press \
-                 can click twice."
-            }
-            InputField::Debounce => {
-                "How long a key must be quiet before it counts again. Too short, and one press can \
-                 type twice."
-            }
+            InputField::Debounce if self.word == "mouse" => DEBOUNCE_MOUSE,
+            InputField::Debounce => DEBOUNCE_KEYS,
             InputField::DpiShift => DPI_SHIFT,
             InputField::DpiStart => "The stage the mouse begins with when it is switched on",
             InputField::LiftOff => self.lift_off_sub(),
@@ -644,26 +653,13 @@ impl Rows<'_> {
             InputField::KeysLit => {
                 "Off: the keys stay dark, and the light keys of the keyboard do nothing."
             }
-            InputField::PerformanceMode => {
-                "Reacts as fast as it can and uses more battery. Off saves the battery."
-            }
-            InputField::WheelStage => {
-                "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing."
-            }
-            InputField::ScrollReversed => {
-                "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
-            }
-            InputField::KeyLight => {
-                "Automatic follows the light around the keyboard. A level stays until you choose something else."
-            }
+            InputField::PerformanceMode => PERFORMANCE,
+            InputField::WheelStage => WHEEL_STAGE,
+            InputField::ScrollReversed => SCROLL_REVERSED,
+            InputField::KeyLight => KEY_LIGHT,
             InputField::ThumbWheelReversed => "The same for the wheel at the thumb",
-            InputField::PointerSpeed => {
-                "How far the pointer goes when your hand moves. 100% is the usual speed."
-            }
-            InputField::FnKeysFirst => {
-                "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other \
-                 way round."
-            }
+            InputField::PointerSpeed => POINTER_SPEED,
+            InputField::FnKeysFirst => FN_KEYS,
             InputField::KeyOff(_) => "On: the key does nothing.",
             InputField::KeySystem => {
                 "Some keys do something else on each system. Choose the one of this computer."
@@ -673,9 +669,7 @@ impl Rows<'_> {
             }
             InputField::LitFor(LitWhile::Charging) => "Counts from the last key, while it charges",
             InputField::Haptics => "How strongly the mouse shakes when it tells you something.",
-            InputField::RapidAllTheWay => {
-                "A key with rapid trigger goes on with it until you let it go all the way. Off: only below its depth."
-            }
+            InputField::RapidAllTheWay => ALL_THE_WAY,
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
                 "Each profile has its own settings, such as DPI and lights. This page shows the \

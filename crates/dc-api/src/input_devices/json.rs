@@ -5,11 +5,11 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeySystems, KeyWrite,
-    LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer,
-    colour_word, effect_word, field_word, function_word, key_action_word, lift_word, lit_word,
-    lock_word, timer_word, wheel_word, zone_word,
+    Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
+    InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
+    KeySystems, KeyWrite, LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere,
+    NEVER_FREED, Offer, colour_word, effect_word, field_word, function_word, key_action_word,
+    lift_word, lit_word, lock_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -63,51 +63,49 @@ fn entry(s: &InputSnapshot) -> Map<String, Value> {
     o
 }
 
+/// One setting, when it was read or tried to.
+fn setting(settings: &InputSettings, offer: &Offer) -> Option<Value> {
+    let r = settings.values.get(&offer.field)?;
+    let mut one = Map::new();
+    one.insert("setting".to_owned(), json!(field_word(offer.field)));
+    if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
+        one.insert("zone".to_owned(), json!(zone_word(zone)));
+    }
+    if let InputField::Sleep(timer) = offer.field {
+        one.insert("timer".to_owned(), json!(timer_word(timer)));
+    }
+    if let InputField::KeyOff(key) = offer.field {
+        one.insert("key".to_owned(), json!(lock_word(key)));
+    }
+    if let InputField::LitFor(state) = offer.field {
+        one.insert("while".to_owned(), json!(lit_word(state)));
+    }
+    one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
+    one.insert("takes".to_owned(), takes(offer));
+    if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
+        let lights = settings.profile_lights.iter();
+        let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
+        one.insert("lights".to_owned(), Value::Object(lights.collect()));
+    }
+    if let Some(why) = &offer.read_only {
+        one.insert("read_only".to_owned(), json!(why));
+    } else if settings.not_tried.contains(&offer.field) {
+        one.insert("not_tried".to_owned(), json!(true));
+    } else if matches!(offer.field, InputField::Light(_)) && !settings.new_effects.is_empty() {
+        let words = settings.new_effects.iter().map(|e| effect_word(*e));
+        one.insert("effects_not_tried".to_owned(), words.collect());
+    }
+    if offer.read_only.is_none() && !offer.kept {
+        one.insert("kept".to_owned(), json!(false));
+    }
+    Some(Value::Object(one))
+}
+
 fn whole(s: &InputSnapshot) -> Value {
     let mut o = entry(s);
     if let Some(settings) = &s.settings {
-        let list: Vec<Value> = settings
-            .offers
-            .iter()
-            .filter_map(|offer| {
-                let r = settings.values.get(&offer.field)?;
-                let mut one = Map::new();
-                one.insert("setting".to_owned(), json!(field_word(offer.field)));
-                if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
-                    one.insert("zone".to_owned(), json!(zone_word(zone)));
-                }
-                if let InputField::Sleep(timer) = offer.field {
-                    one.insert("timer".to_owned(), json!(timer_word(timer)));
-                }
-                if let InputField::KeyOff(key) = offer.field {
-                    one.insert("key".to_owned(), json!(lock_word(key)));
-                }
-                if let InputField::LitFor(state) = offer.field {
-                    one.insert("while".to_owned(), json!(lit_word(state)));
-                }
-                one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
-                one.insert("takes".to_owned(), takes(offer));
-                if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
-                    let lights = settings.profile_lights.iter();
-                    let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
-                    one.insert("lights".to_owned(), Value::Object(lights.collect()));
-                }
-                if let Some(why) = &offer.read_only {
-                    one.insert("read_only".to_owned(), json!(why));
-                } else if settings.not_tried.contains(&offer.field) {
-                    one.insert("not_tried".to_owned(), json!(true));
-                } else if matches!(offer.field, InputField::Light(_))
-                    && !settings.new_effects.is_empty()
-                {
-                    let words = settings.new_effects.iter().map(|e| effect_word(*e));
-                    one.insert("effects_not_tried".to_owned(), words.collect());
-                }
-                if offer.read_only.is_none() && !offer.kept {
-                    one.insert("kept".to_owned(), json!(false));
-                }
-                Some(Value::Object(one))
-            })
-            .collect();
+        let list = settings.offers.iter().filter_map(|o| setting(settings, o));
+        let list: Vec<Value> = list.collect();
         o.insert("settings".to_owned(), Value::Array(list));
         if let Some(why) = settings.left_out {
             o.insert("left_out".to_owned(), json!(why));

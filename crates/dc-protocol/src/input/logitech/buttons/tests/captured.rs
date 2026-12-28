@@ -9,7 +9,7 @@ use super::*;
 fn memory(digits: &str, length: usize, checksum: [u8; 2]) -> Vec<u8> {
     let byte = |b: &str| u8::from_str_radix(b, 16).unwrap();
     let mut all: Vec<u8> = digits.split_whitespace().map(byte).collect();
-    all.resize(length - 2, 0xFF);
+    all.resize(length.checked_sub(2).unwrap(), 0xFF);
     all.extend(checksum);
     all
 }
