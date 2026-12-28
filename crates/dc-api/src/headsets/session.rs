@@ -27,6 +27,7 @@ use crate::{ApiError, WriteOutcome};
 
 mod astro;
 mod inzone;
+mod later;
 mod logitech;
 mod maxwell;
 mod nine;
@@ -71,6 +72,9 @@ pub(super) struct Features {
     zones: [Option<(Extra, Zone)>; 2],
     /// It has none that says what it shows.
     no_lights: bool,
+    /// Of a later Logitech headset: the gain of its microphone, and its noise reduction.
+    gain: Option<Feature>,
+    noise: Option<Feature>,
     /// An equalizer was changed, and the headset was not yet told to keep it ([`Session::keep`]).
     pub(super) unsaved: bool,
 }
@@ -148,6 +152,8 @@ struct Said {
     nine_gains: Option<[u8; 10]>,
     gains: Option<[i8; 10]>,
     few_gains: Option<[i8; 5]>,
+    /// The same of a later Logitech headset.
+    bands: Option<dc_protocol::headsets::guard::addressed::Bands>,
 }
 
 impl Talk<'_> {
@@ -292,7 +298,7 @@ impl Talk<'_> {
         hidpp::feature(id, &place).ok_or(Fault::Missing)
     }
 
-    /// The battery of a PRO X 2, asked only while it is connected.
+    /// The battery of a PRO X 2 or a later one, asked only while it is connected.
     fn pro_x_2(&mut self, known: &mut Features) -> Result<Battery, Fault> {
         let battery = if let Some(battery) = known.adc {
             self.is_connected()?;
@@ -306,27 +312,37 @@ impl Talk<'_> {
             }
             self.is_connected()?;
             let battery = self.find_behind(FEATURE_BATTERY)?;
-            // Each has another layout from this version on.
-            for (id, other) in [
-                (FEATURE_VOICE, centurion::OTHER_SIDETONE),
-                (FEATURE_TIMER, centurion::OTHER_TIMER),
-            ] {
-                let found = match self.find_behind(id) {
-                    Ok(found) => Some(found).filter(|f| f.version < other),
-                    Err(Fault::Missing) => None,
-                    Err(fault) => return Err(fault),
-                };
-                if id == FEATURE_VOICE {
-                    known.sidetone = found;
-                } else {
-                    known.timer = found;
-                }
+            if self.model.family == Family::CenturionLater {
+                self.later_settings(known)?;
+            } else {
+                self.pro_x_2_settings(known)?;
             }
             known.adc = Some(battery);
             battery
         };
         let said = self.pass(Request::Status, Some(battery), 0)?;
         Ok(centurion::battery(&said))
+    }
+
+    /// Looks for the sidetone and the timer of a PRO X 2.
+    fn pro_x_2_settings(&mut self, known: &mut Features) -> Result<(), Fault> {
+        // Each has another layout from this version on.
+        for (id, other) in [
+            (FEATURE_VOICE, centurion::OTHER_SIDETONE),
+            (FEATURE_TIMER, centurion::OTHER_TIMER),
+        ] {
+            let found = match self.find_behind(id) {
+                Ok(found) => Some(found).filter(|f| f.version < other),
+                Err(Fault::Missing) => None,
+                Err(fault) => return Err(fault),
+            };
+            if id == FEATURE_VOICE {
+                known.sidetone = found;
+            } else {
+                known.timer = found;
+            }
+        }
+        Ok(())
     }
 
     /// [`Fault::Off`] when the dongle of a PRO X 2 says that no headset is connected.
@@ -371,18 +387,11 @@ impl Talk<'_> {
             return Ok(level);
         }
         let (family, max) = (self.model.family, self.model.sidetone_max);
+        if family == Family::CenturionLater {
+            return self.later_sidetone(features);
+        }
         if family == Family::Centurion {
-            let feature = features.sidetone.ok_or(Fault::Missing)?;
-            let said = self.pass(Request::Sidetone, Some(feature), 0)?;
-            let level = centurion::sidetone(&said).ok_or(Fault::Missing)?;
-            return if level <= max {
-                Ok(level)
-            } else {
-                Err(Fault::Invalid(Invalid {
-                    what: "sidetone level",
-                    raw: u16::from(level),
-                }))
-            };
+            return self.pro_x_2_sidetone(features);
         }
         if family == Family::ArctisNine {
             self.is_known_nine()?;
@@ -406,6 +415,7 @@ impl Talk<'_> {
                 | Family::ArctisNine
                 | Family::HidPp
                 | Family::Centurion
+                | Family::CenturionLater
                 | Family::CorsairVoid
                 | Family::CloudAlpha
                 | Family::AudezeMaxwell
@@ -424,6 +434,17 @@ impl Talk<'_> {
         })
     }
 
+    /// That of a PRO X 2.
+    fn pro_x_2_sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
+        let feature = features.sidetone.ok_or(Fault::Missing)?;
+        let said = self.pass(Request::Sidetone, Some(feature), 0)?;
+        let level = centurion::sidetone(&said).ok_or(Fault::Missing)?;
+        if level > self.model.sidetone_max {
+            return Err(out_of_range("sidetone level", level));
+        }
+        Ok(level)
+    }
+
     /// A further setting.
     fn extra(&mut self, features: &mut Features, what: Extra) -> Result<u8, Fault> {
         self.said.hertz = None;
@@ -435,6 +456,9 @@ impl Talk<'_> {
         }
         if matches!(self.model.family, Family::HidPp | Family::Centurion) {
             return self.logitech_extra(features, what);
+        }
+        if self.model.family == Family::CenturionLater {
+            return self.later_extra(features, what);
         }
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_extra(what);
@@ -480,6 +504,7 @@ impl Talk<'_> {
                 let feature = features.timer.ok_or(Fault::Missing)?;
                 first(&self.pass(Request::PowerOff, Some(feature), 0)?)
             }
+            Family::CenturionLater => self.later_power_off(features),
             Family::CloudTwo => {
                 self.ask(Request::PowerOff, None, |r| cloud_two::power_off(r).map(Ok))
             }
@@ -536,7 +561,9 @@ impl Talk<'_> {
                 })
             }
             // Also finds the settings, whoever has the level.
-            Family::Centurion => self.pro_x_2(features).map(|b| (Some(b), None)),
+            Family::Centurion | Family::CenturionLater => {
+                self.pro_x_2(features).map(|b| (Some(b), None))
+            }
             _ if known => Ok((None, None)),
             Family::ArctisOne => self
                 .ask(Request::Status, None, |r| arctis::one_status(r).map(Ok))
@@ -693,7 +720,7 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
         Family::NovaPercent => what.band().is_some(),
         Family::NovaFive => matches!(what, Extra::BluetoothBand(_)),
         Family::NovaPro => screen,
-        Family::ArctisNine | Family::HidPp | Family::Centurion => true,
+        Family::ArctisNine | Family::HidPp | Family::Centurion | Family::CenturionLater => true,
         Family::NovaSteps
         | Family::ArctisOne
         | Family::ArctisSeven
@@ -1215,6 +1242,7 @@ impl Talk<'_> {
             | Family::NovaPro
             | Family::HidPp
             | Family::Centurion
+            | Family::CenturionLater
             | Family::CorsairVoid
             | Family::CloudTwo
             | Family::CloudThreeS
@@ -1239,6 +1267,8 @@ impl Talk<'_> {
             self.nova_change(features, what, value)
         } else if self.model.family == Family::ArctisNine {
             self.nine_change(what, value)
+        } else if self.model.family == Family::CenturionLater {
+            self.later_change(features, what, value)
         } else {
             self.logitech_change(features, what, value)
         }
@@ -1270,6 +1300,7 @@ impl Talk<'_> {
         match self.model.family {
             Family::HidPp => self.change_hidpp(features, setting, request)?,
             Family::Centurion => self.change_centurion(features, setting, request)?,
+            Family::CenturionLater => self.later_set(features, setting)?,
             Family::CloudThreeS => {
                 self.is_on(features)?;
                 if matches!(setting, HeadsetSetting::Sidetone(_)) {

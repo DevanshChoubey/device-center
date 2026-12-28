@@ -10,6 +10,7 @@ use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
+pub mod addressed;
 pub mod astro;
 pub mod inzone;
 pub mod logitech;
@@ -166,6 +167,8 @@ const ARCTIS_NINE: &[Family] = &[Family::ArctisNine];
 const NOVA_PRO: &[Family] = &[Family::NovaPro];
 const HIDPP: &[Family] = &[Family::HidPp];
 const CENTURION: &[Family] = &[Family::Centurion];
+const CENTURION_LATER: &[Family] = &[Family::CenturionLater];
+const BOTH_CENTURIONS: &[Family] = &[Family::Centurion, Family::CenturionLater];
 const VOID: &[Family] = &[Family::CorsairVoid];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
 const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
@@ -245,6 +248,15 @@ macro_rules! hyper {
     };
 }
 
+/// `Sapd/HeadsetControl` again, 17fc34f: its tests, with answers of real later Logitech headsets.
+macro_rules! hc_test {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/17fc34ffe23904e6396646e036d8133670608d3e/tests/test_protocols.cpp#",
+            $at
+        )
+    };
+}
 /// `Sapd/HeadsetControl` again, 580e62d, with the Arctis Nova 5 read-back.
 macro_rules! hc_later {
     ($at:literal) => {
@@ -641,6 +653,33 @@ pub static SENT: &[Sent] = &[
         [
             real(lam_older!("arctis_pro_wireless.yaml#L21-L24")),
             told(hc_later!("steelseries_arctis_pro_wireless.hpp#L80-L98")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0000, 0),
+        "find a feature",
+        [
+            real(hc_test!("L1784-L1791")),
+            told(solaar!("lib/logitech_receiver/base.py#L95-L110")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0003, 0),
+        "connection",
+        [
+            real(hc_test!("L2050-L2055")),
+            told(solaar!("lib/logitech_receiver/centurion.py#L437-L470")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0104, 0),
+        "battery",
+        [
+            real(hc_test!("L1985-L1996")),
+            told(solaar!("lib/logitech_receiver/centurion.py#L212-L230")),
         ],
     ),
     read(
@@ -1079,7 +1118,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it resets the headset",
     },
     NeverSent {
-        families: CENTURION,
+        families: BOTH_CENTURIONS,
         command: call(0x010A, 0),
         name: "firmware update",
         why: "firmware is not changed here",
@@ -1258,7 +1297,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::ArctisNine => arctis_nine(request),
         Family::NovaPro => nova_pro(request),
         Family::HidPp => hidpp(request, feature),
-        Family::Centurion => centurion(request, feature),
+        Family::Centurion => centurion(&[0x51], request, feature),
+        Family::CenturionLater => centurion(&addressed::START, request, feature),
         // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`],
         // [`razer_x::encode`], [`astro::encode`],
         // [`razer_pa::encode`].
@@ -1380,11 +1420,12 @@ fn nova_pro(request: Request) -> Option<Vec<u8>> {
     }
 }
 
-fn centurion(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
+/// `start` is what comes before the length.
+fn centurion(start: &[u8], request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
     // The length counts itself out and the byte after it in.
     let frame = |message: &[u8]| {
         let length = u8::try_from(message.len()).ok()?.checked_add(1)?;
-        Some([&[0x51, length, 0][..], message].concat())
+        Some([start, &[length, 0], message].concat())
     };
     // Passed on to the headset: the bridge, its function 1, a length of 12 bits, and 0 for the headset.
     let behind = |index: u8, function: u8, arguments: &[u8]| {
@@ -1508,7 +1549,8 @@ fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<
             Some((u32::from(*command), rest))
         }
         (Family::ArctisPro, [0, command, 0xAA, rest @ ..]) => Some((u32::from(*command), rest)),
-        (Family::Centurion, [0x51, length, 0, message @ ..]) => {
+        (Family::Centurion, [0x51, length, 0, message @ ..])
+        | (Family::CenturionLater, [0x50, 0x23, length, 0, message @ ..]) => {
             let whole = usize::from(*length) == message.len().saturating_add(1);
             centurion_command(message, feature).filter(|_| whole)
         }
@@ -1568,9 +1610,12 @@ pub(super) fn denied(family: Family, command: u32) -> Option<&'static str> {
 fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), Refusal> {
     let (command, rest) = command_of(family, bytes, feature).ok_or(Refusal::NotListed(u32::MAX))?;
     // A question about a feature counts as the feature: not even its place is asked for.
-    let by_feature = matches!(family, Family::HidPp | Family::Centurion);
+    let by_feature = matches!(
+        family,
+        Family::HidPp | Family::Centurion | Family::CenturionLater
+    );
     let asked = match (family, command, rest) {
-        (Family::HidPp | Family::Centurion, 0, [high, low]) => {
+        (Family::HidPp | Family::Centurion | Family::CenturionLater, 0, [high, low]) => {
             u32::from(u16::from_be_bytes([*high, *low])) << 8
         }
         _ => command,
@@ -1594,7 +1639,9 @@ fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), R
         // Only the features we use may be looked for.
         return match (family, asked >> 8) {
             (Family::HidPp, 0x8300 | 0x1F20)
-            | (Family::Centurion, 0x0003 | 0x0104 | 0x0108 | 0x0604) => Ok(()),
+            | (Family::Centurion, 0x0003 | 0x0104 | 0x0108 | 0x0604)
+            // The others are for [`addressed`].
+            | (Family::CenturionLater, 0x0003 | 0x0104) => Ok(()),
             _ => Err(Refusal::NotListed(asked)),
         };
     }

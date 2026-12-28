@@ -220,6 +220,7 @@ fn each_model_takes_exactly_these_frames() {
     let expected: Vec<_> = expected
         .into_iter()
         .chain(hyperx_frames())
+        .chain([0x0B18, 0x0B21, 0x0B45, 0x0B35].map(|p| ((0x046D, p), later_logitech_frames())))
         // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
         // `guard/razer/tests.rs`.
         .chain(OTHER_FRAMES.map(|ids| (ids, vec![])))
@@ -251,6 +252,17 @@ fn pro_x_2_frames() -> Vec<Vec<u8>> {
     let levels = (0..=100).map(|level| passed_on(&[0, 7, 0x1D, 1, level]));
     let minutes = [0, 1, 2, 5, 10, 15, 30].map(|m| passed_on(&[0, 6, 0x1D, m]));
     questions.into_iter().chain(levels).chain(minutes).collect()
+}
+
+// HeadsetControl 17fc34f `tests/test_protocols.cpp`, L1996 and L2202, and the lookups before them. The rest of theirs:
+// `guard/addressed/tests.rs`.
+fn later_logitech_frames() -> Vec<Vec<u8>> {
+    vec![
+        vec![0x50, 0x23, 5, 0, 0, 0x0D, 0, 3],
+        vec![0x50, 0x23, 3, 0, 3, 0x0D],
+        vec![0x50, 0x23, 10, 0, 3, 0x1D, 0, 5, 0, 0, 0x0D, 1, 4],
+        vec![0x50, 0x23, 8, 0, 3, 0x1D, 0, 3, 0, 4, 0x0D],
+    ]
 }
 
 // The owner, 2026-12-25: one official source is enough. Without one: two independent ones, at least one from a real headset.
@@ -481,7 +493,7 @@ fn linux_opens_only_what_a_source_lists() {
             // Nor of the Razer receivers with remote mode, but for the 0552.
             [
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
-                | 0x0555 | 0x1014,
+                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35,
             ]
             | [0x0583, 0x0A49] => LinuxRule::Without,
             // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.

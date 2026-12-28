@@ -61,6 +61,7 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
 | G933, G935 | equalizer `8310`, lights `8070` | official (Logitech's papers) | the same feature | equalizer: g-lite |
 | G733 | lights `8070` | official (Logitech's paper) | the same feature | not said |
 | PRO X 2 | equalizer `0636`, five bands | HC and Solaar, the same bytes | the same feature | g-lite: written and heard |
+| G522, G325, PRO X 3 | see [their section](#logitech-g522-g325-and-pro-x-3) | HC and Solaar | the same features | HC: with real ones |
 
 - **Equalizer of a Nova 7, 5 or 3:** `32` and the number of the curve answers ten bands of six bytes: frequency (low byte first), kind of filter, gain, width (low byte first). A real one has the low byte first, LAM's text says the other way round.
   The gain is signed tenths of a decibel on the Nova 7 and 3, and half decibels from -10 (20 is 0 dB) on the Nova 5. Only one gain is changed; the other 59 bytes go back as they were read. On a Nova 7 `A7` names the curve and
@@ -86,6 +87,29 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 - The sidetone from version 2 on and the timer from version 3 on have another layout: then the setting is said to be missing.
 - The equalizer (`0636`) has five bands and the coefficients of its filters, worked out for the headset. HC and S have the same bytes, GL wrote and heard it. First the one in use (slot 0), then the stored one (`80`).
 - Not here: `010A`, firmware update, which is on `NEVER_SENT`.
+
+## Logitech G522, G325 and PRO X 3
+
+Added on 2026-12-28. They speak as the PRO X 2, but a frame starts with `50 23` instead of `51`, and the settings have later layouts. Sources: **HC** 17fc34ff `lib/devices/logitech_{g522,g325,gpro_x3}_lightspeed.hpp`,
+`protocols/logitech_centurion_headset.hpp`, and `tests/test_protocols.cpp` L1794-L2660 with answers of real ones and what G HUB sent; **Solaar** e7304c4c `settings_templates.py` L1679-L2021, `advanced_para_eq.py`, from a real G522 and
+G HUB's traffic with it. Two projects with headsets of their own. No code was copied.
+
+| What | Feature | Models | Read | Change |
+| :--- | :--- | :--- | :--- | :--- |
+| battery, `% % state` | `0104` | all, and the Astro A20 X | function 0 | – |
+| sidetone, 0 to 9 | `0604`, from version 2 | all three | 0: `01 microphone x level` | 1: `microphone FF level`. The number of the microphone is taken from the answer: 1, but 0 on a G325, which refuses 1 |
+| power-off timer | `0108` | all three | 0: one byte on a G325; three where there are lights | 1: the same, with the two times of the lights as they were read. Two bytes (Solaar, version 3): not changed |
+| equalizer, ten bands, -6 to 6 dB | `020D`, from version 2 | all three | 0 range, 3 which one is in use, 1 `direction`, then `frequency width gain` in five bytes | 2: `00 00 00` and all bands. Only one gain is changed, the other 49 bytes go back. Only where the first equalizer is in use and the range is the known one |
+| microphone level in dB | `0611` | G522 (-12 to 12), PRO X 3 (-12 to 15) | 0 range, 1 | 2. The headset must have at least this range |
+| noise reduction of the microphone | `0602` | G325 | 0 | 1: `00` or `01` |
+
+- **Two sources for each change; the reads of the equalizer and of the microphone level are Solaar's alone**, from a real G522. On a PRO X 3 and a G325 nobody is known to have read them. A wrong answer closes the setting.
+- The headset refuses a change to what it already has (Solaar L1641), so such a change is not sent.
+- Whether the equalizer is still there after the headset was switched off, no source says.
+- **Closed.** Feature `0601`: HC calls it the light of the muted microphone, Solaar the mute itself. Voice prompts (`060B`): cannot be read. Lights (`0621`): HC alone, not read. The noise gate of the PRO X 3 (`0900`, `0902`): HC alone, and switching it
+  on switches on whatever else G HUB had left there. The volume limiter (`060D`) and firmware (`010A`): never. The equalizers beside the first, and that of the microphone.
+- **Astro A20 X** (`046D:0B35`): the same frames on interface 5. HC shows the battery of a real one, so that is all that is here.
+- **Linux:** no source lists what else passes their interfaces, so there is no rule file for them, and the app says so.
 
 ## Audeze Maxwell
 
@@ -325,6 +349,8 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G535 | 046D:0AC4 | read, words | **change** | **change** | – | S: dump with both; HC checks the echo |
 | Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | **change** | – | S: dump with sidetone; famulus: recording of the timer set and read back |
 | Logitech PRO X 2 LIGHTSPEED | 046D:0AF7 | read, % | **change**, 0 to 100 | **change** | – | GL: a report of a real one, and both changes taken, heard and read again on it; S: dump |
+| Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
+| Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
@@ -377,6 +403,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | SteelSeries Arctis 7 | 5 | FF43:0202 | 06 | HC, L |
 | SteelSeries Arctis Pro Wireless | 0 | FF00:0001 | none numbered (0) | L, K |
 | Logitech PRO X 2 | 3 | FFA0:0001 | 51 | GL's report, HC |
+| Logitech G522, G325, PRO X 3; Astro A20 X | 3; 5 | FFA0:0001 | 50 | HC, on real ones |
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
@@ -448,7 +475,7 @@ Rule A5. Only a value the headset gives after the change:
 - SteelSeries and Cloud II: the value read back. The SteelSeries dongle repeats settings for a headset that is off (HC,
   `steelseries_arctis_nova_5.hpp`), so the headset must be on before and after, or nothing is sent and nothing confirmed.
 - Logitech: the echo, and then the value read back.
-- PRO X 2: it is connected, the headset answers the change, and the value is read back.
+- PRO X 2, G522, G325, PRO X 3: it is connected, the headset answers the change, and the value is read back.
 - Cloud III S, Cloud III and Cloud Alpha: the value read back. Until 2026-12-24 the two questions of the Cloud III S (`16`, `4B`) had
   one source; Hyperx-LINUX is the second.
 
@@ -511,7 +538,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, not to the Logitech G522, G325 and PRO X 3 and the Astro A20 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

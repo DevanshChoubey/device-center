@@ -1,5 +1,6 @@
 //! What each Arctis and Logitech headset takes beside sidetone and timer. How it is sent: [`super::guard::nova`],
-//! [`super::guard::nine`], [`super::guard::logitech`] and [`super::guard::pro_x_2`].
+//! [`super::guard::nine`], [`super::guard::logitech`], [`super::guard::pro_x_2`] and
+//! [`super::guard::addressed`].
 
 use super::extras::{Extra, ExtraOffer, Values, offer_of};
 
@@ -219,3 +220,37 @@ pub(super) static PRO_X_2: [ExtraOffer; 5] = [
     offer_of(Extra::Band(3), WHOLE_DECIBELS),
     offer_of(Extra::Band(4), WHOLE_DECIBELS),
 ];
+
+/// Up to 6, told in steps of 0.05 and offered in halves.
+const SIX_DECIBELS: Values = Values::Decibels {
+    min: -6,
+    max: 6,
+    per: 20,
+    every: 10,
+};
+/// The gain of the microphone of a later Logitech headset.
+const fn microphone_decibels(max: i8) -> ExtraOffer {
+    offer_of(
+        Extra::MicrophoneLevel,
+        Values::Decibels {
+            min: -12,
+            max,
+            per: 1,
+            every: 1,
+        },
+    )
+}
+/// The range is what Solaar's owner of one saw (e7304c4, `settings_templates.py` L1777-L1781).
+pub(super) static G522: [ExtraOffer; 11] = joined(&[
+    &[microphone_decibels(12)],
+    &ten_bands!(Extra::Band, SIX_DECIBELS),
+]);
+/// The range is that of G HUB (`HeadsetControl` 17fc34f, `logitech_gpro_x3_lightspeed.hpp` L28-L31).
+pub(super) static PRO_X_3: [ExtraOffer; 11] = joined(&[
+    &[microphone_decibels(15)],
+    &ten_bands!(Extra::Band, SIX_DECIBELS),
+]);
+pub(super) static G325: [ExtraOffer; 11] = joined(&[
+    &[offer_of(Extra::NoiseFilter, Values::Switch)],
+    &ten_bands!(Extra::Band, SIX_DECIBELS),
+]);

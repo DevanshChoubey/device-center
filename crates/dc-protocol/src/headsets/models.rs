@@ -4,7 +4,8 @@
 
 pub use super::extras::{Extra, ExtraOffer, Values};
 use super::nova_offers::{
-    ARCTIS_NINE, G93X, G733, NOVA_FIVE, NOVA_PRO, NOVA_SEVEN, NOVA_THREE, PRO_X_2,
+    ARCTIS_NINE, G93X, G325, G522, G733, NOVA_FIVE, NOVA_PRO, NOVA_SEVEN, NOVA_THREE, PRO_X_2,
+    PRO_X_3,
 };
 
 /// How a headset's dongle is talked to.
@@ -30,6 +31,8 @@ pub enum Family {
     HidPp,
     /// Logitech's newer protocol, through a bridge in the dongle.
     Centurion,
+    /// The same with an address in each frame, and later layouts of the settings.
+    CenturionLater,
     /// Corsair Void.
     CorsairVoid,
     /// `HyperX` Cloud II Wireless sold under HP's vendor id.
@@ -248,6 +251,25 @@ const fn logitech(
         limiter: false,
         extras: &[],
     }
+}
+
+/// A later Logitech headset. The number of its dongle, its settings and its frames: `HeadsetControl` 17fc34f, the file of each in
+/// `lib/devices/`, with answers of a real one in `tests/test_protocols.cpp` L1700-L2520.
+const fn later_logitech(
+    products: &'static [u16],
+    name: &'static str,
+    extras: &'static [ExtraOffer],
+) -> Model {
+    let mut model = logitech(products, name, PRO_X_CURVES, (0xFFA0, 1), Offer::Change);
+    model.family = Family::CenturionLater;
+    model.curves = None;
+    model.report = 0x50;
+    model.sidetone_max = super::guard::addressed::SIDETONE_MAX;
+    model.tried = Tried::ByOthers;
+    // No source lists what else passes its interfaces.
+    model.linux_rule = LinuxRule::Without;
+    model.extras = extras;
+    model
 }
 
 const fn steelseries(
@@ -511,6 +533,19 @@ pub static MODELS: &[Model] = &[
             (0xFFA0, 1),
             Offer::Change,
         )
+    },
+    later_logitech(&[0x0B18], "G522 LIGHTSPEED", &G522),
+    later_logitech(&[0x0B21], "G325 LIGHTSPEED", &G325),
+    later_logitech(&[0x0B45], "PRO X 3 LIGHTSPEED", &PRO_X_3),
+    // Only its battery: `HeadsetControl` 17fc34f, `logitech_astro_a20x.hpp`, answers of a real one on Windows.
+    Model {
+        maker: "Astro",
+        interface: Some(5),
+        sidetone: Offer::No(ONE_SOURCE),
+        sidetone_max: 0,
+        power_off: Offer::No(ONE_SOURCE),
+        power_off_choices: &[],
+        ..later_logitech(&[0x0B35], "A20 X", &[])
     },
     Model {
         vendor: CORSAIR,

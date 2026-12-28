@@ -16,12 +16,12 @@ fn seven(first: &str) -> String {
     )
 }
 
-fn extra(s: &HeadsetSnapshot, what: Extra) -> &ExtraReading {
+pub(super) fn extra(s: &HeadsetSnapshot, what: Extra) -> &ExtraReading {
     s.extras.iter().find(|e| e.offer.what == what).unwrap()
 }
 
 /// What a setting is, in words.
-fn words(s: &HeadsetSnapshot, what: Extra) -> String {
+pub(super) fn words(s: &HeadsetSnapshot, what: Extra) -> String {
     let e = extra(s, what);
     match e.reading.value() {
         Some(WriteState::Confirmed(v)) => e.offer.words(*v),

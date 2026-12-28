@@ -334,6 +334,7 @@ fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
             | Family::ArctisNine
             | Family::HidPp
             | Family::Centurion
+            | Family::CenturionLater
             | Family::CorsairVoid
             | Family::CloudTwo
             | Family::CloudThreeS

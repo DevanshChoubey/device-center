@@ -64,6 +64,7 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         // It makes a percentage out of the voltage of an Arctis 9, and has no step of a Nova Pro.
         Family::NovaFive
         | Family::Centurion
+        | Family::CenturionLater
         | Family::ArctisNine
         | Family::NovaPro
         | Family::AudezeMaxwell
