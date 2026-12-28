@@ -412,6 +412,8 @@ static KEYBOARDS: &[Has] = &[
         .seen(&[Wave, Reactive, BreathingTwo, BreathingRandom, WaveBack, Starlight]),
     // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
     Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
+    // BlackWidow V4 75% Xbox 25th Anniversary Edition: one source.
+    Has::new(&[0x02F0], 0x1F, 0).polling(Polling::High).read(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // Huntsman V2 Analog. Its profile was chosen on a real one: easyrazer 695830eb, `huntsman-v2-analog/protocol.md` L51-L60.
     Has::new(&[0x0266], 0x1F, 0).choose(0x50, Banks::DpiAndLights).untried(NEW_KEYS).effects(EVERY_EFFECT).glow(ANALOG),
     // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2,

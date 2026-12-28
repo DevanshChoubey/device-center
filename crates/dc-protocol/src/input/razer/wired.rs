@@ -126,6 +126,8 @@ pub static MODELS: &[Model] = &[
     device(0x02E3, "Reclusa X Mini 65%", Kind::Keyboard, At::Third),
     device(0x02E5, "Huntsman V3 Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
     device(0x02E6, "Huntsman V3 Pro Low-profile Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
+    // rztray 6518c4db alone has it (`catalog/gen/keyboards.rs`, from the maker's app), the same as 02A5: it is only read.
+    device(0x02F0, "BlackWidow V4 75% Xbox 25th Anniversary Edition", Kind::Keyboard, At::FourthUnnamed),
     device(0x02EA, "Huntsman V3 HE Magnetic Tenkeyless", Kind::Keyboard, At::Fourth),
     device(0x0A24, "BlackWidow V3 Tenkeyless", Kind::Keyboard, At::Third),
 ];

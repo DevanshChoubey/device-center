@@ -355,3 +355,13 @@ fn the_models_have_what_their_evidence_shows() {
     let zero = InputSetting::Brightness(LightZone::Logo, 0);
     assert!(change(model(0x00D4), 0, &known(0x00D4), &zero).is_none());
 }
+
+// derived-doc: Couiz/rztray 6518c4d, crates/rzproto/src/catalog/gen/keyboards.rs (02F0), the one source that has it.
+#[test]
+fn a_model_of_one_source_is_only_read() {
+    let said = known(0x02F0);
+    assert_eq!(said.offers.len(), 3);
+    assert!(said.offers.iter().all(|o| o.read_only.is_some()));
+    let bright = InputSetting::Brightness(LightZone::Keys, 50);
+    assert!(change(model(0x02F0), 0, &said, &bright).is_none());
+}
