@@ -56,6 +56,18 @@ pub(crate) enum SendWhat {
     Sidetone,
     /// When the headset switches itself off.
     PowerOff,
+    /// How loud the microphone is.
+    MicrophoneLevel,
+    /// How much of the sounds around you the microphone leaves out.
+    NoiseFilter,
+    /// How bright the light of the muted microphone is.
+    MuteLight,
+    /// What the game does while a call over Bluetooth is on.
+    CallSound,
+    /// Bluetooth when the headset is switched on.
+    StartBluetooth,
+    /// What the line-out of the base is for.
+    LineOut,
 }
 
 /// A headset setting to change. What a model does not have is refused with the reason.
@@ -84,10 +96,20 @@ pub(crate) enum HeadsetChange {
         /// `off`, `noise-cancelling` or `ambient-sound`.
         mode: String,
     },
+    /// How strong noise cancelling is.
+    CancellingLevel {
+        /// `low`, `medium` or `high`.
+        level: String,
+    },
     /// How much ambient sound comes through.
     AmbientLevel {
         /// A number up to the one `status` shows.
         level: String,
+    },
+    /// Whether earbuds notice that they are taken out.
+    WearSensor {
+        /// `on` or `off`.
+        state: String,
     },
     /// Whether voices come through more than other ambient sound.
     VoiceFocus {
@@ -429,6 +451,10 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
         HeadsetChange::DongleLight { shows } => extra_setting(s, Extra::DongleLight, shows)?,
         HeadsetChange::NoiseFilter { level } => extra_setting(s, Extra::NoiseFilter, level)?,
         HeadsetChange::NoiseControl { mode } => extra_setting(s, Extra::NoiseControl, mode)?,
+        HeadsetChange::CancellingLevel { level } => {
+            extra_setting(s, Extra::CancellingLevel, level)?
+        }
+        HeadsetChange::WearSensor { state } => extra_setting(s, Extra::WearSensor, state)?,
         HeadsetChange::AmbientLevel { level } => extra_setting(s, Extra::AmbientLevel, level)?,
         HeadsetChange::VoiceFocus { state } => extra_setting(s, Extra::VoiceFocus, state)?,
         HeadsetChange::Balance { place } => extra_setting(s, Extra::Balance, place)?,
@@ -506,7 +532,29 @@ fn sent_values(offers: &HeadsetOffers, what: SendWhat) -> Vec<(String, HeadsetUn
                 (word, HeadsetUnread::PowerOff(*m))
             })
             .collect(),
+        SendWhat::MicrophoneLevel => sent_extra(offers, Extra::MicrophoneLevel),
+        SendWhat::NoiseFilter => sent_extra(offers, Extra::NoiseFilter),
+        SendWhat::MuteLight => sent_extra(offers, Extra::MuteLight),
+        SendWhat::CallSound => sent_extra(offers, Extra::CallSound),
+        SendWhat::StartBluetooth => sent_extra(offers, Extra::StartBluetooth),
+        SendWhat::LineOut => sent_extra(offers, Extra::LineOut),
     }
+}
+
+/// The values of a further setting that can only be sent.
+fn sent_extra(offers: &HeadsetOffers, what: Extra) -> Vec<(String, HeadsetUnread)> {
+    let Some(offer) = offers.extras.iter().find(|o| o.what == what) else {
+        return Vec::new();
+    };
+    let word = |v: u8| match offer.values {
+        Values::Level { .. } => v.to_string(),
+        Values::Named(_) | Values::Switch | Values::Balance { .. } | Values::Decibels { .. } => {
+            offer.words(v).to_lowercase()
+        }
+    };
+    let all = offer.all().into_iter();
+    all.map(|v| (word(v), HeadsetUnread::Extra(what, v)))
+        .collect()
 }
 
 fn words_of(values: &[(String, HeadsetUnread)]) -> String {
@@ -527,12 +575,20 @@ fn send(
         return Err(Failure::new(1, text));
     };
     let Some((what, value)) = asked else {
-        say(
-            "This headset never says what it is set to, so nobody can check what is sent, and there is no old value to put back.",
-        )?;
+        say(if offers.says_others {
+            "This headset does not say these settings, so nobody can check what is sent, and there is no old value to put back."
+        } else {
+            "This headset never says what it is set to, so nobody can check what is sent, and there is no old value to put back."
+        })?;
         for (name, what) in [
             ("sidetone", SendWhat::Sidetone),
             ("power-off", SendWhat::PowerOff),
+            ("microphone-level", SendWhat::MicrophoneLevel),
+            ("noise-filter", SendWhat::NoiseFilter),
+            ("mute-light", SendWhat::MuteLight),
+            ("call-sound", SendWhat::CallSound),
+            ("start-bluetooth", SendWhat::StartBluetooth),
+            ("line-out", SendWhat::LineOut),
         ] {
             let values = sent_values(offers, what);
             if !values.is_empty() {
@@ -545,7 +601,7 @@ fn send(
     let chosen = values.iter().find(|v| v.0.eq_ignore_ascii_case(value));
     let Some((_, chosen)) = chosen else {
         let text = if values.is_empty() {
-            "This headset has no sidetone.".to_owned()
+            "This cannot be sent to this headset.".to_owned()
         } else {
             format!("It does not take \"{value}\". Give {}.", words_of(&values))
         };

@@ -45,8 +45,11 @@ const CASE_NOTE: &str = "The level of the case is from when an earbud was last p
 const ONLY_AMBIENT: &str = "Only while ambient sound is on.";
 /// The same of a level for both.
 const ONLY_WITH_NOISE: &str = "Only while noise control is on.";
-/// The mode of [`Extra::NoiseControl`] that is ambient sound: of an INZONE headset and of a `BlackShark` V3 Pro.
-const AMBIENT_MODES: [u8; 2] = [2, 0x50];
+/// How a mode of [`Extra::NoiseControl`] is called; its number is another one on each headset.
+const AMBIENT_SOUND: &str = "Ambient sound";
+const NOISE_CANCELLING: &str = "Noise cancelling";
+/// Why the level of noise cancelling cannot be changed now.
+const ONLY_CANCELLING: &str = "Only while noise cancelling is on.";
 const SIDETONE: &str = "Hear your own voice";
 const SIDETONE_SUB: &str = "Also called sidetone or microphone monitoring";
 const BALANCE: &str = "Balance";
@@ -497,7 +500,8 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         }
         Some(_) | None => state_note(&s.state).to_owned(),
     };
-    let note = if s.is_earbuds() {
+    let has_case = s.peripheral.batteries.iter().any(|b| b.part == Part::Case);
+    let note = if has_case {
         format!("{CASE_NOTE} {note}")
     } else {
         note
@@ -538,39 +542,58 @@ pub fn unread_page(
 ) -> Option<UnreadPage<HeadsetUnread>> {
     let offers = s.sends.filter(|_| s.state != HeadsetState::NoAccess)?;
     let enabled = s.state == HeadsetState::On && state.waits.is_none();
-    let row = |group, title, sub, values: Vec<(String, HeadsetUnread)>, ours| UnreadRow {
-        group,
-        title,
-        sub,
-        waits: values.iter().position(|v| Some(v.1) == state.waits),
-        values,
-        enabled,
-        line: send_line(offers, state, ours, now),
-    };
     let levels = headset_levels(offers).into_iter();
     let levels: Vec<_> = levels.map(|(name, what)| (name.to_owned(), what)).collect();
     let times = offers.power_off.iter().map(|m| {
         let name = if *m == 0 { minutes(0) } else { m.to_string() };
         (name, HeadsetUnread::PowerOff(*m))
     });
-    let sidetone: fn(HeadsetUnread) -> bool = |w| matches!(w, HeadsetUnread::Sidetone(_));
-    let power: fn(HeadsetUnread) -> bool = |w| matches!(w, HeadsetUnread::PowerOff(_));
+    let sidetone = |w| matches!(w, HeadsetUnread::Sidetone(_));
+    let power = |w| matches!(w, HeadsetUnread::PowerOff(_));
     let mut rows = Vec::new();
-    if !levels.is_empty() {
-        rows.push(row("Microphone", SIDETONE, SIDETONE_SUB, levels, sidetone));
+    let mut add = |(group, title, sub), values: Vec<(String, HeadsetUnread)>, line| {
+        if !values.is_empty() {
+            rows.push(UnreadRow {
+                group,
+                title,
+                sub,
+                waits: values.iter().position(|v| Some(v.1) == state.waits),
+                values,
+                enabled,
+                line,
+            });
+        }
+    };
+    let line = send_line(offers, state, sidetone, now);
+    add(("Microphone", SIDETONE, SIDETONE_SUB), levels, line);
+    for (group, what) in SENT_EXTRAS {
+        let Some(offer) = offers.extras.iter().find(|o| o.what == what) else {
+            continue;
+        };
+        let ours = |w| matches!(w, HeadsetUnread::Extra(its, _) if its == what);
+        let line = send_line(offers, state, ours, now);
+        let named = |v: u8| {
+            let level = matches!(offer.values, Values::Level { .. });
+            let name = if level { v.to_string() } else { offer.words(v) };
+            (name, HeadsetUnread::Extra(what, v))
+        };
+        let values = offer.all().into_iter().map(named).collect();
+        let sub = extra_sub(what).unwrap_or_default();
+        add((group, extra_title(what), sub), values, line);
     }
-    rows.push(row(
-        "Power",
-        POWER_OFF,
-        POWER_OFF_SUB,
-        times.collect(),
-        power,
-    ));
+    let line = send_line(offers, state, power, now);
+    add(("Power", POWER_OFF, POWER_OFF_SUB), times.collect(), line);
+    let beside = offers.says_others;
     Some(UnreadPage {
-        beside: false,
+        beside,
         banner: Banner {
             warn: false,
-            title: "This headset never says what it is set to.".to_owned(),
+            title: if beside {
+                "This headset does not say everything it is set to."
+            } else {
+                "This headset never says what it is set to."
+            }
+            .to_owned(),
             text: "Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has."
                 .to_owned(),
         },
@@ -579,6 +602,16 @@ pub fn unread_page(
             .to_owned(),
     })
 }
+
+/// The further settings that can only be sent, in the order they are drawn, each with its group.
+const SENT_EXTRAS: [(&str, Extra); 6] = [
+    ("Microphone", Extra::MicrophoneLevel),
+    ("Microphone", Extra::NoiseFilter),
+    ("Microphone", Extra::MuteLight),
+    ("Calls", Extra::CallSound),
+    ("When it is switched on", Extra::StartBluetooth),
+    ("Line-out", Extra::LineOut),
+];
 
 /// What was asked of such a headset here.
 #[derive(Debug, Clone, Copy, Default)]
@@ -594,7 +627,7 @@ pub struct SendState<'a> {
 fn send_line(
     offers: &HeadsetOffers,
     state: SendState<'_>,
-    ours: fn(HeadsetUnread) -> bool,
+    ours: impl Fn(HeadsetUnread) -> bool,
     now: &Now,
 ) -> UnreadLine {
     let words = |what| headset_unread_line(offers, what);
@@ -718,20 +751,27 @@ impl Rows<'_> {
         let noise = self.extras(&[
             Extra::NoiseControl,
             Extra::NoiseLevel,
+            Extra::CancellingLevel,
             Extra::AmbientLevel,
             Extra::VoiceFocus,
         ]);
         if !noise.is_empty() {
             groups.push(plain("Noise control", noise));
         }
-        let mut microphone = vec![self.sidetone()];
+        let mut microphone = Vec::new();
+        // What can only be sent is below the page.
+        if !self.s.sends.is_some_and(|o| o.says_others) {
+            microphone.push(self.sidetone());
+        }
         microphone.extend(self.extras(&[
             Extra::MicrophoneLevel,
             Extra::NoiseFilter,
             Extra::NoiseGate,
             Extra::MuteLight,
         ]));
-        groups.push(plain("Microphone", microphone));
+        if !microphone.is_empty() {
+            groups.push(plain("Microphone", microphone));
+        }
         if has_balance {
             groups.push(plain("Game and chat", vec![self.balance(true)]));
         }
@@ -752,7 +792,7 @@ impl Rows<'_> {
         groups.extend(self.middle_groups());
         let mut power = vec![self.power_off()];
         power.extend(self.extra(Extra::PowerSaving));
-        power.extend(self.told(&[Told::SpareBattery]));
+        power.extend(self.told(&[Told::SpareBattery, Told::SpareLevel]));
         groups.push(plain("Power", power));
         let told = self.told(&[Told::NoiseControl, Told::AmbientLevel, Told::Microphone]);
         if !told.is_empty() {
@@ -770,6 +810,7 @@ impl Rows<'_> {
             ("Calls", Extra::BlockCalls),
             ("Calls", Extra::CallSound),
             ("Buttons", Extra::FunctionKey),
+            ("In the ear", Extra::WearSensor),
             ("Light on the dongle", Extra::DongleLight),
         ] {
             if let Some(row) = self.extra(what) {
@@ -955,12 +996,8 @@ impl Rows<'_> {
         let words = |v| offer.words(v);
         let to = |v| HeadsetSetting::Extra(what, v);
         let locked = self.is_locked(what);
-        let sub = if locked && what == Extra::NoiseLevel {
-            Some(ONLY_WITH_NOISE)
-        } else if locked && what.band().is_some() {
-            Some(ONLY_CUSTOM)
-        } else if locked {
-            Some(ONLY_AMBIENT)
+        let sub = if locked {
+            Some(why_locked(what))
         } else {
             extra_sub(what)
         };
@@ -1024,18 +1061,17 @@ impl Rows<'_> {
 
     /// The level and the voices of ambient sound can only be changed while it is on.
     fn is_locked(&self, what: Extra) -> bool {
-        let mode = self
-            .s
-            .extras
-            .iter()
-            .find(|e| e.offer.what == Extra::NoiseControl)
-            .and_then(|e| e.reading.value())
-            .map(|v| *v.shown());
+        let control = self.s.extras.iter();
+        let mut control = control.filter(|e| e.offer.what == Extra::NoiseControl);
+        let mode = control.next().and_then(|e| {
+            let now = *e.reading.value()?.shown();
+            Some((now, e.offer.words(now)))
+        });
+        let is = |name| mode.as_ref().is_some_and(|m| m.1 == name);
         match what {
-            Extra::AmbientLevel | Extra::VoiceFocus => {
-                !mode.is_some_and(|m| AMBIENT_MODES.contains(&m))
-            }
-            Extra::NoiseLevel => mode.is_none_or(|m| m == 0),
+            Extra::AmbientLevel | Extra::VoiceFocus => !is(AMBIENT_SOUND),
+            Extra::CancellingLevel => !is(NOISE_CANCELLING),
+            Extra::NoiseLevel => mode.is_none_or(|m| m.0 == 0),
             // Where there are presets, the own bands belong to one of them.
             Extra::Band(_) => {
                 let preset = self.s.extras.iter().find(|e| e.offer.what == Extra::Preset);
@@ -1063,6 +1099,7 @@ impl Rows<'_> {
             | Extra::StreamGame
             | Extra::StreamAux
             | Extra::StreamMain
+            | Extra::WearSensor
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness
@@ -1097,7 +1134,7 @@ impl Rows<'_> {
                 let on = stand.shown == Some(value);
                 let (mode, face) = match value {
                     0 => Face::Off,
-                    _ if AMBIENT_MODES.contains(&value) => Face::Transparency,
+                    _ if label == AMBIENT_SOUND => Face::Transparency,
                     _ => Face::NoiseCancelling,
                 }
                 .drawn();
@@ -1291,6 +1328,19 @@ fn preset_words(names: &[&str], value: u8) -> String {
         .map_or_else(|| format!("Preset {value}"), |&n| n.to_owned())
 }
 
+/// Why this row can't be used now.
+fn why_locked(what: Extra) -> &'static str {
+    if what == Extra::NoiseLevel {
+        ONLY_WITH_NOISE
+    } else if what == Extra::CancellingLevel {
+        ONLY_CANCELLING
+    } else if what.band().is_some() {
+        ONLY_CUSTOM
+    } else {
+        ONLY_AMBIENT
+    }
+}
+
 /// The title of a further setting in its group.
 fn extra_title(what: Extra) -> &'static str {
     match what {
@@ -1299,6 +1349,8 @@ fn extra_title(what: Extra) -> &'static str {
         Extra::DongleLight | Extra::HomeScreen => "Shows",
         Extra::NoiseFilter
         | Extra::NoiseControl
+        | Extra::CancellingLevel
+        | Extra::WearSensor
         | Extra::AmbientLevel
         | Extra::VoiceFocus
         | Extra::Balance
@@ -1349,6 +1401,9 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         Extra::Preset => Some(EQUALIZER_SUB),
         Extra::BlockCalls => Some("Calls on your phone do not interrupt the game"),
         Extra::Balance => Some("Left is more game, right is more chat"),
+        Extra::WearSensor => {
+            Some("Over Bluetooth, what plays is paused when you take an earbud out")
+        }
         Extra::NoiseControl
         | Extra::AmbientLevel
         | Extra::StartNoise
@@ -1364,6 +1419,7 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::StreamGame
         | Extra::StreamAux
         | Extra::StreamMain
+        | Extra::CancellingLevel
         | Extra::MuteLight
         | Extra::ScreenBrightness
         | Extra::ScreenOff

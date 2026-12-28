@@ -140,6 +140,38 @@ fn nova_pro(preset: u8) -> HeadsetSnapshot {
     s
 }
 
+/// A Nova Pro Omni as in the mock, `headset-nova-omni`.
+fn nova_omni() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 2290"), percent(87), false);
+    s.power_off = read(WriteState::Confirmed(10));
+    let values = [2, 2, 5, 10, 1, 0, 10, 5, 1];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    for (told, value) in s.told.iter_mut().zip([0, 64]) {
+        told.reading = read(value);
+    }
+    s
+}
+
+/// The `GameBuds` as in the mock, `headset-gamebuds`.
+fn game_buds() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 230a"), percent(80), false);
+    let right = PeripheralBattery {
+        charge: percent(78),
+        charging: None,
+    };
+    s.peripheral.batteries[1].reading = read(right);
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [2, 2, 6, 1];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
 /// A G933 as in the mock.
 fn g933() -> HeadsetSnapshot {
     let mut s = charged(model("046d 0a5b"), Charge::Level(Level::High), false);
@@ -342,7 +374,7 @@ fn page(name: &str) -> Rig {
 fn tall(headset: HeadsetSnapshot, theme: ThemeMode) -> Rig {
     let id = headset.peripheral.id;
     let mut rig = page_of(scene("headset"), theme);
-    rig.resize(1140.0, 1000.0, 1.0);
+    rig.resize(1140.0, 1500.0, 1.0);
     rig.use_headsets(HeadsetHub::showing(vec![headset]));
     rig.go(Route::Device(id));
     rig
@@ -1097,6 +1129,78 @@ fn the_further_settings_have_the_rows_of_their_mocks() {
         ],
     );
     assert_eq!(rig.selected("Strips: Blue"), Some(true));
+}
+
+// design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.
+#[test]
+fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
+    let below = [
+        "This headset does not say everything it is set to. Choose a value and send it. Device Center can't check whether the \
+         headset took it, and shows no value as the one it has.",
+        "Hear your own voice",
+        "Microphone level",
+    ];
+    let mut rig = tall(nova_omni(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    let own = [
+        "87",
+        "Noise cancelling level",
+        "Ambient sound level",
+        "Only while ambient sound is on.",
+        "5 of 10",
+        "Game sound during a call",
+        "Screen of the base",
+        "64 %",
+        "Noise filter",
+        "Speakers, or a mix for a stream",
+    ];
+    shows("headset-nova-omni", &rig, &[&own[..], &below].concat());
+    assert_eq!(rig.selected("Noise cancelling level: Medium"), Some(true));
+    // What it does not say is never marked, and stands there once.
+    for value in ["Off", "Low", "Medium", "High"] {
+        let name = format!("Hear your own voice: {value}");
+        assert_eq!(rig.selected(&name), Some(false), "{name}");
+    }
+    let count = |rig: &Rig, text: &str| painted(rig).iter().filter(|t| *t == text).count();
+    assert_eq!(count(&rig, "Hear your own voice"), 1);
+    // Its page is read, so nothing says that a change could not be checked.
+    assert!(
+        !painted(&rig)
+            .iter()
+            .any(|t| t.contains("could not be checked"))
+    );
+
+    let mut rig = tall(game_buds(), ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    let own = [
+        "80",
+        "78",
+        "Left",
+        "Right",
+        "In-ear detection",
+        "Over Bluetooth, what plays is paused when you take an earbud out",
+    ];
+    shows("headset-gamebuds", &rig, &[&own[..], &below].concat());
+    assert_eq!(rig.selected("Ambient sound level: Medium"), Some(true));
+    // It has no level of its case.
+    assert!(!painted(&rig).iter().any(|t| t.contains("case")));
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_later_arctis_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, shown, height) in [
+            ("nova_omni", nova_omni(), 2600.0),
+            ("gamebuds", game_buds(), 1500.0),
+        ] {
+            let mut rig = tall(shown, mode);
+            rig.resize(1140.0, height, 1.0);
+            rig.snapshot(&format!("headset_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }
 
 // Nothing was read of its equalizers: one line for each, not ten.

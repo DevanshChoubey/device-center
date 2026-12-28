@@ -289,6 +289,44 @@ fn send_never_says_that_the_headset_has_it() {
     assert!(err.contains("status"), "{err}");
 }
 
+// The layout of its answers: `dc-api`, `headsets/tests/latest.rs`.
+#[test]
+fn a_nova_pro_omni_is_read_and_the_rest_is_sent() {
+    let status = "out 01 b0\nin 01 b0 01 02 01 02 57 40 05 01 02 0a 03 00 08 08 02 00\n";
+    let screen = "out 01 80\nin 01 80 05 0a 00 01 00 00 00 00 01 02\n";
+    let name = "SteelSeries Arctis Nova Pro Omni";
+    let read = format!("dongle 1038 2290\n{status}{screen}");
+    let (code, out, _) = dcx(&read, &["status", name]);
+    assert_eq!(code, 0);
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        "Noise cancelling level medium",
+        "Battery in the base 64 %",
+        "Screen goes dark 30 minutes",
+    ] {
+        assert!(words.contains(line), "{line}: {out}");
+    }
+    let (code, out, _) = dcx(&read, &["send", name]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(
+            "sidetone: off, low, medium, high\nmicrophone-level: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10\nnoise-filter: off, low, medium, high\n\
+             line-out: speakers, stream"
+        ),
+        "{out}"
+    );
+    let sent = format!("{read}{status}out 01 3c 01 03\n");
+    let (code, out, err) = dcx(&sent, &["send", name, "noise-filter", "high"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("Sent: noise filter: high."), "{out}");
+    let changed = format!(
+        "{read}{status}out 01 b8 03\n{}out 01 09\n",
+        status.replace("08 08 02", "08 08 03")
+    );
+    let (code, out, err) = dcx(&changed, &["set", name, "cancelling-level", "high"]);
+    assert_eq!((code, out.trim(), err.as_str()), (0, "Confirmed", ""));
+}
+
 // derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the
 // same while the headset is off.
 #[test]
