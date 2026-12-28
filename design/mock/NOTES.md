@@ -2126,3 +2126,13 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, waits for a yes)
+
+`key-notes.js`, states `kn-*`, group "Keys and lights (proposed)"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
+
+- **Settings, "Keyboards and lights"**, two switches, both off at first (`kn-off`, `kn-on`). "Say when Caps Lock goes on or off": a small note at the bottom of the screen for a moment (`kn-caps`, `kn-nocaps`). Only the state of
+  Caps Lock is looked at, never a key. "Lights go off with the screen": only on devices that are known not to store it, and the line says how many of them there are. The old value is on the disk first, as for a game.
+- Where the desktop does not allow it, the row says so and has no switch (`kn-nonote`, `kn-noscreen`).
+- **A fifth kind of action, "Use the mouse"**: a click, turning the wheel, or a move of the pointer. It is safe in the same way as "Press keys": the same limits, "Stop", off when it comes from a file.
+- **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.

@@ -824,6 +824,7 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="profiles.js"></script>
 <!-- What devices do while a game runs (GAM below). -->
 <script src="games.js"></script>
+<script src="key-notes.js"></script>
 <!-- One colour on all devices: the row on Home and its page (ONE below). -->
 <script src="one-colour.js"></script>
 <!-- Actions: what a mouse button or a key can do (ACN below). -->
@@ -1294,7 +1295,7 @@ function pageSettings() {
       ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
-    </div>${fSettings()}${SCN.settings()}${GAM.settings()}${ACN.settings()}${fUpdates()}
+    </div>${fSettings()}${SCN.settings()}${GAM.settings()}${ACN.settings()}${KNO.settings()}${KNO.over()}${fUpdates()}
     <div class="group-title">Privacy</div><div class="group">
       ${row({ title: "Network", value: updState() === "managed" ? "None · works fully offline" : fv("upd.auto", "on") === "on" ? "Only to check for updates" : "Only when you check for updates" })}
       ${CHK.settings(row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true }))}
@@ -2888,7 +2889,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, KNO.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
