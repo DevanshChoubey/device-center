@@ -8,7 +8,7 @@
 //! [`keep`] sends the command that makes a mouse write what it has now into its memory.
 
 use super::guard::{Frame, Sent};
-use super::{Exchange, Family, Model, logitech, steelseries};
+use super::{Channel, Exchange, Family, Model, logitech, steelseries};
 
 /// What can be sent to a device that never says how it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -21,6 +21,10 @@ pub enum Unread {
     SleepAfter,
     /// Seconds without use until its lights get dark; 0 is never. The same command sets full brightness.
     DimAfter,
+    /// How deep all magnetic keys must go, in hundredths of a millimetre. It takes the place of what each had.
+    PressDepth,
+    /// Whether all of them have rapid trigger: 1, or 0.
+    RapidTrigger,
 }
 
 /// One of them, with the values that are offered.
@@ -41,6 +45,8 @@ pub enum Delivered {
     Received,
     /// It went out, and nothing came back.
     Silent,
+    /// It went out, to a device that never answers such a report.
+    Sent,
     /// The device slept or was out of reach.
     Asleep,
 }
@@ -111,6 +117,8 @@ pub struct Delivery {
     model: &'static Model,
     frame: Option<Frame>,
     command: u8,
+    /// Whether it says that such a report came.
+    answers: bool,
     reads: u8,
     end: Delivered,
 }
@@ -120,12 +128,15 @@ const READS: u8 = 4;
 
 impl Delivery {
     fn new(model: &'static Model, bytes: Vec<u8>) -> Option<Self> {
-        let command = *bytes.get(1)?;
+        // An interface without numbers has the command first.
+        let answers = matches!(model.channel, Channel::Interrupt { .. });
+        let command = *bytes.get(usize::from(answers))?;
         let frame = Frame::unread(model, bytes).ok()?;
         Some(Self {
             model,
             frame: Some(frame),
             command,
+            answers,
             reads: 0,
             end: Delivered::NotSent,
         })
@@ -138,13 +149,16 @@ impl Delivery {
             return None;
         }
         let frame = self.frame.take();
-        if frame.is_some() {
+        if !self.answers {
+            frame.as_ref()?;
+            self.end = Delivered::Sent;
+        } else if frame.is_some() {
             self.end = Delivered::Silent;
         }
         Some(Exchange {
             frame,
             wait: self.model.wait,
-            read: true,
+            read: self.answers,
         })
     }
 

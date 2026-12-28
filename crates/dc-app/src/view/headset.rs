@@ -567,6 +567,7 @@ pub fn unread_page(
         power,
     ));
     Some(UnreadPage {
+        beside: false,
         banner: Banner {
             warn: false,
             title: "This headset never says what it is set to.".to_owned(),

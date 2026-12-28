@@ -387,20 +387,20 @@ pub fn keys_not_known(model: &Model) -> bool {
 /// get what another one asked it: how deep each key is.
 #[must_use]
 pub fn opened_only_for_settings(model: &Model) -> bool {
-    matches!(model.family, Family::Wooting | Family::MchoseHe)
+    matches!(model.family, Family::Wooting | Family::MchoseHe) || steelseries::analog::is(model)
 }
 
 /// Whether every program that may open the interface with the settings of `model` can ask there how deep each key is now, and so see what is typed. Device
 /// Center never asks that. Where a source names the command: [`Family::Wooting`] `49` and `4A`, [`Family::MchoseHe`] the debug mode, Razer `02/9C`,
-/// `RongYuan` `E5` with table FE. The keyboards of VIA have words of their own in the app.
+/// `RongYuan` `E5` with table FE, the Apex Pro of `SteelSeries` `D7`. The keyboards of VIA have words of their own in the app.
 #[must_use]
 pub fn tells_how_deep(model: &Model) -> bool {
     match model.family {
         Family::Wooting | Family::MchoseHe => true,
         Family::Razer => razer::hall::is(model),
         Family::RongYuan => model.kind == Kind::Keyboard,
+        Family::SteelSeries => steelseries::analog::is(model),
         Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk

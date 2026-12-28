@@ -1,10 +1,10 @@
 //! The models that are known, and how each is asked.
 
-use super::apex;
 use super::settings::LATE;
 use super::{
     BATTERY, BATTERY_CABLE, BATTERY_PLAIN, BRIGHTNESS, FEATURE, LIMIT, RATE, REPORT, SETTLE,
 };
+use super::{analog, apex};
 use crate::input::{Channel, Family, Kind, Model, Plug};
 
 /// How an answer about the battery reads.
@@ -23,6 +23,8 @@ pub(super) enum Layout {
     Keys,
     /// It has none; one of its settings is asked for, to see that it is there.
     NoBattery,
+    /// It has none, and nothing is asked to see that it is there.
+    NotAsked,
 }
 
 /// How a model is asked.
@@ -58,8 +60,9 @@ const BASE: u8 = 6;
 const WIRED: u8 = 7;
 const ZONES: u8 = 8;
 const KEYS: u8 = 9;
+const ANALOG: u8 = 10;
 
-static WAYS: [Way; 10] = [
+static WAYS: [Way; 11] = [
     asked(BATTERY, Layout::Steps { charging: false }),
     asked(BATTERY_CABLE, Layout::Steps { charging: true }),
     asked(BATTERY_PLAIN, Layout::Percent),
@@ -82,6 +85,7 @@ static WAYS: [Way; 10] = [
     asked(RATE, Layout::NoBattery),
     asked(BRIGHTNESS, Layout::NoBattery),
     asked(apex::GET, Layout::Keys),
+    asked(0, Layout::NotAsked),
 ];
 
 /// How `model` is asked.
@@ -126,6 +130,18 @@ const fn keyboard(product: u16, name: &'static str, plug: Plug, variant: u8) -> 
     }
 }
 
+/// Its interface: `Ven0m0/steelseriesgg-rs` 15572915, `docs/development/apex-pro-2024-slot-edit.md` L30-L32 (a capture of the maker's app).
+const fn analog(product: u16, name: &'static str) -> Model {
+    Model {
+        interface: 1,
+        channel: Channel::Interrupt {
+            reports: &[(0, REPORT)],
+            limit: analog::LIMIT,
+        },
+        ..keyboard(product, name, Plug::Cable, ANALOG)
+    }
+}
+
 /// The devices and receivers that are known.
 pub static MODELS: &[Model] = &[
     receiver(0x1838, "Aerox 3 Wireless"),
@@ -163,6 +179,12 @@ pub static MODELS: &[Model] = &[
         ..model(0x1880, "Rival Pro", Plug::Receiver, BASE)
     },
     keyboard(0x1624, "Apex Pro Mini Wireless", Plug::Receiver, KEYBOARD),
+    // These three: the maker's description of its wireless keyboards has one command for the battery and one for the link (`Ven0m0/steelseriesgg-rs` 15572915,
+    // `docs/development/gg-keyboard-apis.md` L140-L142), and steelmc c3555bcf `devices/families/keyboards.json` the same answer and interface as for 1624 and
+    // 1646. An owner of a 1630 changed other settings with it (`DEVICES.md` L119).
+    keyboard(0x1626, "Apex Pro Mini Wireless", Plug::Cable, CABLE),
+    keyboard(0x1630, "Apex Pro TKL Wireless", Plug::Receiver, KEYBOARD),
+    keyboard(0x1632, "Apex Pro TKL Wireless", Plug::Cable, CABLE),
     keyboard(
         0x1644,
         "Apex Pro TKL Wireless Gen 3",
@@ -183,5 +205,14 @@ pub static MODELS: &[Model] = &[
         channel: Channel::Feature(apex::LENGTH),
         ..keyboard(apex::PRODUCT, "Apex Pro TKL (2023)", Plug::Cable, KEYS)
     },
+    // Its interface: steelmc c3555bcf, `devices/udev/70-steelmc-devices.rules` L126-L127.
+    Model {
+        interface: 1,
+        channel: Channel::Feature(apex::LENGTH),
+        ..keyboard(apex::GEN_3, "Apex Pro TKL Gen 3", Plug::Cable, KEYS)
+    },
+    analog(0x1640, "Apex Pro Gen 3"),
+    analog(0x1610, "Apex Pro"),
+    analog(0x1614, "Apex Pro TKL"),
     keyboard(0x1646, "Apex Pro TKL Wireless Gen 3", Plug::Cable, CABLE),
 ];

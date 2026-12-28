@@ -30,7 +30,7 @@ use super::mchose_he;
 use super::razer::buttons;
 use super::razer::hall;
 use super::rongyuan::keymap;
-use super::steelseries::{apex, buttons as steelseries};
+use super::steelseries::{analog, apex, buttons as steelseries};
 use super::trial::Opened;
 use super::via::he;
 use super::via::keymap as via;
@@ -81,6 +81,10 @@ pub enum Layout {
     Rival3Gen2,
     /// `SteelSeries` Apex Pro TKL (2023).
     ApexProTkl2023,
+    /// `SteelSeries` Apex Pro TKL Gen 3, with a cable.
+    ApexProTklGen3,
+    /// `SteelSeries` Apex Pro Gen 3, Apex Pro or Apex Pro TKL, by its USB product id.
+    ApexPro(u16),
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
     /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
@@ -148,7 +152,9 @@ fn family(layout: Layout) -> Family {
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
         | Layout::Rival3Gen2
-        | Layout::ApexProTkl2023 => Family::SteelSeries,
+        | Layout::ApexProTkl2023
+        | Layout::ApexProTklGen3
+        | Layout::ApexPro(_) => Family::SteelSeries,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
         Layout::Logitech { .. } => Family::Logitech,
@@ -245,6 +251,8 @@ pub struct KeyReading {
     pub rapid_needs_one: bool,
     /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
     pub farthest_move: Option<PressDepth>,
+    /// Whether there is one distance for rapid trigger, the same down and up.
+    pub one_move: bool,
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
@@ -366,7 +374,7 @@ struct Stored {
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
 fn is_silent(layout: Layout) -> bool {
-    layout == Layout::ApexProTkl2023
+    apex::has(layout)
 }
 
 /// Whether what was left there can be of the same device as a copy with these keys.
@@ -410,7 +418,10 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Logitech => {
                 depths.is_empty() && logitech::is_whole(layout, profile, &keys, &bytes)
             }
-            Family::SteelSeries if layout == Layout::ApexProTkl2023 => {
+            Family::SteelSeries if let Layout::ApexPro(product) = layout => {
+                analog::is_whole(product, profile, &keys, &bytes, &depths)
+            }
+            Family::SteelSeries if apex::has(layout) => {
                 depths.is_empty() && apex::is_whole(profile, &keys)
             }
             Family::SteelSeries => {
@@ -430,7 +441,7 @@ impl TryFrom<Stored> for KeyBackup {
                 | Family::Razer
                 | Family::Wooting
                 | Family::MchoseHe
-        );
+        ) || matches!(layout, Layout::ApexPro(_));
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
         if !whole || written.len() > MOST || unknown.len() > keys.len() {
@@ -838,6 +849,9 @@ pub trait KeyDialog: Send {
     /// Hears what the person found out on their own device, before anything is asked ([`super::trial`]).
     fn open(&mut self, _opened: &[Opened]) {}
 
+    /// Hears which firmware the USB device says it has (`bcdDevice`), before anything is asked; `None` when the system does not tell.
+    fn hear_firmware(&mut self, _firmware: Option<u16>) {}
+
     /// Whether the device has a part of a change that takes effect only with a later report: it is not to be broken off here by
     /// choice. That is over after a bounded number of reports, none of which is answered.
     fn is_in_a_round(&self) -> bool {
@@ -859,7 +873,8 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
         Family::Via if he::is(ids) => Some(Box::new(he::Magnetic::read(ids))),
         Family::Via => Some(Box::new(via::Keys::read(ids))),
-        Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
+        Family::SteelSeries if analog::is(model) => Some(Box::new(analog::Keyboard::read(model)?)),
+        Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read(model))),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
@@ -908,7 +923,8 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
             let (vendor, product) = (model.vendor, model.product);
             backup.layout == Layout::MchoseHe { vendor, product }
         }
-        Family::SteelSeries if apex::is(model) => backup.layout == Layout::ApexProTkl2023,
+        Family::SteelSeries if analog::is(model) => analog::layout(model) == Some(backup.layout),
+        Family::SteelSeries if apex::is(model) => backup.layout == apex::layout(model),
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
@@ -952,6 +968,10 @@ pub fn change(
         Family::Logitech => Box::new(logitech::Buttons::change(
             model, slot, backup, position, change,
         )?),
+        Family::SteelSeries if analog::is(model) => {
+            let change = analog::Change::key(position, change)?;
+            Box::new(analog::Keyboard::change(model, backup, change)?)
+        }
         Family::SteelSeries if apex::is(model) => {
             Box::new(apex::Keys::change(backup, position, change)?)
         }
@@ -1021,6 +1041,11 @@ pub fn change_depths(
                 Box::new(hall::Magnetic::change(model, backup, change)?),
                 false,
             )
+        }
+        Family::SteelSeries if analog::is(model) => {
+            let change = analog::Change::depths(positions, change)?;
+            let dialog = analog::Keyboard::change(model, backup, change)?;
+            (Box::new(dialog), false)
         }
         Family::Razer
         | Family::Logitech
@@ -1109,9 +1134,12 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             plan
         }
         Family::Logitech => logitech::plan(backup, &current.stored),
-        Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => {
-            apex::plan(&backup.keys, &current.raw)
+        Family::SteelSeries if matches!(backup.layout, Layout::ApexPro(_)) => {
+            let mut plan = analog::plan(&backup.keys, &current.raw);
+            analog::add_to(&mut plan, backup, &current.stored);
+            plan
         }
+        Family::SteelSeries if apex::has(backup.layout) => apex::plan(&backup.keys, &current.raw),
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
@@ -1174,7 +1202,8 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Razer => Meaning::Of(buttons::decode),
         Family::RongYuan => Meaning::Of(keymap::action),
         Family::Logitech => Meaning::Of(logitech::decode),
-        Family::SteelSeries if layout == Layout::ApexProTkl2023 => Meaning::Of(apex::decode),
+        Family::SteelSeries if matches!(layout, Layout::ApexPro(_)) => Meaning::Of(analog::decode),
+        Family::SteelSeries if apex::has(layout) => Meaning::Of(apex::decode),
         Family::SteelSeries => Meaning::Of(steelseries::decode),
         Family::Atk if matches!(layout, Layout::Atk { second: true, .. }) => {
             Meaning::Of(atk::decode_second)
@@ -1384,6 +1413,9 @@ pub fn restore(
         }
         Family::Logitech => {
             Box::new(logitech::Buttons::restore(model, slot, backup).ok_or(NotChanged::Model)?)
+        }
+        Family::SteelSeries if analog::is(model) => {
+            Box::new(analog::Keyboard::restore(model, backup).ok_or(NotChanged::Model)?)
         }
         Family::SteelSeries if apex::is(model) => Box::new(apex::Keys::restore(backup)),
         Family::SteelSeries => {

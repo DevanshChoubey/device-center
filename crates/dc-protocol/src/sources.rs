@@ -44,6 +44,16 @@ pub static OFFICIAL: &[Official] = &[
         place: "the command set that it calls glw, and its pages for the travel of the keys and for the trigger",
     },
     Official {
+        starts: "https://github.com/milescoviello/steelmc/blob/c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/",
+        app: "the firmware 4.16.8 of the Apex Pro Gen 3 and the Apex Pro",
+        place: "the handler of each command",
+    },
+    Official {
+        starts: "https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md",
+        app: "SteelSeries GG, engine build 70d240b7",
+        place: "its device specifications, by the name of each file: apex_pro_tkl_2022 for the Apex Pro TKL (2023) and those that include it",
+    },
+    Official {
         starts: "https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/",
         app: "the firmware of the Rival 3 Gen 2",
         place: "its command table, and the function of each command",

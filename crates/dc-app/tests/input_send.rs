@@ -141,3 +141,37 @@ fn the_pages_of_send_and_keep_match_their_snapshots() {
         results.extend(rig.take_snapshot_results());
     }
 }
+
+// The page of an Apex Pro TKL (2023): what its keys do is known and stays above, how they react can only be sent.
+#[test]
+fn a_keyboard_that_says_only_what_its_keys_do_keeps_that_page_above() {
+    let mut s = apex_pro();
+    s.peripheral.name = Some("SteelSeries Apex Pro TKL (2023)".to_owned());
+    s.ids = (0x1038, 0x1628);
+    s.keys.as_mut().unwrap().depths.clear();
+    let fake = Fake::with(vec![s]);
+    let no_settings = ApiError::NotSupported { reason: "none" };
+    fake.0.lock().unwrap().read_ends = Some(Err(no_settings));
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    rig.resize(1140.0, 1500.0, 1.0);
+    rig.advance_ms(100);
+    for text in [
+        "This keyboard does not say how its keys react.",
+        "How deep all keys must go",
+        "Rapid trigger for all keys",
+        "it goes back to what it has stored",
+        "nobody has yet with Device Center",
+    ] {
+        assert!(says(&rig, text), "{text}: {:#?}", painted(&rig));
+    }
+    assert!(!says(&rig, "never says how it is set"));
+    assert!(!says(&rig, "knows no other settings"));
+    let all = painted(&rig);
+    let at = |text: &str| all.iter().position(|t| t.contains(text));
+    let keys = at("What each key does").or_else(|| at("Keys"));
+    assert!(keys.is_some(), "{all:#?}");
+    assert!(keys.unwrap() < at("How deep all keys must go").unwrap());
+    rig.click("How deep all keys must go: 1.0");
+    rig.click("Send How deep all keys must go");
+    assert_eq!(sent(&fake), [Sending::Value(Unread::PressDepth, 100)]);
+}

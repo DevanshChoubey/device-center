@@ -114,6 +114,10 @@ pub fn show(
     let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
     let (sent, write) = ui
         .push_id(("input", id), |ui| match &sends {
+            Some(sends) if sends.beside => {
+                let write = draw.settings(ui, &page, &mut go, svgs);
+                (draw.unread(ui, sends, svgs), write)
+            }
             Some(sends) => (draw.unread(ui, sends, svgs), None),
             None => (None, draw.settings(ui, &page, &mut go, svgs)),
         })

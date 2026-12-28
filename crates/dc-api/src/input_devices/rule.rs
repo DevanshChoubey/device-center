@@ -2,7 +2,7 @@
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
 //! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
-//! magnetic keyboard of Wooting, MCHOSE or Razer can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
+//! magnetic keyboard of Wooting, MCHOSE, Razer or `SteelSeries` can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
@@ -136,9 +136,9 @@ fn is_for(interface: &Interface) -> bool {
         Family::Wooting | Family::MchoseHe => true,
         // Those that a release did not open already.
         Family::Razer => !rule_comes_along(interface.model),
+        Family::SteelSeries => tells_how_deep(interface.model),
         Family::RongYuan
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
@@ -313,6 +313,18 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
         }
         assert_eq!(of(&razer(0x02A6, &[(0x0C, 1)]), false, false), None);
+        // An Apex Pro has a place of its own for its settings; one that a rule comes along for has none to copy.
+        let apex = |product, collections| Interface {
+            model: dc_protocol::input::find(0x1038, product).unwrap(),
+            ..self::keyboard((0x1038, product), Some(with(1, collections)))
+        };
+        for product in [0x1640, 0x1610, 0x1614] {
+            let alone = rule(of(&apex(product, &[(0xFFC0, 1)]), false, false));
+            assert_eq!(alone.price(), wooting.price());
+            let typed = of(&apex(product, &[(0xFFC0, 1), (1, 6)]), false, false);
+            assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        }
+        assert_eq!(of(&apex(0x1628, &[(0xFFC0, 1)]), false, false), None);
         let via = rule(of(
             &self::keyboard(LISTED, Some(with(1, &[RAW]))),
             false,

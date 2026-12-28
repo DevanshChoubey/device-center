@@ -1,7 +1,7 @@
 //! `SteelSeries` mice and keyboards: batteries, and what a few are set to.
 //!
 //! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
-//! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). Which question a model takes
+//! questions as a feature report of 256 bytes, and an Apex Pro TKL (2023) everything as one of 644 ([`apex`]). An Apex Pro has its own set of commands ([`analog`]). Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`], and what its buttons do in
 //! [`buttons`]. What cannot be read back, and the command that saves, are in `unread`; a Rival 3 Gen 2 stores its DPI
 //! without that.
@@ -16,6 +16,7 @@ use std::time::Duration;
 use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
 use super::{Channel, Conversation, Exchange, Family, Found, Model, Presence};
 
+pub(in crate::input) mod analog;
 pub mod apex;
 pub mod buttons;
 pub mod models;
@@ -107,6 +108,28 @@ const fn asks(command: u8, name: &'static str, proofs: [Proof; 2]) -> Sent {
     }
 }
 
+/// A question of [`analog`], by its number in the lists.
+const fn asks_own(command: u16, name: &'static str, proofs: [Proof; 2]) -> Sent {
+    Sent {
+        command,
+        name,
+        purpose: Purpose::Ask,
+        proofs,
+    }
+}
+
+/// A change of [`analog`]; `of` has the question first.
+const fn changes_own(
+    [read_back, command]: [u16; 2],
+    name: &'static str,
+    proofs: [Proof; 2],
+) -> Sent {
+    Sent {
+        purpose: Purpose::Change { read_back },
+        ..asks_own(command, name, proofs)
+    }
+}
+
 /// The change of what `ask` asks for.
 const fn changes(ask: u8, name: &'static str, proofs: [Proof; 2]) -> Sent {
     Sent {
@@ -131,6 +154,29 @@ macro_rules! steelmc {
     };
 }
 
+/// `apex-analog/` of the same project.
+macro_rules! analog {
+    ($at:literal) => {
+        at!(
+            "milescoviello/steelmc",
+            concat!(
+                "c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/src/",
+                $at
+            )
+        )
+    };
+}
+macro_rules! analog_readme {
+    ($line:literal) => {
+        at!(
+            "milescoviello/steelmc",
+            concat!(
+                "c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/README.md?plain=1#L",
+                $line
+            )
+        )
+    };
+}
 macro_rules! rivalcfg {
     ($at:literal) => {
         at!("flozz/rivalcfg", $at)
@@ -226,6 +272,39 @@ const AEROX_9: Proof = proof(steelmc!("aerox/README.md?plain=1#L62"), true);
 /// `docs/input-id-audit.md`.
 #[rustfmt::skip]
 pub static SENT: &[Sent] = &[
+    // The keyboards whose keys tell how far they are pressed: handlers in the firmware 4.16.8, each tried on a real one.
+    asks_own(analog::KEYS[0], "what the keys do, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L18"), true),
+        proof(analog_readme!("447"), true),
+    ]),
+    changes_own(analog::KEYS, "set what the keys do, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L47"), true),
+        proof(analog_readme!("473"), true),
+    ]),
+    asks_own(analog::DEPTH[0], "how deep the keys must go, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L13"), true),
+        proof(analog_readme!("442"), true),
+    ]),
+    changes_own(analog::DEPTH, "set how deep the keys must go, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L35"), true),
+        proof(analog_readme!("465"), true),
+    ]),
+    asks_own(analog::MODE[0], "rapid trigger, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L14"), true),
+        proof(analog_readme!("443"), true),
+    ]),
+    changes_own(analog::MODE, "set rapid trigger, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L36"), true),
+        proof(analog_readme!("466"), true),
+    ]),
+    asks_own(analog::MOVE[0], "the distance for rapid trigger, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L23"), true),
+        proof(analog_readme!("450"), true),
+    ]),
+    changes_own(analog::MOVE, "set the distance for rapid trigger, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L38"), true),
+        proof(analog_readme!("467"), true),
+    ]),
     asks(BATTERY, "battery, by receiver", [
         proof("https://github.com/gort818/aerox3-wireless/blob/aa1020d493bfcb451438a5cd5e00aed249d9bc29/aerox3-wireless.txt#L151", true),
         proof("https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/aerox3_wireless_wireless.py#L7-L34", false),
@@ -532,6 +611,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
 
 /// The command of `bytes`, when it is a change that only `product` takes.
 pub(super) fn own_of(product: u16, bytes: &[u8]) -> Option<u16> {
+    if analog::of(product).is_some() {
+        return analog::command_of(bytes);
+    }
     settings::own_of(product, bytes).map(u16::from)
 }
 
@@ -539,7 +621,7 @@ pub(super) fn own_of(product: u16, bytes: &[u8]) -> Option<u16> {
 #[must_use]
 pub fn has_battery(model: &Model) -> bool {
     match models::way(model).layout {
-        Layout::NoBattery | Layout::Keys => false,
+        Layout::NoBattery | Layout::Keys | Layout::NotAsked => false,
         Layout::Steps { .. } | Layout::Status | Layout::Percent => true,
     }
 }
@@ -621,7 +703,14 @@ fn battery(way: &Way, body: &[u8]) -> Option<Said> {
             settings::says(way.ask, *code).then_some(Said::level(None))
         }
         (Layout::Keys, _) => apex::answer(apex::ONE, body).map(|_| Said::level(None)),
-        (Layout::Steps { .. } | Layout::Status | Layout::Percent | Layout::NoBattery, _) => None,
+        (
+            Layout::Steps { .. }
+            | Layout::Status
+            | Layout::Percent
+            | Layout::NoBattery
+            | Layout::NotAsked,
+            _,
+        ) => None,
     }
 }
 
@@ -655,7 +744,7 @@ impl Battery {
             waiting: false,
             asleep: false,
             once: None,
-            end: None,
+            end: (way.layout == Layout::NotAsked).then_some(Said::level(None)),
         }
     }
 

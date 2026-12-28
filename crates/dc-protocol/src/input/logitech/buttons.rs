@@ -313,6 +313,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         fixed: None,
         rapid_needs_one: false,
         farthest_move: None,
+        one_move: false,
         stored: sector.to_vec(),
         name: held.name.clone(),
     }

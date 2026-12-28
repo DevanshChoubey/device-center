@@ -141,7 +141,8 @@ fn asked(command: u8) -> Vec<u8> {
 #[test]
 fn only_what_is_listed_passes_the_guard() {
     let passes = |bytes: Vec<u8>| Frame::new(Family::SteelSeries, bytes).is_ok();
-    for sent in SENT.iter().filter(|s| s.purpose == Purpose::Ask) {
+    let general = SENT.iter().filter(|s| !analog::is_own(s.command));
+    for sent in general.filter(|s| s.purpose == Purpose::Ask) {
         let command = u8::try_from(sent.command).unwrap();
         assert!(passes(asked(command)), "{}", sent.name);
         let mut argument = asked(command);
@@ -223,7 +224,9 @@ fn each_command_is_one_kind_of_report() {
     // An Aerox 9 Wireless is asked this way by cable.
     assert_eq!(kind(packet(&[BRIGHTNESS])), Some(ReportKind::Output));
     assert_eq!(kind(feature(&[0x23, 4])), None);
-    for sent in SENT.iter().filter(|s| s.command != u16::from(BRIGHTNESS)) {
+    // Those of an Apex Pro are only let through for that keyboard: `analog/tests.rs`.
+    let general = SENT.iter().filter(|s| !analog::is_own(s.command));
+    for sent in general.filter(|s| s.command != u16::from(BRIGHTNESS)) {
         let command = u8::try_from(sent.command).unwrap();
         assert_eq!(kind(feature(&[command])), None, "{}", sent.name);
         assert_eq!(kind(feature(&[0, command])), None, "{}", sent.name);
@@ -319,8 +322,8 @@ fn a_mouse_without_a_battery_is_only_there() {
     let (found, _) = play_with(0x1870, &[input(&[0xAB, 1])]);
     assert_eq!((found.presence, found.percent), (Presence::On, None));
     assert!(!has_battery(known(0x1870)));
-    // With the Prime Mini, the Apex 3 TKL and the Apex Pro TKL (2023).
-    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 4);
+    // With the Prime Mini, the Apex 3 TKL, the two of `apex` and the three of `analog`.
+    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 8);
 }
 
 #[test]

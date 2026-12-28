@@ -1369,16 +1369,26 @@ pub struct DistanceRow {
     pub words: String,
     /// Up, and not down.
     pub up: bool,
+    /// It is the same distance for both ways.
+    pub both: bool,
     /// How it is changed.
     pub slider: DepthSlider,
 }
+
+/// The title and the words of a distance that is the same down and up.
+const BOTH_WAYS: (&str, &str) = (
+    "Reacts again after",
+    "How far it must move, down or up: the same for both",
+);
 
 impl DistanceRow {
     /// What a place of the slider asks for.
     #[must_use]
     pub fn to(&self, place: i8) -> DepthChange {
         let depth = Some(DepthSlider::depth(place));
-        let (press, release) = if self.up {
+        let (press, release) = if self.both {
+            (depth, depth)
+        } else if self.up {
             (None, depth)
         } else {
             (depth, None)
@@ -1683,9 +1693,16 @@ impl Told<'_> {
                 },
                 words: distance_words(now),
                 up,
+                both: false,
                 slider: DepthSlider::new(press, self.keys.move_limits(), enabled, false)?,
             })
         };
+        if self.keys.one_move {
+            let one = row(BOTH_WAYS, false, now.press, was.map(|w| w.press));
+            return one
+                .map(|one| vec![DistanceRow { both: true, ..one }])
+                .unwrap_or_default();
+        }
         let down = row(DOWN, false, now.press, was.map(|w| w.press));
         let up = row(UP, true, now.release, was.map(|w| w.release));
         down.into_iter().chain(up).collect()

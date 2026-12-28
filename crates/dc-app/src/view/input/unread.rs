@@ -84,6 +84,8 @@ pub struct UnreadPage<T = Sending> {
     pub rows: Vec<UnreadRow<T>>,
     /// The last line.
     pub footnote: String,
+    /// The device says the rest of how it is set, and its page is above these.
+    pub beside: bool,
 }
 
 fn group_of(what: Unread) -> &'static str {
@@ -92,6 +94,8 @@ fn group_of(what: Unread) -> &'static str {
         Unread::Dpi => "Pointer",
         Unread::SleepAfter => "Power",
         Unread::DimAfter => "Lighting",
+        Unread::PressDepth => "Depth",
+        Unread::RapidTrigger => "Rapid trigger",
     }
 }
 
@@ -156,10 +160,18 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
         return None;
     }
     let (it, on) = (word(s), s.state == InputState::On);
+    let beside = offers
+        .iter()
+        .any(|o| matches!(o.what, Unread::PressDepth | Unread::RapidTrigger));
     Some(UnreadPage {
+        beside,
         banner: Banner {
             warn: false,
-            title: format!("This {it} never says how it is set."),
+            title: if beside {
+                format!("This {it} does not say how its keys react.")
+            } else {
+                format!("This {it} never says how it is set.")
+            },
             text: format!(
                 "Choose a value and send it. Device Center can't check whether the {it} took it, and shows no value as the one it \
                  has."
