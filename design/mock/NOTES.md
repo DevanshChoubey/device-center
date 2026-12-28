@@ -1215,6 +1215,16 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "As far as we know, nobody has tried these changes on this
   model yet." where none does (the PlayStation dongle of the Maxwell 2).
 
+### Further settings of 2026-12-28 (no new kind of row; described to the coordinator with the report of the part)
+
+Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custom") and `headset-g933`; the scenes of the Nova 7 Gen 2 and the G733 have the new rows, too. Choice, slider, switch and value rows only. New on the page:
+
+- **Groups:** "Line-out", "Screen of the base", "Lights", and "Set on the headset" for what is only read (noise control, ambient level, muted microphone). "Battery in the base" is a value row under "Power".
+- **Equalizer in the headset**, "Equalizer for Bluetooth", "Equalizer of the microphone": last on the page, a slider for each band with its frequency as the title and its gain in dB. An equalizer that was not read is one dash row, not ten.
+  On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
+- **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
+- Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
+
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 
 The KDE Plasma 6 widget (`widgets/plasma`) and the Waybar module (`dcx waybar`). Not in `index.html`: the two pictures
