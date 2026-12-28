@@ -321,3 +321,22 @@ fn a_device_that_does_not_list_them_gets_nothing() {
         }
     }
 }
+
+// provenance: observed, a real LinkBuds Clip has a function on the left earbud that no source names (`f7 03 02 46 20`,
+// mos9527 04fedec tests/WF-LC900-2.0.3), so a change of both sides would replace it. It has no other function to choose.
+#[test]
+fn a_model_with_one_known_function_is_not_changed() {
+    let clip = crate::sony::models::SONY_MODELS
+        .iter()
+        .find(|m| m.name == "LinkBuds Clip")
+        .unwrap();
+    let both = Request::SetTouchFunctions {
+        left: TouchFunction::Playback,
+        right: TouchFunction::Playback,
+    };
+    assert!(matches!(
+        payload(&both, &clip.caps, &listed()),
+        Err(MessageError::NotPorted { .. })
+    ));
+    assert!(payload(&Request::TouchFunctions, &clip.caps, &listed()).is_ok());
+}

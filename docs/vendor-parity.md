@@ -235,7 +235,7 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, Ambient Sound and its level | high | yes; `api/noise.rs` | device | 25 of 26 models never tried |
-| Equalizer presets, own bands [SO1] | high | yes; ten bands on the WH-1000XM6, WF-1000XM6 and WH-1000XM4C, their presets on the first two; `api/sony.rs`, `protocol/sony/v2/ten_band.rs` | device | XM4 presets in work |
+| Equalizer presets, own bands [SO1] | high | yes; ten bands on the WH-1000XM6, WF-1000XM6, WH-1000XM4C and LinkBuds Clip, their presets on all but the WH-1000XM4C; `api/sony.rs`, `protocol/sony/v2/ten_band.rs` | device | XM4 presets in work |
 | Speak-to-Chat [SO1] | medium | yes; `api/sony.rs` | device | hardly tried on newer models |
 | DSEE [SO1] | low, set once | yes; `api/sony.rs` | device | the same |
 | Two devices at once: on and off, choose, forget [SO1] | high | read only: the list; `protocol/sony/guard/lists.rs` | device | on the never-sent list, as the change can cut our own link |
@@ -547,7 +547,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Choosing a preset of the ten-band equalizer | Sony WH-1000XM4C | (a) PawDD | the usual recording: `58 04` | `sony/models.rs` |
 | Noise control | Sony WH-XB910N | (a) sonyctl | one change of each mode: `68 16`, and the reading after it | `sony/models.rs` |
 | Wind noise reduction | Sony WH-1000XM4C | (a), and its author has still to try it | one change to it and back: `68 16` | the same |
-| Speak-to-Chat, pause when taken off, voice messages; every setting of the LinkBuds Clip | Sony WH-1000XM4C, LinkBuds Clip | (a) | the usual recording, or a second program | the same |
+| Speak-to-Chat, pause when taken off, voice messages | Sony WH-1000XM4C | (a) | the usual recording, or a second program | the same |
 | Noise control | Sony WF-C700N, firmware 2.0.5 | (e) confirmed and not done | update to 2.0.7 in Sony's app | `sony/firmware.rs` |
 | Older equalizer forms, ambient only on and off | Sony devices that list them | (b) and (a) | a model that lists type `01`, `02` or `31` (`56`, `58`) or `21` (`66`, `68`), and the usual recording | `sony/guard/lists.rs` |
 | Two devices at once: on and off, choose, forget | Sony, all | (a) for each command, and on the never-sent list; it can cut our link | Sony's app switching it on a WH-1000XM4: the owner has one. Then the owner decides | the same |

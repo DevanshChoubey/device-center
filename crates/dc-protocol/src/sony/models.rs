@@ -605,9 +605,9 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         },
     },
     // observed: mos9527/SonyHeadphonesClient tests/WF-LC900-2.0.3* (a real device, firmware 2.0.3)
-    // and docs/device-support/WF-LC900.md, commit 6d6296ad; not in upstream. No second source, so
-    // it is only read. The captured support list has no noise control, speak-to-chat, wear pause or
-    // automatic power off.
+    // and docs/device-support/WF-LC900.md, commit 6d6296ad; not in upstream. It was only read until
+    // 2026-12-28: `rests_on` has what each change rests on. The captured support list has no noise
+    // control, speak-to-chat, wear pause or automatic power off.
     ModelEntry {
         name: "LinkBuds Clip",
         class: DeviceClass::Earbuds,
@@ -626,7 +626,10 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             // observed: the right side reported Playback (`f7 03 02 46 20`); the left one's 0x46
             // is a function this app does not name.
             touch_functions: &[TouchFunction::Playback],
-            read_only: true,
+            ten_band_writes: true,
+            // observed: Heavy, Clear, Hard and Soft were applied to it (its -equalizer recording).
+            ten_band_preset_types: &[0x00],
+            voice_guidance: true,
             ..SonyCaps::NONE
         },
     },

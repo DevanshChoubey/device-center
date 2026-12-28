@@ -560,7 +560,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_) => !sony_reads_only(s),
-        Setting::Listed(setting, _) => s.listed.contains_key(setting),
+        Setting::Listed(setting, _) => s.listed.contains_key(setting) && !sony_reads_only(s),
         Setting::Galaxy(x) => galaxy_can_set(s, x).is_ok(),
         Setting::Pixel(x) => crate::pixel::refusal(s, *x).is_none(),
         Setting::Gfps(x) => gfps_can_set(s, *x).is_ok(),
@@ -652,7 +652,7 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
 }
 
 fn sony_reads_only(s: &DeviceSnapshot) -> bool {
-    s.model.is_none_or(crate::sony::reads_only)
+    s.model.is_none() || s.settings == crate::SettingsSupport::ReadingsOnly
 }
 
 fn nothing_feature(setting: NothingSetting) -> Option<NothingFeature> {

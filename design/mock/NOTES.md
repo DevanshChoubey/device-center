@@ -894,6 +894,7 @@ Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. Th
 one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
 "Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
 are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+Changed 2026-12-28: the LinkBuds Clip takes changes (`sonyv2-clip`), so no model is left with the scenes above; the app still has the state.
 
 **Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 

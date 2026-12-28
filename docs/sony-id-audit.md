@@ -277,8 +277,6 @@ another program's code for that model that nobody says was tried. Two readings o
 - **Pause when taken off and power off when taken off of the WH-XB910N: closed on 2026-12-26.** BudsLink gives it both. A real one lists
   neither wearing detection (`F1`) nor that form of power off (`25`), only the timer (`24`), and does not answer `F6 01` (sonyctl `2c24bf3`,
   `docs/protocol.md`). The device beats the table.
-- **Every setting of the LinkBuds Clip.** A real one lists the ten bands, DSEE and voice guidance, and took four presets (mos9527 `WF-LC900.md`), so with
-  Sony's app as the source these could open. Not built: one of its touch functions has no name here, and a change would replace it.
 
 ### One official source, 2026-12-26
 
@@ -348,13 +346,14 @@ device is known that lists `45` or answers `46 03`, the form BudsLink sends to e
 ## Models
 
 Read 2026-12-21. The table in `crates/dc-protocol/src/sony/models.rs` has the 23 models of BudsLink
-and three more: the LinkBuds Clip (read only), the WH-1000XM4C and, since 2026-12-25, the WH-CH520 (modalias `v054Cp0EAD`).
+and three more: the LinkBuds Clip, the WH-1000XM4C and, since 2026-12-25, the WH-CH520 (modalias `v054Cp0EAD`).
 
-**LinkBuds Clip (WF-LC900), added, read only.** Observed: mos9527 `tests/WF-LC900-2.0.3`,
+**LinkBuds Clip (WF-LC900), added; changed since 2026-12-28.** A real one took the presets Heavy, Clear, Hard and Soft and a change of its bands (mos9527 `04fedec`, `docs/device-support/WF-LC900.md` L72-L83, with its
+recording), so both are open with type `00`. DSEE goes by its list, and so do its voice notifications (official, not seen on it). Until then it was read only. Observed: mos9527 `tests/WF-LC900-2.0.3`,
 `-equalizer` and `-listening` (firmware 2.0.3, protocol v2, received frames). The capture shows the
 batteries (left, right, case), firmware, ten-band equalizer, DSEE, paired hosts and touch functions
-in layouts this app already reads. A touch function code `46` is shown as unknown. Voice
-notifications are off as on every v2 model. Its listening modes (background music, voice boost,
+in layouts this app already reads. A touch function code `46` is shown as unknown, so its touch functions are only read: a change sets both earbuds and would replace it. Voice
+notifications have the command of the other models when it lists them. Its listening modes (background music, voice boost,
 sound leakage reduction) are read since 2026-12-28, as the device lists them.
 
 **Known, not added.** LinkBuds Open (WF-L910): mos9527 `docs/device-support` reports it working on

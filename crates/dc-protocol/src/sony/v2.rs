@@ -707,6 +707,10 @@ fn set_touch_functions(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     touch_listed(caps, context)?;
+    // With one function known there is nothing to choose, and the earbuds may have one that would be lost.
+    if caps.touch_functions.len() == 1 {
+        return not_ported(READ_ONLY_MODEL);
+    }
     let mut out = vec![OP_SET_SYSTEM_PARAM, SUB_TOUCH_FUNCTIONS, TOUCH_SIDES];
     for function in [left, right] {
         let code = function

@@ -8,7 +8,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Class | Brand | Model | Linux | Windows | macOS | Firmware tested | Reported by / date | What was checked |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
 | Earbuds | Sony | LinkBuds | 🟡 | 🟡 | 🟡 | | | |
-| Earbuds | Sony | LinkBuds Clip | 🟡 | 🟡 | 🟡 | | | the app and `dcx` show its settings and change none ([sony-id-audit.md](sony-id-audit.md)) |
+| Earbuds | Sony | LinkBuds Clip | 🟡 | 🟡 | 🟡 | | | the app and `dcx` change the ten bands, their presets, DSEE, voice messages and what it lists itself; it has no noise control ([sony-id-audit.md](sony-id-audit.md)) |
 | Earbuds | Sony | LinkBuds Fit | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | LinkBuds S | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | Sony ULT | 🟡 | 🟡 | 🟡 | | | |
@@ -399,15 +399,14 @@ columns of the others are empty, apart from a note on three models):
   WF-1000XM6, WF-C700N, WH-1000XM4C, WH-1000XM5, WH-1000XM6, WH-CH520, WH-CH720N. Ported from BudsLink
   `sonySocketV2.js` at `c7d169b` and run against derived fixtures; **derived, not verified on
   hardware**. They stay Untested until an observed fixture exists.
-- **Ten-band equalizer:** changed on the WH-1000XM6, WF-1000XM6 and WH-1000XM4C; the LinkBuds Clip shows it. The presets Off, Heavy,
-  Clear, Hard and Soft can be chosen on the first two (`dcx set <device> eq-ten-preset`); the others show theirs by name.
+- **Ten-band equalizer:** changed on the WH-1000XM6, WF-1000XM6, WH-1000XM4C and LinkBuds Clip. The presets Off, Heavy,
+  Clear, Hard and Soft can be chosen on all but the WH-1000XM4C (`dcx set <device> eq-ten-preset`); it shows its own by name.
 - **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6, WF-1000XM6 and LinkBuds Fit, once the device has
   reported its adaptive ambient setting. Every other device that lists this type shows it.
-- **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N and WI-C100, when the
+- **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N, WI-C100 and LinkBuds Clip, when the
   device's own list names them. The other v2 models do not show them.
 - **What the device lists itself** (protocol v2, since 2026-12-28): the codec in use, touch controls, own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration,
-  battery care, power saving, and the ways of listening (background music with its room, cinema, voice boost, less leakage). Each is there only when the device names it, on any model but the
-  LinkBuds Clip, which only shows them. Not tried by us; the app and `dcx` name those that nobody is known to have tried on the model ([sony-id-audit.md](sony-id-audit.md)).
+  battery care, power saving, and the ways of listening (background music with its room, cinema, voice boost, less leakage). Each is there only when the device names it, on any model. Not tried by us; the app and `dcx` name those that nobody is known to have tried on the model ([sony-id-audit.md](sony-id-audit.md)).
 - **Power-off timer:** the WF-C700N and WH-CH720N show it and cannot change it yet; one project alone has the command
   ([sony-id-audit.md](sony-id-audit.md)). The WH-1000XM3 and WH-XB900N take Off, 5 minutes, 30 minutes, 1 hour and
   3 hours.

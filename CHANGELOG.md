@@ -12,6 +12,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Newer Sony headphones and earbuds (protocol v2): the codec in use, touch controls on and off, your own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration, battery care, power
   saving, and the ways of listening: background music, cinema, voice boost, less leakage. Each is there only when the device itself lists it, and the app names those that nobody is known to have tried on the model.
   Also as `dcx set <device> listed`. Not checked on a real device.
+- Sony LinkBuds Clip: the ten bands and the presets of its equalizer, DSEE and voice messages can be changed; until now they were only shown. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 

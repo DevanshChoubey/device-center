@@ -162,23 +162,21 @@ pub fn settings_of(model: &str) -> Option<SonySettings> {
     })
 }
 
-/// Whether `model` is a Sony model this app only reads: no second source confirms the commands that
-/// change its settings (`docs/sony-id-audit.md`). `false` for a model not in the Sony table.
-#[must_use]
-pub fn reads_only(model: &str) -> bool {
+fn speaks_v2(model: &str) -> bool {
     SONY_MODELS
         .iter()
-        .any(|m| m.name == model && m.caps.read_only)
+        .filter(|m| m.name == model)
+        .any(|m| dc_protocol::hint::sony_family_by_model(m) == dc_protocol::model::Family::SonyV2)
 }
 
-/// Whether the device is a Sony device the manager runs protocol v2 on. A model that is only read
-/// ([`reads_only`]) is one too: every such model speaks protocol v2.
+/// Whether the device is a Sony device the manager runs protocol v2 on. One that is only read is one too when its
+/// model speaks protocol v2.
 #[must_use]
 pub fn is_v2(s: &DeviceSnapshot) -> bool {
     s.brand == Some(Brand::Sony)
         && match s.settings {
             SettingsSupport::CliOnly => true,
-            SettingsSupport::ReadingsOnly => s.model.is_some_and(reads_only),
+            SettingsSupport::ReadingsOnly => s.model.is_some_and(speaks_v2),
             SettingsSupport::Full | SettingsSupport::NotSupported => false,
         }
 }
@@ -202,7 +200,7 @@ pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
     if !is_v2(s) || !s.listening_modes.is_empty() {
         return None;
     }
-    if s.model.is_some_and(reads_only) {
+    if s.settings == SettingsSupport::ReadingsOnly {
         return Some(READ_ONLY_MODEL);
     }
     let firmware = match &s.firmware {
@@ -347,26 +345,24 @@ mod tests {
     // three models, the presets on two of them (dc-protocol `sony::v2::opened_tests`).
     #[test]
     fn the_ten_bands_are_changed_where_two_sources_agree() {
-        for model in ["WH-1000XM6", "WF-1000XM6", "WH-1000XM4C"] {
+        for model in ["WH-1000XM6", "WF-1000XM6", "WH-1000XM4C", "LinkBuds Clip"] {
             assert_eq!(refuses_ten_bands(model), None, "{model}");
         }
         assert_eq!(refuses_ten_band_presets("WH-1000XM6"), None);
         assert_eq!(refuses_ten_band_presets("WF-1000XM6"), None);
         assert_eq!(refuses_ten_band_presets("WH-1000XM5"), None, "it has none");
-        for model in ["WH-1000XM4C", "LinkBuds Clip"] {
-            assert_eq!(
-                refuses_ten_band_presets(model),
-                Some(v2::TEN_BANDS_READ_ONLY)
-            );
-        }
+        assert_eq!(refuses_ten_band_presets("LinkBuds Clip"), None);
+        assert_eq!(
+            refuses_ten_band_presets("WH-1000XM4C"),
+            Some(v2::TEN_BANDS_READ_ONLY)
+        );
         assert_eq!(refuses_pause("WH-1000XM4C"), Some(READ_ONLY_MODEL));
         assert_eq!(refuses_pause("WH-1000XM5"), None);
-        assert!(refuses_ten_bands("LinkBuds Clip").is_some());
         assert_eq!(refuses_ten_bands("WH-1000XM5"), None, "it has none");
     }
 
-    // provenance: ours (rule H2), docs/sony-id-audit.md: one source has the settings of this
-    // model. It offers protocol v2 (observed, the comments of the model table).
+    // provenance: ours (rule H2). No model is only read since 2026-12-28; the LinkBuds Clip was the last, and stands for
+    // one here. It offers protocol v2 (observed, the comments of the model table).
     #[test]
     fn a_model_that_is_only_read_is_a_v2_device_and_says_why() {
         let mut s = DeviceSnapshot::not_connected(
@@ -394,13 +390,11 @@ mod tests {
             },
         };
         assert_eq!(refuses_listening(&s), Some(READ_ONLY_MODEL));
-        assert_eq!(refuses_ten_bands("LinkBuds Clip"), Some(READ_ONLY_MODEL));
-        // The WH-1000XM4C was one until 2026-12-25.
-        assert!(!reads_only("WH-1000XM4C"));
-        // A model that takes changes is never `ReadingsOnly`; another brand's is not Sony's.
-        s.model = Some("WH-1000XM5");
+        // A model of the older protocol is not a v2 device; another brand's is not Sony's.
+        s.model = Some("WH-1000XM4");
         assert!(!is_v2(&s));
-        assert!(!reads_only("WH-1000XM5") && !reads_only("Galaxy Buds Pro"));
+        s.model = Some("Galaxy Buds Pro");
+        assert!(!is_v2(&s));
         for m in SONY_MODELS.iter().filter(|m| m.caps.read_only) {
             assert_eq!(
                 dc_protocol::hint::sony_family_by_model(m),

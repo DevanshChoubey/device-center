@@ -490,12 +490,10 @@ fn a_band_of_ten_sends_all_ten_gains() {
 // reason, and there is nothing to move.
 #[test]
 fn ten_bands_that_are_only_read_are_one_row_with_the_reason() {
-    // No model that takes other changes is left with this: the WF-1000XM6 was one until 2026-12-25. The
-    // LinkBuds Clip is only read, so its footnote has the reason.
+    // No model is left with this: the WF-1000XM6 was one until 2026-12-25, and the LinkBuds Clip until 2026-12-28.
     let group = groups(&clip()).remove(0);
     assert_eq!(group.rows.len(), 2);
     assert_eq!(group.note, None);
-    assert!(refuses_ten_bands("LinkBuds Clip").is_some());
     assert_eq!(
         plain(&group.rows, "Bands"),
         (Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1".to_owned()), None)
@@ -681,8 +679,8 @@ fn a_lost_link_offers_no_change() {
     assert_eq!(slider(&rows, "Ambient level").write(0), None);
 }
 
-/// The inputs of the mock's Loft Cans as a `LinkBuds` Clip, the one model that is only read. (The
-/// WH-1000XM4C was one until 2026-12-25.)
+/// The inputs of the mock's Loft Cans as a `LinkBuds` Clip that is only read. No model is since 2026-12-28; the page
+/// stays for the next one.
 fn clip() -> DeviceSnapshot {
     let mut s = xm6();
     s.model = Some("LinkBuds Clip");

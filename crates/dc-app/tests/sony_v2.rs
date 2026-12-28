@@ -230,17 +230,16 @@ fn the_xm4c_changes_what_two_sources_have() {
 const XM4C: &str = "sony_v2_xm4c_init_derived.txt";
 const CLIP: &str = "sony_v2_clip_init_derived.txt";
 
-// Scene `sonyv2-readonly`: a model that is only read has its values, no control and no notice.
+// The LinkBuds Clip was only read until 2026-12-28 (scene `sonyv2-clip`). It has no noise control.
 #[test]
-fn a_model_that_is_only_read_shows_its_values() {
+fn the_linkbuds_clip_has_its_controls() {
     let rig = xm6_page(CLIP, ThemeMode::Dark);
     assert!(!rig.has(dc_app::view::device::NO_SETTINGS_YET), "no notice");
-    assert!(rig.has("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"));
-    assert!(rig.has(
-        "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."
-    ));
-    assert_eq!(rig.sliders().len(), 0);
-    assert!(rig.drawn_switches().is_empty(), "no switch");
+    assert_eq!(rig.sliders().len(), 10);
+    assert!(!rig.disabled("Preset: Heavy"));
+    assert!(rig.has("Preset: Custom. No option is selected."));
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(titles, ["DSEE"]);
     assert!(!rig.has("Noise Cancelling"), "no strip");
 }
 

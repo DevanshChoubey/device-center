@@ -92,6 +92,21 @@ const fn official(model: &'static str, setting: Opened) -> Rests {
     }
 }
 
+/// Seen on a real LinkBuds Clip (firmware 2.0.3): its page of tests, with the recording it names.
+const fn seen(setting: Opened, line: &'static str) -> Rests {
+    Rests {
+        model: "LinkBuds Clip",
+        setting,
+        command: 0x5800,
+        on: Basis::Seen(Source::Command {
+            name: "EQEBB_SET_PARAM, PRESET_EQ",
+            id: 0x5800,
+            url: line,
+            date: "2026-12-28",
+        }),
+    }
+}
+
 /// The rows.
 #[rustfmt::skip]
 pub const RESTS_ON: &[Rests] = &[
@@ -117,6 +132,9 @@ pub const RESTS_ON: &[Rests] = &[
     separate("WH-CH520", Opened::Dsee, 0xE801, "https://github.com/ridhomujizat/halo-sony-mac/blob/620d3bf7efadef85f5abcbff3029ff1f4f124164/docs/PROTOCOL.md#L47", "https://github.com/water-chika/sony-wh-ch520-controller/blob/168116b54141ed2e8a5a4a43173f16a6967785a9/README.md#L35"),
     official("WH-CH720N", Opened::Voice),
     official("WI-C100", Opened::Voice),
+    official("LinkBuds Clip", Opened::Voice),
+    seen(Opened::Bands, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L78"),
+    seen(Opened::Presets, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L72"),
 ];
 
 /// The settings that can be changed on a model though no real one was seen to take the change. Words for a sentence.
@@ -169,6 +187,7 @@ mod tests {
     fn what_rests_on_the_app_alone_is_said_to_be_untried() {
         assert_eq!(not_tried("WF-C510"), ["voice notifications"]);
         assert_eq!(not_tried("LinkBuds Fit"), ["noise control"]);
+        assert_eq!(not_tried("LinkBuds Clip"), ["voice notifications"]);
         assert_eq!(not_tried("WH-1000XM5"), [""; 0]);
     }
 }

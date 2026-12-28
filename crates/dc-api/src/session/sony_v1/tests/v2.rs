@@ -753,7 +753,7 @@ fn unreadable_ten_band_model_says_why() {
         Some(Reading::Error(ReadError::NotConnected))
     );
     // a ten-band model whose presets have one source says that instead
-    let other = model("LinkBuds Clip");
+    let other = model("WH-1000XM4C");
     crate::session::sony_v1::unreadable(&mut s, other, &ReadError::NotConnected);
     assert_eq!(s.equalizer, unsupported(TEN_BANDS));
     // a six-band model's equalizer is readable, so it shows the error

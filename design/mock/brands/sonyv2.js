@@ -89,7 +89,8 @@
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenBands("", false), dsee,
           { title: "Wearing", rows: [{ type: "value", key: "pause", title: "Pause when you take them off", value: "On", sub: "Not confirmed on this model yet, so Device Center only shows it." }] }, worn(OH), voice] }) },
       { id: "svl", name: "Clip Buds", model: "Sony LinkBuds Clip", brand: "Sony", cls: "earbuds", tone: "#c98fb0", parts: buds, about: { firmware: "2.0.3" },
-        page: () => ({ readOnly: ONLY_READ, groups: [tenValues(), dsee, voice] }) }],
+        /* `kit.model: "shown"`: only read, as this model was until 2026-12-28; the app still has the state. */
+        page: () => fv("kit.model") === "shown" ? ({ readOnly: ONLY_READ, groups: [tenValues(), dsee, voice] }) : ({ groups: [tenBands(), dsee, voice] }) }],
     scenes: {
       "sonyv2-own": ["What the device lists itself", { dev: "svo" }],
       "sonyv2-own-wait": ["One of them waiting", { dev: "svo", f: { nod: "off>on" } }],
@@ -116,9 +117,10 @@
       "sonyv2-xm6-earbuds": ["Ten bands and adaptive ambient, earbuds", { dev: "svb" }],
       "sonyv2-xm6-buds": ["Ten bands and adaptive ambient: read only (no model is left)", { dev: "svb", f: { "kit.model": "shown" } }],
       "sonyv2-xm4c": ["WH-1000XM4C: the preset and the pause only shown", { dev: "sv4" }],
-      "sonyv2-readonly": ["Only read: values and one footnote", { dev: "svl" }],
-      "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "svl", f: { "kit.state": "noanswer" } }],
-      "sonyv2-readonly-buds": ["Only read, earbuds", { dev: "svl" }],
+      "sonyv2-readonly": ["Only read: values and one footnote (no model is left)", { dev: "svl", f: { "kit.model": "shown" } }],
+      "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "svl", f: { "kit.model": "shown", "kit.state": "noanswer" } }],
+      "sonyv2-readonly-buds": ["Only read, earbuds", { dev: "svl", f: { "kit.model": "shown" } }],
+      "sonyv2-clip": ["LinkBuds Clip: ten bands and presets", { dev: "svl" }],
       "sonyv2-buds": ["Earbuds, with wind noise reduction", { dev: "svw" }],
       "sonyv2-timer": ["Auto power off by a timer: read only", { dev: "svc" }]
     }

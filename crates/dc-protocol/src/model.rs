@@ -607,7 +607,7 @@ mod tests {
         // More since 2026-12-25; the sources of each are in `sony::v2::opened_tests`.
         assert_eq!(
             names(|c| c.ten_band_writes),
-            ["WF-1000XM6", "WH-1000XM4C", "WH-1000XM6"]
+            ["WF-1000XM6", "WH-1000XM4C", "WH-1000XM6", "LinkBuds Clip"]
         );
         assert_eq!(
             names(|c| c.adaptive_ambient_writes),
@@ -615,7 +615,7 @@ mod tests {
         );
         assert_eq!(
             names(|c| !c.ten_band_preset_types.is_empty()),
-            ["WF-1000XM6", "WH-1000XM6"]
+            ["WF-1000XM6", "WH-1000XM6", "LinkBuds Clip"]
         );
         assert_eq!(names(|c| c.dual_single_writes), ["WH-1000XM4C"]);
         assert_eq!(names(|c| c.pause_read_only), ["WH-1000XM4C"]);
@@ -633,10 +633,11 @@ mod tests {
                 "WF-C700N",
                 "WH-1000XM5",
                 "WH-CH720N",
-                "WI-C100"
+                "WI-C100",
+                "LinkBuds Clip"
             ]
         );
-        assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);
+        assert_eq!(names(|c| c.read_only), [""; 0]);
     }
 
     // provenance: observed, the name and modalias BlueZ gives for a real WH-1000XM4C, which offers
@@ -659,8 +660,8 @@ mod tests {
         assert_eq!(named("Studio Cans", "usb:v054Cp1020d0112"), "WH-1000XM4C");
         assert_eq!(named("WH-1000XM4C", "bluetooth:v0000p0000"), "WH-1000XM4C");
         assert_eq!(named("WH-1000XM4", "usb:v054Cp0D58d0C00"), "WH-1000XM4");
-        // One source knows its settings, so none is changed.
-        assert!(model("LinkBuds Clip").caps.read_only);
+        // Only read until 2026-12-28.
+        assert!(!model("LinkBuds Clip").caps.read_only);
         assert!(!model("WH-1000XM4").caps.read_only);
     }
 

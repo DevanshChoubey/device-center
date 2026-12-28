@@ -58,8 +58,8 @@ pub const READING: &str = "Reading\u{2026}";
 pub const READING_WIDTHS: (f32, f32, f32) = (110.0, 90.0, 200.0);
 
 /// The touch controls of a device whose page has the Touch Controls row: a Sony protocol v2
-/// device (its other settings are on the device page, `view::brands::sonyv2`) whose model has a
-/// function per earbud or a noise control cycle. `None` for every other device.
+/// device (its other settings are on the device page, `view::brands::sonyv2`) whose model has
+/// functions to choose from per earbud or a noise control cycle. `None` for every other device.
 pub fn controls_of(s: &DeviceSnapshot) -> Option<TouchControls> {
     match s.settings {
         SettingsSupport::CliOnly => {}
@@ -69,7 +69,7 @@ pub fn controls_of(s: &DeviceSnapshot) -> Option<TouchControls> {
     }
     s.model
         .and_then(touch_controls)
-        .filter(|c| !c.functions.is_empty() || c.cycle)
+        .filter(|c| c.functions.len() > 1 || c.cycle)
 }
 
 /// Whether the device's page has the Touch Controls row and page.

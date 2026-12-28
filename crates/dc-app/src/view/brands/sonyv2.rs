@@ -10,13 +10,13 @@
 //! (G123). A model that is only read shows values and one footnote.
 
 use dc_api::sony::{
-    SonySettings, is_v2, listed_choices, listed_title, listed_word, reads_only,
-    refuses_auto_power_off, refuses_listening, refuses_pause, refuses_ten_band_presets,
-    refuses_ten_bands, settings_of,
+    SonySettings, is_v2, listed_choices, listed_title, listed_word, refuses_auto_power_off,
+    refuses_listening, refuses_pause, refuses_ten_band_presets, refuses_ten_bands, settings_of,
 };
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, Equalizer, Listed, ListeningMode, NcAsmSetting, Setting,
-    Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TenBandEqualizer, TenBandPreset,
+    SettingsSupport, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TenBandEqualizer,
+    TenBandPreset,
 };
 use dc_core::{DeviceClass, Reading, WriteState};
 
@@ -106,7 +106,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let has = settings_of(model)?;
     let mut k = Kit::new(s, writes, now);
     // On such a model no setting changes, for one reason: the footnote says it once.
-    let reads_only = reads_only(model);
+    let reads_only = s.settings == SettingsSupport::ReadingsOnly;
     if reads_only {
         k.values_only(READS_ONLY);
     }
@@ -114,7 +114,8 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         listening(&mut k, s, refuses_listening(s).filter(|_| !reads_only));
     }
     if let Some(ten) = &s.ten_band_equalizer {
-        ten_band_equalizer(&mut k, s, ten, refuses_ten_bands(model), reads_only);
+        let refused = refuses_ten_bands(model).or_else(|| reads_only.then_some(READS_ONLY));
+        ten_band_equalizer(&mut k, s, ten, refused, reads_only);
     } else if has.equalizer {
         equalizer(&mut k, s);
     }
