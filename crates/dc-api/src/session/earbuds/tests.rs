@@ -10,9 +10,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use dc_core::{DeviceId, Part, Timestamp};
-use dc_protocol::earbuds::models::model_by_name;
+use dc_protocol::earbuds::models::{model_by_name, service};
 use dc_protocol::earbuds::{Choice, Key, Press, Side};
-use dc_protocol::model::SPP_UUID;
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
@@ -102,6 +101,7 @@ struct Device {
 
 async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
     let model = model_by_name(name).unwrap();
+    let service = service(model.protocol);
     let mut text = format!("# provenance: derived-doc\n# model: {name}\n");
     for (at, frame) in lines {
         writeln!(text, "{at} {frame}").unwrap();
@@ -110,12 +110,12 @@ async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
         addr: ADDR,
         name: Some(name.to_owned()),
         modalias: None,
-        uuids: vec![SPP_UUID],
+        uuids: vec![service],
         connected: true,
         identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
-    let profile = LinkProfile::Rfcomm { service: SPP_UUID };
+    let profile = LinkProfile::Rfcomm { service };
     let link = transport.open(ADDR, profile).await.unwrap();
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
@@ -454,5 +454,138 @@ async fn an_earfun_gesture_is_changed_with_the_others_kept() {
         Some(WriteState::Confirmed(Choice::Never))
     );
     assert_eq!(e.set(right_double, Choice::VolumeDown).await, CONFIRMED);
+    e.check();
+}
+
+/// 1MORE: a greeting first, each frame with the next number, and one answer for both earbuds and the case.
+#[tokio::test(start_paused = true)]
+async fn a_1more_preset_is_changed_and_frames_are_counted() {
+    let frame = |way: &str, command: u16, number: u8, payload: &str| {
+        let payload = hex(payload);
+        let first = u8::from(way == "out") << 4 | 1;
+        let mut out = vec![first, u8::from(way == "out")];
+        out.extend(command.to_be_bytes());
+        out.extend([0, u8::try_from(payload.len()).unwrap(), 0, number]);
+        out.push(out.iter().fold(0, |x, b| x ^ b));
+        out.extend(payload);
+        format!("{way}{}", line(&out))
+    };
+    let says = [
+        (0x004D, "01", "01"),
+        (0x004E, "", "00 01 00 02 50 01 00 02 5a 28"),
+        (0x005F, "", "07"),
+        (0x006A, "", "00"),
+        (0x006C, "", "01"),
+        (0x0083, "", "00"),
+        (0x0077, "", "01"),
+        (0x0087, "", "05 06 02 01"),
+    ];
+    let mut lines = Vec::new();
+    let mut at = 0;
+    for (number, (command, asks, answer)) in (0_u8..).zip(says) {
+        lines.push((at, frame("out", command, number, asks)));
+        at += 10;
+        lines.push((at, frame("in", command, number, answer)));
+    }
+    lines.push((200, frame("out", 0x0069, 8, "05")));
+    lines.push((210, frame("in", 0x0069, 8, "01")));
+    lines.push((1200, frame("out", 0x006A, 9, "")));
+    lines.push((1210, frame("in", 0x006A, 9, "05")));
+    let e = connect("1MORE PistonBuds PRO Q30", &lines).await;
+    assert_eq!(e.levels()[2], (Part::Case, Some(40)));
+    assert_eq!(
+        e.value(NOISE),
+        Some(WriteState::Confirmed(Choice::Adaptive))
+    );
+    let podcast = Choice::Preset(dc_protocol::earbuds::Preset::Podcast);
+    assert_eq!(e.set(What::Equalizer, podcast).await, CONFIRMED);
+    assert_eq!(
+        e.value(What::Equalizer),
+        Some(WriteState::Confirmed(podcast))
+    );
+    e.check();
+}
+
+/// A Technics frame; `kind` is 5A for what we send, 5B for an answer and 5D for a report.
+fn race(kind: u8, command: u16, payload: &str) -> String {
+    let payload = hex(payload);
+    let mut out = vec![0x05, kind];
+    out.extend(u16::try_from(payload.len() + 2).unwrap().to_le_bytes());
+    out.extend(command.to_le_bytes());
+    out.extend(payload);
+    let way = if kind == 0x5A { "out" } else { "in" };
+    format!("{way}{}", line(&out))
+}
+
+/// Technics: the model id, noise control and the ways of answering are those of a real `EAH-AZ100E` (benk7557, fe4ce85); the
+/// levels are ours. Which earbud leads decides whose level it is.
+#[tokio::test(start_paused = true)]
+async fn an_az100_is_asked_who_it_is_before_anything_else() {
+    let mut lines = vec![
+        (0, race(0x5A, 0x0000, "")),
+        (10, race(0x5B, 0x0000, "00 a1 00 00 fa f9 01")),
+        (10, race(0x5A, 0x0CD4, "")),
+        (20, race(0x5B, 0x0CD4, "00 01")),
+        // The answer has only a status; the level comes by itself.
+        (20, race(0x5A, 0x0CD6, "00")),
+        (30, race(0x5B, 0x0CD6, "00")),
+        (30, race(0x5A, 0x0CD6, "01")),
+        (32, race(0x5D, 0x0CD6, "00 00 50")),
+        (40, race(0x5B, 0x0CD6, "00")),
+        (40, race(0x5A, 0x0040, "")),
+        (42, race(0x5D, 0x0CD6, "00 01 5a")),
+        (50, race(0x5B, 0x0040, "00 28")),
+    ];
+    let mut at = 50;
+    for (command, asks, answer) in [
+        (0x000A, "", "00 02 64 4c"),
+        (0x0067, "", "00 00"),
+        (0x0021, "", "00 00 00"),
+        (0x0901, "00 00", "00 00 00 02"),
+        (0x003A, "", "00 00"),
+        (0x0006, "", "00 01 1e"),
+    ] {
+        lines.push((at, race(0x5A, command, asks)));
+        at += 10;
+        lines.push((at, race(0x5B, command, answer)));
+    }
+    lines.extend([
+        (200, race(0x5A, 0x000B, "01 64 4c")),
+        (230, race(0x5B, 0x000B, "00")),
+        (1200, race(0x5A, 0x000A, "")),
+        (1210, race(0x5B, 0x000A, "00 01 64 4c")),
+    ]);
+    let e = connect("EAH-AZ100", &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(90)),
+            (Part::Right, Some(80)),
+            (Part::Case, Some(40)),
+        ]
+    );
+    assert_eq!(
+        e.value(What::AutoOff),
+        Some(WriteState::Confirmed(Choice::Minutes(30)))
+    );
+    assert_eq!(
+        e.state.borrow().firmware,
+        Reading::Error(ReadError::NotReported)
+    );
+    assert_eq!(e.set(NOISE, Choice::NoiseCancelling).await, CONFIRMED);
+    e.check();
+}
+
+/// Another maker's device with the same chip and a borrowed name: one question, and nothing after its answer.
+#[tokio::test(start_paused = true)]
+async fn another_model_id_ends_the_questions_to_a_technics_model() {
+    let lines = [
+        (0, race(0x5A, 0x0000, "")),
+        (10, race(0x5B, 0x0000, "00 07 01 00")),
+    ];
+    let e = connect("EAH-AZ100", &lines).await;
+    sleep(Duration::from_secs(30)).await;
+    assert!(matches!(e.reading(NOISE), Reading::Unsupported { .. }));
+    assert_eq!(e.levels()[0], (Part::Left, None));
     e.check();
 }

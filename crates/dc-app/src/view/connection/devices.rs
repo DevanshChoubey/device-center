@@ -151,6 +151,11 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Soundpeats
             | Brand::Truefree
             | Brand::Earfun
+            | Brand::OneMore
+            | Brand::Technics
+            | Brand::Moondrop
+            | Brand::Motorola
+            | Brand::Baseus
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

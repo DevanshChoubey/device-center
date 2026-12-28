@@ -630,6 +630,10 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
 | Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |
+| Noise control | Moondrop Pudding, MIRAGE | (b) two projects give two of the values opposite meanings | an owner who listens to each once | `earbuds/models/moondrop.rs` |
+| Gestures | Technics, Moondrop, Motorola, Baseus; for both earbuds at once: 1MORE | (g) not built | building | the models' files there |
+| Two devices, LDAC, LE Audio | 1MORE, Technics, Moondrop, Motorola, Baseus | (e) a change drops the link, restarts the earbuds or clears pairings | a page that says so first | `earbuds/guard.rs` |
+| Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |
 | Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
 | Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
 | Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |

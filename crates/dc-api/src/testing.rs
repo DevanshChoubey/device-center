@@ -462,7 +462,10 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
         .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
         .or_else(|| edifier_uuids(model))
-        .or_else(|| crate::earbuds::model_by_name(model).map(|_| vec![SPP_UUID]))
+        .or_else(|| {
+            crate::earbuds::model_by_name(model)
+                .map(|m| vec![dc_protocol::earbuds::models::service(m.protocol)])
+        })
 }
 
 /// Edifier devices are recognised by their serial service; the name then gives the model.

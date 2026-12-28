@@ -244,19 +244,25 @@ fn edifier(m: Edifier) -> Noise {
 /// The other values are kinds of noise cancelling, each with its own place on the list of its model.
 const fn earbuds(m: Choice) -> Option<Noise> {
     match m {
-        Choice::NoiseCancelling | Choice::Level(_) | Choice::Wind => Some(Noise::NoiseCancelling),
+        Choice::NoiseCancelling
+        | Choice::Level(_)
+        | Choice::Wind
+        | Choice::Strong
+        | Choice::Mild
+        // the scenes of the Bowie MH1
+        | Choice::Indoor
+        | Choice::Outdoor
+        | Choice::Commuting
+        | Choice::Travelling => Some(Noise::NoiseCancelling),
         Choice::Off => Some(Noise::Off),
-        Choice::Transparency => Some(Noise::Transparency),
+        // The last two are kinds of it, on 1MORE.
+        Choice::Transparency | Choice::Full | Choice::Voice => Some(Noise::Transparency),
         Choice::Adaptive => Some(Noise::Adaptive),
         Choice::On
         | Choice::EarAdaptive
         | Choice::Standard
         | Choice::Balanced
-        | Choice::Indoor
-        | Choice::Outdoor
         | Choice::Traffic
-        | Choice::Voice
-        | Choice::Full
         | Choice::Natural
         | Choice::Automatic
         | Choice::Left
@@ -276,6 +282,14 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         | Choice::Redial
         | Choice::SpatialAudio
         | Choice::Bass
+        | Choice::HighQuality
+        | Choice::Pause
+        | Choice::PauseAndPlay
+        | Choice::Attention
+        | Choice::Slot(_)
+        | Choice::Music
+        | Choice::Video
+        | Choice::Preset(_)
         | Choice::Unknown(_) => None,
     }
 }

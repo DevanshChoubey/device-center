@@ -63,14 +63,19 @@ enum Group {
 impl Group {
     const fn of(what: What) -> Self {
         match what {
-            What::Noise | What::Cancelling | What::Ambient => Self::Noise,
+            What::Noise | What::AdaptiveCancelling | What::Cancelling | What::Ambient => {
+                Self::Noise
+            }
             What::GameMode
             | What::MovieMode
             | What::SpatialAudio
             | What::DynamicEq
             | What::Bass
+            | What::Equalizer
+            | What::Connection
+            | What::Delay
             | What::Microphone => Self::Sound,
-            What::Touch | What::InEar => Self::Controls,
+            What::Touch | What::InEar | What::TakenOut => Self::Controls,
             What::Key(key) => match key.side {
                 Side::Left => Self::Left,
                 Side::Right => Self::Right,
@@ -122,8 +127,10 @@ fn row(k: &mut Kit<'_>, offer: &'static Offer, field: Field<Choice>) {
         .iter()
         .all(|(c, _)| matches!(c, Choice::On | Choice::Off))
         && !matches!(shown, Some(Choice::Unknown(_)));
-    if what == What::Noise {
-        k.modes(&title, field, &segments(offer), |c| words(*c), to)
+    // A strip has room for five.
+    let strip = segments(offer);
+    if what == What::Noise && strip.len() == offer.values.len() && strip.len() <= 5 {
+        k.modes(&title, field, &strip, |c| words(*c), to)
             .locked(lock);
         return;
     }

@@ -1,5 +1,6 @@
 //! Which paired devices the manager takes for SOUNDPEATS, TRUEFREE and `EarFun`.
 
+use dc_protocol::earbuds::models::AIROHA_UUID;
 use dc_protocol::model::{GFPS_UUID, SPP_UUID};
 
 use super::*;
@@ -24,6 +25,9 @@ fn the_whole_name_and_the_serial_port_make_a_model() {
         ("TRUEFREE Clip C10", Brand::Truefree, 3),
         ("EarFun Air Pro 4+", Brand::Earfun, 3),
         ("EarFun Free 2S", Brand::Earfun, 2),
+        ("1MORE SonoFlow", Brand::OneMore, 1),
+        ("1MORE S11", Brand::OneMore, 2),
+        ("Baseus Bowie MH1", Brand::Baseus, 1),
     ] {
         let found = kind(name, &[SPP_UUID, GFPS_UUID]);
         assert!(found.session().is_some(), "{name}");
@@ -38,6 +42,16 @@ fn the_whole_name_and_the_serial_port_make_a_model() {
 }
 
 #[test]
+fn a_technics_model_has_the_service_of_its_chip() {
+    let found = kind("EAH-AZ100", &[AIROHA_UUID, GFPS_UUID]);
+    let s = found.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(
+        (s.model, s.brand),
+        (Some("Technics EAH-AZ100"), Some(Brand::Technics))
+    );
+}
+
+#[test]
 fn anything_less_is_not_opened_as_one() {
     for (name, uuids) in [
         ("SOUNDPEATS H3", &[][..]),
@@ -45,6 +59,9 @@ fn anything_less_is_not_opened_as_one() {
         ("SOUNDPEATS H33", &[SPP_UUID]),
         // other chips, whose protocols this app does not speak
         ("EarFun Air", &[SPP_UUID]),
+        // Technics is not on the serial port, and others have its service
+        ("Technics EAH-AZ100", &[SPP_UUID]),
+        ("Somebody's Buds", &[AIROHA_UUID]),
         ("EarFun Free Pro 2", &[SPP_UUID]),
         ("SOUNDPEATS Capsule3 Pro", &[SPP_UUID]),
     ] {

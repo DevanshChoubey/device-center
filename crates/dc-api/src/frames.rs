@@ -31,7 +31,9 @@ use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
 use dc_protocol::cambridge::scrub::CambridgeScrubber;
 use dc_protocol::earbuds::Protocol as EarbudsProtocol;
-use dc_protocol::earbuds::models::{Model as EarbudsModel, detect as detect_earbuds};
+use dc_protocol::earbuds::models::{
+    Model as EarbudsModel, detect as detect_earbuds, service as earbuds_service,
+};
 use dc_protocol::earbuds::scrub::EarbudsScrubber;
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::edifier::scrub::EdifierScrubber;
@@ -540,7 +542,7 @@ impl Tap {
                 TapScrubber::Cambridge(CambridgeScrubber::new())
             }
             None if let Some(protocol) = earbuds
-                && service == SPP_UUID =>
+                && service == earbuds_service(protocol) =>
             {
                 TapScrubber::Earbuds(EarbudsScrubber::new(protocol), protocol)
             }
@@ -908,6 +910,26 @@ pub(crate) fn readers(
         TapScrubber::Earbuds(
             EarbudsScrubber::new(EarbudsProtocol::EarfunGaia),
             EarbudsProtocol::EarfunGaia,
+        ),
+        TapScrubber::Earbuds(
+            EarbudsScrubber::new(EarbudsProtocol::OneMore),
+            EarbudsProtocol::OneMore,
+        ),
+        TapScrubber::Earbuds(
+            EarbudsScrubber::new(EarbudsProtocol::Technics),
+            EarbudsProtocol::Technics,
+        ),
+        TapScrubber::Earbuds(
+            EarbudsScrubber::new(EarbudsProtocol::Moondrop),
+            EarbudsProtocol::Moondrop,
+        ),
+        TapScrubber::Earbuds(
+            EarbudsScrubber::new(EarbudsProtocol::Motorola),
+            EarbudsProtocol::Motorola,
+        ),
+        TapScrubber::Earbuds(
+            EarbudsScrubber::new(EarbudsProtocol::Baseus),
+            EarbudsProtocol::Baseus,
         ),
         TapScrubber::Earbuds(
             EarbudsScrubber::new(EarbudsProtocol::Earfun),

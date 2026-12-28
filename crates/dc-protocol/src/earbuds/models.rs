@@ -1,16 +1,21 @@
 //! The models, by their Bluetooth name.
 //!
 //! A name is never enough. A SOUNDPEATS model must also tell a firmware code of its own list before anything but its
-//! batteries is read, and every setting must answer its question before it is shown. `EarFun`'s earbuds tell no code; there
+//! batteries is read, a Technics model its id before anything at all, and every setting must answer its question before it is shown. `EarFun`'s earbuds tell no code; there
 //! the frame, the name and the form of each answer must fit.
 
+mod baseus;
 mod earfun;
 mod groups;
+mod moondrop;
+mod motorola;
+mod onemore;
 mod soundpeats;
+mod technics;
 
 use super::words::{Choice, Key, Press, Side, What};
 use super::{Offer, Protocol};
-use crate::model::DeviceFacts;
+use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// Whose name is on the box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -21,6 +26,16 @@ pub enum Maker {
     Truefree,
     /// `EarFun`.
     Earfun,
+    /// 1MORE.
+    OneMore,
+    /// Technics.
+    Technics,
+    /// Moondrop.
+    Moondrop,
+    /// Motorola.
+    Motorola,
+    /// Baseus.
+    Baseus,
 }
 
 /// The shape of the device, which decides the batteries.
@@ -85,24 +100,62 @@ impl Model {
 
 /// Every model.
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    soundpeats::SOUNDPEATS.iter().chain(earfun::EARFUN)
+    soundpeats::SOUNDPEATS
+        .iter()
+        .chain(earfun::EARFUN)
+        .chain(onemore::ONEMORE)
+        .chain(technics::TECHNICS)
+        .chain(moondrop::MOONDROP)
+        .chain(motorola::MOTOROLA)
+        .chain(baseus::BASEUS)
 }
 
-/// The model of a Bluetooth name. It must match whole, but for upper and lower case.
+/// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
+/// else ("1MORE `PistonBuds` Pro" and "PRO").
 #[must_use]
 pub fn model_by_name(name: &str) -> Option<&'static Model> {
     let name = name.trim();
-    all().find(|m| m.names.iter().any(|n| n.eq_ignore_ascii_case(name)))
+    let exact = all().find(|m| m.names.contains(&name));
+    exact.or_else(|| {
+        let mut close = all().filter(|m| m.names.iter().any(|n| n.eq_ignore_ascii_case(name)));
+        let first = close.next();
+        first.filter(|_| close.next().is_none())
+    })
 }
 
-/// The model of a paired device: the name fits and it has the serial port that these earbuds are talked to over.
+/// The service these earbuds are talked to over: the serial port, Motorola's own, or that of Technics' chip.
+#[must_use]
+pub const fn service(protocol: Protocol) -> Uuid128 {
+    match protocol {
+        Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Baseus => SPP_UUID,
+        Protocol::Motorola => MOTOROLA_UUID,
+        Protocol::Technics => AIROHA_UUID,
+    }
+}
+
+/// Motorola's own service.
+pub const MOTOROLA_UUID: Uuid128 = Uuid128([
+    0xFC, 0x9D, 0x9F, 0xE0, 0x48, 0x99, 0x11, 0xEE, 0xBE, 0x56, 0x02, 0x42, 0xAC, 0x12, 0x00, 0x02,
+]);
+
+/// The serial service of Airoha's chips, which many makers use.
+pub const AIROHA_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+]);
+
+/// The model of a paired device: the name fits and it has the service that these earbuds are talked to over.
 #[must_use]
 pub fn detect(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
+    let model = facts.name.and_then(model_by_name)?;
     facts
         .uuids
-        .contains(&crate::model::SPP_UUID)
-        .then(|| facts.name.as_deref().and_then(model_by_name))
-        .flatten()
+        .contains(&service(model.protocol))
+        .then_some(model)
 }
 
 const ALL_KEYS: [Key; 8] = [

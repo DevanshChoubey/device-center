@@ -1080,13 +1080,15 @@ control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelli
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
 
-## SOUNDPEATS, TRUEFREE and EarFun settings (2026-12-28, proposed; sent to the coordinator)
+## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (2026-12-28, proposed; sent to the coordinator)
 
 `brands/earbuds.js`, drawn with the page kit, no new component and no new state. Three demo devices: a SOUNDPEATS H3 with every group, a POP Clip without noise
 control that nobody has tried, an EarFun Air Pro 4. The page is drawn from the list of the model: Noise control, Sound, Controls, Left earbud, Right earbud, Device; a group without rows is
 left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode", "Dynamic equalizer", "Bass boost", "Microphone", the kinds "Indoor",
 "Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
-Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`.
+For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
+switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
+Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 

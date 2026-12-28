@@ -285,7 +285,7 @@ fn equalizer(setting: &Setting) -> bool {
         Setting::Sennheiser(s) => matches!(s, SennheiserSetting::EqualizerBand { .. }),
         Setting::Edifier(s) => matches!(s, crate::edifier::EdifierSetting::Equalizer(_)),
         Setting::Vivo(s) => matches!(s, crate::vivo::VivoSetting::Equalizer(_)),
-        Setting::Earbuds(_) => false,
+        Setting::Earbuds(s) => s.what == What::Equalizer,
         Setting::Jbl(s) => matches!(s, crate::jbl::JblSetting::Equalizer(_)),
         Setting::Huawei(s) => matches!(s, crate::huawei::HuaweiSetting::Equalizer(_)),
         Setting::Jabra(s) => matches!(s, crate::jabra::JabraSetting::Equalizer(_)),
@@ -350,8 +350,13 @@ pub(super) const fn scene_setting(what: What) -> bool {
         | What::MovieMode
         | What::SpatialAudio
         | What::DynamicEq
+        | What::Equalizer
+        | What::AdaptiveCancelling
+        | What::Delay
         | What::Bass => true,
         What::TwoDevices
+        | What::Connection
+        | What::TakenOut
         | What::InEar
         | What::Touch
         | What::Microphone

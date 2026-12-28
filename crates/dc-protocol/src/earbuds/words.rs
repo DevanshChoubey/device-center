@@ -37,6 +37,89 @@ pub struct Key {
     pub press: Press,
 }
 
+/// An equalizer preset.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Preset {
+    /// Studio.
+    Studio,
+    /// Less bass.
+    LessBass,
+    /// More bass.
+    MoreBass,
+    /// Acoustic.
+    Acoustic,
+    /// Classical.
+    Classical,
+    /// Podcast.
+    Podcast,
+    /// Deep.
+    Deep,
+    /// Electronic.
+    Electronic,
+    /// Hip-hop.
+    HipHop,
+    /// Lounge.
+    Lounge,
+    /// Pop.
+    Pop,
+    /// Loud.
+    Loud,
+    /// Custom.
+    Custom,
+    /// Direct.
+    Direct,
+    /// Vocal.
+    Vocal,
+    /// More treble.
+    MoreTreble,
+    /// Dynamic.
+    Dynamic,
+    /// Super bass.
+    MostBass,
+    /// Custom 2.
+    Custom2,
+    /// Custom 3.
+    Custom3,
+    /// Reference.
+    Reference,
+    /// Basshead.
+    Basshead,
+    /// Monitor.
+    Monitor,
+}
+
+impl Preset {
+    const fn word(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Studio => ("Studio", "studio"),
+            Self::LessBass => ("Less bass", "less-bass"),
+            Self::MoreBass => ("More bass", "more-bass"),
+            Self::Acoustic => ("Acoustic", "acoustic"),
+            Self::Classical => ("Classical", "classical"),
+            Self::Podcast => ("Podcast", "podcast"),
+            Self::Deep => ("Deep", "deep"),
+            Self::Electronic => ("Electronic", "electronic"),
+            Self::HipHop => ("Hip-hop", "hip-hop"),
+            Self::Lounge => ("Lounge", "lounge"),
+            Self::Pop => ("Pop", "pop"),
+            Self::Loud => ("Loud", "loud"),
+            Self::Custom => ("Custom", "custom"),
+            Self::Direct => ("Direct", "direct"),
+            Self::Vocal => ("Vocal", "vocal"),
+            Self::MoreTreble => ("More treble", "more-treble"),
+            Self::Dynamic => ("Dynamic", "dynamic"),
+            Self::MostBass => ("Super bass", "super-bass"),
+            Self::Custom2 => ("Custom 2", "custom-2"),
+            Self::Custom3 => ("Custom 3", "custom-3"),
+            Self::Reference => ("Reference", "reference"),
+            Self::Basshead => ("Basshead", "basshead"),
+            Self::Monitor => ("Monitor", "monitor"),
+        }
+    }
+}
+
 /// A setting.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -68,6 +151,16 @@ pub enum What {
     Microphone,
     /// Automatic power off.
     AutoOff,
+    /// The equalizer preset.
+    Equalizer,
+    /// What the connection is best at.
+    Connection,
+    /// What happens when an earbud is taken out.
+    TakenOut,
+    /// Noise cancelling that sets its own strength.
+    AdaptiveCancelling,
+    /// How the sound's delay is handled.
+    Delay,
     /// What a gesture does.
     Key(Key),
 }
@@ -101,6 +194,10 @@ pub enum Choice {
     Outdoor,
     /// For traffic.
     Traffic,
+    /// For the way to work.
+    Commuting,
+    /// For travelling.
+    Travelling,
     /// A numbered level.
     Level(u8),
     /// Voices.
@@ -145,6 +242,26 @@ pub enum Choice {
     SpatialAudio,
     /// More bass on or off.
     Bass,
+    /// Strong noise cancelling.
+    Strong,
+    /// Mild noise cancelling.
+    Mild,
+    /// Better sound, over the LDAC codec.
+    HighQuality,
+    /// Pause only.
+    Pause,
+    /// Pause, and play again when it is back.
+    PauseAndPlay,
+    /// A preset that only the maker's server has a name for, counted from 1.
+    Slot(u8),
+    /// Voices around, and the music stops.
+    Attention,
+    /// For music: fewer gaps.
+    Music,
+    /// For films and games: less delay.
+    Video,
+    /// An equalizer preset.
+    Preset(Preset),
     /// A value this app does not know, as the earbuds sent it.
     Unknown(u8),
 }
@@ -187,6 +304,11 @@ impl What {
             Self::Touch => "Touch controls".to_owned(),
             Self::Microphone => "Microphone".to_owned(),
             Self::AutoOff => "Automatic power off".to_owned(),
+            Self::Equalizer => "Equalizer preset".to_owned(),
+            Self::Connection => "Connection".to_owned(),
+            Self::TakenOut => "When an earbud is taken out".to_owned(),
+            Self::AdaptiveCancelling => "Adaptive noise cancelling".to_owned(),
+            Self::Delay => "Audio delay".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -208,6 +330,11 @@ impl What {
             Self::Touch => "touch-controls".to_owned(),
             Self::Microphone => "microphone".to_owned(),
             Self::AutoOff => "auto-power-off".to_owned(),
+            Self::Equalizer => "equalizer".to_owned(),
+            Self::Connection => "connection".to_owned(),
+            Self::TakenOut => "taken-out".to_owned(),
+            Self::AdaptiveCancelling => "adaptive-noise-cancelling".to_owned(),
+            Self::Delay => "audio-delay".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }
@@ -230,6 +357,8 @@ impl Choice {
             Self::Indoor => "Indoor",
             Self::Outdoor => "Outdoor",
             Self::Traffic => "Traffic",
+            Self::Commuting => "Commuting",
+            Self::Travelling => "Travelling",
             Self::Level(n) => return format!("Level {n}"),
             Self::Voice => "Voices",
             Self::Full => "Everything",
@@ -252,6 +381,16 @@ impl Choice {
             Self::Redial => "Call again",
             Self::SpatialAudio => "Spatial audio",
             Self::Bass => "Bass boost",
+            Self::Strong => "Strong noise cancelling",
+            Self::Mild => "Mild noise cancelling",
+            Self::HighQuality => "Better sound (LDAC)",
+            Self::Pause => "Pause",
+            Self::PauseAndPlay => "Pause, and play again",
+            Self::Slot(n) => return format!("Preset {n}"),
+            Self::Attention => "Voices, and the music stops",
+            Self::Music => "Music: fewer gaps",
+            Self::Video => "Video: less delay",
+            Self::Preset(preset) => preset.word().0,
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
         };
         word.to_owned()
@@ -273,6 +412,8 @@ impl Choice {
             Self::Indoor => "indoor",
             Self::Outdoor => "outdoor",
             Self::Traffic => "traffic",
+            Self::Commuting => "commuting",
+            Self::Travelling => "travelling",
             Self::Level(n) => return format!("level-{n}"),
             Self::Voice => "voice",
             Self::Full => "full",
@@ -295,6 +436,16 @@ impl Choice {
             Self::Redial => "redial",
             Self::SpatialAudio => "spatial-audio",
             Self::Bass => "bass-boost",
+            Self::Strong => "strong",
+            Self::Mild => "mild",
+            Self::HighQuality => "high-quality",
+            Self::Pause => "pause",
+            Self::PauseAndPlay => "pause-and-play",
+            Self::Slot(n) => return format!("preset-{n}"),
+            Self::Attention => "attention",
+            Self::Music => "music",
+            Self::Video => "video",
+            Self::Preset(preset) => preset.word().1,
             Self::Unknown(raw) => return format!("unknown-{raw}"),
         };
         word.to_owned()

@@ -12,10 +12,14 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
 
-use dc_core::{Battery, Clock, Freshness, LinkState, Percent, ReadError, Reading, WriteState};
+use dc_core::{
+    Battery, Clock, Freshness, LinkState, Part, Percent, ReadError, Reading, WriteState,
+};
 use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::Model;
-use dc_protocol::earbuds::{Ask, Cell, Heard, What, guard, heard, opening, question};
+use dc_protocol::earbuds::{
+    Ask, Cell, Heard, Side, What, batteries, guard, heard, opening, question, tells_firmware,
+};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -60,6 +64,9 @@ pub(crate) async fn run_earbuds(
         asked: None,
         last: Vec::new(),
         write: None,
+        leader: None,
+        roles: [None; 2],
+        sequence: 0,
         opening_left: true,
         initialised: false,
     };
@@ -103,6 +110,11 @@ struct Session {
     last: Vec<Frame>,
     /// The change in flight.
     write: Option<Write>,
+    /// Which earbud leads, and the levels of the leading one and the other.
+    leader: Option<Side>,
+    roles: [Option<Option<u8>>; 2],
+    /// How many frames were sent on this link.
+    sequence: u16,
     /// Some of the first questions are still open.
     opening_left: bool,
     /// The earbuds sent something we read.
@@ -183,9 +195,10 @@ impl Session {
             let Some(ask) = self.queue.pop_front() else {
                 return Ok(());
             };
-            match guard::ask(self.model, &ask) {
+            match guard::ask(self.model, &ask, self.sequence) {
                 Ok(bytes) => {
                     let now = Instant::now();
+                    self.sequence = self.sequence.wrapping_add(1);
                     self.asked = Some((ask, now.checked_add(WAIT).unwrap_or(now)));
                     self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
                 }
@@ -217,6 +230,9 @@ impl Session {
             self.ask(ask);
         }
         if self.stage == Stage::Ready {
+            for ask in batteries(self.model) {
+                self.ask(ask);
+            }
             self.ask_settings();
         }
     }
@@ -245,7 +261,8 @@ impl Session {
 
     /// The first questions are over, once each time they are asked.
     fn opening_over(&mut self) {
-        let first = opening(self.model);
+        let mut first = opening(self.model);
+        first.extend(batteries(self.model));
         let left = self.queue.iter().chain(self.asked.as_ref().map(|(a, _)| a));
         if !self.opening_left || left.into_iter().any(|a| first.contains(a)) {
             return;
@@ -255,7 +272,11 @@ impl Session {
             for part in &mut s.battery {
                 no_reply(&mut part.reading);
             }
-            no_reply(&mut s.firmware);
+            if tells_firmware(self.model.protocol) {
+                no_reply(&mut s.firmware);
+            } else {
+                s.firmware = Reading::Error(ReadError::NotReported);
+            }
         });
         if self.stage != Stage::Opening {
             return;
@@ -276,6 +297,11 @@ impl Session {
             return;
         }
         self.stage = Stage::Ready;
+        let left = batteries(self.model);
+        self.opening_left |= !left.is_empty();
+        for ask in left {
+            self.ask(ask);
+        }
         self.state.send_modify(|s| {
             // An answer that came late is still followed by the questions.
             s.awaiting_first_read = true;
@@ -336,11 +362,17 @@ impl Session {
                             freshness,
                         };
                     });
-                    if self.model.is_code(code.as_deref()) {
-                        self.ready();
-                    } else if self.stage != Stage::OtherModel {
-                        self.other_model();
-                    }
+                    self.known(code.as_deref());
+                }
+                Heard::Model(code) => self.known(Some(code)),
+                Heard::Leader(side) => {
+                    self.leader = Some(*side);
+                    self.by_role(freshness);
+                }
+                Heard::Role { leads, level } => {
+                    let [first, other] = &mut self.roles;
+                    *if *leads { first } else { other } = Some(*level);
+                    self.by_role(freshness);
                 }
                 Heard::Battery(cell) => self.battery(*cell, freshness),
                 // A setting that comes before the model is known may be another model's.
@@ -354,6 +386,39 @@ impl Session {
             self.left_out(told, frame.command);
             self.last.retain(|f| f.command != frame.command);
             self.last.push(frame.clone());
+        }
+    }
+
+    /// The earbuds told the code of a model.
+    fn known(&mut self, code: Option<&str>) {
+        if self.model.is_code(code) {
+            self.ready();
+        } else if self.stage != Stage::OtherModel {
+            self.other_model();
+        }
+    }
+
+    /// The levels are told by which earbud leads; without that, nobody knows whose they are.
+    fn by_role(&self, freshness: Freshness) {
+        let Some(leader) = self.leader else {
+            return;
+        };
+        let parts = match leader {
+            Side::Left => [Part::Left, Part::Right],
+            Side::Right => [Part::Right, Part::Left],
+        };
+        for (part, level) in parts.into_iter().zip(self.roles) {
+            if let Some(level) = level {
+                let charging = None;
+                self.battery(
+                    Cell {
+                        part,
+                        level,
+                        charging,
+                    },
+                    freshness,
+                );
+            }
         }
     }
 

@@ -61,6 +61,11 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, with the HearThrough level and the pause when taken out, read and changed in the app and `dcx`, and on the Elite 8 Active in-ear detection and wind noise; Elite Active 75t, Elite 85t and Evolve2 55: the noise control mode is changed, on the Elite 85t the equalizer preset too, the rest read only (no earbud batteries); Elite 7 Active: read only, without the earbuds' batteries; 27 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
 | SOUNDPEATS and TRUEFREE | Supported (Untested) | a public reading of the makers' apps and reports of nine real models, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 69 models: batteries and firmware, and most settings but the equalizer, which cannot be read back; in the app and `dcx`. The H3's and Air5 Pro+'s changes were tried by that project's owner, not by us |
 | EarFun | Supported (Untested) | a public reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 17 models: batteries and firmware, and most settings but the equalizer; in the app and `dcx`. Nobody that we know of has tried a change. 7 more models have chips with other protocols and are not opened |
+| 1MORE | Supported (Untested) | a public reading of the maker's apps, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 46 models: batteries, firmware and most settings, equalizer presets among them, in the app and `dcx`. An owner uses the PistonBuds PRO Q30's with that project; not tried by us |
+| Technics | Supported (Untested) | a public reading of the maker's app and a recording of a real EAH-AZ100E, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the serial service of Airoha's chips, the whole name and the model id) | None | 9 models: batteries and settings, in the app and `dcx`; not tried by us |
+| Moondrop | Supported (Untested) | five public projects with real earbuds and a reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 7 models over the serial port: batteries, and noise control or equalizer presets on four; not tried by us |
+| Motorola | Supported (Untested) | a public reading of the maker's app and an owner's report, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (Motorola's service UUID and the whole name) | None | 8 models: batteries with charging, and settings, in the app and `dcx`; nobody that we know of has tried a change |
+| Baseus | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | The Bowie MH1 alone: battery, firmware, noise control, game mode and bass boost; the maker's other models are not known well enough |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
@@ -74,7 +79,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
-| Technics and Panasonic | Research needed | None known | Not known | Later | None |
+| boAt | Research needed | one public reading of the maker's app | five chip families, two of them behind a key | Later | What is missing: [earbuds-id-audit.md](earbuds-id-audit.md), "Looked at and not built" |
+| Panasonic (other than Technics) | Research needed | None known | Not known | Later | None |
 
 A device that matches a brand module and Fast Pair is handled by the brand module (plan `2026-11-30-brand-gfps`, Recognition).
 
@@ -268,7 +274,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE and EarFun (not in BudsLink, 86)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus (not in BudsLink, 157)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 

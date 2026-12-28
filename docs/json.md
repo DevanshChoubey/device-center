@@ -23,7 +23,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, `jbl`, `jabra`, `soundpeats`, `truefree`, `earfun`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, `jbl`, `jabra`, `soundpeats`, `truefree`, `earfun`, `1more`, `technics`, `moondrop`, `motorola`, `baseus`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -602,15 +602,20 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `game_mode`, `wear_detection` | On or off |
 | `wear` | `left` and `right`: `worn`, `in-case`, `out` |
 
-### SOUNDPEATS, TRUEFREE and EarFun
+### SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus
 
 Only the settings that the model has are there, each under its own name. A value this app does not know is `{"unknown": n}`.
 
 | Name | Value |
 | --- | --- |
-| `noise_control` | `off`, `noise-cancelling`, `transparency`, and on some EarFun models `adaptive`, `wind`, `level-1`, `level-2` |
+| `noise_control` | `off`, `noise-cancelling`, `transparency`, and on some models also `adaptive`, `wind`, `level-1`, `level-2` (EarFun), `strong`, `mild`, `voice`, `full` (1MORE), `indoor`, `outdoor`, `commuting`, `travelling` (Baseus) |
 | `noise_cancelling` | The kind: `standard`, `balanced`, `adaptive`, `ear-adaptive`, `indoor`, `outdoor`, `traffic`, `wind`, `level-1` to `level-4` |
-| `transparency` | `standard`, `voice`, `full`, `natural` |
+| `transparency` | `standard`, `voice`, `full`, `natural`, `attention` |
+| `equalizer` | The preset, such as `studio`, `more-bass`, `vocal`, `balanced`, `preset-1` or `custom`; `off` on some Technics models |
+| `adaptive_noise_cancelling` | `on` or `off` |
+| `connection` | `standard`, `game-mode`, `high-quality` (LDAC) |
+| `audio_delay` | `automatic`, `music`, `video` |
+| `taken_out` | What an earbud taken out does: `pause`, `pause-and-play`, `nothing` |
 | `game_mode`, `movie_mode`, `spatial_audio`, `dynamic_equalizer`, `bass_boost`, `two_devices`, `in_ear_detection`, `touch_controls` | `on` or `off` |
 | `microphone` | `automatic`, `left`, `right` |
 | `auto_power_off` | `never`, or the minutes as text: `5` to `120` |

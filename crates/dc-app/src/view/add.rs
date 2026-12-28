@@ -141,7 +141,14 @@ impl Target {
                 }
                 // vivo's and iQOO's headbands are the two models called "Headphones".
                 Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
-                Brand::Soundpeats | Brand::Truefree | Brand::Earfun
+                Brand::Soundpeats
+                | Brand::Truefree
+                | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
                     if dc_api::earbuds::model_by_name(h.model)
                         .is_some_and(|m| m.body == dc_api::earbuds::Body::Headphones) =>
                 {
@@ -169,6 +176,11 @@ impl Target {
                 | Brand::Soundpeats
                 | Brand::Truefree
                 | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor
@@ -214,6 +226,11 @@ impl Target {
                 | Brand::Soundpeats
                 | Brand::Truefree
                 | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor

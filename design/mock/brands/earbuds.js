@@ -16,7 +16,7 @@
   const gestures = (list, long = list) => [["Left", ["Volume down", "Play or pause", "Previous track", long.includes("Noise control") ? "Noise control" : "Voice assistant"]], ["Right", ["Volume up", "Play or pause", "Next track", "Next track"]]]
     .map(([side, now]) => ({ title: side + " earbud", rows: ["single tap", "double tap", "triple tap", "touch and hold"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], i < 2 ? list : long)) }));
   const note = names => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: ${names}. They come from the maker's own app. A change counts only when the earbuds confirm it.`;
-  const A = "peats", B = "peatsclip", C = "earfun";
+  const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
     devices: [
@@ -37,7 +37,19 @@
           { title: "Sound", rows: [game(), pick("mic", "Microphone", "Automatic", ["Automatic", "Left", "Right"])] },
           { title: "Controls", rows: [sw("ear", "In-ear detection", "on")] }, ...gestures(EAR_TAPS, EAR_LONG),
           { title: "Device", rows: [{ ...two(), sub: "Only shown: on this model a change restarts the earbuds or also changes the sound quality. Change it in the maker's app." }, pick("off", "Automatic power off", "Never", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "After 120 min", "Never"])] }],
-          note: note("noise control, noise cancelling, transparency lets in, game mode, in-ear detection, microphone, automatic power off, gestures") }) }],
+          note: note("noise control, noise cancelling, transparency lets in, game mode, in-ear detection, microphone, automatic power off, gestures") }) },
+      { id: D, name: "Cedar Buds", model: "1MORE PistonBuds PRO Q30", brand: "1MORE", cls: "earbuds", tone: "#c9a227", parts: parts(72, 70, 55), about: { firmware: "1.2.1a" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [pick("nc", "Noise control", "Adaptive", ["Off", "Adaptive", "Strong noise cancelling", "Mild noise cancelling", "Against wind", "Transparency"])] },
+          { title: "Sound", rows: [pick("eq", "Equalizer preset", "Studio", ["Studio", "Less bass", "More bass", "Acoustic", "Classical", "Podcast", "Deep", "Electronic", "Hip-hop", "Lounge", "Pop", "Loud", "Custom"]), game(), sw("spatial", "Spatial audio", "off")] },
+          { title: "Device", rows: [{ ...two(), sub: "Only shown: a change restarts the earbuds. Change it in the maker's app." }] }],
+          note: note("spatial audio") }) },
+      { id: E, name: "Quartz Buds", model: "Technics EAH-AZ100", brand: "Technics", cls: "earbuds", tone: "#8d8f98", parts: parts(80, 82, 66), about: {},
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip(), sw("adapt", "Adaptive noise cancelling", "off"), pick("in", "Transparency lets in", "Everything", ["Everything", "Voices, and the music stops"])] },
+          { title: "Sound", rows: [pick("eq", "Equalizer preset", "Direct", ["Direct", "More bass", "Vocal", "Custom", "More treble", "Dynamic", "Super bass", "Custom 2", "Custom 3"]), pick("delay", "Audio delay", "Automatic", ["Automatic", "Music: fewer gaps", "Video: less delay"])] },
+          { title: "Device", rows: [pick("off", "Automatic power off", "After 30 min", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "Never"])] }],
+          note: note("equalizer preset, automatic power off") }) }],
     scenes: {
       "peats": ["Settings", { dev: A }],
       "peats-mode-wait": ["Mode waiting", { dev: A, f: { nc: "nc>off" } }],
@@ -47,7 +59,9 @@
       "peats-noanswer": ["No answer", { dev: A, f: { "kit.state": "noanswer" } }],
       "peats-lost": ["Link lost", { dev: A, f: { "kit.link": "stale" } }],
       "peats-clip": ["No noise control, not tried", { dev: B }],
-      "earfun": ["EarFun Air Pro 4, not tried", { dev: C }]
+      "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
+      "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],
+      "az100": ["Technics EAH-AZ100", { dev: E }]
     }
   });
 })();

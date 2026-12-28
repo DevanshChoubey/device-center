@@ -76,6 +76,16 @@ pub enum Brand {
     Truefree,
     /// `EarFun`.
     Earfun,
+    /// 1MORE.
+    OneMore,
+    /// Technics.
+    Technics,
+    /// Moondrop.
+    Moondrop,
+    /// Motorola.
+    Motorola,
+    /// Baseus.
+    Baseus,
 }
 
 /// A stable 16-byte device identifier.

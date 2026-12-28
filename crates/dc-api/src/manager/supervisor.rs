@@ -260,8 +260,10 @@ impl SessionKind {
             Self::Cambridge
             | Self::MaybeSoundcore { .. }
             | Self::Huawei { .. }
-            | Self::Earbuds { .. }
             | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Earbuds { model } => LinkProfile::Rfcomm {
+                service: dc_protocol::earbuds::models::service(model.protocol),
+            },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),

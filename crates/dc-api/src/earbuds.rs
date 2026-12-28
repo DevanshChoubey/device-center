@@ -6,7 +6,7 @@
 use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
 pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
-pub use dc_protocol::earbuds::{Choice, Key, Offer, Press, Side, What};
+pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
 use dc_protocol::earbuds::models::all;
 
@@ -163,7 +163,12 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::InEar
             | What::Touch
             | What::Microphone
-            | What::AutoOff => offer.what.label().to_lowercase(),
+            | What::AutoOff
+            | What::Equalizer
+            | What::Connection
+            | What::AdaptiveCancelling
+            | What::Delay
+            | What::TakenOut => offer.what.label().to_lowercase(),
         };
         if !names.contains(&name) {
             names.push(name);
@@ -185,6 +190,11 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Soundpeats => Brand::Soundpeats,
         Maker::Truefree => Brand::Truefree,
         Maker::Earfun => Brand::Earfun,
+        Maker::OneMore => Brand::OneMore,
+        Maker::Technics => Brand::Technics,
+        Maker::Moondrop => Brand::Moondrop,
+        Maker::Motorola => Brand::Motorola,
+        Maker::Baseus => Brand::Baseus,
     }
 }
 

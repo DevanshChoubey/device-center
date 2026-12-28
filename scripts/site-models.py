@@ -117,7 +117,7 @@ SAYS = {
         r"|transparency|bass boost|low latency|detection|out|wind noise|voice prompts|game mode|Double Gold|settings) in the app \(G\d+\)",
         r"if the device reports it, noise control",
         r"what is refused is in the Samsung notes",
-        r"what the model has of noise control .* in the app and `dcx`",
+        r"what the model has of noise control\b.* in the app and `dcx`",
     ],
 }
 
@@ -183,6 +183,10 @@ NAMES = {
     "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"(Jabra [^"]+)"', ("Jabra",)),
     "SOUNDPEATS and TRUEFREE": ("earbuds/models/soundpeats.rs", r'\b(?:peats|tried|truefree)\(&\["([^"]+)"', ("SOUNDPEATS", "TRUEFREE")),
     "EarFun": ("earbuds/models/earfun.rs", r'\bown\(&\["([^"]+)"', ("EarFun",)),
+    "1MORE": ("earbuds/models/onemore.rs", r'\bonemore\(&\["([^"]+)"', ("1MORE",)),
+    "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
+    "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
+    "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),

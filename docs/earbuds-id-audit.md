@@ -1,12 +1,13 @@
-# SOUNDPEATS, TRUEFREE and EarFun audit
+# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus
 
 Every frame that the shared earbuds module sends or reads, with its sources. Written 2026-12-28. The lists are in
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models and 17 EarFun models. All tell their batteries and firmware; what else each one has is below.
-**Nothing here has been tried on a real device by us.** The owner of PairFree changed the settings of a real SOUNDPEATS H3 and Air5 Pro+; on every
-other model nobody is known to have tried a change, and the app and `dcx` say so.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola and one of Baseus. What each one has is below.
+The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
+**Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
+Moondrop Space Travel, Space Travel 2 and EDGE. On every other model nobody is known to have tried a change, and the app and `dcx` say so.
 
 ## Sources
 
@@ -183,3 +184,144 @@ codecs, LE Audio and Auracast (they drop the link), the fit test and draining wa
 
 Not opened, because their chips speak other protocols: EarFun Air, Air 2, Air Pro 2, Air Pro SV, Free 1S, Free Pro 2 and Wave Pro. SOUNDPEATS
 Capsule3 Pro and Pro+ speak QCY's protocol over Bluetooth LE. The Free 2S also exists with another chip under the same name; that one does not answer.
+
+## 1MORE
+
+- **Source:** PairFree `67877f47`, `docs/1more/PROTOCOL.md` and `data/1more/`: a reading of 1MORE 2.0.0 and 2.1.3 and of 1MORE Life 5.0.3 that names files and classes, and
+  1MORE's own product list. **Official.** An owner of a PistonBuds PRO Q30 says that battery, noise modes, equalizer, gestures and game mode work with that program (its issue 63).
+- **Frames:** `11 01 command(2) length(2) sequence(2) xor payload` on the serial port; answers begin with `01 00` or `01 01`. PairFree found it better not to insist on the XOR of an
+  answer, and 1MORE's apps do not look at it. We take an answer with a wrong XOR only when it is short and to a question that we ask.
+- **Sent:** greeting 004D, batteries and firmware 004E, noise control 005F/005E, equalizer preset 006A/0069, connection 006C/006B, spatial audio 0083/0082, taking an earbud out 0063/0062,
+  gestures 0087/0084; read only: two devices 0077 (a change restarts the earbuds).
+- **Recognised by** the whole name and the serial port, then by the greeting's frame. "1MORE PistonBuds Pro" and "1MORE PistonBuds PRO" are two models, so there upper and lower case count.
+- **Closed:** the 22 numbered presets of the ColorBuds 2 and ComfoBuds Pro and gestures for both earbuds at once (not built); own curves, lights, sleep detection, the wake word, hearing one's own voice;
+  the S52 and S22Ultra (1MORE's app reaches them over another platform). Better sound (LDAC) may end when the earbuds are put away: the maker's app says so.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| 1MORE Aero | left, right, case | noise control, equalizer preset, spatial audio, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE AERO Q32 | left, right, case | noise control, equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE ColorBuds 2 | left, right, case | noise control, spatial audio, what happens when an earbud is taken out |
+| 1MORE ComfoBuds 2 | left, right, case | equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE ComfoBuds Mini, 1MORE ComfoBuds Mi | left, right, case | noise control, what happens when an earbud is taken out |
+| 1MORE ComfoBuds Pro | left, right, case | noise control, spatial audio, what happens when an earbud is taken out |
+| 1MORE EVO | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown) |
+| 1MORE Fit | left, right, case | equalizer preset, game mode, spatial audio, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE Fit SE | left, right, case | spatial audio, equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE G50 | one | equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ20 | one | equalizer preset, game mode, two devices (shown) |
+| 1MORE HQ31 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ36 | one | noise control, equalizer preset, connection, two devices (shown) |
+| 1MORE HQ51 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ60 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE NANO | one | equalizer preset, two devices (shown), noise control, equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE PistonBuds Pro | left, right, case | noise control, equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE PistonBuds PRO Q30, 1MORE PistonBuds PRO | left, right, case | noise control, equalizer preset, game mode, spatial audio, two devices (shown), gestures |
+| 1MORE Q12 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE Q21 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
+| 1MORE Q22 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
+| 1MORE Q50 | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE S-31 | left, right, case | equalizer preset, equalizer preset, game mode, gestures |
+| 1MORE S10AI | left, right, case | equalizer preset, game mode, gestures |
+| 1MORE S10S | left, right, case | equalizer preset, game mode, gestures |
+| 1MORE S11 | left, right | equalizer preset, game mode, gestures |
+| 1MORE S12 | left, right | equalizer preset, game mode, gestures |
+| 1MORE S15 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S20 | left, right, case | equalizer preset, connection, gestures |
+| 1MORE S20NOVA | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S20PRO | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S20Ultra | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S21 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S21Air | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S22 | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S25 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S31 | left, right, case | equalizer preset, spatial audio, gestures |
+| 1MORE S32 | left, right, case | equalizer preset, game mode |
+| 1MORE S51, 1MORE Fit S51 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE S70 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE S90 | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE SonoFlow | one | noise control, equalizer preset, two devices (shown) |
+| 1MORE SonoFlow QC30 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE SonoFlow S | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE SonoFlow SE | one | noise control, equalizer preset, two devices (shown) |
+| 1MORE Z30 | left, right, case | batteries and firmware only |
+
+## Technics
+
+- **Sources:** PairFree `67877f47`, `docs/technics/PROTOCOL.md` (Technics Audio Connect 5.0.1, classes named: **official**), and benk7557/technics-az100-windows-app `fe4ce85` (MIT), which recorded that
+  app with a **real EAH-AZ100E** and changed noise control, adaptive noise cancelling, the ambient style and the delay on it, each read back (2026-10-20 and 21).
+- **Frames:** `05 5A length(2) command(2) payload`, lowest byte first; `5B` answers, `5D` reports. On the serial service of Airoha's chips (`00000000-0000-0000-0099-aabbccddeeff`), which many makers use, and where
+  the same numbers mean other things.
+- **So the model id comes first** (command 0). With an id that is not the model's nothing else is asked, not even a battery.
+- **Sent:** model id 0000, which earbud leads 0CD4, batteries 0CD6 and 0040, noise control 000A/000B (with both strengths as they were told), adaptive 0067/0068, ambient style 0021/0022, equalizer 0901/0900, delay 003A/003B
+  (AZ100), automatic power off 0006/0007.
+- **Firmware** is not shown: the question for it has a number of the firmware updates.
+- **Not sent on purpose:** 0030, "keep the noise control change". The real AZ100 kept changes without it, also in its case.
+- **Closed:** noise control of the AZ40 and AZ40M2 (what a change carries is not known there); the delay on other models (a capability byte decides); LDAC, LE Audio (clears all pairings), two devices, wearing
+  detection, gestures, the ear tip test.
+
+| Model | Ids | Settings |
+| :--- | :--- | :--- |
+| EAH-AZ100 | A0 to A3 | noise control, adaptive noise cancelling, ambient style, delay (each tried by another project), equalizer preset, automatic power off |
+| EAH-A1000 | C0 to C2 | noise control, adaptive noise cancelling, ambient style, equalizer preset, automatic power off |
+| EAH-A800, AZ60, AZ60M2, AZ80 | 41 and 42; 50 to 53; 80 to 83; 70 to 73 | noise control, ambient style, equalizer preset, automatic power off |
+| EAH-AZ70W | 10, 13, 14 | noise control, equalizer preset, automatic power off |
+| EAH-AZ40, AZ40M2 | 60 to 63; 90 to 93 | ambient style, equalizer preset, automatic power off |
+
+## Moondrop
+
+Real earbuds, seen by projects that do not build on each other. Licences: MIT, GPL-3.0, MIT or Apache-2.0; facts only.
+
+| Short | Project | What it saw |
+| :--- | :--- | :--- |
+| M1 | herikk04/moondrop-pc `4198d9a` | A Space Travel 2 over the serial port: batteries, modes and presets, each change read back |
+| M2 | guwen777/Mooncontroller `681c2bb` | A Space Travel 2 and a Golden Ages 2 over Bluetooth LE: the same bytes for the modes |
+| M3 | shitodcy/moondrop-space-travel-linux `2e1c917` | A recording of Moondrop's app with a first Space Travel; its three presets changed from Linux |
+| M4 | ARelaxedScholar/jericho-falls `ab7bd18` | Answers of an EDGE (1.4.0), EVO 2 (1.2.0) and MIRAGE (3.5.2) over the serial port |
+| M5 | huime180/MiuixMoondrop `7ef7b02` | An EDGE: one battery, and the modes set and heard |
+| P | PairFree `67877f47`, `docs/moondrop/`, `data/moondrop/reports/` | Moondrop's app 2.28.0 (**official**; its names are shortened), and reports of a Space Travel 2 and a PILL (1.6.0) |
+
+- **Frames:** GAIA as for SOUNDPEATS, vendor `001D`; the number is feature, kind and command. A greeting `FF 01 00 00 00 0A 03 00` comes first, as in the app.
+- **Sent:** the greeting 0300, firmware 0005, batteries 1A01, noise control 1003 and 1004, equalizer preset 0A02 and 0A03.
+- **Noise control is told as 0, 1, 2 and set as 1, 2, 4** (M1, M2 and M5 agree).
+- **The presets of the Space Travel 2 and PILL have no names** in the app (its server has them), so they are "Preset 1" to "Preset 5" and "Custom" here. Those of the first Space Travel are named as in M3 and Gadgetbridge (`a0948ee`).
+- **Closed:** noise control of the Pudding and MIRAGE (M4 and M5 give 1 and 4 opposite meanings; a person could settle it by listening); the Golden Ages 2 (only seen over Bluetooth LE);
+  gestures (one change carries all of them, and P warns of a serial number in the answer); output level, codecs, two devices, curves; about 40 more names of the maker's catalogue whose answers nobody has shown.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Space Travel | none told: its features do not have them (M3) | equalizer preset |
+| Space Travel 2 | left, right | noise control, equalizer preset |
+| PILL | left, right | equalizer preset (its list was read, a change was not tried) |
+| EDGE | one | noise control |
+| EVO 2 | left, right | none |
+| Pudding, MIRAGE | left, right, case | none |
+
+## Motorola
+
+- **Source:** PairFree `67877f47`, `docs/motorola/PROTOCOL.md`: Moto Buds 2.001, classes named: **official**. An owner's report of moto buds 2 shows batteries and settings being answered; it does not say that a change worked.
+- **Frames:** `HEAD length command type result length sequence payload CRC-32 TAIL` on Motorola's own service `fc9d9fe0-4899-11ee-be56-0242ac120002`.
+- **Sent:** protocol version 0000, batteries 0005 (they also tell charging), noise control 0200/0201, equalizer preset 0302/0303, spatial audio 030A/030B, game mode 030E/030F, bass boost 031C/031D, in-ear detection 0402/0403.
+- **Firmware** is not shown: it comes in one answer with three serial numbers.
+- **Closed:** the preset "Manual" and curves, head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
+
+| Model | Settings |
+| :--- | :--- |
+| Moto Buds, moto buds bass, moto buds 2 | noise control, equalizer preset, game mode, bass boost, in-ear detection |
+| Moto Buds +, moto buds 2 plus, moto buds 2 ultra | the same, and spatial audio |
+| moto buds 2 fusion | noise control, equalizer preset, game mode, in-ear detection (an owner has no bass boost, though the app's list has it) |
+| moto buds loop | equalizer preset, game mode, in-ear detection |
+
+## Baseus
+
+- **Source:** PairFree `67877f47`, `docs/baseus/PROTOCOL.md`: Baseus 2.18.0, classes named (**official**), and recordings of that app with a **real Bowie MH1**, firmware 1.0.18.
+- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. Nothing says how long an answer is, so only the eight that are known are read; what comes with another one is dropped and asked again at the next look.
+- **Sent:** firmware 19, battery 02, noise control 33/34 (off, transparency, five scenes), game mode 23/24, bass boost 53/54.
+- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit, and the other
+  Baseus models: their answers have other lengths and nobody has recorded them.
+
+## Looked at and not built
+
+| Brand | What is missing |
+| :--- | :--- |
+| boAt | One reading of its app exists (PairFree, `docs/boat/PROTOCOL.md`), for five chip families. BES models need a key agreement and encryption; JieLi models a key inside the maker's app, which we do not take. The simple family (WuQi) names a service that a real Nirvana Ion does not list (its issue 336). Needed: a recording of the app with one WuQi or Bluetrum model |

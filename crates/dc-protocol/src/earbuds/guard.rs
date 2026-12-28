@@ -91,6 +91,100 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Earfun, 0x2175, "disconnects a device"),
     never(Protocol::Earfun, 0x2185, "pairs a new device"),
     never(Protocol::Earfun, 0x2325, "volume limit"),
+    never(Protocol::OneMore, 0x0038, "music on the earbuds"),
+    never(Protocol::OneMore, 0x0039, "music on the earbuds"),
+    never(Protocol::OneMore, 0x003A, "music on the earbuds"),
+    never(Protocol::OneMore, 0x0049, "deletes music on the earbuds"),
+    never(Protocol::OneMore, 0x004C, "volume"),
+    never(Protocol::OneMore, 0x004F, "a licence with a serial number"),
+    never(Protocol::OneMore, 0x005A, "sound in the earbuds"),
+    never(Protocol::OneMore, 0x005B, "starts finding the earbuds"),
+    never(Protocol::OneMore, 0x0071, "uploads music"),
+    never(Protocol::OneMore, 0x0072, "uploads music"),
+    never(Protocol::OneMore, 0x0073, "uploads music"),
+    never(Protocol::OneMore, 0x0094, "volume limit"),
+    never(Protocol::Moondrop, 0x0201, "the gestures, with a serial number on some models"),
+    never(Protocol::Moondrop, 0x0202, "the gestures, with a serial number on some models"),
+    never(Protocol::Moondrop, 0x0203, "sets all gestures at once"),
+    never(Protocol::Moondrop, 0x0C00, "firmware update"),
+    never(Protocol::Moondrop, 0x0C01, "firmware update"),
+    never(Protocol::Moondrop, 0x0C02, "firmware update"),
+    never(Protocol::Moondrop, 0x1E02, "raises or lowers the output"),
+    never(Protocol::Moondrop, 0x2003, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2004, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2006, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2805, "name and address of a phone"),
+    never(Protocol::Moondrop, 0x2806, "name and address of a phone"),
+    never(Protocol::Moondrop, 0x2807, "disconnects a phone"),
+    never(Protocol::Moondrop, 0x2A00, "Bluetooth address"),
+    never(Protocol::Moondrop, 0x2A01, "Bluetooth address"),
+    never(Protocol::Moondrop, 0x3001, "power"),
+    never(Protocol::Moondrop, 0x4401, "sound in an earbud"),
+    never(Protocol::Moondrop, 0x4402, "sound in an earbud"),
+    never(Protocol::Moondrop, 0x0A06, "writes an equalizer curve"),
+    never(Protocol::Moondrop, 0x0A07, "writes an equalizer curve"),
+    never(Protocol::Moondrop, 0x0A08, "prepares an equalizer curve"),
+    never(Protocol::Motorola, 0x0004, "the serial numbers"),
+    never(Protocol::Motorola, 0x0006, "Bluetooth addresses"),
+    never(Protocol::Motorola, 0x0007, "renames the earbuds"),
+    never(Protocol::Motorola, 0x000F, "pairing keys"),
+    never(Protocol::Motorola, 0x0010, "pairing keys"),
+    never(Protocol::Motorola, 0x0102, "gestures"),
+    never(Protocol::Motorola, 0x0104, "demo mode"),
+    never(Protocol::Motorola, 0x0203, "starts a hearing measurement"),
+    never(Protocol::Motorola, 0x0206, "ear canal measurement"),
+    never(Protocol::Motorola, 0x020C, "volume protection"),
+    never(Protocol::Motorola, 0x030D, "codec"),
+    never(Protocol::Motorola, 0x0314, "raises the volume"),
+    never(Protocol::Motorola, 0x0317, "changes the volume by itself"),
+    never(Protocol::Motorola, 0x0400, "fit test: plays a sound in the ear"),
+    never(Protocol::Motorola, 0x0405, "sound in the earbuds"),
+    never(Protocol::Motorola, 0x0407, "two devices"),
+    never(Protocol::Motorola, 0x040B, "LE Audio"),
+    never(Protocol::Motorola, 0x0500, "usage record"),
+    never(Protocol::Motorola, 0x0502, "usage record"),
+    never(Protocol::Motorola, 0x0503, "usage record"),
+    never(Protocol::Motorola, 0x0601, "finding by other phones"),
+    never(Protocol::Motorola, 0x0700, "log"),
+    never(Protocol::Motorola, 0x0701, "log"),
+    never(Protocol::Motorola, 0x0A00, "shares the sound with others"),
+    never(Protocol::Baseus, 0x01, "asks for everything, with Bluetooth addresses"),
+    never(Protocol::Baseus, 0x22, "buttons"),
+    never(Protocol::Baseus, 0x31, "writes an equalizer curve, which cannot be read back"),
+    never(Protocol::Baseus, 0x75, "codec: drops the link"),
+    never(Protocol::Baseus, 0x79, "sleep mode"),
+    never(Protocol::Baseus, 0x80, "Bluetooth addresses"),
+    never(Protocol::Baseus, 0x94, "volume limit"),
+    never(Protocol::Baseus, 0x97, "two devices"),
+    never(Protocol::Technics, 0x0001, "provisions the model id"),
+    never(Protocol::Technics, 0x0003, "writes the colour"),
+    never(Protocol::Technics, 0x0005, "voice prompt language"),
+    never(Protocol::Technics, 0x0011, "codec: drops the link"),
+    never(Protocol::Technics, 0x001A, "gestures"),
+    never(Protocol::Technics, 0x001B, "resets the gestures"),
+    never(Protocol::Technics, 0x0029, "erases the log"),
+    never(Protocol::Technics, 0x002F, "plays the own voice"),
+    never(Protocol::Technics, 0x0030, "stores noise control for good"),
+    never(Protocol::Technics, 0x0033, "two devices"),
+    never(Protocol::Technics, 0x0039, "adjusts noise cancelling"),
+    never(Protocol::Technics, 0x0041, "factory reset"),
+    never(Protocol::Technics, 0x0042, "power off"),
+    never(Protocol::Technics, 0x0049, "names of the connected devices"),
+    never(Protocol::Technics, 0x004A, "demo mode"),
+    never(Protocol::Technics, 0x004B, "demo mode"),
+    never(Protocol::Technics, 0x004F, "fit test: plays a sound in the ear"),
+    never(Protocol::Technics, 0x0050, "fit test"),
+    never(Protocol::Technics, 0x0051, "fit test"),
+    never(Protocol::Technics, 0x0054, "clears the record of charging faults"),
+    never(Protocol::Technics, 0x005A, "LE Audio: clears all pairings"),
+    never(Protocol::Technics, 0x005D, "volume limit"),
+    never(Protocol::Technics, 0x006B, "pairs another device"),
+    never(Protocol::Technics, 0x006D, "registered devices"),
+    never(Protocol::Technics, 0x0A01, "writes the memory"),
+    never(Protocol::Technics, 0x0A03, "reserves memory"),
+    never(Protocol::Technics, 0x1C00, "firmware update"),
+    never(Protocol::Technics, 0x1C01, "firmware update"),
+    never(Protocol::Technics, 0x2C01, "sound in the earbuds"),
 ];
 
 /// What the command is for, in our words, if it is one that is sent.
@@ -115,29 +209,29 @@ pub fn name_of(protocol: Protocol, id: u16) -> Option<&'static str> {
         })
 }
 
-fn encode(protocol: Protocol, ask: &Ask) -> Result<Vec<u8>, Refused> {
+fn encode(protocol: Protocol, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
     let never = NEVER_SENT
         .iter()
         .any(|n| n.protocol == protocol && n.command == ask.command);
     if never || name_of(protocol, ask.command).is_none() {
         return Err(Refused::Command);
     }
-    frame::assemble(protocol, ask.command, &ask.payload).ok_or(Refused::Command)
+    frame::assemble(protocol, ask.command, &ask.payload, sequence).ok_or(Refused::Command)
 }
 
-/// The bytes of a question to `model`.
+/// The bytes of a question to `model`. `sequence` counts what was sent on this link, for the makers whose frames have it.
 ///
 /// # Errors
 /// [`Refused`].
-pub fn ask(model: &Model, ask: &Ask) -> Result<Vec<u8>, Refused> {
-    let opening = super::opening(model).contains(ask);
+pub fn ask(model: &Model, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let opening = super::opening(model).contains(ask) || super::batteries(model).contains(ask);
     let setting = model
         .offers()
         .any(|o| super::question(model.protocol, o.what).as_ref() == Some(ask));
     if !(opening || setting) {
         return Err(Refused::NotOnModel);
     }
-    encode(model.protocol, ask)
+    encode(model.protocol, ask, sequence)
 }
 
 /// The bytes that change `what` of `model` to `choice`. `last` is the payload that the earbuds last answered with to the
@@ -150,6 +244,7 @@ pub fn change(
     what: What,
     choice: Choice,
     last: Option<&[u8]>,
+    sequence: u16,
 ) -> Result<Vec<u8>, Refused> {
     let offer = model.offer(what).ok_or(Refused::NotOnModel)?;
     if let Some(why) = offer.only_shown {
@@ -161,7 +256,7 @@ pub fn change(
     if length != Some(ask.payload.len()) {
         return Err(Refused::Command);
     }
-    encode(model.protocol, &ask)
+    encode(model.protocol, &ask, sequence)
 }
 
 #[cfg(test)]

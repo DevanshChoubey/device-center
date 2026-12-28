@@ -180,8 +180,9 @@ fn every_noise_control_of_a_model_is_on_its_strip() {
         let Some(offer) = model.offer(What::Noise) else {
             continue;
         };
-        assert_eq!(segments(offer).len(), offer.values.len(), "{}", model.name);
-        assert!((2..=5).contains(&offer.values.len()), "{}", model.name);
+        // 1MORE's have up to eight: those are chips, with the same words.
+        let strip = segments(offer).len() == offer.values.len() && offer.values.len() <= 5;
+        assert_eq!(strip, offer.byte(Choice::Mild).is_none(), "{}", model.name);
     }
 }
 

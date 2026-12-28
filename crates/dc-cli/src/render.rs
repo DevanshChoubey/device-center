@@ -669,6 +669,11 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Soundpeats
             | Brand::Truefree
             | Brand::Earfun
+            | Brand::OneMore
+            | Brand::Technics
+            | Brand::Moondrop
+            | Brand::Motorola
+            | Brand::Baseus
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

@@ -37,9 +37,13 @@ fn keys(heard: &[Heard]) -> Vec<(Side, Press, u8)> {
         .iter()
         .filter_map(|h| match h {
             Heard::Setting(What::Key(k), byte) => Some((k.side, k.press, *byte)),
-            Heard::Setting(..) | Heard::Firmware { .. } | Heard::Battery(_) | Heard::Refused => {
-                None
-            }
+            Heard::Setting(..)
+            | Heard::Firmware { .. }
+            | Heard::Model(_)
+            | Heard::Leader(_)
+            | Heard::Role { .. }
+            | Heard::Battery(_)
+            | Heard::Refused => None,
         })
         .collect()
 }
@@ -203,8 +207,14 @@ fn a_model_is_listed_once_and_knows_its_codes() {
     let count = names.len();
     names.sort();
     names.dedup();
-    // "SOUNDPEATS ECHO" and "SOUNDPEATS Echo" are one name in two spellings
-    assert_eq!(names.len(), count - 1);
+    // "SOUNDPEATS ECHO" and "Echo" are one model, "1MORE PistonBuds Pro" and "PRO" are two
+    assert_eq!(names.len(), count - 2);
+    assert_eq!(model("1MORE PistonBuds Pro").name, "1MORE PistonBuds Pro");
+    assert_eq!(
+        model("1MORE PistonBuds PRO").name,
+        "1MORE PistonBuds PRO Q30"
+    );
+    assert!(model_by_name("1more pistonbuds pro").is_none());
     let h3 = model("SOUNDPEATS H3");
     assert!(h3.is_code(Some("S5")));
     assert!(!h3.is_code(Some("S2")) && !h3.is_code(None));
@@ -238,10 +248,243 @@ fn what_the_audit_leaves_out_is_not_offered() {
                         | "EarFun Tune Pro"
                         | "EarFun Wave Pro 2"
                 );
+            let drops =
+                drops || (m.maker == models::Maker::OneMore && offer.what == What::TwoDevices);
             let whole = m.name == "EarFun Clip 2" && matches!(offer.what, What::Key(_));
             assert_eq!(offer.only_shown.is_some(), drops || whole, "{}", m.name);
         }
     }
+}
+
+// derived-upstream: PairFree 67877f47 docs/1more/PROTOCOL.md sections 2 and 4; made-up values.
+#[test]
+fn a_1more_model_reads_by_the_apps_layout() {
+    let q30 = "1MORE PistonBuds PRO Q30";
+    let both = "00 01 02 1A 50 01 02 1A 5A 28 11";
+    assert_eq!(
+        says(q30, 0x004E, both),
+        [
+            Heard::Firmware {
+                code: None,
+                version: "1.2.1a".to_owned()
+            },
+            cell(Part::Left, Some(80)),
+            cell(Part::Right, Some(90)),
+            cell(Part::Case, Some(40)),
+        ]
+    );
+    assert_eq!(says("1MORE SonoFlow", 0x004E, both).len(), 2);
+    // one that is not there is 0
+    assert_eq!(
+        says("1MORE S11", 0x004E, "00 01 01 01 00 01 01 01 5A 00")[1],
+        cell(Part::Left, None)
+    );
+    assert_eq!(says(q30, 0x006C, "01"), [Heard::Setting(What::GameMode, 1)]);
+    assert_eq!(
+        says("1MORE Q50", 0x006C, "02"),
+        [Heard::Setting(What::Connection, 2)]
+    );
+    assert_eq!(
+        keys(&says(q30, 0x0087, "05 06 02 01")),
+        [
+            (Side::Left, Press::Double, 5),
+            (Side::Right, Press::Double, 6),
+            (Side::Left, Press::Triple, 2),
+            (Side::Right, Press::Triple, 1),
+        ]
+    );
+    assert_eq!(says(q30, 0x004D, "01"), []);
+    assert_eq!(says(q30, 0x004E, "00 01"), []);
+}
+
+/// The answers of a real Q30 begin with `01 01`, and its XOR is not relied on; anything else needs a right one.
+#[test]
+fn a_1more_answer_is_taken_with_a_wrong_xor_only_when_it_is_one_we_ask_for() {
+    let frames = |text: &str| Decoder::new(Protocol::OneMore).push(&hex(text));
+    let noise = [Frame {
+        command: 0x005F,
+        payload: vec![7],
+    }];
+    assert_eq!(frames("01 00 00 5F 00 01 00 03 5C 07"), noise);
+    assert_eq!(frames("01 01 00 5F 00 01 00 03 00 07"), noise);
+    assert_eq!(frames("FE 01 01 00 5F 00 01 00 03 00 07"), noise);
+    assert_eq!(frames("01 01 00 5F 00 0D 00 03 00 07"), []);
+    assert_eq!(frames("01 01 00 71 00 01 00 03 00 07"), []);
+}
+
+// observed by others: benk7557/technics-az100-windows-app fe4ce85 docs/PROTOCOL.md, a real EAH-AZ100E, 2026-10-20.
+#[test]
+fn a_technics_model_reads_as_a_real_az100_did() {
+    let az100 = "EAH-AZ100";
+    let raw = hex("05 5B 09 00 00 00 00 A1 00 00 FA F9 01 05 5B 06 00 0A 00 00 02 64 64");
+    let frames = Decoder::new(Protocol::Technics).push(&raw);
+    assert_eq!(
+        heard(model(az100), &frames[0]),
+        [Heard::Model("00A1".to_owned())]
+    );
+    assert!(model(az100).is_code(Some("00A1")) && !model(az100).is_code(Some("0070")));
+    assert_eq!(
+        heard(model(az100), &frames[1]),
+        [Heard::Setting(What::Noise, 2)]
+    );
+    assert_eq!(says(az100, 0x0CD4, "00 00"), [Heard::Leader(Side::Left)]);
+    // the answer has only a status, and the level comes in a report
+    assert_eq!(says(az100, 0x0CD6, "00"), []);
+    assert_eq!(
+        says(az100, 0x0CD6, "00 01 50"),
+        [Heard::Role {
+            leads: false,
+            level: Some(80)
+        }]
+    );
+    assert_eq!(
+        says("EAH-A800", 0x0CD6, "00 00 50"),
+        [cell(Part::Single, Some(80))]
+    );
+    assert_eq!(
+        says(az100, 0x0901, "00 00 00 05"),
+        [Heard::Setting(What::Equalizer, 5)]
+    );
+    assert_eq!(says(az100, 0x000A, "01"), [Heard::Refused]);
+}
+
+// observed by others: PairFree 67877f47 data/moondrop/reports/SpaceTravel2_1.6.0.txt; herikk04/moondrop-pc 4198d9a (noise
+// control); shitodcy/moondrop-space-travel-linux 2e1c917 (the frames of the preset); jericho-falls ab7bd18 (EDGE and MIRAGE).
+#[test]
+fn moondrop_models_read_as_real_ones_did() {
+    let frames = |text: &str| Decoder::new(Protocol::Moondrop).push(&hex(text));
+    let told = |name: &str, text: &str| heard(model(name), &frames(text)[0]);
+    let two = "Space Travel 2";
+    assert_eq!(told(two, "FF 04 00 04 00 0A 83 00 00 04 03 01"), []);
+    assert_eq!(
+        frames("FF 04 00 04 00 0A 83 00 00 04 03 01")[0].command,
+        0x0300
+    );
+    assert_eq!(
+        told(two, "FF 04 00 05 00 1D 01 05 31 2E 36 2E 30"),
+        [Heard::Firmware {
+            code: None,
+            version: "1.6.0".to_owned()
+        }]
+    );
+    assert_eq!(
+        told(two, "FF 04 00 04 00 1D 1B 01 01 32 02 32"),
+        [cell(Part::Left, Some(50)), cell(Part::Right, Some(50))]
+    );
+    assert_eq!(
+        told(two, "FF 04 00 04 00 1D 11 03 02 01 00 00"),
+        [Heard::Setting(What::Noise, 2)]
+    );
+    // the answer to a question, and the report after a change
+    for number in ["0B 02", "0A 81"] {
+        assert_eq!(
+            told(
+                "Moondrop Space Travel",
+                &format!("FF 04 00 01 00 1D {number} 02")
+            ),
+            [Heard::Setting(What::Equalizer, 2)]
+        );
+    }
+    assert_eq!(
+        told("MOONDROP EDGE", "FF 04 00 02 00 1D 1B 01 00 5A"),
+        [cell(Part::Single, Some(90))]
+    );
+    assert_eq!(
+        told(
+            "MOONDROP MIRAGE",
+            "FF 04 00 06 00 1D 1B 01 01 00 02 50 03 FF"
+        ),
+        [
+            cell(Part::Left, None),
+            cell(Part::Right, Some(80)),
+            cell(Part::Case, None)
+        ]
+    );
+    // an error, whose byte is no value
+    assert_eq!(told(two, "FF 04 00 01 00 1D 11 83 01"), []);
+}
+
+// observed by others: PairFree 67877f47 docs/baseus/PROTOCOL.md, recordings of a real Bowie MH1, firmware 1.0.18; the level
+// is ours.
+#[test]
+fn a_bowie_mh1_reads_as_recorded() {
+    let mut decoder = Decoder::new(Protocol::Baseus);
+    let mh1 = model("Baseus Bowie MH1");
+    let mut told = Vec::new();
+    // cut in the middle, and with the start byte of an answer inside a payload
+    for piece in [
+        "AA 19 00 10 12 10",
+        "12 AA 02 46 00 46",
+        "01 AA 33 01 66 AA 33 02 FF",
+    ] {
+        told.extend(decoder.push(&hex(piece)).iter().flat_map(|f| heard(mh1, f)));
+    }
+    assert_eq!(
+        told,
+        [
+            Heard::Firmware {
+                code: None,
+                version: "1.0.18".to_owned()
+            },
+            cell(Part::Single, Some(70)),
+            Heard::Setting(What::Noise, 0x66),
+            Heard::Setting(What::Noise, 2),
+        ]
+    );
+    // an answer whose length nobody knows takes what came with it along, and no value is made of it
+    assert_eq!(decoder.push(&hex("AA 80 AA 33 01 66")), []);
+    assert_eq!(
+        says("Baseus Bowie MH1", 0x33, "01 02"),
+        [Heard::Setting(What::Noise, 0xF2)]
+    );
+}
+
+// derived-upstream: PairFree 67877f47 docs/motorola/PROTOCOL.md sections 3 and 6; made-up values.
+#[test]
+fn a_motorola_answer_and_a_report_say_the_same() {
+    let moto = "moto buds 2";
+    let battery = |part, level, charging| {
+        Heard::Battery(Cell {
+            part,
+            level,
+            charging,
+        })
+    };
+    assert_eq!(
+        says(moto, 5, "5C DD FF"),
+        [
+            battery(Part::Left, Some(92), Some(false)),
+            battery(Part::Right, Some(93), Some(true)),
+            battery(Part::Case, None, None),
+        ]
+    );
+    assert_eq!(
+        says(moto, 0x0200, "01 03"),
+        [Heard::Setting(What::Noise, 2)]
+    );
+    assert_eq!(
+        says(moto, 0x0200, "02 04"),
+        [Heard::Setting(What::Noise, 3)]
+    );
+    let mut raw = super::frame::assemble(Protocol::Motorola, 0x0204, &[1, 1], 7).unwrap();
+    // the same as a report: its type, and the CRC again
+    raw[8] = 0x40;
+    let end = raw.len() - 8;
+    let crc = crate::pixel::hdlc::crc32(&raw[..end]).to_le_bytes();
+    raw[end..end + 4].copy_from_slice(&crc);
+    let cut = [b"xHEA".as_slice(), &raw].concat();
+    let frames = Decoder::new(Protocol::Motorola).push(&cut);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        heard(model(moto), &frames[0]),
+        [Heard::Setting(What::Noise, 1)]
+    );
+    raw[14] = 2;
+    assert_eq!(
+        Decoder::new(Protocol::Motorola).push(&raw),
+        [],
+        "a wrong CRC"
+    );
 }
 
 proptest! {

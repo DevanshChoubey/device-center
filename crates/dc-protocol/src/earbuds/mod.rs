@@ -1,4 +1,5 @@
-//! Earbuds and headphones of makers whose settings are a short list: SOUNDPEATS and `EarFun` so far.
+//! Earbuds and headphones of makers whose settings are a short list: SOUNDPEATS, `EarFun`, 1MORE, Technics,
+//! Moondrop, Motorola and Baseus.
 //!
 //! Each maker has a wire format of its own ([`frame`]), its commands ([`commands`]) and its models ([`models`]). What a model
 //! has is a list of [`Offer`]s: a setting and the values it takes, in our words. Everything above this crate works on that
@@ -13,11 +14,16 @@ pub mod guard;
 pub mod models;
 pub mod scrub;
 
+mod baseus;
 mod earfun;
+mod moondrop;
+mod motorola;
+mod onemore;
 mod soundpeats;
+mod technics;
 mod words;
 
-pub use words::{Choice, Key, Press, Side, What};
+pub use words::{Choice, Key, Preset, Press, Side, What};
 
 use dc_core::Part;
 
@@ -30,6 +36,17 @@ pub enum Protocol {
     EarfunGaia,
     /// Other `EarFun` models: a frame of `EarFun`'s own, `EF … FE`.
     Earfun,
+    /// 1MORE: frames with a sequence number and an XOR.
+    OneMore,
+    /// Moondrop: GAIA frames of the vendor 001D, where the number has a feature, a kind and a command.
+    Moondrop,
+    /// Motorola: frames between the words `HEAD` and `TAIL`.
+    Motorola,
+    /// Baseus: a number and a payload, with nothing that says how long it is.
+    Baseus,
+    /// Technics: Airoha's RACE frames with Panasonic's commands. Other makers' devices with the same chip take other
+    /// meanings from the same numbers, so the model id comes before anything else.
+    Technics,
 }
 
 /// A setting of a model.
@@ -104,8 +121,19 @@ pub enum Heard {
         /// The version.
         version: String,
     },
+    /// The model id alone, where another answer has the firmware.
+    Model(String),
     /// A battery.
     Battery(Cell),
+    /// Which earbud leads.
+    Leader(Side),
+    /// The battery of the leading earbud, or of the other one.
+    Role {
+        /// It is the leading one.
+        leads: bool,
+        /// 1 to 100, or `None` when it is not known.
+        level: Option<u8>,
+    },
     /// The byte a setting has.
     Setting(What, u8),
     /// The question was understood and refused.
@@ -115,7 +143,10 @@ pub enum Heard {
 /// The settings of `protocol` that one question answers belong together; this is the question for `what`.
 #[must_use]
 pub fn question(protocol: Protocol, what: What) -> Option<Ask> {
-    commands::of(protocol, what).map(|c| Ask::read(c.read))
+    commands::of(protocol, what).map(|c| match (protocol, what) {
+        (Protocol::Technics, What::Equalizer) => technics::bank(),
+        (_, _) => Ask::read(c.read),
+    })
 }
 
 /// What to ask first: what names the model, and the batteries.
@@ -125,6 +156,41 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Soundpeats => soundpeats::opening(model),
         Protocol::EarfunGaia => earfun::gaia_opening(model),
         Protocol::Earfun => earfun::own_opening(model),
+        Protocol::OneMore => onemore::opening(),
+        Protocol::Moondrop => moondrop::opening(model),
+        Protocol::Motorola => motorola::opening(),
+        Protocol::Baseus => baseus::opening(),
+        Protocol::Technics => vec![Ask::read(technics::MODEL)],
+    }
+}
+
+/// What to ask as soon as the model is known: the batteries, where they are not in the opening.
+#[must_use]
+pub fn batteries(model: &models::Model) -> Vec<Ask> {
+    match model.protocol {
+        Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Motorola
+        | Protocol::Baseus => Vec::new(),
+        Protocol::Technics => technics::batteries(model),
+    }
+}
+
+/// Whether the maker's firmware version is read. Technics' is asked for with a number of the firmware updates, and Motorola's
+/// comes with the serial numbers, so those are not.
+#[must_use]
+pub const fn tells_firmware(protocol: Protocol) -> bool {
+    match protocol {
+        Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Baseus => true,
+        Protocol::Motorola | Protocol::Technics => false,
     }
 }
 
@@ -135,6 +201,11 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Soundpeats => soundpeats::heard(model, frame),
         Protocol::EarfunGaia => earfun::gaia_heard(model, frame),
         Protocol::Earfun => earfun::own_heard(model, frame),
+        Protocol::OneMore => onemore::heard(model, frame),
+        Protocol::Moondrop => moondrop::heard(frame),
+        Protocol::Motorola => motorola::heard(frame),
+        Protocol::Baseus => baseus::heard(frame),
+        Protocol::Technics => technics::heard(model, frame),
     }
 }
 
@@ -152,13 +223,22 @@ pub(crate) fn change(
         Protocol::Soundpeats => soundpeats::change(offer.what, byte),
         Protocol::EarfunGaia => earfun::gaia_change(offer.what, byte),
         Protocol::Earfun => earfun::own_change(offer.what, byte, last),
+        Protocol::OneMore => onemore::change(offer.what, byte),
+        Protocol::Moondrop => moondrop::change(offer.what, byte),
+        Protocol::Motorola => motorola::change(offer.what, byte),
+        Protocol::Baseus => baseus::change(offer.what, byte),
+        Protocol::Technics => technics::change(offer.what, byte, last),
     }?;
     Some(Ask { command, payload })
 }
 
 /// A percentage, or not known for 0 and for anything above 100.
-fn level(raw: u8) -> Option<u8> {
-    (1..=100).contains(&raw).then_some(raw)
+const fn level(raw: u8) -> Option<u8> {
+    if raw >= 1 && raw <= 100 {
+        Some(raw)
+    } else {
+        None
+    }
 }
 
 /// Text from the earbuds, short and printable, or `None`.

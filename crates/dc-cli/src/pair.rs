@@ -205,6 +205,11 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Soundpeats => "SOUNDPEATS",
         dc_core::Brand::Truefree => "TRUEFREE",
         dc_core::Brand::Earfun => "EarFun",
+        dc_core::Brand::OneMore => "1MORE",
+        dc_core::Brand::Technics => "Technics",
+        dc_core::Brand::Moondrop => "Moondrop",
+        dc_core::Brand::Motorola => "Motorola",
+        dc_core::Brand::Baseus => "Baseus",
     }
 }
 

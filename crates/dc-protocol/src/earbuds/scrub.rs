@@ -3,19 +3,36 @@
 //! The answers this app reads are small numbers or the firmware's name, and pass. Every other payload may hold a name, an
 //! address or a serial number, so its bytes become `00`; that counts once in [`Scrubbed::masked`]. Bytes outside a frame, and
 //! an unfinished frame at the end, become `00` and count once in [`Scrubbed::unmasked`]. In `EarFun`'s own frame the sum is
-//! made again, so that a masked frame is still one.
+//! made again and in Motorola's the CRC, so that a masked frame is still one.
 
 use super::frame::{Frame, Piece, take};
 use super::{Protocol, guard, text};
+use crate::pixel::hdlc::crc32;
 use crate::sony::scrub::Scrubbed;
 
 fn passes(protocol: Protocol, frame: &Frame) -> bool {
     let firmware = match protocol {
         Protocol::Soundpeats | Protocol::EarfunGaia => 0x0309,
+        Protocol::Moondrop => 0x0005,
+        // The battery and the settings alone are read; the numbers are small.
+        Protocol::Motorola | Protocol::Baseus => {
+            return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 5;
+        }
         Protocol::Earfun => 0x1010,
+        // It comes with the batteries, as numbers.
+        Protocol::OneMore => 0x004E,
+        // The model id: numbers too, whose meaning beyond the first two is not known.
+        Protocol::Technics => 0x0000,
     };
     let body = frame.payload.as_slice();
     if frame.command == firmware {
+        if protocol == Protocol::Technics {
+            return matches!(body, [] | [0, _, 0, ..]) && body.len() <= 7;
+        }
+        if protocol == Protocol::OneMore {
+            return body.is_empty()
+                || matches!(body, [0 | 1, rest @ ..] if rest.len() == 9 || rest.len() == 10);
+        }
         let body = body.strip_prefix(&[0]).unwrap_or(body);
         return body.len() <= 3 || text(body).is_some_and(|t| is_version(&t));
     }
@@ -90,7 +107,19 @@ impl EarbudsScrubber {
             payload.fill(0);
         }
         match self.protocol {
-            Protocol::Soundpeats | Protocol::EarfunGaia => {}
+            Protocol::Soundpeats
+            | Protocol::EarfunGaia
+            | Protocol::OneMore
+            | Protocol::Moondrop
+            | Protocol::Baseus
+            | Protocol::Technics => {}
+            Protocol::Motorola => {
+                let end = at.saturating_add(len);
+                let crc = crc32(raw.get(..end).unwrap_or(&[])).to_le_bytes();
+                if let Some(old) = raw.get_mut(end..end.saturating_add(4)) {
+                    old.copy_from_slice(&crc);
+                }
+            }
             Protocol::Earfun => {
                 let length = raw.get(3).copied().unwrap_or(0);
                 if let Some(sum) = raw.get_mut(at.saturating_add(len)) {

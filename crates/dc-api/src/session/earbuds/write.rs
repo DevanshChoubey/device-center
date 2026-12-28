@@ -27,8 +27,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(3);
 #[derive(Debug)]
 pub(super) struct Write {
     setting: EarbudsSetting,
-    /// The bytes, until they are sent.
-    bytes: Option<Vec<u8>>,
+    /// The change was not sent yet.
+    waits: bool,
     /// When the value is asked for next.
     ask_at: Instant,
     due: Instant,
@@ -58,12 +58,12 @@ impl Session {
             self.receive(&bytes);
         }
         match self.begin(setting) {
-            Ok((setting, bytes)) => {
+            Ok(setting) => {
                 // Time for the question in flight, then the change's own.
                 let due = after(Instant::now(), WAIT.saturating_mul(2));
                 self.write = Some(Write {
                     setting,
-                    bytes: Some(bytes),
+                    waits: true,
                     ask_at: due,
                     due,
                     reply,
@@ -75,7 +75,7 @@ impl Session {
         }
     }
 
-    fn begin(&mut self, setting: Setting) -> Result<(EarbudsSetting, Vec<u8>), ApiError> {
+    fn begin(&mut self, setting: Setting) -> Result<EarbudsSetting, ApiError> {
         let setting = own(setting, self.model.name)?;
         if self.write.is_some() {
             return Err(ApiError::WritePending);
@@ -102,11 +102,8 @@ impl Session {
         if let Some(reason) = change_refused(offer, current) {
             return Err(ApiError::Refused { reason });
         }
-        let last = question(self.model.protocol, what)
-            .and_then(|ask| self.last.iter().find(|f| f.command == ask.command))
-            .map(|f| f.payload.as_slice());
-        let bytes = match guard::change(self.model, what, choice, last) {
-            Ok(bytes) => bytes,
+        match self.bytes(setting) {
+            Ok(_) => {}
             Err(guard::Refused::NotReadYet) => return Err(unknown),
             Err(guard::Refused::OnlyShown(reason)) => return Err(ApiError::Refused { reason }),
             Err(guard::Refused::Command | guard::Refused::NotOnModel) => {
@@ -122,28 +119,41 @@ impl Session {
                 begun = start(reading, choice, now);
             }
         });
-        if begun {
-            Ok((setting, bytes))
-        } else {
-            Err(unknown)
-        }
+        if begun { Ok(setting) } else { Err(unknown) }
     }
 
     /// The bytes of a change that waits to be sent. It is asked for them once.
     pub(super) fn change_to_send(&mut self) -> Option<Vec<u8>> {
+        let setting = self.write.as_ref().filter(|w| w.waits)?.setting;
+        let bytes = self.bytes(setting);
+        self.sequence = self.sequence.wrapping_add(1);
         let write = self.write.as_mut()?;
-        let bytes = write.bytes.take()?;
+        write.waits = false;
         let now = Instant::now();
         write.due = after(now, TIME);
         write.ask_at = after(now, FIRST_ASK);
-        Some(bytes)
+        bytes.ok()
+    }
+
+    /// The bytes of a change, built on what the earbuds last told.
+    fn bytes(&self, setting: EarbudsSetting) -> Result<Vec<u8>, guard::Refused> {
+        let last = question(self.model.protocol, setting.what)
+            .and_then(|ask| self.last.iter().find(|f| f.command == ask.command))
+            .map(|f| f.payload.as_slice());
+        guard::change(
+            self.model,
+            setting.what,
+            setting.choice,
+            last,
+            self.sequence,
+        )
     }
 
     /// Whether `choice` is what the change in flight asked for, and the change went out.
     pub(super) fn confirms(&self, what: What, choice: Choice) -> bool {
         self.write
             .as_ref()
-            .is_some_and(|w| w.bytes.is_none() && w.setting == EarbudsSetting { what, choice })
+            .is_some_and(|w| !w.waits && w.setting == EarbudsSetting { what, choice })
     }
 
     /// Asks for the value, or ends a change that had its time.
@@ -201,6 +211,11 @@ const fn feature(what: What) -> &'static str {
         What::Touch => "touch controls",
         What::Microphone => "microphone",
         What::AutoOff => "automatic power off",
+        What::Equalizer => "equalizer preset",
+        What::Connection => "connection",
+        What::TakenOut => "setting for taking an earbud out",
+        What::AdaptiveCancelling => "adaptive noise cancelling",
+        What::Delay => "audio delay",
         What::Key(_) => "gesture",
     }
 }
