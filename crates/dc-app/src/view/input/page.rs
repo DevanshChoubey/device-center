@@ -741,6 +741,13 @@ impl Rows<'_> {
         }
     }
 
+    /// A choice of those in `all` that the device takes.
+    fn one_of(&self, offer: &Offer, title: String, all: &[InputSetting]) -> InputRow {
+        let all = all.iter().filter(|s| offer.takes(s));
+        let all = all.map(|s| (s.clone(), rows::words(s)));
+        self.choice(offer.field, title, all.collect())
+    }
+
     /// The rows of a setting the device offers; none of one it does not.
     fn rows(&self, field: InputField) -> Vec<InputRow> {
         let Some(offer) = self.offer(field) else {
@@ -756,32 +763,20 @@ impl Rows<'_> {
             InputField::StageColours => self.stage_colours(),
             InputField::DpiShift => self.step(offer, title, InputSetting::DpiShift),
             InputField::DpiStart => self.step(offer, title, InputSetting::DpiStart),
-            InputField::LiftOff if offer.limits == Limits::Fixed => self.choice(
-                field,
-                title,
-                [LiftOff::Low, LiftOff::Medium, LiftOff::High]
-                    .map(InputSetting::LiftOff)
-                    .map(|s| (s.clone(), rows::words(&s)))
-                    .to_vec(),
-            ),
-            InputField::Wheel => self.choice(
-                field,
-                title,
-                WheelMode::ALL
-                    .into_iter()
-                    .map(InputSetting::Wheel)
-                    .filter(|s| offer.takes(s))
-                    .map(|s| (s.clone(), rows::words(&s)))
-                    .collect(),
-            ),
+            InputField::LiftOff if offer.limits == Limits::Fixed => {
+                let all = [LiftOff::Low, LiftOff::Medium, LiftOff::High];
+                self.one_of(offer, title, &all.map(InputSetting::LiftOff))
+            }
+            InputField::Wheel => {
+                self.one_of(offer, title, &WheelMode::ALL.map(InputSetting::Wheel))
+            }
             InputField::Rotation => self.rotation(title),
             InputField::DynamicSensitivity => {
                 self.switch(field, title, InputSetting::DynamicSensitivity)
             }
             InputField::SensitivityCurve => {
                 let all = SensitivityCurve::ALL.map(InputSetting::SensitivityCurve);
-                let all = all.map(|s| (s.clone(), rows::words(&s)));
-                self.choice(field, title, all.to_vec())
+                self.one_of(offer, title, &all)
             }
             InputField::ReceiverLamps => return self.lamps(offer),
             InputField::CrownSmooth => self.switch(field, title, InputSetting::CrownSmooth),
@@ -1114,18 +1109,16 @@ impl Rows<'_> {
             Some(InputSetting::Rotation(degrees)) => i32::from(degrees),
             _ => 0,
         };
-        let row = self.slider(
+        let mut row = self.slider(
             InputField::Rotation,
             title,
             range,
             all.map(InputSetting::Rotation).collect(),
         );
-        match row {
-            InputRow::Kit(Row::Slider(slider)) => {
-                InputRow::Kit(Row::Slider(Slider { value, ..slider }))
-            }
-            other => other,
+        if let InputRow::Kit(Row::Slider(slider)) = &mut row {
+            slider.value = value;
         }
+        row
     }
 
     /// One row for each of the three lamps of a receiver.

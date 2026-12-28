@@ -465,6 +465,35 @@ fn millimetres(tenths: u16) -> f64 {
     f64::from(tenths) / 10.0
 }
 
+/// The values of a setting that takes the same ones wherever it is.
+fn fixed(field: InputField) -> Value {
+    if field == InputField::Wheel {
+        json!({ "one_of": ["steps", "free"] })
+    } else if field == InputField::LiftOff {
+        json!({ "one_of": ["low", "medium", "high"] })
+    } else if field == InputField::StageColours {
+        json!({ "colours": true })
+    } else if field == InputField::SensitivityCurve {
+        json!({ "one_of": SensitivityCurve::ALL.map(curve_word) })
+    } else if field == InputField::Rotation {
+        json!({ "min": -MOST_ROTATION, "max": MOST_ROTATION, "step": 1 })
+    } else {
+        json!({ "one_of": [true, false] })
+    }
+}
+
+fn light_takes(effects: &[LightEffect], speeds: u8, timed: &[LightEffect], colours: bool) -> Value {
+    let words = |all: &[LightEffect]| all.iter().map(|e| effect(*e)).collect::<Vec<_>>();
+    let mut can = Map::new();
+    can.insert("effects".to_owned(), json!(words(effects)));
+    can.insert("speeds".to_owned(), json!(speeds));
+    if speeds > 0 && !timed.is_empty() {
+        can.insert("with_speed".to_owned(), json!(words(timed)));
+    }
+    can.insert("colours".to_owned(), json!(colours));
+    Value::Object(can)
+}
+
 /// The values an offer takes.
 fn takes(offer: &Offer) -> Value {
     // A profile and a stage are counted from 1.
@@ -474,20 +503,7 @@ fn takes(offer: &Offer) -> Value {
     ));
     let shown = |v: u16| v.saturating_add(first);
     match &offer.limits {
-        Limits::Fixed if offer.field == InputField::Wheel => {
-            json!({ "one_of": ["steps", "free"] })
-        }
-        Limits::Fixed if offer.field == InputField::LiftOff => {
-            json!({ "one_of": ["low", "medium", "high"] })
-        }
-        Limits::Fixed if offer.field == InputField::StageColours => json!({ "colours": true }),
-        Limits::Fixed if offer.field == InputField::SensitivityCurve => {
-            json!({ "one_of": SensitivityCurve::ALL.map(curve_word) })
-        }
-        Limits::Fixed if offer.field == InputField::Rotation => {
-            json!({ "min": -MOST_ROTATION, "max": MOST_ROTATION, "step": 1 })
-        }
-        Limits::Fixed => json!({ "one_of": [true, false] }),
+        Limits::Fixed => fixed(offer.field),
         Limits::Choices(all) if offer.field == InputField::Wheel => {
             let modes = WheelMode::ALL.into_iter();
             let modes = modes.filter(|m| all.contains(&m.number()));
@@ -545,17 +561,7 @@ fn takes(offer: &Offer) -> Value {
             speeds,
             timed,
             colours,
-        } => {
-            let words = |all: &[LightEffect]| all.iter().map(|e| effect(*e)).collect::<Vec<_>>();
-            let mut can = Map::new();
-            can.insert("effects".to_owned(), json!(words(effects)));
-            can.insert("speeds".to_owned(), json!(speeds));
-            if *speeds > 0 && !timed.is_empty() {
-                can.insert("with_speed".to_owned(), json!(words(timed)));
-            }
-            can.insert("colours".to_owned(), json!(colours));
-            Value::Object(can)
-        }
+        } => light_takes(effects, *speeds, timed, *colours),
     }
 }
 

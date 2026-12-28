@@ -335,6 +335,58 @@ pub(crate) fn allowed(offer: &Offer) -> String {
 /// What is said of a change that the device does not keep.
 const FORGETS: &str = "a change can be lost when it is switched off or unplugged";
 
+/// How many DPI stages there can be, in front of what each can be.
+fn several(field: InputField, fewest: u8, stages: u8) -> String {
+    match field {
+        InputField::DpiStages if fewest == stages => format!("{stages} stages, each "),
+        InputField::DpiStages => format!("1 to {stages} stages, each "),
+        InputField::Dpi
+        | InputField::StageColours
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
+        | InputField::PollingRate
+        | InputField::LitFor(_)
+        | InputField::SleepAfter
+        | InputField::Sleep(_)
+        | InputField::StraightLines
+        | InputField::MotionSync
+        | InputField::RippleControl
+        | InputField::ArrowSwap
+        | InputField::OnboardProfiles
+        | InputField::Layers
+        | InputField::KeySystem
+        | InputField::LayoutOptions
+        | InputField::Debounce
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel
+        | InputField::Haptics
+        | InputField::WheelForce
+        | InputField::WheelRelease
+        | InputField::WheelStage
+        | InputField::KeyLight
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
+        | InputField::PointerSpeed
+        | InputField::ScrollReversed
+        | InputField::KeysLit
+        | InputField::KeyOff(_)
+        | InputField::PerformanceMode
+        | InputField::ThumbWheelReversed
+        | InputField::RapidAllTheWay
+        | InputField::FnKeysFirst
+        | InputField::Profile
+        | InputField::Light(_)
+        | InputField::Brightness(_) => String::new(),
+    }
+}
+
 /// The values a setting takes.
 fn takes(offer: &Offer) -> String {
     let shown = |v: u16| number(offer.field, v);
@@ -375,54 +427,7 @@ fn takes(offer: &Offer) -> String {
             fewest,
         } => {
             let steps = steps(offer.field, *step);
-            let several = match offer.field {
-                InputField::DpiStages if fewest == stages => format!("{stages} stages, each "),
-                InputField::DpiStages => format!("1 to {stages} stages, each "),
-                InputField::Dpi
-                | InputField::StageColours
-                | InputField::DpiShift
-                | InputField::DpiStart
-                | InputField::LiftOff
-                | InputField::PollingRate
-                | InputField::LitFor(_)
-                | InputField::SleepAfter
-                | InputField::Sleep(_)
-                | InputField::StraightLines
-                | InputField::MotionSync
-                | InputField::RippleControl
-                | InputField::ArrowSwap
-                | InputField::OnboardProfiles
-                | InputField::Layers
-                | InputField::KeySystem
-                | InputField::LayoutOptions
-                | InputField::Debounce
-                | InputField::Wheel
-                | InputField::WheelAcceleration
-                | InputField::SmartReel
-                | InputField::Haptics
-                | InputField::WheelForce
-                | InputField::WheelRelease
-                | InputField::WheelStage
-                | InputField::KeyLight
-                | InputField::Rotation
-                | InputField::DynamicSensitivity
-                | InputField::SensitivityCurve
-                | InputField::ReceiverLamp
-                | InputField::ReceiverLamps
-                | InputField::ScreenBrightness
-                | InputField::CrownSmooth
-                | InputField::PointerSpeed
-                | InputField::ScrollReversed
-                | InputField::KeysLit
-                | InputField::KeyOff(_)
-                | InputField::PerformanceMode
-                | InputField::ThumbWheelReversed
-                | InputField::RapidAllTheWay
-                | InputField::FnKeysFirst
-                | InputField::Profile
-                | InputField::Light(_)
-                | InputField::Brightness(_) => String::new(),
-            };
+            let several = several(offer.field, *fewest, *stages);
             format!("{several}{min} to {max}{steps}")
         }
         Limits::Light {

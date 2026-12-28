@@ -612,6 +612,18 @@ fn switch(what: &'static str, answer: &[u8]) -> Result<bool, ReadError> {
     }
 }
 
+fn rate(polling: Polling, answer: &[u8]) -> Result<u16, ReadError> {
+    let at = match polling {
+        Polling::Classic => 0,
+        Polling::High | Polling::PerProfile => 1,
+    };
+    let code = byte(answer, at)?;
+    let known = polling.rates().iter().find(|r| r.1 == code);
+    known
+        .map(|r| r.0)
+        .ok_or_else(|| invalid("polling rate", code))
+}
+
 /// What `answer` (its arguments) says of `field`.
 pub(super) fn value(
     ways: impl Into<Ways>,
@@ -623,17 +635,7 @@ pub(super) fn value(
     match field {
         InputField::Dpi => dpi(answer, 1).map(InputSetting::Dpi),
         InputField::DpiStages => stages(answer).map(|s| InputSetting::DpiStages(s.0)),
-        InputField::PollingRate => {
-            let at = match ways.polling {
-                Polling::Classic => 0,
-                Polling::High | Polling::PerProfile => 1,
-            };
-            let code = byte(answer, at)?;
-            let known = ways.polling.rates().iter().find(|r| r.1 == code);
-            known
-                .map(|r| InputSetting::PollingRate(r.0))
-                .ok_or_else(|| invalid("polling rate", code))
-        }
+        InputField::PollingRate => rate(ways.polling, answer).map(InputSetting::PollingRate),
         InputField::SleepAfter => {
             match u16::from_be_bytes([byte(answer, 0)?, byte(answer, 1)?]) {
                 // No source says what 0 does, so it is not shown as "never".

@@ -493,6 +493,23 @@ fn stage_words(stage: u8) -> String {
     format!("Stage {}", u32::from(stage).saturating_add(1))
 }
 
+const fn timer_title(timer: SleepTimer) -> &'static str {
+    match timer {
+        SleepTimer::LightsReceiver => "Lights off, by receiver",
+        SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
+        SleepTimer::DeepReceiver => "Sleeps, by receiver",
+        SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
+    }
+}
+
+const fn lit_title(state: LitWhile) -> &'static str {
+    match state {
+        LitWhile::HandsAway => "Light stays on, hands away",
+        LitWhile::HandsNear => "Light stays on, hands near",
+        LitWhile::Charging => "Light stays on, on the cable",
+    }
+}
+
 fn input(setting: &InputSetting) -> Words {
     match setting {
         InputSetting::Dpi(d) => of("DPI now", dpi(*d)),
@@ -509,15 +526,7 @@ fn input(setting: &InputSetting) -> Words {
         }
         InputSetting::PollingRate(hz) => of("Polling rate", format!("{hz} Hz")),
         InputSetting::SleepAfter(s) => of("Sleeps", seconds(*s)),
-        InputSetting::Sleep(timer, s) => {
-            let title = match timer {
-                SleepTimer::LightsReceiver => "Lights off, by receiver",
-                SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
-                SleepTimer::DeepReceiver => "Sleeps, by receiver",
-                SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::Sleep(timer, s) => of(timer_title(*timer), seconds(*s)),
         InputSetting::Debounce(ms) => of("Debounce", format!("{ms} ms")),
         InputSetting::Wheel(WheelMode::Steps) => of("Wheel", "In steps".to_owned()),
         InputSetting::Wheel(WheelMode::Free) => of("Wheel", "Free".to_owned()),
@@ -563,14 +572,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
         InputSetting::KeyOff(key, on) => (format!("Switch off {}", lock_name(*key)), on_off(*on)),
         InputSetting::KeySystem(systems) => of("Keys are for", systems_words(*systems)),
-        InputSetting::LitFor(state, s) => {
-            let title = match state {
-                LitWhile::HandsAway => "Light stays on, hands away",
-                LitWhile::HandsNear => "Light stays on, hands near",
-                LitWhile::Charging => "Light stays on, on the cable",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::LitFor(state, s) => of(lit_title(*state), seconds(*s)),
         InputSetting::Haptics(percent) => of("Vibration", format!("{percent}%")),
         InputSetting::RapidAllTheWay(on) => of("Rapid trigger all the way", on_off(*on)),
         InputSetting::Profile(n) => of(

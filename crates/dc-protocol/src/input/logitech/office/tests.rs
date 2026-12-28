@@ -77,7 +77,6 @@ impl Fake {
             (DISABLE_KEYS, 0) => held[..1].to_vec(),
             (DISABLE_KEYS, 1) => held[1..].to_vec(),
             (MULTI_PLATFORM, 1) => self.ways[usize::from(p[0])].to_vec(),
-            (CROWN, 1) => held,
             // Its name; the kind is a keyboard.
             (DEVICE_NAME, 0) => vec![u8::try_from(held.len()).unwrap()],
             (DEVICE_NAME, 2) => vec![0],
@@ -86,7 +85,10 @@ impl Fake {
                 | MODE_STATUS | MULTI_PLATFORM,
                 0,
             )
-            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME | HAPTICS, 1) => held,
+            | (
+                SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME | HAPTICS | CROWN,
+                1,
+            ) => held,
             (FN_KEYS_HOSTS, 0) => {
                 assert_eq!(p[0], THIS_HOST);
                 held

@@ -543,7 +543,18 @@ impl Has {
         }
     }
 
+    fn light_limits(&self) -> Limits {
+        let timed: &[LightEffect] = if self.glow.speeds { &TIMED } else { &[] };
+        Limits::Light {
+            effects: self.effects.to_vec(),
+            speeds: if self.glow.speeds { 2 } else { 0 },
+            timed: timed.to_vec(),
+            colours: true,
+        }
+    }
+
     fn limits(&self, field: InputField) -> Limits {
+        let range = |(min, max, step)| Limits::Range { min, max, step };
         let dpi = |stages| Limits::Dpi {
             fewest: 1,
             min: DPI_MIN,
@@ -559,14 +570,8 @@ impl Has {
                 let all = self.polling.rates().iter().map(|r| r.0);
                 Limits::Choices(all.filter(has).collect())
             }
-            InputField::SleepAfter => {
-                let (min, max, step) = if self.sleep_switch {
-                    LONG_SLEEP_RANGE
-                } else {
-                    SLEEP_RANGE
-                };
-                Limits::Range { min, max, step }
-            }
+            InputField::SleepAfter if self.sleep_switch => range(LONG_SLEEP_RANGE),
+            InputField::SleepAfter => range(SLEEP_RANGE),
             InputField::WheelStage => {
                 Limits::Choices((FIRST..=WHEEL_STAGES).map(u16::from).collect())
             }
@@ -575,26 +580,9 @@ impl Has {
             }
             InputField::ReceiverLamp => Limits::Choices(plain::lamp_choices(1)),
             InputField::ReceiverLamps => Limits::Choices(plain::lamp_choices(3)),
-            InputField::ScreenBrightness => Limits::Range {
-                min: 0,
-                max: 100,
-                step: 1,
-            },
-            InputField::Brightness(_) => Limits::Range {
-                min: self.dimmest,
-                max: 100,
-                step: 1,
-            },
-            InputField::Light(_) => Limits::Light {
-                effects: self.effects.to_vec(),
-                speeds: if self.glow.speeds { 2 } else { 0 },
-                timed: if self.glow.speeds {
-                    TIMED.to_vec()
-                } else {
-                    Vec::new()
-                },
-                colours: true,
-            },
+            InputField::ScreenBrightness => range((0, 100, 1)),
+            InputField::Brightness(_) => range((self.dimmest, 100, 1)),
+            InputField::Light(_) => self.light_limits(),
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::StageColours

@@ -25,8 +25,8 @@ fn changed(product: u16, wanted: &InputSetting) -> (Settings, u16) {
     let before = read_from(product, &mut mouse);
     let dialog = change(model(product), 0, &before, wanted).unwrap();
     let after = talk(dialog, &mut mouse);
-    let changes = mouse.got.iter().filter(|id| *id & 0x80 == 0);
-    (after, *changes.last().unwrap())
+    let mut changes = mouse.got.iter().filter(|id| *id & 0x80 == 0);
+    (after, *changes.next_back().unwrap())
 }
 
 fn passes(id: u16, length: u8, arguments: &[u8]) -> bool {
