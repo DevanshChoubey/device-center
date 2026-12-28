@@ -44,7 +44,7 @@ const fn on_second(product: u16, name: &'static str) -> Model {
 }
 
 /// The mice that have only a cable.
-const CABLED: [u16; 2] = [0xC08B, 0xC099];
+const CABLED: [u16; 4] = [0xC08B, 0xC092, 0xC099, 0xC332];
 
 /// Whether it has a battery, or can have a device with one.
 pub(in crate::input) fn has_battery(model: &Model) -> bool {
@@ -89,8 +89,11 @@ pub static MODELS: &[Model] = &[
     mouse(0xC08D, "G502 Lightspeed"),
     mouse(0xC090, "G703 Hero"),
     mouse(0xC091, "G903 Hero"),
+    // Two mice have this id.
+    on_second(0xC092, "G102/G203 Lightsync"),
     mouse(0xC094, "G Pro X Superlight"),
     on_second(0xC099, "G502 X"),
+    on_second(0xC332, "G502 Proteus Spectrum"),
     model(0xC343, "G915 TKL", Kind::Keyboard, Plug::Cable),
     bluetooth(0xB012, "MX Master", Kind::Mouse),
     bluetooth(0xB013, "MX Anywhere 2", Kind::Mouse),
