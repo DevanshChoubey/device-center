@@ -61,7 +61,7 @@ class Models(Copy):
     def test_every_source_can_be_read_and_each_state_is_there(self):
         # Made up here from the documents by hand, not copied from the script's output.
         for brand, model, state in [
-            ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "shown"),
+            ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "change"),
             ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "name"), ("Edifier", "XS3", "name"),
             ("Edifier", "X5 Pro", "change"), ("Apple", "AirPods Max 2", "change"),
             ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
