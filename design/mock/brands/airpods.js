@@ -16,14 +16,14 @@
   KIT.brand({
     group: "AirPods and Beats settings",
     devices: [
-      { id: "appro", name: "Studio Pods", model: "Apple AirPods Pro 2nd Gen", brand: "Apple", cls: "earbuds", parts: buds(99, 100, 17),
+      { id: "appro", name: "Studio Pods", model: "Apple AirPods Pro 2nd Gen", brand: "Apple", cls: "earbuds", ear: true, parts: buds(99, 100, 17),
         page: d => ({ groups: [
           { title: "Noise control", rows: [noise([TRANSPARENCY, NC]), ...lines(d, [NO_OFF, NO_ADAPTIVE])] },
           { title: "Controls", rows: [ear("Both in the ear"),
             { type: "value", title: "Conversational awareness", value: null, sub: "The earbuds report it only when they connect, not when it changes" }] }] }) },
       { id: "apmax", name: "Desk Max", model: "Apple AirPods Max", brand: "Apple", cls: "headphones", parts: [{ key: "main", label: "Headphones", pct: 80 }],
         page: () => ({ groups: [{ title: "Noise control", rows: [noise([OFF, TRANSPARENCY, NC])] }] }) },
-      { id: "ap3", name: "Walk Pods", model: "Apple AirPods 3rd Gen", brand: "Apple", cls: "earbuds", parts: buds(71, 68, 45),
+      { id: "ap3", name: "Walk Pods", model: "Apple AirPods 3rd Gen", brand: "Apple", cls: "earbuds", ear: true, parts: buds(71, 68, 45),
         page: () => ({ readOnly: VALUES_ONLY, groups: [{ title: "Controls", rows: [ear("One in the ear, one out of the ear")] }] }) },
       { id: "solo4", name: "Gym Beats", model: "Apple Beats Solo 4", brand: "Apple", cls: "headphones", parts: [{ key: "main", label: "Headphones", pct: 62 }],
         page: () => ({ readOnly: BATTERY_ONLY, groups: [] }) },
@@ -38,6 +38,10 @@
       "airpods-adaptive": ["Adaptive is on", { dev: "appro", f: { noise: "adaptive" } }],
       "airpods-off": ["Off is on", { dev: "appro", f: { noise: "off" } }],
       "airpods-ear": ["No earbud moved yet", { dev: "appro", f: { "ear.read": "none:The earbuds report this when one is put in or taken out" } }],
+      "airpods-pause": ["Pause when an earbud comes out", { dev: "appro", sub: "f-ear", f: { ear: "ok" } }],
+      "airpods-pause-out": ["One earbud out, paused", { dev: "appro", sub: "f-ear", f: { ear: "out", "ear.side": "one" } }],
+      "airpods-pause-both": ["Both earbuds out, paused", { dev: "appro", sub: "f-ear", f: { ear: "out", "ear.side": "both" } }],
+      "airpods-pause-unknown": ["No earbud moved yet: nothing is paused", { dev: "appro", sub: "f-ear", f: { ear: "unknown" } }],
       "airpods-noanswer": ["Mode did not come", { dev: "appro", f: { "noise.read": "noanswer" } }],
       "airpods-reading": ["Reading", { dev: "appro", f: { "kit.state": "reading" } }],
       "airpods-stale": ["Link lost", { dev: "appro", f: { "kit.link": "stale" } }],

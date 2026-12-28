@@ -155,6 +155,12 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             | SubPage::OppoTouch
             | SubPage::TryIt,
         ) => Vec::new(),
+        // AirPods have the Ear Detection page too (`view::galaxy::ear`).
+        Scope::Sub(SubPage::GalaxyEar) if snapshot.airpods.is_some() => snapshot
+            .airpods
+            .iter()
+            .map(|a| freshness_of(&a.ear_detection))
+            .collect(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise

@@ -832,6 +832,10 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
+**Pause when an earbud comes out (2026-12-28).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
+Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
+left: "One earbud is out.", and the notification "One earbud of {name} came out.". Everything else is the approved page.
+
 The reason for noise control that is not read was corrected 2026-12-22 and approved that day by the coordinator, under the owner's
 delegation.
 

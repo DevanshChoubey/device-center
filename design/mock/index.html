@@ -2380,7 +2380,9 @@ function pageKit(d) {
   /* A page without settings, such as while the model is not known: the line that says why. */
   if (KIT.pages[d.id](d, f).notice) return `${hero(d)}${linkBanner(d)}<div class="banner info">${I.info}<span class="grow">${KIT.pages[d.id](d, f).notice}</span></div><div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
-  const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
+  /* ear: the device says where its earbuds are, so this computer can pause (pageFEar). */
+  const ear = d.ear ? row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: "Pause when an earbud comes out", link: true, go: "sub:f-ear" }) : "";
+  const tail = `<div class="group-title">More</div><div class="group">${ear}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const banner = d.dongle ? dongleBanner(d) : linkBanner(d);
   const out = body => `${hero(d)}${banner}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
@@ -2508,7 +2510,7 @@ function pageFEar(d) {
   if (e === "os") return fgrp("On this computer", [fr("Pause when an earbud comes out", "This system does not let apps pause other players.", fdash)]);
   if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]);
   /* Left, both, and an earbud out with nothing playing: copy approved by the coordinator 2026-12-05 (owner may revise). */
-  const side = fv("ear.side", "right"), outLine = side === "both" ? "Both earbuds are out." : side === "left" ? "Left earbud is out." : "Right earbud is out.";
+  const side = fv("ear.side", "right"), outLine = side === "one" ? "One earbud is out." : side === "both" ? "Both earbuds are out." : side === "left" ? "Left earbud is out." : "Right earbud is out.";
   const now = !live ? "Not connected" : e === "out" ? `${outLine} Music was paused at 14:32.` : e === "noplayer" || e === "idle" ? outLine : e === "unknown" ? "The earbuds have not said whether they are worn. Nothing is paused until they do." : "Both earbuds are in your ears.";
   return fgrp("On this computer", [
       fr("Pause when an earbud comes out", now, fsw(on, `ear.pause::${on ? "off" : "on"}:`, "Pause when an earbud comes out")),
@@ -2738,6 +2740,7 @@ const TOASTS = {
   lowread: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, read at 14:32."],
   paused: [I.ear, "#14a3b8", "Music paused", "The right earbud of Galaxy Buds Pro came out."],
   pausedleft: [I.ear, "#14a3b8", "Music paused", "The left earbud of Galaxy Buds Pro came out."],
+  pausedone: [I.ear, "#14a3b8", "Music paused", "One earbud of Studio Pods came out."],
   pausedboth: [I.ear, "#14a3b8", "Music paused", "Both earbuds of Galaxy Buds Pro came out."],
   mode: [I.sound, "var(--accent)", "Studio Cans: Ambient Sound", "Confirmed by the headphones."],
   modefail: [I.warn, "var(--orange)", "Studio Cans did not confirm the change", "Still on Noise Cancelling."],
@@ -2885,7 +2888,7 @@ for (const b of KIT.brands) {
     D[d.id].kitDefs = Object.fromEntries(page(D[d.id], () => "").groups.flatMap(g => g.rows).filter(r => r && r.key).map(r => [r.key, String(r.value)]));
   }
   const own = (dev, f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [/^(kit|conn)\./.test(k) ? k : `${dev}.${k}`, v]));
-  if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
+  if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: o.sub === "f-ear" ? o.f : own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
 INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());

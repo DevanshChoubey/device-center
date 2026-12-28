@@ -99,14 +99,19 @@ fn is_low(name: &str, part: Part) -> String {
 
 /// The notification after players were paused because earbuds came out (design/mock/index.html
 /// `TOASTS` paused, pausedleft, pausedboth; approved 2026-12-05). `parts`: the earbuds that came
-/// out. `None` when no earbud is named.
-pub fn music_paused(device: &DeviceSnapshot, parts: &[Part]) -> Option<Notice> {
+/// out. `unnamed`: how many came out of a device that does not say which is which
+/// (design/mock/brands/airpods.js). `None` when no earbud came out.
+pub fn music_paused(device: &DeviceSnapshot, parts: &[Part], unnamed: u8) -> Option<Notice> {
     let name = display_name(device);
     let body = match (parts.contains(&Part::Left), parts.contains(&Part::Right)) {
         (true, true) => format!("Both earbuds of {name} came out."),
         (true, false) => format!("The left earbud of {name} came out."),
         (false, true) => format!("The right earbud of {name} came out."),
-        (false, false) => return None,
+        (false, false) => match unnamed {
+            0 => return None,
+            1 => format!("One earbud of {name} came out."),
+            2.. => format!("Both earbuds of {name} came out."),
+        },
     };
     Some(Notice {
         summary: "Music paused".to_owned(),
@@ -281,7 +286,7 @@ mod tests {
     fn music_paused_names_the_earbuds_that_came_out() {
         let buds = commute_buds();
         let name = display_name(&buds);
-        let body = |parts: &[Part]| music_paused(&buds, parts).map(|n| (n.summary, n.body));
+        let body = |parts: &[Part]| music_paused(&buds, parts, 0).map(|n| (n.summary, n.body));
         assert_eq!(
             body(&[Part::Right]),
             Some((
