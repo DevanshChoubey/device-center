@@ -1700,8 +1700,9 @@ impl Told<'_> {
         if self.keys.one_move {
             let one = row(BOTH_WAYS, false, now.press, was.map(|w| w.press));
             return one
-                .map(|one| vec![DistanceRow { both: true, ..one }])
-                .unwrap_or_default();
+                .into_iter()
+                .map(|one| DistanceRow { both: true, ..one })
+                .collect();
         }
         let down = row(DOWN, false, now.press, was.map(|w| w.press));
         let up = row(UP, true, now.release, was.map(|w| w.release));
