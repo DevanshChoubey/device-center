@@ -9,7 +9,9 @@
 
 use super::super::words::{Choice, What};
 use super::super::{Offer, Protocol};
-use super::{Body, Maker, Model, ONE_ZERO, TWO_ONE, Values, ZERO_ONE, keys, plain};
+use super::{
+    Body, Maker, Model, ONE_ZERO, TWO_ONE, Values, ZERO_ONE, first, keys, plain, three_lists,
+};
 
 const DROPS: &str = "Only shown: on this model a change restarts the earbuds or also changes the sound quality. Change \
                      it in the maker's app.";
@@ -22,33 +24,6 @@ const fn shown(what: What, values: Values) -> Offer {
     }
 }
 
-const fn shown_keys(offers: [Offer; 8]) -> [Offer; 8] {
-    let [a, b, c, d, e, f, g, h] = offers;
-    const fn only(offer: Offer) -> Offer {
-        Offer {
-            only_shown: Some(WHOLE),
-            ..offer
-        }
-    }
-    [
-        only(a),
-        only(b),
-        only(c),
-        only(d),
-        only(e),
-        only(f),
-        only(g),
-        only(h),
-    ]
-}
-
-/// One tap, two taps, and three taps or holding, each with a list of its own.
-const fn three_lists(one: Values, two: Values, long: Values) -> [Offer; 8] {
-    let [a, b, _, _, e, f, g, h] = keys(one, long);
-    let [_, _, c, d, ..] = keys(two, long);
-    [a, b, c, d, e, f, g, h]
-}
-
 const fn own(
     names: &'static [&'static str],
     protocol: Protocol,
@@ -56,7 +31,7 @@ const fn own(
     groups: &'static [&'static [Offer]],
 ) -> Model {
     Model {
-        name: names[0],
+        name: first(names),
         maker: Maker::Earfun,
         names,
         protocol,
@@ -175,7 +150,7 @@ static AIR_PRO_5_KEYS: &[Offer] = &keys(ACTIONS_1, ACTIONS_3);
 static AIR_S: &[Offer] = &[plain(What::Noise, NOISE_1), plain(What::GameMode, ONE_ZERO)];
 static AIR_S_KEYS: &[Offer] = &keys(ACTIONS_4, ACTIONS_4);
 static FREE_2S: &[Offer] = &[plain(What::GameMode, ONE_ZERO)];
-static FREE_2S_KEYS: &[Offer] = &three_lists(ACTIONS_5, ACTIONS_6, ACTIONS_7);
+static FREE_2S_KEYS: &[Offer] = &three_lists(ACTIONS_5, ACTIONS_6, ACTIONS_7, None);
 static WAVE_PRO_X: &[Offer] = &[
     plain(What::Noise, NOISE_1),
     plain(What::Cancelling, CANCELLING_4),
@@ -217,7 +192,7 @@ static CLIP_2: &[Offer] = &[
     shown(What::TwoDevices, TWO_ONE),
     plain(What::AutoOff, AUTO_OFF_4),
 ];
-static CLIP_2_KEYS: &[Offer] = &shown_keys(keys(ACTIONS_8, ACTIONS_10));
+static CLIP_2_KEYS: &[Offer] = &three_lists(ACTIONS_8, ACTIONS_8, ACTIONS_10, Some(WHOLE));
 static AIR_PRO_4I: &[Offer] = &[
     plain(What::Noise, NOISE_3),
     plain(What::Cancelling, CANCELLING_5),

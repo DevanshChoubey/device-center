@@ -218,12 +218,10 @@ impl Kind {
         }
         // A Jabra model with a session: its name and the serial port. It wins over Fast Pair,
         // which has less to say; the models known by name only do not.
-        if let Some(model) = jabra_of(device) {
-            return Self::Jabra(model);
-        }
-        // The same for these, whose serial port is anyone's too: the name must match whole.
-        if let Some(model) = earbuds_of(device) {
-            return Self::Earbuds(model);
+        // The same for the other earbuds, whose serial port is anyone's too: the name must match whole.
+        let jabra = jabra_of(device).map(Self::Jabra);
+        if let Some(kind) = jabra.or_else(|| earbuds_of(device).map(Self::Earbuds)) {
+            return kind;
         }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
@@ -531,13 +529,7 @@ impl Kind {
                 vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
                 s
             }
-            Self::Earbuds(model) => {
-                let class = Some(earbuds::class(model));
-                let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), class);
-                s.brand = Some(earbuds::brand(model));
-                earbuds::earbuds_unreadable(&mut s, model, &ReadError::NotConnected);
-                s
-            }
+            Self::Earbuds(model) => earbuds_listed(id, name, model),
             Self::VivoListed(model) => {
                 let mut s = vivo_named(id, name, model);
                 vivo_unsupported(&mut s, model, crate::vivo::nothing_sent(model));
@@ -648,6 +640,15 @@ fn bose_listed(
     } else {
         SettingsSupport::ReadingsOnly
     };
+    s
+}
+
+/// Earbuds of the shared family before they have answered.
+fn earbuds_listed(id: DeviceId, name: Option<String>, model: &earbuds::Model) -> DeviceSnapshot {
+    let class = Some(earbuds::class(model));
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), class);
+    s.brand = Some(earbuds::brand(model));
+    earbuds::earbuds_unreadable(&mut s, model, &ReadError::NotConnected);
     s
 }
 

@@ -9,7 +9,7 @@
 
 use super::super::words::{Choice, Preset, Press, Side, What};
 use super::super::{Offer, Protocol};
-use super::{Body, Maker, Model, ONE_ZERO, Values, plain, press};
+use super::{Body, Maker, Model, ONE_ZERO, Values, first, plain, press};
 
 const RESTARTS: Offer = Offer {
     only_shown: Some("Only shown: a change restarts the earbuds. Change it in the maker's app."),
@@ -57,7 +57,7 @@ const fn onemore(
     groups: &'static [&'static [Offer]],
 ) -> Model {
     Model {
-        name: names[0],
+        name: first(names),
         maker: Maker::OneMore,
         names,
         protocol: Protocol::OneMore,

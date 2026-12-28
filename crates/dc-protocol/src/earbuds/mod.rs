@@ -226,7 +226,7 @@ pub(crate) fn change(
         Protocol::OneMore => onemore::change(offer.what, byte),
         Protocol::Moondrop => moondrop::change(offer.what, byte),
         Protocol::Motorola => motorola::change(offer.what, byte),
-        Protocol::Baseus => baseus::change(offer.what, byte),
+        Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
     }?;
     Some(Ask { command, payload })

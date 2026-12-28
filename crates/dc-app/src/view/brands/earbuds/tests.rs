@@ -87,8 +87,8 @@ fn an_h3_has_the_groups_of_the_mock() {
             ("Device", 1),
         ]
     );
-    // Somebody has changed each of these on a real H3.
-    assert_eq!(footnote, None);
+    // Somebody has changed each of these on a real H3, so the kit's own line is all there is.
+    assert_eq!(footnote.as_deref(), Some(CONFIRMED_NOTE));
 }
 
 #[test]
@@ -180,9 +180,12 @@ fn every_noise_control_of_a_model_is_on_its_strip() {
         let Some(offer) = model.offer(What::Noise) else {
             continue;
         };
-        // 1MORE's have up to eight: those are chips, with the same words.
+        // 1MORE's and Baseus' have strengths or places too, up to eight: a list, with the same words.
         let strip = segments(offer).len() == offer.values.len() && offer.values.len() <= 5;
-        assert_eq!(strip, offer.byte(Choice::Mild).is_none(), "{}", model.name);
+        let list = [Choice::Mild, Choice::Indoor]
+            .iter()
+            .any(|c| offer.byte(*c).is_some());
+        assert_eq!(strip, !list, "{}", model.name);
     }
 }
 

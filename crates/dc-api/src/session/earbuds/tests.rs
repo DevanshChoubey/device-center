@@ -137,11 +137,10 @@ async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
 
 /// The start of an H3's link, 10 ms per question.
 fn h3_start() -> Vec<(u32, String)> {
-    let mut at = 0;
     let mut out = Vec::new();
-    for (command, answer) in H3_SAYS {
-        out.push((at, sent(command, "")));
-        at += 10;
+    for ((command, answer), asked) in H3_SAYS.into_iter().zip((0_u32..).step_by(10)) {
+        let at = asked.saturating_add(10);
+        out.push((asked, sent(command, "")));
         out.push((at, says(command, answer)));
     }
     out
@@ -510,7 +509,11 @@ async fn a_1more_preset_is_changed_and_frames_are_counted() {
 fn race(kind: u8, command: u16, payload: &str) -> String {
     let payload = hex(payload);
     let mut out = vec![0x05, kind];
-    out.extend(u16::try_from(payload.len() + 2).unwrap().to_le_bytes());
+    out.extend(
+        u16::try_from(payload.len().saturating_add(2))
+            .unwrap()
+            .to_le_bytes(),
+    );
     out.extend(command.to_le_bytes());
     out.extend(payload);
     let way = if kind == 0x5A { "out" } else { "in" };

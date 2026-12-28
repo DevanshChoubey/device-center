@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
-use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::edifier::{EdifierReadings, NoiseMode as EdifierNoiseMode};
 use crate::huawei::{self, HuaweiReadings};
 use crate::jabra::{
     EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
@@ -795,22 +795,12 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     } else if let Some(a) = &s.airpods {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
-        r.setting("noise_control", &e.noise_control);
-        // Only some models have these; the others do not list them.
-        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
-            r.setting("sound_mode", &e.sound_mode);
-        }
-        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
-            r.setting("equalizer", &e.equalizer);
-        }
-        if !matches!(e.ldac, Reading::Unsupported { .. }) {
-            r.value("ldac", &e.ldac);
-        }
+        edifier(&mut r, e);
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
     } else if let Some(e) = &s.earbuds {
         for setting in &e.settings {
-            r.setting(&setting.what.key().replace('-', "_"), &setting.reading);
+            r.setting(setting.what.key().replace('-', "_"), &setting.reading);
         }
     } else if let Some(j) = &s.jbl {
         jbl(&mut r, j);
@@ -1012,6 +1002,20 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     );
 }
 
+fn edifier(r: &mut Readings, e: &EdifierReadings) {
+    r.setting("noise_control", &e.noise_control);
+    // Only some models have these; the others do not list them.
+    if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+        r.setting("sound_mode", &e.sound_mode);
+    }
+    if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+        r.setting("equalizer", &e.equalizer);
+    }
+    if !matches!(e.ldac, Reading::Unsupported { .. }) {
+        r.value("ldac", &e.ldac);
+    }
+}
+
 fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("noise_control", &v.noise_control);
     r.setting("noise_cancelling_level", &v.noise_level);
@@ -1024,9 +1028,10 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
 
 impl Json for crate::earbuds::Choice {
     fn json(&self) -> Value {
-        match self {
-            Self::Unknown(raw) => json!({ "unknown": raw }),
-            known => json!(known.key()),
+        if let Self::Unknown(raw) = self {
+            json!({ "unknown": raw })
+        } else {
+            json!(self.key())
         }
     }
 }

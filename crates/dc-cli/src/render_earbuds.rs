@@ -46,8 +46,9 @@ pub(crate) fn confirmed_value(
 }
 
 fn words(choice: Choice) -> String {
-    match choice {
-        Choice::Unknown(raw) => unrecognised(raw),
-        known => known.label(),
+    if let Choice::Unknown(raw) = choice {
+        unrecognised(raw)
+    } else {
+        choice.label()
     }
 }

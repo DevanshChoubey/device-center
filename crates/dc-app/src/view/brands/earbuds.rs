@@ -1,4 +1,4 @@
-//! The settings of SOUNDPEATS, TRUEFREE and `EarFun` devices on their device page: noise control, sound, touch and what is
+//! The settings of the earbuds that `dc_api::earbuds` lists on their device page: noise control, sound, touch and what is
 //! left, each a row of the page kit, made from the list that the model has (`dc_api::earbuds`).
 //!
 //! Which settings and values a model has, their names and why something cannot be changed are dc-api's. A model with no
@@ -194,9 +194,10 @@ fn segments(offer: &Offer) -> Vec<Segment<Choice>> {
 }
 
 fn words(choice: Choice) -> String {
-    match choice {
-        Choice::Unknown(raw) => unrecognised(u32::from(raw)),
-        known => known.label(),
+    if let Choice::Unknown(raw) = choice {
+        unrecognised(u32::from(raw))
+    } else {
+        choice.label()
     }
 }
 

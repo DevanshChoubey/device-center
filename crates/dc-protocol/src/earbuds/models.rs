@@ -158,17 +158,6 @@ pub fn detect(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
         .then_some(model)
 }
 
-const ALL_KEYS: [Key; 8] = [
-    press(Side::Left, Press::Single),
-    press(Side::Right, Press::Single),
-    press(Side::Left, Press::Double),
-    press(Side::Right, Press::Double),
-    press(Side::Left, Press::Triple),
-    press(Side::Right, Press::Triple),
-    press(Side::Left, Press::Hold),
-    press(Side::Right, Press::Hold),
-];
-
 const fn press(side: Side, press: Press) -> Key {
     Key { side, press }
 }
@@ -189,17 +178,41 @@ const fn plain(what: What, values: Values) -> Offer {
 
 /// The eight gestures of a pair of earbuds. The first list is for one and two taps, the second for three and for holding.
 const fn keys(short: Values, long: Values) -> [Offer; 8] {
-    let [a, b, c, d, e, f, g, h] = ALL_KEYS;
+    three_lists(short, short, long, None)
+}
+
+/// The eight gestures: one tap, two taps, and three taps or holding, each with a list of its own.
+const fn three_lists(
+    one: Values,
+    two: Values,
+    long: Values,
+    only_shown: Option<&'static str>,
+) -> [Offer; 8] {
+    const fn key(side: Side, by: Press, values: Values, only_shown: Option<&'static str>) -> Offer {
+        Offer {
+            what: What::Key(press(side, by)),
+            values,
+            only_shown,
+        }
+    }
     [
-        plain(What::Key(a), short),
-        plain(What::Key(b), short),
-        plain(What::Key(c), short),
-        plain(What::Key(d), short),
-        plain(What::Key(e), long),
-        plain(What::Key(f), long),
-        plain(What::Key(g), long),
-        plain(What::Key(h), long),
+        key(Side::Left, Press::Single, one, only_shown),
+        key(Side::Right, Press::Single, one, only_shown),
+        key(Side::Left, Press::Double, two, only_shown),
+        key(Side::Right, Press::Double, two, only_shown),
+        key(Side::Left, Press::Triple, long, only_shown),
+        key(Side::Right, Press::Triple, long, only_shown),
+        key(Side::Left, Press::Hold, long, only_shown),
+        key(Side::Right, Press::Hold, long, only_shown),
     ]
+}
+
+/// The name that a model is shown with: the first of its list, which is never empty (a test reads them all).
+const fn first(names: &'static [&'static str]) -> &'static str {
+    match names {
+        [name, ..] => name,
+        [] => "",
+    }
 }
 
 const fn peats(
@@ -209,7 +222,7 @@ const fn peats(
     groups: &'static [&'static [Offer]],
 ) -> Model {
     Model {
-        name: names[0],
+        name: first(names),
         maker: Maker::Soundpeats,
         names,
         protocol: Protocol::Soundpeats,

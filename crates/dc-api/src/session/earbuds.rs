@@ -93,6 +93,10 @@ enum Stage {
     OtherModel,
 }
 
+/// What an earbud told of its battery; `None` inside is its own "not known".
+#[derive(Debug, Clone, Copy)]
+struct RoleLevel(Option<u8>);
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -112,7 +116,7 @@ struct Session {
     write: Option<Write>,
     /// Which earbud leads, and the levels of the leading one and the other.
     leader: Option<Side>,
-    roles: [Option<Option<u8>>; 2],
+    roles: [Option<RoleLevel>; 2],
     /// How many frames were sent on this link.
     sequence: u16,
     /// Some of the first questions are still open.
@@ -371,7 +375,7 @@ impl Session {
                 }
                 Heard::Role { leads, level } => {
                     let [first, other] = &mut self.roles;
-                    *if *leads { first } else { other } = Some(*level);
+                    *if *leads { first } else { other } = Some(RoleLevel(*level));
                     self.by_role(freshness);
                 }
                 Heard::Battery(cell) => self.battery(*cell, freshness),
@@ -408,7 +412,7 @@ impl Session {
             Side::Right => [Part::Right, Part::Left],
         };
         for (part, level) in parts.into_iter().zip(self.roles) {
-            if let Some(level) = level {
+            if let Some(RoleLevel(level)) = level {
                 let charging = None;
                 self.battery(
                     Cell {

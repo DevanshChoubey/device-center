@@ -111,7 +111,7 @@ impl Session {
                     what: feature(what),
                 });
             }
-        };
+        }
         let now = self.clock.now();
         let mut begun = false;
         self.readings(|e| {

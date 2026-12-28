@@ -53,12 +53,10 @@ pub(super) fn heard(frame: &Frame) -> Vec<Heard> {
     vec![one]
 }
 
-pub(super) fn change(what: What, byte: u8) -> Option<Vec<u8>> {
-    if what != What::Noise {
-        return Some(vec![byte]);
+pub(super) fn change(what: What, byte: u8) -> Vec<u8> {
+    match (what, byte) {
+        (What::Noise, OFF | TRANSPARENCY) => vec![byte, NO_SCENE],
+        (What::Noise, scene) => vec![1, scene],
+        (_, byte) => vec![byte],
     }
-    Some(match byte {
-        OFF | TRANSPARENCY => vec![byte, NO_SCENE],
-        scene => vec![1, scene],
-    })
 }

@@ -1,7 +1,7 @@
 //! 1MORE.
 //!
 //! derived-upstream: PairFree 67877f47, `docs/1more/PROTOCOL.md` sections 2 to 4, which read 1MORE's apps and name their
-//! classes, with what a real PistonBuds PRO Q30 answered in its issues 58 and 63.
+//! classes, with what a real `PistonBuds` PRO Q30 answered in its issues 58 and 63.
 
 use dc_core::Part;
 

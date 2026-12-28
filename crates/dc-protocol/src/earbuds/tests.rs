@@ -490,8 +490,8 @@ fn a_motorola_answer_and_a_report_say_the_same() {
 proptest! {
     #[test]
     fn no_bytes_make_a_panic(bytes in prop::collection::vec(any::<u8>(), 0..80), at in 0_usize..200) {
-        let models: Vec<_> = all().collect();
-        let m = models[at % models.len()];
+        let models = all().count();
+        let m = all().nth(at.checked_rem(models).unwrap()).unwrap();
         for frame in Decoder::new(m.protocol).push(&bytes) {
             let _ = heard(m, &frame);
         }

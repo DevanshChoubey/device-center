@@ -182,7 +182,6 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                 let read = question(m.protocol, offer.what).unwrap().command;
                 let payload = match (m.protocol, offer.what) {
                     (Protocol::Soundpeats, What::Cancelling | What::Ambient) => vec![0, *byte, 1],
-                    (Protocol::Soundpeats | Protocol::EarfunGaia, _) => vec![0, *byte],
                     (Protocol::Motorola, What::Noise) => match byte {
                         0 => vec![0, 0],
                         1 => vec![1, 1],
@@ -203,7 +202,9 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     (Protocol::Technics, What::Ambient) => vec![0, *byte, *byte],
                     (Protocol::Technics, What::Equalizer) => vec![0, 0, 0, *byte],
                     (Protocol::Technics, What::AutoOff) => vec![0, u8::from(*byte > 0), *byte],
-                    (Protocol::Technics, _) => vec![0, *byte],
+                    (Protocol::Soundpeats | Protocol::EarfunGaia | Protocol::Technics, _) => {
+                        vec![0, *byte]
+                    }
                 };
                 let raw = super::super::frame::assemble(m.protocol, read, &payload, 0).unwrap();
                 let frames = Decoder::new(m.protocol).push(&raw);
