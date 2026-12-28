@@ -8,7 +8,7 @@
 //! derived-upstream, facts only: G-Helper `ddece35f` (GPL-3.0) for the models and their questions, libratbag `f77322f9` (MIT) and
 //! ratbag-python `cd6146e1` (MIT), which are by one author and count once, `RIGStats` `0cc3106d` (MIT), which reads ASUS Gear Link,
 //! `phifogg/squire-gear` `b1062ce2` (MIT), which recorded two mice and Armoury Crate, and `OpenRGB` `04aeccb4` (GPL-2.0-or-later) for the
-//! lights. Which model rests on what: [`models`] and `docs/input-id-audit.md`, "ASUS ROG and TUF".
+//! lights. Which model rests on what: `models.rs` and `docs/input-id-audit.md`, "ASUS ROG and TUF".
 
 mod battery;
 mod models;
