@@ -18,6 +18,10 @@ const HEADSET = {
   db: v => `${+v > 0 ? "+" : ""}${+v} dB`,
   mic: (value, min, max) => ({ type: "slider", key: "miclevel", title: "Microphone level", value, min, max, words: v => `${v} of ${max}` }),
   calls: () => ({ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "0", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }),
+  /* Noise control of the later Arctis: one level for each of the two. */
+  arctisNoise: (f, ambient) => [{ ...HEADSET.inzone.noise(), options: [["off", "off", "Off"], ["ambient", "transparency", "Ambient sound"], ["nc", "nc", "Noise cancelling"]] },
+    { type: "choice", key: "cancel", title: "Noise cancelling level", value: "2", options: [["1", "Low"], ["2", "Medium"], ["3", "High"]], locked: f("noise") === "nc" ? "" : "Only while noise cancelling is on" },
+    { ...ambient, locked: f("noise") === "ambient" ? "" : "Only while ambient sound is on" }],
   /* An equalizer: one slider for each band, up to most decibels. They are long, so these groups come last. One line while nothing was read. */
   unread: () => ["offnew", "noanswer", "failed", "noaccess"].includes(fv("kit.dongle")) || fv("kit.state") === "reading",
   bands: (key, gains, most, locked = "", names = ["32 Hz", "64 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"], step = 0.5) =>
@@ -60,6 +64,25 @@ KIT.brand({
         { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "60"]), { type: "value", title: "Battery in the base", value: "Full" }] },
         { title: "Set on the headset", rows: [{ type: "value", title: "Noise control", value: "Noise cancelling" }, { type: "value", title: "Ambient sound level", value: "5 of 10" }, { type: "value", title: "Microphone", value: "On" }] },
         { title: "Equalizer in the headset", rows: HEADSET.bands("eq", [3, 2, 0, 0, -1.5, 0, 0, 1, 2, 0], 10, f("preset") === "4" ? "" : "Only while the equalizer is on Custom", ["31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"]) }] }) },
+    /* It says all but the rows of try-it.js, which are below its page. */
+    { id: "hselite", name: "SteelSeries Arctis Nova Pro Omni", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
+      parts: HEADSET.one(87),
+      page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these changes on this model yet. A change counts only when the headset confirms it.`, groups: [
+        { title: "Noise control", rows: HEADSET.arctisNoise(f, { type: "slider", key: "ambient", title: "Ambient sound level", value: 5, min: 1, max: 10, words: v => `${v} of 10` }) },
+        { title: "Microphone", rows: [{ type: "slider", key: "mutelight", title: "Light of the muted microphone", value: 10, min: 1, max: 10, words: v => `${v} of 10` }] },
+        { title: "Calls", rows: [HEADSET.calls()] },
+        { title: "When it is switched on", rows: [{ type: "switch", key: "startbt", title: "Bluetooth", value: "on" }] },
+        { title: "Screen of the base", note: HEADSET.once, rows: [{ type: "slider", key: "bright", title: "Brightness", value: 10, min: 1, max: 10, words: v => `${v} of 10` },
+          { type: "choice", key: "dark", title: "Goes dark after", value: "5", options: [["0", "Never"], ["1", "1 minute"], ["2", "5 minutes"], ["3", "10 minutes"], ["4", "15 minutes"], ["5", "30 minutes"], ["6", "60 minutes"]] },
+          { type: "choice", key: "homescreen", title: "Shows", value: "1", options: [["0", "Detailed"], ["1", "Simple"]] }] },
+        { title: "Power", rows: [HEADSET.timer("10", ["0", "1", "5", "10", "15", "30", "60"]), { type: "value", title: "Battery in the base", value: "64 %" }] },
+        { title: "Set on the headset", rows: [{ type: "value", title: "Microphone", value: "On" }] }] }) },
+    { id: "hsgamebuds", name: "SteelSeries Arctis GameBuds", model: "Earbuds with a USB dongle", brand: "SteelSeries", cls: "earbuds", dongle: true, tone: "#e8743b",
+      parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 78 }],
+      page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these changes on this model yet. A change counts only when the headset confirms it.`, groups: [
+        { title: "Noise control", rows: HEADSET.arctisNoise(f, { type: "choice", key: "ambient", title: "Ambient sound level", value: "6", options: [["3", "Low"], ["6", "Medium"], ["10", "High"]] }) },
+        { title: "In the ear", rows: [{ type: "switch", key: "wear", title: "In-ear detection", sub: "Over Bluetooth, what plays is paused when you take an earbud out", value: "on" }] },
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] }] }) },
     { id: "hsg933", name: "Logitech G933", model: "Headset with a USB dongle", brand: "Logitech", cls: "headphones", dongle: true, tone: "#2f9bd6",
       parts: HEADSET.one(null, { word: "High" }),
       page: () => ({ groups: [
@@ -192,6 +215,8 @@ KIT.brand({
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
     "headset-nova-pro": ["Nova Pro Wireless: own equalizer, line-out, screen", { dev: "hsnovapro" }],
     "headset-nova-pro-preset": ["Nova Pro Wireless: a preset, so the bands are locked", { dev: "hsnovapro", f: { preset: "1" } }],
+    "headset-nova-omni": ["Nova Pro Omni: some settings can only be sent", { dev: "hselite" }],
+    "headset-gamebuds": ["GameBuds: two batteries, noise control", { dev: "hsgamebuds" }],
     "headset-g933": ["G933: equalizer in the headset, lights", { dev: "hsg933" }],
     "headset-charging": ["Charging", { dev: "hsnovacharging" }],
     "headset-side-wait": ["Sidetone waiting", { dev: "hsnova", f: { side: "1>3" } }],

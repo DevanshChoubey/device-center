@@ -1223,6 +1223,9 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
 - **Equalizer in the headset**, "Equalizer for Bluetooth", "Equalizer of the microphone": last on the page, a slider for each band with its frequency as the title and its gain in dB. An equalizer that was not read is one dash row, not ten.
   On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
 - **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
+- **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
+- **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`) has more of these
+  rows; rows of one group share its title.
 - Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
 
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
