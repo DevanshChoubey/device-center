@@ -210,6 +210,25 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Lights of the charging dock | low | no | device | the dock is a device of its own |
 | Pairing, firmware, factory reset | low | no; `protocol/input/mchose/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
+### Armoury Crate and Gear Link (ASUS ROG and TUF mice)
+
+By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "ASUS ROG and TUF".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| DPI stages | high | yes on 21 models; `protocol/input/asus/values.rs` | device | on 9 the sources count the steps differently; not tried by us |
+| Choosing the stage in use | medium | on 5 models; `protocol/input/asus/models.rs` | device | one source for the others |
+| Polling rate, straight lines | high | yes on 32 and 30 models; `protocol/input/asus/values.rs` | device | the Pugio: the sources disagree |
+| Debounce | medium | yes on 23 models; `protocol/input/asus/values.rs` | device | the newest have none in ASUS' app |
+| Sleep, with the low battery warning as it was | high | on 5 models; `protocol/input/asus/values.rs` | device | one source for the others |
+| Lift-off | medium | on 2 models, with the surface as it was; `protocol/input/asus/values.rs` | device | the usual command also undoes the surface |
+| Choosing or calibrating a surface | low | no; `protocol/input/asus/report.rs` | device | calibration is left out on purpose |
+| Lights: steady, breathing, all colours, reacting, brightness | medium | yes on 28 models; `protocol/input/asus/values.rs` | device | rainbow and comet belong to all zones together and have no row |
+| Profile in use | medium | yes on 22 models; `protocol/input/asus/values.rs` | device | on some the sources disagree how many there are |
+| Buttons and keys on them | high | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | not built yet; two sources and a recording exist |
+| Angle tuning, acceleration, zone mode, motion sync | low | no | device | no row, or one source |
+| Pairing, firmware, factory reset | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
 ### VIA
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

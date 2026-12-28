@@ -1080,6 +1080,7 @@ impl Dialog for Talk {
             not_tried: not_tried(self.model, &self.all),
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

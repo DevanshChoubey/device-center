@@ -168,6 +168,7 @@ impl Known {
             | Family::CorsairNxp
             | Family::Atk
             | Family::Mchose
+            | Family::Asus
             | Family::Wooting
             | Family::MchoseHe => false,
             Family::Via => true,

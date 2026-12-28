@@ -1925,6 +1925,117 @@ up to two seconds (O).
 Reset (`11 0B`, `0105`, page 0 `C0`, page 1 `0D`), the profile switches, game mode, macros, names, the button commands above, and anything on FF0B, which is for the
 firmware. Mice whose firmware is being replaced (`2023:F012`, `F016`, `F018`, `F021`, `F023`, `F025`) are not in the list of models.
 
+## ASUS ROG and TUF
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of ASUS. The code is in `crates/dc-protocol/src/input/asus/`: ids and what each mouse has in
+`models.rs`, the commands and the never-sent list with a link beside each in `mod.rs`, what may follow a command in `report.rs`.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| R | [dvalfrid/rigstats 0cc3106d](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), lines 1530-1960: a reading of ASUS Gear Link (gearlink.asus.com), its module for the Harpe Ace Aim Lab Edition (1A94), with the names of its functions; and what its author changed on that mouse | MIT | official, and a real device |
+| S | [phifogg/squire-gear b1062ce2](https://github.com/phifogg/squire-gear/blob/b1062ce2452e43c6ea640c5b8ac5c36c5f3143c2/protocol.json): recordings of a Keris II Origin, of what Armoury Crate sent to it, and a user's report of a Harpe II Ace | MIT | real devices |
+| G | [seerge/g-helper ddece35f](https://github.com/seerge/g-helper/tree/ddece35f5cb3b19b46ad88db1e06d3db036f511f/app/Peripherals/Mouse): all models | GPL-3.0 | ordinary |
+| L | [libratbag f77322f9](https://github.com/libratbag/libratbag/tree/f77322f9c8fa3d6ef27685628a5bed8080954ac9) (`src/asus.c`, `data/devices/asus-*`) and [ratbag-python cd6146e1](https://github.com/kyokenn/ratbag-python/tree/cd6146e17fb4438619b22f53e875a982a279dd31), which rogdrv uses. The driver of both is by one author, so they are **one** source | MIT | ordinary |
+| O | [OpenRGB 04aeccb4](https://github.com/CalcProgrammer1/OpenRGB): interfaces, usage page, lights | GPL-2.0-or-later | ordinary |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/asus-harpe-ace-mini.md): a Harpe Ace Mini by cable and receiver. Its table of other models is taken from G, L and O and is no source | AGPL-3.0 | a real device |
+| 1 | One model each, on a real one: [rogdrv-web ba6b9300](https://github.com/AriseFX/rogdrv-web) (1A72, GPL-3.0), [ChakramXControl fccef07f](https://github.com/RhoninSeiei/ChakramXControl) (1A18, MIT), [keris-control c9584422](https://github.com/Nonempirical/keris-control) (1B16, no licence), [rog-harpe-mac b089491e](https://github.com/SHD-ISAC/rog-harpe-mac) (1A94, MIT), [rog-mouse-battery 0e2874cd](https://github.com/BillyNeverDies/rog-mouse-battery) (197F, MIT), [rog-battery-monitor 533807ed](https://github.com/Darkdragon14/rog-battery-monitor) (1979, MIT), [rog-keris-configurator 738ee84c](https://github.com/awazakh/rog-keris-configurator) (1A68, MIT), [asus-md301-indicator b4cd0843](https://github.com/lukileczo/asus-md301-indicator) (1CD3, MIT) | | real devices; their commands are mostly from G or L |
+
+Facts only were taken; no code.
+
+### How a mouse is recognised
+
+Vendor 0B05, a listed product id, the interface of that model, on it a collection FF01:0001 with an output report of 64 bytes without a number (behind the two receivers of several mice: numbers 1 and 3, 63 bytes), nothing on that
+interface that is not the maker's own, and an answer that repeats the question. An answer `FF AA` is a mouse that sleeps or does not know the question: never a level.
+
+- **The Omni receiver (1ACE)** carries a mouse and a keyboard. It is asked what it has (`A0 00`, report 1), and only then the mouse (report 3), if it is one we know. The keyboard (report 2) is never asked, not even for its battery.
+- **The SpeedNova 8K receiver (1AD0)** comes with the Harpe II Ace and the Harpe II Extreme Edition 20, which count their DPI differently. It does not say which one it has, so only the battery is shown. By cable the Harpe II Ace has its settings.
+- **Not listed:** 189E, which OpenRGB has for two different mice, and every id of a mouse while its firmware is being replaced (such as 1A93).
+
+**Linux:** these mice have a rule. The interface numbers no reports (G and L send them without a number, S and `rog-mouse-battery` saw it on Linux), so it has only one input report, the answers. The receivers' interface 2 has three
+collections, all the maker's own (S, `CLAUDE.md` 321, `docs/more-devices.md` 259). The mouse also says there by itself which of its **buttons** is pressed (`12 01`) and that its profile changed. Device Center does not take those for answers and
+keeps none; another program with access could see them, as it can the mouse itself. That no key of a keyboard behind the Omni receiver comes on report 2 of this interface is what S and R saw, and not proven.
+
+### What is offered
+
+"yes": others changed it on a real one of this model. "yes\*": two separate sources agree for this model, and nobody is known to have tried it; the app and `dcx` say so. `r`: its own receiver. `o`: its number behind the Omni receiver.
+
+| Mouse | Ids | Battery | DPI stages | Stage colours | Rate | Debounce | Straight lines | Sleep | Lift-off | Lights | Profile in use |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ROG Keris II Origin | 1C0C, 1C0E o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | yes | yes | yes |
+| ROG Harpe II Ace | 1C69 | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | yes | no |
+| ROG Harpe Ace Aim Lab Edition | 1A92, 1A94 r, 1A94 o | percent | 100 to 36000 by 50 | yes | yes | yes\* | yes | yes\* | yes | yes | yes |
+| ROG Harpe Ace Mini | 1B63, 1B65 o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | no | yes |
+| ROG Keris II Ace | 1B16, 1B18 o, 1B1A o | percent | no | no | yes | no | no | yes | no | yes | no |
+| ROG Gladius III Wireless AimPoint | 1A70, 1A72 r, 1A72 o | percent | 100 to 36000 by 50 | yes | yes | yes | yes | no | no | yes | yes |
+| ROG Keris Wireless AimPoint | 1A66, 1A68 r, 1A68 o, 1A6A o | percent | 100 to 36000 by 50\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Chakram X | 1A18, 1A1A r | percent | 100 to 36000 by 50 | no | yes\* | yes\* | yes\* | no | no | yes | yes |
+| ROG Strix Impact III Wireless | 1AD7 o | percent from 5 [1] | 100 to 36000 by 50\* | no | yes\* | no | yes\* | no | no | no | yes\* |
+| ROG Strix Impact III | 1A88 | none | 100 to 12000 by 50\* | no | yes\* | no | yes\* | no | no | yes\* | yes\* |
+| ROG Spatha X | 1977, 1979 r | percent | 100 to 19000 by 50\* | no | yes\* | no | yes\* | no | no | yes\* | yes\* |
+| TUF Gaming Mini Wireless Hatsune Miku Edition | 1C56, 1C57 r | percent from 5 [1] | 100 to 12000 by 50\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Gladius III | 197B | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius III Wireless | 197D, 197F r | percent | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Keris Wireless | 195E, 1960 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Keris | 195C | none | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Chakram | 18E3, 18E5 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Chakram Core | 1958 | none | 100 to 16000 by 100\* | no | yes\* | no | yes\* | no | no | yes\* | no |
+| ROG Gladius II Core | 18DD | none | 200 to 6200 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius II Origin | 1877 | none | 100 to 12000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Gladius II Origin PNK LTD | 18CD | none | 100 to 12000 by 100\* | no | yes\* | yes\* | yes\* | no | no | no | yes\* |
+| ROG Gladius II | 1845 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius II Wireless | 18A0 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Pugio | 1846 | none | 100 to 7200 by 50\* | no | no | no | no | no | no | yes\* | yes\* |
+| ROG Pugio II | 1906, 1908 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact | 1847 | none | 100 to 5000 by 50\* | no | yes\* | yes\* | no | no | no | yes\* | no |
+| ROG Strix Impact II | 18E1 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact II Electro Punk | 1956 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact II Wireless | 1947, 1949 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Carry | 18B4 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | no | no |
+| TUF Gaming M3 | 1910 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| TUF Gaming M3 Gen II | 1A9B | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| TUF Gaming M4 Air | 1A03 | none | no | no | yes\* | no | yes\* | no | no | no | yes\* |
+| ROG Keris II Origin (KJP) | 1D4C, 1D4E o | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ROG Keris Wireless EVA Edition | 1A57, 1A59 r | quarters | no | no | no | no | no | no | no | no | no |
+| ROG Harpe Ace Extreme | 1B67, 1B68 o, 1B69 o | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ROG Gladius III Wireless AimPoint EVA-02 Edition | 1B0A, 1B0C r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TUF Gaming M4 Wireless | 19F4 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TX Gaming Mouse | 1A8D r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TX Gaming Mouse Mini | 1AF3, 1AF5 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| SmartO Mouse MD200 | 1A24 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ProArt Mouse MD301 | 1CD3 r, 1CD5 | percent | no | no | no | no | no | no | no | no | no |
+| ROG SpeedNova 8K receiver | 1AD0 r | percent | no | no | no | no | no | no | no | no | no |
+
+1. Only G says that this mouse counts in percent, and its older sisters count quarters. So 1 to 4 is shown as "not known".
+
+"Quarters": the mouse knows only four steps, and the app shows 25, 50, 75 or 100 %.
+
+Where a cell says "no", one of these is the reason:
+
+- **The sources disagree.** DPI: L counts it in steps of 50 and G in steps of 100, or the other way round, on the Gladius III, Gladius II, Pugio II, Strix Impact II (also Electro Punk and Wireless), TUF M3 and TUF M4 Air. The stage in use is read in
+  two places on the Strix Carry, and counted from 0 or 1 on the TUF M3 Gen II, so their DPI stages are left out. The rate and straight lines of the Pugio are written in different fields. How many profiles there are, or where the one in use is, differs on the
+  Gladius II Origin, Chakram, Chakram Core, TUF Mini, TUF M3 Gen II and Strix Carry. A trial would prove nothing: they disagree on how the value is read, too.
+- **One source.** Sleep: only G has it for most models. The stage in use, except on the first four and the Chakram X: `dcx` and the app say that it is chosen with the button on the mouse (a Keris Wireless refused that command, `dum1pr0/keris-ctl` `11497ce3`). The number of stages, except on the Keris II Origin and Harpe II Ace. Every
+  setting of the last ten.
+- **Lights.** Of the Harpe Ace Mini and Strix Impact III Wireless, whose one light has the number 0, 1 or 3 by source. A Harpe II Ace did not keep it as 1, and did as 0. Of the Gladius II Origin PNK LTD, whose light has two colours. Rainbow, comet and battery colour are shown as "other" and never sent.
+- **Angle tuning, acceleration, motion sync, zone mode:** there is no row for them yet, or one source. Motion sync of the Harpe II Ace has only G.
+
+What a change holds beside the setting goes back as it was read: the colour of a stage, the low battery warning, the kind of battery and the light when it is full with the sleep time, the direction and speed of a light. A changed setting is read back first, and only then stored
+(`50 03`). That command stores everything the mouse has at that moment, also what another program changed and did not store.
+
+**Lift-off** goes with the surface that was chosen in ASUS' app (`51 35`). G writes the surface as "none" and so undoes it; R and S write it back as it was read, as ASUS' own programs do. The same command with other values starts a calibration, so the guard lets
+only two forms through: a surface from ASUS' list, and none at all. Where the mouse says that it was calibrated by hand, the row is only shown.
+
+### Never sent
+
+Factory reset (`50 04`), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
+tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after another and stayed broken, also after a reset and new firmware.
+
+### Not known
+
+Whether the usage 0001 is right on the older models (O and G only say the page), how often a change can be stored, and whether a rate above 1000 Hz works with the booster on a Harpe Ace Aim Lab Edition: it is offered from two sources and was seen on a Keris II Ace.
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.

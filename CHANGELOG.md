@@ -3,6 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
+  straight lines, sleep, lift-off distance, lights and the profile in use. The colour of a stage, the low battery warning and the surface chosen in ASUS' app stay as they are. Where the sources disagree a setting is left out; which mouse has what is in
+  [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. Not checked on a real device.
+
 ## 0.1.31
 
 Magnetic keys of five more makers, several keys at once, second jobs for keys such as last key wins (Snap Tap), and settings that change while a game runs. We tried

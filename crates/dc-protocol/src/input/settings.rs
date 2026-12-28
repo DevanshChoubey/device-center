@@ -10,7 +10,7 @@ use dc_core::{ReadError, Timestamp};
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
 use super::trial::{Opened, Trial};
 use super::{
-    Exchange, Family, Kind, Model, Plug, atk, corsair, logitech, mchose, razer, rongyuan,
+    Exchange, Family, Kind, Model, Plug, asus, atk, corsair, logitech, mchose, razer, rongyuan,
     steelseries, via,
 };
 
@@ -32,6 +32,24 @@ pub struct Settings {
     /// What the device itself says can be changed without being stored, and how. What is known of its model is in
     /// [`super::unstored`]. Only [`read`] fills it.
     pub unstored: Vec<(InputField, Unstored)>,
+    /// The resolutions of its stages can be changed, but which stage is used only with the button on the mouse.
+    pub stage_by_button: bool,
+}
+
+impl Settings {
+    /// Whether `wanted` is another stage than the one in use, which this mouse does not take ([`Self::stage_by_button`]).
+    #[must_use]
+    pub fn moves_stage(&self, wanted: &InputSetting) -> bool {
+        let InputSetting::DpiStages(wanted) = wanted else {
+            return false;
+        };
+        let mut values = self.values.iter();
+        let now = values.find_map(|(_, value)| match value {
+            Ok(InputSetting::DpiStages(now)) => Some(now.active),
+            _ => None,
+        });
+        self.stage_by_button && now != Some(wanted.active)
+    }
 }
 
 /// Talks with one device about its settings.
@@ -140,6 +158,7 @@ pub fn glance(
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -158,6 +177,7 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Via => Some(Box::new(via::Read::new())),
         Family::Atk => Some(atk::settings::read(model)),
         Family::Mchose => mchose::settings::read(model),
+        Family::Asus => asus::settings::read(model),
         Family::Wooting | Family::MchoseHe => None,
     }
 }
@@ -184,6 +204,7 @@ pub fn change(
         Family::Corsair | Family::Wooting | Family::MchoseHe => None,
         Family::Atk => atk::settings::change(model, known, setting),
         Family::Mchose => mchose::settings::change(model, setting),
+        Family::Asus => asus::settings::change(model, known, setting),
     }
 }
 
@@ -204,6 +225,7 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => Vec::new(),
     };
@@ -229,6 +251,7 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::Wooting
         | Family::MchoseHe => None,
         Family::Mchose => mchose::left_out(model),
+        Family::Asus => asus::left_out(model),
     }
 }
 
@@ -242,6 +265,7 @@ pub fn is_lit(model: &Model, name: &str) -> bool {
         // By its receiver nothing of a keyboard can be changed, and no light of a mouse is known.
         Family::RongYuan => model.kind == Kind::Keyboard && model.plug == Plug::Cable,
         Family::SteelSeries => steelseries::settings::is_lit(model),
+        Family::Asus => asus::is_lit(model),
         Family::Logitech => logitech::is_lit(name),
         Family::Via => true,
         Family::Corsair

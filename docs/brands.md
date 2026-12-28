@@ -22,6 +22,8 @@ Upstream means BudsLink (`maniacx/BudsLink`), pinned at `c7d169b`. Paths below a
 receiver on Windows and Linux; on macOS only the VXE R1 NK by its cable, because the others send the keys of their buttons together with their settings. On Linux a helper program
 that the `.deb` installs asks them. **MCHOSE** mice (Supported, Untested): battery on all listed ones, settings on most and buttons on some, by cable and by receiver on Windows and macOS. On Linux
 the helper program asks most of them and the app itself some; the A7e and two receivers are not opened there ([popular-mice.md](popular-mice.md#mchose)).
+New on 2026-12-28: **ASUS ROG and TUF** mice (Supported, Untested), by cable, by their own receiver and by the ROG Omni receiver, on Linux, Windows and macOS: 42 models with their name and, where they have one, their battery; 33 of them with settings, by
+model DPI stages, polling rate, debounce, straight lines, sleep, lift-off, lights and the profile in use ([input-id-audit.md](input-id-audit.md#asus-rog-and-tuf)).
 
 ## Status values
 

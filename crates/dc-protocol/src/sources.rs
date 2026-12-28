@@ -24,6 +24,11 @@ pub struct Official {
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
     Official {
+        starts: "https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md",
+        app: "ASUS Gear Link (gearlink.asus.com)",
+        place: "its page /view/6804 for the ROG Harpe Ace Aim Lab Edition: setDPI, switchDPI, setPollingRate, setProfile, setPowerConfig and setCalibration",
+    },
+    Official {
         starts: "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md",
         app: "Razer Synapse 4 and the firmware 1.03.00 of the Huntsman V3 Pro",
         place: "the module 678 (1532:02A6) of Synapse, and the handlers of class 02 in the firmware",

@@ -163,6 +163,21 @@ by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of 
 5. The number of stages stays as it is, and there is no button to change it.
 6. The time after which its radio sleeps, 10 seconds to 4 minutes. The A9 Ultimate+ with the numbers 1,39 shows no sleep time.
 
+## ASUS ROG and TUF
+
+Added 2026-12-28, for Linux, Windows and macOS, by cable, by their own receiver and by the ROG Omni receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#asus-rog-and-tuf). Not tried by us.
+
+| Mouse | Can Armoury Crate go? |
+| --- | --- |
+| ROG Keris II Origin | Nearly: battery, DPI, rate, sleep, lift-off, lights, profiles. Not the buttons |
+| ROG Harpe Ace Aim Lab Edition | The same, and debounce |
+| ROG Harpe Ace Mini | DPI, rate, sleep, profiles. Not the light, the buttons and lift-off |
+| ROG Harpe II Ace | With the cable: DPI, rate to 8000 Hz, sleep, light. By its receiver only the battery: the receiver does not say which of two mice it has |
+| ROG Gladius III Wireless AimPoint, Chakram X, Keris Wireless AimPoint | DPI, rate, debounce, lights, profiles. Not sleep, buttons and lift-off |
+| ROG Keris II Ace | Battery, rate, sleep, light. Not the DPI |
+| Older ROG and TUF mice | Rate, debounce and lights on most, DPI on about half |
+| TUF M4 Wireless, Harpe Ace Extreme, ProArt MD301 and others | Battery only |
+
 ## MCHOSE
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the

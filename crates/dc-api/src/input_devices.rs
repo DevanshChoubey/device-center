@@ -1017,6 +1017,8 @@ mod tests;
 #[cfg(test)]
 mod tests_apex;
 #[cfg(test)]
+mod tests_asus;
+#[cfg(test)]
 mod tests_atk;
 #[cfg(test)]
 mod tests_depth;

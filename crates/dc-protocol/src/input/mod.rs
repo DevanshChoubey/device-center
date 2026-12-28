@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::headsets::descriptor::Descriptor;
 
+pub mod asus;
 pub mod atk;
 pub mod corsair;
 pub mod extras;
@@ -65,6 +66,8 @@ pub enum Family {
     Atk,
     /// MCHOSE mice ([`mchose`]).
     Mchose,
+    /// ASUS ROG and TUF mice ([`asus`]).
+    Asus,
     /// Wooting keyboards with the ARM firmware ([`wooting`]).
     Wooting,
     /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
@@ -274,6 +277,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(corsair::nxp::MODELS)
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
+        .chain(asus::MODELS)
         .chain(wooting::MODELS)
         .chain(mchose_he::MODELS)
 }
@@ -299,6 +303,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Via
             | Family::Atk
             | Family::Mchose
+            | Family::Asus
             | Family::Wooting
             | Family::MchoseHe,
             _,
@@ -313,6 +318,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Razer => razer::has_battery(model),
         Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
+        Family::Asus => asus::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
         Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
     }
@@ -340,6 +346,7 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -359,6 +366,7 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -378,6 +386,7 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -405,6 +414,7 @@ pub fn tells_how_deep(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Via
+        | Family::Asus
         | Family::Mchose => false,
     }
 }
@@ -424,6 +434,7 @@ pub fn rule_comes_along(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Via
+        | Family::Asus
         | Family::Mchose => false,
     };
     released || !tells_how_deep(model)
@@ -443,6 +454,7 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::CorsairNxp
         | Family::Via
         | Family::Mchose
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => ask(model),
     }
@@ -462,6 +474,7 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -480,6 +493,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Via => Box::new(via::Battery::new()),
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
+        Family::Asus => Box::new(asus::Battery::new(model)),
         Family::Wooting => Box::new(wooting::Battery),
         Family::MchoseHe => Box::new(mchose_he::Battery),
     }
