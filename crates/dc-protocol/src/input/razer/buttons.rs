@@ -165,8 +165,14 @@ impl Mouse {
     fn kept(&self) -> &'static [u8] {
         match self.kind {
             Kind::Mouse => BOTH,
+            Kind::Keyboard(_) if self.second.is_open() => BOTH,
             Kind::Keyboard(_) => ONE,
         }
+    }
+
+    /// Whether a copy of `keys` can be from before the second layer of this keyboard was read.
+    fn may_be_older(&self, keys: &[RawKey]) -> bool {
+        self.kind != Kind::Mouse && !keys.iter().any(|k| k.layer == HELD)
     }
 
     /// Whether the mouse may lack buttons of the table.
@@ -327,13 +333,13 @@ pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
             let one = |k: &&Mouse| k.kind == Kind::Keyboard(length) && k.answers(transaction);
             let mut ones = KEYBOARDS.iter().filter(one);
             let allowed = if id == GET_KEY {
-                ones.any(|k| k.has(position)) && *block == [0; 7]
+                ones.any(|k| k.kept().contains(&layer) && k.has(position)) && *block == [0; 7]
             } else {
-                ones.any(|k| k.can_change(position)) && can_write_key(*block)
+                ones.any(|k| k.changes(layer) && k.can_change(position)) && can_write_key(*block)
             };
             // What a key does now is asked of those whose keys are only shown, and never set.
             let now = id == GET_KEY && profile == LIVE;
-            (stored(profile) || now) && layer == NORMAL && allowed && built
+            (stored(profile) || now) && allowed && built
         }
         _ => false,
     };
@@ -352,7 +358,12 @@ pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -
     let Some(mouse) = of_layout(layout) else {
         return false;
     };
-    let mut all = mouse.places(mouse.kept());
+    let kept = if mouse.may_be_older(keys) {
+        ONE
+    } else {
+        mouse.kept()
+    };
+    let mut all = mouse.places(kept);
     let fits = match mouse.profile {
         Profile::Asked(_) => stored(profile) && have.eq(all),
         // In the same order, and without those it does not have.
@@ -361,6 +372,27 @@ pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -
         Profile::Now => false,
     };
     fits && mouse.can_click(keys)
+}
+
+/// What `now` has of the second layer, when the copy `keys` is from before it was read. Without another copy that says something
+/// else, nothing of ours changed it.
+pub(in crate::input) fn second_layer(
+    layout: Layout,
+    keys: &[RawKey],
+    now: &[RawKey],
+    others: &[&[RawKey]],
+) -> Vec<RawKey> {
+    if !of_layout(layout).is_some_and(|m| m.may_be_older(keys)) {
+        return Vec::new();
+    }
+    let above = |keys: &[RawKey]| -> Vec<RawKey> {
+        let keys = keys.iter().filter(|k| k.layer == HELD);
+        keys.copied().collect()
+    };
+    let new = above(now);
+    let told = others.iter().map(|o| above(o));
+    let same = told.filter(|o| !o.is_empty()).all(|o| o == new);
+    if same { new } else { Vec::new() }
 }
 
 /// Sets one place in `keys`, which has every place.
@@ -523,9 +555,10 @@ enum Job {
 
 impl Job {
     /// Which layers are read. A change is of the normal one where the other is not changed, and a mouse can take a
-    /// tenth of a second for each button.
+    /// tenth of a second for each button. What a copy does not have does not go back.
     fn layers(&self, mouse: &Mouse) -> &'static [u8] {
         match self {
+            Self::Restore { backup } if mouse.may_be_older(backup) => ONE,
             Self::Change { .. } if mouse.changes(HELD) => BOTH,
             Self::Read if mouse.layout.is_some() => mouse.kept(),
             Self::Restore { .. } => mouse.kept(),

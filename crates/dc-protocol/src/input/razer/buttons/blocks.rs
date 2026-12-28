@@ -200,6 +200,8 @@ pub(super) fn decode_key(block: Block) -> KeyAction {
                 KeyAction::Function(MouseFunction::Computer(*k))
             })
         }
+        // A key code of nothing, which the maker's app leaves where Fn and a key do nothing.
+        [2, 2, 0, 0, 0, 0, 0] => KeyAction::Off,
         // A keyboard has no resolution and no wheel of its own to choose them for.
         [6, ..] => KeyAction::Other(OtherAction::Dpi),
         [0x0E, ..] => KeyAction::Other(OtherAction::Repeat),

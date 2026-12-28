@@ -1,4 +1,5 @@
-//! Which keys each Razer keyboard has. Only the normal layer is read and changed.
+//! Which keys each Razer keyboard has. What they do while Fn is held, the second layer, is read and changed on those where a
+//! real one was seen with it; the others have the same commands by one list alone (`Couiz/rztray` 6518c4db).
 //!
 //! The numbers are the positions of the first PC keyboards, the same on each of these. Who read and changed which
 //! keyboard: `docs/research/input/remapping.md`.
@@ -118,7 +119,9 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(10),
         id: None,
         tried: true,
-        second: Second::Kept,
+        // OpenRazerProfiler d7ac6710, docs/PROTOCOLO.md lines 68 to 70: both layers were read, and written back, on a real one; its
+        // page for them was not tried (line 135).
+        second: Second::NotTried,
         buttons: HUNTSMAN,
     },
     Mouse {
@@ -128,14 +131,16 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(80),
         id: None,
         tried: true,
-        second: Second::Kept,
+        // evansekai/uncoil 46055f5e, docs/PROTOCOL.md lines 322 to 328: Fn and P changed on a real one.
+        second: Second::Tried,
         buttons: keys![],
     },
     // Huntsman Mini. BlackWidow V3 Mini HyperSpeed: cable, receiver.
     keyboard(&[0x0257], 10, NOT_TRIED, HUNTSMAN_MINI),
     keyboard(&[0x0258, 0x0271], 10, NOT_TRIED, BLACKWIDOW_MINI),
-    // BlackWidow V3 Pro, cable.
-    keyboard(&[0x025A], 10, TRIED, FULL),
+    // BlackWidow V3 Pro, cable. Couiz/rztray 6518c4db, docs/protocol.md section 3.7: its author's own one; no line says that the second layer
+    // was written.
+    keyboard(&[0x025A], 10, TRIED, FULL).with_second(Second::NotTried),
     // DeathStalker V2 Pro and its Tenkeyless: cable, receiver.
     keyboard(&[0x0292, 0x0290], 10, NOT_TRIED, FULL),
     keyboard(&[0x0298, 0x0296], 10, NOT_TRIED, NO_NUMBERS),

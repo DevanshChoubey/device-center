@@ -231,7 +231,13 @@ They do not name each other.
 - **How many bytes** the new ones announce: 10, as RT and RP do; 80 on the V4 ones, as UN.
 - **By receiver** the transaction id is 9F (O, RT), by cable 1F.
 - As on the other keyboards: Fn is never written, the keyboard's own map must agree with our table, no macro and no mouse button.
-  Only the normal layer of the stored profile in use is read, kept and changed.
+  Of the stored profile in use only the normal layer is read, kept and changed, but for the next point.
+- **What a key does while Fn is held** (since 2026-12-28): the third byte is 1. On the **02B3**: UN changed Fn and P of a real one, `02/0D 01 1A 01 02 02 00 46`, read it back and has the
+  way back, `02 02 00 00` (46055f5e, `docs/PROTOCOL.md` L275 and L322-L328, `tools/reference/obm_set_fnp.py`). On the **026C**: RP read both layers and wrote them back with this
+  command on a real one (d7ac6710, `docs/PROTOCOLO.md` L68-L70), and did not try its page for Fn (L135). On the **025A**: RT's author has a real one and their app has both layers
+  (6518c4db, `docs/protocol.md` 3.7); no line says that the second was written. So on the last two the page says that nobody is known to have tried it. **Not** on the others: only RT's list
+  has it for them. A key code of nothing (`02 02 00 00`) is shown as "nothing" and can go back. Functions of the firmware (`11 ..`), such as the light keys, cannot go back and stay.
+  A copy made before this has only the normal layer; the next reading adds the second, unless another copy of such a keyboard says something else.
 
 ### Razer keyboards that stay as they are
 

@@ -521,7 +521,12 @@ pub(super) fn layer(offer: &KeyOffer) -> Option<u16> {
 /// What is printed on a key, as the service names it; `None` when that is not known.
 fn print(offer: &KeyOffer) -> Option<&str> {
     match layered(&offer.name) {
-        Some((_, rest)) => rest.split_once(": ").map(|(_, label)| label),
+        Some((_, rest)) => match rest.split_once(": ") {
+            Some((_, label)) => Some(label),
+            None if rest.starts_with("row ") => None,
+            // A device whose first layer has the names alone.
+            None => Some(rest),
+        },
         None if offer.name == BESIDE_ENTER || offer.name == BESIDE_Z => None,
         None => Some(&offer.name),
     }
@@ -543,6 +548,7 @@ fn in_words(print: &str) -> String {
 /// The name of a key in words. Without its layer: the page shows one at a time.
 pub(super) fn full_name(offer: &KeyOffer) -> String {
     match layered(&offer.name) {
+        Some((_, rest)) if known(rest).is_some() => in_words(rest),
         Some((_, rest)) => {
             let mut letters = rest.chars();
             letters.next().map_or_else(String::new, |first| {

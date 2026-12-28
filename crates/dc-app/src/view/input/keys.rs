@@ -873,8 +873,14 @@ impl<'a> Told<'a> {
         }
     }
 
-    /// The line under the layers of a mouse: a keyboard has its own ways to them.
+    /// The line under the layers of a mouse, and of a keyboard whose second one is that of its Fn key: others have their own ways
+    /// to them.
     fn layer_note(&self) -> Option<String> {
+        let offers = || self.keys.offers.iter().map(names::layer);
+        let of_fn = offers().any(|l| l.is_none()) && offers().any(|l| l == Some(2));
+        if of_fn && word(self.s) == "keyboard" {
+            return Some("Layer 2 is what the keys do while the Fn key is held.".to_owned());
+        }
         let held = KeyAction::Function(MouseFunction::LayerHeld);
         let has = self.keys.functions.contains(&MouseFunction::LayerHeld);
         let mut does = self.keys.map.value()?.keys.iter();

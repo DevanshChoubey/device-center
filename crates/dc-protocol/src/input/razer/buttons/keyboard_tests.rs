@@ -36,6 +36,8 @@ fn at(ms: i64) -> Timestamp {
 struct Keyboard {
     model: &'static Model,
     keys: std::collections::BTreeMap<u8, Block>,
+    /// The same while the Fn key is held.
+    above: std::collections::BTreeMap<u8, Block>,
     profile: u8,
     writes: Vec<Vec<u8>>,
     /// Holds this instead of what is written.
@@ -59,13 +61,23 @@ impl Keyboard {
                     printed::usage(name).map_or([0x11, 1, 1, 0, 0, 0, 0], types),
                 )
             });
+        let keys: std::collections::BTreeMap<u8, Block> = keys.collect();
         Self {
             model,
-            keys: keys.collect(),
+            above: keys.clone(),
+            keys,
             profile: 1,
             writes: Vec::new(),
             stubborn: None,
             silent: false,
+        }
+    }
+
+    fn layer(&mut self, layer: u8) -> &mut std::collections::BTreeMap<u8, Block> {
+        match layer {
+            0 => &mut self.keys,
+            1 => &mut self.above,
+            other => panic!("layer {other}"),
         }
     }
 
@@ -75,19 +87,14 @@ impl Keyboard {
         match u16::from_be_bytes([frame[CLASS], frame[ID]]) {
             PROFILE => answer[ARGS] = self.profile,
             GET_KEY => {
-                assert_eq!(
-                    (frame[LENGTH], frame[8], frame[10]),
-                    (length, self.profile, 0)
-                );
-                answer[11..18].copy_from_slice(&self.keys[&frame[9]]);
+                assert_eq!((frame[LENGTH], frame[8]), (length, self.profile));
+                answer[11..18].copy_from_slice(&self.layer(frame[10])[&frame[9]]);
             }
             SET_KEY => {
-                assert_eq!(
-                    (frame[LENGTH], frame[8], frame[10]),
-                    (length, self.profile, 0)
-                );
+                assert_eq!((frame[LENGTH], frame[8]), (length, self.profile));
                 let block = frame[11..18].try_into().unwrap();
-                self.keys.insert(frame[9], self.stubborn.unwrap_or(block));
+                let block = self.stubborn.unwrap_or(block);
+                self.layer(frame[10]).insert(frame[9], block);
                 self.writes.push(frame[8..18].to_vec());
                 if self.silent {
                     return Vec::new();
@@ -290,13 +297,22 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     assert!(passes(SET_KEY, 10, args(1, 30, 0, a)));
     assert!(passes(SET_KEY, 80, args(5, 30, 0, a)));
     assert!(passes(GET_KEY, 10, args(1, 30, 0, [0; 7])));
-    // No profile that is stored, no key there, Fn, the other layer, a length nobody used, a key only the other has.
+    // What the key does while Fn is held, of those of which that is changed.
+    for (length, key) in [(10, 30), (80, 30)] {
+        assert!(passes(SET_KEY, length, args(1, key, 1, a)));
+        assert!(passes(GET_KEY, length, args(1, key, 1, [0; 7])));
+    }
+    // No profile that is stored, no key there, Fn, no such layer, a length nobody used, a key only the other has. While Fn is
+    // held: Fn itself, no profile that is stored, the menu key, which among the long ones only others have.
     for (length, wrong) in [
         (10, args(0, 30, 0, a)),
         (10, args(6, 30, 0, a)),
         (10, args(1, 14, 0, a)),
         (10, args(1, 59, 0, a)),
-        (10, args(1, 30, 1, a)),
+        (10, args(1, 30, 2, a)),
+        (10, args(1, 59, 1, a)),
+        (10, args(0, 30, 1, a)),
+        (80, args(1, 129, 1, a)),
         (11, args(1, 30, 0, a)),
         (80, args(1, 127, 0, a)),
     ] {
@@ -432,4 +448,118 @@ fn a_key_changes_the_profile_and_puts_the_computer_to_sleep() {
         );
         assert_eq!(refused.err(), Some(NotChanged::NotPossible), "{none:?}");
     }
+}
+
+fn above(position: u8) -> KeyPosition {
+    KeyPosition::in_layer(1, position)
+}
+
+// derived-upstream: evansekai/uncoil 46055f5e, docs/PROTOCOL.md lines 275 and 322 to 328, and tools/reference/obm_set_fnp.py: Fn+P of a real
+// BlackWidow V4 Pro 75% was 02 02 00 00, became Print Screen with exactly these bytes, and went back.
+#[test]
+fn what_a_key_does_while_fn_is_held_is_changed_and_put_back() {
+    let mut keyboard = Keyboard::new(0x02B3);
+    keyboard.above.insert(26, [2, 2, 0, 0, 0, 0, 0]);
+    keyboard.above.insert(76, [0x11, 1, 0x4C, 0, 0, 0, 0]);
+    let before = (keyboard.keys.clone(), keyboard.above.clone());
+    let mut backup = keyboard.backup();
+    let print = stroke(0, 0x46);
+    let talk = change(keyboard.model, 0, &mut backup, above(26), print, at(0)).unwrap();
+    let KeyOutcome::Confirmed(reading) = keyboard.run(talk) else {
+        panic!("not confirmed");
+    };
+    assert_eq!(keyboard.writes, [[1, 26, 1, 2, 2, 0, 0x46, 0, 0, 0]]);
+    assert_eq!(keyboard.keys, before.0, "the key alone types what it did");
+    assert_ne!(
+        reading.map.action(above(26)),
+        reading.map.action(KeyPosition(26))
+    );
+    let offer = |p| reading.offers.iter().find(|o| o.position == p).unwrap();
+    assert_eq!(offer(above(26)).name, "Layer 2, P");
+    // A function of the firmware could not be put back.
+    let refused = change(
+        keyboard.model,
+        0,
+        &mut backup,
+        above(76),
+        KeyChange::Off,
+        at(5_000),
+    );
+    assert_eq!(refused.err(), Some(NotChanged::NoWayBack));
+    let talk = restore(keyboard.model, 0, &mut backup, at(10_000)).unwrap();
+    assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!((keyboard.keys, keyboard.above), before);
+}
+
+#[test]
+fn an_empty_key_does_nothing_and_can_be_put_back() {
+    let empty = [2, 2, 0, 0, 0, 0, 0];
+    assert_eq!(decode_key(empty), KeyAction::Off);
+    assert!(can_write_key(empty));
+}
+
+// Real keyboards of these three took a change of this layer or gave it whole; for the others one list says so.
+#[test]
+fn the_second_layer_is_of_the_keyboards_with_a_real_one_behind_it() {
+    for product in products() {
+        let mut keyboard = Keyboard::new(product);
+        let mut backup = keyboard.backup();
+        let has = [0x026C, 0x02B3, 0x025A].contains(&product);
+        let layers = backup.keys().iter().any(|k| k.layer == 1);
+        assert_eq!(layers, has, "{product:04X}");
+        let off = KeyChange::Off;
+        let talk = change(keyboard.model, 0, &mut backup, above(30), off, at(0));
+        assert_eq!(talk.is_ok(), has, "{product:04X}");
+        if let Ok(talk) = talk {
+            let KeyOutcome::Confirmed(reading) = keyboard.run(talk) else {
+                panic!("not confirmed: {product:04X}");
+            };
+            // Somebody wrote this layer of a BlackWidow V4 Pro 75%.
+            assert_eq!(reading.layer_not_tried, product != 0x02B3);
+        }
+        // Never Fn itself, in neither layer.
+        for place in [KeyPosition(59), above(59)] {
+            let talk = change(keyboard.model, 0, &mut backup, place, off, at(9_000));
+            assert!(talk.is_err(), "{product:04X}");
+        }
+    }
+}
+
+#[test]
+fn a_copy_from_before_the_second_layer_gets_it_from_the_next_reading() {
+    let mut keyboard = Keyboard::new(0x026C);
+    keyboard.above.insert(30, [9, 1, 0x82, 0, 0, 0, 0]);
+    let new = keyboard.backup();
+    let mut json = serde_json::to_value(&new).unwrap();
+    let keys = json["keys"].as_array_mut().unwrap();
+    keys.retain(|k| k["layer"] == 0);
+    let old: KeyBackup = serde_json::from_value(json).unwrap();
+    assert_ne!(old, new);
+    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, 0, (0, 0)).unwrap()) else {
+        panic!("not read");
+    };
+    // Without it nothing is changed there, and the first layer goes back alone.
+    let mut lone = old.clone();
+    let talk = change(
+        keyboard.model,
+        0,
+        &mut lone,
+        above(2),
+        KeyChange::Off,
+        at(0),
+    );
+    assert_eq!(talk.err(), Some(NotChanged::BadBackup));
+    keyboard.keys.insert(2, [0; 7]);
+    let talk = restore(keyboard.model, 0, &mut lone, at(5_000)).unwrap();
+    assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
+    // The first reading adds it.
+    let mut whole = old.clone();
+    assert!(whole.lacks(&reading) && whole.complete(&reading, &[]));
+    assert_eq!(whole, new);
+    assert!(!whole.lacks(&reading));
+    // Another copy of such a keyboard says that it was something else: then nobody knows.
+    keyboard.above.insert(30, [0; 7]);
+    let other = keyboard.backup();
+    assert!(!old.clone().complete(&reading, &[&other]));
+    assert!(old.clone().complete(&reading, &[&new]));
 }
