@@ -1475,6 +1475,13 @@ Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in
 - **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
 Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
 
+**More rows of Logitech (2026-12-28).** Rows of the kit in groups that are there already, each only for a device that says it has the setting. Nothing here looks new:
+- **Keys:** "The keys are for", a choice of the systems the keyboard itself names; "Switch off Caps Lock", "… Insert", "… the Windows key" and so on, one switch for each key the keyboard
+  names, with "On: the key does nothing." The group says that a change can be lost when the keyboard is switched off.
+- **Lighting:** "Light stays on, hands away", "… hands near" and "… on the cable", each a choice of times. The usual time of the keyboard and the one it has are among them.
+- **Buttons:** "Vibration" of an MX Master 4: Off, Subtle, Low, Medium, High, as in the maker's app.
+Scenes `in-office-off`, `-off-wait`, `-off-failed`, `in-office-shakes`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row

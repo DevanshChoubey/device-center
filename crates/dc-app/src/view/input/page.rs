@@ -2,7 +2,8 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
-    KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    KeySystems, KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, Offer,
+    WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -421,6 +422,7 @@ fn is_light(field: InputField) -> bool {
             | InputField::Brightness(_)
             | InputField::KeyLight
             | InputField::KeysLit
+            | InputField::LitFor(_)
     )
 }
 
@@ -513,12 +515,21 @@ impl Rows<'_> {
                     all(&[
                         InputField::Debounce,
                         InputField::FnKeysFirst,
+                        InputField::KeySystem,
                         InputField::ArrowSwap,
-                        InputField::Layers,
+                        InputField::RapidAllTheWay,
+                        InputField::Haptics,
                     ]),
+                    all(&LockKey::ALL.map(InputField::KeyOff)),
+                    all(&[InputField::Layers]),
                 ]
                 .concat(),
-                lost(|f| f == InputField::Debounce),
+                lost(|f| {
+                    matches!(
+                        f,
+                        InputField::Debounce | InputField::KeyOff(_) | InputField::RapidAllTheWay
+                    )
+                }),
             ),
             ("Movement", movement, None),
             (
@@ -653,6 +664,18 @@ impl Rows<'_> {
                 "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other \
                  way round."
             }
+            InputField::KeyOff(_) => "On: the key does nothing.",
+            InputField::KeySystem => {
+                "Some keys do something else on each system. Choose the one of this computer."
+            }
+            InputField::LitFor(LitWhile::HandsAway | LitWhile::HandsNear) => {
+                "Counts from the last key you press"
+            }
+            InputField::LitFor(LitWhile::Charging) => "Counts from the last key, while it charges",
+            InputField::Haptics => "How strongly the mouse shakes when it tells you something.",
+            InputField::RapidAllTheWay => {
+                "A key with rapid trigger goes on with it until you let it go all the way. Off: only below its depth."
+            }
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
                 "Each profile has its own settings, such as DPI and lights. This page shows the \
@@ -742,11 +765,17 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::ThumbWheelReversed)
             }
             InputField::FnKeysFirst => self.switch(field, title, InputSetting::FnKeysFirst),
+            InputField::KeyOff(key) => {
+                let on = |on| InputSetting::KeyOff(key, on);
+                self.switch(field, title, on)
+            }
+            InputField::RapidAllTheWay => self.switch(field, title, InputSetting::RapidAllTheWay),
             InputField::OnboardProfiles => self.switch(field, title, InputSetting::OnboardProfiles),
             InputField::Profile if self.word == "mouse" => self
                 .mouse_profiles(&offer.limits, title.clone())
                 .unwrap_or_else(|| self.number(offer, title)),
             InputField::PollingRate
+            | InputField::LitFor(_)
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::Debounce
@@ -754,9 +783,11 @@ impl Rows<'_> {
             | InputField::Profile
             | InputField::Light(_)
             | InputField::Layers
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::PointerSpeed
             | InputField::WheelStage
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::KeyLight
             | InputField::Brightness(_) => self.number(offer, title),
@@ -793,6 +824,7 @@ impl Rows<'_> {
             | InputField::WheelStage
             | InputField::KeyLight
             | InputField::PollingRate
+            | InputField::LitFor(_)
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::Debounce
@@ -807,13 +839,16 @@ impl Rows<'_> {
             | InputField::DpiStart
             | InputField::LiftOff
             | InputField::SmartReel
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
             | InputField::WheelAcceleration
             | InputField::StraightLines
@@ -822,6 +857,7 @@ impl Rows<'_> {
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::Brightness(_) => false,
         };
@@ -1050,7 +1086,12 @@ impl Rows<'_> {
         }))
     }
 
-    fn switch(&self, field: InputField, title: String, to: fn(bool) -> InputSetting) -> InputRow {
+    fn switch(
+        &self,
+        field: InputField,
+        title: String,
+        to: impl Fn(bool) -> InputSetting,
+    ) -> InputRow {
         let stand = self.stand(field, Names::Nothing);
         let on = stand.shown == Some(to(true));
         InputRow::Kit(Row::Switch(Switch {
@@ -1152,6 +1193,9 @@ impl Rows<'_> {
         zones.sort_unstable();
         let mut rows = self.rows(InputField::KeyLight);
         rows.extend(self.rows(InputField::KeysLit));
+        for state in LitWhile::ALL {
+            rows.extend(self.rows(InputField::LitFor(state)));
+        }
         if !zones.is_empty() {
             let zones = zones.into_iter().map(|zone| self.zone(zone));
             rows.push(InputRow::Lights(zones.collect()));
@@ -1412,6 +1456,9 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::SleepAfter => Some(InputSetting::SleepAfter(value)),
         InputField::Sleep(timer) => Some(InputSetting::Sleep(timer, value)),
         InputField::PointerSpeed => Some(InputSetting::PointerSpeed(value)),
+        InputField::LitFor(state) => Some(InputSetting::LitFor(state, value)),
+        InputField::KeySystem => Some(InputSetting::KeySystem(KeySystems(value))),
+        InputField::Haptics => small().map(InputSetting::Haptics),
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
@@ -1433,8 +1480,10 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::RippleControl
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
@@ -1448,11 +1497,14 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
         InputSetting::LiftOff(height) => Some(height.number()),
         InputSetting::KeyLight(light) => light.number(),
+        InputSetting::KeySystem(systems) => Some(systems.0),
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
+        | InputSetting::LitFor(_, v)
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
+        | InputSetting::Haptics(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
@@ -1471,8 +1523,10 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::RippleControl(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
@@ -1487,6 +1541,12 @@ fn label(setting: &InputSetting) -> String {
     match setting {
         InputSetting::PollingRate(rate) => rate.to_string(),
         InputSetting::WheelStage(stage) => stage.to_string(),
+        // The names of the maker's app.
+        InputSetting::Haptics(0) => "Off".to_owned(),
+        InputSetting::Haptics(25) => "Subtle".to_owned(),
+        InputSetting::Haptics(45) => "Low".to_owned(),
+        InputSetting::Haptics(60) => "Medium".to_owned(),
+        InputSetting::Haptics(100) => "High".to_owned(),
         InputSetting::KeyLight(light) => match light {
             KeyLight::Automatic => "Automatic".to_owned(),
             KeyLight::Level(0) => "Off".to_owned(),
@@ -1494,7 +1554,7 @@ fn label(setting: &InputSetting) -> String {
             KeyLight::ByHand(_) | KeyLight::SwitchedOff => rows::words(setting),
         },
         InputSetting::Profile(p) => u16::from(*p).saturating_add(1).to_string(),
-        InputSetting::SleepAfter(s) => rows::time_words(*s),
+        InputSetting::SleepAfter(s) | InputSetting::LitFor(_, s) => rows::time_words(*s),
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
@@ -1503,8 +1563,10 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
+        | InputSetting::KeyOff(_, on)
         | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::RapidAllTheWay(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
@@ -1515,12 +1577,14 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::Debounce(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)
         | InputSetting::Light(..)
         | InputSetting::Layers(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Brightness(..) => rows::words(setting),
     }

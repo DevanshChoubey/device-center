@@ -6,8 +6,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, KeyLight, Limits, NEVER_FREED, Offer,
-    WheelMode,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, KeyLight, KeySystems, Limits,
+    LitWhile, LockKey, NEVER_FREED, Offer, WheelMode,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -299,6 +299,104 @@ fn a_change_of_one_of_the_three_that_was_not_confirmed_says_what_it_still_is() {
     }
 }
 
+/// An MX Keys S that names three keys to switch off, one of which is off, and three systems.
+fn switched_off() -> InputSnapshot {
+    let key = |key, on| {
+        let offer = Offer {
+            kept: false,
+            ..can(InputField::KeyOff(key), Limits::Fixed)
+        };
+        (offer, InputSetting::KeyOff(key, on))
+    };
+    let times = Limits::Choices(vec![5, 10, 15, 30, 60, 180, 300, 600, 1800, 7200]);
+    let lasts = |state, seconds| {
+        let offer = can(InputField::LitFor(state), times.clone());
+        (offer, InputSetting::LitFor(state, seconds))
+    };
+    let systems = Limits::Choices(vec![0x0100, 0x6000, 0x1400]);
+    let all = [
+        (
+            can(InputField::FnKeysFirst, Limits::Fixed),
+            InputSetting::FnKeysFirst(false),
+        ),
+        key(LockKey::CapsLock, false),
+        key(LockKey::Insert, true),
+        key(LockKey::Windows, false),
+        (
+            can(InputField::KeySystem, systems),
+            InputSetting::KeySystem(KeySystems(0x0100)),
+        ),
+        lasts(LitWhile::HandsAway, 15),
+        lasts(LitWhile::HandsNear, 30),
+        lasts(LitWhile::Charging, 300),
+    ];
+    office("Logitech MX Keys S", Kind::Keyboard, &all)
+}
+
+fn shaking(percent: u8) -> InputSnapshot {
+    let choices = Limits::Choices(vec![0, 25, 45, 60, 100]);
+    let offer = can(InputField::Haptics, choices);
+    let all = [(offer, InputSetting::Haptics(percent))];
+    office("Logitech MX Master 4", Kind::Mouse, &all)
+}
+
+// derived-doc: the texts are the mock's (design/mock/logitech-office.js, scenes in-office-off and in-office-shakes).
+#[test]
+fn keys_are_switched_off_and_the_light_gets_its_times() {
+    let (rig, _) = page(switched_off());
+    let texts = [
+        "The keys are for",
+        "macOS, iOS",
+        "Switch off Caps Lock",
+        "Switch off the Windows key",
+        "On: the key does nothing.",
+        "A change here can be lost when it is switched off.",
+        "Light stays on, hands away",
+        "Light stays on, on the cable",
+        "15 seconds",
+        "120 minutes",
+    ];
+    shows("off", &rig, &texts);
+    let near = InputSetting::LitFor(LitWhile::HandsNear, 600);
+    for (name, asks) in [
+        (
+            "Switch off Caps Lock",
+            InputSetting::KeyOff(LockKey::CapsLock, true),
+        ),
+        (
+            "Switch off Insert",
+            InputSetting::KeyOff(LockKey::Insert, false),
+        ),
+        (
+            "The keys are for: macOS, iOS",
+            InputSetting::KeySystem(KeySystems(0x6000)),
+        ),
+        ("Light stays on, hands near: 10 minutes", near.clone()),
+    ] {
+        let (mut rig, fake) = page(switched_off());
+        rig.click(name);
+        assert_eq!(fake.sets(), [asks], "{name}");
+    }
+    let (rig, _) = page(failed(switched_off(), near));
+    let shown = painted(&rig);
+    let still = shown.iter().any(|t| t.contains("Still 30 seconds."));
+    assert!(still, "{shown:?}");
+}
+
+#[test]
+fn a_mouse_shakes_as_strongly_as_it_is_asked_to() {
+    let (mut rig, fake) = page(shaking(60));
+    let texts = ["Vibration", "Off", "Subtle", "Low", "Medium", "High"];
+    shows("shakes", &rig, &texts);
+    rig.click("Vibration: Off");
+    assert_eq!(fake.sets(), [InputSetting::Haptics(0)]);
+    // One that the maker's app does not have: no option is chosen, and it is said.
+    let (rig, _) = page(shaking(47));
+    let shown = painted(&rig);
+    let said = |t: &String| t.contains("Vibration: 47%. No option is selected.");
+    assert!(shown.iter().any(said), "{shown:?}");
+}
+
 #[test]
 fn a_wheel_another_program_has_is_only_shown() {
     let (rig, _) = page(master(16, true));
@@ -362,6 +460,8 @@ fn the_pages_match_their_snapshots() {
         ("input_office_force", holding(50), 780.0),
         ("input_office_lit", switched(true), 780.0),
         ("input_office_quick", quick(true), 780.0),
+        ("input_office_off", switched_off(), 1240.0),
+        ("input_office_shakes", shaking(60), 780.0),
     ];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, s, height) in &scenes {

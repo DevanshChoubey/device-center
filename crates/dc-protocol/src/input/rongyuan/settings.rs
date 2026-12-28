@@ -250,6 +250,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         InputField::PollingRate
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::LitFor(_)
         | InputField::SleepAfter
         | InputField::Wheel
         | InputField::WheelAcceleration
@@ -258,11 +259,13 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::DpiStart
         | InputField::LiftOff
         | InputField::OnboardProfiles
+        | InputField::KeySystem
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
         | InputField::SmartReel
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
@@ -270,9 +273,11 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => false,
     }
 }
@@ -305,6 +310,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::Brightness(_)
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::LitFor(_)
         | InputField::SleepAfter
         | InputField::Wheel
         | InputField::WheelAcceleration
@@ -313,11 +319,13 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
         | InputField::SmartReel
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
@@ -325,9 +333,11 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => None,
     }
 }
@@ -436,6 +446,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::Brightness(..)
         | InputSetting::Profile(_)
         | InputSetting::Sleep(..)
+        | InputSetting::LitFor(..)
         | InputSetting::SleepAfter(_)
         | InputSetting::Debounce(_)
         | InputSetting::PollingRate(_)
@@ -449,11 +460,13 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::Layers(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
@@ -461,9 +474,11 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_) => return Err(()),
     };
     unless(new == old, wire::set_light(new))
