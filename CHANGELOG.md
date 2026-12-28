@@ -3,7 +3,10 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.31
+
+Magnetic keys of five more makers, several keys at once, second jobs for keys such as last key wins (Snap Tap), and settings that change while a game runs. We tried
+none of it on a real device. Update the app and `dcx` together.
 
 ### Added
 
