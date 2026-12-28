@@ -270,7 +270,7 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 |---|---|---|---|---|---|
 | 05:84 | 05:04 | profile in use | the answer and the change: number 1 to 5 | one of the list below | S, F; U read it |
 | 00:81 | never | firmware, only where something can be tried | answer: its two numbers | | O `razerchromacommon.c`, S `PARITY.md` L77 |
-| 05:81 | never | profiles it has | answer: the most there can be, then the number of each | | S, F, H |
+| 05:81 | never | profiles it has | answer: the most there can be (of a keyboard: how many there are), then the number of each | | S, F, H |
 | 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
 | 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
@@ -282,10 +282,29 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
 | 15:80 | 15:00 | wheel stage, Naga V2 Pro alone | profile, stage from 1 | 1 to 6, profile 1 alone | not on this one: RTX, RZX |
+| 02:B0 | 02:30 | wheel with three modes, Naga V3 Pro alone | profile, 0 steps, 1 free, 2 fine steps | 0 to 2, profile 1 alone | not on this one: below, "Added 2026-12-28" |
+| 0B:94 | 0B:14 | rotation of the sensor, Viper V3 Pro and V4 Pro | 1, 0 or 1, degrees as a signed byte | -44 to 44; 0 is sent as off | the same |
+| 0B:90 | 0B:10 | dynamic sensitivity, the same | 1, 0 or 1 | 0, 1 | the same |
+| 0B:91 | 0B:11 | its curve, the same | 1, 0 classic, 1 natural, 2 jump | 0 to 2 | the same |
+| 07:95 | 07:15 | three lamps of the receiver, Viper V4 Pro alone | one byte for each: 0 off, 1 battery, 2 connection, 3 polling rate, 4 DPI stage | 0 to 4 | the same |
+| 17:83 | 17:03 | small screen, BlackWidow V4 Pro 75% alone | percent | 0 to 100 | the same |
 | 02:A0 | 02:20 | rapid trigger all the way, Huntsman V3 with analog keys | profile 0 alone, 0 or 1 | 0, 1 | not on this one: below, "Analog keys" |
 | 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
 | 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
 
+- **Added 2026-12-28** (`razer/plain.rs`). FN is MatthewSaintBull/freenapse 29577169 (MIT), RT Couiz/rztray 6518c4db (MIT), UN justinthevoid/uncoil 46055f5e (GPL-3.0), O openrazer d2ef6275.
+  - **Rotation and dynamic sensitivity**: FN `FEATURES.md` L253-L254 with a real Viper V3 Pro, RT `docs/protocol.md` L342-L349 with a real Viper V4 Pro. `01 00 F6` was read: off, with -10 degrees kept; it is shown as "not turned", and 0 is sent as `01 00 00`. A curve of one's own (mode 3,
+    `0B:13`) is not made and not chosen: with one, the row says that the value is not known. Not on other mice: FN saw many refuse the questions (00AA among them), also some that RT lists.
+  - **Wheel with three modes**: UN `docs/PROTOCOL.md` L128, written to and put back on a real 00E8 (firmware 1.01), read on both. RT (L497, from data) would first send `15:0B`, the modes its button goes through; UN did not, and it worked. The Basilisk V4 Pro (00E2, 00E3) is only on RT's list.
+  - **Three lamps of a receiver**: O `razerchromacommon.c` L1711-L1734 (there for 00BF), RT L481-L482 through the receiver of a real Viper V4 Pro, so on 00E6 alone. **One lamp** (`07:90`, `07:10`, transaction id FF): O L1642-L1668 and FN L275, but neither says that it was seen on a real one: not sent.
+  - **Small screen**: UN L391 has `17:03` from the log of the maker's app, and read 100 with `17:83` from its own keyboard; RT L524 the same. Nobody says whether it stays without power, so the page says that it can be lost.
+  - **Profile of a keyboard** (05:81, 05:84, 05:04): 026C by xp3z41x/OpenRazerProfiler d7ac6710 `docs/PROTOCOLO.md` L60-L61, which also saw the lights and keys follow; 0266 by easyrazer 695830eb `huntsman-v2-analog/protocol.md` L51-L60; 025A and 025C by RT L400-L412. All on real ones. The
+    list of a keyboard begins with how many profiles there are, not how many there can be. No profile is made, deleted or reset. The V3 Pro family lists six; its source only reads the one in use: not changed.
+  - **More effects of the keys** (`razer/lighting.rs`). Bytes behind profile and light: two colours in turn `02 02 00 02 rgb rgb`; a wave the other way `04 02 28`; stars `07 xx S 00`; breathing in colours of its own `02 xx 00 00`; a ring around a key `06 00 28 01 rgb`.
+    The first two are the same in O (`razerkbd_driver.c` L2510-L2590, L3554-L3700), RT L431-L440, xp3z41x/OpenRazerProfiler d7ac6710 (**RP**, `docs/PROTOCOLO.md` L88-L101) and easyrazer 695830eb (**ER**, `huntsman-v2-analog/protocol.md` L157-L170): on all 45 ids that have a wave. **xx differs:** for breathing 0 in O and ER, 3 in RT and RP;
+    for stars 0 in O, ER and RP, 3 in RT. So both only where one was seen on a real keyboard (026C: RP; 0266: ER; 025A, 025C: RT) or its firmware was read (the V3 Pro family: ER, "Class 0F matches V2"), each with its own byte. The ring: 0266, 025A, 025C and the V3 Pro family; a real 026C does not list it. The speed of a wave (4B, 28, 0F; lower is faster) and of
+    stars (3, 2, 1) on the same keyboards; elsewhere O has one speed. Stars in one or two colours: O and RT differ, not sent. A picture sent by a program (08) and the fire (09): not sent.
+  - **Sleep time of the 025A and 025C**: 15 to 60 minutes (RT L286-L301, on real ones), with the question 07:88 first, as on the 02C9.
 - **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
   300 s on a real mouse and read both back with 07:83.
 - **Wheel stage** (00A7, 00A8): **RTX** anoraknophobia/RazerTux 552afae7 (GPL-2.0), `docs/hardware-notes.md` L75-L79 and `razertux/razer/naga_v2_pro.py`
@@ -1154,6 +1173,8 @@ Added 2026-12-28. Code: `logitech/office/more.rs`. The first three from Logitech
   versions; f3 writes the computer and the way. The real number of the computer is sent, not FF, which an MX Keys S ignores in 40A3. Two ways for the same systems, a way without a part or a system without a name: not offered. The paper calls the choice persistent.
 - **How long the light of the keys stays on** (1982 version 3, the three times of the table above): one time changes, the rest of the block goes back as with a change of the level, and only while the mode is automatic or a level: "set with its own keys" cannot be
   written. 5 seconds to 2 hours; the keyboard's own usual times (f2, bytes 4 to 9) are among the choices.
+- **How the crown of a Craft turns** (4600, `x4600_crown_v0.pdf`, tables 2 and 3): f1 gives who gets its turns, the mode (1 free, 2 steps) and three times; f2 writes them, and 0 leaves each as it is. Only the mode is sent. The first byte stays 0: 2 would send the turns to a program instead
+  of the system. S `settings_templates.py` L664-L669 has the same.
 - **How strongly an MX Master 4 shakes** (19B0): no paper. OpenMouse (`mouse-protocol` ef29e64d, `src/logitech/haptics.ts` L1-L60) recorded what Options+ sends to a real one and what it answers; S `settings_templates.py` L4369-L4408 has the same functions, and OL
   6e55f377 `haptic_feedback.rs` L149-L230 reads the same in Options+ 2.8. f1 gives flags (bit 0 it shakes, bit 1 saving battery) and strength; f2 writes both. Bit 1 goes back as it was; S clears it. The strengths are those of Options+: 25, 45, 60, 100. Another
   bit: not offered. Through its receiver it was changed on a real one; by Bluetooth nobody did. Playing a wave (f4) is not sent.

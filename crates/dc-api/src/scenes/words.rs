@@ -11,8 +11,8 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
-    SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
-    lock_name, systems_words,
+    SleepTimer, WheelMode, colour_word, curve_word, function_word, key_action_word,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_words, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -468,13 +468,17 @@ fn light(l: Light) -> String {
         LightEffect::Spectrum => "All colours",
         LightEffect::Wave => "Wave",
         LightEffect::Reactive => "When pressed",
+        LightEffect::BreathingTwo => "Breathing, two colours",
+        LightEffect::BreathingRandom => "Breathing, all colours",
+        LightEffect::WaveBack => "Wave, the other way",
+        LightEffect::Starlight => "Stars",
+        LightEffect::Ripple => "Ring when pressed",
         LightEffect::Other | LightEffect::Unknown(_) => "Its own",
     };
-    let colour = l
-        .colour
-        .filter(|_| l.effect != LightEffect::Off)
-        .map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
-    format!("{effect}{}", colour.unwrap_or_default())
+    let colours = [l.colour, l.second].into_iter().flatten();
+    let colours = colours.filter(|_| l.effect != LightEffect::Off);
+    let colours = colours.map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
+    format!("{effect}{}", colours.collect::<String>())
 }
 
 fn seconds(after: u16) -> String {
@@ -517,6 +521,21 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::Debounce(ms) => of("Debounce", format!("{ms} ms")),
         InputSetting::Wheel(WheelMode::Steps) => of("Wheel", "In steps".to_owned()),
         InputSetting::Wheel(WheelMode::Free) => of("Wheel", "Free".to_owned()),
+        InputSetting::Wheel(WheelMode::FineSteps) => of("Wheel", "In fine steps".to_owned()),
+        InputSetting::Rotation(degrees) => of("Rotation of the sensor", rotation_words(*degrees)),
+        InputSetting::DynamicSensitivity(on) => of("Dynamic sensitivity", on_off(*on)),
+        InputSetting::SensitivityCurve(curve) => {
+            of("Curve of dynamic sensitivity", plain(curve_word(*curve)))
+        }
+        InputSetting::ReceiverLamp(shows) => of("Lamp of the receiver", plain(lamp_word(*shows))),
+        InputSetting::ReceiverLamps(all) => of(
+            "Lamps of the receiver",
+            plain(&all.map(lamp_word).join(", ")),
+        ),
+        InputSetting::ScreenBrightness(percent) => {
+            of("Brightness of the screen", format!("{percent}%"))
+        }
+        InputSetting::CrownSmooth(on) => of("Crown turns smoothly", on_off(*on)),
         InputSetting::WheelAcceleration(on) => of("Wheel acceleration", on_off(*on)),
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),

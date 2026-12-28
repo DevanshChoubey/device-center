@@ -179,7 +179,7 @@ impl Used {
         } else {
             self.0.clone()?
         };
-        wire::ask(has.polling, field, profile).ok_or(ReadError::FeatureNotOnModel)
+        wire::ask(has.ways(), field, profile).ok_or(ReadError::FeatureNotOnModel)
     }
 }
 
@@ -452,7 +452,7 @@ impl Dialog for Read {
                     self.untold.push(field);
                 }
                 let said = outcome.arguments();
-                let value = said.and_then(|a| wire::value(self.has.polling, field, &a));
+                let value = said.and_then(|a| wire::value(self.has.ways(), field, &a));
                 self.say(field, value);
             }
         }
@@ -687,7 +687,7 @@ impl Change {
 
     fn command(&self, step: Step) -> Result<Command, ReadError> {
         let ask = |profile| {
-            wire::ask(self.has.polling, self.field(), profile).ok_or(ReadError::FeatureNotOnModel)
+            wire::ask(self.has.ways(), self.field(), profile).ok_or(ReadError::FeatureNotOnModel)
         };
         match step {
             Step::Firmware => Ok(wire::ask_firmware()),
@@ -722,7 +722,7 @@ impl Change {
         said: Result<Vec<u8>, ReadError>,
     ) -> Option<Result<InputSetting, ReadError>> {
         self.checks = self.checks.saturating_add(1);
-        let value = said.and_then(|a| wire::value(self.has.polling, self.field(), &a));
+        let value = said.and_then(|a| wire::value(self.has.ways(), self.field(), &a));
         let other = value.as_ref().is_ok_and(|v| *v != self.setting);
         (!(self.written && other && self.checks < CHECKS)).then_some(value)
     }

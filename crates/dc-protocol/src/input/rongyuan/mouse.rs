@@ -212,6 +212,13 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
@@ -630,6 +637,13 @@ impl Talk {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst

@@ -89,7 +89,10 @@ fn form(offers: &[Offer], field: InputField) -> Option<LightForm> {
 
 /// The bytes for what the light should do; `None` when it cannot do that.
 fn wanted(form: LightForm, light: Light) -> Option<Vec<(LightValue, Value)>> {
-    use LightEffect::{Breathing, Off, Other, Reactive, Spectrum, Static, Unknown, Wave};
+    use LightEffect::{
+        Breathing, BreathingRandom, BreathingTwo, Off, Other, Reactive, Ripple, Spectrum,
+        Starlight, Static, Unknown, Wave, WaveBack,
+    };
     let matrix = form != LightForm::Backlight;
     let coloured = matrix && form != LightForm::Leds;
     // Its number, and whether it has a colour and a speed.
@@ -99,7 +102,8 @@ fn wanted(form: LightForm, light: Light) -> Option<Vec<(LightValue, Value)>> {
         Static => (STEADY, false, false),
         Breathing if !matrix => (BREATHING, false, false),
         Unknown(number) => (number, coloured, matrix),
-        Off | Breathing | Spectrum | Wave | Reactive | Other => return None,
+        Off | Breathing | BreathingTwo | BreathingRandom | Spectrum | Wave | WaveBack
+        | Reactive | Starlight | Ripple | Other => return None,
     };
     if light.colour.is_some() && !tint || light.speed.is_some() && !moves {
         return None;

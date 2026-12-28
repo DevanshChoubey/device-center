@@ -24,7 +24,7 @@ use super::item::{Item, Reach};
 use crate::bose::{BoseSetting, bose_highest_mode};
 use crate::headsets::{HeadsetSetting, equalizer_presets};
 use crate::input_devices::{
-    Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MouseFunction,
+    Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MOST_ROTATION, MouseFunction,
 };
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
@@ -212,7 +212,10 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
         InputSetting::Profile(n) => *n < 16,
-        InputSetting::Brightness(_, percent) | InputSetting::Haptics(percent) => *percent <= 100,
+        InputSetting::Rotation(degrees) => degrees.unsigned_abs() <= MOST_ROTATION.unsigned_abs(),
+        InputSetting::Brightness(_, percent)
+        | InputSetting::Haptics(percent)
+        | InputSetting::ScreenBrightness(percent) => *percent <= 100,
         InputSetting::Light(_, Light { effect, speed, .. }) => {
             !matches!(effect, LightEffect::Other | LightEffect::Unknown(_))
                 && speed.is_none_or(|s| s <= 100)
@@ -224,6 +227,11 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
         | InputSetting::KeyOff(..)

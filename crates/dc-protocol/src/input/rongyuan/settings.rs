@@ -173,6 +173,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             field: InputField::Light(LightZone::Keys),
             limits: Limits::Light {
                 speeds,
+                timed: Vec::new(),
                 effects,
                 colours: may.lights.colours.is_some(),
             },
@@ -276,6 +277,13 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => false,
@@ -336,6 +344,13 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => None,
@@ -482,6 +497,13 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_) => return Err(()),

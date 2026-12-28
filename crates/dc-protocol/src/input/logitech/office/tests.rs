@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::input::logitech::ROOT;
-use crate::input::logitech::wire::{DEVICE_NAME, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
+use crate::input::logitech::wire::{CROWN, DEVICE_NAME, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
 use crate::input::settings::{self, Dialog};
 use crate::input::{Family, Model, find, guard};
 
@@ -77,6 +77,7 @@ impl Fake {
             (DISABLE_KEYS, 0) => held[..1].to_vec(),
             (DISABLE_KEYS, 1) => held[1..].to_vec(),
             (MULTI_PLATFORM, 1) => self.ways[usize::from(p[0])].to_vec(),
+            (CROWN, 1) => held,
             // Its name; the kind is a keyboard.
             (DEVICE_NAME, 0) => vec![u8::try_from(held.len()).unwrap()],
             (DEVICE_NAME, 2) => vec![0],
@@ -120,6 +121,11 @@ impl Fake {
             FN_KEYS_HOSTS if p[0] == held[0] || p[0] == THIS_HOST => held[1] = p[1],
             FN_KEYS_HOSTS => {}
             DISABLE_KEYS => held[1] = p[0],
+            CROWN => {
+                for (now, new) in held.iter_mut().zip(p).filter(|(_, new)| **new != 0) {
+                    *now = *new;
+                }
+            }
             MULTI_PLATFORM => {
                 assert_eq!(p[0], held[5]);
                 held[6] = p[1];

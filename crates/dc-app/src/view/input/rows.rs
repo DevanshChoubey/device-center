@@ -2,9 +2,9 @@
 
 use super::trial::TrialRow;
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightZone, LitWhile, NEVER_FREED, WheelMode, key_light_words, lift_word, lock_name,
-    systems_words,
+    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LampShows, LiftOff, Light,
+    LightEffect, LightZone, LitWhile, NEVER_FREED, SensitivityCurve, WheelMode, key_light_words,
+    lift_word, lock_name, rotation_words, systems_words,
 };
 use dc_core::input::SleepTimer;
 
@@ -368,18 +368,32 @@ pub struct ColourRow {
     pub waits: Option<Colour>,
     /// Why no colour is marked, when the device did not say one.
     pub sub: Option<String>,
+    /// It is the second of two colours.
+    pub second: bool,
     /// Whether it can be changed now.
     pub enabled: bool,
 }
 
 impl ColourRow {
+    /// The colour that is on.
+    #[must_use]
+    pub fn now(&self) -> Option<Colour> {
+        if self.second {
+            self.light.second
+        } else {
+            self.light.colour
+        }
+    }
+
     /// The write that sets `colour`. `None` when it is the one that is on.
     #[must_use]
     pub fn write(&self, colour: Colour) -> Option<InputSetting> {
-        let light = Light {
-            colour: Some(colour),
-            ..self.light
-        };
+        let mut light = self.light;
+        if self.second {
+            light.second = Some(colour);
+        } else {
+            light.colour = Some(colour);
+        }
         (self.enabled && light != self.light).then_some(InputSetting::Light(self.zone, light))
     }
 }
@@ -420,6 +434,11 @@ pub(super) fn effect_name(effect: LightEffect) -> &'static str {
         LightEffect::Spectrum => "All colours",
         LightEffect::Wave => "Wave",
         LightEffect::Reactive => "When pressed",
+        LightEffect::BreathingTwo => "Breathing, two colours",
+        LightEffect::BreathingRandom => "Breathing, all colours",
+        LightEffect::WaveBack => "Wave, other way",
+        LightEffect::Starlight => "Stars",
+        LightEffect::Ripple => "Ring when pressed",
         LightEffect::Other | LightEffect::Unknown(_) => "Another effect",
     }
 }
@@ -477,6 +496,13 @@ pub(super) fn title(field: InputField) -> String {
         InputField::LitFor(LitWhile::Charging) => "Light stays on, on the cable",
         InputField::Haptics => "Vibration",
         InputField::RapidAllTheWay => "Rapid trigger all the way",
+        InputField::Rotation => "Rotation of the sensor",
+        InputField::DynamicSensitivity => "Dynamic sensitivity",
+        InputField::SensitivityCurve => "Curve of dynamic sensitivity",
+        InputField::ReceiverLamp => "Lamp of the receiver",
+        InputField::ReceiverLamps => "Lamps of the receiver",
+        InputField::ScreenBrightness => "Brightness of the screen",
+        InputField::CrownSmooth => "Crown turns smoothly",
         InputField::Profile => "Profile in use",
         InputField::OnboardProfiles => "Onboard profiles",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
@@ -486,6 +512,18 @@ pub(super) fn title(field: InputField) -> String {
         InputField::Brightness(zone) => return format!("{}, brightness", zone_name(zone)),
     }
     .to_owned()
+}
+
+/// What a lamp of a receiver shows.
+pub(super) const fn lamp_name(shows: LampShows) -> &'static str {
+    match shows {
+        LampShows::Nothing => "Off",
+        LampShows::Battery => "Battery",
+        LampShows::LowBattery => "Only a low battery",
+        LampShows::Connection => "Connection",
+        LampShows::PollingRate => "Polling rate",
+        LampShows::DpiStage => "DPI stage",
+    }
 }
 
 /// A time in words.
@@ -565,11 +603,21 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(WheelMode::Steps) => "In steps".to_owned(),
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
+        InputSetting::Wheel(WheelMode::FineSteps) => "In fine steps".to_owned(),
+        InputSetting::Rotation(0) => "Not turned".to_owned(),
+        InputSetting::Rotation(degrees) => rotation_words(*degrees),
+        InputSetting::SensitivityCurve(SensitivityCurve::Classic) => "Classic".to_owned(),
+        InputSetting::SensitivityCurve(SensitivityCurve::Natural) => "Natural".to_owned(),
+        InputSetting::SensitivityCurve(SensitivityCurve::Jump) => "Jump".to_owned(),
+        InputSetting::ReceiverLamp(shows) => lamp_name(*shows).to_owned(),
+        InputSetting::ReceiverLamps(all) => all.map(lamp_name).join(", "),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::MotionSync(on)
         | InputSetting::RippleControl(on)
+        | InputSetting::DynamicSensitivity(on)
+        | InputSetting::CrownSmooth(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::KeyOff(_, on)
@@ -585,6 +633,7 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),
         InputSetting::Brightness(_, percent)
         | InputSetting::WheelForce(percent)
+        | InputSetting::ScreenBrightness(percent)
         | InputSetting::Haptics(percent) => {
             format!("{percent}%")
         }
@@ -611,6 +660,9 @@ pub(super) fn difference(one: &InputSetting, other: &InputSetting) -> String {
         (InputSetting::Light(_, a), InputSetting::Light(_, b)) if a.effect == b.effect => {
             match (a.colour, a.speed) {
                 (Some(colour), _) if a.colour != b.colour => colour_name(colour),
+                (_, _) if a.second != b.second && a.second.is_some() => {
+                    a.second.map_or_else(String::new, colour_name)
+                }
                 (_, Some(speed)) if a.speed != b.speed => format!("speed {speed}"),
                 (_, _) => effect_name(a.effect).to_owned(),
             }

@@ -22,6 +22,7 @@ mod lighting;
 mod lists;
 pub mod mice;
 mod offers;
+mod plain;
 mod settings;
 pub(super) mod trial;
 pub mod wired;
@@ -209,7 +210,7 @@ impl Battery {
             .filter(|_| !has_battery(model))
             .and_then(|has| {
                 let field = *has.fields().first()?;
-                let command = settings::ask(has.polling, field, settings::FIRST)?;
+                let command = settings::ask(has.ways(), field, settings::FIRST)?;
                 let id = has.id_for(&command);
                 Some((command, id))
             });
@@ -326,7 +327,11 @@ impl Conversation for Battery {
 #[cfg(test)]
 mod for_now_tests;
 #[cfg(test)]
+mod lighting_tests;
+#[cfg(test)]
 mod models_tests;
+#[cfg(test)]
+mod plain_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]

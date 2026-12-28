@@ -26,6 +26,7 @@ fn light(effect: LightEffect) -> Item {
     let light = Light {
         effect,
         colour: None,
+        second: None,
         speed: None,
     };
     Item::Input(InputSetting::Light(LightZone::Logo, light))

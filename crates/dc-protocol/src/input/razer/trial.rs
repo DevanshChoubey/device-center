@@ -12,7 +12,7 @@ use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, Light
 use super::QUESTIONS;
 use super::dialog::{Outcome, Turn, Used};
 use super::has;
-use super::lighting;
+use super::lighting::{self, Glow};
 use super::offers::{Banks, Has, Profiles};
 use super::settings::{self as wire, Command, FIRST};
 use crate::input::trial::{Before, Heard, NotSent, Opened, Send, Talk, Trial};
@@ -141,7 +141,7 @@ pub(in crate::input) fn setting(trial: Trial, old: &[u8]) -> Option<InputSetting
             // An answer has as many bytes whatever the effect is.
             let mut whole = old.to_vec();
             whole.resize(9, 0);
-            let light = lighting::light(&whole).ok()?;
+            let light = lighting::light(Glow::PLAIN, &whole).ok()?;
             Some(InputSetting::Light(Logo, light))
         }
         Trial::Profile => {
@@ -285,6 +285,7 @@ impl Tryout {
                 let light = Light {
                     effect: LightEffect::Static,
                     colour: Some(if is_blue { RED } else { BLUE }),
+                    second: None,
                     speed: None,
                 };
                 self.set(&InputSetting::Light(Logo, light)).ok_or(None)
@@ -394,7 +395,7 @@ impl Tryout {
             Stage::Still => Question::Profile,
             Stage::Over => return None,
         };
-        let of = |field| wire::ask(self.has.polling, field, self.profile?);
+        let of = |field| wire::ask(self.has.ways(), field, self.profile?);
         match question {
             Question::Firmware => Some(wire::ask_firmware()),
             Question::Profile => Some(wire::ask_profile()),
@@ -422,7 +423,7 @@ impl Tryout {
                 return raw.is_some();
             }
             Question::Light => {
-                self.light = lighting::light(&said).ok();
+                self.light = lighting::light(Glow::PLAIN, &said).ok();
                 return self.light.is_some();
             }
             Question::Profile => {}

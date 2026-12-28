@@ -661,6 +661,7 @@ fn a_light_the_device_does_not_take_says_what_is_wrong() {
             Light {
                 effect,
                 colour,
+                second: None,
                 speed,
             },
         )

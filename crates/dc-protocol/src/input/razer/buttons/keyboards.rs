@@ -131,7 +131,7 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(80),
         id: None,
         tried: true,
-        // evansekai/uncoil 46055f5e, docs/PROTOCOL.md lines 322 to 328: Fn and P changed on a real one.
+        // justinthevoid/uncoil 46055f5e, docs/PROTOCOL.md lines 322 to 328: Fn and P changed on a real one.
         second: Second::Tried,
         buttons: keys![],
     },

@@ -3,9 +3,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems, LiftOff,
-    Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, SleepTimer, WheelMode,
-    field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems,
+    LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED,
+    SensitivityCurve, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -102,7 +102,7 @@ pub(crate) enum InputChange {
     },
     /// How the wheel turns.
     Wheel {
-        /// In steps or freely.
+        /// In steps or freely; some wheels also have fine steps.
         mode: WheelArg,
     },
     /// Whether a fast turn of the wheel scrolls further.
@@ -112,6 +112,43 @@ pub(crate) enum InputChange {
     },
     /// Whether a fast turn of the wheel frees it.
     SmartReel {
+        /// On or off.
+        state: Switch,
+    },
+    /// How far the sensor is turned in the mouse, for a hand that holds it at an angle.
+    Rotation {
+        /// Degrees, from -44 to 44; 0 is not turned.
+        #[arg(allow_negative_numbers = true)]
+        degrees: i8,
+    },
+    /// Whether the pointer goes further when the mouse is moved faster.
+    DynamicSensitivity {
+        /// On or off.
+        state: Switch,
+    },
+    /// How it does that, while `dynamic-sensitivity` is on.
+    SensitivityCurve {
+        /// Which way.
+        curve: CurveArg,
+    },
+    /// What the lamp of the receiver shows.
+    ReceiverLamp {
+        /// What.
+        shows: LampArg,
+    },
+    /// What the three lamps of the receiver show.
+    ReceiverLamps {
+        /// From left to right, with commas: battery,connection,nothing.
+        #[arg(required = true, value_delimiter = ',')]
+        shows: Vec<LampArg>,
+    },
+    /// How bright the small screen of the keyboard is.
+    ScreenBrightness {
+        /// Percent.
+        percent: u8,
+    },
+    /// Whether the crown of the keyboard turns smoothly. If not, it turns in steps.
+    CrownSmooth {
         /// On or off.
         state: Switch,
     },
@@ -208,9 +245,12 @@ pub(crate) enum InputChange {
     Light {
         /// The effect.
         effect: EffectArg,
-        /// The colour, as rrggbb: ff8000. Without it, the one the light has now.
+        /// The colour, second: None, as rrggbb: ff8000. Without it, the one the light has now.
         #[arg(long, visible_alias = "color", value_parser = colour)]
         colour: Option<Colour>,
+        /// The second colour of `breathing-two`.
+        #[arg(long, value_name = "COLOUR", value_parser = colour)]
+        second: Option<Colour>,
         /// How fast, from 0 to the highest `status` shows.
         #[arg(long)]
         speed: Option<u8>,
@@ -316,6 +356,59 @@ pub(crate) enum WheelArg {
     Steps,
     /// Freely.
     Free,
+    /// In fine steps.
+    FineSteps,
+}
+
+/// How the pointer goes further with a faster hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CurveArg {
+    /// Evenly.
+    Classic,
+    /// More at first, and less later.
+    Natural,
+    /// From one speed on, at once.
+    Jump,
+}
+
+impl CurveArg {
+    const fn curve(self) -> SensitivityCurve {
+        match self {
+            Self::Classic => SensitivityCurve::Classic,
+            Self::Natural => SensitivityCurve::Natural,
+            Self::Jump => SensitivityCurve::Jump,
+        }
+    }
+}
+
+/// What a lamp of a receiver shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LampArg {
+    /// It is off.
+    Nothing,
+    /// The battery.
+    Battery,
+    /// Only a low battery.
+    LowBattery,
+    /// How good the connection is.
+    Connection,
+    /// How often the mouse reports.
+    PollingRate,
+    /// The DPI stage.
+    DpiStage,
+}
+
+impl LampArg {
+    const fn shows(self) -> LampShows {
+        match self {
+            Self::Nothing => LampShows::Nothing,
+            Self::Battery => LampShows::Battery,
+            Self::LowBattery => LampShows::LowBattery,
+            Self::Connection => LampShows::Connection,
+            Self::PollingRate => LampShows::PollingRate,
+            Self::DpiStage => LampShows::DpiStage,
+        }
+    }
 }
 
 /// What a light does.
@@ -333,6 +426,16 @@ pub(crate) enum EffectArg {
     Wave,
     /// A key or button lights up when pressed.
     Reactive,
+    /// Two colours in turn, each brighter and darker.
+    BreathingTwo,
+    /// The same in colours that the device chooses.
+    BreathingRandom,
+    /// A wave the other way.
+    WaveBack,
+    /// Single keys light up here and there.
+    Starlight,
+    /// A ring of light around a key that is pressed.
+    Ripple,
 }
 
 impl EffectArg {
@@ -344,6 +447,11 @@ impl EffectArg {
             Self::Spectrum => LightEffect::Spectrum,
             Self::Wave => LightEffect::Wave,
             Self::Reactive => LightEffect::Reactive,
+            Self::BreathingTwo => LightEffect::BreathingTwo,
+            Self::BreathingRandom => LightEffect::BreathingRandom,
+            Self::WaveBack => LightEffect::WaveBack,
+            Self::Starlight => LightEffect::Starlight,
+            Self::Ripple => LightEffect::Ripple,
         }
     }
 }
@@ -512,6 +620,13 @@ fn zone(
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
@@ -555,7 +670,21 @@ impl InputChange {
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,
                 WheelArg::Free => WheelMode::Free,
+                WheelArg::FineSteps => WheelMode::FineSteps,
             }),
+            Self::Rotation { degrees } => InputSetting::Rotation(*degrees),
+            Self::DynamicSensitivity { state } => {
+                InputSetting::DynamicSensitivity(*state == Switch::On)
+            }
+            Self::SensitivityCurve { curve } => InputSetting::SensitivityCurve(curve.curve()),
+            Self::ReceiverLamp { shows } => InputSetting::ReceiverLamp(shows.shows()),
+            Self::ReceiverLamps { shows } => {
+                let all: Vec<LampShows> = shows.iter().map(|l| l.shows()).collect();
+                let three = all.try_into();
+                InputSetting::ReceiverLamps(three.map_err(|_| "Give three, one for each lamp.")?)
+            }
+            Self::ScreenBrightness { percent } => InputSetting::ScreenBrightness(*percent),
+            Self::CrownSmooth { state } => InputSetting::CrownSmooth(*state == Switch::On),
             Self::WheelAcceleration { state } => {
                 InputSetting::WheelAcceleration(*state == Switch::On)
             }
@@ -581,6 +710,7 @@ impl InputChange {
             Self::Light {
                 effect,
                 colour,
+                second,
                 speed,
                 zone: asked,
             } => {
@@ -588,6 +718,7 @@ impl InputChange {
                 let given = Light {
                     effect: effect.effect(),
                     colour: *colour,
+                    second: *second,
                     speed: *speed,
                 };
                 InputSetting::Light(zone, complete(given, zone, has)?)
@@ -623,9 +754,14 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
     let light = Light {
         effect: given.effect,
         colour: given.colour.or(from.and_then(|n| n.colour)),
+        second: given.second.or(same.and_then(|n| n.second)),
         speed: given.speed.or(same.and_then(|n| n.speed)),
     };
     let offered = has.offers.iter().any(|o| o.field == field);
+    let two = given.effect == LightEffect::BreathingTwo;
+    if two && offered && (light.colour.is_none() || light.second.is_none()) {
+        return Err("Give both colours: --colour ff8000 --second 0040ff.".to_owned());
+    }
     if one_colour && offered && light.colour.is_none() {
         return Err(format!(
             "Give the colour of the {}: --colour ff8000.",
@@ -729,11 +865,13 @@ mod tests {
         let light = |effect, colour, speed| Light {
             effect,
             colour,
+            second: None,
             speed,
         };
         let change = |effect, speed, zone| InputChange::Light {
             effect,
             colour: None,
+            second: None,
             speed,
             zone,
         };
@@ -773,6 +911,53 @@ mod tests {
             light_traits: LightTraits::default(),
             left_out: None,
         }
+    }
+
+    #[test]
+    fn three_lamps_are_given_and_a_mouse_is_turned_either_way() {
+        let none = having(Vec::new());
+        let lamps = |shows: &[LampArg]| {
+            let shows = shows.to_vec();
+            InputChange::ReceiverLamps { shows }.setting(&none)
+        };
+        let all = [LampShows::Battery, LampShows::Nothing, LampShows::DpiStage];
+        assert_eq!(
+            lamps(&[LampArg::Battery, LampArg::Nothing, LampArg::DpiStage]),
+            Ok(InputSetting::ReceiverLamps(all))
+        );
+        assert!(lamps(&[LampArg::Battery]).is_err());
+        let parse = |args: &[&str]| {
+            use clap::Parser;
+            #[derive(Debug, Parser)]
+            struct Line {
+                #[command(subcommand)]
+                change: InputChange,
+            }
+            let all = ["dcx"].iter().chain(args);
+            let line = Line::try_parse_from(all).map_err(|e| e.to_string())?;
+            line.change.setting(&none)
+        };
+        let left = parse(&["rotation", "-10"]);
+        assert_eq!(left, Ok(InputSetting::Rotation(-10)));
+        let given = parse(&["receiver-lamps", "battery,nothing,dpi-stage"]);
+        assert_eq!(given, Ok(InputSetting::ReceiverLamps(all)));
+        let two = parse(&[
+            "light",
+            "breathing-two",
+            "--colour",
+            "ff0000",
+            "--second",
+            "0000ff",
+        ]);
+        let light = Light {
+            effect: LightEffect::BreathingTwo,
+            colour: Some(Colour { r: 255, g: 0, b: 0 }),
+            second: Some(Colour { r: 0, g: 0, b: 255 }),
+            speed: None,
+        };
+        assert_eq!(two, Ok(InputSetting::Light(LightZone::Whole, light)));
+        let fine = parse(&["wheel", "fine-steps"]);
+        assert_eq!(fine, Ok(InputSetting::Wheel(WheelMode::FineSteps)));
     }
 
     #[test]

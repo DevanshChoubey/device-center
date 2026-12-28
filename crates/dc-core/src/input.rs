@@ -30,6 +30,81 @@ pub enum WheelMode {
     Steps,
     /// Freely.
     Free,
+    /// In fine steps. Only some wheels have them.
+    FineSteps,
+}
+
+impl WheelMode {
+    /// Every one of them; its place here is its number in [`Limits::Choices`].
+    pub const ALL: [Self; 3] = [Self::Steps, Self::Free, Self::FineSteps];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Steps => 0,
+            Self::Free => 1,
+            Self::FineSteps => 2,
+        }
+    }
+}
+
+/// How the pointer goes further when the mouse is moved faster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SensitivityCurve {
+    /// Evenly.
+    Classic,
+    /// More at first, and less later.
+    Natural,
+    /// From one speed on, at once.
+    Jump,
+}
+
+impl SensitivityCurve {
+    /// Every one of them, in the order the mice count them.
+    pub const ALL: [Self; 3] = [Self::Classic, Self::Natural, Self::Jump];
+}
+
+/// What a lamp of a receiver shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LampShows {
+    /// Nothing: it is off.
+    Nothing,
+    /// The battery of the mouse.
+    Battery,
+    /// Only that the battery is low.
+    LowBattery,
+    /// How good the connection is.
+    Connection,
+    /// How often the mouse reports.
+    PollingRate,
+    /// The DPI stage.
+    DpiStage,
+}
+
+impl LampShows {
+    /// Every one of them; its place here is its number in [`Limits::Choices`].
+    pub const ALL: [Self; 6] = [
+        Self::Nothing,
+        Self::Battery,
+        Self::LowBattery,
+        Self::Connection,
+        Self::PollingRate,
+        Self::DpiStage,
+    ];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Nothing => 0,
+            Self::Battery => 1,
+            Self::LowBattery => 2,
+            Self::Connection => 3,
+            Self::PollingRate => 4,
+            Self::DpiStage => 5,
+        }
+    }
 }
 
 /// From which height a mouse no longer follows the table when it is lifted.
@@ -156,6 +231,16 @@ pub enum LightEffect {
     Wave,
     /// A key or button lights up when pressed.
     Reactive,
+    /// Two colours in turn, each brighter and darker.
+    BreathingTwo,
+    /// The same with colours that the device chooses.
+    BreathingRandom,
+    /// Colours that move over it the other way.
+    WaveBack,
+    /// Single keys light up here and there, in colours that the device chooses.
+    Starlight,
+    /// A ring of light around a key that is pressed.
+    Ripple,
     /// One of the device's own that has no name here. It can be read, never set.
     Other,
     /// One the firmware gives only a number for. Whether it uses the colour and the speed is not known.
@@ -256,6 +341,9 @@ pub struct Light {
     pub effect: LightEffect,
     /// The colour.
     pub colour: Option<Colour>,
+    /// The second one of [`LightEffect::BreathingTwo`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<Colour>,
     /// From 0 to [`Limits::Light::speeds`].
     pub speed: Option<u8>,
 }
@@ -307,6 +395,20 @@ pub enum InputField {
     MotionSync,
     /// Whether it smooths the small trembling of the pointer at a high resolution.
     RippleControl,
+    /// How far the sensor is turned in the mouse, in degrees.
+    Rotation,
+    /// Whether the pointer goes further when the mouse is moved faster.
+    DynamicSensitivity,
+    /// How it does that.
+    SensitivityCurve,
+    /// What the lamp of its receiver shows.
+    ReceiverLamp,
+    /// The same of a receiver with three lamps, from left to right.
+    ReceiverLamps,
+    /// How bright the small screen of a keyboard is, in percent.
+    ScreenBrightness,
+    /// Whether the crown of a keyboard turns smoothly, or in steps.
+    CrownSmooth,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
     /// How strongly the wheel holds between its steps, in percent of the most it can.
@@ -389,6 +491,20 @@ pub enum InputSetting {
     MotionSync(bool),
     /// [`InputField::RippleControl`].
     RippleControl(bool),
+    /// [`InputField::Rotation`]; 0 is not turned.
+    Rotation(i8),
+    /// [`InputField::DynamicSensitivity`].
+    DynamicSensitivity(bool),
+    /// [`InputField::SensitivityCurve`].
+    SensitivityCurve(SensitivityCurve),
+    /// [`InputField::ReceiverLamp`].
+    ReceiverLamp(LampShows),
+    /// [`InputField::ReceiverLamps`].
+    ReceiverLamps([LampShows; 3]),
+    /// [`InputField::ScreenBrightness`].
+    ScreenBrightness(u8),
+    /// [`InputField::CrownSmooth`].
+    CrownSmooth(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
     /// [`InputField::WheelForce`].
@@ -435,6 +551,9 @@ pub enum InputSetting {
     LayoutOptions(u32),
 }
 
+/// The most degrees of [`InputSetting::Rotation`], either way.
+pub const MOST_ROTATION: i8 = 44;
+
 /// The value of [`InputSetting::WheelRelease`] with which no turn frees the wheel.
 pub const NEVER_FREED: u8 = 255;
 
@@ -474,6 +593,9 @@ pub enum Limits {
         effects: Vec<LightEffect>,
         /// The highest speed; 0 when the speed cannot be chosen.
         speeds: u8,
+        /// The effects whose speed can be chosen; empty for every one that has a speed.
+        #[serde(default)]
+        timed: Vec<LightEffect>,
         /// Whether a colour can be chosen. If not, a light is set without one, and the device keeps the one it has.
         colours: bool,
     },
@@ -544,6 +666,13 @@ impl InputSetting {
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
             Self::WheelForce(_) => InputField::WheelForce,
+            Self::Rotation(_) => InputField::Rotation,
+            Self::DynamicSensitivity(_) => InputField::DynamicSensitivity,
+            Self::SensitivityCurve(_) => InputField::SensitivityCurve,
+            Self::ReceiverLamp(_) => InputField::ReceiverLamp,
+            Self::ReceiverLamps(_) => InputField::ReceiverLamps,
+            Self::ScreenBrightness(_) => InputField::ScreenBrightness,
+            Self::CrownSmooth(_) => InputField::CrownSmooth,
             Self::KeysLit(_) => InputField::KeysLit,
             Self::PerformanceMode(_) => InputField::PerformanceMode,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
@@ -601,6 +730,18 @@ impl Offer {
     fn within(&self, setting: &InputSetting) -> bool {
         match setting {
             InputSetting::Dpi(dpi) => self.resolutions(&[*dpi], 0),
+            InputSetting::Rotation(degrees) => (-MOST_ROTATION..=MOST_ROTATION).contains(degrees),
+            InputSetting::ReceiverLamp(shows) => self.number(shows.number()),
+            InputSetting::ReceiverLamps(all) => all.iter().all(|l| self.number(l.number())),
+            InputSetting::ScreenBrightness(percent) => self.number((*percent).into()),
+            // A wheel with two modes has no numbers.
+            InputSetting::Wheel(mode) => match self.limits {
+                Limits::Choices(_) => self.number(mode.number()),
+                Limits::Fixed
+                | Limits::Range { .. }
+                | Limits::Dpi { .. }
+                | Limits::Light { .. } => *mode != WheelMode::FineSteps,
+            },
             InputSetting::DpiStages(s) => self.resolutions(&s.stages, s.active),
             InputSetting::PollingRate(v)
             | InputSetting::PointerSpeed(v)
@@ -617,7 +758,9 @@ impl Offer {
             | InputSetting::Haptics(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
-            InputSetting::Wheel(_)
+            InputSetting::DynamicSensitivity(_)
+            | InputSetting::SensitivityCurve(_)
+            | InputSetting::CrownSmooth(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
             | InputSetting::StraightLines(_)
@@ -645,10 +788,13 @@ impl Offer {
                 Limits::Light {
                     effects,
                     speeds,
+                    timed,
                     colours,
                 } => {
+                    let has_speed = timed.is_empty() || timed.contains(&light.effect);
                     effects.contains(&light.effect)
-                        && light.speed.is_none_or(|s| s <= *speeds)
+                        && light.speed.is_none_or(|s| s <= *speeds && has_speed)
+                        && (light.second.is_some() == (light.effect == LightEffect::BreathingTwo))
                         && (*colours || light.colour.is_none())
                 }
                 Limits::Fixed | Limits::Choices(_) | Limits::Range { .. } | Limits::Dpi { .. } => {
@@ -772,6 +918,7 @@ mod tests {
         let limits = Limits::Light {
             effects: vec![LightEffect::Off, LightEffect::Static],
             speeds: 0,
+            timed: Vec::new(),
             colours: false,
         };
         let light = offer(InputField::Light(zone), limits);
@@ -781,6 +928,7 @@ mod tests {
                 Light {
                     effect,
                     colour: None,
+                    second: None,
                     speed,
                 },
             )

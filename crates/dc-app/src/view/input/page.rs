@@ -2,8 +2,8 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
-    KeySystems, KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, Offer,
-    WheelMode,
+    KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
+    LockKey, MOST_ROTATION, Offer, SensitivityCurve, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -372,13 +372,15 @@ const STRAIGHT_LINES: &str =
 const MOTION_SYNC: &str =
     "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.";
 /// The rows of the keys or buttons. Not their layout options: those are bits whose meaning differs from model to model.
-const KEYS: [InputField; 12] = [
+const KEYS: [InputField; 14] = [
     InputField::Debounce,
     InputField::FnKeysFirst,
     InputField::KeySystem,
     InputField::ArrowSwap,
     InputField::RapidAllTheWay,
     InputField::Haptics,
+    InputField::CrownSmooth,
+    InputField::ScreenBrightness,
     InputField::KeyOff(LockKey::CapsLock),
     InputField::KeyOff(LockKey::NumLock),
     InputField::KeyOff(LockKey::ScrollLock),
@@ -400,6 +402,16 @@ const POINTER_SPEED: &str =
 const FN_KEYS: &str = "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other \
                  way round.";
 const ALL_THE_WAY: &str = "A key with rapid trigger goes on with it until you let it go all the way. Off: only below its depth.";
+/// The second of two colours, before one is chosen.
+const SECOND: Colour = Colour {
+    r: 0x2F,
+    g: 0x6B,
+    b: 0xFF,
+};
+const ROTATION: &str =
+    "Turns the way the pointer goes, for a hand that holds the mouse at an angle";
+const DYNAMIC: &str = "The pointer goes further when you move the mouse faster";
+const LAMPS: &str = "What the small light on the receiver tells you";
 const RIPPLE_CONTROL: &str =
     "Smooths small trembling of the pointer at a high DPI. The pointer can follow a little later.";
 /// Under "Shift DPI".
@@ -412,6 +424,12 @@ const RESOLUTION: [InputField; 6] = [
     InputField::DpiShift,
     InputField::DpiStart,
     InputField::LiftOff,
+];
+/// The rows of a mouse whose sensor can be turned, in their order.
+const TURNED: [InputField; 3] = [
+    InputField::Rotation,
+    InputField::DynamicSensitivity,
+    InputField::SensitivityCurve,
 ];
 /// The rows about the wheel, in their order.
 const WHEEL: [InputField; 8] = [
@@ -426,10 +444,12 @@ const WHEEL: [InputField; 8] = [
 ];
 
 /// The rows about the connection and the battery, in their order.
-const CONNECTION: [InputField; 3] = [
+const CONNECTION: [InputField; 5] = [
     InputField::PollingRate,
     InputField::PerformanceMode,
     InputField::SleepAfter,
+    InputField::ReceiverLamp,
+    InputField::ReceiverLamps,
 ];
 
 fn is_dpi(field: InputField) -> bool {
@@ -479,7 +499,7 @@ impl Rows<'_> {
             fields.iter().flat_map(|f| self.rows(*f)).collect()
         };
         if !self.has(InputField::StraightLines) {
-            return (all(&RESOLUTION), Vec::new());
+            return (all(&RESOLUTION), all(&TURNED));
         }
         let height = InputField::LiftOff;
         let dpi: Vec<InputField> = RESOLUTION.into_iter().filter(|f| *f != height).collect();
@@ -489,7 +509,7 @@ impl Rows<'_> {
             InputField::MotionSync,
             InputField::RippleControl,
         ];
-        (all(&dpi), all(&movement))
+        (all(&dpi), [all(&movement), all(&TURNED)].concat())
     }
 
     fn groups(&self) -> Vec<InputGroup> {
@@ -542,7 +562,10 @@ impl Rows<'_> {
                 lost(|f| {
                     matches!(
                         f,
-                        InputField::Debounce | InputField::KeyOff(_) | InputField::RapidAllTheWay
+                        InputField::Debounce
+                            | InputField::KeyOff(_)
+                            | InputField::RapidAllTheWay
+                            | InputField::ScreenBrightness
                     )
                 }),
             ),
@@ -670,6 +693,12 @@ impl Rows<'_> {
             InputField::LitFor(LitWhile::Charging) => "Counts from the last key, while it charges",
             InputField::Haptics => "How strongly the mouse shakes when it tells you something.",
             InputField::RapidAllTheWay => ALL_THE_WAY,
+            InputField::Rotation => ROTATION,
+            InputField::DynamicSensitivity => DYNAMIC,
+            InputField::SensitivityCurve => "Counts only while dynamic sensitivity is on",
+            InputField::ReceiverLamp | InputField::ReceiverLamps => LAMPS,
+            InputField::ScreenBrightness => "The small screen of the keyboard. At 0% it is dark.",
+            InputField::CrownSmooth => "Off: it turns in steps",
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
                 "Each profile has its own settings, such as DPI and lights. This page shows the \
@@ -738,11 +767,24 @@ impl Rows<'_> {
             InputField::Wheel => self.choice(
                 field,
                 title,
-                [WheelMode::Steps, WheelMode::Free]
+                WheelMode::ALL
+                    .into_iter()
                     .map(InputSetting::Wheel)
+                    .filter(|s| offer.takes(s))
                     .map(|s| (s.clone(), rows::words(&s)))
-                    .to_vec(),
+                    .collect(),
             ),
+            InputField::Rotation => self.rotation(title),
+            InputField::DynamicSensitivity => {
+                self.switch(field, title, InputSetting::DynamicSensitivity)
+            }
+            InputField::SensitivityCurve => {
+                let all = SensitivityCurve::ALL.map(InputSetting::SensitivityCurve);
+                let all = all.map(|s| (s.clone(), rows::words(&s)));
+                self.choice(field, title, all.to_vec())
+            }
+            InputField::ReceiverLamps => return self.lamps(offer),
+            InputField::CrownSmooth => self.switch(field, title, InputSetting::CrownSmooth),
             InputField::SmartReel => self.switch(field, title, InputSetting::SmartReel),
             InputField::WheelAcceleration => {
                 self.switch(field, title, InputSetting::WheelAcceleration)
@@ -784,6 +826,8 @@ impl Rows<'_> {
             | InputField::Haptics
             | InputField::WheelForce
             | InputField::KeyLight
+            | InputField::ReceiverLamp
+            | InputField::ScreenBrightness
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -841,6 +885,13 @@ impl Rows<'_> {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
@@ -1054,6 +1105,61 @@ impl Rows<'_> {
         }))
     }
 
+    /// How far the sensor is turned, either way.
+    fn rotation(&self, title: String) -> InputRow {
+        let range = Range::new(i32::from(-MOST_ROTATION), i32::from(MOST_ROTATION));
+        let all = -MOST_ROTATION..=MOST_ROTATION;
+        let stand = self.stand(InputField::Rotation, Names::Waiting);
+        let value = match stand.shown {
+            Some(InputSetting::Rotation(degrees)) => i32::from(degrees),
+            _ => 0,
+        };
+        let row = self.slider(
+            InputField::Rotation,
+            title,
+            range,
+            all.map(InputSetting::Rotation).collect(),
+        );
+        match row {
+            InputRow::Kit(Row::Slider(slider)) => {
+                InputRow::Kit(Row::Slider(Slider { value, ..slider }))
+            }
+            other => other,
+        }
+    }
+
+    /// One row for each of the three lamps of a receiver.
+    fn lamps(&self, offer: &Offer) -> Vec<InputRow> {
+        let field = offer.field;
+        let Some(InputSetting::ReceiverLamps(now)) = self.shown(field).cloned() else {
+            return Vec::new();
+        };
+        let Limits::Choices(all) = &offer.limits else {
+            return Vec::new();
+        };
+        let row = |place: usize| {
+            let choices = LampShows::ALL.iter().filter(|l| all.contains(&l.number()));
+            let options = choices.map(|shows| {
+                let mut lamps = now;
+                if let Some(lamp) = lamps.get_mut(place) {
+                    *lamp = *shows;
+                }
+                let label = rows::lamp_name(*shows).to_owned();
+                (InputSetting::ReceiverLamps(lamps), label)
+            });
+            let title = ["Left lamp", "Middle lamp", "Right lamp"];
+            let title = title.get(place).copied().unwrap_or_default();
+            let mut row =
+                self.choices(field, format!("{title} of the receiver"), options.collect());
+            if place != 0 {
+                // What is said of a change is of all three, and is said once.
+                (row.sub, row.line, row.retry) = (None, WriteLine::None, None);
+            }
+            InputRow::Kit(Row::Choice(row))
+        };
+        (0..now.len()).map(row).collect()
+    }
+
     /// The turn that frees the wheel: one place of the slider for each speed, and "never" at its end.
     fn release(&self, offer: &Offer, title: String) -> InputRow {
         let field = offer.field;
@@ -1222,9 +1328,20 @@ impl Rows<'_> {
                         Swatch::Empty
                     }
                     (_, Some(colour)) => Swatch::Colour(colour),
-                    (LightEffect::Spectrum | LightEffect::Wave, None) => Swatch::All,
                     (
-                        LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive,
+                        LightEffect::Spectrum
+                        | LightEffect::Wave
+                        | LightEffect::WaveBack
+                        | LightEffect::BreathingRandom
+                        | LightEffect::Starlight,
+                        None,
+                    ) => Swatch::All,
+                    (
+                        LightEffect::Static
+                        | LightEffect::Breathing
+                        | LightEffect::BreathingTwo
+                        | LightEffect::Ripple
+                        | LightEffect::Reactive,
                         None,
                     ) => Swatch::Empty,
                 },
@@ -1252,6 +1369,7 @@ impl Rows<'_> {
         let Limits::Light {
             effects,
             speeds,
+            timed,
             colours,
         } = &offer.limits
         else {
@@ -1262,7 +1380,7 @@ impl Rows<'_> {
             Some(InputSetting::Light(_, light)) => Some(*light),
             _ => None,
         };
-        let mut rows = vec![self.effects(zone, now, (effects, *speeds, *colours), asked)];
+        let mut rows = vec![self.effects(zone, now, (effects, (*speeds, timed), *colours), asked)];
         if let Some(light) = now {
             let shows_colour = (uses_colour(light.effect) || light.colour.is_some())
                 && effects.contains(&light.effect);
@@ -1284,10 +1402,24 @@ impl Rows<'_> {
                         .and_then(|a| a.colour)
                         .filter(|c| Some(*c) != light.colour),
                     sub: light.colour.is_none().then_some(unsaid),
+                    second: false,
                     enabled: self.enabled,
                 }));
+                if light.effect == LightEffect::BreathingTwo {
+                    rows.push(InputRow::Colour(ColourRow {
+                        light,
+                        zone,
+                        waits: asked
+                            .and_then(|a| a.second)
+                            .filter(|c| Some(*c) != light.second),
+                        sub: None,
+                        second: true,
+                        enabled: self.enabled,
+                    }));
+                }
             }
-            if *speeds > 0 && uses_speed(light.effect) && effects.contains(&light.effect) {
+            let has_speed = has_speed(light.effect, (*speeds, timed));
+            if has_speed && effects.contains(&light.effect) {
                 rows.push(self.speed(zone, light, *speeds));
             }
         }
@@ -1305,7 +1437,7 @@ impl Rows<'_> {
         &self,
         zone: LightZone,
         now: Option<Light>,
-        (effects, speeds, colours): (&[LightEffect], u8, bool),
+        (effects, speeds, colours): (&[LightEffect], (u8, &[LightEffect]), bool),
         asked: Option<Light>,
     ) -> InputRow {
         let effect = now.map(|l| l.effect);
@@ -1378,9 +1510,16 @@ pub(super) fn refusal(error: &ApiError) -> String {
 
 fn uses_colour(effect: LightEffect) -> bool {
     match effect {
-        LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive => true,
+        LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::BreathingTwo
+        | LightEffect::Ripple
+        | LightEffect::Reactive => true,
         LightEffect::Off
         | LightEffect::Spectrum
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
         | LightEffect::Wave
         | LightEffect::Other
         | LightEffect::Unknown(_) => false,
@@ -1392,6 +1531,11 @@ fn uses_speed(effect: LightEffect) -> bool {
         LightEffect::Breathing
         | LightEffect::Spectrum
         | LightEffect::Wave
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
         | LightEffect::Reactive => true,
         LightEffect::Off | LightEffect::Static | LightEffect::Other | LightEffect::Unknown(_) => {
             false
@@ -1399,15 +1543,29 @@ fn uses_speed(effect: LightEffect) -> bool {
     }
 }
 
+/// Whether the speed of `effect` can be chosen on a light with this highest one, and with these effects that have one.
+fn has_speed(effect: LightEffect, (speeds, timed): (u8, &[LightEffect])) -> bool {
+    speeds > 0 && uses_speed(effect) && (timed.is_empty() || timed.contains(&effect))
+}
+
 /// `now` with another effect: its colour and speed stay where the new effect uses them. No colour is asked for where
 /// none can be chosen: the device would get nothing at all.
-fn with_effect(now: Option<Light>, effect: LightEffect, speeds: u8, colours: bool) -> Light {
+fn with_effect(
+    now: Option<Light>,
+    effect: LightEffect,
+    speeds: (u8, &[LightEffect]),
+    colours: bool,
+) -> Light {
+    let timed = has_speed(effect, speeds);
+    let (speeds, _) = speeds;
+    let second = now.and_then(|l| l.second).unwrap_or(SECOND);
     let speed = now.and_then(|l| l.speed).unwrap_or(speeds.div_ceil(2));
     let colour = now.and_then(|l| l.colour).unwrap_or(WHITE);
     Light {
         effect,
         colour: (colours && uses_colour(effect)).then_some(colour),
-        speed: (speeds > 0 && uses_speed(effect)).then_some(speed.min(speeds)),
+        second: (effect == LightEffect::BreathingTwo).then_some(second),
+        speed: timed.then_some(speed.min(speeds)),
     }
 }
 
@@ -1457,6 +1615,11 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::WheelForce => small().map(InputSetting::WheelForce),
+        InputField::ScreenBrightness => small().map(InputSetting::ScreenBrightness),
+        InputField::ReceiverLamp => {
+            let lamp = LampShows::ALL.into_iter().find(|l| l.number() == value);
+            lamp.map(InputSetting::ReceiverLamp)
+        }
         InputField::WheelStage => small().map(InputSetting::WheelStage),
         InputField::KeyLight => KeyLight::of_number(value).map(InputSetting::KeyLight),
         InputField::Profile => small().map(InputSetting::Profile),
@@ -1468,6 +1631,11 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::DpiStart
         | InputField::Wheel
         | InputField::WheelAcceleration
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamps
+        | InputField::CrownSmooth
         | InputField::SmartReel
         | InputField::StraightLines
         | InputField::MotionSync
@@ -1492,6 +1660,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         InputSetting::LiftOff(height) => Some(height.number()),
         InputSetting::KeyLight(light) => light.number(),
         InputSetting::KeySystem(systems) => Some(systems.0),
+        InputSetting::ReceiverLamp(shows) => Some(shows.number()),
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
         | InputSetting::LitFor(_, v)
@@ -1499,6 +1668,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
         | InputSetting::Haptics(v)
+        | InputSetting::ScreenBrightness(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
@@ -1511,6 +1681,11 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::DpiStart(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::SmartReel(_)
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
@@ -1574,6 +1749,13 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)
         | InputSetting::Light(..)

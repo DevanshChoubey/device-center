@@ -1452,6 +1452,10 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
   On a Razer keyboard with a second layer (2026-12-28) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
+- **Rotation, dynamic sensitivity, lamps of the receiver (2026-12-28).** For the few mice that have them: a slider from -44 to 44 degrees, "Not turned" at 0; a switch and a choice of three; one choice for each lamp, under the
+  polling rate. A wheel with three modes has "In fine steps" as a third choice. A Craft has a switch "Crown turns smoothly", a keyboard with a small screen a slider for it. All are the rows that are there. Scene `pop-viper-page`.
+- **More effects of the keys (2026-12-28).** "Breathing, two colours" has a second row of colours, "Second colour"; the first change to it takes the colour that is on and blue. "Breathing, all colours", "Wave, other way", "Stars" and "Ring when
+  pressed" are chips like the others. A keyboard can have a speed for some of its effects only: the slider is there for those. Scenes `in-lights-two`, `in-lights-stars`.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
 - **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
 - **Put every original back** names what else goes back with the buttons.

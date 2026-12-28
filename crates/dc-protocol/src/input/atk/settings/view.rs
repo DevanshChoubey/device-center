@@ -406,6 +406,7 @@ impl<'a> View<'a> {
         let light = |effect, speed| Light {
             effect,
             colour: None,
+            second: None,
             speed,
         };
         let light = match (effect, on) {
@@ -482,6 +483,7 @@ impl<'a> View<'a> {
                     LightEffect::Breathing,
                 ],
                 speeds: 2,
+                timed: Vec::new(),
                 colours: false,
             },
             Value::Brightness(_) => {
@@ -585,6 +587,11 @@ impl<'a> View<'a> {
             | LightEffect::Spectrum
             | LightEffect::Wave
             | LightEffect::Reactive
+            | LightEffect::BreathingTwo
+            | LightEffect::BreathingRandom
+            | LightEffect::WaveBack
+            | LightEffect::Starlight
+            | LightEffect::Ripple
             | LightEffect::Other
             | LightEffect::Unknown(_) => return None,
         };

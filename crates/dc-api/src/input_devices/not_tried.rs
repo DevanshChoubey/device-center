@@ -179,6 +179,11 @@ fn effect(effect: LightEffect) -> String {
     match effect {
         LightEffect::Wave => "light as a wave".to_owned(),
         LightEffect::Reactive => "light when a key is pressed".to_owned(),
+        LightEffect::BreathingTwo => "light that breathes in two colours".to_owned(),
+        LightEffect::BreathingRandom => "light that breathes in all colours".to_owned(),
+        LightEffect::WaveBack => "light as a wave the other way".to_owned(),
+        LightEffect::Starlight => "light as stars".to_owned(),
+        LightEffect::Ripple => "light as a ring around a key".to_owned(),
         LightEffect::Off
         | LightEffect::Static
         | LightEffect::Breathing
@@ -253,6 +258,13 @@ fn name(field: InputField) -> String {
         InputField::LitFor(LitWhile::Charging) => "how long the light stays on, on the cable",
         InputField::Haptics => "vibration",
         InputField::RapidAllTheWay => "rapid trigger all the way",
+        InputField::Rotation => "rotation of the sensor",
+        InputField::DynamicSensitivity => "dynamic sensitivity",
+        InputField::SensitivityCurve => "the curve of dynamic sensitivity",
+        InputField::ReceiverLamp => "lamp of the receiver",
+        InputField::ReceiverLamps => "lamps of the receiver",
+        InputField::ScreenBrightness => "brightness of the screen",
+        InputField::CrownSmooth => "how the crown turns",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::Light(LightZone::Below) => "light below the keys",

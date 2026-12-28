@@ -149,6 +149,13 @@ impl Item {
                 | InputField::KeySystem
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
@@ -207,6 +214,13 @@ impl Item {
                 | InputField::ScrollReversed
                 | InputField::KeysLit
                 | InputField::ThumbWheelReversed
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
                 | InputField::KeyOff(_)

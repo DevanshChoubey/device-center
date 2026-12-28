@@ -17,8 +17,9 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, lit_word,
-    lock_word, systems_words, timer_word, wheel_word, zone_word,
+    KEYS_NOT_KNOWN, colour_word, curve_word, effect_word, field_word, key_light_words, lamp_word,
+    lift_word, lit_word, lock_word, rotation_words, systems_words, timer_word, wheel_word,
+    zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -104,12 +105,18 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
+        InputSetting::Rotation(degrees) => rotation_words(*degrees),
+        InputSetting::SensitivityCurve(curve) => curve_word(*curve).to_owned(),
+        InputSetting::ReceiverLamp(shows) => lamp_word(*shows).to_owned(),
+        InputSetting::ReceiverLamps(all) => all.map(lamp_word).join(" "),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
         | InputSetting::StraightLines(v)
         | InputSetting::MotionSync(v)
         | InputSetting::RippleControl(v)
+        | InputSetting::DynamicSensitivity(v)
+        | InputSetting::CrownSmooth(v)
         | InputSetting::ScrollReversed(v)
         | InputSetting::KeysLit(v)
         | InputSetting::KeyOff(_, v)
@@ -134,6 +141,7 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::Brightness(_, percent)
         | InputSetting::WheelForce(percent)
+        | InputSetting::ScreenBrightness(percent)
         | InputSetting::Haptics(percent) => {
             format!("{percent}%")
         }
@@ -146,6 +154,9 @@ fn light_words(light: Light) -> String {
     let mut out = effect_word(light.effect).to_owned();
     if let Some(c) = light.colour {
         let _ = write!(out, " #{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    }
+    if let Some(c) = light.second {
+        let _ = write!(out, " and #{:02x}{:02x}{:02x}", c.r, c.g, c.b);
     }
     if let Some(speed) = light.speed {
         let _ = write!(out, " speed {speed}");
@@ -183,6 +194,13 @@ fn name(field: InputField) -> String {
         | InputField::KeysLit
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst

@@ -4,10 +4,11 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeySystems, KeyWrite, LiftOff, Light,
-    LightEffect, Limits, LitWhile, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word,
-    distance_words, effect_word, function_word, key_action_word, key_light_words, lift_word,
-    lock_name, systems_words, wheel_word, zone_word,
+    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeySystems, KeyWrite, LampShows,
+    LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, NEVER_FREED, Offer, PressDepth,
+    SleepTimer, WheelMode, colour_word, curve_word, distance_words, effect_word, function_word,
+    key_action_word, key_light_words, lamp_word, lift_word, lock_name, rotation_words,
+    systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -144,6 +145,13 @@ fn label(field: InputField) -> String {
         .to_owned(),
         InputField::Haptics => "Vibration".to_owned(),
         InputField::RapidAllTheWay => "Rapid trigger all the way".to_owned(),
+        InputField::Rotation => "Rotation of the sensor".to_owned(),
+        InputField::DynamicSensitivity => "Dynamic sensitivity".to_owned(),
+        InputField::SensitivityCurve => "Curve of dynamic sensitivity".to_owned(),
+        InputField::ReceiverLamp => "Lamp of the receiver".to_owned(),
+        InputField::ReceiverLamps => "Lamps of the receiver".to_owned(),
+        InputField::ScreenBrightness => "Brightness of the screen".to_owned(),
+        InputField::CrownSmooth => "Crown turns smoothly".to_owned(),
         InputField::Profile => "Profile".to_owned(),
         InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
         InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
@@ -175,10 +183,19 @@ fn number(field: InputField, v: u16) -> String {
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_)
+        | InputField::ScreenBrightness
         | InputField::PointerSpeed
         | InputField::WheelForce
         | InputField::Haptics => format!("{v}%"),
         InputField::KeySystem => systems_words(KeySystems(v)),
+        InputField::Wheel => {
+            let mode = WheelMode::ALL.into_iter().find(|m| m.number() == v);
+            mode.map_or_else(|| v.to_string(), |m| wheel_word(m).to_owned())
+        }
+        InputField::ReceiverLamp | InputField::ReceiverLamps => {
+            let lamp = LampShows::ALL.into_iter().find(|l| l.number() == v);
+            lamp.map_or_else(|| v.to_string(), |l| lamp_word(l).to_owned())
+        }
         InputField::KeyLight => match KeyLight::of_number(v) {
             Some(KeyLight::Level(level)) => level.to_string(),
             Some(light) => key_light_words(light),
@@ -197,7 +214,10 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
-        | InputField::Wheel
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::CrownSmooth
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ScrollReversed
@@ -228,6 +248,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
         | InputSetting::Haptics(v)
+        | InputSetting::ScreenBrightness(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
@@ -236,6 +257,10 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
         InputSetting::KeySystem(systems) => systems_words(*systems),
+        InputSetting::Rotation(degrees) => rotation_words(*degrees),
+        InputSetting::SensitivityCurve(curve) => curve_word(*curve).to_owned(),
+        InputSetting::ReceiverLamp(shows) => lamp_word(*shows).to_owned(),
+        InputSetting::ReceiverLamps(all) => all.map(lamp_word).join(", "),
         InputSetting::LiftOff(height) => lift_word(*height),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
@@ -250,6 +275,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::StraightLines(on)
         | InputSetting::MotionSync(on)
         | InputSetting::RippleControl(on)
+        | InputSetting::DynamicSensitivity(on)
+        | InputSetting::CrownSmooth(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::KeyOff(_, on)
@@ -273,10 +300,18 @@ fn light(l: Light) -> String {
         | LightEffect::Spectrum
         | LightEffect::Wave
         | LightEffect::Reactive
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
         | LightEffect::Other => effect_word(l.effect).to_owned(),
     };
     if let Some(c) = l.colour {
         let _ = write!(text, ", {:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    }
+    if let Some(c) = l.second {
+        let _ = write!(text, " and {:02x}{:02x}{:02x}", c.r, c.g, c.b);
     }
     if let Some(speed) = l.speed {
         let _ = write!(text, ", speed {speed}");
@@ -308,6 +343,12 @@ fn takes(offer: &Offer) -> String {
         Limits::Fixed if offer.field == InputField::LiftOff => "low, medium or high".to_owned(),
         Limits::Fixed if offer.field == InputField::StageColours => {
             "one for each stage, such as ff8000".to_owned()
+        }
+        Limits::Fixed if offer.field == InputField::SensitivityCurve => {
+            "classic, natural or jump".to_owned()
+        }
+        Limits::Fixed if offer.field == InputField::Rotation => {
+            format!("-{MOST_ROTATION} to {MOST_ROTATION} degrees")
         }
         Limits::Fixed => "on or off".to_owned(),
         // 2 to 49, and never: too many to name each.
@@ -363,6 +404,13 @@ fn takes(offer: &Offer) -> String {
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
                 | InputField::KeysLit
@@ -380,18 +428,27 @@ fn takes(offer: &Offer) -> String {
         Limits::Light {
             effects,
             speeds,
+            timed,
             colours,
-        } => light_takes(effects, *speeds, *colours),
+        } => light_takes(effects, (*speeds, timed), *colours),
     }
 }
 
 /// What a light can do.
-fn light_takes(effects: &[LightEffect], speeds: u8, colours: bool) -> String {
+fn light_takes(
+    effects: &[LightEffect],
+    (speeds, timed): (u8, &[LightEffect]),
+    colours: bool,
+) -> String {
     let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
     let effects = effects.join(", ");
     let speeds = match speeds {
         0 => String::new(),
-        speeds => format!("; speed 0 to {speeds}"),
+        speeds if timed.is_empty() => format!("; speed 0 to {speeds}"),
+        speeds => {
+            let timed: Vec<&str> = timed.iter().map(|e| effect_word(*e)).collect();
+            format!("; speed 0 to {speeds} for {}", timed.join(", "))
+        }
     };
     let colours = if colours { "" } else { "; no choice of colour" };
     format!("{effects}{speeds}{colours}")

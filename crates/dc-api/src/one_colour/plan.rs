@@ -188,6 +188,13 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
@@ -246,6 +253,7 @@ const fn light(effect: LightEffect, colour: Option<Colour>) -> Light {
     Light {
         effect,
         colour,
+        second: None,
         speed: None,
     }
 }
@@ -269,8 +277,17 @@ impl Desk<'_> {
             return self.offer(now.field()).is_some_and(|o| o.takes(now));
         };
         let needs_colour = match light.effect {
-            LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive => true,
-            LightEffect::Off | LightEffect::Spectrum | LightEffect::Wave => false,
+            LightEffect::Static
+            | LightEffect::Breathing
+            | LightEffect::BreathingTwo
+            | LightEffect::Ripple
+            | LightEffect::Reactive => true,
+            LightEffect::Off
+            | LightEffect::Spectrum
+            | LightEffect::BreathingRandom
+            | LightEffect::WaveBack
+            | LightEffect::Starlight
+            | LightEffect::Wave => false,
             // A number is offered only while the light has it.
             LightEffect::Other | LightEffect::Unknown(_) => return false,
         };

@@ -3,12 +3,17 @@
 //! The sources of every line: `docs/input-id-audit.md`, "Razer settings".
 
 use dc_core::input::InputField::{
-    self, Brightness, Dpi, DpiStages, Light, PollingRate, RapidAllTheWay, SleepAfter, SmartReel,
-    Wheel, WheelAcceleration, WheelStage,
+    self, Brightness, Dpi, DpiStages, DynamicSensitivity, Light, PollingRate, RapidAllTheWay,
+    ReceiverLamps, Rotation, ScreenBrightness, SensitivityCurve, SleepAfter, SmartReel, Wheel,
+    WheelAcceleration, WheelStage,
 };
-use dc_core::input::LightEffect::{self, Breathing, Off, Reactive, Spectrum, Static, Wave};
+use dc_core::input::LightEffect::{
+    self, Breathing, BreathingRandom, BreathingTwo, Off, Reactive, Ripple, Spectrum, Starlight,
+    Static, Wave, WaveBack,
+};
 use dc_core::input::LightZone::{self, Keys, Logo, Strip, Wheel as WheelLight};
 
+use super::lighting::Glow;
 use super::offers::{Banks, Has, Live, Polling, Profiles};
 
 const DPI: &[InputField] = &[Dpi];
@@ -17,6 +22,26 @@ const DPI_RATE: &[InputField] = &[Dpi, PollingRate];
 const DPI_RATE_SLEEP: &[InputField] = &[Dpi, PollingRate, SleepAfter];
 const DPI_STAGES_RATE: &[InputField] = &[Dpi, DpiStages, PollingRate];
 const ALL_BUT_WHEEL: &[InputField] = &[Dpi, DpiStages, PollingRate, SleepAfter];
+/// For the Viper V3 Pro and V4 Pro: `plain.rs`.
+const TURNED: &[InputField] = &[
+    Dpi,
+    DpiStages,
+    PollingRate,
+    SleepAfter,
+    Rotation,
+    DynamicSensitivity,
+    SensitivityCurve,
+];
+const TURNED_LAMPS: &[InputField] = &[
+    Dpi,
+    DpiStages,
+    PollingRate,
+    SleepAfter,
+    Rotation,
+    DynamicSensitivity,
+    SensitivityCurve,
+    ReceiverLamps,
+];
 const STAGES: &[InputField] = &[DpiStages];
 const SLEEP: &[InputField] = &[SleepAfter];
 const STAGES_SLEEP: &[InputField] = &[DpiStages, SleepAfter];
@@ -70,9 +95,62 @@ const KEYS: &[LightZone] = &[Keys];
 /// For lights that do not breathe, or where nobody says that they do.
 const NO_BREATHING: &[LightEffect] = &[Off, Static, Spectrum];
 const ONE_COLOUR: &[LightEffect] = &[Off, Static];
-/// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2510-L2590, L2886-L2950) and `rztray` (6518c4db,
-/// `catalog/gen/keyboards.rs`, and `catalog/verified.rs` L153-L154 for a `BlackWidow` V3 Pro) both list the last two.
-const ALL_EFFECTS: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave, Reactive];
+/// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2510-L2590, L2886-L2950, L3554-L3700) and `rztray` (6518c4db,
+/// `catalog/gen/keyboards.rs`, and `catalog/verified.rs` L143-L154 for a `BlackWidow` V3 Pro) both list all of them, with the same bytes; or, for the family of
+/// the `Huntsman` V3 Pro, a reading of the maker's firmware (`hall.rs`).
+const ALL_EFFECTS: &[LightEffect] = &[
+    Off,
+    Static,
+    Breathing,
+    Spectrum,
+    Wave,
+    Reactive,
+    BreathingTwo,
+    WaveBack,
+];
+/// And the effects with colours that the device chooses, for which the sources have two bytes: `Glow::random`.
+const RANDOM_EFFECTS: &[LightEffect] = &[
+    Off,
+    Static,
+    Breathing,
+    Spectrum,
+    Wave,
+    Reactive,
+    BreathingTwo,
+    BreathingRandom,
+    WaveBack,
+    Starlight,
+];
+/// And a ring around a key.
+const EVERY_EFFECT: &[LightEffect] = &[
+    Off,
+    Static,
+    Breathing,
+    Spectrum,
+    Wave,
+    Reactive,
+    BreathingTwo,
+    BreathingRandom,
+    WaveBack,
+    Starlight,
+    Ripple,
+];
+/// A real Huntsman V2: xp3z41x/OpenRazerProfiler d7ac6710, `docs/PROTOCOLO.md` L94-L101. It has no ring.
+const HUNTSMAN_V2: Glow = Glow {
+    random: Some([3, 0]),
+    speeds: true,
+};
+/// A real `BlackWidow` V3 Pro: Couiz/rztray 6518c4db, `docs/protocol.md` L414-L441 ("verified").
+const BLACKWIDOW_V3_PRO: Glow = Glow {
+    random: Some([3, 3]),
+    speeds: true,
+};
+/// A real Huntsman V2 Analog, and the firmware of the V3 Pro family, which has the same: easyrazer 695830eb, `huntsman-v2-analog/protocol.md` L153-L174 and
+/// `huntsman-v3-analog/protocol.md` L103-L111.
+const ANALOG: Glow = Glow {
+    random: Some([0, 0]),
+    speeds: true,
+};
 const STATIC_ONLY: &[LightEffect] = &[Static];
 
 #[rustfmt::skip]
@@ -185,15 +263,16 @@ static VIPERS_AND_COBRAS: &[Has] = &[
     Has::new(&[0x00A6], 0x1F, 30_000).profiles(Profiles::Single)
         .change(&[DpiStages, PollingRate, SleepAfter]).untried(DPI),
     // Viper V3 Pro: cable, receiver.
-    Has::new(&[0x00C0], 0x1F, 35_000).profiles(Profiles::Single).change(ALL_BUT_WHEEL),
+    Has::new(&[0x00C0], 0x1F, 35_000).profiles(Profiles::Single).change(TURNED),
     Has::new(&[0x00C1], 0x1F, 35_000).profiles(Profiles::Single).polling(Polling::High)
-        .rates(&[125, 500, 1000, 2000, 4000, 8000]).change(ALL_BUT_WHEEL),
+        .rates(&[125, 500, 1000, 2000, 4000, 8000]).change(TURNED),
     // Viper V3 Pro SE: cable, receiver.
     Has::new(&[0x00DE], 0x1F, 35_000).profiles(Profiles::Single)
         .change(&[DpiStages, PollingRate]).untried(&[Dpi, SleepAfter]),
     Has::new(&[0x00DF], 0x1F, 35_000).profiles(Profiles::Single).change(DPI_STAGES_RATE).untried(SLEEP),
-    // Viper V4 Pro.
-    Has::new(&[0x00E5, 0x00E6], 0x1F, 45_000).polling(Polling::High).profiles(Profiles::Single).change(ALL_BUT_WHEEL),
+    // Viper V4 Pro: cable, receiver.
+    Has::new(&[0x00E5], 0x1F, 45_000).polling(Polling::High).profiles(Profiles::Single).change(TURNED),
+    Has::new(&[0x00E6], 0x1F, 45_000).polling(Polling::High).profiles(Profiles::Single).change(TURNED_LAMPS),
     // Cobra.
     Has::new(&[0x00A3], 0xFF, 8_500).lights_id(0x1F).profiles(Profiles::Single).change(DPI_RATE).untried(STAGES).lights(LOGO),
     // Cobra Pro.
@@ -231,7 +310,8 @@ static NAGAS: &[Has] = &[
     Has::new(&[0x00B4], 0x1F, 30_000).profiles(Profiles::One)
         .change(&[Dpi, DpiStages, PollingRate, SleepAfter]),
     // Naga V3 Pro.
-    Has::new(&[0x00E7, 0x00E8], 0x1F, 50_000).profiles(Profiles::Several).change(ALL_BUT_WHEEL)
+    Has::new(&[0x00E7, 0x00E8], 0x1F, 50_000).profiles(Profiles::Several).wheel_of_three()
+        .change(&[Dpi, DpiStages, PollingRate, SleepAfter, Wheel])
         .lights(LOGO_WHEEL_KEYS),
 ];
 
@@ -302,8 +382,10 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x0296], 0xFF, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]).effects(ALL_EFFECTS),
     Has::new(&[0x0298], 0x1F, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]).effects(ALL_EFFECTS),
     // BlackWidow V3 Pro: cable, receiver.
-    Has::new(&[0x025A], 0x3F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
-    Has::new(&[0x025C], 0x9F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]).effects(ALL_EFFECTS),
+    Has::new(&[0x025A], 0x1F, 0).lights_id(0x3F).choose(0x50, Banks::First).sleep_switch().change(SLEEP)
+        .untried(NEW_KEYS).effects(EVERY_EFFECT).glow(BLACKWIDOW_V3_PRO),
+    Has::new(&[0x025C], 0x9F, 0).choose(0x50, Banks::First).sleep_switch().change(&[SleepAfter, Light(Keys)])
+        .untried(&[Brightness(Keys)]).effects(EVERY_EFFECT).glow(BLACKWIDOW_V3_PRO),
     // BlackWidow V3 Mini HyperSpeed: cable, receiver.
     Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
@@ -323,18 +405,22 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x02D5], 0x9F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     Has::new(&[0x02D7], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // BlackWidow V4 Pro 75%, cable.
-    Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
+    Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys), ScreenBrightness]),
     // Huntsman V2.
-    Has::new(&[0x026C], 0x1F, 0).polling(Polling::High)
-        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]).effects(ALL_EFFECTS).seen(&[Wave]),
+    Has::new(&[0x026C], 0x1F, 0).polling(Polling::High).choose(0x10, Banks::DpiAndLights)
+        .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]).effects(RANDOM_EFFECTS).glow(HUNTSMAN_V2)
+        .seen(&[Wave, Reactive, BreathingTwo, BreathingRandom, WaveBack, Starlight]),
     // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
     Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
-    // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2, Huntsman V2 Analog,
+    // Huntsman V2 Analog. Its profile was chosen on a real one: easyrazer 695830eb, `huntsman-v2-analog/protocol.md` L51-L60.
+    Has::new(&[0x0266], 0x1F, 0).choose(0x50, Banks::DpiAndLights).untried(NEW_KEYS).effects(EVERY_EFFECT).glow(ANALOG),
+    // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2,
     // Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
-    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
+    Has::new(&[0x0226, 0x0241, 0x025E, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
         .effects(ALL_EFFECTS),
     // Huntsman V3 Pro and its Tenkeyless (real ones answered with this id), and the others with analog keys, by a reading of the maker's app and firmware, which has the same light for all of them: `hall.rs`.
-    Has::new(&[0x02A6, 0x02A7, 0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6], 0x1F, 0).untried(NEW_KEYS_ANALOG).effects(ALL_EFFECTS),
+    Has::new(&[0x02A6, 0x02A7, 0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6], 0x1F, 0).untried(NEW_KEYS_ANALOG)
+        .effects(EVERY_EFFECT).glow(ANALOG),
     // And those that two sources describe: BlackWidow Elite, Ornata V2, Huntsman Mini Analog, BlackWidow V4 X, Ornata V3 X.
     Has::new(&[0x0228, 0x025D, 0x0282, 0x0293], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     Has::new(&[0x0294], 0x1F, 0).untried(NEW_KEYS),

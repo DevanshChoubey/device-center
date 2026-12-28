@@ -1,6 +1,6 @@
 //! What is sent to a Razer device, with the sources of each command, and what never is.
 
-use super::{buttons, macros, settings};
+use super::{buttons, macros, plain, settings};
 use crate::input::guard::{NeverSent, Proof, Purpose, Sent};
 
 /// xp3z41x/OpenRazerProfiler: a Huntsman V2, each command written and read back.
@@ -112,6 +112,32 @@ macro_rules! freenapse {
         concat!(
             "https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/src/",
             $at
+        )
+    };
+}
+
+macro_rules! freenapse_doc {
+    ($lines:literal) => {
+        concat!(
+            "https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#",
+            $lines
+        )
+    };
+}
+macro_rules! rztray {
+    ($lines:literal) => {
+        concat!(
+            "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#",
+            $lines
+        )
+    };
+}
+/// The same project as `uncoil!`, later.
+macro_rules! uncoil_new {
+    ($lines:literal) => {
+        concat!(
+            "https://github.com/justinthevoid/uncoil/blob/46055f5e474ec2ab33c024f2aa760932bd495eb4/docs/PROTOCOL.md?plain=1#",
+            $lines
         )
     };
 }
@@ -641,6 +667,97 @@ pub static SENT: &[Sent] = &[
             read_back: settings::RAPID_ALL,
         },
         proofs: [code(easyrazer!("L76")), code(RZTRAY_ANALOG)],
+    },
+    // `plain.rs` says what each of these is.
+    Sent {
+        command: plain::ROTATION,
+        name: "the rotation of the sensor",
+        purpose: Purpose::Ask,
+        proofs: [seen(freenapse_doc!("L254")), seen(rztray!("L342-L343"))],
+    },
+    Sent {
+        command: plain::SET_ROTATION,
+        name: "set the rotation of the sensor",
+        purpose: Purpose::Change {
+            read_back: plain::ROTATION,
+        },
+        proofs: [seen(freenapse_doc!("L254")), seen(rztray!("L342-L343"))],
+    },
+    Sent {
+        command: plain::DYNAMIC,
+        name: "dynamic sensitivity",
+        purpose: Purpose::Ask,
+        proofs: [seen(freenapse_doc!("L253")), seen(rztray!("L344-L345"))],
+    },
+    Sent {
+        command: plain::SET_DYNAMIC,
+        name: "set dynamic sensitivity",
+        purpose: Purpose::Change {
+            read_back: plain::DYNAMIC,
+        },
+        proofs: [seen(freenapse_doc!("L253")), seen(rztray!("L344-L345"))],
+    },
+    Sent {
+        command: plain::CURVE,
+        name: "the curve of dynamic sensitivity",
+        purpose: Purpose::Ask,
+        proofs: [seen(freenapse_doc!("L253")), seen(rztray!("L346-L347"))],
+    },
+    Sent {
+        command: plain::SET_CURVE,
+        name: "set the curve of dynamic sensitivity",
+        purpose: Purpose::Change {
+            read_back: plain::CURVE,
+        },
+        proofs: [seen(freenapse_doc!("L253")), seen(rztray!("L346-L347"))],
+    },
+    Sent {
+        command: plain::WHEEL_OF_THREE,
+        name: "the mode of a wheel with three",
+        purpose: Purpose::Ask,
+        proofs: [seen(uncoil_new!("L128")), code(rztray!("L497"))],
+    },
+    Sent {
+        command: plain::SET_WHEEL_OF_THREE,
+        name: "set the mode of a wheel with three",
+        purpose: Purpose::Change {
+            read_back: plain::WHEEL_OF_THREE,
+        },
+        proofs: [seen(uncoil_new!("L128")), code(rztray!("L497"))],
+    },
+    Sent {
+        command: plain::LAMPS,
+        name: "the three lamps of the receiver",
+        purpose: Purpose::Ask,
+        proofs: [
+            code(openrazer!("razerchromacommon.c#L1711-L1734")),
+            seen(rztray!("L481-L482")),
+        ],
+    },
+    Sent {
+        command: plain::SET_LAMPS,
+        name: "set the three lamps of the receiver",
+        purpose: Purpose::Change {
+            read_back: plain::LAMPS,
+        },
+        proofs: [
+            code(openrazer!("razerchromacommon.c#L1711-L1734")),
+            seen(rztray!("L481-L482")),
+        ],
+    },
+    Sent {
+        command: plain::SCREEN,
+        name: "the brightness of the screen",
+        purpose: Purpose::Ask,
+        proofs: [seen(uncoil_new!("L379-L391")), code(rztray!("L524"))],
+    },
+    Sent {
+        command: plain::SET_SCREEN,
+        name: "set the brightness of the screen",
+        purpose: Purpose::Change {
+            read_back: plain::SCREEN,
+        },
+        proofs: [seen(uncoil_new!("L379-L391")), code(rztray!("L524"))],
     },
     hall_asks(0x02A1, "the pair of keys", easyrazer!("L92-L93")),
     hall_changes(

@@ -2,9 +2,10 @@
 //! nothing.
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, LightEffect, LightZone, Limits, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, LightZone, Limits, Offer, WheelMode};
 
-use super::lighting::ANY_LED;
+use super::lighting::{ANY_LED, Glow, TIMED};
+use super::plain;
 use super::settings::{
     self as wire, Command, DPI_MIN, FIRST, LONG_SLEEP_RANGE, SLEEP_RANGE, STAGES_MAX, WHEEL_STAGES,
 };
@@ -73,6 +74,25 @@ impl Polling {
     }
 }
 
+/// Which commands a model has where models differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Ways {
+    pub polling: Polling,
+    /// Its wheel has three modes, and commands of its own for them.
+    pub wheel_of_three: bool,
+    pub glow: Glow,
+}
+
+impl From<Polling> for Ways {
+    fn from(polling: Polling) -> Self {
+        Self {
+            polling,
+            wheel_of_three: false,
+            glow: Glow::PLAIN,
+        }
+    }
+}
+
 /// The transaction ids a model answers. Most have one for everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Ids {
@@ -99,6 +119,8 @@ pub(super) struct Has {
     banks: Banks,
     pub live: Live,
     pub polling: Polling,
+    wheel_of_three: bool,
+    glow: Glow,
     /// The polling rates it has, when it is not all of [`Polling::rates`].
     rates: Option<&'static [u16]>,
     /// The effects its lights have.
@@ -146,6 +168,8 @@ impl Has {
             banks: Banks::First,
             live: Live::Nothing,
             polling: Polling::Classic,
+            wheel_of_three: false,
+            glow: Glow::PLAIN,
             rates: None,
             effects: EFFECTS,
             seen: &[],
@@ -206,7 +230,15 @@ impl Has {
 
     /// The effects its lights have that nobody was seen to choose, though others were.
     pub(super) fn new_effects(&self) -> Vec<LightEffect> {
-        let late = [LightEffect::Wave, LightEffect::Reactive];
+        let late = [
+            LightEffect::Wave,
+            LightEffect::Reactive,
+            LightEffect::BreathingTwo,
+            LightEffect::BreathingRandom,
+            LightEffect::WaveBack,
+            LightEffect::Starlight,
+            LightEffect::Ripple,
+        ];
         let has = |e: &LightEffect| self.effects.contains(e) && !self.seen.contains(e);
         late.into_iter().filter(has).collect()
     }
@@ -263,6 +295,25 @@ impl Has {
         self
     }
 
+    pub(super) const fn glow(mut self, glow: Glow) -> Self {
+        self.glow = glow;
+        self
+    }
+
+    pub(super) const fn wheel_of_three(mut self) -> Self {
+        self.wheel_of_three = true;
+        self
+    }
+
+    /// Which commands it has.
+    pub(super) const fn ways(&self) -> Ways {
+        Ways {
+            polling: self.polling,
+            wheel_of_three: self.wheel_of_three,
+            glow: self.glow,
+        }
+    }
+
     pub(super) const fn stages_id(mut self, id: u8) -> Self {
         self.ids.stages = id;
         self
@@ -281,6 +332,8 @@ impl Has {
             wire::BRIGHTNESS | wire::SET_BRIGHTNESS | wire::LIGHT | wire::SET_LIGHT => {
                 self.ids.lights
             }
+            // The receiver itself, and not what is behind it.
+            plain::LAMP | plain::SET_LAMP => plain::RECEIVER,
             // An open list: the other commands of the wire.
             _ => self.ids.rest,
         }
@@ -323,7 +376,7 @@ impl Has {
         {
             return wire::set_long_sleep(*seconds).map(|command| vec![command]);
         }
-        wire::set(self.polling, setting, profile, first)
+        wire::set(self.ways(), setting, profile, first)
     }
 
     /// Whether each profile of the device has its own value of `field`.
@@ -361,6 +414,13 @@ impl Has {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
@@ -408,6 +468,13 @@ impl Has {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
@@ -459,6 +526,13 @@ impl Has {
                 | InputField::KeyOff(_)
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
@@ -496,6 +570,16 @@ impl Has {
             InputField::WheelStage => {
                 Limits::Choices((FIRST..=WHEEL_STAGES).map(u16::from).collect())
             }
+            InputField::Wheel if self.wheel_of_three => {
+                Limits::Choices(WheelMode::ALL.map(WheelMode::number).to_vec())
+            }
+            InputField::ReceiverLamp => Limits::Choices(plain::lamp_choices(1)),
+            InputField::ReceiverLamps => Limits::Choices(plain::lamp_choices(3)),
+            InputField::ScreenBrightness => Limits::Range {
+                min: 0,
+                max: 100,
+                step: 1,
+            },
             InputField::Brightness(_) => Limits::Range {
                 min: self.dimmest,
                 max: 100,
@@ -503,7 +587,12 @@ impl Has {
             },
             InputField::Light(_) => Limits::Light {
                 effects: self.effects.to_vec(),
-                speeds: 0,
+                speeds: if self.glow.speeds { 2 } else { 0 },
+                timed: if self.glow.speeds {
+                    TIMED.to_vec()
+                } else {
+                    Vec::new()
+                },
                 colours: true,
             },
             InputField::Debounce
@@ -528,6 +617,10 @@ impl Has {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
@@ -563,7 +656,10 @@ impl Has {
             limits: self.limits(field),
             read_only,
             // Only what it does now is written.
-            kept: field != InputField::RapidAllTheWay,
+            kept: !matches!(
+                field,
+                InputField::RapidAllTheWay | InputField::ScreenBrightness
+            ),
         }
     }
 }

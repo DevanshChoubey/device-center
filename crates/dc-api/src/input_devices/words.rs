@@ -1,8 +1,8 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
 use super::{
-    Colour, InputField, KeyLight, KeySystems, LiftOff, LightEffect, LightZone, LitWhile, LockKey,
-    RapidMove, RapidMoves, SleepTimer, WheelMode,
+    Colour, InputField, KeyLight, KeySystems, LampShows, LiftOff, LightEffect, LightZone, LitWhile,
+    LockKey, RapidMove, RapidMoves, SensitivityCurve, SleepTimer, WheelMode,
 };
 
 /// The word for a setting. The zone of a light, which sleep timer, which key or which time is not in it.
@@ -44,6 +44,13 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::LitFor(_) => "lit-for",
         InputField::Haptics => "haptics",
         InputField::RapidAllTheWay => "rapid-all-the-way",
+        InputField::Rotation => "rotation",
+        InputField::DynamicSensitivity => "dynamic-sensitivity",
+        InputField::SensitivityCurve => "sensitivity-curve",
+        InputField::ReceiverLamp => "receiver-lamp",
+        InputField::ReceiverLamps => "receiver-lamps",
+        InputField::ScreenBrightness => "screen-brightness",
+        InputField::CrownSmooth => "crown-smooth",
         InputField::Profile => "profile",
         InputField::Light(_) => "light",
         InputField::Brightness(_) => "brightness",
@@ -75,6 +82,11 @@ pub const fn effect_word(effect: LightEffect) -> &'static str {
         LightEffect::Spectrum => "spectrum",
         LightEffect::Wave => "wave",
         LightEffect::Reactive => "reactive",
+        LightEffect::BreathingTwo => "breathing-two",
+        LightEffect::BreathingRandom => "breathing-random",
+        LightEffect::WaveBack => "wave-back",
+        LightEffect::Starlight => "starlight",
+        LightEffect::Ripple => "ripple",
         LightEffect::Other => "other",
         LightEffect::Unknown(_) => "unknown",
     }
@@ -157,7 +169,42 @@ pub const fn wheel_word(mode: WheelMode) -> &'static str {
     match mode {
         WheelMode::Steps => "steps",
         WheelMode::Free => "free",
+        WheelMode::FineSteps => "fine-steps",
     }
+}
+
+/// The word for how the pointer goes further with a faster hand.
+#[must_use]
+pub const fn curve_word(curve: SensitivityCurve) -> &'static str {
+    match curve {
+        SensitivityCurve::Classic => "classic",
+        SensitivityCurve::Natural => "natural",
+        SensitivityCurve::Jump => "jump",
+    }
+}
+
+/// The word for what a lamp of a receiver shows.
+#[must_use]
+pub const fn lamp_word(shows: LampShows) -> &'static str {
+    match shows {
+        LampShows::Nothing => "nothing",
+        LampShows::Battery => "battery",
+        LampShows::LowBattery => "low-battery",
+        LampShows::Connection => "connection",
+        LampShows::PollingRate => "polling-rate",
+        LampShows::DpiStage => "dpi-stage",
+    }
+}
+
+/// How far the sensor is turned: "-10 degrees".
+#[must_use]
+pub fn rotation_words(degrees: i8) -> String {
+    let unit = if degrees.unsigned_abs() == 1 {
+        "degree"
+    } else {
+        "degrees"
+    };
+    format!("{degrees} {unit}")
 }
 
 /// How bright the light of a keyboard is, in words that a sentence can end with.
