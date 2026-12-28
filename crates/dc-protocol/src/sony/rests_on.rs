@@ -92,7 +92,7 @@ const fn official(model: &'static str, setting: Opened) -> Rests {
     }
 }
 
-/// Seen on a real LinkBuds Clip (firmware 2.0.3): its page of tests, with the recording it names.
+/// Seen on a real `LinkBuds` Clip (firmware 2.0.3): its page of tests, with the recording it names.
 const fn seen(setting: Opened, line: &'static str) -> Rests {
     Rests {
         model: "LinkBuds Clip",

@@ -99,48 +99,51 @@ impl Session {
 
     /// A message about one of them.
     pub(super) fn apply_listed(&mut self, message: &Message, now: Timestamp) {
-        match message {
-            Message::Listed {
-                setting,
-                value,
-                room,
-                pushed,
-            } => {
-                let want = Want::Listed(*setting);
-                if self.hold_report(want, *pushed) {
-                    debug!("setting report held: a write waits for its read-back");
-                } else {
-                    let freshness = freshness(*pushed, now);
-                    self.state.send_modify(|s| {
-                        if let Some(reading) = s.listed.get_mut(setting) {
-                            observe(reading, *value, freshness);
-                        }
-                        if let (Some(room), Some(reading)) =
-                            (room, s.listed.get_mut(&Listed::RoomSize))
-                        {
-                            observe(reading, *room, freshness);
-                        }
-                    });
-                }
-                self.replies.report(want, *pushed);
-            }
-            Message::GeneralNamed { slot, setting } => {
-                debug!(slot, ?setting, "general setting named");
-                self.publish_listed();
-                self.replies.bump(Want::GeneralName(*slot));
-            }
-            Message::ListedAvailable {
-                setting,
-                available,
-                pushed,
-            } => {
-                if !*pushed {
-                    self.available = Some(*available);
-                    self.replies.bump(Want::ListedAvailable(*setting));
-                }
-            }
-            _ => {}
+        if let Message::Listed {
+            setting,
+            value,
+            room,
+            pushed,
+        } = message
+        {
+            self.listed_value(*setting, (*value, *room), *pushed, now);
+        } else if let Message::GeneralNamed { slot, setting } = message {
+            debug!(slot, ?setting, "general setting named");
+            self.publish_listed();
+            self.replies.bump(Want::GeneralName(*slot));
+        } else if let Message::ListedAvailable {
+            setting,
+            available,
+            pushed: false,
+        } = message
+        {
+            self.available = Some(*available);
+            self.replies.bump(Want::ListedAvailable(*setting));
         }
+    }
+
+    fn listed_value(
+        &mut self,
+        setting: Listed,
+        (value, room): (u8, Option<u8>),
+        pushed: bool,
+        now: Timestamp,
+    ) {
+        let want = Want::Listed(setting);
+        if self.hold_report(want, pushed) {
+            debug!("setting report held: a write waits for its read-back");
+        } else {
+            let freshness = freshness(pushed, now);
+            self.state.send_modify(|s| {
+                if let Some(reading) = s.listed.get_mut(&setting) {
+                    observe(reading, value, freshness);
+                }
+                if let (Some(room), Some(reading)) = (room, s.listed.get_mut(&Listed::RoomSize)) {
+                    observe(reading, room, freshness);
+                }
+            });
+        }
+        self.replies.report(want, pushed);
     }
 
     /// A message about `setting` that did not decode.

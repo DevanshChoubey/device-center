@@ -449,6 +449,14 @@ pub const READ_ONLY_MODEL: &str =
     "Not confirmed on this model yet, so Device Center only shows it.";
 
 /// Refuses a touch sensor function this table does not name: it is never sent.
+fn check_level(raw: u8) -> Result<(), MessageError> {
+    if raw > MAX_AMBIENT_LEVEL {
+        let what = "ambient level";
+        return Err(MessageError::OutOfRange { what, raw });
+    }
+    Ok(())
+}
+
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
     for function in [left, right] {
         if let TouchFunction::Unknown(raw) = function {
@@ -563,15 +571,7 @@ impl Request {
     /// [`MessageError::OutOfRange`] for an ambient level above 20 or a band outside -10 to 10.
     pub fn validate(&self) -> Result<(), MessageError> {
         match self {
-            Request::SetNcAsm(setting) => {
-                if setting.ambient_level > MAX_AMBIENT_LEVEL {
-                    return Err(MessageError::OutOfRange {
-                        what: "ambient level",
-                        raw: setting.ambient_level,
-                    });
-                }
-                Ok(())
-            }
+            Request::SetNcAsm(setting) => check_level(setting.ambient_level),
             Request::SetEqBands { preset, bands } => {
                 check_preset(*preset)?;
                 for band in bands {

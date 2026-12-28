@@ -212,13 +212,13 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
             JabraFeature::Switch(switch) if !reads(switches, switch) => Some(SWITCH_NOT_SEEN),
+            // All of them, or none.
+            JabraFeature::Extra(_) if extras.is_empty() => Some(SWITCH_NOT_SEEN),
             JabraFeature::NoiseMode
             | JabraFeature::HearThroughLevel
             | JabraFeature::Equalizer
-            | JabraFeature::Switch(_) => None,
-            // All of them, or none.
-            JabraFeature::Extra(_) if extras.is_empty() => Some(SWITCH_NOT_SEEN),
-            JabraFeature::Extra(_) => None,
+            | JabraFeature::Switch(_)
+            | JabraFeature::Extra(_) => None,
         },
     }
 }

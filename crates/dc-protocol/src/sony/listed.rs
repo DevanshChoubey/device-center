@@ -6,7 +6,7 @@
 //! setting here belongs to a function id of the device's list; one that is not listed is neither asked nor sent.
 //!
 //! Four of the functions are "general settings": the device names what they are, in capital letters. Only the names in
-//! [`general_name`] are used. `MULTIPOINT_SETTING` is left out on purpose: it changes which devices are connected.
+//! `general_name` are used. `MULTIPOINT_SETTING` is left out on purpose: it changes which devices are connected.
 
 use super::frame::MessageType;
 use super::v1::{Message, MessageError};
@@ -204,8 +204,9 @@ impl Listed {
     pub fn rests_on(self) -> (u16, Basis) {
         let (id, place) = match self {
             Self::Codec => (0x1202, "function 12, CommonInquiredType AUDIO_CODEC"),
-            Self::TouchPanel => (0xD8D1, "functions D1 to D4, GsSetParamBoolean"),
-            Self::VoiceInCalls => (0xD8D1, "functions D1 to D4, GsSetParamBoolean"),
+            Self::TouchPanel | Self::VoiceInCalls => {
+                (0xD8D1, "functions D1 to D4, GsSetParamBoolean")
+            }
             Self::TapSensitivity => (0xD8D1, "functions D1 to D4, GsSetParamList"),
             Self::HeadGestures => (0xF80F, "function FF, SystemSetParamCommon"),
             Self::AdaptiveVolume => (0xF80A, "function FA, SystemSetParamCommon"),
@@ -360,21 +361,19 @@ impl ListedSettings {
     /// Keeps what a message of the device says: the name of a general setting, or the two bytes that a change of the
     /// background music sends back.
     pub fn note(&mut self, message: &Message, payload: &[u8]) {
-        match message {
-            Message::GeneralNamed { slot, setting } => {
-                for (id, general) in GENERAL_SLOTS.into_iter().zip(&mut self.general) {
-                    if id == *slot && *general != General::NotListed {
-                        *general = setting.map_or(General::Other, General::Known);
-                    }
+        if let Message::GeneralNamed { slot, setting } = message {
+            for (id, general) in GENERAL_SLOTS.into_iter().zip(&mut self.general) {
+                if id == *slot && *general != General::NotListed {
+                    *general = setting.map_or(General::Other, General::Known);
                 }
             }
-            Message::Listed { setting, .. } if *setting == Listed::BackgroundMusic => {
-                self.background = match payload {
-                    [_, _, on, room] => Some((*on, *room)),
-                    _ => None,
-                };
-            }
-            _ => {}
+        } else if let Message::Listed { setting, .. } = message
+            && *setting == Listed::BackgroundMusic
+        {
+            self.background = match payload {
+                [_, _, on, room] => Some((*on, *room)),
+                _ => None,
+            };
         }
     }
 

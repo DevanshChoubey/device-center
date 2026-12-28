@@ -550,7 +550,8 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
             let sent = jabra::guard::SENT
                 .iter()
                 .find(|s| code(s.command, s.setting) == told.code);
-            sent.map(|s| s.what).or(extra.map(|e| e.what()))?
+            sent.map(|s| s.what)
+                .or(extra.map(jabra::extra::Extra::what))?
         }
         Family::Edifier => {
             edifier::guard::SENT

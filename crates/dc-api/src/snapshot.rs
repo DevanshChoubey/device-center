@@ -197,7 +197,7 @@ pub struct DeviceSnapshot {
     pub touch_functions: Reading<WriteState<TouchFunctions>>,
     /// The modes the noise control steps through (Sony protocol v2).
     pub nc_cycle: Reading<WriteState<NcCycle>>,
-    /// The settings a Sony protocol v2 device lists itself, with their values as [`crate::sony::words`] names them.
+    /// The settings a Sony protocol v2 device lists itself, with their values as [`crate::sony::listed_choices`] names them.
     /// Empty on every other device, and until the device has said what it has.
     #[serde(default)]
     pub listed: BTreeMap<Listed, Reading<WriteState<u8>>>,
@@ -530,7 +530,7 @@ pub enum Setting {
     TouchFunctions(TouchFunctions),
     /// Set the modes the noise control steps through (Sony protocol v2).
     NcCycle(NcCycle),
-    /// Change a setting a Sony protocol v2 device lists itself to one of its values ([`crate::sony::words`]).
+    /// Change a setting a Sony protocol v2 device lists itself to one of its values ([`crate::sony::listed_choices`]).
     Listed(Listed, u8),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),

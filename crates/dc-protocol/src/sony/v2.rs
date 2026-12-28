@@ -587,10 +587,7 @@ pub(super) fn build_unguarded(
             let asm = context.asm_type.ok_or(NO_NC)?;
             Ok(vec![OP_GET_NC_ASM, asm])
         }
-        Request::SetNcAsm(setting) => {
-            let asm = context.asm_type.ok_or(NO_NC)?;
-            set_nc_asm(asm, *setting, caps, context.adaptive)
-        }
+        Request::SetNcAsm(setting) => set_nc_asm(*setting, caps, context),
         Request::SpeakToChat => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_SPEAK_TO_CHAT]),
         // `setSpeakToChatEnabled` :475: the second byte is the inverted "disable" flag.
         Request::SetSpeakToChat(on) => Ok(vec![
@@ -782,11 +779,11 @@ pub fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
 // `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440), and the
 // NA type ends with the auto and sensitivity bytes (:445-448), sent back as the device reported them.
 fn set_nc_asm(
-    asm: u8,
     setting: NcAsmSetting,
     caps: &SonyCaps,
-    adaptive: Option<AdaptiveAmbient>,
+    context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
+    let (asm, adaptive) = (context.asm_type.ok_or(NO_NC)?, context.adaptive);
     if asm == ASM_NA && !caps.adaptive_ambient_writes {
         return not_ported(ADAPTIVE_AMBIENT);
     }

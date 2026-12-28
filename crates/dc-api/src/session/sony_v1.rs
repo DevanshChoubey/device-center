@@ -122,7 +122,8 @@ use dc_core::{
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
 use dc_protocol::sony::v1::{
-    ListeningMode, Message, MessageError, NcAsmSetting, Request, SpeakToChatConfig, asm_type_for,
+    ListeningMode, Message, MessageError, NcAsmSetting, PairedHostRaw, Request, SpeakToChatConfig,
+    asm_type_for,
 };
 use dc_transport::Link;
 use tokio::sync::mpsc::error::TryRecvError;
@@ -946,7 +947,11 @@ impl Session {
             };
         }
         match want {
-            Want::Protocol | Want::Support | Want::Support2 => {}
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => {}
             Want::Firmware => self.state.send_modify(|s| off(&mut s.firmware, reason)),
             Want::Battery(kind) => {
                 for part in parts_of(kind) {
@@ -999,7 +1004,6 @@ impl Session {
                     off(reading, reason);
                 }
             }),
-            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
         }
     }
 
@@ -1301,6 +1305,30 @@ impl Session {
         }
     }
 
+    fn apply_hosts(&mut self, hosts: Vec<PairedHostRaw>, pushed: bool, now: Timestamp) {
+        debug!(count = hosts.len(), pushed, "paired hosts");
+        if has_setting(self.model, Want::PairedHosts) {
+            let hosts: Vec<PairedHost> = hosts
+                .into_iter()
+                .map(|host| PairedHost {
+                    name: host.name,
+                    connected: host.connected,
+                    playing: host.playing,
+                })
+                .collect();
+            let freshness = freshness(pushed, now);
+            self.state.send_modify(|s| {
+                s.paired_hosts = Reading::Value {
+                    value: hosts,
+                    freshness,
+                };
+            });
+        } else {
+            debug!("paired-host report from a model without them ignored");
+        }
+        self.replies.report(Want::PairedHosts, pushed);
+    }
+
     /// A report of one of the settings read after the state.
     fn apply_settings_message(&mut self, message: Message, now: Timestamp) {
         match message {
@@ -1350,29 +1378,7 @@ impl Session {
             },
             // The hosts hold addresses and names: the address is dropped here, and nothing but
             // the count is logged.
-            Message::PairedHosts { hosts, pushed } => {
-                debug!(count = hosts.len(), pushed, "paired hosts");
-                if has_setting(self.model, Want::PairedHosts) {
-                    let hosts: Vec<PairedHost> = hosts
-                        .into_iter()
-                        .map(|host| PairedHost {
-                            name: host.name,
-                            connected: host.connected,
-                            playing: host.playing,
-                        })
-                        .collect();
-                    let freshness = freshness(pushed, now);
-                    self.state.send_modify(|s| {
-                        s.paired_hosts = Reading::Value {
-                            value: hosts,
-                            freshness,
-                        };
-                    });
-                } else {
-                    debug!("paired-host report from a model without them ignored");
-                }
-                self.replies.report(Want::PairedHosts, pushed);
-            }
+            Message::PairedHosts { hosts, pushed } => self.apply_hosts(hosts, pushed, now),
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
             | Message::SupportFunctions(_)
@@ -1512,8 +1518,9 @@ impl Session {
             Want::TouchFunctions => s.touch_functions = Reading::Error(error.clone()),
             Want::NcCycle => s.nc_cycle = Reading::Error(error.clone()),
             Want::Listed(setting) => listed::unread(s, setting, error),
-            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
-            Want::Protocol
+            Want::GeneralName(_)
+            | Want::ListedAvailable(_)
+            | Want::Protocol
             | Want::Support
             | Want::Support2
             | Want::Firmware
@@ -1552,8 +1559,9 @@ impl Session {
             }
             Want::NcCycle => self.fail_setting(want, pushed, reading_error, |s| &mut s.nc_cycle),
             Want::Listed(setting) => self.listed_undecodable(setting, &reading_error, pushed),
-            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
-            Want::Protocol
+            Want::GeneralName(_)
+            | Want::ListedAvailable(_)
+            | Want::Protocol
             | Want::Support
             | Want::Support2
             | Want::Firmware

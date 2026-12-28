@@ -85,14 +85,15 @@ fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
                     MessageType::Command2 => 0x0E,
                     MessageType::Ack | MessageType::Unknown(_) => continue,
                 };
-                let _ = to_session.send(frame(0x01, 1 - sent.seq, &[])).await;
+                let _ = to_session.send(frame(0x01, 1 ^ sent.seq, &[])).await;
                 log.lock().unwrap().push(sent.payload.clone());
                 let answer = {
                     let mut table = table.lock().unwrap();
                     let mut question = sent.payload.clone();
+                    // A change is `x8`; the question for it is `x6` and the answer `x7`.
                     if question[0] & 0x0F == 0x08 && !stubborn {
-                        let ask = vec![question[0] - 2, question[1]];
-                        question[0] -= 1;
+                        let ask = vec![question[0] ^ 0x0E, question[1]];
+                        question[0] ^= 0x0F;
                         table.insert(ask, question.clone());
                     }
                     // The second list is asked with the same bytes, as Command 2.
@@ -104,7 +105,7 @@ fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
                 };
                 if let Some(answer) = answer {
                     let _ = to_session.send(frame(kind, seq, &answer)).await;
-                    seq = 1 - seq;
+                    seq ^= 1;
                 }
             }
         }

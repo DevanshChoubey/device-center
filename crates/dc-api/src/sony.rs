@@ -334,7 +334,7 @@ mod tests {
         for setting in Listed::ALL {
             let values: Vec<_> = listed_choices(setting).iter().map(|(_, v)| *v).collect();
             assert_eq!(values, setting.values(), "{setting:?}");
-            assert!(!listed_title(setting).is_empty());
+            assert_ne!(listed_title(setting), "");
         }
         assert_eq!(listed_word(Listed::Codec, 0x10), Some("LDAC"));
         assert_eq!(listed_word(Listed::Codec, 0x11), None);

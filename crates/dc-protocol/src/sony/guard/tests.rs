@@ -524,8 +524,8 @@ fn own_listings() -> Vec<ListedSettings> {
                 Listed::VoiceInCalls,
                 Listed::TapSensitivity,
             ];
-            for (i, setting) in settings.into_iter().enumerate() {
-                let place = GENERAL_SLOTS[(at + i) % GENERAL_SLOTS.len()];
+            let slots = GENERAL_SLOTS.into_iter().cycle().skip(at);
+            for (place, setting) in slots.zip(settings) {
                 let message = v1::Message::GeneralNamed {
                     slot: place,
                     setting: Some(setting),
