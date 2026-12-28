@@ -2,8 +2,8 @@
 
 use dc_core::input_keys::{DepthLimits, KeyDepth, KeyJobs, KeyPosition, PressDepth};
 
-use super::super::buttons;
-use super::{Hall, TENTH};
+use super::super::buttons::{self, Block};
+use super::{Form, Hall, TENTH, assigned};
 use crate::input::keys::{KeyReading, RawDepth, RawJob};
 use crate::input::rongyuan::keymap;
 
@@ -18,6 +18,7 @@ const HEAD: usize = 4;
 /// One key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Key {
+    pub(super) form: Form,
     pub(super) number: u8,
     /// Where it is let go, and where it counts as pressed.
     pub(super) release: u16,
@@ -26,13 +27,14 @@ pub(super) struct Key {
     /// How far it moves for rapid trigger, up and down.
     pub(super) up: u16,
     pub(super) down: u16,
+    /// What it does, where the keyboard has that together with its depths and it was just read.
+    pub(super) does: Option<Block>,
 }
 
 /// Whether one of these keyboards has a key with this number.
 pub(super) fn is_key(number: u8) -> bool {
-    super::HALL
-        .iter()
-        .any(|h| buttons::numbers_of(h.product).contains(&number))
+    let mut words = super::HALL.iter().filter(|h| h.form == Form::Words);
+    words.any(|h| buttons::numbers_of(h.product).contains(&number))
 }
 
 /// Whether these bytes of a pair may be sent: two keys, or none.
@@ -53,6 +55,8 @@ impl Key {
             rapid: false,
             up: 0,
             down: 0,
+            form: Form::Words,
+            does: None,
         }
     }
 
@@ -65,6 +69,8 @@ impl Key {
             rapid: on == 1,
             up: u16::from_be_bytes([a, b]),
             down: u16::from_be_bytes([c, d]),
+            form: Form::Words,
+            does: None,
         })
     }
 
@@ -82,14 +88,36 @@ impl Key {
         [self.number, self.rapid.into(), a, b, c, d]
     }
 
+    /// Whether it is something such a keyboard can say.
+    fn is_sound(&self) -> bool {
+        match self.form {
+            Form::Words => true,
+            Form::Assigned => assigned::is_sound(self),
+        }
+    }
+
     /// Whether its depth is one that may be sent.
     pub(super) fn depth_can_be_set(&self) -> bool {
-        is_key(self.number) && (TENTH..=DEEPEST).contains(&self.press) && self.release < self.press
+        match self.form {
+            Form::Words => {
+                let deep = (TENTH..=DEEPEST).contains(&self.press);
+                is_key(self.number) && deep && self.release < self.press
+            }
+            Form::Assigned => assigned::depth_can_be_set(self),
+        }
+    }
+
+    /// Whether it reacts as `other`, and does the same where both say what.
+    fn is_as(&self, other: &Self) -> bool {
+        let does = self.does.zip(other.does).is_none_or(|(a, b)| a == b);
+        let plain = |k: &Self| Self { does: None, ..*k };
+        does && plain(self) == plain(other)
     }
 
     /// The same for rapid trigger. A 0 would leave what the keyboard has, which then could not be compared.
     pub(super) fn rapid_can_be_set(&self) -> bool {
-        is_key(self.number)
+        self.form == Form::Words
+            && is_key(self.number)
             && [self.up, self.down]
                 .iter()
                 .all(|n| (1..=DEEPEST).contains(n))
@@ -110,8 +138,9 @@ impl Values {
     /// `None` when it is nothing such a keyboard can say.
     pub(super) fn new(profile: u8, keys: Vec<Key>, pair: [u8; 3]) -> Option<Self> {
         let sound = !keys.is_empty() && pair[0] <= 1;
-        // One that does not know the question can answer it with zeros.
-        let some = keys.iter().any(|k| k.press > 0);
+        // One that does not know the question can answer it with zeros. Where what the keys do is in the answer, too, zeros are what the maker's app
+        // leaves there.
+        let some = keys.iter().any(|k| k.press > 0 || k.form == Form::Assigned);
         (sound && some).then_some(Self {
             profile,
             keys,
@@ -149,7 +178,7 @@ impl Values {
         copy
     }
 
-    pub(super) fn stored(copy: &[u8]) -> Option<Self> {
+    pub(super) fn stored(form: Form, copy: &[u8]) -> Option<Self> {
         let (&[profile, pair @ ..], keys) = copy.split_first_chunk::<HEAD>()?;
         let (keys, rest) = keys.as_chunks::<COPIED>();
         let key = |bytes: &[u8; COPIED]| {
@@ -158,7 +187,8 @@ impl Values {
             let mut with_number = [key.number; 6];
             with_number.get_mut(1..)?.copy_from_slice(rapid);
             key.take_rapid(Key::of_rapid(with_number)?);
-            Some(key)
+            key.form = form;
+            Some(key).filter(Key::is_sound)
         };
         let keys: Option<Vec<Key>> = keys.iter().map(key).collect();
         let stored = Self::new(profile, keys?, pair)?;
@@ -168,6 +198,9 @@ impl Values {
     /// How a key reacts and its second job, in the numbers that the rest of this program has for magnetic keys, which are those of
     /// another maker.
     fn depth(&self, key: &Key) -> RawDepth {
+        if key.form == Form::Assigned {
+            return assigned::depth(key);
+        }
         let (job, partner) = match self.other_of(key.number) {
             Some(other) => (keymap::jobs::LAST_WINS, other),
             None => (0, keymap::jobs::NOBODY),
@@ -193,7 +226,8 @@ impl Values {
     /// The keys that are not as in `now`.
     pub(super) fn differing(&self, now: &Self) -> Vec<KeyPosition> {
         let same = |k: &Key| {
-            now.key(k.number) == Some(*k) && self.other_of(k.number) == now.other_of(k.number)
+            now.key(k.number).is_some_and(|n| k.is_as(&n))
+                && self.other_of(k.number) == now.other_of(k.number)
         };
         let keys = self.keys.iter().filter(|k| !same(k));
         keys.map(|k| k.number.into()).collect()
@@ -202,27 +236,23 @@ impl Values {
     /// Adds how the keys react to what is known of what they do.
     pub(super) fn tell(&self, hall: &Hall, reading: &mut KeyReading) {
         let depths = self.depths();
-        let exact = depths
-            .iter()
-            .filter(|d| d.count > 0 && d.count.is_multiple_of(TENTH));
-        let shown = exact.map(|d| KeyDepth {
-            position: d.position.into(),
-            press: PressDepth(d.count.div_euclid(TENTH).saturating_mul(10)),
-            rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
-            moves: keymap::moves(d),
-            job: keymap::jobs::job(d),
-        });
-        reading.depths = shown.collect();
+        let words = hall.form == Form::Words;
+        reading.depths = if words {
+            depths.iter().filter_map(shown).collect()
+        } else {
+            depths.iter().map(assigned::shown).collect()
+        };
         reading.limits = Some(limits(hall));
         reading.layout = buttons::hall_layout(hall.product);
         reading.fixed = Some(ONLY_REACT);
-        reading.rapid_needs_one = true;
-        reading.farthest_move = Some(FARTHEST);
+        reading.rapid_needs_one = words;
+        // The older ones have no rapid trigger: nothing moves for it.
+        reading.farthest_move = Some(if words { FARTHEST } else { PressDepth(0) });
         reading.not_tried = false;
         reading.depths_not_tried = !hall.tried;
-        reading.rapid_not_tried = !hall.tried;
+        reading.rapid_not_tried = words && !hall.tried;
         reading.jobs = KeyJobs {
-            last_wins: true,
+            last_wins: words,
             not_tried: !hall.tried,
             ..KeyJobs::default()
         };
@@ -233,6 +263,18 @@ impl Values {
     }
 }
 
+/// A depth, when it is a whole number of tenths.
+fn shown(depth: &RawDepth) -> Option<KeyDepth> {
+    let exact = depth.count > 0 && depth.count.is_multiple_of(TENTH);
+    exact.then(|| KeyDepth {
+        position: depth.position.into(),
+        press: PressDepth(depth.count.div_euclid(TENTH).saturating_mul(10)),
+        rapid: keymap::is_rapid(depth.mode.unwrap_or(0)),
+        moves: keymap::moves(depth),
+        job: keymap::jobs::job(depth),
+    })
+}
+
 const ONLY_REACT: &str = "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does";
 
 /// The farthest a key can be set to move for rapid trigger: 1.0 mm, the last step of the firmware (protocol.md L64), and what
@@ -241,7 +283,7 @@ pub(super) const FARTHEST: PressDepth = PressDepth(100);
 
 pub(super) fn limits(hall: &Hall) -> DepthLimits {
     DepthLimits {
-        min: PressDepth(10),
+        min: PressDepth(u16::from(hall.least).saturating_mul(10)),
         max: PressDepth(u16::from(hall.most).saturating_mul(10)),
     }
 }
@@ -254,7 +296,9 @@ pub(in crate::input) fn is_whole(
     depths: &[RawDepth],
 ) -> bool {
     let numbers = buttons::numbers_of(product);
-    Values::stored(copy).is_some_and(|v| {
+    let form = super::of(product).map(|h| h.form);
+    let copy = form.and_then(|form| Values::stored(form, copy));
+    copy.is_some_and(|v| {
         v.profile == profile && v.keys.iter().map(|k| k.number).eq(numbers) && v.depths() == depths
     })
 }

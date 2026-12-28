@@ -343,6 +343,9 @@ impl Told<'_> {
 
     /// Rapid trigger of these keys, and the sentence about those it does nothing for.
     fn rapid_of(&self, all: &[KeyDepth]) -> (Option<RapidRow>, Option<String>) {
+        if !self.keys.has_rapid() {
+            return (None, None);
+        }
         let Kinds { ready, zero, odd } = Kinds::of(all);
         let kept = (!odd.is_empty()).then(|| {
             let their = if odd.len() == 1 {

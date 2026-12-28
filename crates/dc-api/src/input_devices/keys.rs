@@ -60,6 +60,7 @@ const BY_PRESS: &str = "this key does different things depending on how it is pr
 const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
+const NO_RAPID: &str = "this keyboard has no rapid trigger of its own. The maker's app does that on the computer, while it runs";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -121,7 +122,8 @@ pub struct InputKeys {
     pub fixed: Option<&'static str>,
     /// Whether rapid trigger is changed only while some key has it ([`InputKeys::rapid_refused`]).
     pub rapid_needs_one: bool,
-    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]).
+    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]); 0 on a keyboard without
+    /// rapid trigger ([`InputKeys::has_rapid`]).
     pub farthest_move: Option<PressDepth>,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
@@ -662,6 +664,12 @@ impl InputKeys {
         }
     }
 
+    /// Whether the keyboard has rapid trigger: not one of whose keys none can move for it.
+    #[must_use]
+    pub fn has_rapid(&self) -> bool {
+        self.farthest_move != Some(PressDepth(0))
+    }
+
     /// How far a key of this keyboard can be set to move for rapid trigger.
     #[must_use]
     pub fn move_limits(&self) -> DepthLimits {
@@ -773,6 +781,9 @@ impl InputKeys {
         let depth = depth.ok_or(refused(NO_DEPTH))?;
         let does = self.map.value().and_then(|m| m.action(position));
         match change {
+            DepthChange::Rapid(_) | DepthChange::Distances(_) if !self.has_rapid() => {
+                Err(refused(NO_RAPID))
+            }
             DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Distances(_)
                 if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
             {

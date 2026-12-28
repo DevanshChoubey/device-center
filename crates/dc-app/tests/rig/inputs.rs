@@ -1412,6 +1412,24 @@ pub fn wooting() -> InputSnapshot {
     s
 }
 
+/// A Razer Huntsman V2 Analog, as far as its letters: only how deep a key must go is changed. It has no rapid trigger of its own.
+pub fn huntsman_v2() -> InputSnapshot {
+    let mut s = huntsman();
+    s.peripheral.name = Some("Razer Huntsman V2 Analog".to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(160),
+        max: PressDepth(350),
+    });
+    for depth in &mut keys.depths {
+        (depth.press, depth.rapid, depth.moves, depth.job) = (PressDepth(162), false, None, None);
+    }
+    keys.jobs = KeyJobs::default();
+    keys.rapid_needs_one = false;
+    keys.farthest_move = Some(PressDepth(0));
+    s
+}
+
 /// A Razer Huntsman V3 Pro Mini, as far as its letters: how the keys react is changed until it is unplugged, and what they do only shown.
 pub fn huntsman() -> InputSnapshot {
     let mut s = q2he();

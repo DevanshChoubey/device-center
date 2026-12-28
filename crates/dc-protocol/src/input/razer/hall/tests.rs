@@ -299,6 +299,8 @@ fn a_new_depth_never_leaves_a_key_that_is_let_go_only_at_the_very_top() {
         // Each distance it can have now, in steps that no number of the keyboard has in common, and both ends.
         for gap in (1..=old).step_by(97).chain([1, LEAST_GAP, old - 1, old]) {
             let is = Key {
+                form: Form::Words,
+                does: None,
                 number: A,
                 release: old - gap,
                 press: old,
@@ -540,8 +542,10 @@ proptest! {
 
     #[test]
     fn a_copy_of_any_bytes_is_read_or_refused(bytes in prop::collection::vec(any::<u8>(), 0..700)) {
-        if let Some(values) = Values::stored(&bytes) {
-            prop_assert_eq!(values.to_store(), bytes);
+        for form in [Form::Words, Form::Assigned] {
+            if let Some(values) = Values::stored(form, &bytes) {
+                prop_assert_eq!(values.to_store(), bytes.clone());
+            }
         }
     }
 }

@@ -662,6 +662,23 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
   copy, with the first sentence of Wooting. The interface has one feature report and nothing that is typed (protocol.md L35); with anything else on it there is no rule. For 02A6 and 02A7: "What the released rules let other programs ask" below.
 - **Never sent:** `02/9C` (how deep a key is now: it says what is held down) and `00/04` (the mode in which the keyboard tells that by itself, in report `0B`).
 
+### Analog keys of the Razer Huntsman V2 Analog and Huntsman Mini Analog
+
+1532:0266 and 0282, by cable, on interface 3 with transaction id 1F (`crates/dc-protocol/src/input/razer/hall/assigned.rs`). No keyboard was read here. One official source:
+[easyrazer 695830eb](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L70-L91), a reading of Synapse 4 and of the firmware 1.06.00 of the V2 Analog (the handler
+of a key press; the depths of a profile at +0x8E4, firmware.md L147). Its author changed depths on a real V2 Analog. By its firmware 1.03.00 the Mini Analog does the same (L412-L420); nobody tried it there, and the app says so.
+
+| Command | What | Read back by |
+|---|---|---|
+| `02/92`, `02/12`, 80 bytes | profile, key, layer, where it counts, where it is let go, then what the key does, as in `02/8D` | `02/92` |
+
+- **One byte for a depth:** n / 255 * 2.1 + 1.5 mm. The firmware keeps where a key counts to 15 to 250, and where it is let go to at least 5 and at most 10 below that. The maker's app leaves 0, which is then 1.62 mm. The page shows what the keyboard
+  makes of the byte, and offers 1.6 to 3.5 mm.
+- **What the key does goes back as it was just read.** A key that does something Device Center would not write, such as a macro, keeps its depth. The Fn key is left alone.
+- **Only profile 0, and only the normal layer:** it is gone without power, also when the profile is changed. Every write of a stored profile erases a page of the memory (firmware.md L156-L165).
+- **No rapid trigger and no pair:** the firmware does not have them (L122); the maker's app does them on the computer. So the page has no row for them.
+- **Closed:** `02/11` and `02/91`, the depths alone: from the firmware only, tried by nobody. Tartarus Pro (0244): RT only.
+
 ## RongYuan (MonsGeek, Akko and others)
 
 Sources, all read 2026-12-23: **F** dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`, `receiver.rs`,

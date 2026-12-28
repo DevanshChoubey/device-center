@@ -1,4 +1,4 @@
-//! A Razer Huntsman V3 Pro Mini through the whole service, with the real conversations. The keyboard is synthetic: it does what the reading of its
+//! A Razer Huntsman V3 Pro Mini, and a Mini Analog, through the whole service, with the real conversations. The keyboard is synthetic: it does what the reading of its
 //! firmware says (`dc-protocol`, `input/razer/hall.rs`).
 #![expect(
     clippy::arithmetic_side_effects,
@@ -14,11 +14,16 @@ use super::*;
 const A: KeyPosition = KeyPosition(31);
 const D: KeyPosition = KeyPosition(33);
 
+const OLDER: u16 = 0x0282;
+
 struct State {
     /// Release, press, whether rapid trigger is on, up and down; by the number of the key.
     keys: Vec<[u8; 9]>,
     pair: [u8; 3],
     plugged: bool,
+    product: u16,
+    /// Of the Mini Analog: press and release, by the number of the key.
+    bytes: Vec<[u8; 2]>,
 }
 
 #[derive(Clone)]
@@ -71,6 +76,15 @@ impl State {
                     self.keys[usize::from(key[0])][..4].copy_from_slice(&key[1..]);
                 }
             }
+            0x92 | 0x12 if self.product != OLDER => answer[0] = 5,
+            0x92 => {
+                let [press, release] = self.bytes[usize::from(args[1])];
+                said[3..9].copy_from_slice(&[press, release, 2, 2, 0, printed(args[1])]);
+            }
+            0x12 => {
+                assert_eq!(args[5..12], [2, 2, 0, printed(args[1]), 0, 0, 0]);
+                self.bytes[usize::from(args[1])] = [args[3], args[4]];
+            }
             0x21 => self.pair = [args[1], args[2], args[3]],
             // Another question about the device.
             _ => answer[0] = 5,
@@ -82,10 +96,11 @@ impl State {
 
 impl InputBus for Keyboard {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
-        let model = find(0x1532, 0x02B0).unwrap();
+        let product = self.0.lock().unwrap().product;
+        let model = find(0x1532, product).unwrap();
         let one = Interface {
             model,
-            ids: (0x1532, 0x02B0),
+            ids: (0x1532, product),
             name: None,
             identity: b"SYNTHETIC-SERIAL".to_vec(),
             node: "made-up".to_owned(),
@@ -114,10 +129,16 @@ impl InputLink for Link {
 }
 
 fn rig() -> (Keyboard, InputDevices, Clock, DeviceId, tempfile::TempDir) {
+    rig_with(0x02B0)
+}
+
+fn rig_with(product: u16) -> (Keyboard, InputDevices, Clock, DeviceId, tempfile::TempDir) {
     let keyboard = Keyboard(Arc::new(Mutex::new(State {
         keys: vec![FIRST; 256],
         pair: [0; 3],
         plugged: true,
+        product,
+        bytes: vec![[0, 0]; 256],
     })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(keyboard.clone());
@@ -174,4 +195,31 @@ fn what_a_key_does_is_only_shown_and_rapid_trigger_waits_for_a_first_key() {
     );
     let on = service.set_depth(id, A, DepthChange::Rapid(true)).wait();
     assert!(matches!(on, Err(ApiError::Refused { reason }) if reason.contains("the maker's app")));
+}
+
+#[test]
+fn an_older_one_has_a_depth_and_no_rapid_trigger() {
+    let (keyboard, service, _clock, id, _dir) = rig_with(OLDER);
+    service.read_keys(id).wait().unwrap();
+    let s = service.snapshots().remove(0);
+    assert!(s.depths_not_tried().is_some() && s.rapid_not_tried().is_none());
+    let keys = s.keys.unwrap();
+    assert!(!keys.has_rapid() && keys.memory == KeyMemory::Working);
+    let on = service.set_depth(id, A, DepthChange::Rapid(true)).wait();
+    assert!(
+        matches!(on, Err(ApiError::Refused { reason }) if reason.contains("no rapid trigger")),
+        "{on:?}"
+    );
+    let to = DepthChange::To(PressDepth(200));
+    let set = service.set_depth(id, A, to).wait();
+    assert_eq!(set, Ok(WriteOutcome::Confirmed));
+    // (2.0 - 1.5) / 2.1 * 255 is 60.7, and it is let go 12 steps above.
+    assert_eq!(keyboard.0.lock().unwrap().bytes[31], [61, 49]);
+    let keys = service.snapshots().remove(0).keys.unwrap();
+    assert_eq!(keys.changed_depths, [(A, Some(PressDepth(162)))]);
+    let too_deep = service.set_depth(id, A, DepthChange::To(PressDepth(360)));
+    assert!(matches!(
+        too_deep.wait(),
+        Err(ApiError::InvalidValue { .. })
+    ));
 }

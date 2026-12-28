@@ -151,6 +151,17 @@ macro_rules! easyrazer {
         )
     };
 }
+macro_rules! easyrazer_v2 {
+    ($lines:literal) => {
+        concat!(
+            "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#",
+            $lines
+        )
+    };
+}
+/// The same in the program of that author.
+const EASYRAZER_V2: &str = "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/crates/core/src/analog.rs#L1-L98";
+
 /// The program of the same author. Its rapid trigger and its pair ran on a real Huntsman V3 Pro Mini.
 const EASYRAZER: &str = "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/crates/core/src/trigger.rs#L1-L60";
 
@@ -638,6 +649,19 @@ pub static SENT: &[Sent] = &[
             seen(openrazer_macros!("razerchromacommon.c#L1872-L1883")),
             seen(naga_synapse!("nagasynapse/device.py#L426-L427")),
         ],
+    },
+    // Together with what the key does, on the Huntsman V2 Analog and the Huntsman Mini Analog.
+    Sent {
+        command: 0x0292,
+        name: "how deep one key must go, and what it does",
+        purpose: Purpose::Ask,
+        proofs: [seen(easyrazer_v2!("L74")), code(EASYRAZER_V2)],
+    },
+    Sent {
+        command: 0x0212,
+        name: "set how deep one key must go",
+        purpose: Purpose::Change { read_back: 0x0292 },
+        proofs: [seen(easyrazer_v2!("L77-L83")), code(EASYRAZER_V2)],
     },
     hall_asks(0x0299, "how deep keys must go", easyrazer!("L73")),
     hall_changes(

@@ -14,12 +14,17 @@
 //! **Rapid trigger has a second switch, for the whole profile.** No question reads it, and the source says two things about what turns it on. So
 //! rapid trigger is changed only while some key has it, which shows that the switch is on, and the last key keeps it.
 //!
+//! **The older ones, Huntsman V2 Analog and Huntsman Mini Analog, have [`Form::Assigned`]:** the two depths, a byte each, stand in front of what a key
+//! does, and are changed with it. `02/92` asks for one key and `02/12` sets it: profile, key, layer, press, release, then what it does. That is sent back as
+//! it was just read. The same project, `huntsman-v2-analog/protocol.md` L70-L83: its author changed them on a real V2 Analog; by its firmware the Mini
+//! Analog does the same. They have no rapid trigger and no pair of their own: the maker's app does that while it runs.
+//!
 //! Never asked or sent: `02/9C`, how deep a key is now, and the mode in which the keyboard tells that by itself (`00/04`).
 
 use dc_core::ReadError;
 use dc_core::input_keys::KeyPosition;
 
-use super::buttons::Buttons;
+use super::buttons::{Block, Buttons};
 use super::settings::{Command, PROFILE};
 use super::{
     AGAIN, ARGUMENTS, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION,
@@ -29,6 +34,7 @@ use crate::input::guard::Frame;
 use crate::input::keys::{KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged};
 use crate::input::{Exchange, Family, Model};
 
+mod assigned;
 mod change;
 mod values;
 
@@ -37,17 +43,30 @@ pub(in crate::input) use change::{Change, add_to};
 pub(in crate::input) use values::is_whole;
 use values::{Key, Values};
 
+/// How a keyboard has the depths of its keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// Two bytes for each, and questions about many keys at once.
+    Words,
+    /// One byte for each, together with what the key does ([`assigned`]).
+    Assigned,
+}
+
 pub(super) const GET_DEPTH: u16 = 0x0299;
 pub(super) const SET_DEPTH: u16 = 0x0219;
 pub(super) const GET_RAPID: u16 = 0x029A;
 pub(super) const SET_RAPID: u16 = 0x021A;
 pub(super) const GET_PAIR: u16 = 0x02A1;
 pub(super) const SET_PAIR: u16 = 0x0221;
+pub(super) const GET_ASSIGNED: u16 = 0x0292;
+pub(super) const SET_ASSIGNED: u16 = 0x0212;
 
 /// The transaction id of a keyboard on its cable.
 const OURS: u8 = 0x1F;
 /// What the keyboard does now.
 const LIVE: u8 = 0;
+/// What a key does while Fn is not held.
+const NORMAL: u8 = 0;
 /// How many keys one question is about: as many as the one about rapid trigger takes.
 const MANY: usize = 13;
 /// How many bytes a key has in an answer about depths, and in one about rapid trigger.
@@ -60,7 +79,9 @@ pub(super) const TENTH: u16 = 1638;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Hall {
     pub(super) product: u16,
-    /// The most depth, in tenths of a millimetre.
+    pub(super) form: Form,
+    /// The least depth, and the most, in tenths of a millimetre.
+    pub(super) least: u8,
     pub(super) most: u8,
     /// Whether somebody is known to have changed them on this model.
     pub(super) tried: bool,
@@ -72,9 +93,20 @@ pub(super) struct Hall {
 const fn hall(product: u16, most: u8, tried: bool) -> Hall {
     Hall {
         product,
+        form: Form::Words,
+        least: 1,
         most,
         tried,
         released: false,
+    }
+}
+
+/// One of the older ones, which had a rule already.
+const fn assigned(product: u16, tried: bool) -> Hall {
+    Hall {
+        form: Form::Assigned,
+        least: assigned::LEAST,
+        ..hall(product, assigned::MOST, tried).released()
     }
 }
 
@@ -98,6 +130,8 @@ pub(super) static HALL: &[Hall] = &[
     hall(0x02B0, 40, true),
     // V3 TKL 8KHz, and the Low-profile Tenkeyless 8KHz, whose switches are shallower.
     hall(0x02E5, 40, false), hall(0x02E6, 28, false),
+    // Huntsman V2 Analog: tried by the author of the source. Huntsman Mini Analog.
+    assigned(0x0266, true), assigned(0x0282, false),
 ];
 
 pub(super) fn of(product: u16) -> Option<&'static Hall> {
@@ -135,6 +169,9 @@ enum Ask {
     SetDepths(Vec<Key>),
     SetRapids(Vec<Key>),
     SetPair([u8; 3]),
+    /// Both depths of one key, and what it does.
+    Assigned(u8),
+    SetAssigned(Key, Block),
 }
 
 impl Ask {
@@ -164,13 +201,23 @@ impl Ask {
             Self::SetPair([on, one, other]) => {
                 Command::new(SET_PAIR, 4, vec![LIVE, *on, *one, *other])
             }
+            Self::Assigned(key) => {
+                Command::new(GET_ASSIGNED, assigned::LENGTH, vec![LIVE, *key, NORMAL])
+            }
+            Self::SetAssigned(key, does) => {
+                Command::new(SET_ASSIGNED, assigned::LENGTH, assigned::set(key, *does))
+            }
         }
     }
 
     fn changes(&self) -> bool {
         match self {
-            Self::Profile | Self::Depths(_) | Self::Rapids(_) | Self::Pair => false,
-            Self::SetDepths(_) | Self::SetRapids(_) | Self::SetPair(_) => true,
+            Self::Profile | Self::Depths(_) | Self::Rapids(_) | Self::Pair | Self::Assigned(_) => {
+                false
+            }
+            Self::SetDepths(_) | Self::SetRapids(_) | Self::SetPair(_) | Self::SetAssigned(..) => {
+                true
+            }
         }
     }
 
@@ -187,8 +234,13 @@ impl Ask {
             Self::Depths(keys) => names(DEPTH_BYTES, keys),
             Self::Rapids(keys) => names(RAPID_BYTES, keys),
             Self::Pair => said.first() == Some(&LIVE),
+            Self::Assigned(key) => said.starts_with(&[LIVE, *key, NORMAL]),
             // Of a change only what is read afterwards counts.
-            Self::Profile | Self::SetDepths(_) | Self::SetRapids(_) | Self::SetPair(_) => true,
+            Self::Profile
+            | Self::SetDepths(_)
+            | Self::SetRapids(_)
+            | Self::SetPair(_)
+            | Self::SetAssigned(..) => true,
         }
     }
 
@@ -226,6 +278,14 @@ impl Ask {
             SET_PAIR => {
                 let pair = *args.get(1..)?.first_chunk()?;
                 values::pair_can_be_set(pair).then_some(Self::SetPair(pair))
+            }
+            GET_ASSIGNED => {
+                let key = args.get(1).copied();
+                key.filter(|k| assigned::is_key(*k)).map(Self::Assigned)
+            }
+            SET_ASSIGNED => {
+                let (key, does) = assigned::of(args)?;
+                assigned::can_be_set(&key, does).then_some(Self::SetAssigned(key, does))
             }
             _ => None,
         }
@@ -333,13 +393,23 @@ impl Magnetic {
 
     /// The keys that one question is about.
     fn group(&self, index: usize) -> Option<Vec<u8>> {
-        self.all.chunks(MANY).nth(index).map(<[u8]>::to_vec)
+        let many = match self.hall.form {
+            Form::Words => MANY,
+            Form::Assigned => 1,
+        };
+        self.all.chunks(many).nth(index).map(<[u8]>::to_vec)
     }
 
     fn asking(&self) -> Option<Ask> {
         match self.step {
             Step::Profile | Step::SameProfile => Some(Ask::Profile),
-            Step::Depths(i) => self.group(i).map(Ask::Depths),
+            Step::Depths(i) => {
+                let keys = self.group(i)?;
+                Some(match self.hall.form {
+                    Form::Words => Ask::Depths(keys),
+                    Form::Assigned => Ask::Assigned(*keys.first()?),
+                })
+            }
             Step::Rapids(i) => self.group(i).map(Ask::Rapids),
             Step::Pair => Some(Ask::Pair),
             Step::Write(i) => self.writes.get(i).cloned(),
@@ -396,18 +466,7 @@ impl Magnetic {
     fn take(&mut self, ask: &Ask, said: &[u8]) {
         match self.step {
             Step::Profile | Step::SameProfile => self.take_profile(said.first().copied()),
-            Step::Depths(i) => {
-                let (keys, _) = said.get(2..).unwrap_or_default().as_chunks::<DEPTH_BYTES>();
-                let count = self.group(i).map_or(0, |g| g.len());
-                let new = keys.iter().take(count).map(|k| Key::of_depth(*k));
-                self.values.extend(new);
-                let next = i.saturating_add(1);
-                self.go_to(if self.group(next).is_some() {
-                    Step::Depths(next)
-                } else {
-                    Step::Rapids(0)
-                });
-            }
+            Step::Depths(i) => self.take_depths(i, said),
             Step::Rapids(i) => {
                 let (keys, _) = said.get(2..).unwrap_or_default().as_chunks::<RAPID_BYTES>();
                 let count = self.group(i).map_or(0, |g| g.len());
@@ -440,6 +499,34 @@ impl Magnetic {
                 }
             }
             Step::Keys | Step::Over => {}
+        }
+    }
+
+    fn take_depths(&mut self, group: usize, said: &[u8]) {
+        match self.hall.form {
+            Form::Words => {
+                let (keys, _) = said.get(2..).unwrap_or_default().as_chunks::<DEPTH_BYTES>();
+                let count = self.group(group).map_or(0, |g| g.len());
+                let new = keys.iter().take(count).map(|k| Key::of_depth(*k));
+                self.values.extend(new);
+            }
+            Form::Assigned => {
+                let key = assigned::of(said).map(|(key, does)| Key {
+                    does: Some(does),
+                    ..key
+                });
+                self.values.extend(key);
+            }
+        }
+        let next = group.saturating_add(1);
+        if self.group(next).is_some() {
+            self.go_to(Step::Depths(next));
+        } else {
+            match self.hall.form {
+                Form::Words => self.go_to(Step::Rapids(0)),
+                // It has neither rapid trigger nor a pair.
+                Form::Assigned => self.values_are_read(&[LIVE; 4]),
+            }
         }
     }
 
@@ -508,9 +595,11 @@ impl Magnetic {
             (Job::Change(change), Some(before), Some(backup)) => {
                 change.plan(self.hall, before, backup, &reading)
             }
-            (Job::Restore, Some(before), Some(backup)) => Values::stored(backup.stored())
-                .ok_or(NotChanged::BadBackup)
-                .map(|old| plan(&old, before)),
+            (Job::Restore, Some(before), Some(backup)) => {
+                Values::stored(self.hall.form, backup.stored())
+                    .ok_or(NotChanged::BadBackup)
+                    .map(|old| plan(&old, before))
+            }
             (Job::Change(_) | Job::Restore, ..) => Err(NotChanged::Model),
         };
         match asked {
@@ -629,5 +718,7 @@ impl KeyDialog for Magnetic {
     }
 }
 
+#[cfg(test)]
+mod assigned_tests;
 #[cfg(test)]
 mod tests;

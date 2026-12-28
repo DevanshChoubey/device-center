@@ -66,6 +66,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
 | Wheel in steps or free, how fast a turn frees it, how strongly it holds | medium | yes; `protocol/input/logitech/office.rs` | device | not tried by us |
 | Thumb wheel, scroll direction (not verified) | medium | yes; `protocol/input/logitech/office.rs` | device | the kernel sets the usual scroll direction again when the mouse connects |
+| Crown of the Craft: smooth or in steps (not verified) | low | yes; `protocol/input/logitech/office/more.rs` | device | not tried by us; what it does in programs is not built |
 | Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | how long the light stays on, the computer the keys are for, and Caps Lock, Num Lock, Scroll Lock, Insert and the Windows key off are there since 2026-12-28; `protocol/input/logitech/office/more.rs`; not tried by us |
 | How strongly the mouse shakes (MX Master 4, not verified) | low | yes; `protocol/input/logitech/office/more.rs` | device | not tried by us |
 | Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | yes, to a computer that the device knows, after a question ([try-it.md](try-it.md)) | device | not tried by us |
@@ -78,16 +79,18 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | DPI, steps, polling rate, sleep time | high | yes, many models; `protocol/input/razer/has.rs` | device | tried by us on one model |
-| Profiles in the mouse [RZ1] | medium | partly: choosing one on the Basilisk V3, V3 Pro and V3 Pro 35K; `protocol/input/razer/settings.rs` | device | one source or none for the other models |
+| Profiles in the mouse [RZ1] | medium | partly: choosing one on the Basilisk V3, V3 Pro and V3 Pro 35K, and on the Huntsman V2, Huntsman V2 Analog and BlackWidow V3 Pro; `protocol/input/razer/settings.rs` | device | one source or none for the other models |
 | Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | partly: a scene for each game; `api/scenes/game.rs`, `switch.rs` | app | only what is not written to the device's memory each time |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
 | Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on most Vipers and the Naga Trinity; the keys with Fn of three keyboards; `protocol/input/razer/buttons/tables.rs`, `keyboards.rs` | device | one Viper answered with the wrong layer |
 | Macros, recorded [RZ3] | medium | yes. While the app runs, keys only: `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/razer/buttons/macros.rs` | app, some in the device | not tried with a real mouse; no mouse moves; not stored in keyboards |
-| Lights: off, one colour, breathing, all colours, wave, light when pressed | high | yes; the last two on 42 keyboard ids; `protocol/input/razer/lighting.rs`, `has.rs` | device | on mice the sources have two commands for the last two |
+| Lights: off, one colour, breathing, all colours, wave, light when pressed | high | yes; the last two on 42 keyboard ids, with two colours and the wave both ways; stars, a ring around a pressed key and speeds on the Huntsman V2, V2 Analog and V3 Pro family and the BlackWidow V3 Pro; `protocol/input/razer/lighting.rs`, `has.rs` | device | on mice the sources have two commands for the last two |
+| Rotation of the sensor, dynamic sensitivity (not verified) | low | Viper V3 Pro and V4 Pro; `protocol/input/razer/plain.rs` | device | not tried by us |
+| How the wheel turns in fine steps; lamps of the receiver; small screen (not verified) | low | Naga V3 Pro; Viper V4 Pro; brightness on the BlackWidow V4 Pro 75%; `protocol/input/razer/plain.rs` | device | not tried by us; one source or none for other models |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent: `0B 02`, `04`, `05`, `08`, `09`, `0C`, `0D`; the rest of class `0B` is not on that list) | device | not built; no second source looked for |
-| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
+| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged; Huntsman V2 Analog and Mini Analog: press depth, the same way; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
 | Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
@@ -672,7 +675,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Macros | VIA | (g) reading them can show passwords | the owner, with a page that hides them | `input/via/never.rs` |
 | Knobs | VIA, not Vial | (a) one program, on a DOIO KB03-01 | read with `14`, set with `15`, read again, turn it, on another keyboard | the same |
 | Layout options | VIA | (a) | the VIA app changing one, recorded: `03 02` | the same |
-| Any change | Razer Huntsman V3 Pro and other analog keyboards | (a), another command (`02 12`) | Synapse changing one key's depth, recorded | not in our list |
+| Changes that stay after the keyboard is unplugged | Razer Huntsman V3 Pro family, Huntsman V2 Analog, Huntsman Mini Analog | (a) | Synapse storing one key's depth, recorded | `input/razer/hall.rs` |
 | Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7P with their first firmware; Arctis 7+, 7P+, 7X+; Arctis 1, 7, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
 | Sidetone | Corsair Void; Logitech G533 | (b), the Void also (f) | the maker's app moving the slider once, recorded | `headsets/guard.rs` |
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |

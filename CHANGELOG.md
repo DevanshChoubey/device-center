@@ -17,6 +17,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Razer BlackWidow V4 Pro 75%, Huntsman V2 and BlackWidow V3 Pro by cable: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
 - Razer Viper V3 Pro and V4 Pro: the rotation of the sensor, and dynamic sensitivity with its three curves. Viper V4 Pro by its receiver: what the three lamps of the receiver show. Naga V3 Pro: how the wheel turns, with fine steps. Not checked on a real device by us.
 - Razer Huntsman V2, Huntsman V2 Analog and BlackWidow V3 Pro: choose the stored profile. BlackWidow V3 Pro: after how long it sleeps. BlackWidow V4 Pro 75%: how bright its small screen is. Not checked on a real device by us.
+- Razer Huntsman V2 Analog and Huntsman Mini Analog: how deep a key must go, 1.6 to 3.5 mm, for one key or several. The keyboard forgets it when it is unplugged, and the app says so. Not checked on a real device by us.
 - Lights of Razer keyboards: breathing in two colours, and a wave the other way. On the Huntsman V2, Huntsman V2 Analog, BlackWidow V3 Pro and Huntsman V3 Pro family also breathing in all colours, stars, and how fast a wave and the stars are; on the last three also a ring around a key that is pressed. Not checked on a real device by us.
 - Logitech Craft: the crown turns smoothly or in steps. Not checked on a real device.
 - The same in `dcx input`.

@@ -29,6 +29,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the module 678 (1532:02A6) of Synapse, and the handlers of class 02 in the firmware",
     },
     Official {
+        starts: "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md",
+        app: "Razer Synapse 4 and the firmware 1.06.00 of the Huntsman V2 Analog",
+        place: "the image of the maker's updater, 0x08007000 to 0x0801D043, whose profiles have the depths at +0x8E4, and the handler of a key press",
+    },
+    Official {
         starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/",
         app: "the firmware that Keychron published for its keyboards with magnetic keys",
         place: "analog_matrix_rx, and the function it calls for each command",

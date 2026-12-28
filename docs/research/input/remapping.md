@@ -246,7 +246,7 @@ They do not name each other.
 | Cynosa Chroma (022A), Cynosa Lite (023F), Ornata V3 (028F, 02A1), V3 X (02A2), V3 Tenkeyless (02A3) | the maker's list stores no keys for them; an owner's Ornata V3 X refused the command (secbird) |
 | Tartarus Pro (0244) | the same; an owner's change did not work (secbird). Its analog keys have another command |
 | BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26) changed keys on a real one, but the model is not in our list: its interface needs its own evidence there |
-| Huntsman V3 Pro and other analog keyboards | not in our list. [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" |
+| Huntsman V3 Pro and other analog keyboards | what their keys do is only shown; how deep they must go is changed (`docs/input-id-audit.md`, "Analog keys"). [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" |
 
 ## MonsGeek, Akko and other RongYuan keyboards
 

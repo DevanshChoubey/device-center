@@ -112,6 +112,23 @@ fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
 }
 
 #[test]
+fn rapid_trigger_is_not_shown_where_the_keyboard_has_none() {
+    let s = huntsman_v2();
+    for keys in [&[][..], &["W A S D"], &["All keys"]] {
+        let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+        for key in keys {
+            rig.click(key);
+        }
+        assert!(says(&rig, "until it is unplugged"));
+        hides("none", &rig, &["Rapid trigger"]);
+        assert!(!says(&rig, "apid trigger"), "{:?}", painted(&rig));
+        assert_eq!(fake.key_sets(), []);
+    }
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "1.62 mm"));
+}
+
+#[test]
 fn one_changed_key_is_told_as_one() {
     let mut s = huntsman();
     let keys = s.keys.as_mut().unwrap();
@@ -271,6 +288,7 @@ fn the_pages_match_their_snapshots() {
             ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
             ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
             ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
+            ("only_depth", huntsman_v2(), InputSub::Depth, &["W A S D"]),
             ("stored", wooting(), InputSub::Depth, &["W A S D"]),
             ("another", read_by_another(), InputSub::Depth, &[]),
         ] {

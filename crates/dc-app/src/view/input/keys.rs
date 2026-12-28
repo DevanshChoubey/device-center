@@ -1603,7 +1603,9 @@ impl Told<'_> {
             slider: depth
                 .zip(limits)
                 .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
-            rapid: depth.map(|d| self.rapid(*d, limits.is_some())),
+            rapid: depth
+                .filter(|_| self.keys.has_rapid())
+                .map(|d| self.rapid(*d, limits.is_some())),
         }
     }
 

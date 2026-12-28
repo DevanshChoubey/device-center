@@ -243,7 +243,8 @@ pub struct KeyReading {
     /// Whether rapid trigger is changed only while some key has it, and one always keeps it: such a keyboard has a switch for all
     /// keys, too, which it does not tell.
     pub rapid_needs_one: bool,
-    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
+    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows; 0 on a keyboard without
+    /// rapid trigger.
     pub farthest_move: Option<PressDepth>,
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
@@ -1113,7 +1114,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     Ok(match family(backup.layout) {
         Family::Razer => {
             let mut plan = buttons::plan(backup.layout, &backup.keys, &current.raw);
-            hall::add_to(&mut plan, &backup.stored, &current.stored);
+            hall::add_to(&mut plan, backup.layout, &backup.stored, &current.stored);
             plan
         }
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
