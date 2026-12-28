@@ -1139,6 +1139,20 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (BACKLIGHT, 2) if none => Some(BACKLIGHT_CAN),
         (MODE_STATUS, 0) if none => Some(PERFORMANCE_GET),
         (MODE_STATUS, 2) if none => Some(PERFORMANCE_CAN),
+        (POINTER_SPEED, 0) if none => Some(SPEED_GET),
+        (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
+            Some(SPEED_SET)
+        }
+        _ => office_more(feature, number, params),
+    }
+}
+
+/// The same for what they have besides.
+fn office_more(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
+    let [a, b, c] = params;
+    let none = params == [0; 3];
+    let one = b == 0 && c == 0;
+    match (feature, number) {
         (DISABLE_KEYS, 0) if none => Some(DISABLED_CAN),
         (DISABLE_KEYS, 1) if none => Some(DISABLED_GET),
         (DISABLE_KEYS, 2) if one && a & !DISABLED == 0 => Some(DISABLED_SET),
@@ -1147,10 +1161,6 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (MULTI_PLATFORM, 3) if HOSTS.contains(&a) && b < WAYS && c == 0 => Some(SYSTEM_SET),
         (HAPTICS, 1) if none => Some(HAPTICS_GET),
         (HAPTICS, 2) if a & !SHAKES == 0 && b <= 100 && c == 0 => Some(HAPTICS_SET),
-        (POINTER_SPEED, 0) if none => Some(SPEED_GET),
-        (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
-            Some(SPEED_SET)
-        }
         _ => None,
     }
 }

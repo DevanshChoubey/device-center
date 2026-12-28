@@ -562,6 +562,17 @@ impl Talk {
         offers
     }
 
+    fn stages(&self) -> Result<InputSetting, ReadError> {
+        let block = self.dpi.as_ref().ok_or(ReadError::NoReply)?;
+        let on = stages(block);
+        let used = on.iter().position(|(n, _)| *n == byte(block, ACTIVE));
+        let active = used.and_then(|u| u8::try_from(u).ok());
+        Ok(InputSetting::DpiStages(DpiStages {
+            stages: on.into_iter().map(|(_, dpi)| dpi).collect(),
+            active: active.ok_or(ReadError::NotReported)?,
+        }))
+    }
+
     fn value(&self, field: InputField) -> Result<InputSetting, ReadError> {
         if self.open {
             return Err(ReadError::NoReply);
@@ -601,16 +612,7 @@ impl Talk {
             InputField::StraightLines => {
                 Ok(InputSetting::StraightLines(byte(options?, STRAIGHT) == 1))
             }
-            InputField::DpiStages => {
-                let block = self.dpi.as_ref().ok_or(ReadError::NoReply)?;
-                let on = stages(block);
-                let used = on.iter().position(|(n, _)| *n == byte(block, ACTIVE));
-                let active = used.and_then(|u| u8::try_from(u).ok());
-                Ok(InputSetting::DpiStages(DpiStages {
-                    stages: on.into_iter().map(|(_, dpi)| dpi).collect(),
-                    active: active.ok_or(ReadError::NotReported)?,
-                }))
-            }
+            InputField::DpiStages => self.stages(),
             InputField::Dpi
             | InputField::LitFor(_)
             | InputField::SleepAfter

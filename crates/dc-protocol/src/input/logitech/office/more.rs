@@ -64,9 +64,8 @@ impl Lit {
     fn times_are_fixed(self) -> Option<&'static str> {
         match self.value(self.level) {
             Some(KeyLight::Automatic | KeyLight::Level(_)) => None,
-            Some(KeyLight::ByHand(_)) => Some(BY_HAND),
             Some(KeyLight::SwitchedOff) => Some(SWITCHED_OFF),
-            None => Some(BY_HAND),
+            Some(KeyLight::ByHand(_)) | None => Some(BY_HAND),
         }
     }
 }

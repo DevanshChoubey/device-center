@@ -15,7 +15,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, LightZone, Limits, Offer};
+use dc_core::input::{InputField, InputSetting, LightZone, Limits, Offer, SleepTimer};
 
 use super::boards::{Board, Commands, board};
 use super::line::{Heard, Line};
@@ -395,6 +395,23 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
     write_main(board, setting, now)
 }
 
+/// The same for one of its times: the others stay.
+fn write_sleep(timer: SleepTimer, seconds: u16, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    let old = wire::timers(now, 8).ok_or(())?;
+    let mut new = old;
+    for (value, name) in new.iter_mut().zip(TIMERS) {
+        if name == timer {
+            *value = seconds;
+        }
+    }
+    let head = wire::sleep_head(now).ok_or(());
+    if new == old {
+        Ok(None)
+    } else {
+        wire::set_sleep(head?, new).map(Some).ok_or(())
+    }
+}
+
 /// The same for all but the light at the sides.
 fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let light = || wire::raw_light(now).ok_or(());
@@ -407,19 +424,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
             return unless(now.get(1) == Some(p), change);
         }
         InputSetting::Sleep(timer, seconds) if board.may.sleep => {
-            let old = wire::timers(now, 8).ok_or(())?;
-            let mut new = old;
-            for (value, name) in new.iter_mut().zip(TIMERS) {
-                if name == *timer {
-                    *value = *seconds;
-                }
-            }
-            let head = wire::sleep_head(now).ok_or(());
-            return if new == old {
-                Ok(None)
-            } else {
-                wire::set_sleep(head?, new).map(Some).ok_or(())
-            };
+            return write_sleep(*timer, *seconds, now);
         }
         InputSetting::Debounce(ms) if board.may.debounce => {
             let (at, change) = match board.commands {

@@ -194,9 +194,10 @@ impl Mouse {
     /// The bytes for `change`; `None` when it has no such function, or for the original.
     fn encode(&self, change: KeyChange) -> Option<Block> {
         let has = match change {
-            KeyChange::Mouse(_) => self.kind == Kind::Mouse,
             // Any number in its range, not only those that are shown.
-            KeyChange::Function(MouseFunction::DpiHeld(_)) => self.kind == Kind::Mouse,
+            KeyChange::Mouse(_) | KeyChange::Function(MouseFunction::DpiHeld(_)) => {
+                self.kind == Kind::Mouse
+            }
             KeyChange::Function(function) => self.functions().contains(&function),
             KeyChange::Key(_) | KeyChange::Media(_) | KeyChange::Off | KeyChange::Original => true,
         };

@@ -210,8 +210,10 @@ pub(super) fn decode_key(block: Block) -> KeyAction {
 /// Whether these bytes may be written to a keyboard: what a person can choose there.
 pub(super) fn can_write_key(block: Block) -> bool {
     match decode_key(block) {
-        KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
-        KeyAction::Function(
+        KeyAction::Off
+        | KeyAction::Key(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(
             MouseFunction::ProfileNext
             | MouseFunction::ProfilePrevious
             | MouseFunction::Computer(_),
