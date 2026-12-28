@@ -192,6 +192,7 @@ mod bus {
 
     use super::{error, listed};
     use crate::input::fetch::fetched;
+    use crate::input::unread::only_ours;
     use crate::input::{HidError, InputBus, InputLink, Interface};
 
     /// The mice and keyboards of a Windows system.
@@ -316,6 +317,7 @@ mod bus {
 
     /// The next report: one that came together with the last, or one that comes now. Empty when none does.
     fn next(
+        model: &Model,
         links: &[ReportLink],
         limit: Duration,
         waiting: &mut VecDeque<Vec<u8>>,
@@ -323,7 +325,7 @@ mod bus {
         if let Some(report) = waiting.pop_front() {
             return Ok(report);
         }
-        waiting.extend(next_reports(links, limit)?);
+        waiting.extend(only_ours(model, limit, |left| next_reports(links, left))?);
         Ok(waiting.pop_front().unwrap_or_default())
     }
 
@@ -436,7 +438,7 @@ mod bus {
                     links,
                     limit,
                     waiting,
-                } => next(links, *limit, waiting),
+                } => next(self.model, links, *limit, waiting),
                 // Answered above.
                 Open::Fetched { .. } => Ok(Vec::new()),
                 Open::Commands {
@@ -444,7 +446,7 @@ mod bus {
                     limit,
                     waiting,
                     ..
-                } => next(reports, *limit, waiting),
+                } => next(self.model, reports, *limit, waiting),
             };
             got.map_err(|e| self.failed(e))
         }

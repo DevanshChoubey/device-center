@@ -2,8 +2,8 @@
 
 use super::talk::Reply;
 use super::{
-    BOOSTER, FIELD, LENGTH, LIFT, LIGHT, MOUSE, PAIRS, POWER, PROFILE, RECEIVER, SAVE, SENSOR,
-    SET_LIFT, SET_LIGHT, SET_POWER, SET_PROFILE,
+    BOOSTER, FIELD, LENGTH, LIGHT, MOUSE, PAIRS, POWER, PROFILE, RECEIVER, SAVE, SENSOR, SET_LIGHT,
+    SET_POWER, SET_PROFILE,
 };
 
 /// What a mouse says that sleeps, is out of reach, or does not take this.
@@ -20,11 +20,6 @@ const MOST_LIGHT: u8 = 100;
 pub(super) const EVERY_ZONE: u8 = 3;
 /// What a light does when it is off.
 pub(super) const DARK: u8 = 0xF0;
-/// The type of a surface that was chosen from the list of the maker's app, and that of none. Type 1 with [`NO_SURFACE`] would start a
-/// calibration.
-pub(super) const CHOSEN: u8 = 0;
-/// See [`CHOSEN`].
-pub(super) const NO_SURFACE: u8 = 0xFF;
 
 /// The two bytes that go out for `command`.
 fn start(command: u16) -> Vec<u8> {
@@ -100,11 +95,18 @@ pub(super) fn reply(asked: &[u8], report: &[u8], any_zone: bool) -> Reply {
     Reply::Value(said.to_vec())
 }
 
+/// Whether `report` answers `asked`, both with their number; also when it says that the mouse sleeps. For the helper program: none of the
+/// mice behind the Omni receiver says another zone than it was asked for.
+#[must_use]
+pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
+    reply(asked, report, false) != Reply::Other
+}
+
 /// Whether `rest`, without the zeros at its end, may follow `command`.
 fn may(command: u16, rest: &[u8]) -> bool {
     let zero = |from: usize| rest.iter().skip(from).all(|b| *b == 0);
     match (command, rest) {
-        (PROFILE | POWER | LIFT | PAIRS | SAVE, _) => zero(0),
+        (PROFILE | POWER | PAIRS | SAVE, _) => zero(0),
         (SENSOR, [part, ..]) => matches!(part, 0 | 2 | 3) && zero(1),
         (LIGHT, [zone, ..]) => *zone < EVERY_ZONE && zero(1),
         (BOOSTER, [2, ..]) => zero(1),
@@ -138,11 +140,6 @@ fn may(command: u16, rest: &[u8]) -> bool {
                 && *kind <= 1
                 && *full <= 1
                 && zero(7)
-        }
-        (SET_LIFT, [kind, 0, surface, high, 0, a, b, c, ..]) => {
-            let chosen = *kind == CHOSEN && *surface != NO_SURFACE;
-            let none = (*kind, *surface, *a, *b, *c) == (NO_SURFACE, NO_SURFACE, 0, 0, 0);
-            (chosen || none) && *high <= 1 && zero(8)
         }
         (_, _) => command
             .checked_sub(FIELD)

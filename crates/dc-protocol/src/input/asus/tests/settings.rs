@@ -40,10 +40,6 @@ fn a_keris_ii_origin_says_what_it_was_seen_to_have() {
         InputSetting::StraightLines(true)
     );
     assert_eq!(has(InputField::SleepAfter), InputSetting::SleepAfter(180));
-    assert_eq!(
-        has(InputField::LiftOff),
-        InputSetting::LiftOff(LiftOff::High)
-    );
     assert_eq!(has(InputField::Profile), InputSetting::Profile(0));
     let red = colour(0xFF, 0, 0);
     let logo = light(LightZone::Logo, LightEffect::Static, Some(red));
@@ -96,11 +92,6 @@ fn each_setting_is_one_report_with_the_rest_as_it_was_read() {
         // The warning at 20 % and the two behind it stay. The mouse said 0 and 1 for them.
         (InputSetting::SleepAfter(300), "51 37 00 00 03 00 14 00 01"),
         (InputSetting::SleepAfter(0), "51 37 00 00 ff 00 14 00 01"),
-        // The surface that was chosen in the maker's app stays.
-        (
-            InputSetting::LiftOff(LiftOff::Low),
-            "51 35 00 00 01 00 00 1c 34 16",
-        ),
         (
             InputSetting::Brightness(LightZone::Wheel, 100),
             "51 28 01 00 01 64 00 00 ff",
@@ -197,30 +188,39 @@ fn another_mouse_behind_the_receiver_takes_nothing_it_does_not_have() {
     assert_eq!(mouse.changes, NOTHING);
 }
 
+// `51 35` sets it, and the same command calibrates: ASUS Gear Link calls it `setCalibration`.
 #[test]
-fn a_mouse_with_a_surface_of_its_own_keeps_its_height() {
-    let height = |lift: &str| {
+fn the_height_is_neither_asked_for_nor_offered_nor_changed() {
+    for (product, number) in [(OMNI, 3), (KERIS, 0), (0x1A92, 0)] {
         let mut mouse = Mouse::keris();
-        mouse.says.insert([0x12, 6, 0], bytes(lift));
-        let said = mouse.read(OMNI);
-        let offer = said
-            .offers
-            .into_iter()
-            .find(|o| o.field == InputField::LiftOff);
-        offer.unwrap().read_only
-    };
-    assert_eq!(height(LIFT), None);
-    assert_eq!(height("12 06 00 00 00 ff ff 00 00 00 00"), None);
-    assert!(height("12 06 00 00 01 01 05 01 1c 34 16").is_some());
-    assert!(height("12 06 00 00 01 01 ff 01 1c 34 16").is_some());
-    // Without a surface the height goes with the bytes that the maker's app has for none.
+        mouse.number = number;
+        let said = mouse.read(product);
+        assert!(!offered(&said).contains(&InputField::LiftOff));
+        assert!(mouse.asked.iter().all(|a| a[..2] != [0x12, 6]));
+        let wanted = InputSetting::LiftOff(LiftOff::Low);
+        assert_eq!(mouse.set(product, &wanted), None);
+        assert_eq!(mouse.changes, NOTHING);
+    }
+}
+
+#[test]
+fn a_change_whose_answer_the_helper_program_does_not_read_is_read_back_and_stored() {
     let mut mouse = Mouse::keris();
-    mouse
-        .says
-        .insert([0x12, 6, 0], bytes("12 06 00 00 00 ff ff 00 00 00 00"));
-    let wanted = InputSetting::LiftOff(LiftOff::High);
-    assert_eq!(mouse.set(OMNI, &wanted), Some(wanted));
-    assert_eq!(mouse.changes[0], bytes("51 35 ff 00 ff 01"));
+    mouse.listener = Listener::QuestionsOnly;
+    let three = stages(&[800, 1600, 2050], 0);
+    assert_eq!(mouse.set(OMNI, &three), Some(three.clone()));
+    assert_eq!(mouse.changes.len(), 4);
+    assert_eq!(mouse.changes[3], bytes("50 03"));
+    // Each goes out once, also when the mouse does not keep it, and then nothing is stored.
+    mouse.forgetful = true;
+    let after = mouse.set(OMNI, &InputSetting::PollingRate(1000));
+    assert_eq!(after, Some(InputSetting::PollingRate(500)));
+    assert_eq!(mouse.changes, [bytes("51 31 04 00 03")]);
+    // By cable somebody listens: the first one without an answer is the last.
+    let mut mouse = Mouse::keris();
+    (mouse.number, mouse.listener) = (0, Listener::QuestionsOnly);
+    assert_ne!(mouse.set(KERIS, &three), Some(three));
+    assert_eq!(mouse.changes.len(), 1);
 }
 
 #[test]

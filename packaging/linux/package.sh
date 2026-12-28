@@ -12,7 +12,7 @@
 # SVG), the udev rules for headset dongles and for mice and keyboards, and the licences, SOURCE and third-party licence texts under /usr/share/doc/device-center, and
 # /usr/share/device-center/installed-from (the update check). Also /usr/libexec/device-center/mouse-helper and its policy
 # file: the program that pkexec starts for mice of ATK, VXE, VGN, Lamzu, Pulsar, Redragon, MCHOSE, Rapoo, Ninjutso and AULA whose settings come, or may come, with
-# their keys (crates/dc-mouse-helper).
+# their keys, and for the ROG Omni receiver of ASUS (crates/dc-mouse-helper).
 # Needs dpkg-deb and objdump (both on Ubuntu runners). Nothing is downloaded.
 set -euo pipefail
 

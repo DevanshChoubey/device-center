@@ -1609,10 +1609,10 @@ found: an interface with a keyboard on it is never taken, whatever its number. T
 
 - **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
 - **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
-  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
+  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`, of the Omni receiver of ASUS 1 and 3), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
   the app. With a mouse that speaks in feature reports it asks for no input report at all. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
 - **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
-  not get around it. The makers this program serves are a table in `makers.rs`, with two entries: ATK (with VXE and VGN) and MCHOSE ("MCHOSE" below).
+  not get around it. The makers this program serves are a table in `makers.rs`, with six entries: ATK (with VXE, VGN, the first mice of Lamzu and Pulsar, and a Redragon), MCHOSE, Rapoo, Ninjutso, AULA and the Omni receiver of ASUS (each below, under its name).
 - **Which calls:** `write` and `read` of `hidraw`, and for feature reports `HIDIOCSFEATURE` and `HIDIOCGFEATURE` from `dc-transport-linux`. That crate has these two calls and nothing else, and brings only `rustix`, which
   the program has anyway. Which kind it is, the list of models says, not the one who asks.
 - **What it is asked:** blocks of fixed length over a pipe; the first byte is the version, and another one is refused. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
@@ -1637,7 +1637,7 @@ at the computer and answered; it was refused for a session that is not in use, f
 
 #### Why each receiver is a mouse's own
 
-The helper opens no receiver that a keyboard could use too. `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
+The helper opens no receiver that a keyboard could use too, but for the Omni receiver of ASUS, whose keyboard has a report number of its own ("ASUS ROG and TUF"). `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
 (atkctl `Sources/ATKKit/Catalog.swift`), all of vendor 373B: `111A` "Wireless mouse 8k dongle", `1155` "Wireless mouse 8k dongle-L1", `11DC` "NK mouse 8K NANO dongle", `1216` "NK mouse NANO dongle", `124F` "Wireless mouse 8k dongle-L0", `1290` "Wireless mouse 8k dongle-M1", `1291` "Wireless mouse 8k NANO dongle-M1", `12CD` "Wireless mouse 8k NANO dongle-M1", `12D1` "Wireless mouse -8K TOWER dongle", `12EA` "Wireless mouse 8k dongle-G", `12F5` "Wireless mouse 8k dongle-M1", `1302` "Wireless mouse 8k dongle-O", `1315` "Wireless mouse 8k NANO dongle-M1", `1332` "Wireless mouse 8k dongle-G", `133E` "Wireless mouse 8k NANO dongle-A1", `133F` "Wireless mouse -1k dongle", `1346` "Wireless mouse 8k dongle-M1", `1347` "Wireless mouse 8k NANO dongle-M1", `1348` "Wireless mouse 8k NANO dongle-M1", `134B` "Wireless mouse 8k dongle". The others:
 
 | Receiver | Why |
@@ -1953,9 +1953,15 @@ interface that is not the maker's own, and an answer that repeats the question. 
 - **The SpeedNova 8K receiver (1AD0)** comes with the Harpe II Ace and the Harpe II Extreme Edition 20, which count their DPI differently. It does not say which one it has, so only the battery is shown. By cable the Harpe II Ace has its settings.
 - **Not listed:** 189E, which OpenRGB has for two different mice, and every id of a mouse while its firmware is being replaced (such as 1A93).
 
-**Linux:** these mice have a rule. The interface numbers no reports (G and L send them without a number, S and `rog-mouse-battery` saw it on Linux), so it has only one input report, the answers. The receivers' interface 2 has three
-collections, all the maker's own (S, `CLAUDE.md` 321, `docs/more-devices.md` 259). The mouse also says there by itself which of its **buttons** is pressed (`12 01`) and that its profile changed. Device Center does not take those for answers and
-keeps none; another program with access could see them, as it can the mouse itself. That no key of a keyboard behind the Omni receiver comes on report 2 of this interface is what S and R saw, and not proven.
+**Linux:** these mice have a rule, by their cable and by a receiver of their own. The interface numbers no reports (G and L send them without a number, S and `rog-mouse-battery` saw it on Linux), so it has only one input report, the answers. The mouse also says there by itself
+which of its **buttons** is pressed (`12 01`) and that its profile changed. Device Center does not take those for answers and keeps none; another program with access could see them, as it can the mouse itself. The SpeedNova 8K receiver has a rule, too: it comes with
+mice only.
+
+**The Omni receiver has no rule.** Its interface 2 has three collections, all the maker's own (S, `CLAUDE.md` 321, `docs/more-devices.md` 259), and one of them is the keyboard's, report 2. That no key comes there is what S and R saw, and not proven; R says that such a keyboard sends events of
+its own (`70`). A rule would give every program that interface, so the helper program asks it ("Linux: the helper program" above; its entry is in `crates/dc-mouse-helper/src/makers.rs`): reports 1 and 3 only, nothing is sent to the keyboard, and every report with another
+number is overwritten and dropped, unread but for its number. The interface must have nothing but the maker's own pages. After a change the helper reads nothing, so each change is followed by a rest of 0.3 seconds and then read back.
+
+**Windows and macOS:** the app opens the interface itself, and the system hands over every report of it. One whose number is not 1 or 3 is overwritten and dropped before anything looks at it (`crates/dc-transport/src/input/unread.rs`); nothing there writes a log.
 
 ### What is offered
 
@@ -1963,9 +1969,9 @@ keeps none; another program with access could see them, as it can the mouse itse
 
 | Mouse | Ids | Battery | DPI stages | Stage colours | Rate | Debounce | Straight lines | Sleep | Lift-off | Lights | Profile in use |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ROG Keris II Origin | 1C0C, 1C0E o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | yes | yes | yes |
+| ROG Keris II Origin | 1C0C, 1C0E o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | yes | yes |
 | ROG Harpe II Ace | 1C69 | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | yes | no |
-| ROG Harpe Ace Aim Lab Edition | 1A92, 1A94 r, 1A94 o | percent | 100 to 36000 by 50 | yes | yes | yes\* | yes | yes\* | yes | yes | yes |
+| ROG Harpe Ace Aim Lab Edition | 1A92, 1A94 r, 1A94 o | percent | 100 to 36000 by 50 | yes | yes | yes\* | yes | yes\* | no | yes | yes |
 | ROG Harpe Ace Mini | 1B63, 1B65 o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | no | yes |
 | ROG Keris II Ace | 1B16, 1B18 o, 1B1A o | percent | no | no | yes | no | no | yes | no | yes | no |
 | ROG Gladius III Wireless AimPoint | 1A70, 1A72 r, 1A72 o | percent | 100 to 36000 by 50 | yes | yes | yes | yes | no | no | yes | yes |
@@ -2024,12 +2030,12 @@ Where a cell says "no", one of these is the reason:
 What a change holds beside the setting goes back as it was read: the colour of a stage, the low battery warning, the kind of battery and the light when it is full with the sleep time, the direction and speed of a light. A changed setting is read back first, and only then stored
 (`50 03`). That command stores everything the mouse has at that moment, also what another program changed and did not store.
 
-**Lift-off** goes with the surface that was chosen in ASUS' app (`51 35`). G writes the surface as "none" and so undoes it; R and S write it back as it was read, as ASUS' own programs do. The same command with other values starts a calibration, so the guard lets
-only two forms through: a surface from ASUS' list, and none at all. Where the mouse says that it was calibrated by hand, the row is only shown.
+**Lift-off is closed on every model**, though R and S changed it on real mice. Its command (`51 35`) is the one that calibrates: ASUS Gear Link's function for it is called `setCalibration` (R, "Where GearLink is safer"), the height goes with the surface and its three
+calibration values, and one byte, the type, separates a new height from the start of a calibration. Calibration is never sent, so this is not either, and the question for it (`12 06`), which nothing else needs, is not asked.
 
 ### Never sent
 
-Factory reset (`50 04`), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
+Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
 tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after another and stayed broken, also after a reset and new firmware.
 
 ### Not known
@@ -2064,6 +2070,8 @@ has; one we do not know is asked for nothing more. The memory must look like tha
 
 **An answer does not say which question it belongs to.** So everything is read twice, the second time backwards, and only what is the same twice counts. It is not sent by the mouse either: it is fetched with `GET_REPORT(Input)`.
 The mice of the first HSDM and 4K line lose about four questions in ten, and an old answer then still lies there: one counts only after the mouse was busy (M, T). A lost question is asked again; a lost **change** is not, and is then reported as not done.
+
+**A change stays:** the mouse stores each one by itself, about 2 to 3 seconds after it was made (R 3.1, seen on a VT7 MAX), so nothing more has to be sent. If the mouse loses its power before that, the change may be gone.
 
 **Linux:** the interface with the settings also has the keys that the buttons press (R, 2, 9), so there is no rule for it, and the helper program asks the mouse. It fetches one report by its number and never reads what the interface sends. **Windows** makes a
 device of every collection, and only FF00:000E is opened. **macOS** hands over the whole interface, so these mice are listed there and not opened. Of the HSDM and 4K mice and the MT760 no source shows whether keys come along; they are treated the same way.
@@ -2206,7 +2214,7 @@ light, profiles, performance mode. **Newer Pulsar mice** (vendor 3710) are not l
 
 ## Ninjutso
 
-Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of Ninjutso. The code is in `crates/dc-protocol/src/input/ninjutso/`.
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Ninjutso. The code is in `crates/dc-protocol/src/input/ninjutso/`.
 
 | | Source | Licence | Kind |
 | --- | --- | --- | --- |
@@ -2219,16 +2227,17 @@ Mice only. Added 2026-12-29 from published sources; **nothing here was tried by 
 **Recognised by** vendor 093A (that of the sensor's maker, which others use, too), product E020 (TEN), EA01 (TEN AIR), E010 (Sora V3), or the receivers EB01 and EB02; interface 2 with the collection FF01:0001 and the feature report 6 of 15 bytes; and an answer that repeats the
 command. A receiver first says whether it reaches its mouse, and then which one it is.
 
-| | TEN, TEN AIR | Sora V3 |
-| --- | --- | --- |
-| Battery, charging | yes | yes |
-| DPI stages: the resolutions, and which is used | 100 to 30000 in steps of 50 | 100 to 26000 in steps of 1: up to there C and M agree |
-| Rate | 1000, 2000, 4000, 8000 Hz | the same |
-| Lift-off | low, medium, high | the same |
-| Motion sync | yes | no: only M has it, and says that some do not answer |
-| Sleep | 1 to 15 minutes | the same |
+| | TEN | TEN AIR | Sora V3 |
+| --- | --- | --- | --- |
+| Battery, charging | yes | yes | yes |
+| DPI stages: the resolutions, and which is used | 100 to 30000 in steps of 50 (R) | shown (M) | 100 to 26000 in steps of 1: up to there C and M agree |
+| Rate | 1000, 2000, 4000, 8000 Hz (R) | shown (M) | the same as the TEN (C, M) |
+| Lift-off | low, medium, high (R) | shown (M) | no: the middle number is "medium" in M and "low" in C |
+| Motion sync | yes (R) | shown (M) | no: only M has it, and says that some do not answer |
+| Sleep | shown (M) | shown (M) | 1 to 15 minutes (C, M) |
 
-Tried by others: DPI, rate, lift-off and motion sync on a TEN (R). On the TEN AIR and the Sora V3 nobody is known to have changed anything, and the app and `dcx` say so. The number of stages stays as it is.
+R has its numbers from M, and M does not name the file of the maker's app, so the two are **one** source. What counts for the TEN is that R's author changed DPI, rate, lift-off and motion sync on a real one and read them back; the sleep time is not among them. C is about the Sora V3 and has its numbers from elsewhere,
+so there C and M are two sources; nobody is known to have changed anything on one, and the app and `dcx` say so. The TEN AIR (EA01) is only in the lists of M and R. "Shown": the value is read and cannot be changed. Which setting rests on what is in `ninjutso/models.rs`, and a test fails without it. The number of stages stays as it is.
 
 An answer does not say which stage it is of, so another question comes between two stages. **Linux:** no source lists every collection of the interface, so there is no rule for it and the helper program asks. **Windows** opens only FF01:0001. **macOS:** listed, not opened.
 
@@ -2239,7 +2248,7 @@ one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64
 
 ## Glorious
 
-Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of Glorious. Two protocols: `crates/dc-protocol/src/input/glorious/` for the newest mice, and the battery of the older ones in `crates/dc-protocol/src/input/lamzu/`, because
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Glorious. Two protocols: `crates/dc-protocol/src/input/glorious/` for the newest mice, and the battery of the older ones in `crates/dc-protocol/src/input/lamzu/`, because
 they answer that question in the same way as the mice of Lamzu.
 
 | | Source | Licence | Kind |
@@ -2272,7 +2281,7 @@ settings until it is sent again. The wired **Model O and D** (258A:0036, 0033) h
 
 ## Redragon
 
-Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**. One mouse is offered, the **M933-ULT**: 3554:FB36 by its cable, 3554:FB35 behind its receiver. It speaks the first protocol of ATK, so its code is in `crates/dc-protocol/src/input/atk/series.rs`.
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**. One mouse is offered, the **M933-ULT**: 3554:FB36 by its cable, 3554:FB35 behind its receiver. It speaks the first protocol of ATK, so its code is in `crates/dc-protocol/src/input/atk/series.rs`.
 
 | Source | Licence | Kind |
 | --- | --- | --- |
@@ -2293,7 +2302,7 @@ The number of stages and the stage in use stay as they are: the sources have ano
 
 ## AULA
 
-Mice only. Added 2026-12-29 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
 
 | Source | Licence | Kind |
 | --- | --- | --- |

@@ -1,5 +1,10 @@
 use super::*;
 
+fn only_shown(known: &Settings) -> Vec<InputField> {
+    let shown = known.offers.iter().filter(|o| o.read_only.is_some());
+    shown.map(|o| o.field).collect()
+}
+
 #[test]
 fn a_ten_is_read_as_its_owner_had_it() {
     for product in [TEN_RECEIVER, TEN] {
@@ -12,7 +17,9 @@ fn a_ten_is_read_as_its_owner_had_it() {
             InputSetting::SleepAfter(120),
         ];
         assert_eq!(values(&known), expected);
-        assert_eq!(known.not_tried, [InputField::SleepAfter]);
+        assert_eq!(known.not_tried, []);
+        // The one who has a TEN did not try this one.
+        assert_eq!(only_shown(&known), [InputField::SleepAfter]);
         let limits = Limits::Dpi {
             min: 100,
             max: 30_000,
@@ -24,18 +31,18 @@ fn a_ten_is_read_as_its_owner_had_it() {
     }
 }
 
-// The same bytes are another resolution on a Sora V3, and no motion sync is shown on one.
+// The same bytes are another resolution on a Sora V3, and neither motion sync nor the height is shown on one.
 #[test]
 fn a_sora_v3_has_its_resolutions_as_they_are_and_nobody_tried_it() {
     let known = Mouse::v3().read(V3_RECEIVER);
     let expected = [
         stages(&[800, 1601], 0),
         InputSetting::PollingRate(8000),
-        InputSetting::LiftOff(LiftOff::Low),
         InputSetting::SleepAfter(300),
     ];
     assert_eq!(values(&known), expected);
-    assert_eq!(known.not_tried.len(), 4);
+    assert_eq!(known.not_tried.len(), 3);
+    assert_eq!(only_shown(&known), []);
     // One with a tenth, and one above what both sources have.
     for odd in ["20 03 05", "91 65 00"] {
         let mut mouse = Mouse::v3();
@@ -66,10 +73,6 @@ fn a_change_is_one_report_and_is_read_back() {
             "0d 00 00 01 00 01 01 00 00 00 00",
         ),
         (
-            InputSetting::SleepAfter(900),
-            "18 00 00 01 00 01 01 0f 00 00 00",
-        ),
-        (
             stages(&[400, 800, 1100], 0),
             "1b 00 00 01 00 01 01 00 00 00 00",
         ),
@@ -90,6 +93,36 @@ fn a_change_is_one_report_and_is_read_back() {
         bytes("1b 00 00 01 00 01 01 01 00 00 00"),
     ];
     assert_eq!(mouse.changes, sent);
+    let mut mouse = Mouse::v3();
+    let later = InputSetting::SleepAfter(900);
+    assert_eq!(mouse.set(V3_RECEIVER, &later), Some(later));
+    assert_eq!(mouse.changes, [bytes("18 00 00 01 00 01 01 0f 00 00 00")]);
+}
+
+// One project lists it, and nobody is known to have one.
+#[test]
+fn a_ten_air_shows_its_settings_and_takes_no_change() {
+    for product in [TEN_RECEIVER, 0xEA01] {
+        let mut mouse = Mouse::ten();
+        mouse.paired = 0xEA01;
+        let known = mouse.read(product);
+        assert_eq!(values(&known), values(&Mouse::ten().read(TEN)));
+        assert_eq!(only_shown(&known).len(), 5);
+        assert_eq!(known.not_tried, []);
+        for wanted in [
+            InputSetting::PollingRate(4000),
+            InputSetting::MotionSync(false),
+            InputSetting::SleepAfter(900),
+            stages(&[400, 800, 1200], 2),
+        ] {
+            assert_eq!(mouse.set(product, &wanted), None);
+        }
+        assert_eq!(mouse.changes.len(), 0);
+    }
+    // Neither does a TEN the one that nobody tried on it.
+    let mut mouse = Mouse::ten();
+    assert_eq!(mouse.set(TEN, &InputSetting::SleepAfter(900)), None);
+    assert_eq!(mouse.changes.len(), 0);
 }
 
 #[test]

@@ -14,7 +14,7 @@ use super::battery::{first_question, paired};
 use super::models::{Item, OMNI_RECEIVER, STAGE, Traits, behind_omni, traits};
 use super::talk::{Ask, Got, Heard, Pending, resting, settled};
 use super::values::{Said, offer_of, question, value, writes};
-use super::{PAIRS, SAVE, left_out};
+use super::{PAIRS, SAVE, carries_a_keyboard, left_out};
 
 /// How often the setting is read after a change, until the mouse says the new value.
 const ROUNDS: u8 = 4;
@@ -207,8 +207,11 @@ impl Talk {
     }
 
     /// The mouse repeated a change, or did not. Only what it says afterwards counts. After one that it refused the others are not sent.
-    fn wrote(&mut self, repeated: bool) {
-        self.rest = Some(settled().wait);
+    /// Silence is no refusal where the helper program may be between: that gives no answer to a change.
+    fn wrote(&mut self, heard: &Heard) {
+        let silent = *heard == Heard::Silence;
+        let repeated = matches!(heard, Heard::Value(_)) || silent && carries_a_keyboard(self.model);
+        self.rest = Some(settled(!silent));
         match self.at {
             At::Write if repeated => self.write_next(),
             At::Write => {
@@ -270,8 +273,9 @@ impl Dialog for Talk {
         let changes = matches!(self.at, At::Write | At::Store);
         match pending.answer(report) {
             Heard::NotYet => self.pending = Some(pending),
-            Heard::Value(_) if changes => self.wrote(true),
-            Heard::Refused | Heard::Silence if changes => self.wrote(false),
+            heard @ (Heard::Value(_) | Heard::Refused | Heard::Silence) if changes => {
+                self.wrote(&heard);
+            }
             Heard::Value(answer) => self.take(pending.ask.what, answer),
             Heard::Refused => self.unanswered(pending.ask.what, true),
             Heard::Silence => self.unanswered(pending.ask.what, false),

@@ -25,6 +25,8 @@ mod listing;
 #[cfg(any(test, target_os = "macos"))]
 mod macos;
 mod recorded;
+#[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+mod unread;
 #[cfg(any(windows, test))]
 pub(crate) mod windows;
 

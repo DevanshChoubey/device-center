@@ -10,7 +10,7 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, 
 use super::super::settings::{Dialog, Settings};
 use super::super::{Exchange, Model, Plug};
 use super::battery::who;
-use super::models::{Mouse, that_is};
+use super::models::{Mouse, Rests, that_is};
 use super::report::{HEIGHTS, MINUTES, RATES, STAGES, profile};
 use super::talk::{Heard, Pending, resting};
 use super::{COUNT, DPI, LIFT, ONLINE, PAIRED, PROFILE, RATE, SLEEP, STAGE, SYNC, change_of};
@@ -21,6 +21,10 @@ const ROUNDS: u8 = 4;
 const REST: Duration = Duration::from_millis(250);
 /// The lowest resolution that is offered: that of the maker's app (`ninjutso-battery-tray` `4c11f581`, `docs/hid-protocol.md`, "DPI").
 const LOWEST: u16 = 100;
+
+/// Why a setting is only shown.
+const ONE_SOURCE: &str =
+    "only one source says how it is changed on this model, and nobody is known to have tried it";
 
 /// A setting of these mice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,9 +175,10 @@ impl Talk {
             PROFILE => match profile(&value) {
                 Some(number) => {
                     self.profile = number;
-                    let has_sync = self.mouse.is_some_and(|m| m.motion_sync);
-                    let all = [COUNT, STAGE, RATE, LIFT, SLEEP].into_iter();
-                    let all = all.chain(has_sync.then_some(SYNC));
+                    let has = |field| self.mouse.is_some_and(|m| m.rests(field).is_some());
+                    let all = [COUNT, STAGE, RATE, SLEEP].into_iter();
+                    let all = all.chain(has(InputField::LiftOff).then_some(LIFT));
+                    let all = all.chain(has(InputField::MotionSync).then_some(SYNC));
                     self.questions = all.map(|c| (c, 0)).collect();
                     self.ask();
                 }
@@ -275,7 +280,6 @@ impl Talk {
                 Some(InputSetting::LiftOff(*level))
             }
             Item::Motion => {
-                self.mouse.filter(|m| m.motion_sync)?;
                 let on = self.byte(SYNC).filter(|on| *on <= 1)?;
                 Some(InputSetting::MotionSync(on == 1))
             }
@@ -311,10 +315,11 @@ impl Talk {
                 Limits::Choices(minutes.map(|m| m.saturating_mul(60)).collect())
             }
         };
+        let rests = self.mouse?.rests(now.field())?;
         Some(Offer {
             field: now.field(),
             limits,
-            read_only: None,
+            read_only: (!rests.may_change()).then(|| ONE_SOURCE.to_owned()),
             kept: true,
         })
     }
@@ -422,8 +427,9 @@ impl Dialog for Talk {
         let items = ITEMS.iter().filter(|i| wanted.is_none_or(|w| w == i.0));
         let both = items.filter_map(|i| Some((self.offer(i.1)?, self.value(i.1)?)));
         let (offers, values): (Vec<_>, Vec<_>) = both.unzip();
-        let tried = self.mouse.map_or(&[][..], |m| m.tried);
-        let new = |o: &Offer| (!tried.contains(&o.field)).then_some(o.field);
+        let tried = |field| matches!(self.mouse?.rests(field)?, Rests::Tried(_)).then_some(());
+        let new =
+            |o: &Offer| (o.read_only.is_none() && tried(o.field).is_none()).then_some(o.field);
         Settings {
             values: values.into_iter().map(|v| (v.field(), Ok(v))).collect(),
             not_tried: offers.iter().filter_map(new).collect(),

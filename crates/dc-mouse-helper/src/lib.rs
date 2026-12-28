@@ -3,7 +3,8 @@
 //! The ATK, VXE and VGN mice, and those of other makers with the same protocol, have their settings on a USB interface that also sends the keys their buttons press. Linux
 //! gives every program that opens such an interface all that it sends (`drivers/hid/hidraw.c`, `hidraw_report_event`), so
 //! neither the app nor any other program of the person gets it. This program does, for the moment of one question. Of the V3
-//! mice of MCHOSE no source shows whether keys come along, so they are asked the same way.
+//! mice of MCHOSE no source shows whether keys come along, so they are asked the same way. So is the Omni receiver of ASUS, which can
+//! carry a keyboard beside the mouse: that is never asked, and what it sends there is dropped like the keys of a mouse.
 //!
 //! - `pkexec` starts it with all rights for the person who sits at the computer, by its own policy file
 //!   (`packaging/linux`), without a password. It is no service and keeps nothing.
@@ -16,7 +17,7 @@
 //!   buttons press meanwhile stays in the kernel and goes with the open file.
 //! - The answers of Rapoo's mice are fetched the same way, as an input report that is asked for by its number (6 or BA).
 //! - With the other mice, keys that the buttons press in that moment reach this program. Every report but those with
-//!   settings (number 8 of an ATK mouse, 4D of an MCHOSE one) is overwritten and dropped, unread but for its number, and
+//!   settings (number 8 of an ATK mouse, 4D of an MCHOSE one, 1 and 3 of the Omni receiver of ASUS) is overwritten and dropped, unread but for its number, and
 //!   never passed on, counted or written anywhere. Of the others only the answer to the question goes to the app.
 //!
 //! Any program of the person can start it, too, and gets no more than the app.

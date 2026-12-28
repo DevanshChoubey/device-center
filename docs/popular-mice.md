@@ -165,11 +165,12 @@ by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of 
 
 ## ASUS ROG and TUF
 
-Added 2026-12-28, for Linux, Windows and macOS, by cable, by their own receiver and by the ROG Omni receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#asus-rog-and-tuf). Not tried by us.
+Added 2026-12-28, for Linux, Windows and macOS, by cable, by their own receiver and by the ROG Omni receiver. Behind the Omni receiver Linux needs the helper program that the `.deb` installs. Lift-off is closed
+on all of them: the command that sets it also calibrates. Sources, ids and what else is closed: [input-id-audit.md](input-id-audit.md#asus-rog-and-tuf). Not tried by us.
 
 | Mouse | Can Armoury Crate go? |
 | --- | --- |
-| ROG Keris II Origin | Nearly: battery, DPI, rate, sleep, lift-off, lights, profiles. Not the buttons |
+| ROG Keris II Origin | Mostly: battery, DPI, rate, sleep, lights, profiles. Not lift-off and the buttons |
 | ROG Harpe Ace Aim Lab Edition | The same, and debounce |
 | ROG Harpe Ace Mini | DPI, rate, sleep, profiles. Not the light, the buttons and lift-off |
 | ROG Harpe II Ace | With the cable: DPI, rate to 8000 Hz, sleep, light. By its receiver only the battery: the receiver does not say which of two mice it has |
@@ -205,12 +206,13 @@ Added 2026-12-28, by cable and by receiver. Sources, ids and what is closed: [in
 
 ## Ninjutso and Glorious
 
-Added 2026-12-29, by cable and by receiver. Sources, ids and what is closed: [Ninjutso](input-id-audit.md#ninjutso), [Glorious](input-id-audit.md#glorious). Not tried by us.
+Added 2026-12-28, by cable and by receiver. Sources, ids and what is closed: [Ninjutso](input-id-audit.md#ninjutso), [Glorious](input-id-audit.md#glorious). Not tried by us.
 
 | Mouse | Can the maker's program go? |
 | --- | --- |
-| Ninjutso TEN | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off, motion sync and sleep. Another owner changed all but sleep. Not for buttons and the light of the receiver |
-| Ninjutso TEN AIR, Sora V3 | The same, on the Sora V3 without motion sync; nobody is known to have tried it |
+| Ninjutso TEN | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off and motion sync, which another owner changed. Not for sleep, which is only shown, buttons and the light of the receiver |
+| Ninjutso Sora V3 | On Windows and Linux for battery, DPI, rate and sleep; nobody is known to have tried it |
+| Ninjutso TEN AIR | No: battery and settings are shown, and cannot be changed, because only one source has it |
 | Ninjutso Sora V2, Sora V1 | Not listed yet: a fact or a source is missing |
 | Glorious Model O 3, Model D 3 Wireless | On Linux, Windows and macOS for battery, DPI, rate to 8000 Hz, lift-off, motion sync and sleep. Others changed all of these. Not for debounce, light and buttons |
 | Glorious Model O, O-, D, D- Wireless, O Pro, O 2 Pro, D 2 Pro, their 4K/8K editions, Series One Pro, Series Two Pro | Battery only: these mice do not say what their settings are |
@@ -218,7 +220,7 @@ Added 2026-12-29, by cable and by receiver. Sources, ids and what is closed: [Ni
 
 ## Redragon and AULA
 
-Added 2026-12-29. Sources, ids and what is missing: [Redragon](input-id-audit.md#redragon), [AULA](input-id-audit.md#aula). Not tried by us.
+Added 2026-12-28. Sources, ids and what is missing: [Redragon](input-id-audit.md#redragon), [AULA](input-id-audit.md#aula). Not tried by us.
 
 | Mouse | Can the maker's program go? |
 | --- | --- |

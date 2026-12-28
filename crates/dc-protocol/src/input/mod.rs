@@ -382,6 +382,7 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
         | Family::Glorious
@@ -391,7 +392,6 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Asus
         | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
@@ -405,6 +405,7 @@ pub fn through_helper(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::through_helper(model),
+        Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
         | Family::Glorious
@@ -414,11 +415,22 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Asus
         | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
+}
+
+/// Whether `model` is a receiver that can carry a keyboard beside the mouse, on the interface that is asked.
+#[must_use]
+pub fn carries_a_keyboard(model: &Model) -> bool {
+    model.family == Family::Asus && asus::carries_a_keyboard(model)
+}
+
+/// Whether an input report of `model` with this number is overwritten and dropped before anything looks at it.
+#[must_use]
+pub fn is_left_unread(model: &Model, number: u8) -> bool {
+    model.family == Family::Asus && asus::is_left_unread(model, number)
 }
 
 /// Of one that [`sends_keys_too`]: whether that is only not known. Then its descriptor says it, on a system that shows it
@@ -427,6 +439,7 @@ pub fn through_helper(model: &Model) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo => rapoo::keys_not_known(model),
         // No source lists every collection of the interface.
         Family::Ninjutso => true,
@@ -440,7 +453,6 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Asus
         | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,

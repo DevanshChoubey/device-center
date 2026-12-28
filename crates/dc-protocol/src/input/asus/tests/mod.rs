@@ -34,7 +34,6 @@ const COLOURS: &str = "12 04 03 00 ff 00 00 c1 00 ff 00 3d ff 31 ff";
 const LOGO: &str = "12 03 00 00 00 50 ff";
 const WHEEL: &str = "12 03 01 00 01 48 00 00 ff";
 const STRIP: &str = "12 03 02 00 01 48 00 3d ff";
-const LIFT: &str = "12 06 00 00 01 00 01 01 1c 34 16";
 const NO_BOOSTER: &str = "7d 20 02";
 
 /// No report.
@@ -49,6 +48,14 @@ fn model(product: u16) -> &'static Model {
     find(0x0B05, product).unwrap()
 }
 
+/// Who hears what the mouse says.
+#[derive(PartialEq, Eq)]
+enum Listener {
+    Always,
+    /// The helper program: not what it says to a change.
+    QuestionsOnly,
+}
+
 /// A mouse that keeps what is written to it, by the places of the answers above.
 struct Mouse {
     /// The number of its reports: 0 or 3.
@@ -60,6 +67,7 @@ struct Mouse {
     asleep: bool,
     /// It repeats a change and does not keep it.
     forgetful: bool,
+    listener: Listener,
     /// It refuses the next question, as one that wakes up does.
     waking: u8,
     /// What was changed on it, without zeros at the end.
@@ -86,6 +94,7 @@ impl Mouse {
             two: false,
             asleep: false,
             forgetful: false,
+            listener: Listener::Always,
             waking: 0,
             changes: Vec::new(),
             asked: Vec::new(),
@@ -97,7 +106,7 @@ impl Mouse {
         Self::new(
             3,
             &[
-                PAIRED, PROFILE, POWER, SENSOR, BOTH, COLOURS, LOGO, WHEEL, STRIP, LIFT, NO_BOOSTER,
+                PAIRED, PROFILE, POWER, SENSOR, BOTH, COLOURS, LOGO, WHEEL, STRIP, NO_BOOSTER,
             ],
         )
     }
@@ -122,11 +131,6 @@ impl Mouse {
             (0x51, 0x37) => {
                 let own = self.says.get_mut(&[0x12, 7, 0]).unwrap();
                 (own[5], own[6], own[10], own[11]) = (a[4], a[6], a[7], a[8]);
-            }
-            (0x51, 0x35) => {
-                let own = self.says.get_mut(&[0x12, 6, 0]).unwrap();
-                (own[6], own[7]) = (a[4], a[5]);
-                own[8..11].copy_from_slice(&a[7..10]);
             }
             other => panic!("{other:02x?} is not sent"),
         }
@@ -174,6 +178,9 @@ impl Mouse {
                 self.changes.push(body[..end].to_vec());
                 if !self.forgetful {
                     self.keep(body);
+                }
+                if self.listener == Listener::QuestionsOnly {
+                    return Vec::new();
                 }
                 body.to_vec()
             } else {

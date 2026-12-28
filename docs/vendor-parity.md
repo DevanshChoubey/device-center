@@ -221,8 +221,8 @@ By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit
 | Polling rate, straight lines | high | yes on 32 and 30 models; `protocol/input/asus/values.rs` | device | the Pugio: the sources disagree |
 | Debounce | medium | yes on 23 models; `protocol/input/asus/values.rs` | device | the newest have none in ASUS' app |
 | Sleep, with the low battery warning as it was | high | on 5 models; `protocol/input/asus/values.rs` | device | one source for the others |
-| Lift-off | medium | on 2 models, with the surface as it was; `protocol/input/asus/values.rs` | device | the usual command also undoes the surface |
-| Choosing or calibrating a surface | low | no; `protocol/input/asus/report.rs` | device | calibration is left out on purpose |
+| Lift-off | medium | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | the command that sets it also calibrates (`setCalibration` in ASUS Gear Link) |
+| Choosing or calibrating a surface | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | calibration is left out on purpose |
 | Lights: steady, breathing, all colours, reacting, brightness | medium | yes on 28 models; `protocol/input/asus/values.rs` | device | rainbow and comet belong to all zones together and have no row |
 | Profile in use | medium | yes on 22 models; `protocol/input/asus/values.rs` | device | on some the sources disagree how many there are |
 | Buttons and keys on them | high | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | not built yet; two sources and a recording exist |
@@ -267,9 +267,10 @@ By cable or receiver. Ninjutso on Windows and Linux, Glorious on Linux, Windows 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Battery, and whether it charges | high | yes on 3 Ninjutso and 13 Glorious models; `protocol/input/ninjutso/battery.rs`, `protocol/input/glorious/battery.rs`, `protocol/input/lamzu/battery.rs` | device | not tried by us |
-| DPI stages | high | yes on 3 and 2 models; `protocol/input/ninjutso/settings.rs`, `protocol/input/glorious/settings.rs` | device | the number of stages stays; on Glorious the stage in use only by the button |
-| Polling rate, lift-off, sleep | high | yes on the same; the same files | device | the older Glorious mice can not be asked what they have |
-| Motion sync | medium | yes, but for the Sora V3; the same files | device | one source for the Sora V3 |
+| DPI stages | high | yes on the TEN, the Sora V3 and 2 Glorious models; `protocol/input/ninjutso/settings.rs`, `protocol/input/glorious/settings.rs` | device | the number of stages stays; on Glorious the stage in use only by the button |
+| Polling rate | high | yes on the same; the same files | device | the older Glorious mice can not be asked what they have; the settings of the TEN AIR are only shown, from one source |
+| Lift-off, sleep | medium | lift-off on the TEN, sleep on the Sora V3, both on 2 Glorious models; the same files | device | the sources name the heights of the Sora V3 differently; one source for the sleep of the TEN |
+| Motion sync | medium | yes on the TEN and 2 Glorious models; the same files | device | one source for the Sora V3 |
 | Debounce, light, receiver light, angle, system mode | medium | no | device | no row in the app that fits |
 | Buttons, macros | high | no; `NEVER_SENT` in both `mod.rs` | device | not built yet; the left and right button are never changed |
 | Pairing, firmware, factory reset | low | no; `NEVER_SENT` in both `mod.rs` | device, file from cloud | left out on purpose |

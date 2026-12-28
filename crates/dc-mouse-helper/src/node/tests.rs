@@ -246,6 +246,39 @@ fn a_rapoo_mouse_is_found_with_its_report_in_and_out_and_no_key_in_it() {
     assert_eq!(check(0x4814, 1, &first), no);
 }
 
+/// FF01:0001 with report 1 and FF01:0003 with 3, of 63 bytes in and out, and between them that of a keyboard with 2: `phifogg/squire-gear`
+/// `b1062ce2`, `CLAUDE.md` 321. Which usage has which number is made up.
+fn omni(length: u8) -> Vec<u8> {
+    let part = |number: u8| {
+        [
+            0x06, 0x01, 0xFF, 0x09, number, 0xA1, 0x01, 0x85, number, 0x75, 0x08, 0x95, length,
+            0x09, 0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+        ]
+    };
+    [part(1), part(2), part(3)].concat()
+}
+
+#[test]
+fn the_omni_receiver_is_found_only_where_nothing_is_typed_or_moved() {
+    let check = |ids, interface, bytes: &[u8]| {
+        let there = Pretend::new().plug(0, "1-4", ids, interface, bytes);
+        there.check(ids, "1-4")
+    };
+    let (receiver, right) = ((0x0B05, 0x1ACE), omni(63));
+    let no = Err(Refusal::NotListed);
+    assert_eq!(check(receiver, 2, &right), Ok(()));
+    assert_eq!(check(receiver, 0, &right), no);
+    assert_eq!(check(receiver, 2, &omni(62)), no);
+    for beside in [KEYBOARD, MEDIA] {
+        let more = [&right[..], &descriptor(&[(beside, None)])].concat();
+        assert_eq!(check(receiver, 2, &more), no);
+    }
+    // The app itself opens these.
+    for product in [0x1AD0, 0x1C0C] {
+        assert_eq!(check((0x0B05, product), 2, &right), no);
+    }
+}
+
 #[test]
 fn what_is_not_such_a_mouse_is_refused_here_whoever_asks() {
     let shared = descriptor(&[(KEYBOARD, None), FIRST_SETTINGS]);

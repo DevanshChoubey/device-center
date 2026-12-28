@@ -1,3 +1,4 @@
+use super::super::models::{MICE, Rests};
 use super::*;
 use crate::input::{Channel, sends_keys_too, through_helper};
 
@@ -89,5 +90,32 @@ fn nothing_that_is_never_sent_can_be_built() {
     }
     for n in NEVER_SENT {
         assert!(SENT.iter().all(|s| s.command != n.command), "{}", n.name);
+    }
+}
+
+#[test]
+fn what_may_be_changed_rests_on_a_try_or_two_sources_for_this_very_model() {
+    let owner = |url: &str| url.split('/').nth(3).unwrap().to_owned();
+    for mouse in MICE {
+        for (at, (field, rests)) in mouse.settings.iter().enumerate() {
+            let name = mouse.name;
+            assert_eq!(mouse.settings.iter().position(|s| s.0 == *field), Some(at));
+            match rests {
+                // The only one of whom that is known has a TEN.
+                Rests::Tried(url) => {
+                    assert_eq!((mouse.product, &*owner(url)), (TEN, "Turducken1984"));
+                    assert_ne!(*field, InputField::SleepAfter, "{name}");
+                }
+                Rests::Twice(urls) => {
+                    let [first, second] = urls.map(owner);
+                    assert_ne!(first, second, "{name} {field:?}");
+                    // Its numbers are those of `OpenMouse`.
+                    assert!([&first, &second].iter().all(|o| *o != "Turducken1984"));
+                }
+                Rests::One(url) => assert!(!rests.may_change() && url.contains("/blob/")),
+            }
+        }
+        // One without an entry has no change at all.
+        assert_eq!(mouse.rests(InputField::Debounce), None);
     }
 }

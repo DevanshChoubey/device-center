@@ -4,17 +4,13 @@
 //! of the report, one more.
 
 use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
-    Limits, Offer,
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
 };
 
 use super::models::{COUNT, FASTER, Fields, Item, Lights, STAGE, Traits};
-use super::report::{CHOSEN, NEVER, NO_SURFACE};
+use super::report::NEVER;
 use super::talk::{Ask, Got, said};
-use super::{
-    BOOSTER, FIELD, LIFT, LIGHT, POWER, PROFILE, SENSOR, SET_LIFT, SET_LIGHT, SET_POWER,
-    SET_PROFILE,
-};
+use super::{BOOSTER, FIELD, LIGHT, POWER, PROFILE, SENSOR, SET_LIGHT, SET_POWER, SET_PROFILE};
 
 /// The parts of an answer to [`SENSOR`]: everything with one resolution for each stage; both resolutions of each; the colours.
 const ALL: u8 = 0;
@@ -35,8 +31,6 @@ const ZONE: usize = 5;
 
 const NOT_ALIKE: &str = "its resolutions left-right and forward-back differ, and a change here would make them the same";
 const WITH_BOOSTER: &str = "the receiver has its polling rate booster on, and nobody describes how this model is changed then";
-const OWN_SURFACE: &str =
-    "it was calibrated for a surface of its own, and a change of the distance could undo that";
 
 /// A mouse with what it said.
 #[derive(Debug, Clone, Copy)]
@@ -84,7 +78,6 @@ fn needed(traits: &Traits, omni: bool, item: Item) -> Vec<(u16, u8)> {
         Item::Rate | Item::Delay | Item::Straight => {
             vec![(SENSOR, ALL)]
         }
-        Item::Lift => vec![(LIFT, 0)],
         Item::Sleep => vec![(POWER, 0)],
         Item::Light(zone) | Item::Brightness(zone) => {
             let of = traits.lights.zones.iter().filter(|z| z.0 == zone);
@@ -193,7 +186,6 @@ fn place(traits: &Traits, item: Item) -> (usize, u16) {
         Item::Profile
         | Item::Stages
         | Item::Colours
-        | Item::Lift
         | Item::Sleep
         | Item::Straight
         | Item::Light(_)
@@ -273,11 +265,6 @@ pub(super) fn value(mouse: Said<'_>, item: Item) -> Option<InputSetting> {
             all.truncate(used(mouse));
             InputSetting::StageColours(all)
         }
-        Item::Lift => InputSetting::LiftOff(match said(mouse.got, LIFT, 0)?.get(7)? {
-            0 => LiftOff::Low,
-            1 => LiftOff::High,
-            _ => return None,
-        }),
         Item::Rate => InputSetting::PollingRate(rate(mouse)?),
         Item::Sleep => {
             let seconds = match *said(mouse.got, POWER, 0)?.get(5)? {
@@ -351,7 +338,6 @@ pub(super) fn offer_of(mouse: Said<'_>, item: Item) -> Offer {
             max: 32,
             step: 4,
         },
-        Item::Lift => choices(&[LiftOff::Low.number(), LiftOff::High.number()]),
         Item::Light(_) => Limits::Light {
             effects: traits.lights.effects.iter().map(|(e, _)| *e).collect(),
             speeds: 0,
@@ -378,25 +364,12 @@ fn read_only(mouse: Said<'_>, item: Item) -> Option<&'static str> {
         Item::Rate => {
             (boosted(mouse) != Some(false) && !mouse.traits.can(FASTER)).then_some(WITH_BOOSTER)
         }
-        Item::Lift => surface(mouse).is_none().then_some(OWN_SURFACE),
         Item::Profile
         | Item::Sleep
         | Item::Delay
         | Item::Straight
         | Item::Light(_)
         | Item::Brightness(_) => None,
-    }
-}
-
-/// The surface that the height was set for, as it goes back: one from the maker's list, or none. `None` for one that the person
-/// calibrated: writing that back would start another calibration.
-fn surface(mouse: Said<'_>) -> Option<(u8, u8, [u8; 3])> {
-    let answer = said(mouse.got, LIFT, 0)?;
-    let own: [u8; 3] = *answer.get(8..11)?.first_chunk()?;
-    match (*answer.get(5)?, *answer.get(6)?) {
-        (NO_SURFACE | CHOSEN, NO_SURFACE) if own == [0; 3] => Some((NO_SURFACE, NO_SURFACE, own)),
-        (CHOSEN, surface) if surface != NO_SURFACE => Some((CHOSEN, surface, own)),
-        _ => None,
     }
 }
 
@@ -425,15 +398,6 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
             let [warning, kind, full] = [answer.get(6)?, answer.get(10)?, answer.get(11)?];
             one(SET_POWER, vec![0, 0, number, 0, *warning, *kind, *full])
         }
-        InputSetting::LiftOff(height) => {
-            let high = match height {
-                LiftOff::Low => 0,
-                LiftOff::High => 1,
-                LiftOff::Medium | LiftOff::Height(_) => return None,
-            };
-            let (kind, surface, [a, b, c]) = surface(mouse)?;
-            one(SET_LIFT, vec![kind, 0, surface, high, 0, a, b, c])
-        }
         InputSetting::Light(zone, wanted) => write_light(mouse, *zone, *wanted),
         InputSetting::Brightness(zone, percent) => {
             let (mut own, motion) = light(mouse, *zone)?;
@@ -449,6 +413,7 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
             glow(mouse.traits, *zone, own, motion)
         }
         InputSetting::Dpi(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::Sleep(..)

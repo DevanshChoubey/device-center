@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use dc_protocol::headsets::descriptor::Collection;
 use dc_protocol::input::{
-    Channel, Family, Kind, Model, Plug, atk, aula, find, mchose, ninjutso, rapoo, through_helper,
+    Channel, Family, Kind, Model, Plug, asus, atk, aula, find, mchose, ninjutso, rapoo,
+    through_helper,
 };
 
 /// Usage pages from here on are the makers' own.
@@ -17,7 +18,8 @@ struct Maker {
     family: Family,
     /// What shows that each id of the family that is no receiver is a mouse by its cable.
     cables: &'static str,
-    /// Each receiver, and what shows that no keyboard can use it. One that is not here is not opened.
+    /// Each receiver, and what shows that no keyboard can use it, or what keeps apart what a keyboard sends. One that is not here is not
+    /// opened.
     receivers: &'static [(u16, u16, &'static str)],
     /// What may be on the interface beside pages of the maker's own.
     beside: &'static [(u16, u16)],
@@ -32,7 +34,7 @@ struct Maker {
     is_answer: fn(&[u8], &[u8]) -> bool,
 }
 
-static MAKERS: [Maker; 5] = [
+static MAKERS: [Maker; 6] = [
     // ATK, VXE and VGN, the first mice of Lamzu and Pulsar, and a Redragon: `docs/input-id-audit.md`, "Linux: the helper program".
     Maker {
         family: Family::Atk,
@@ -92,6 +94,19 @@ static MAKERS: [Maker; 5] = [
         longer: Duration::ZERO,
         speaks: |_, _| true,
         is_answer: aula::is_answer,
+    },
+    // The ROG Omni receiver of ASUS, and none of their mice: `docs/input-id-audit.md`, "ASUS ROG and TUF".
+    Maker {
+        family: Family::Asus,
+        cables: "the app opens them itself: `dc_protocol::input::through_helper` names the receiver alone",
+        receivers: asus::RECEIVERS,
+        // Three collections, all of the maker's own.
+        beside: &[],
+        answers: &[(1, 63), (3, 63)],
+        // Answers took up to 275 ms, and the app waits 600 where it asks by itself.
+        longer: Duration::from_millis(100),
+        speaks: |_, _| true,
+        is_answer: asus::is_answer,
     },
 ];
 

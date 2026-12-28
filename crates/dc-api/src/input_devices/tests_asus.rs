@@ -12,7 +12,7 @@ use crate::peripherals::Charge;
 
 const PAIRED: &str = "a0 00 02 00 06 1b 02 04 0e 1c 03 05";
 const PROFILE: &str = "12 00 00 00 08 00 07 00 05 07 00 03 ff ff 10 00 01 00 04";
-const SAYS: [&str; 10] = [
+const SAYS: [&str; 9] = [
     PROFILE,
     "12 07 00 00 50 02 14 a8 0f 00 00 01",
     "12 04 00 00 ff ff ff ff ff ff ff ff 62 06 02 00 01",
@@ -21,7 +21,6 @@ const SAYS: [&str; 10] = [
     "12 03 00 00 00 50 ff",
     "12 03 01 00 01 48 00 00 ff",
     "12 03 02 00 01 48 00 3d ff",
-    "12 06 00 00 01 00 01 01 1c 34 16",
     "7d 20 02",
 ];
 
@@ -39,6 +38,8 @@ struct State {
     /// It takes a change and does not keep it.
     forgetful: bool,
     unplugged: bool,
+    /// What opening it says: a refusal on Linux without the helper program.
+    refusal: Option<HidError>,
     changes: Vec<Vec<u8>>,
 }
 
@@ -119,6 +120,9 @@ impl InputBus for Mouse {
         if self.with(|m| m.unplugged) {
             return Err(HidError::Unplugged);
         }
+        if let Some(refusal) = self.with(|m| m.refusal.clone()) {
+            return Err(refusal);
+        }
         Ok(Box::new(Link(self.clone(), Vec::new())))
     }
 }
@@ -193,6 +197,9 @@ fn a_mouse_behind_the_omni_receiver_is_named_read_and_changed() {
     assert_eq!(level.charge, Charge::Percent(Percent::new(80).unwrap()));
     // Others changed all of it on a real one, and what its buttons do is not known here.
     assert_eq!(one.settings_not_tried(), None);
+    // No keyboard is asked, and the page says why a program is between.
+    let why = cfg!(target_os = "linux").then_some(THROUGH_HELPER_BESIDE_A_KEYBOARD);
+    assert_eq!(one.through_helper(), why);
     let done = rig.set(InputSetting::PollingRate(1000));
     assert_eq!(done, Ok(WriteOutcome::Confirmed));
     let sent = [bytes("51 31 04 00 03 00"), bytes("50 03 00 00 00 00")];
@@ -233,6 +240,22 @@ fn a_sleeping_mouse_and_an_unplugged_receiver_show_nothing_as_current() {
     tests::settle(&rig.service);
     assert!(rig.set(InputSetting::PollingRate(1000)).is_err());
     assert_eq!(rig.mouse.with(|m| m.changes.len()), 0);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_receiver_that_only_the_helper_program_may_ask_says_why() {
+    let mouse = Mouse::new(0x1ACE, PAIRED, &SAYS);
+    mouse.with(|m| m.refusal = Some(HidError::PermissionDenied));
+    let rig = rig(mouse);
+    assert_eq!(rig.one().left_alone(), Some(MAY_CARRY_A_KEYBOARD));
+    assert!(says_no_access(MAY_CARRY_A_KEYBOARD));
+    assert!(rig.set(InputSetting::PollingRate(1000)).is_err());
+    assert_eq!(rig.mouse.with(|m| m.changes.len()), 0);
+    // One by its cable has a rule.
+    let mouse = Mouse::new(0x1C0C, "", &SAYS);
+    mouse.with(|m| m.refusal = Some(HidError::PermissionDenied));
+    assert_eq!(self::rig(mouse).one().left_alone(), None);
 }
 
 #[test]

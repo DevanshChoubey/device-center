@@ -19,14 +19,14 @@ mod values;
 
 pub use battery::Battery;
 pub use models::MODELS;
-pub use report::command_of;
+pub use report::{command_of, is_answer};
 
 use std::time::Duration;
 
 use models::{gear_link, ghelper, openmouse, ratbag, squire};
 
 use super::guard::{NeverSent, Proof, Purpose, Sent};
-use super::{Model, Plug};
+use super::{Channel, Model, Plug};
 
 /// The reports by cable and by a receiver of its own: without a number.
 pub(super) const PLAIN: &[(u8, usize)] = &[(0, LENGTH)];
@@ -49,8 +49,6 @@ pub const PROFILE: u16 = 0x1200;
 pub const LIGHT: u16 = 0x1203;
 /// Resolutions, their colours, and the other settings of the sensor.
 pub const SENSOR: u16 = 0x1204;
-/// The height, and the surface it was set for.
-pub const LIFT: u16 = 0x1206;
 /// The battery and the time until it sleeps.
 pub const POWER: u16 = 0x1207;
 /// Whether the Omni receiver has its booster on.
@@ -63,8 +61,6 @@ pub const SET_PROFILE: u16 = 0x5002;
 pub const SAVE: u16 = 0x5003;
 /// Changing the light of a zone.
 pub const SET_LIGHT: u16 = 0x5128;
-/// Changing the height, with the surface as it was read.
-pub const SET_LIFT: u16 = 0x5135;
 /// Changing the time until it sleeps, with everything beside it as it was read.
 pub const SET_POWER: u16 = 0x5137;
 /// `51 31` with a field: the numbers from here on are ours. The fields 0 to 3 are resolutions, with their colours, where a mouse has
@@ -78,6 +74,34 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         "This receiver comes with two different mice and does not say which one it has, and what they are asked is not the same. \
          With the cable the settings of a ROG Harpe II Ace can be read and changed",
     )
+}
+
+/// The Omni receiver, which only the helper program asks on Linux, and why it may: it carries a keyboard, too.
+pub const RECEIVERS: &[(u16, u16, &str)] = &[(
+    0x0B05,
+    models::OMNI_RECEIVER,
+    "it can carry a keyboard beside the mouse. That has its reports under the number 2 (`squire-gear` `protocol.json`), and only 1 and 3 \
+     are asked for, looked at or let out",
+)];
+
+/// Whether `model` can carry a keyboard beside the mouse, on the same interface. No source proves that nothing it types comes there.
+#[must_use]
+pub fn carries_a_keyboard(model: &Model) -> bool {
+    model.product == models::OMNI_RECEIVER
+}
+
+/// Whether an input report of `model` with this number is to be dropped without looking at it: only the numbers that are asked for can
+/// answer. Where the reports have no number there is only one.
+#[must_use]
+pub fn is_left_unread(model: &Model, number: u8) -> bool {
+    match model.channel {
+        Channel::Interrupt { reports, .. } => reports.iter().all(|r| r.0 != 0 && r.0 != number),
+        Channel::Feature(_)
+        | Channel::Both { .. }
+        | Channel::Numbered(_)
+        | Channel::Fetched { .. }
+        | Channel::Commands { .. } => false,
+    }
 }
 
 /// Whether `model` has a battery. One behind the Omni receiver always has.
@@ -130,7 +154,6 @@ pub const SENT: &[Sent] = &[
     sent(POWER, "battery", Purpose::Ask, (gear_link!("L1548"), true), (squire!("protocol.json#L37"), true)),
     sent(SENSOR, "sensor", Purpose::Ask, (squire!("protocol.json#L133"), true), (ratbag!("src/asus.c#L36"), true)),
     sent(LIGHT, "light", Purpose::Ask, (squire!("protocol.json#L170"), true), (ratbag!("src/asus.c#L35"), true)),
-    sent(LIFT, "height", Purpose::Ask, (gear_link!("L1665"), true), (squire!("protocol.json#L206"), true)),
     sent(SET_PROFILE, "use a profile", change(PROFILE), (gear_link!("L1840"), true), (ratbag!("src/asus.c#L42"), true)),
     sent(SAVE, "store", change(PROFILE), (gear_link!("L1840"), true), (squire!("protocol.json#L506"), true)),
     sent(FIELD, "first resolution", change(SENSOR), (gear_link!("L1840"), true), (squire!("protocol.json#L506"), true)),
@@ -144,7 +167,6 @@ pub const SENT: &[Sent] = &[
     sent(FIELD + 10, "number of stages", change(PROFILE), (gear_link!("L1840"), true), (squire!("protocol.json#L493"), true)),
     sent(SET_LIGHT, "set the light", change(LIGHT), (ghelper!("AsusMouse.cs#L2067"), true), (squire!("protocol.json#L342"), true)),
     sent(SET_POWER, "set the sleep time", change(POWER), (gear_link!("L1849"), true), (squire!("protocol.json#L407"), true)),
-    sent(SET_LIFT, "set the height", change(LIFT), (gear_link!("L1849"), true), (squire!("protocol.json#L445"), true)),
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -160,6 +182,8 @@ pub const NEVER_SENT: &[NeverSent] = &[
     never(0x5004, "factory reset", "it clears all profiles"),
     never(0x5121, "button", "what a button does is not offered yet"),
     never(0x5122, "rapid fire", "no second source"),
+    // ASUS Gear Link calls it `setCalibration`: the height goes with the surface, and one other byte starts a calibration.
+    never(0x5135, "height and surface", "calibration"),
     never(0x5136, "surface reset", "calibration"),
     never(0x5142, "light by the computer", "nothing reads it back"),
     never(0xA200, "pairing", "pairing"),

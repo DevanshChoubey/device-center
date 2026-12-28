@@ -4,13 +4,10 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Colour, InputField, InputSetting, InputSnapshot, LiftOff, Light, LightEffect, LightZone, Limits,
+    Colour, InputField, InputSetting, InputSnapshot, Light, LightEffect, LightZone, Limits,
 };
 use dc_api::peripherals::Kind;
 use rig::inputs::*;
-
-const OWN_SURFACE: &str =
-    "it was calibrated for a surface of its own, and a change of the distance could undo that";
 
 fn keris() -> InputSnapshot {
     let dpi = Limits::Dpi {
@@ -32,11 +29,6 @@ fn keris() -> InputSnapshot {
         speeds: 0,
         colours: true,
     };
-    let mut height = can(
-        InputField::LiftOff,
-        Limits::Choices(vec![LiftOff::Low.number(), LiftOff::High.number()]),
-    );
-    height.read_only = Some(OWN_SURFACE.to_owned());
     let percent = Limits::Range {
         min: 0,
         max: 100,
@@ -55,7 +47,6 @@ fn keris() -> InputSnapshot {
             can(InputField::StageColours, Limits::Fixed),
             InputSetting::StageColours(vec![red; 4]),
         ),
-        (height, InputSetting::LiftOff(LiftOff::High)),
         (
             can(
                 InputField::PollingRate,
@@ -97,19 +88,16 @@ fn keris() -> InputSnapshot {
 #[test]
 fn a_mouse_has_the_rows_that_others_have() {
     let (rig, _) = page(keris());
-    let texts = [
-        "Lift-off distance",
-        "It was calibrated for a surface of its own, and a change of the distance could undo that.",
-        "Polling rate",
-        "Lighting",
-    ];
+    let texts = ["Polling rate", "Sleep when not used", "Lighting"];
     shows("keris", &rig, &texts);
 }
 
 #[test]
-fn a_rate_is_asked_for_and_the_distance_is_only_shown() {
+fn a_rate_is_asked_for_and_there_is_no_distance() {
     let (mut rig, fake) = page(keris());
     rig.click("Polling rate: 500");
     assert_eq!(fake.sets(), [InputSetting::PollingRate(500)]);
-    assert!(!rig.has("Lift-off distance: Low"));
+    // The command that sets it also calibrates.
+    let lift = |t: &String| t.contains("Lift-off");
+    assert!(!painted(&rig).iter().any(lift));
 }

@@ -200,11 +200,10 @@ const RATE: Fields = 1 << 4;
 const DELAY: Fields = 1 << 5;
 const STRAIGHT: Fields = 1 << 6;
 const SLEEP: Fields = 1 << 7;
-const LIFT: Fields = 1 << 8;
-const GLOW: Fields = 1 << 9;
-const PROFILES: Fields = 1 << 10;
+const GLOW: Fields = 1 << 8;
+const PROFILES: Fields = 1 << 9;
 /// Faster rates while the receiver has its booster on.
-pub(super) const FASTER: Fields = 1 << 11;
+pub(super) const FASTER: Fields = 1 << 10;
 
 /// One of the settings that these mice have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,7 +211,6 @@ pub(super) enum Item {
     Profile,
     Stages,
     Colours,
-    Lift,
     Rate,
     Sleep,
     Delay,
@@ -228,7 +226,6 @@ impl Item {
             InputField::Profile => Self::Profile,
             InputField::DpiStages => Self::Stages,
             InputField::StageColours => Self::Colours,
-            InputField::LiftOff => Self::Lift,
             InputField::PollingRate => Self::Rate,
             InputField::SleepAfter => Self::Sleep,
             InputField::Debounce => Self::Delay,
@@ -236,6 +233,7 @@ impl Item {
             InputField::Light(zone) => Self::Light(zone),
             InputField::Brightness(zone) => Self::Brightness(zone),
             InputField::Dpi
+            | InputField::LiftOff
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::Sleep(_)
@@ -267,7 +265,6 @@ impl Item {
             Self::Profile => InputField::Profile,
             Self::Stages => InputField::DpiStages,
             Self::Colours => InputField::StageColours,
-            Self::Lift => InputField::LiftOff,
             Self::Rate => InputField::PollingRate,
             Self::Sleep => InputField::SleepAfter,
             Self::Delay => InputField::Debounce,
@@ -282,7 +279,6 @@ impl Item {
             Self::Profile => PROFILES,
             Self::Stages => DPI,
             Self::Colours => COLOURS,
-            Self::Lift => LIFT,
             Self::Rate => RATE,
             Self::Sleep => SLEEP,
             Self::Delay => DELAY,
@@ -336,7 +332,6 @@ impl Traits {
             Item::Profile,
             Item::Stages,
             Item::Colours,
-            Item::Lift,
             Item::Rate,
             Item::Sleep,
             Item::Delay,
@@ -565,8 +560,8 @@ pub(super) const TRAITS: &[Traits] = &[
     // Recorded there with firmware 01.00.10, by cable and by the Omni receiver, on macOS, Linux and Windows, beside what Armoury Crate sent.
     mouse(0x1C0C, Level::Percent, [squire!("protocol.json#L400"), ghelper!("Models/KerisIIOrigin.cs#L6")])
         .newer(dpi(100, 42000, 50)).rates(RATES).profiles(5).lit(lights(THREE, true, USUAL_AND_OFF))
-        .with(STAGE | COUNT | COLOURS | STRAIGHT | SLEEP | LIFT)
-        .seen(DPI | COLOURS | RATE | STRAIGHT | SLEEP | LIFT | GLOW | PROFILES),
+        .with(STAGE | COUNT | COLOURS | STRAIGHT | SLEEP)
+        .seen(DPI | COLOURS | RATE | STRAIGHT | SLEEP | GLOW | PROFILES),
     // A user's report with firmware 08.00.17, on macOS: read by cable, changed by its receiver.
     mouse(0x1C69, Level::Percent, [squire!("protocol.json#L1740"), ghelper!("Models/HarpeIIAce.cs#L6")])
         .newer(dpi(100, 42000, 50)).rates(TO_8000).lit(lights(WHEEL_AS_0, true, &[STATIC, SPECTRUM]))
@@ -575,8 +570,8 @@ pub(super) const TRAITS: &[Traits] = &[
     // The module of ASUS Gear Link for it, and what its reader changed on a real one by the Omni receiver.
     mouse(0x1A92, Level::Percent, [gear_link!("L1840"), ghelper!("Models/HarpeAceAimLab.cs#L6")])
         .newer(dpi(100, 36000, 50)).profiles(5).lit(lights(WHEEL_AS_ALL, true, USUAL_AND_OFF))
-        .with(STAGE | COLOURS | PLAIN_SENSOR | SLEEP | LIFT | FASTER)
-        .seen(DPI | COLOURS | RATE | STRAIGHT | LIFT | GLOW | PROFILES),
+        .with(STAGE | COLOURS | PLAIN_SENSOR | SLEEP | FASTER)
+        .seen(DPI | COLOURS | RATE | STRAIGHT | GLOW | PROFILES),
     mouse(0x1B63, Level::Percent, [openmouse!("docs/asus-harpe-ace-mini.md"), ghelper!("Models/HarpeAceMini.cs#L7")])
         .newer(dpi(100, 42000, 50)).rates(RATES).profiles(5)
         .with(STAGE | COLOURS | STRAIGHT | SLEEP)

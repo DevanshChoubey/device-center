@@ -21,6 +21,8 @@ use super::listed::answer_with_number;
 #[cfg(any(target_os = "macos", test))]
 use super::listed::keys_come_along;
 use super::listed::{is_the_listed_one, layout};
+#[cfg(target_os = "macos")]
+use super::unread::only_ours;
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
 use super::{InputBus, InputLink};
@@ -123,6 +125,7 @@ impl InputBus for MacInput {
         let link = HidLink::open(entry, purpose(interface.model)).map_err(problem)?;
         Ok(Box::new(Device {
             link,
+            model: interface.model,
             channel,
             asked: 0,
         }))
@@ -133,6 +136,7 @@ impl InputBus for MacInput {
 #[cfg(target_os = "macos")]
 struct Device {
     link: HidLink,
+    model: &'static Model,
     channel: Channel,
     /// The number of the feature report that was last sent, for a channel that numbers them.
     asked: u8,
@@ -172,9 +176,10 @@ impl InputLink for Device {
             }
             Channel::Fetched { .. } => return Err(HidError::PermissionDenied),
             Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => {
-                self.link
-                    .read(limit)
-                    .map(|report| answer_with_number(reports, report))
+                let link = &mut self.link;
+                let next = |left| Ok(link.read(left)?.into_iter().collect());
+                only_ours(self.model, limit, next)
+                    .map(|mut came| answer_with_number(reports, came.pop()))
             }
         }
         .map_err(problem)

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{
-    Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise, through_helper,
+    Channel, Family, Frame, Model, Plug, ReportKind, find, logitech, recognise, through_helper,
 };
 use rustix::fs::OFlags;
 
@@ -22,6 +22,7 @@ use super::fetch::fetched;
 use super::helper::Helper;
 use super::listed::{answer_with_number, is_the_listed_one, keys_come_along, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
+use super::unread::only_ours;
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
@@ -282,6 +283,7 @@ impl InputBus for HidrawInput {
         same(self)?;
         Ok(Box::new(Node {
             file,
+            model: interface.model,
             channel: interface.model.channel,
             asked: 0,
         }))
@@ -291,6 +293,7 @@ impl InputBus for HidrawInput {
 /// An open node.
 struct Node {
     file: File,
+    model: &'static Model,
     channel: Channel,
     /// The number of the feature report that was last sent, for a channel that numbers them.
     asked: u8,
@@ -368,9 +371,12 @@ impl InputLink for Node {
             Channel::Fetched { report, how } => fetched(report, how, |buffer| {
                 dc_transport_linux::get_input(&self.file, buffer).map_err(|e| failure(&e))
             }),
-            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => Ok(
-                answer_with_number(reports, next_report(&mut self.file, limit)?),
-            ),
+            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => {
+                let file = &mut self.file;
+                let next = |left| Ok(next_report(file, left)?.into_iter().collect());
+                let came = only_ours(self.model, limit, next)?.pop();
+                Ok(answer_with_number(reports, came))
+            }
         }
     }
 }
@@ -604,6 +610,7 @@ mod tests {
         let model = find(0x31E3, 0x1320).unwrap();
         let mut node = Node {
             file: File::from(std::os::fd::OwnedFd::from(ours)),
+            model,
             channel: model.channel,
             asked: 0,
         };
@@ -732,6 +739,7 @@ mod tests {
                 (0x3837, 0x4019),
                 (0x2023, 0xF017),
                 (0x24AE, 0x1416),
+                (0x0B05, 0x1ACE),
             ];
             let right = right.contains(&hello.ids) && hello.port() == "1-4";
             right.then_some(()).ok_or(Refusal::Unplugged)
@@ -866,6 +874,31 @@ mod tests {
         let frame = Frame::new(Family::Rapoo, asked.clone()).unwrap();
         link.send(&frame).unwrap();
         assert_eq!(link.fetch(), Ok(vec![6, 1, 1, 0x64]));
+        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
+    }
+
+    // The ROG Omni receiver, whose three collections are the maker's own: `phifogg/squire-gear` `b1062ce2`, `CLAUDE.md` 321. It can carry
+    // a keyboard.
+    #[test]
+    fn the_omni_receiver_is_never_opened_by_the_app_itself() {
+        let part = |number: u8| {
+            [
+                0x06, 0x01, 0xFF, 0x09, number, 0xA1, 0x01, 0x85, number, 0x75, 0x08, 0x95, 0x3F,
+                0x09, 0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+            ]
+        };
+        let all = [part(1), part(2), part(3)].concat();
+        let (dir, _) = atk((0x0B05, 0x1ACE), 2, &all);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let one = bus.interfaces().unwrap().remove(0);
+        // The node could be opened here: it is a file of the test.
+        assert_eq!(bus.open(&one).err(), Some(HidError::PermissionDenied));
+        let mouse = Pretend::default();
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![3, 0x12, 7];
+        asked.resize(64, 0);
+        let frame = Frame::new(Family::Asus, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
         assert_eq!(*mouse.0.lock().unwrap(), [asked]);
     }
 

@@ -165,14 +165,13 @@ impl Device {
                         | Family::SteelSeries
                         | Family::Corsair
                         | Family::CorsairNxp
-                        | Family::Asus
                         | Family::Lamzu
-                        | Family::Glorious | Family::Aula
+                        | Family::Glorious
                         | Family::Wooting
                         | Family::MchoseHe,
                     )
                     | None => NO_ACCESS,
-                    Some(Family::Atk | Family::Mchose | Family::Rapoo | Family::Ninjutso) => {
+                    Some(Family::Atk | Family::Mchose | Family::Asus | Family::Rapoo | Family::Ninjutso | Family::Aula) => {
                         let left = ours.iter().find_map(|i| i.left_alone());
                         left.unwrap_or(NO_ACCESS)
                     }

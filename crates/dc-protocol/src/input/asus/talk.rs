@@ -17,6 +17,10 @@ const READS: u8 = 8;
 /// The rest after a change, before anything else is sent. A receiver drops what comes at once.
 const SETTLE: Duration = Duration::from_millis(60);
 
+/// The same after one whose answer nobody read: the helper program closes the interface after a change. It is longer than an answer took
+/// by the Omni receiver ([`super::LIMIT`]).
+const UNHEARD: Duration = Duration::from_millis(300);
+
 /// The answers so far, without the number of the report, by command and by what selects a part of it.
 pub(super) type Got = BTreeMap<(u16, u8), Vec<u8>>;
 
@@ -181,9 +185,9 @@ impl Pending {
     }
 }
 
-/// The rest after a change.
-pub(super) fn settled() -> Exchange {
-    resting(SETTLE)
+/// The rest after a change, whose answer was `heard` or not.
+pub(super) fn settled(heard: bool) -> Duration {
+    if heard { SETTLE } else { UNHEARD }
 }
 
 pub(super) fn resting(wait: Duration) -> Exchange {

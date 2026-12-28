@@ -30,9 +30,10 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
 use access::why_no_access;
 pub use access::{
-    KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
-    SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER, THROUGH_HELPER_IN_CASE,
-    VIA_NO_ACCESS, ask_for_access, says_no_access,
+    KEYS_NOT_KNOWN, MAY_CARRY_A_KEYBOARD, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS,
+    NO_ACCESS_SHORT, SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER,
+    THROUGH_HELPER_BESIDE_A_KEYBOARD, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS, ask_for_access,
+    says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
@@ -1030,6 +1031,8 @@ mod tests_hall;
 mod tests_huntsman;
 #[cfg(test)]
 mod tests_jobs;
+#[cfg(test)]
+mod tests_kept;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]

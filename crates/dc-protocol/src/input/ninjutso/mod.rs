@@ -62,6 +62,9 @@ macro_rules! ten {
     };
 }
 
+/// `ClickSync`, whose author has a Sora V3 (`README.md` 243: a supported device).
+const V3_SLEEP: &str = "https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js#L144";
+
 const fn asks(command: u16, name: &'static str, app: &'static str, ten: &'static str) -> Sent {
     Sent {
         command,
@@ -90,7 +93,9 @@ const fn sets(question: u16, name: &'static str, app: &'static str, ten: &'stati
     }
 }
 
-/// What is sent. Beside each are the reading of the maker's app and the program whose author has a TEN.
+/// What is sent. Beside each are the reading of the maker's app and the program whose author has a TEN. These are not two sources: the
+/// program has its numbers from that reading, and what counts is that its author sent them to a real TEN. The sleep time was not among
+/// what they tried; for that the second is `ClickSync`. What may be changed on which mouse is in `models.rs`, each with what it rests on.
 #[rustfmt::skip]
 pub const SENT: &[Sent] = &[
     asks(CHARGING, "charging", app!("L44"), ten!("L26")),
@@ -102,7 +107,7 @@ pub const SENT: &[Sent] = &[
     asks(RATE, "polling rate", app!("L52"), ten!("L34")),
     asks(LIFT, "height", app!("L53"), ten!("L35")),
     asks(SYNC, "motion sync", app!("L55"), ten!("L37")),
-    asks(SLEEP, "sleep time", app!("L60"), ten!("L42")),
+    asks(SLEEP, "sleep time", app!("L60"), V3_SLEEP),
     asks(STAGE, "stage in use", app!("L49"), ten!("L31")),
     asks(COUNT, "number of stages", app!("L50"), ten!("L32")),
     sets(DPI, "set the resolution of a stage", app!("L67"), ten!("L50")),
@@ -110,7 +115,7 @@ pub const SENT: &[Sent] = &[
     sets(RATE, "set the polling rate", app!("L70"), ten!("L53")),
     sets(LIFT, "set the height", app!("L71"), ten!("L54")),
     sets(SYNC, "turn motion sync on or off", app!("L73"), ten!("L56")),
-    sets(SLEEP, "set the sleep time", app!("L78"), ten!("L61")),
+    sets(SLEEP, "set the sleep time", app!("L78"), V3_SLEEP),
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
