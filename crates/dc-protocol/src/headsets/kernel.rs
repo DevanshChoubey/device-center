@@ -67,6 +67,9 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::CenturionLater
         | Family::ArctisNine
         | Family::NovaPro
+        // No driver is known for these.
+        | Family::NovaElite
+        | Family::GameBuds
         | Family::AudezeMaxwell
         | Family::Inzone
         | Family::InzoneBuds

@@ -165,6 +165,9 @@ const OLDER_ARCTIS: &[Family] = &[Family::ArctisOne, Family::ArctisSeven];
 const ARCTIS_PRO: &[Family] = &[Family::ArctisPro];
 const ARCTIS_NINE: &[Family] = &[Family::ArctisNine];
 const NOVA_PRO: &[Family] = &[Family::NovaPro];
+const NOVA_ELITE: &[Family] = &[Family::NovaElite];
+const GAME_BUDS: &[Family] = &[Family::GameBuds];
+const LATEST: &[Family] = &[Family::NovaElite, Family::GameBuds];
 const HIDPP: &[Family] = &[Family::HidPp];
 const CENTURION: &[Family] = &[Family::Centurion];
 const CENTURION_LATER: &[Family] = &[Family::CenturionLater];
@@ -289,6 +292,24 @@ macro_rules! lam_pro {
     ($at:literal) => {
         concat!(
             "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml#",
+            $at
+        )
+    };
+}
+/// `Sapd/HeadsetControl`, 17fc34f: headsets it did not have before.
+macro_rules! hc_new {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/17fc34ffe23904e6396646e036d8133670608d3e/lib/devices/",
+            $at
+        )
+    };
+}
+/// `loteran/Arctis-Sound-Manager`, cf5ece8: the same.
+macro_rules! asm_new {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/loteran/Arctis-Sound-Manager/blob/cf5ece805f6ddc3077c94ff961bba224980d6bff/src/arctis_sound_manager/devices/",
             $at
         )
     };
@@ -575,6 +596,95 @@ pub static SENT: &[Sent] = &[
             )),
         ],
     },
+    read(
+        NOVA_ELITE,
+        0xB0,
+        "wireless settings",
+        [
+            told(lam_older!("base_arctis_nova_elite.yaml#L206-L227")),
+            real(hc_new!("steelseries_arctis_nova_pro_omni.hpp#L15-L37")),
+        ],
+    ),
+    change(
+        NOVA_ELITE,
+        0xC1,
+        "power-off timer",
+        (0, 6),
+        [
+            told(lam_older!("base_arctis_nova_elite.yaml#L132-L135")),
+            real(asm_new!("nova_pro_omni.yaml#L133")),
+        ],
+    ),
+    Sent {
+        families: NOVA_ELITE,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            told(lam_older!("base_arctis_nova_elite.yaml#L65-L73")),
+            told(asm_new!("nova_pro_omni.yaml#L103-L107")),
+        ],
+    },
+    read(
+        GAME_BUDS,
+        0xB0,
+        "settings",
+        [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L164-L201")),
+            real(hc_new!("steelseries_arctis_gamebuds.hpp#L15-L30")),
+        ],
+    ),
+    change(
+        GAME_BUDS,
+        0xC1,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L97-L101")),
+            told(asm_new!("gamebuds.yaml#L391-L406")),
+        ],
+    ),
+    Sent {
+        families: GAME_BUDS,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L154-L156")),
+            told(asm_new!("gamebuds.yaml#L188")),
+        ],
+    },
+    read(
+        ARCTIS_PRO,
+        0x12,
+        "settings",
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L139-L160")),
+            real(lam_older!("arctis_pro_wireless.yaml#L21-L24")),
+        ],
+    ),
+    change(
+        ARCTIS_PRO,
+        0x39,
+        "sidetone",
+        (0, 9),
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L17-L21")),
+            real(hc_later!("steelseries_arctis_pro_wireless.hpp#L101-L120")),
+        ],
+    ),
+    change(
+        ARCTIS_PRO,
+        0x3C,
+        "power-off timer",
+        (0, 12),
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L35-L39")),
+            real(hc_later!("steelseries_arctis_pro_wireless.hpp#L122-L138")),
+        ],
+    ),
     read(
         HIDPP,
         call(0x0000, 0),
@@ -1100,6 +1210,30 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "they are for the maker",
     },
     NeverSent {
+        families: LATEST,
+        command: 0xFD,
+        name: "factory reset",
+        why: "it wipes every setting",
+    },
+    NeverSent {
+        families: LATEST,
+        command: 0x27,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: NOVA_ELITE,
+        command: 0xC3,
+        name: "radio mode",
+        why: "it changes how the headset and its base talk to each other",
+    },
+    NeverSent {
+        families: ARCTIS_PRO,
+        command: 0x27,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
         families: NOVA_PRO,
         command: 0xFD,
         name: "factory reset",
@@ -1266,6 +1400,10 @@ const NO_QUESTION: &str = "this headset has no such question";
 pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Result<Frame, Refusal> {
     use super::models::Offer;
     let offered = match request {
+        // A Nova 7P has no sidetone, and its microphone level is in the same answer.
+        Request::Sidetone if model.extra(super::models::Extra::MicrophoneLevel).is_some() => {
+            Offer::Change
+        }
         Request::Sidetone | Request::SetSidetone(_) => model.sidetone,
         Request::PowerOff | Request::SetPowerOff(_) => model.power_off,
         Request::Save if !model.sidetone.is_change() => model.power_off,
@@ -1295,7 +1433,9 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::ArctisSeven => arctis_seven(request),
         Family::ArctisPro => arctis_pro(request),
         Family::ArctisNine => arctis_nine(request),
-        Family::NovaPro => nova_pro(request),
+        Family::NovaPro => nova_pro(6, request),
+        Family::NovaElite => nova_pro(1, request).filter(|_| !sidetone_of(request)),
+        Family::GameBuds => game_buds(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(&[0x51], request, feature),
         Family::CenturionLater => centurion(&addressed::START, request, feature),
@@ -1378,13 +1518,13 @@ fn arctis_pro(request: Request) -> Option<Vec<u8>> {
     match request {
         Request::Status => Some(vec![0, 0x40, 0xAA]),
         Request::Connection => Some(vec![0, 0x41, 0xAA]),
-        Request::Charging
-        | Request::Sidetone
-        | Request::SetSidetone(_)
-        | Request::PowerOff
-        | Request::SetPowerOff(_)
-        | Request::Save
-        | Request::FindFeature(_) => None,
+        // One answer has all its settings.
+        Request::Sidetone | Request::PowerOff => Some(vec![0, 0x12, 0xAA]),
+        Request::SetSidetone(level) => Some(vec![0, 0x39, 0xAA, level]),
+        // In tens of minutes; every time that is offered is a full number of them.
+        Request::SetPowerOff(minutes) => Some(vec![0, 0x3C, 0xAA, minutes.checked_div(10)?]),
+        // The sources disagree on the command (`09` and `90`).
+        Request::Charging | Request::Save | Request::FindFeature(_) => None,
     }
 }
 
@@ -1408,14 +1548,32 @@ fn arctis_nine(request: Request) -> Option<Vec<u8>> {
     }
 }
 
-fn nova_pro(request: Request) -> Option<Vec<u8>> {
+const fn sidetone_of(request: Request) -> bool {
+    matches!(request, Request::Sidetone | Request::SetSidetone(_))
+}
+
+fn game_buds(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status | Request::PowerOff => Some(vec![0, 0xB0]),
+        Request::SetPowerOff(minutes) => Some(vec![0, 0xC1, minutes]),
+        Request::Save => Some(vec![0, 0x09]),
+        Request::Charging
+        | Request::Connection
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::FindFeature(_) => None,
+    }
+}
+
+/// `id` is the number of its report.
+fn nova_pro(id: u8, request: Request) -> Option<Vec<u8>> {
     match request {
         // The timer is in the same answer.
-        Request::Status | Request::PowerOff => Some(vec![6, 0xB0]),
-        Request::Sidetone => Some(vec![6, 0x20]),
-        Request::SetSidetone(level) => Some(vec![6, 0x39, level]),
-        Request::SetPowerOff(minutes) => Some(vec![6, 0xC1, super::nova_pro::number(minutes)?]),
-        Request::Save => Some(vec![6, 0x09]),
+        Request::Status | Request::PowerOff => Some(vec![id, 0xB0]),
+        Request::Sidetone => Some(vec![id, 0x20]),
+        Request::SetSidetone(level) => Some(vec![id, 0x39, level]),
+        Request::SetPowerOff(minutes) => Some(vec![id, 0xC1, super::nova_pro::number(minutes)?]),
+        Request::Save => Some(vec![id, 0x09]),
         Request::Charging | Request::Connection | Request::FindFeature(_) => None,
     }
 }
@@ -1538,9 +1696,14 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (
-            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::ArctisNine,
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisNine
+            | Family::GameBuds,
             [0, command, rest @ ..],
         )
+        | (Family::NovaElite, [1, command, rest @ ..])
         | (Family::ArctisOne | Family::ArctisSeven | Family::NovaPro, [0x06, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])

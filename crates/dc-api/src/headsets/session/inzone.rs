@@ -107,6 +107,8 @@ impl Talk<'_> {
             | Extra::StreamGame
             | Extra::StreamAux
             | Extra::StreamMain
+            | Extra::CancellingLevel
+            | Extra::WearSensor
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness
@@ -179,6 +181,8 @@ impl Talk<'_> {
             | Extra::StreamGame
             | Extra::StreamAux
             | Extra::StreamMain
+            | Extra::CancellingLevel
+            | Extra::WearSensor
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness

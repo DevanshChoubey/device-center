@@ -231,6 +231,8 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::StreamGame
         | Extra::StreamAux
         | Extra::StreamMain
+        | Extra::CancellingLevel
+        | Extra::WearSensor
         | Extra::LineOut
         | Extra::MuteLight
         | Extra::ScreenBrightness

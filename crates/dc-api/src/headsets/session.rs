@@ -386,6 +386,9 @@ impl Talk<'_> {
             }
             return Ok(level);
         }
+        if self.model.family == Family::ArctisPro {
+            return self.pro_setting(0);
+        }
         let (family, max) = (self.model.family, self.model.sidetone_max);
         if family == Family::CenturionLater {
             return self.later_sidetone(features);
@@ -416,6 +419,8 @@ impl Talk<'_> {
                 | Family::HidPp
                 | Family::Centurion
                 | Family::CenturionLater
+                | Family::NovaElite
+                | Family::GameBuds
                 | Family::CorsairVoid
                 | Family::CloudAlpha
                 | Family::AudezeMaxwell
@@ -523,6 +528,9 @@ impl Talk<'_> {
                     arctis_nine::power_off(r).map(Ok)
                 })
             }
+            // In tens of minutes.
+            Family::ArctisPro => self.pro_setting(2).map(|tens| tens.saturating_mul(10)),
+            Family::GameBuds | Family::NovaElite => self.nova_power_off(),
             Family::NovaPro => self.ask(Request::PowerOff, None, |r| {
                 nova_pro::power_off(r).map(|v| v.map_err(Fault::Invalid))
             }),
@@ -532,11 +540,38 @@ impl Talk<'_> {
             | Family::NovaFive
             | Family::ArctisOne
             | Family::ArctisSeven
-            | Family::ArctisPro
             | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
         }
+    }
+
+    /// The battery of an Arctis 7, when its headset is connected.
+    fn arctis_seven(&mut self) -> Result<Battery, Fault> {
+        let connected = self.ask(Request::Connection, None, |r| {
+            arctis::seven_connected(r).map(Ok)
+        })?;
+        match connected {
+            Some(true) => {
+                // Two questions at once bring back an old answer (torvalds/linux c912c0c,
+                // `hid-steelseries-arctis.c` L115-L119).
+                self.pause(1)?;
+                self.ask(Request::Status, None, |r| arctis::seven_battery(r).map(Ok))
+                    .map(Ok)
+            }
+            Some(false) => Ok(Ok(BatteryReport::HeadsetOff)),
+            // The level is right only for a headset that is connected.
+            None => Ok(Ok(BatteryReport::NotReported)),
+        }
+    }
+
+    /// The batteries of both earbuds, for the two kinds that have them.
+    fn both_earbuds(&mut self) -> Result<Vec<Battery>, Fault> {
+        if self.model.family == Family::GameBuds {
+            self.said.heard.clear();
+            return self.game_buds().map(Vec::from);
+        }
+        self.buds_battery().map(Vec::from)
     }
 
     /// The battery (`None` when `known`, what the system already has, is used), and the balance.
@@ -568,23 +603,7 @@ impl Talk<'_> {
             Family::ArctisOne => self
                 .ask(Request::Status, None, |r| arctis::one_status(r).map(Ok))
                 .map(|b| (Some(b), None)),
-            Family::ArctisSeven => {
-                let connected = self.ask(Request::Connection, None, |r| {
-                    arctis::seven_connected(r).map(Ok)
-                })?;
-                let battery = match connected {
-                    Some(true) => {
-                        // Two questions at once bring back an old answer (torvalds/linux c912c0c,
-                        // `hid-steelseries-arctis.c` L115-L119).
-                        self.pause(1)?;
-                        self.ask(Request::Status, None, |r| arctis::seven_battery(r).map(Ok))?
-                    }
-                    Some(false) => BatteryReport::HeadsetOff,
-                    // The level is right only for a headset that is connected.
-                    None => BatteryReport::NotReported,
-                };
-                Ok((Some(Ok(battery)), None))
-            }
+            Family::ArctisSeven => self.arctis_seven().map(|b| (Some(b), None)),
             Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
             Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
             // The three of the Buds are read by [`Talk::buds_battery`].
@@ -606,6 +625,16 @@ impl Talk<'_> {
             Family::NovaPro => self
                 .ask(Request::Status, None, |r| nova_pro::battery(r).map(Ok))
                 .map(|b| (Some(b), None)),
+            Family::NovaElite => self
+                .ask(Request::Status, None, |r| {
+                    nova_pro::elite_battery(r).map(Ok)
+                })
+                .map(|b| (Some(b), None)),
+            // Both are read by [`Talk::game_buds`]; this is whether one of them is there.
+            Family::GameBuds => self.game_buds().map(|[left, right]| {
+                let there = matches!(left, Ok(BatteryReport::Level { .. }) | Err(_));
+                (Some(if there { left } else { right }), None)
+            }),
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -664,6 +693,15 @@ impl Talk<'_> {
         known.then_some(()).ok_or(Fault::Missing)
     }
 
+    /// The batteries of the two `GameBuds`. [`Fault::Off`] when both are in the case or away.
+    fn game_buds(&mut self) -> Result<[Battery; 2], Fault> {
+        let both = self.ask(Request::Status, None, |r| nova_pro::buds(r).map(Ok))?;
+        if both[0] == Ok(BatteryReport::HeadsetOff) {
+            return Err(Fault::Off);
+        }
+        Ok(both)
+    }
+
     /// The battery of an Arctis Pro Wireless, asked only while its base station says that it is connected.
     fn arctis_pro(&mut self) -> Result<Battery, Fault> {
         let connected = self.ask(Request::Connection, None, |r| {
@@ -719,9 +757,11 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
     match model.family {
         Family::NovaPercent => what.band().is_some(),
         Family::NovaFive => matches!(what, Extra::BluetoothBand(_)),
-        Family::NovaPro => screen,
+        Family::NovaPro | Family::NovaElite => screen,
         Family::ArctisNine | Family::HidPp | Family::Centurion | Family::CenturionLater => true,
-        Family::NovaSteps
+        // One answer of the GameBuds has them all.
+        Family::GameBuds
+        | Family::NovaSteps
         | Family::ArctisOne
         | Family::ArctisSeven
         | Family::ArctisPro
@@ -852,11 +892,12 @@ impl Session<'_> {
         features: &mut Features,
         system: Option<BatteryReport>,
     ) -> Result<(), Fault> {
-        let balance = if self.dongle.model.family == Family::InzoneBuds {
-            let parts = talk.buds_battery()?;
+        let family = self.dongle.model.family;
+        let balance = if matches!(family, Family::InzoneBuds | Family::GameBuds) {
+            let parts = talk.both_earbuds()?;
             let now = self.now();
             s.is_on(now);
-            s.set_batteries(parts.map(|part| battery_reading(part, now)));
+            s.set_batteries(parts.into_iter().map(|part| battery_reading(part, now)));
             None
         } else {
             let (battery, balance) = talk.status(features, system.is_some())?;
@@ -1240,6 +1281,8 @@ impl Talk<'_> {
             | Family::ArctisPro
             | Family::ArctisNine
             | Family::NovaPro
+            | Family::NovaElite
+            | Family::GameBuds
             | Family::HidPp
             | Family::Centurion
             | Family::CenturionLater
@@ -1288,6 +1331,19 @@ impl Talk<'_> {
         };
         self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
         Ok(())
+    }
+
+    /// It needs a while between two reports.
+    fn change_arctis_pro(
+        &mut self,
+        features: &mut Features,
+        request: Request,
+    ) -> Result<(), Fault> {
+        self.is_on(features)?;
+        self.pause(3)?;
+        self.send(request, None)?;
+        self.pause(3)?;
+        self.is_on(features)
     }
 
     /// The same for the headsets that are asked in [`Request`]s.
@@ -1340,7 +1396,8 @@ impl Talk<'_> {
                 self.pause(1)?;
                 self.is_connected_nine()?;
             }
-            Family::NovaPro => {
+            Family::ArctisPro => self.change_arctis_pro(features, request)?,
+            Family::NovaPro | Family::NovaElite | Family::GameBuds => {
                 if let Some(other) = self.change_nova_pro(features, setting, request)? {
                     return Ok(other);
                 }
@@ -1359,7 +1416,6 @@ impl Talk<'_> {
             | Family::CorsairVoid
             | Family::ArctisOne
             | Family::ArctisSeven
-            | Family::ArctisPro
             // Dealt with above.
             | Family::AudezeMaxwell
             | Family::Inzone
@@ -1388,7 +1444,7 @@ impl Talk<'_> {
         }
     }
 
-    /// Sends a change to a Nova Pro Wireless, and tells it to keep it, once, only after it said that it has it. Else it
+    /// Sends a change to a Nova Pro Wireless or a later one, and tells it to keep it, once, only after it said that it has it. Else it
     /// is what it says it has.
     fn change_nova_pro(
         &mut self,
@@ -1404,6 +1460,7 @@ impl Talk<'_> {
         if says != setting.value() {
             return Ok(Some(says));
         }
+        self.before_saving()?;
         self.send(Request::Save, None)?;
         self.pause(SAVE_SLICES)?;
         Ok(None)

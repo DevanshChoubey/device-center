@@ -29,6 +29,10 @@ pub enum Extra {
     DongleLight,
     /// How strong noise cancelling or ambient sound is, of a headset with one level for both.
     NoiseLevel,
+    /// How strong noise cancelling is, of a headset with another level for ambient sound.
+    CancellingLevel,
+    /// Whether earbuds notice that they are taken out.
+    WearSensor,
     /// What the game does while a call over Bluetooth is on.
     CallSound,
     /// What the function key does.
@@ -116,6 +120,8 @@ impl Extra {
             Self::BlockCalls => "Block Bluetooth calls",
             Self::DongleLight => "Light on the dongle",
             Self::NoiseLevel => "Noise control level",
+            Self::CancellingLevel => "Noise cancelling level",
+            Self::WearSensor => "In-ear detection",
             Self::CallSound => "Game sound during a call",
             Self::FunctionKey => "Function key",
             Self::PowerSaving => "Power saving",
@@ -157,6 +163,8 @@ impl Extra {
             | Self::BlockCalls
             | Self::DongleLight
             | Self::NoiseLevel
+            | Self::CancellingLevel
+            | Self::WearSensor
             | Self::CallSound
             | Self::FunctionKey
             | Self::PowerSaving

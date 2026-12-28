@@ -254,3 +254,59 @@ pub(super) static G325: [ExtraOffer; 11] = joined(&[
     &[offer_of(Extra::NoiseFilter, Values::Switch)],
     &ten_bands!(Extra::Band, SIX_DECIBELS),
 ]);
+
+const NOISE_CONTROL: ExtraOffer = offer_of(
+    Extra::NoiseControl,
+    Values::Named(&[(0, "Off"), (1, "Ambient sound"), (2, "Noise cancelling")]),
+);
+const CANCELLING: ExtraOffer = offer_of(
+    Extra::CancellingLevel,
+    Values::Named(&[(1, "Low"), (2, "Medium"), (3, "High")]),
+);
+/// What can be read of an Arctis Nova Elite and a Nova Pro Omni ([`super::guard::nova`]).
+pub(super) static NOVA_ELITE: [ExtraOffer; 9] = [
+    NOISE_CONTROL,
+    CANCELLING,
+    offer_of(Extra::AmbientLevel, Values::Level { min: 1, max: 10 }),
+    offer_of(Extra::MuteLight, Values::Level { min: 1, max: 10 }),
+    START_BLUETOOTH,
+    CALL_SOUND,
+    offer_of(Extra::ScreenBrightness, Values::Level { min: 1, max: 10 }),
+    offer_of(Extra::ScreenOff, Values::Named(SCREEN_TIMES)),
+    offer_of(
+        Extra::HomeScreen,
+        Values::Named(&[(0, "Detailed"), (1, "Simple")]),
+    ),
+];
+/// Of the `GameBuds`: the maker's app sends only three levels of ambient sound.
+pub(super) static GAME_BUDS: [ExtraOffer; 4] = [
+    NOISE_CONTROL,
+    CANCELLING,
+    offer_of(
+        Extra::AmbientLevel,
+        Values::Named(&[(3, "Low"), (6, "Medium"), (10, "High")]),
+    ),
+    offer_of(Extra::WearSensor, Values::Switch),
+];
+/// Of an Arctis Pro Wireless. The time of its screen counts in tens of seconds (Arctis-Sound-Manager cf5ece8,
+/// `devices/arctis_pro_wireless.yaml` L176-L188).
+pub(super) static ARCTIS_PRO: [ExtraOffer; 5] = [
+    offer_of(Extra::MuteLight, Values::Level { min: 0, max: 10 }),
+    offer_of(Extra::StartBluetooth, Values::Switch),
+    offer_of(
+        Extra::CallSound,
+        Values::Named(&[(0, "Lower"), (1, "Muted")]),
+    ),
+    offer_of(Extra::ScreenBrightness, Values::Level { min: 0, max: 10 }),
+    offer_of(
+        Extra::ScreenOff,
+        Values::Named(&[
+            (3, "30 seconds"),
+            (6, "1 minute"),
+            (12, "2 minutes"),
+            (18, "3 minutes"),
+            (30, "5 minutes"),
+            (60, "10 minutes"),
+        ]),
+    ),
+];

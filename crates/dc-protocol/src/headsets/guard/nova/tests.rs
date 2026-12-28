@@ -30,6 +30,64 @@ fn words(product: u16, what: Extra, value: u8) -> String {
     model(product).extra(what).unwrap().words(value)
 }
 
+// Typed out from Linux-Arctis-Manager 1ccd4e4: `base_arctis_nova_elite.yaml` L101-L201, `base_arctis_gamebuds_dongle.yaml` L57-L61 and
+// L119-L138, `base_arctis_pro_wireless.yaml` L23-L70.
+#[test]
+fn the_later_bases_the_buds_and_the_pro_wireless_get_theirs() {
+    for (product, what, value, expected) in [
+        (0x2244, Extra::NoiseControl, 2, &[1, 0xBD, 2][..]),
+        (0x2270, Extra::CancellingLevel, 3, &[1, 0xB8, 3]),
+        (0x2290, Extra::AmbientLevel, 10, &[1, 0xB9, 10]),
+        (0x2290, Extra::MuteLight, 1, &[1, 0xBF, 1]),
+        (0x2290, Extra::StartBluetooth, 1, &[1, 0xB2, 1]),
+        (0x2290, Extra::CallSound, 2, &[1, 0xB3, 2]),
+        (0x2244, Extra::ScreenOff, 6, &[1, 0x83, 6]),
+        (0x2244, Extra::ScreenBrightness, 10, &[1, 0x85, 10]),
+        (0x2244, Extra::HomeScreen, 1, &[1, 0x89, 1]),
+        (0x230A, Extra::NoiseControl, 1, &[0, 0xBD, 1]),
+        (0x230A, Extra::CancellingLevel, 1, &[0, 0xB8, 1]),
+        (0x2317, Extra::AmbientLevel, 6, &[0, 0xB9, 6]),
+        (0x2317, Extra::WearSensor, 0, &[0, 0xC5, 0]),
+        (0x1290, Extra::MuteLight, 0, &[0, 0x3E, 0xAA, 0]),
+        (0x1290, Extra::ScreenBrightness, 10, &[0, 0x85, 0xAA, 10]),
+        (0x1290, Extra::ScreenOff, 60, &[0, 0x60, 0xAA, 60]),
+        (0x1290, Extra::StartBluetooth, 1, &[0, 0x62, 0xAA, 1]),
+        (0x1290, Extra::CallSound, 1, &[0, 0x63, 0xAA, 1]),
+    ] {
+        assert_eq!(
+            bytes(product, Ask::Set(what, value)).as_deref(),
+            Ok(expected),
+            "{product:#x}"
+        );
+    }
+    assert_eq!(bytes(0x2244, Ask::Screen).unwrap(), [1, 0x80]);
+    for (product, what, value) in [
+        (0x2244, Extra::CancellingLevel, 0),
+        (0x2244, Extra::ScreenBrightness, 0),
+        (0x230A, Extra::AmbientLevel, 5),
+        (0x1290, Extra::ScreenOff, 0),
+        (0x1290, Extra::CallSound, 2),
+    ] {
+        assert!(matches!(
+            bytes(product, Ask::Set(what, value)),
+            Err(Refusal::Value(_))
+        ));
+    }
+    // What they do not say, and what they do not have.
+    for (product, what) in [
+        (0x2244, Extra::MicrophoneLevel),
+        (0x2290, Extra::NoiseFilter),
+        (0x230A, Extra::ScreenOff),
+        (0x1290, Extra::Preset),
+    ] {
+        assert!(bytes(product, Ask::Set(what, 1)).is_err());
+    }
+    assert!(bytes(0x230A, Ask::Screen).is_err());
+    assert!(bytes(0x1290, Ask::Screen).is_err());
+    assert!(bytes(0x2244, Ask::Stream([1, 1, 1])).is_err());
+    assert!(bytes(0x2244, Ask::Curve(Curve::Dongle)).is_err());
+}
+
 #[test]
 fn the_equalizers_of_real_headsets_are_read() {
     let seven = model(0x227E);

@@ -7,6 +7,8 @@ use super::models::{Family, Model};
 pub enum Told {
     /// How full the battery is that charges in the base.
     SpareBattery,
+    /// The same, of a base that says a percentage.
+    SpareLevel,
     /// Noise cancelling, ambient sound or neither.
     NoiseControl,
     /// How much ambient sound comes through.
@@ -20,7 +22,7 @@ impl Told {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::SpareBattery => "Battery in the base",
+            Self::SpareBattery | Self::SpareLevel => "Battery in the base",
             Self::NoiseControl => "Noise control",
             Self::AmbientLevel => "Ambient sound level",
             Self::Microphone => "Microphone",
@@ -32,11 +34,12 @@ impl Told {
     pub fn words(self, value: u8) -> String {
         let word = match (self, value) {
             // It says the same for a base without one.
-            (Self::SpareBattery, 0) => "None, or empty",
+            (Self::SpareBattery | Self::SpareLevel, 0) => "None, or empty",
             (Self::SpareBattery, 1 | 2) => "Low",
             (Self::SpareBattery, 3..=5) => "Normal",
             (Self::SpareBattery, 6 | 7) => "High",
             (Self::SpareBattery, 8) => "Full",
+            (Self::SpareLevel, 1..=100) => return format!("{value} %"),
             (Self::NoiseControl | Self::AmbientLevel, 0) => "Off",
             (Self::NoiseControl, 1) => "Ambient sound",
             (Self::NoiseControl, 2) => "Noise cancelling",
@@ -51,20 +54,25 @@ impl Told {
     /// Its place in the answer to `B0`, on a Nova Pro Wireless with the report number counted.
     ///
     /// Official: `SteelSeries`' own descriptions, in elegos/Linux-Arctis-Manager 1ccd4e4,
-    /// `daemon/device-configs/base_arctis_nova_pro_wireless.yaml` L235-L255 and `base_arctis_nova_7_gen2.yaml` L109-L138.
+    /// `daemon/device-configs/base_arctis_nova_pro_wireless.yaml` L235-L255, `base_arctis_nova_7_gen2.yaml` L109-L138 and
+    /// `base_arctis_nova_elite.yaml` L206-L227.
     #[must_use]
     pub fn read(self, model: &Model, report: &[u8]) -> Option<u8> {
-        let pro = model.family == Family::NovaPro;
+        let (pro, elite) = (
+            model.family == Family::NovaPro,
+            model.family == Family::NovaElite,
+        );
         let place = match self {
-            Self::SpareBattery => 7,
+            Self::SpareBattery | Self::SpareLevel => 7,
             Self::AmbientLevel => 8,
             Self::NoiseControl => 10,
-            // The same place on both.
+            // The same place on all.
             Self::Microphone => 9,
         };
         let ours = match report {
             [0x06, 0xB0, ..] => pro,
-            [0xB0, ..] => !pro,
+            [0x01, 0xB0, ..] => elite,
+            [0xB0, ..] => !pro && !elite,
             _ => false,
         };
         report.get(place).copied().filter(|_| ours)
@@ -81,6 +89,8 @@ pub fn told(model: &Model) -> &'static [Told] {
             Told::Microphone,
             Told::SpareBattery,
         ]
+    } else if model.family == Family::NovaElite {
+        &[Told::Microphone, Told::SpareLevel]
     } else if model.family == Family::NovaPercent {
         &[Told::Microphone]
     } else {

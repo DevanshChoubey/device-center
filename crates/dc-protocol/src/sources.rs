@@ -89,6 +89,31 @@ pub static OFFICIAL: &[Official] = &[
         place: "base_arctis_nova_pro_wireless.device",
     },
     Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_elite.yaml",
+        app: "SteelSeries' own description of the device (nova_pro_omni.yaml L3-L5 and docs/v3-backlog.md L404 there)",
+        place: "base_arctis_nova_elite_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/nova_pro_omni.yaml",
+        app: "SteelSeries' own description of the device (L3-L5 there)",
+        place: "arctis_nova_pro_omni_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_gamebuds_dongle.yaml",
+        app: "SteelSeries' own description of the device (L1-L3 there)",
+        place: "base_arctis_gamebuds_dongle.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_4.yaml",
+        app: "SteelSeries' own description of the device (docs/v3-backlog.md L421 there)",
+        place: "base_arctis_nova_4_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_pro_wireless.yaml",
+        app: "SteelSeries' own description of the device (L10-L12 there)",
+        place: "arctis-pro-wireless.device",
+    },
+    Official {
         starts: "https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/drive-download.zip#",
         app: "Logitech's own papers on the features of HID++ 2.0",
         place: "the file named in the link",

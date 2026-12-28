@@ -285,11 +285,12 @@ pub(in crate::input) fn keep(product: u16) -> Vec<u8> {
     keep_command(product).map_or_else(Vec::new, |command| packet(&[command, 0]))
 }
 
+/// A keyboard, its steps and its sources.
+type Keyboard = (u16, &'static [(u8, u8); 40], [Proof; 2]);
+
 /// The magnetic keys of an Apex Pro TKL (2023) and an Apex Pro TKL Gen 3. All 68 go in every report, in the order of their numbers, as the maker's app
 /// sends them: what each one had is not known, so all get the same. `38 65`, the distance for rapid trigger, is left out: no source names its unit.
 /// Nothing answers these, and nothing stores them.
-/// A keyboard, its steps and its sources.
-type Keyboard = (u16, &'static [(u8, u8); 40], [Proof; 2]);
 static KEYBOARDS: &[Keyboard] = &[
     (
         0x1628,

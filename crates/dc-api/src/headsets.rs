@@ -317,6 +317,8 @@ const fn no_access(_model: &Model) -> &'static str {
 const fn parts_of(model: &Model) -> &'static [Part] {
     if matches!(model.family, Family::InzoneBuds) {
         &[Part::Left, Part::Right, Part::Case]
+    } else if matches!(model.family, Family::GameBuds) {
+        &[Part::Left, Part::Right]
     } else {
         &[Part::Single]
     }
@@ -524,7 +526,7 @@ impl HeadsetSnapshot {
         self.peripheral.batteries.len() > 1
     }
 
-    fn set_batteries(&mut self, readings: [Reading<PeripheralBattery>; 3]) {
+    fn set_batteries(&mut self, readings: impl Iterator<Item = Reading<PeripheralBattery>>) {
         for (battery, reading) in self.peripheral.batteries.iter_mut().zip(readings) {
             battery.reading = reading;
         }

@@ -4,11 +4,13 @@
 //! often made it crackle (`loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_5.yaml` L63-L70), so an answer that nothing else needs is
 //! asked for once ([`super::asked_once`]).
 
+use dc_protocol::headsets::arctis;
 use dc_protocol::headsets::guard::Request;
 use dc_protocol::headsets::guard::nova::{
     self as guard, Ask, Bands, Block, Curve, bands, encode, gain, with_gain,
 };
 use dc_protocol::headsets::models::{Extra, Family};
+use dc_protocol::headsets::nova_pro;
 use dc_protocol::headsets::told::Told;
 
 use super::{Fault, Features, SAVE_SLICES, Talk};
@@ -19,6 +21,9 @@ const GAINS: usize = 7;
 const SHARES: usize = 22;
 /// The maker's app waits 0.6 s between the name of an equalizer and its bands (the same project, `base_arctis_nova_7_gen2.yaml` L483-L496).
 const NAME_SLICES: u32 = 6;
+/// Between two reports to an Arctis Pro Wireless, and before a Nova Elite is told to keep something.
+const PRO_SLICES: u32 = 3;
+const ELITE_SLICES: u32 = 5;
 
 /// Which equalizer a band is of, on a headset with full bands.
 const fn curve_of(what: Extra) -> Option<Curve> {
@@ -34,11 +39,16 @@ const fn curve_of(what: Extra) -> Option<Curve> {
 }
 
 impl Talk<'_> {
-    /// Whether it is one of these headsets.
+    /// Whether it is one of these headsets, or a later one that is asked in the same way.
     pub(super) fn is_nova(&self) -> bool {
         matches!(
             self.model.family,
-            Family::NovaPro | Family::NovaPercent | Family::NovaFive
+            Family::NovaPro
+                | Family::NovaPercent
+                | Family::NovaFive
+                | Family::NovaElite
+                | Family::GameBuds
+                | Family::ArctisPro
         )
     }
 
@@ -50,16 +60,24 @@ impl Talk<'_> {
             Block::Audio => (0x20, None),
             Block::Power => (0xA0, None),
             Block::Screen => (0x80, None),
+            Block::Settings => (0x12, None),
             Block::Curve(Curve::Dongle) if five => (0x20, None),
             Block::Curve(_) if five => (0x22, None),
             Block::Curve(curve) => (0x32, Some(curve.number())),
         };
         let pro = self.model.family == Family::NovaPro;
-        let is_it = move |r: &[u8]| match (pro, r) {
-            (true, [6, c, ..]) | (false, [c, ..]) if *c != command => false,
-            (true, [6, _, ..]) => true,
-            (false, [_, n, ..]) => number.is_none_or(|number| number == *n),
-            _ => false,
+        // The number of its report, where it says one.
+        let id = if pro {
+            Some(6)
+        } else {
+            (self.model.family == Family::NovaElite).then_some(1)
+        };
+        let is_it = move |r: &[u8]| match (id, r) {
+            // This one does not name its question.
+            _ if command == 0x12 => arctis::is_pro_settings(r),
+            (Some(id), [first, c, ..]) => (*first, *c) == (id, command),
+            (None, [c, n, ..]) => *c == command && number.is_none_or(|number| number == *n),
+            (Some(_) | None, _) => false,
         };
         if let Some(known) = self.said.heard.iter().find(|r| is_it(r)) {
             return Ok(known.clone());
@@ -70,11 +88,14 @@ impl Talk<'_> {
         }
         let frame = match (block, command) {
             (Block::Status, _) => super::encode(self.model, Request::Status, None)?,
-            (_, 0x20) => super::encode(self.model, Request::Sidetone, None)?,
+            (_, 0x20 | 0x12) => super::encode(self.model, Request::Sidetone, None)?,
             (Block::Power, _) => super::encode(self.model, Request::PowerOff, None)?,
             (Block::Curve(curve), _) => encode(self.model, &Ask::Curve(curve))?,
-            (Block::Screen | Block::Audio, _) => encode(self.model, &Ask::Screen)?,
+            (Block::Screen | Block::Audio | Block::Settings, _) => {
+                encode(self.model, &Ask::Screen)?
+            }
         };
+        self.rest()?;
         self.link.write(&frame)?;
         let answer = self.hear(super::REPLY_SLICES, |r| is_it(r).then(|| Ok(r.to_vec())));
         if answer == Err(Fault::NoReply) {
@@ -83,12 +104,37 @@ impl Talk<'_> {
         answer
     }
 
+    /// The base station of an Arctis Pro Wireless drops a question that comes too early, and may then stop answering
+    /// (torvalds/linux c912c0c, `hid-steelseries-arctis.c` L148-L152: 0.1 s).
+    fn rest(&mut self) -> Result<(), Fault> {
+        if self.model.family == Family::ArctisPro {
+            self.pause(PRO_SLICES)?;
+        }
+        Ok(())
+    }
+
+    /// All settings of an Arctis Pro Wireless.
+    pub(super) fn pro_setting(&mut self, place: usize) -> Result<u8, Fault> {
+        let said = self.nova_block(Block::Settings)?;
+        said.get(place).copied().ok_or(Fault::NoReply)
+    }
+
+    /// The timer of a Nova Elite and of the `GameBuds`, which is in the answer about the battery.
+    pub(super) fn nova_power_off(&mut self) -> Result<u8, Fault> {
+        let said = self.nova_block(Block::Status)?;
+        if self.model.family == Family::GameBuds {
+            return nova_pro::buds_power_off(&said).ok_or(Fault::NoReply);
+        }
+        let minutes = nova_pro::power_off(&said).ok_or(Fault::NoReply)?;
+        minutes.map_err(Fault::Invalid)
+    }
+
     /// `request` had no answer: the settings that are in the same one do not ask again in this round.
     pub(super) fn note_silence(&mut self, request: Request) {
         let command = match request {
             Request::Status => 0xB0,
             Request::Sidetone => 0x20,
-            Request::PowerOff if self.model.family == Family::NovaPro => 0xB0,
+            Request::PowerOff if self.model.family != Family::NovaPercent => 0xB0,
             Request::PowerOff => 0xA0,
             Request::Charging
             | Request::Connection
@@ -155,8 +201,18 @@ impl Talk<'_> {
     /// `raw`, when the setting can have it at all: a level may be one that is not offered.
     fn a_value(&self, what: Extra, raw: u8) -> Result<u8, Fault> {
         let offer = self.model.extra(what).ok_or(Fault::Missing)?;
-        let silent = what == Extra::MicrophoneLevel && raw == 0;
-        if silent || offer.takes(raw) {
+        // Which earbud has it switched on, where the maker's app knows only on and off.
+        let raw = if what == Extra::WearSensor && (2..=3).contains(&raw) {
+            1
+        } else {
+            raw
+        };
+        // Values that are not offered, which it can still have.
+        let pro = self.model.family == Family::ArctisPro;
+        let known = (what == Extra::MicrophoneLevel && raw == 0)
+            || (what == Extra::AmbientLevel && (1..=10).contains(&raw))
+            || (what == Extra::ScreenOff && pro && (3..=60).contains(&raw));
+        if known || offer.takes(raw) {
             Ok(raw)
         } else {
             Err(super::out_of_range(what.title(), raw))
@@ -185,14 +241,17 @@ impl Talk<'_> {
             }
             _ => {
                 let ask = self.nova_ask(what, value)?;
+                self.rest()?;
                 self.nova_send(&ask)?;
                 self.pause(1)?;
+                self.rest()?;
                 self.is_on(features)?;
                 self.nova_extra(what)?
             }
         };
-        // A Nova 5 and a Nova 3 keep it by themselves, as SteelSeries' description has no command for it.
-        if says != value || self.model.family == Family::NovaFive {
+        // A Nova 5 and a Nova 3 keep it by themselves, as SteelSeries' description has no command for it. For an Arctis Pro Wireless the
+        // sources disagree on the command.
+        if says != value || matches!(self.model.family, Family::NovaFive | Family::ArctisPro) {
             return Ok(says);
         }
         if what.band().is_some() {
@@ -200,10 +259,20 @@ impl Talk<'_> {
             features.unsaved = true;
             return Ok(says);
         }
+        self.before_saving()?;
         self.send(Request::Save, None)?;
         self.pause(SAVE_SLICES)?;
         features.unsaved = false;
         Ok(says)
+    }
+
+    /// The base of a Nova Elite needs half a second between a change and its save (Linux-Arctis-Manager 1ccd4e4,
+    /// `base_arctis_nova_elite.yaml` L65-L73).
+    pub(super) fn before_saving(&mut self) -> Result<(), Fault> {
+        if self.model.family == Family::NovaElite {
+            self.pause(ELITE_SLICES)?;
+        }
+        Ok(())
     }
 
     /// The report for a setting that shares its report with nothing, or whose others are read and go back as they are.

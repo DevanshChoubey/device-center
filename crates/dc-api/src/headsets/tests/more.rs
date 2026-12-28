@@ -9,7 +9,7 @@ use super::*;
 
 const NOVA_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00 01 02 01\n";
 /// The equalizer "Flat" of a real Nova 7P Gen 2, without its head and with another gain in the first band.
-fn seven(first: &str) -> String {
+pub(super) fn seven(first: &str) -> String {
     format!(
         "20 00 01 {first} 86 05 40 00 01 00 86 05 7d 00 01 00 86 05 fa 00 01 00 86 05 f4 01 01 00 86 05 \
          e8 03 01 00 86 05 d0 07 01 00 86 05 a0 0f 01 00 86 05 40 1f 01 00 86 05 80 3e 01 00 86 05"

@@ -4,8 +4,8 @@
 
 pub use super::extras::{Extra, ExtraOffer, Values};
 use super::nova_offers::{
-    ARCTIS_NINE, G93X, G325, G522, G733, NOVA_FIVE, NOVA_PRO, NOVA_SEVEN, NOVA_THREE, PRO_X_2,
-    PRO_X_3,
+    ARCTIS_NINE, ARCTIS_PRO, G93X, G325, G522, G733, GAME_BUDS, NOVA_ELITE, NOVA_FIVE, NOVA_PRO,
+    NOVA_SEVEN, NOVA_THREE, PRO_X_2, PRO_X_3,
 };
 
 /// How a headset's dongle is talked to.
@@ -27,6 +27,11 @@ pub enum Family {
     ArctisNine,
     /// `SteelSeries` Arctis Nova Pro Wireless, to its base station: report 6, the battery in nine steps.
     NovaPro,
+    /// `SteelSeries` Arctis Nova Elite and Nova Pro Omni, to their base station: as a Nova Pro Wireless, but report 1, a percentage and
+    /// noise control that can be changed.
+    NovaElite,
+    /// `SteelSeries` Arctis `GameBuds`: two earbuds, and all that can be read in one answer.
+    GameBuds,
     /// Logitech's HID++ 2.0.
     HidPp,
     /// Logitech's newer protocol, through a bridge in the dongle.
@@ -174,6 +179,8 @@ const HP: u16 = 0x03F0;
 /// `SteelSeries` settings that cannot be read back.
 pub(super) const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
+/// A Nova 7P.
+const DIAL_FOR_SIDETONE: &str = "it is set with the dial on the headset";
 /// Only one independent source for a command.
 pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
@@ -205,6 +212,8 @@ const PRO_X_CURVES: Curves = Curves {
 const NOVA_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
 /// The times of a Nova Pro Wireless, by the number it has for each ([`crate::headsets::nova_pro`]).
 const NOVA_PRO_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 60];
+/// The times of an Arctis Pro Wireless, which counts in tens (Linux-Arctis-Manager 1ccd4e4, `base_arctis_pro_wireless.yaml` L35-L39).
+const PRO_MINUTES: &[u8] = &[0, 10, 20, 30, 60, 90, 120];
 /// The values a Logitech headset was seen to accept (`HeadsetControl` daba7f2, `logitech_g535.hpp`,
 /// `validateInactiveTime`; `g933-utils` cb79d38, `notes/notes.txt`).
 const LOGITECH_MINUTES: &[u8] = &[0, 1, 2, 5, 10, 15, 30];
@@ -349,6 +358,20 @@ const fn hyperx(
     }
 }
 
+/// A `SteelSeries` headset with a base station of the later kind. Its sidetone and microphone level cannot be read.
+const fn elite(products: &'static [u16], name: &'static str) -> Model {
+    let mut model = steelseries(products, name, Family::NovaElite, Offer::Change);
+    model.report = 1;
+    model.sidetone = Offer::No(NO_READ_BACK);
+    model.sidetone_max = 0;
+    model.balance = false;
+    model.power_off_choices = NOVA_PRO_MINUTES;
+    model.extras = &NOVA_ELITE;
+    model.linux_rule = LinuxRule::Interface(3);
+    model.tried = Tried::ByNobody;
+    model
+}
+
 /// `model`, on which nobody was seen to change a setting.
 const fn untried(mut model: Model) -> Model {
     model.tried = Tried::ByNobody;
@@ -385,12 +408,27 @@ pub static MODELS: &[Model] = &[
         sidetone_max: 10,
         extras: &NOVA_FIVE,
         ..steelseries(
-            &[0x2232, 0x2253],
+            // The white 5X, 2264: `nova_5.yaml` L18-L27 there, and Arctis-Sound-Manager cf5ece8, `devices/nova_5.yaml` L18.
+            &[0x2232, 0x2253, 0x2264],
             "Arctis Nova 5 or 5X",
             Family::NovaFive,
             Offer::Change,
         )
     },
+    // The same description names them, too (`nova_7_gen2.yaml` L67-L83). Its dial is for sidetone, which cannot be set, and the balance is
+    // always 64: `HeadsetControl` 17fc34f, `steelseries_arctis_nova_7p.hpp` L10-L24.
+    untried(Model {
+        sidetone: Offer::No(DIAL_FOR_SIDETONE),
+        sidetone_max: 0,
+        balance: false,
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x2298, 0x22A7],
+            "Arctis Nova 7P (newer firmware)",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    }),
     steelseries(
         &[0x2202, 0x2206, 0x223A, 0x227A],
         "Arctis Nova 7 or 7X",
@@ -441,18 +479,38 @@ pub static MODELS: &[Model] = &[
         )
     },
     // The ids and the interface: `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L27, L52, and
-    // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L16-L36. Its other ids have one source each.
-    older_steelseries(&[0x12B3, 0x12B6], "Arctis 1 Wireless", Family::ArctisOne, 3),
+    // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L3-L36, which has the Cyberpunk 2077 edition, 12D0 and 12D2, from SteelSeries'
+    // `arctis-1w-tx`.
+    older_steelseries(
+        &[0x12B3, 0x12B6, 0x12D0, 0x12D2],
+        "Arctis 1 Wireless",
+        Family::ArctisOne,
+        3,
+    ),
+    // `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L29; Arctis-Sound-Manager cf5ece8, `devices/arctis_1_wireless.yaml` L10-L14.
+    older_steelseries(
+        &[0x12D5, 0x12D7],
+        "Arctis 7P or 7X Wireless",
+        Family::ArctisOne,
+        3,
+    ),
     // `HeadsetControl` 580e62d, `steelseries_arctis_7.hpp` L26-L28, L58; `Linux-Arctis-Manager` 1ccd4e4,
     // `arctis_7.yaml` L13-L29 (interface 5 also from an owner's log of a 12AD).
     older_steelseries(&[0x1260, 0x12AD], "Arctis 7", Family::ArctisSeven, 5),
     // The base station: `Linux-Arctis-Manager` 1ccd4e4, `arctis_pro_wireless.yaml` L8-L28, and torvalds/linux c912c0c,
     // `hid-steelseries-arctis.c` L350-L355 (interface 0).
-    Model {
+    // What it says of its settings, and how they are changed: SteelSeries' `arctis-pro-wireless.device` in the same project,
+    // `base_arctis_pro_wireless.yaml` L17-L160, with an owner's answer in `arctis_pro_wireless.yaml` L21-L22.
+    untried(Model {
         usage: (0xFF00, 1),
         report: 0,
+        sidetone: Offer::Change,
+        sidetone_max: 9,
+        power_off: Offer::Change,
+        power_off_choices: PRO_MINUTES,
+        extras: &ARCTIS_PRO,
         ..older_steelseries(&[0x1290], "Arctis Pro Wireless", Family::ArctisPro, 0)
-    },
+    }),
     // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
     // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
     untried(Model {
@@ -477,6 +535,40 @@ pub static MODELS: &[Model] = &[
             Offer::Change,
         )
     }),
+    // Official: SteelSeries' `base_arctis_nova_elite_tx.device`, which `arctis_nova_pro_omni_tx.device` includes, in the same project,
+    // `base_arctis_nova_elite.yaml`, `nova_elite.yaml` L36-L58 and `nova_pro_omni.yaml` L190-L212 (the ids and the interface). A real Omni:
+    // `HeadsetControl` 17fc34f, `steelseries_arctis_nova_pro_omni.hpp`; Arctis-Sound-Manager cf5ece8, `devices/nova_pro_omni.yaml` L1-L36.
+    // Beside the listed interface each has only one with media keys (the same file, L21-L25; `devices/nova_elite.yaml` L255-L275).
+    elite(&[0x2244, 0x2270], "Arctis Nova Elite"),
+    // Only while the switch of its base is on USB-1.
+    elite(&[0x2290], "Arctis Nova Pro Omni"),
+    // Official: SteelSeries' `base_arctis_gamebuds_dongle.device` in the same project, `base_arctis_gamebuds_dongle.yaml`. The interface, on a
+    // real one: `HeadsetControl` 17fc34f, `steelseries_arctis_gamebuds.hpp`; Arctis-Sound-Manager cf5ece8, `devices/gamebuds.yaml` L15-L32.
+    untried(Model {
+        sidetone: Offer::No(NO_READ_BACK),
+        sidetone_max: 0,
+        balance: false,
+        extras: &GAME_BUDS,
+        linux_rule: LinuxRule::Interface(3),
+        ..steelseries(
+            &[0x230A, 0x2317],
+            "Arctis GameBuds",
+            Family::GameBuds,
+            Offer::Change,
+        )
+    }),
+    // Official: SteelSeries' `base_arctis_nova_4_tx.device` in the same project, `base_arctis_nova_4.yaml`. Nobody has seen its interface, so
+    // the collection alone tells it.
+    Model {
+        interface: None,
+        linux_rule: LinuxRule::Without,
+        ..steelseries(
+            &[0x12F2, 0x12F6],
+            "Arctis Nova 4 or 4X",
+            Family::NovaSteps,
+            Offer::No(NO_READ_BACK),
+        )
+    },
     Model {
         extras: &G733,
         ..logitech(
@@ -668,7 +760,8 @@ impl Model {
         matches!(
             self.family,
             // An Arctis 9: steelmc 7f97b20b, `arctis/README.md` L35.
-            Family::AstroThree | Family::AstroFour | Family::ArctisNine
+            // An Arctis Pro Wireless: the sources disagree on how it keeps something (`09` or `90`), so it is not told to.
+            Family::AstroThree | Family::AstroFour | Family::ArctisNine | Family::ArctisPro
         )
     }
 

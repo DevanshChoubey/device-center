@@ -267,9 +267,14 @@ fn an_older_arctis_has_a_battery_and_no_word_about_charging() {
 }
 
 // derived-upstream: the layouts of docs/headset-id-audit.md, "Frames".
+/// An Arctis Pro Wireless that is on, and all its settings: observed as `06 01 0c 00 02 01 0a ...` (Linux-Arctis-Manager 1ccd4e4,
+/// `arctis_pro_wireless.yaml` L21-L24); the rest is made up in the layout of `base_arctis_pro_wireless.yaml` L139-L160.
+const PRO_ON: &str = "dongle 1038 1290\nout 00 41 aa\nin 04 02 00\nout 00 40 aa\nin 01 00 00\n";
+const PRO_SAYS: &str = "in 06 01 0c 00 02 01 0a 00 00 00 00 1e 00 01 00 06 06 06 06 06 00\n";
+
 #[test]
 fn an_arctis_pro_is_asked_for_its_battery_only_while_it_is_connected() {
-    let rig = Rig::new("dongle 1038 1290\nout 00 41 aa\nin 04 02 00\nout 00 40 aa\nin 01 00 00\n");
+    let rig = Rig::new(&format!("{PRO_ON}out 00 12 aa\n{PRO_SAYS}"));
     let low = Charge::Level(Level::Low);
     assert_eq!(rig.one().battery(), Some(&battery(low, None, 0)));
     assert!(rig.recorded.finished());
@@ -1207,6 +1212,7 @@ fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
 mod astro;
 mod inzone;
 mod later;
+mod latest;
 mod maxwell;
 mod more;
 mod razer;

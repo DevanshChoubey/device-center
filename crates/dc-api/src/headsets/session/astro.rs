@@ -148,6 +148,8 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::FunctionKey
             | Extra::PowerSaving
             | Extra::StreamMain
+            | Extra::CancellingLevel
+            | Extra::WearSensor
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness

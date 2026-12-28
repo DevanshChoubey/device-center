@@ -205,10 +205,7 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x220E), nova),
         ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
         ((0x1038, 0x12AD), vec![vec![6, 0x14], vec![6, 0x18]]),
-        (
-            (0x1038, 0x1290),
-            vec![vec![0, 0x41, 0xAA], vec![0, 0x40, 0xAA]],
-        ),
+        ((0x1038, 0x1290), arctis_pro_frames()),
         ((0x046D, 0x0AF7), pro_x_2_frames()),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
@@ -220,6 +217,7 @@ fn each_model_takes_exactly_these_frames() {
     let expected: Vec<_> = expected
         .into_iter()
         .chain(hyperx_frames())
+        .chain(latest_arctis_frames())
         .chain([0x0B18, 0x0B21, 0x0B45, 0x0B35].map(|p| ((0x046D, p), later_logitech_frames())))
         // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
         // `guard/razer/tests.rs`.
@@ -230,6 +228,44 @@ fn each_model_takes_exactly_these_frames() {
         let m = model(vendor, product);
         assert_eq!(sorted(accepted(m)), sorted(frames), "{}", m.name);
     }
+}
+
+/// Linux-Arctis-Manager 1ccd4e4, `base_arctis_pro_wireless.yaml` L17-L39 and L139-L143: a check byte `AA`, the timer in tens of minutes.
+fn arctis_pro_frames() -> Vec<Vec<u8>> {
+    [
+        [0x41, 0x40, 0x12].map(|c| vec![0, c, 0xAA]).to_vec(),
+        each(&[0, 0x39, 0xAA], 0..=9),
+        each(&[0, 0x3C, 0xAA], [0, 1, 2, 3, 6, 9, 12]),
+    ]
+    .concat()
+}
+
+/// A product and every report it takes.
+type Frames = ((u16, u16), Vec<Vec<u8>>);
+
+/// The same project, `base_arctis_nova_elite.yaml`, `base_arctis_gamebuds_dongle.yaml`, `base_arctis_nova_4.yaml`, `nova_7_gen2.yaml`. What
+/// else they take: `guard/nova/tests.rs` and `unread.rs`.
+fn latest_arctis_frames() -> Vec<Frames> {
+    let elite = [vec![vec![1, 0xB0], vec![1, 0x09]], each(&[1, 0xC1], 0..=6)].concat();
+    let minutes = [0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
+    let buds = [
+        vec![vec![0, 0xB0], vec![0, 0x09]],
+        each(&[0, 0xC1], minutes),
+    ]
+    .concat();
+    let seven_p = [
+        vec![vec![0, 0xB0], vec![0, 0x20], vec![0, 0xA0], vec![0, 0x09]],
+        each(&[0, 0xA3], minutes),
+    ]
+    .concat();
+    vec![
+        ((0x1038, 0x2244), elite.clone()),
+        ((0x1038, 0x2290), elite),
+        ((0x1038, 0x230A), buds),
+        ((0x1038, 0x12F2), vec![vec![0, 0xB0]]),
+        ((0x1038, 0x12D5), vec![vec![6, 0x12]]),
+        ((0x1038, 0x2298), seven_p),
+    ]
 }
 
 // The layout: csmarvz/g-lite 584433c docs/research/prox2.md L16 and L22-L23, and HeadsetControl 580e62d
@@ -495,7 +531,9 @@ fn linux_opens_only_what_a_source_lists() {
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
                 | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35,
             ]
-            | [0x0583, 0x0A49] => LinuxRule::Without,
+            // Nor of a Nova 4.
+            | [0x0583, 0x0A49]
+            | [0x12F2, 0x12F6] => LinuxRule::Without,
             // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.
             // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
             // L26-L34.
@@ -503,7 +541,11 @@ fn linux_opens_only_what_a_source_lists() {
             // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
             // `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`, "Razer Barracuda X Chroma".
             // The other: `leag/razer-barracuda` ba3c537, `docs/FIRMWARE_ANALYSIS.md` L100-L116.
-            [0x0565 | 0x0574 | 0x0552] => LinuxRule::Interface(3),
+            // `loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_pro_omni.yaml` L21-L25, `devices/nova_elite.yaml` L255-L275 and
+            // `devices/gamebuds.yaml` L23-L32.
+            [0x0565 | 0x0574 | 0x0552 | 0x2290]
+            | [0x2244, 0x2270]
+            | [0x230A, 0x2317] => LinuxRule::Interface(3),
             // `evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L11.
             [0x057D, 0x0A5B] => LinuxRule::Interface(0),
             // `demoriaan/astro-a50-control` 97312e5, `docs/PROTOCOL.md` L9-L11; `BenStein1/OpenAstroCC` 0d5857f,

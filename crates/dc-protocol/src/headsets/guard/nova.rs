@@ -1,5 +1,6 @@
 //! What the newer Arctis Nova headsets take beside what [`super::Request`] asks of them: the microphone level, lights, Bluetooth,
-//! the base with its screen and line-out, and the equalizer.
+//! the base with its screen and line-out, and the equalizer. Also the Arctis Nova Elite, Nova Pro Omni and `GameBuds`, and the Arctis Pro
+//! Wireless.
 //!
 //! [`encode`] is the only way to a [`Frame`] for these, and checks the finished bytes against [`SETTINGS`] and [`SENT`].
 //!
@@ -42,8 +43,10 @@ pub enum Block {
     Audio,
     /// `A0`: timer and light; asked with [`super::Request::PowerOff`].
     Power,
-    /// `80`: the screen of a Nova Pro Wireless.
+    /// `80`: the screen of a Nova Pro Wireless and a Nova Elite.
     Screen,
+    /// `12`: all settings of an Arctis Pro Wireless; asked with [`super::Request::Sidetone`].
+    Settings,
     /// An equalizer of ten full bands.
     Curve(Curve),
 }
@@ -169,6 +172,21 @@ macro_rules! three {
         )
     };
 }
+macro_rules! elite {
+    ($command:literal, $name:literal, $at:literal) => {
+        official!("base_arctis_nova_elite_tx.device", $command, $name, $at)
+    };
+}
+macro_rules! buds {
+    ($command:literal, $name:literal, $at:literal) => {
+        official!("base_arctis_gamebuds_dongle.device", $command, $name, $at)
+    };
+}
+macro_rules! older {
+    ($command:literal, $name:literal, $at:literal) => {
+        official!("arctis-pro-wireless.device", $command, $name, $at)
+    };
+}
 macro_rules! separate {
     ($command:literal, $name:literal, $one:expr, $other:expr) => {
         Basis::Separate([
@@ -212,6 +230,25 @@ pub static SETTINGS: &[Setting] = &[
     row(Family::NovaPercent, Extra::MuteLight, 0xAE, (Block::Power, 2), seven!(0xAE, "light of the muted microphone", "nova_7_gen2.yaml#L52-L55")),
     row(Family::NovaPercent, Extra::StartBluetooth, 0xB2, (Block::Status, 7), seven!(0xB2, "Bluetooth when switched on", "nova_7_gen2.yaml#L62-L65")),
     row(Family::NovaPercent, Extra::CallSound, 0xB3, (Block::Status, 8), seven!(0xB3, "sound during a call", "nova_7_gen2.yaml#L67-L73")),
+    row(Family::NovaElite, Extra::NoiseControl, 0xBD, (Block::Status, 10), elite!(0xBD, "noise control", "nova_elite.yaml#L109-L116")),
+    row(Family::NovaElite, Extra::CancellingLevel, 0xB8, (Block::Status, 16), elite!(0xB8, "noise cancelling level", "nova_elite.yaml#L118-L125")),
+    row(Family::NovaElite, Extra::AmbientLevel, 0xB9, (Block::Status, 8), elite!(0xB9, "ambient sound level", "nova_elite.yaml#L127-L130")),
+    row(Family::NovaElite, Extra::StartBluetooth, 0xB2, (Block::Status, 2), elite!(0xB2, "Bluetooth when switched on", "nova_elite.yaml#L189-L192")),
+    row(Family::NovaElite, Extra::CallSound, 0xB3, (Block::Status, 3), elite!(0xB3, "sound during a call", "nova_elite.yaml#L194-L201")),
+    row(Family::NovaElite, Extra::MuteLight, 0xBF, (Block::Status, 11), elite!(0xBF, "light of the muted microphone", "nova_elite.yaml#L101-L104")),
+    row(Family::NovaElite, Extra::ScreenOff, 0x83, (Block::Screen, 2), elite!(0x83, "screen goes dark", "nova_elite.yaml#L165-L168")),
+    row(Family::NovaElite, Extra::ScreenBrightness, 0x85, (Block::Screen, 3), elite!(0x85, "brightness of the screen", "nova_elite.yaml#L160-L163")),
+    row(Family::NovaElite, Extra::HomeScreen, 0x89, (Block::Screen, 5), elite!(0x89, "home screen", "nova_elite.yaml#L175-L178")),
+    row(Family::GameBuds, Extra::NoiseControl, 0xBD, (Block::Status, 9), buds!(0xBD, "noise control", "gamebuds_dongle.yaml#L119-L123")),
+    row(Family::GameBuds, Extra::CancellingLevel, 0xB8, (Block::Status, 8), buds!(0xB8, "noise cancelling level", "gamebuds_dongle.yaml#L130-L133")),
+    // The three levels as they are sent: L57-L61 there.
+    row(Family::GameBuds, Extra::AmbientLevel, 0xB9, (Block::Status, 7), buds!(0xB9, "ambient sound level", "gamebuds_dongle.yaml#L125-L128")),
+    row(Family::GameBuds, Extra::WearSensor, 0xC5, (Block::Status, 12), buds!(0xC5, "in-ear detection", "gamebuds_dongle.yaml#L135-L138")),
+    row(Family::ArctisPro, Extra::MuteLight, 0x3E, (Block::Settings, 4), older!(0x3E, "light of the muted microphone", "pro_wireless.yaml#L41-L45")),
+    row(Family::ArctisPro, Extra::ScreenBrightness, 0x85, (Block::Settings, 6), older!(0x85, "brightness of the screen", "pro_wireless.yaml#L23-L27")),
+    row(Family::ArctisPro, Extra::ScreenOff, 0x60, (Block::Settings, 11), older!(0x60, "screen goes dark", "pro_wireless.yaml#L66-L70")),
+    row(Family::ArctisPro, Extra::StartBluetooth, 0x62, (Block::Settings, 13), older!(0x62, "Bluetooth when switched on", "pro_wireless.yaml#L47-L51")),
+    row(Family::ArctisPro, Extra::CallSound, 0x63, (Block::Settings, 14), older!(0x63, "sound during a call", "pro_wireless.yaml#L53-L58")),
 ];
 
 /// The same of the family that a Nova 5 shares with a Nova 3 Wireless, by its first product id.
@@ -235,6 +272,7 @@ const fn sent(families: &'static [Family], command: u8, name: &'static str, basi
     }
 }
 const PRO: &[Family] = &[Family::NovaPro];
+const ELITE: &[Family] = &[Family::NovaElite];
 const SEVEN: &[Family] = &[Family::NovaPercent];
 const FIVE_FAMILY: &[Family] = &[Family::NovaFive];
 
@@ -242,6 +280,7 @@ const FIVE_FAMILY: &[Family] = &[Family::NovaFive];
 #[rustfmt::skip]
 pub static SENT: &[Sent] = &[
     sent(PRO, 0x80, "screen settings", pro!(0x80, "screen settings", "nova_pro_wireless.yaml#L221-L233")),
+    sent(ELITE, 0x80, "screen settings", elite!(0x80, "screen settings", "nova_elite.yaml#L229-L242")),
     // The file has a 0 as the second value; the maker's app was recorded to repeat the first there
     // (Arctis-Sound-Manager cf5ece8, `nova_pro_wireless.yaml` L385-L387). The base answers 0 for it.
     sent(PRO, 0x47, "stream mix", pro!(0x47, "stream mix", "nova_pro_wireless.yaml#L100-L106")),
@@ -303,7 +342,8 @@ pub fn bands_at(model: &Model, curve: Curve) -> Option<usize> {
     } else {
         1
     };
-    (has && model.family != Family::NovaPro).then_some(from)
+    let whole = matches!(model.family, Family::NovaPercent | Family::NovaFive);
+    (has && whole).then_some(from)
 }
 
 /// How a gain is written: on a Nova 5 in half decibels from -10 dB, else in tenths with a sign.
@@ -377,6 +417,9 @@ pub fn with_gain(model: &Model, mut bands: Bands, n: u8, value: u8) -> Option<Ba
     Some(bands)
 }
 
+/// What an Arctis Pro Wireless wants behind every command.
+const CHECK: u8 = 0xAA;
+
 /// The name a Nova 7 is given for an equalizer that is not one of the maker's.
 const NAME: &[u8] = b"Custom";
 
@@ -384,7 +427,7 @@ fn build(model: &Model, ask: &Ask) -> Option<Vec<u8>> {
     let id = if model.family == Family::NovaPro {
         6
     } else {
-        0
+        u8::from(model.family == Family::NovaElite)
     };
     let seven = model.family == Family::NovaPercent;
     let rest = match ask {
@@ -395,6 +438,9 @@ fn build(model: &Model, ask: &Ask) -> Option<Vec<u8>> {
             // Those of the dongle are in `Block::Audio`, and the microphone has none.
             (false, Curve::Dongle | Curve::Microphone) => return None,
         },
+        Ask::Set(what, value) if model.family == Family::ArctisPro => {
+            vec![setting(model, *what)?.command, CHECK, *value]
+        }
         Ask::Set(what, value) => vec![setting(model, *what)?.command, *value],
         Ask::Stream([computer, aux, microphone]) => {
             vec![0x47, *computer, *computer, *aux, *microphone]
@@ -417,7 +463,11 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
     let family = model.family;
     let (command, rest) = match (family, bytes) {
         (Family::NovaPro, [6, command, rest @ ..])
-        | (Family::NovaPercent | Family::NovaFive, [0, command, rest @ ..]) => (*command, rest),
+        | (Family::NovaElite, [1, command, rest @ ..])
+        | (Family::ArctisPro, [0, command, CHECK, rest @ ..])
+        | (Family::NovaPercent | Family::NovaFive | Family::GameBuds, [0, command, rest @ ..]) => {
+            (*command, rest)
+        }
         _ => return Err(Refusal::NotListed(u32::MAX)),
     };
     let id = u32::from(command);
@@ -445,7 +495,7 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
     };
     let whole = |bands: &[u8]| Bands::try_from(bands).is_ok_and(|b| is_whole(model, &b));
     let fits = match (family, command, rest) {
-        (Family::NovaPro, 0x80, []) | (Family::NovaPercent, 0x27, []) => true,
+        (Family::NovaPro | Family::NovaElite, 0x80, []) | (Family::NovaPercent, 0x27, []) => true,
         (Family::NovaPro, 0x47, [one, again, levels @ ..]) => {
             one == again && levels.len() == 2 && rest.iter().all(|v| *v <= 100)
         }
