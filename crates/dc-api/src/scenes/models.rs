@@ -47,7 +47,8 @@ pub(super) fn fits(model: &str, setting: &Setting) -> bool {
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
-        | Setting::NcCycle(_) => SONY_MODELS.iter().any(|m| m.name == model),
+        | Setting::NcCycle(_)
+        | Setting::Listed(..) => SONY_MODELS.iter().any(|m| m.name == model),
         Setting::Galaxy(_) => GALAXY_MODELS.iter().any(|m| m.name == model),
         Setting::Pixel(_) => PIXEL_MODELS.iter().any(|m| m.name == model),
         Setting::Nothing(_) => {
@@ -160,6 +161,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Galaxy(_)
         | Setting::Pixel(_)
         | Setting::Nothing(_)

@@ -353,6 +353,15 @@ pub(crate) enum Change {
         /// The modes in the cycle.
         cycle: CycleArg,
     },
+    /// A setting that the headphones list themselves (Sony): head-gestures, touch-controls, adaptive-volume and others.
+    /// `dcx status` shows which ones they have.
+    Listed {
+        /// The setting.
+        #[arg(value_parser = crate::listed::setting)]
+        setting: dc_api::Listed,
+        /// The value: on or off; small, medium or large; low or high.
+        value: String,
+    },
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),

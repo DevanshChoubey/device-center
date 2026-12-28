@@ -542,10 +542,15 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
             sent.find(|s| u32::from(s.command) == key)?.what
         }
         Family::Jabra => {
-            jabra::guard::SENT
+            let code = |command: u8, setting: u8| format!("{command:02X} {setting:02X}");
+            let extra = jabra::extra::Extra::ALL.into_iter().find(|e| {
+                let [command, setting] = e.rests_on().0.to_be_bytes();
+                code(command, setting) == told.code
+            });
+            let sent = jabra::guard::SENT
                 .iter()
-                .find(|s| format!("{:02X} {:02X}", s.command, s.setting) == told.code)?
-                .what
+                .find(|s| code(s.command, s.setting) == told.code);
+            sent.map(|s| s.what).or(extra.map(|e| e.what()))?
         }
         Family::Edifier => {
             edifier::guard::SENT

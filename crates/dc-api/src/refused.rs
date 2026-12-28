@@ -42,6 +42,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         name: _,
         model: _,
         identified: _,
+        listed_unnamed: _,
         class: _,
         brand: _,
         listening_modes: _,
@@ -63,6 +64,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         paired_hosts,
         touch_functions,
         nc_cycle,
+        listed,
         galaxy,
         pixel,
         nothing,
@@ -98,6 +100,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     one(paired_hosts, reason);
     one(touch_functions, reason);
     one(nc_cycle, reason);
+    for reading in listed.values_mut() {
+        one(reading, reason);
+    }
     if let Some(r) = galaxy {
         galaxy_readings(r, reason);
     }
@@ -571,6 +576,7 @@ fn jabra_readings(r: &mut JabraReadings, reason: &str) {
         in_ear_detection,
         auto_pause,
         reduce_wind,
+        extras,
     } = r;
     one(noise_mode, reason);
     one(hear_through_level, reason);
@@ -578,4 +584,7 @@ fn jabra_readings(r: &mut JabraReadings, reason: &str) {
     one(in_ear_detection, reason);
     one(auto_pause, reason);
     one(reduce_wind, reason);
+    for reading in extras.values_mut() {
+        one(reading, reason);
+    }
 }

@@ -10,7 +10,13 @@ use crate::input_devices::NOT_TRIED_START;
 
 /// The settings that can be changed on the model of `s` and that no real one was seen to take, from the protocol's own lists.
 /// Empty for a model with none, and for one no list knows.
-fn settings(s: &DeviceSnapshot) -> &'static [&'static str] {
+fn settings(s: &DeviceSnapshot) -> Vec<String> {
+    let mut all: Vec<_> = of_the_model(s).iter().map(|n| (*n).to_owned()).collect();
+    all.extend(crate::sony::listed_not_tried(s));
+    all
+}
+
+fn of_the_model(s: &DeviceSnapshot) -> &'static [&'static str] {
     // A Nothing or CMF name can stand for two product ids, so the id the device reported decides.
     let id = s.nothing.as_ref().and_then(|n| n.model_id.value());
     if let Some(id) = id.and_then(|text| u16::from_str_radix(text, 16).ok()) {
@@ -98,7 +104,7 @@ mod tests {
         for model in &galaxy::models::GALAXY_MODELS {
             let s = of(model.name, DeviceClass::Earbuds);
             for name in settings(&s) {
-                let feature = match *name {
+                let feature = match name.as_str() {
                     "equalizer" => GalaxyFeature::Eq,
                     "low latency" => GalaxyFeature::LowLatency,
                     "noise control cycle" => GalaxyFeature::NoiseCycle,

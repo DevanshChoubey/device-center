@@ -900,6 +900,10 @@ are not supported yet, and no values. The LinkBuds Clip has no Touch Controls ro
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
 
+**What the device lists itself** (2026-12-28). Scenes `sonyv2-own`, `sonyv2-own-wait`, `sonyv2-own-refused`, with the kit's rows only. New groups: "Music" (the codec as a value, "Adaptive volume"),
+"Ways of listening" (background music and its room, cinema, voice boost, less leakage; at most one is on, and the note under the card says so), "Touch and gestures" and "Calls"; "Battery" also has
+"Battery care" and "Power saving". A group is there only when the device lists something of it. A setting that nobody is known to have tried on the model is named in the line under the page.
+
 ## Edifier and Cambridge Audio settings (G138, G139)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/edifier.js`, `brands/cambridge.js`.
@@ -1167,6 +1171,9 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+**More settings of the Elite 8 Active** (2026-12-28). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
+"Calls" (own voice, sound, adaptive volume, answer, mute, reminder) and, in "Controls", when the earbuds turn off and what they say.
 
 ## Gaming headsets with a USB dongle (approved 2026-12-22 by the coordinator, under the owner's delegation, G152)
 

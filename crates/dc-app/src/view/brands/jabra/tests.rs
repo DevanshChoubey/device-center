@@ -3,6 +3,8 @@
 //! (`view::kit`), and each test names the scene it checks. What each model reads and changes is
 //! derived-doc: docs/jabra-id-audit.md, "Models", which names a source per model.
 
+use std::collections::BTreeMap;
+
 use dc_api::SettingsSupport;
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp, WriteState};
 
@@ -56,6 +58,7 @@ fn all() -> JabraReadings {
         in_ear_detection: live(true),
         auto_pause: live(false),
         reduce_wind: live(true),
+        extras: BTreeMap::new(),
     }
 }
 
@@ -317,6 +320,7 @@ fn nothing(reason: &str) -> JabraReadings {
         in_ear_detection: no(reason),
         auto_pause: no(reason),
         reduce_wind: no(reason),
+        extras: BTreeMap::new(),
     }
 }
 
@@ -355,6 +359,7 @@ fn before_and_without_an_answer() {
         in_ear_detection: Reading::Error(why.clone()),
         auto_pause: Reading::Error(why.clone()),
         reduce_wind: Reading::Error(why),
+        extras: BTreeMap::new(),
     };
     let mut s = device(ELITE_8, none(ReadError::NotReadYet));
     // Only just connected: the answers are still on their way.
@@ -370,4 +375,47 @@ fn every_jabra_device_has_a_page() {
     for model in [ELITE_8, "Jabra Elite 3", dc_api::jabra::FAMILY_LABEL] {
         assert!(has_page(&device(model, nothing("none"))), "{model}");
     }
+}
+
+// `jabra`: the groups of the settings with a few values. The words are dc-api's.
+#[test]
+fn the_settings_with_a_few_values_are_choices_and_switches() {
+    let mut r = all();
+    for extra in Extra::ALL {
+        r.extras.insert(extra, live(0));
+    }
+    r.extras.insert(Extra::Sidetone, live(9));
+    let (g, _) = groups(&device(ELITE_8, r));
+    let titles: Vec<_> = g.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["Noise control", "Sound", "Controls", "Calls", "Battery"]
+    );
+    let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
+    let choice = |title: &str| {
+        rows.iter()
+            .find_map(|r| match r {
+                Row::Choice(c) if c.title == title => Some(c),
+                Row::Choice(_)
+                | Row::Value(_)
+                | Row::ModeStrip(_)
+                | Row::Switch(_)
+                | Row::Slider(_)
+                | Row::Reason(_) => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        choice("Turn off when not used").write(3),
+        Some(Setting::Jabra(JabraSetting::Extra(Extra::SleepTimer, 3)))
+    );
+    // A value without a name is said, and is none of the choices.
+    let voice = choice("Hear your own voice in calls");
+    assert!(voice.options.iter().all(|o| !o.on));
+    assert_eq!(voice.notes.len(), 1);
+    assert!(rows.iter().any(|r| matches!(
+        r,
+        Row::Switch(s) if s.title == "Reminder while muted"
+            && s.write() == Some(Setting::Jabra(JabraSetting::Extra(Extra::MuteReminder, 1)))
+    )));
 }

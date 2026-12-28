@@ -64,7 +64,9 @@ pub(crate) fn settings_settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.voice_notifications)
                 || waiting(&s.paired_hosts)
                 || waiting(&s.touch_functions)
-                || waiting(&s.nc_cycle))
+                || waiting(&s.nc_cycle)
+                || s.listed.values().any(waiting)
+                || s.listed_unnamed)
         }
         LinkState::Connecting
         | LinkState::Reconnecting { .. }
@@ -350,7 +352,8 @@ fn jabra_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&j.equalizer)
         || waiting(&j.in_ear_detection)
         || waiting(&j.auto_pause)
-        || waiting(&j.reduce_wind))
+        || waiting(&j.reduce_wind)
+        || j.extras.values().any(waiting))
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
@@ -443,6 +446,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.voice_notifications)
         || pending(&s.touch_functions)
         || pending(&s.nc_cycle)
+        || s.listed.values().any(pending)
         || soundcore_pending(s)
         || bose_pending(s)
         || oppo_pending(s)
@@ -527,6 +531,7 @@ fn jabra_pending(s: &DeviceSnapshot) -> bool {
             || pending(&j.in_ear_detection)
             || pending(&j.auto_pause)
             || pending(&j.reduce_wind)
+            || j.extras.values().any(pending)
     })
 }
 

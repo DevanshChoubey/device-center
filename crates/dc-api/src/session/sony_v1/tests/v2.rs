@@ -23,6 +23,7 @@ mod firmware;
 mod hosts;
 mod listed;
 mod modes;
+mod own;
 mod power_off;
 mod silence;
 mod streams;

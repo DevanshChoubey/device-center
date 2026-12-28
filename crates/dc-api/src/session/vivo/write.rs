@@ -424,6 +424,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

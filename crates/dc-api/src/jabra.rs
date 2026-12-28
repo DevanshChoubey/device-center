@@ -8,8 +8,11 @@
 //! Battery, parts and firmware are in the generic [`DeviceSnapshot`] fields; every Sony field is
 //! `Unsupported`. This module is the only place a front end imports Jabra types from.
 
+use std::collections::BTreeMap;
+
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
+pub use dc_protocol::jabra::extra::Extra;
 pub use dc_protocol::jabra::messages::{EqPreset, Equalizer, HearThroughLevel, NoiseMode, Switch};
 use dc_protocol::jabra::models::{Access, NameOnly};
 pub use dc_protocol::jabra::models::{Body, JABRA_MODELS, JabraModel, model_by_name};
@@ -37,6 +40,9 @@ pub struct JabraReadings {
     pub auto_pause: Reading<WriteState<bool>>,
     /// Whether wind noise is reduced.
     pub reduce_wind: Reading<WriteState<bool>>,
+    /// The settings with a few fixed values, for a model that has them: the place of the value in [`extra_choices`].
+    #[serde(default)]
+    pub extras: BTreeMap<Extra, Reading<WriteState<u8>>>,
 }
 
 /// A setting a front end can ask a Jabra device to change.
@@ -50,6 +56,8 @@ pub enum JabraSetting {
     Equalizer(EqPreset),
     /// An on/off setting.
     Switch(Switch, bool),
+    /// A setting with a few fixed values: the place in [`extra_choices`].
+    Extra(Extra, u8),
 }
 
 impl JabraSetting {
@@ -61,6 +69,7 @@ impl JabraSetting {
             Self::HearThroughLevel(_) => JabraFeature::HearThroughLevel,
             Self::Equalizer(_) => JabraFeature::Equalizer,
             Self::Switch(switch, _) => JabraFeature::Switch(switch),
+            Self::Extra(extra, _) => JabraFeature::Extra(extra),
         }
     }
 }
@@ -76,6 +85,8 @@ pub enum JabraFeature {
     Equalizer,
     /// An on/off setting.
     Switch(Switch),
+    /// A setting with a few fixed values.
+    Extra(Extra),
 }
 
 impl JabraFeature {
@@ -89,7 +100,66 @@ impl JabraFeature {
             Self::Switch(Switch::InEarDetection) => "in-ear detection",
             Self::Switch(Switch::AutoPause) => "pause when taken out",
             Self::Switch(Switch::ReduceWind) => "wind noise reduction",
+            Self::Extra(_) => "this setting",
         }
+    }
+}
+
+/// The title of a setting with a few fixed values.
+#[must_use]
+pub const fn extra_title(extra: Extra) -> &'static str {
+    match extra {
+        Extra::HearThroughMusic => "Music during HearThrough",
+        Extra::OneEarbudHearThrough => "HearThrough with one earbud",
+        Extra::ButtonModes => "Noise control button",
+        Extra::Sidetone => "Hear your own voice in calls",
+        Extra::CallSound => "Sound of calls",
+        Extra::CallVolume => "Adaptive call volume",
+        Extra::AnswerByWearing => "Answer by putting an earbud in",
+        Extra::MuteByTakingOut => "Mute by taking an earbud out",
+        Extra::MuteReminder => "Reminder while muted",
+        Extra::SleepTimer => "Turn off when not used",
+        Extra::Announcements => "Announcements",
+    }
+}
+
+/// Its values in words, in the order of their places. One that is off or on has these two.
+#[must_use]
+pub const fn extra_choices(extra: Extra) -> &'static [&'static str] {
+    match extra {
+        Extra::HearThroughMusic => &["Plays on", "Muted"],
+        Extra::ButtonModes => &[
+            "All three",
+            "HearThrough and off",
+            "HearThrough and noise cancelling",
+        ],
+        Extra::Sidetone => &["Off", "1", "2", "3", "4", "5", "6"],
+        Extra::CallSound => &["Neutral", "Bass", "Treble"],
+        Extra::SleepTimer => &["Never", "15 minutes", "30 minutes", "1 hour", "2 hours"],
+        Extra::Announcements => &["Voice", "Tones", "None"],
+        Extra::OneEarbudHearThrough
+        | Extra::CallVolume
+        | Extra::AnswerByWearing
+        | Extra::MuteByTakingOut
+        | Extra::MuteReminder => &["Off", "On"],
+    }
+}
+
+/// Its name in the JSON of `dcx`, and with `-` for `_` in `dcx set`.
+#[must_use]
+pub const fn extra_key(extra: Extra) -> &'static str {
+    match extra {
+        Extra::HearThroughMusic => "hear_through_music",
+        Extra::OneEarbudHearThrough => "one_earbud_hear_through",
+        Extra::ButtonModes => "button_modes",
+        Extra::Sidetone => "sidetone",
+        Extra::CallSound => "call_sound",
+        Extra::CallVolume => "call_volume",
+        Extra::AnswerByWearing => "answer_by_wearing",
+        Extra::MuteByTakingOut => "mute_by_taking_out",
+        Extra::MuteReminder => "mute_reminder",
+        Extra::SleepTimer => "sleep_timer",
+        Extra::Announcements => "announcements",
     }
 }
 
@@ -132,11 +202,12 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             JabraFeature::NoiseMode => None,
             JabraFeature::HearThroughLevel => Some(LEVEL_NOT_SEEN),
             JabraFeature::Equalizer => Some(EQ_NOT_SEEN),
-            JabraFeature::Switch(_) => Some(SWITCH_NOT_SEEN),
+            JabraFeature::Switch(_) | JabraFeature::Extra(_) => Some(SWITCH_NOT_SEEN),
         },
         Access::Settings {
             hear_through_level,
             switches,
+            extras,
             ..
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
@@ -145,6 +216,9 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             | JabraFeature::HearThroughLevel
             | JabraFeature::Equalizer
             | JabraFeature::Switch(_) => None,
+            // All of them, or none.
+            JabraFeature::Extra(_) if extras.is_empty() => Some(SWITCH_NOT_SEEN),
+            JabraFeature::Extra(_) => None,
         },
     }
 }
@@ -238,6 +312,11 @@ impl JabraReadings {
             in_ear_detection: switch(Switch::InEarDetection),
             auto_pause: switch(Switch::AutoPause),
             reduce_wind: switch(Switch::ReduceWind),
+            extras: model
+                .extras()
+                .iter()
+                .map(|extra| (*extra, Reading::Error(why.clone())))
+                .collect(),
             noise_mode: Reading::Error(why.clone()),
             hear_through_level: if model.has_hear_through_level() {
                 Reading::Error(why.clone())
@@ -261,6 +340,7 @@ impl JabraReadings {
             in_ear_detection: unsupported(reason),
             auto_pause: unsupported(reason),
             reduce_wind: unsupported(reason),
+            extras: BTreeMap::new(),
         }
     }
 
@@ -289,6 +369,9 @@ impl JabraReadings {
         stale_write(&mut self.equalizer, since, end_writes);
         for switch in Switch::ALL {
             stale_write(self.switch_mut(switch), since, end_writes);
+        }
+        for reading in self.extras.values_mut() {
+            stale_write(reading, since, end_writes);
         }
     }
 }

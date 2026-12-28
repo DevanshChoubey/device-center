@@ -128,8 +128,8 @@ impl Script {
         self
     }
 
-    /// The first 90 ms of an Elite 8 Active link: 11 requests, the noise mode off, the level 3, no
-    /// equalizer gains and the on/off settings.
+    /// The first 94 ms of an Elite 8 Active link: 22 requests, the noise mode off, the level 3, no
+    /// equalizer gains, the on/off settings and those with a few values.
     fn elite_8() -> Self {
         Self::default()
             .ask(0, PRODUCT)
@@ -151,17 +151,42 @@ impl Script {
             .ask(70, CURVE)
             .answer(80, NEUTRAL)
             .switches(80)
+            .extras(83)
     }
 
-    /// The three on/off settings, asked in 9 ms: in-ear detection on, no pause, wind noise reduced.
+    /// The settings with a few values, 1 ms each, as a scan of a real one found them.
+    // provenance: observed, Kindleshard jabra-protocol-notes.md L407 (cb19218), firmware 4.6.0, read 2026-12-28.
+    fn extras(self, at: u32) -> Self {
+        (at..)
+            .zip([
+                ("13 76", "13 76 01"),
+                ("13 f0", "13 f0 00"),
+                ("13 bf", "13 bf 03 00 01 02"),
+                ("13 7c", "13 7c 00 00"),
+                ("13 15", "13 15 00"),
+                ("13 f1", "13 f1 01"),
+                ("13 91", "13 91 01 00"),
+                ("13 8f", "13 8f 00 00"),
+                ("13 1e", "13 1e 00"),
+                ("13 90", "13 90 06"),
+                ("13 3a", "13 3a 01"),
+            ])
+            .fold(self, |script, (at, (question, answer))| {
+                script
+                    .ask(at, question)
+                    .answer(at.checked_add(1).unwrap(), answer)
+            })
+    }
+
+    /// The three on/off settings, asked in 3 ms: in-ear detection on, no pause, wind noise reduced.
     fn switches(self, at: u32) -> Self {
         let after = |ms: u32| at.checked_add(ms).unwrap();
         self.ask(at, "13 92")
-            .answer(after(3), "13 92 01")
-            .ask(after(3), "13 8e")
-            .answer(after(6), "13 8e 00 00")
-            .ask(after(6), "13 ef 00")
-            .answer(after(9), "13 ef 00 01")
+            .answer(after(1), "13 92 01")
+            .ask(after(1), "13 8e")
+            .answer(after(2), "13 8e 00 00")
+            .ask(after(2), "13 ef 00")
+            .answer(after(3), "13 ef 00 01")
     }
 }
 
@@ -295,6 +320,43 @@ async fn the_on_off_settings_of_an_elite_8_active_are_read_and_changed() {
     assert_eq!(set(Switch::InEarDetection, false).await, CONFIRMED);
     assert_eq!(set(Switch::ReduceWind, false).await, CONFIRMED);
     assert_eq!(shown(), known([false, true, false]));
+    e.check();
+}
+
+// provenance: observed, the vendor's app wrote each of these to a real one and it was read back: Kindleshard
+// jabra-protocol-notes.md L274 and L347-L355 (cb19218). The order is ours.
+#[tokio::test(start_paused = true)]
+async fn the_settings_with_a_few_values_are_read_and_changed() {
+    let script = Script::elite_8()
+        .change(100, "13 7c 00 fd")
+        .taken(110)
+        .ask(110, "13 7c")
+        .answer(120, "13 7c 00 fd")
+        // Off keeps the level that was just reported.
+        .change(120, "13 7c 01 fd")
+        .taken(130)
+        .ask(130, "13 7c")
+        .answer(140, "13 7c 01 fd")
+        .change(140, "13 90 0c")
+        .taken(150)
+        .ask(150, "13 90")
+        .answer(160, "13 90 0c");
+    let e = connect(ELITE_8, script).await;
+    let shown = |extra| e.readings().extras[&extra].value().cloned();
+    let known = |place| Some(WriteState::Confirmed(place));
+    assert_eq!(
+        Extra::ALL.map(shown),
+        [0, 0, 0, 4, 0, 1, 0, 0, 0, 2, 0].map(known)
+    );
+    let set = |extra, place| e.set(Setting::Jabra(JabraSetting::Extra(extra, place)));
+    assert_eq!(set(Extra::Sidetone, 3).await, CONFIRMED);
+    assert_eq!(set(Extra::Sidetone, 0).await, CONFIRMED);
+    assert_eq!(set(Extra::SleepTimer, 3).await, CONFIRMED);
+    assert_eq!(shown(Extra::Sidetone), known(0));
+    assert_eq!(
+        set(Extra::SleepTimer, 5).await,
+        Err(ApiError::InvalidValue { what: "setting" })
+    );
     e.check();
 }
 
@@ -694,7 +756,8 @@ async fn an_old_value_asks_again_and_an_event_confirms_nothing() {
         .answer(1330, LEVEL_3)
         .ask(1330, CURVE)
         .answer(1340, NEUTRAL)
-        .switches(1340);
+        .switches(1340)
+        .extras(1343);
     let e = connect(ELITE_8, script).await;
     let (outcome, ()) = tokio::join!(e.set(SET_ANC), async {
         sleep(Duration::from_millis(500)).await;
@@ -772,7 +835,8 @@ async fn a_mode_changed_on_the_earbuds_is_read_a_moment_later() {
         .answer(820, LEVEL_3)
         .ask(820, CURVE)
         .answer(830, NEUTRAL)
-        .switches(830);
+        .switches(830)
+        .extras(833);
     let e = connect(ELITE_8, script).await;
     sleep(Duration::from_millis(650)).await;
     assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Off)));

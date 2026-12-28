@@ -189,6 +189,11 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::SpeakToChatConfig(v) => of("Speak-to-chat details", said(v)),
         Setting::TouchFunctions(v) => of("Touch controls", said(v)),
         Setting::NcCycle(v) => of("Noise control button", said(v)),
+        Setting::Listed(setting, value) => of(
+            crate::sony::listed_title(*setting),
+            crate::sony::listed_word(*setting, *value)
+                .map_or_else(|| value.to_string(), ToOwned::to_owned),
+        ),
         Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
         Setting::Nothing(s) => nothing(*s),
@@ -256,6 +261,12 @@ fn jabra(setting: JabraSetting) -> Words {
         JabraSetting::Switch(JabraSwitch::InEarDetection, on) => of("In-ear detection", on_off(on)),
         JabraSetting::Switch(JabraSwitch::AutoPause, on) => of("Pause when taken out", on_off(on)),
         JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(on)),
+        JabraSetting::Extra(extra, place) => of(
+            crate::jabra::extra_title(extra),
+            crate::jabra::extra_choices(extra)
+                .get(usize::from(place))
+                .map_or_else(|| place.to_string(), |word| (*word).to_owned()),
+        ),
     }
 }
 

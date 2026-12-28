@@ -9,6 +9,7 @@
 //! Bluetooth name decides, and the session then checks the product id before anything else. A
 //! device the owner renamed is not recognised.
 
+use super::extra::Extra;
 use super::messages::{NoiseMode, Switch};
 use crate::model::{DeviceFacts, SPP_UUID};
 use crate::wire::{Basis, Source};
@@ -62,6 +63,8 @@ pub enum Access {
         curve_alone: bool,
         /// The on/off settings that are read. Which of them can be changed is dc-api's answer.
         switches: &'static [Switch],
+        /// The settings with a few fixed values.
+        extras: &'static [Extra],
     },
 }
 
@@ -156,6 +159,15 @@ impl JabraModel {
         }
     }
 
+    /// The settings with a few fixed values that are read and can be changed.
+    #[must_use]
+    pub const fn extras(&self) -> &'static [Extra] {
+        match self.access {
+            Access::None(_) | Access::Reads | Access::Mode { .. } => &[],
+            Access::Settings { extras, .. } => extras,
+        }
+    }
+
     /// Whether the curve of a preset is sent although the device refused to turn the equalizer on.
     #[must_use]
     pub const fn takes_curve_alone(&self) -> bool {
@@ -204,6 +216,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
             hear_through_level: true,
             curve_alone: false,
             switches: &Switch::ALL,
+            extras: &Extra::ALL,
         },
     ),
     // undone37/EarCtl src/jabra.rs (8ea6751) changes the curve of a real one without that request.
@@ -214,6 +227,8 @@ pub static JABRA_MODELS: &[JabraModel] = &[
             hear_through_level: true,
             curve_alone: true,
             switches: &[Switch::AutoPause],
+            // The recordings are of an Elite 8 Active; no source for this model was read.
+            extras: &[],
         },
     ),
     // The question for the curve was seen answered by a real one (docs/jabra-id-audit.md).

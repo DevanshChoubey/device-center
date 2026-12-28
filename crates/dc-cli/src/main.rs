@@ -45,6 +45,7 @@ mod input_more;
 mod input_send;
 mod input_try;
 mod lights_all;
+mod listed;
 mod music;
 mod oppo;
 mod pair;
@@ -684,6 +685,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::TouchSensor { left, right } => touch_setting(s, *left, *right),
         Change::NoiseControlCycle { cycle } => Ok(Setting::NcCycle(cycle.cycle())),
+        Change::Listed { setting, value } => listed::change(*setting, value),
         Change::Galaxy(change) => change.setting(s),
         Change::Pixel { change } => change.setting(),
         Change::Nothing { change } => change.setting(s),
@@ -699,7 +701,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Vivo { change } => Ok(change.setting()),
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
-        Change::Jabra { change } => Ok(change.setting()),
+        Change::Jabra { change } => change.setting(),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -850,6 +852,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             confirmed(&s.touch_functions, |v| render::touch_functions(*v))
         }
         Setting::NcCycle(_) => confirmed(&s.nc_cycle, |v| render::nc_cycle(*v)),
+        Setting::Listed(setting, _) => match s.listed.get(&setting) {
+            Some(reading) => confirmed(reading, |v| listed::word(setting, *v)),
+            None => Err("the device does not list this setting".to_owned()),
+        },
         Setting::Galaxy(galaxy) => of_brand(s.galaxy.as_ref(), "Galaxy Buds", |r| {
             render_galaxy::confirmed_value(r, galaxy)
         }),

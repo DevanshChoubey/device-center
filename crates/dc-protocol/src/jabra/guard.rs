@@ -11,6 +11,7 @@
 
 use thiserror::Error;
 
+use super::extra::Extra;
 use super::frame::{Kind, assemble};
 use super::messages::{
     AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, EqPreset, FIRMWARE,
@@ -434,16 +435,34 @@ pub fn encode(sequence: u8, kind: Kind, command: u8, payload: &[u8]) -> Result<V
         return Err(Refusal::NeverSent(never.name));
     }
     let shown = setting.unwrap_or_default();
-    if !SENT
+    let extra = setting.filter(|_| command == CONFIG).and_then(Extra::of);
+    let extra = extra.filter(|_| matches!(kind, Kind::Read | Kind::Write));
+    let listed = SENT
         .iter()
-        .any(|s| s.kind == kind && s.command == command && Some(s.setting) == setting)
-    {
+        .any(|s| s.kind == kind && s.command == command && Some(s.setting) == setting);
+    if !listed && extra.is_none() {
         return Err(Refusal::NotListed(command, shown));
     }
-    if !may_carry(kind, command, payload) {
+    if !extra.map_or_else(
+        || may_carry(kind, command, payload),
+        |extra| extra_may_carry(extra, kind, payload),
+    ) {
         return Err(Refusal::Payload(command, shown));
     }
     assemble(sequence, kind, command, payload).ok_or(Refusal::Payload(command, shown))
+}
+
+/// Whether this asks for `extra`, or sets it to one of its values. What each rests on is beside it
+/// ([`Extra::rests_on`]).
+fn extra_may_carry(extra: Extra, kind: Kind, payload: &[u8]) -> bool {
+    match kind {
+        Kind::Read => payload.len() == 1,
+        Kind::Write => {
+            let kept = payload.get(1..).unwrap_or_default();
+            (0..extra.places()).any(|place| extra.change(place, kept).as_deref() == Some(payload))
+        }
+        Kind::Event | Kind::Reply => false,
+    }
 }
 
 /// Whether this is a payload this app builds.
@@ -525,15 +544,45 @@ mod tests {
                 (Kind::Read, 0x02, vec![0x03]),
                 (Kind::Read, 0x02, vec![0x11]),
                 (Kind::Read, 0x12, vec![0x02]),
+                (Kind::Read, 0x13, vec![0x15]),
+                (Kind::Read, 0x13, vec![0x1E]),
+                (Kind::Read, 0x13, vec![0x3A]),
+                (Kind::Read, 0x13, vec![0x76]),
+                (Kind::Read, 0x13, vec![0x7C]),
                 (Kind::Read, 0x13, vec![0x7D, 0x00]),
                 (Kind::Read, 0x13, vec![0x8E]),
+                (Kind::Read, 0x13, vec![0x8F]),
+                (Kind::Read, 0x13, vec![0x90]),
+                (Kind::Read, 0x13, vec![0x91]),
                 (Kind::Read, 0x13, vec![0x92]),
                 (Kind::Read, 0x13, vec![0xBE, 0x01]),
                 (Kind::Read, 0x13, vec![0xBE, 0x02]),
+                (Kind::Read, 0x13, vec![0xBF]),
                 (Kind::Read, 0x13, vec![0xEF, 0x00]),
+                (Kind::Read, 0x13, vec![0xF0]),
+                (Kind::Read, 0x13, vec![0xF1]),
+                (Kind::Write, 0x13, vec![0x15, 0x00]),
+                (Kind::Write, 0x13, vec![0x15, 0x01]),
+                (Kind::Write, 0x13, vec![0x15, 0x02]),
+                (Kind::Write, 0x13, vec![0x1E, 0x00]),
+                (Kind::Write, 0x13, vec![0x1E, 0x14]),
+                (Kind::Write, 0x13, vec![0x3A, 0x00]),
+                (Kind::Write, 0x13, vec![0x3A, 0x01]),
+                (Kind::Write, 0x13, vec![0x3A, 0x02]),
+                (Kind::Write, 0x13, vec![0x76, 0x01]),
+                (Kind::Write, 0x13, vec![0x76, 0x02]),
                 (Kind::Write, 0x13, vec![0x7E, 0x01]),
+                (Kind::Write, 0x13, vec![0x90, 0x00]),
+                (Kind::Write, 0x13, vec![0x90, 0x03]),
+                (Kind::Write, 0x13, vec![0x90, 0x06]),
+                (Kind::Write, 0x13, vec![0x90, 0x0C]),
+                (Kind::Write, 0x13, vec![0x90, 0x18]),
                 (Kind::Write, 0x13, vec![0x92, 0x00]),
                 (Kind::Write, 0x13, vec![0x92, 0x01]),
+                (Kind::Write, 0x13, vec![0xF0, 0x00]),
+                (Kind::Write, 0x13, vec![0xF0, 0x01]),
+                (Kind::Write, 0x13, vec![0xF1, 0x00]),
+                (Kind::Write, 0x13, vec![0xF1, 0x01]),
             ]
         );
     }
@@ -582,10 +631,16 @@ mod tests {
         ] {
             assert!(write(CONFIG, payload).is_err(), "{payload:02x?}");
         }
-        // auto-answer, auto-mute, sidetone and the sleep timer are on no list
-        for setting in [0x91, 0x8F, 0x7C, 0x90] {
+        // Auto-answer, sidetone and the sleep timer were on no list until 2026-12-28. The vendor's app was recorded writing them
+        // to a real pair (`Extra`), in another form than this, which stays refused.
+        for setting in [0x91, 0x90] {
             assert!(write(CONFIG, &[setting, 0, 1]).is_err());
         }
+        assert!(write(CONFIG, &[0x8F, 1, 1]).is_err());
+        assert!(
+            write(CONFIG, &[0x7C, 0, 1]).is_err(),
+            "a level the app has not"
+        );
         assert!(write(DEVICE, &[EVENTS, 0, 0, 2, 0x96]).is_ok());
         assert!(write(DEVICE, &[EVENTS, 0xFF, 0xFF, 0xFF, 0xFF]).is_err());
         for preset in EqPreset::ALL {

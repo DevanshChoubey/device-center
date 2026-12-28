@@ -7,11 +7,115 @@
 
 use dc_core::{Brand, Freshness, Reading};
 use dc_protocol::sony::firmware::noise_control_fault;
+use dc_protocol::sony::listed::Listed;
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::sony::v1::{MessageError, READ_ONLY_MODEL, Request};
 use dc_protocol::sony::v2;
 
 use crate::{AutoPowerOff, DeviceSnapshot, PowerOffTime, SettingsSupport};
+
+/// The name of a setting the device lists itself, as the pages and `dcx` show it.
+#[must_use]
+pub const fn listed_title(setting: Listed) -> &'static str {
+    match setting {
+        Listed::Codec => "Codec",
+        Listed::TouchPanel => "Touch controls",
+        Listed::VoiceInCalls => "Hear your own voice in calls",
+        Listed::TapSensitivity => "Tap sensitivity",
+        Listed::HeadGestures => "Head gestures",
+        Listed::AdaptiveVolume => "Adaptive volume",
+        Listed::Vibration => "Vibration",
+        Listed::BatteryCare => "Battery care",
+        Listed::PowerSaving => "Power saving",
+        Listed::BackgroundMusic => "Background music",
+        Listed::RoomSize => "Room",
+        Listed::Cinema => "Cinema",
+        Listed::VoiceBoost => "Voice boost",
+        Listed::LessLeakage => "Less sound for others",
+    }
+}
+
+/// The name of `setting` in the JSON of `dcx` and in `dcx set <device> listed`, with `-` for `_`.
+#[must_use]
+pub const fn listed_key(setting: Listed) -> &'static str {
+    match setting {
+        Listed::Codec => "codec_in_use",
+        Listed::TouchPanel => "touch_controls",
+        Listed::VoiceInCalls => "voice_in_calls",
+        Listed::TapSensitivity => "tap_sensitivity",
+        Listed::HeadGestures => "head_gestures",
+        Listed::AdaptiveVolume => "adaptive_volume",
+        Listed::Vibration => "vibration",
+        Listed::BatteryCare => "battery_care",
+        Listed::PowerSaving => "power_saving",
+        Listed::BackgroundMusic => "background_music",
+        Listed::RoomSize => "room",
+        Listed::Cinema => "cinema",
+        Listed::VoiceBoost => "voice_boost",
+        Listed::LessLeakage => "less_leakage",
+    }
+}
+
+/// The values of `setting` that can be chosen, with their words; empty for what is only shown.
+#[must_use]
+pub const fn listed_choices(setting: Listed) -> &'static [(&'static str, u8)] {
+    match setting {
+        Listed::Codec => &[],
+        Listed::RoomSize => &[("Small", 0), ("Medium", 1), ("Large", 2)],
+        Listed::TapSensitivity => &[("Low", 0), ("High", 1)],
+        Listed::TouchPanel
+        | Listed::VoiceInCalls
+        | Listed::HeadGestures
+        | Listed::AdaptiveVolume
+        | Listed::Vibration
+        | Listed::BatteryCare
+        | Listed::PowerSaving
+        | Listed::BackgroundMusic
+        | Listed::Cinema
+        | Listed::VoiceBoost
+        | Listed::LessLeakage => &[("Off", 0), ("On", 1)],
+    }
+}
+
+/// `value` of `setting` in words; `None` for one no source names.
+// derived-doc: mos9527 ProtocolV2T1.hpp, `AudioCodec` (Sony's app), 04fedecb, read 2026-12-28.
+#[must_use]
+pub fn listed_word(setting: Listed, value: u8) -> Option<&'static str> {
+    if setting != Listed::Codec {
+        return listed_choices(setting)
+            .iter()
+            .find(|(_, v)| *v == value)
+            .map(|(word, _)| *word);
+    }
+    match value {
+        0x00 => Some("None yet"),
+        0x01 => Some("SBC"),
+        0x02 => Some("AAC"),
+        0x10 => Some("LDAC"),
+        0x20 => Some("aptX"),
+        0x21 => Some("aptX HD"),
+        0x30 => Some("LC3"),
+        0xFF => Some("Another one"),
+        _ => None,
+    }
+}
+
+/// The settings the device lists itself that can be changed on it and that nobody is on record to have used on this model.
+pub(crate) fn listed_not_tried(s: &DeviceSnapshot) -> Vec<String> {
+    let model = s.model.unwrap_or_default();
+    s.listed
+        .keys()
+        .filter(|l| !listed_choices(**l).is_empty() && !l.seen_on(model))
+        .map(|l| {
+            let mut title = listed_title(*l).to_owned();
+            // Inside a sentence.
+            if let Some(first) = title.get_mut(..1) {
+                first.make_ascii_lowercase();
+            }
+            title
+        })
+        .collect()
+}
 
 /// The settings of a Sony model, as its table entry lists them. A setting the model lacks has no
 /// place on a page; one it has and the device did not give says why in its reading.
@@ -225,6 +329,18 @@ mod tests {
         assert!(!wf4.speak_to_chat && !wf4.speak_to_chat_config && !wf4.voice_notifications);
         assert!(wf4.auto_power_off && wf4.pause_when_taken_off);
         assert_eq!(settings_of("Galaxy Buds Pro"), None);
+    }
+
+    #[test]
+    fn every_value_that_can_be_set_has_a_word() {
+        for setting in Listed::ALL {
+            let values: Vec<_> = listed_choices(setting).iter().map(|(_, v)| *v).collect();
+            assert_eq!(values, setting.values(), "{setting:?}");
+            assert!(!listed_title(setting).is_empty());
+        }
+        assert_eq!(listed_word(Listed::Codec, 0x10), Some("LDAC"));
+        assert_eq!(listed_word(Listed::Codec, 0x11), None);
+        assert_eq!(listed_word(Listed::RoomSize, 2), Some("Large"));
     }
 
     // provenance: ours (rule H2), docs/sony-id-audit.md: the ten-band write has two sources on

@@ -296,6 +296,31 @@ test fails for a setting without one. **Nobody is known to have tried these on t
 The ten-band equalizer (WH-1000XM6, WF-1000XM6, WH-1000XM4C), and the equalizer and DSEE of the WH-1000XM4C and WH-CH520, are offered only when
 the device lists them.
 
+### Settings the device lists itself, 2026-12-28
+
+These need no row in the table of models. Sony's app shows what the headphones list, each function with a command of its own, and so does Device Center: a setting whose
+function id is not in the device's first list is neither asked for nor sent. The source is **official**: mos9527/SonyHeadphonesClient (MIT) `04fedec`,
+`libmdr/include/mdr/Generated/ProtocolV2T1.hpp`, which is made from the message classes of Sony's app Sound Connect for iOS (`tooling/ida/generated/inventory.json` names the file it
+was made from). `sony/listed.rs` has the commands and `Listed::rests_on` the place of each. Real answers are in its tests: a WF-1000XM5 (firmware 6.1.0) and a LinkBuds Clip (2.0.3), both recorded there.
+
+| setting | function | asked | changed | values |
+| :--- | :--- | :--- | :--- | :--- |
+| Codec | `12` | `12 02` | no | Sony's number of the codec |
+| Touch panel, own voice in calls, tap sensitivity | `D1` to `D4`, by the name the device gives | `D0 slot 01`, then `D6 slot` | `D8 slot 00 v` or `D8 slot 01 v` | off, on; low, high |
+| Head gestures | `FF` | `F6 0F` | `F8 0F v` | off, on |
+| Adaptive volume | `FA` | `F6 0A` | `F8 0A v` | off, on |
+| Vibration | `F0` | `F6 00` | `F8 00 v` | off, on |
+| Battery care | `2C` | `26 0C` | `28 0C v` | off, on |
+| Power saving | `26` | `26 06` | `28 06 v` | off, on |
+| Background music and its room | `E4` or `EB`, with `E6` | `E6 03` or `E6 09` | `E8 03 on room` or `E8 09 on room` | off, on; small, medium, large |
+| Cinema, voice boost, less leakage | `E5`, `E8`, `E9`, with `E6` | `E6 04`, `06`, `07` | `E8` and the same | off, on |
+
+- On the wire `00` is on and `01` is off, for every switch here (`v`, `on`).
+- The device says whether a way of listening can be used now, and one that cannot is not sent: a WH-1000XM6 restarted when background music was turned on while it said no (mos9527 issue 76).
+- `MULTIPOINT_SETTING`, a fourth name of a general setting, is left out: it changes which devices are connected. A name we do not know is left out too.
+- Who used which of them on a real one is in `Listed::seen_on`. For the rest the app and `dcx` say that nobody is known to have tried it.
+- Only on protocol v2. The touch panel of the older protocol (recorded on a WH-1000XM3) is not built.
+
 ## Disabled: no second source, or the sources disagree
 
 These are built by BudsLink but their bytes have no agreeing second source. They are refused before
@@ -330,7 +355,7 @@ and three more: the LinkBuds Clip (read only), the WH-1000XM4C and, since 2026-1
 batteries (left, right, case), firmware, ten-band equalizer, DSEE, paired hosts and touch functions
 in layouts this app already reads. A touch function code `46` is shown as unknown. Voice
 notifications are off as on every v2 model. Its listening modes (background music, voice boost,
-sound leakage reduction) are not read.
+sound leakage reduction) are read since 2026-12-28, as the device lists them.
 
 **Known, not added.** LinkBuds Open (WF-L910): mos9527 `docs/device-support` reports it working on
 firmware 1.4.1 but publishes no capture, and does not say how many bands its equalizer has. It keeps

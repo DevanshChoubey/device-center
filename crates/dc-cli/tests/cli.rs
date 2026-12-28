@@ -3409,14 +3409,16 @@ fn jabra_status_and_noise_control() {
         ("In-ear detection", "On  read "),
         ("Pause when taken out", "Off  read "),
         ("Wind noise reduction", "On  read "),
+        ("Hear your own voice in calls", "4  read "),
+        ("Turn off when not used", "30 minutes  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     assert!(!text.contains("Listening mode"), "{text}");
 
-    let change = "301 out 04 09 0c 88 13 be 01 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
-                  310 out 04 09 0d 47 13 be 01\n320 in 09 04 0d c7 13 be 01\n";
+    let change = "301 out 04 09 17 88 13 be 01 01\n310 in 09 04 17 ca ff 04 09 17 88 13\n\
+                  310 out 04 09 18 47 13 be 01\n320 in 09 04 18 c7 13 be 01\n";
     let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let set = ["set", name, "jabra", "noise-control", "off"];
     let mut args = vec!["--replay", path(&fixture)];
@@ -3427,8 +3429,8 @@ fn jabra_status_and_noise_control() {
     assert!(text.contains("Confirmed"), "{text}");
 
     // the same notes, L339-L346: the pause, written and read back
-    let change = "301 out 04 09 0c 88 13 8e 00 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
-                  310 out 04 09 0d 46 13 8e\n320 in 09 04 0d c8 13 8e 00 01\n";
+    let change = "301 out 04 09 17 88 13 8e 00 01\n310 in 09 04 17 ca ff 04 09 17 88 13\n\
+                  310 out 04 09 18 46 13 8e\n320 in 09 04 18 c8 13 8e 00 01\n";
     let fixture = env.fixture("pause.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let out = env.run(&[
         "--replay",

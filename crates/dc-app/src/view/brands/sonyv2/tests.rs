@@ -773,3 +773,46 @@ fn the_linkbuds_clip_shows_its_equalizer_and_dsee() {
         ["Equalizer", "Enhancements", "Voice notifications"]
     );
 }
+
+// Scene sonyv2-own: what the device lists itself has a row, and nothing else does.
+#[test]
+fn what_the_device_lists_has_rows_of_its_own() {
+    let mut s = device("WF-1000XM5", DeviceClass::Earbuds);
+    let before = titles(&s);
+    for (setting, value) in [
+        (Listed::Codec, 0x10),
+        (Listed::BackgroundMusic, 1),
+        (Listed::RoomSize, 1),
+        (Listed::Cinema, 0),
+        (Listed::TapSensitivity, 0),
+        (Listed::HeadGestures, 0),
+        (Listed::BatteryCare, 0),
+    ] {
+        s.listed.insert(setting, live(value));
+    }
+    let new: Vec<_> = titles(&s)
+        .into_iter()
+        .filter(|t| !before.contains(t))
+        .collect();
+    assert_eq!(new, [MUSIC, WAYS, TOUCH]);
+    let rows = rows(&s);
+    let nod = switch(&rows, "Head gestures");
+    assert_eq!(nod.write(), Some(Setting::Listed(Listed::HeadGestures, 1)));
+    let room = choice(&rows, "Room");
+    assert_eq!(
+        room.options
+            .iter()
+            .map(|o| (&*o.label, o.on))
+            .collect::<Vec<_>>(),
+        [("Small", false), ("Medium", true), ("Large", false)]
+    );
+    assert!(rows.iter().any(|r| matches!(r, Row::Value(v)
+        if v.title == "Codec" && v.value.as_deref() == Some("LDAC"))));
+    // The group that is there already takes the row.
+    let battery: Vec<_> = groups(&s)
+        .into_iter()
+        .filter(|g| g.title == BATTERY)
+        .collect();
+    assert_eq!(battery.len(), 1);
+    assert_eq!(battery[0].rows.len(), 2);
+}

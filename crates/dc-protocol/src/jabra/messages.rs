@@ -8,6 +8,7 @@
 //! An answer to a noise question does not say which question it answers, so an answer is read
 //! together with its request ([`answer`]); the session matches the two by sequence number.
 
+use super::extra::{Extra, Unknown};
 use super::frame::{Frame, Kind};
 use super::guard::{Refusal, encode};
 
@@ -297,6 +298,17 @@ pub enum Request {
     Switch(Switch),
     /// Change an on/off setting.
     SetSwitch(Switch, bool),
+    /// Ask a setting with a few fixed values.
+    Extra(Extra),
+    /// Change it to the value at this place.
+    SetExtra {
+        /// The setting.
+        extra: Extra,
+        /// The place of the value.
+        place: u8,
+        /// The level of the own voice as last reported, which goes with [`Extra::Sidetone`] when it is turned off.
+        level: Option<u8>,
+    },
     /// Change the noise mode.
     SetMode(NoiseMode),
     /// Change the `HearThrough` level.
@@ -332,6 +344,20 @@ impl Request {
             Self::Equalizer => (Kind::Read, CONFIG, vec![CURVE, 0]),
             Self::Switch(switch) => (Kind::Read, CONFIG, switch.question()),
             Self::SetSwitch(switch, on) => (Kind::Write, CONFIG, switch.change(on)),
+            Self::Extra(extra) => (Kind::Read, CONFIG, vec![extra.byte()]),
+            // Without the bytes it needs the payload is empty, which the guard refuses.
+            Self::SetExtra {
+                extra,
+                place,
+                level,
+            } => {
+                let kept: &[u8] = match level {
+                    Some(level) => &[0, level],
+                    None => &[],
+                };
+                let payload = extra.change(place, kept).unwrap_or_default();
+                (Kind::Write, CONFIG, payload)
+            }
             Self::SetMode(mode) => (Kind::Write, CONFIG, vec![NOISE, MODE, mode.byte()]),
             Self::SetLevel(level) => (Kind::Write, CONFIG, vec![NOISE, LEVEL, level.byte()]),
             Self::EqualizerOn => (Kind::Write, CONFIG, vec![CURVE_ON, 1]),
@@ -399,6 +425,15 @@ pub enum Value {
     Equalizer(Equalizer),
     /// An on/off setting.
     Switch(Switch, Result<bool, u8>),
+    /// A setting with a few fixed values.
+    Extra {
+        /// Which one.
+        extra: Extra,
+        /// The place of its value, or what the answer had instead.
+        place: Result<u8, Unknown>,
+        /// The last byte of the answer: the level of the own voice, for [`Extra::Sidetone`].
+        last: Option<u8>,
+    },
     /// An answer of another length or layout; the length of its payload.
     Malformed(usize),
 }
@@ -455,6 +490,11 @@ fn value(request: Request, rest: &[u8]) -> Value {
         (Request::Mode, [byte]) => Value::Mode(NoiseMode::of(*byte).ok_or(*byte)),
         (Request::Level, [byte]) => Value::Level(HearThroughLevel::of(*byte).ok_or(*byte)),
         (Request::Switch(switch), _) => switch.value(rest),
+        (Request::Extra(extra), _) => Value::Extra {
+            extra,
+            place: extra.place(rest),
+            last: rest.last().copied(),
+        },
         (Request::Equalizer, _) => {
             gains(rest).map_or(malformed, |g| Value::Equalizer(Equalizer::of(g)))
         }
@@ -465,6 +505,7 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::Mode
             | Request::Level
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn

@@ -1,5 +1,6 @@
 //! What a front end sees of a device: one snapshot with every reading and its freshness.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 pub use crate::gfps_snapshot::{AncState, GfpsReadings, GfpsSetting};
@@ -20,6 +21,7 @@ pub use crate::galaxy_snapshot::{
 };
 use dc_protocol::model::SonyCaps;
 pub use dc_protocol::model::{NcCycle, TouchFunction};
+pub use dc_protocol::sony::listed::Listed;
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
@@ -195,6 +197,13 @@ pub struct DeviceSnapshot {
     pub touch_functions: Reading<WriteState<TouchFunctions>>,
     /// The modes the noise control steps through (Sony protocol v2).
     pub nc_cycle: Reading<WriteState<NcCycle>>,
+    /// The settings a Sony protocol v2 device lists itself, with their values as [`crate::sony::words`] names them.
+    /// Empty on every other device, and until the device has said what it has.
+    #[serde(default)]
+    pub listed: BTreeMap<Listed, Reading<WriteState<u8>>>,
+    /// The device has settings it has not named yet, so [`Self::listed`] may still get more.
+    #[serde(default)]
+    pub listed_unnamed: bool,
     /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
@@ -314,6 +323,9 @@ impl DeviceSnapshot {
         stale_write(&mut self.voice_notifications, since, end_writes);
         stale_write(&mut self.touch_functions, since, end_writes);
         stale_write(&mut self.nc_cycle, since, end_writes);
+        for reading in self.listed.values_mut() {
+            stale_write(reading, since, end_writes);
+        }
         self.stale_families(since, end_writes);
     }
 
@@ -425,6 +437,8 @@ impl DeviceSnapshot {
             paired_hosts: Reading::Error(ReadError::NotConnected),
             touch_functions: Reading::Error(ReadError::NotConnected),
             nc_cycle: Reading::Error(ReadError::NotConnected),
+            listed: BTreeMap::new(),
+            listed_unnamed: false,
             galaxy: None,
             pixel: None,
             nothing: None,
@@ -516,6 +530,8 @@ pub enum Setting {
     TouchFunctions(TouchFunctions),
     /// Set the modes the noise control steps through (Sony protocol v2).
     NcCycle(NcCycle),
+    /// Change a setting a Sony protocol v2 device lists itself to one of its values ([`crate::sony::words`]).
+    Listed(Listed, u8),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
     /// A Pixel Buds setting; only a Pixel Buds session accepts it.

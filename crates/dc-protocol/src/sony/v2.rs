@@ -10,6 +10,7 @@
 
 use super::frame::MessageType;
 use super::guard::{Dialect, check};
+use super::listed;
 use super::v1::{
     AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
     NcAsmSetting, PairedHostRaw, PowerOffTime, READ_ONLY_MODEL, Request, Speak2ChatSensitivity,
@@ -269,6 +270,8 @@ pub struct Context {
     pub voice: VoiceListing,
     /// The adaptive-ambient bytes the device last reported on this link; see [`AdaptiveAmbient`].
     pub adaptive: Option<AdaptiveAmbient>,
+    /// The settings the device lists itself.
+    pub own: listed::ListedSettings,
 }
 
 /// The two bytes that end a noise-control message of the adaptive-ambient type (`0x19`): whether
@@ -323,6 +326,7 @@ impl Default for Context {
             ten_bands: false,
             voice: VoiceListing::NotOnModel,
             adaptive: None,
+            own: listed::ListedSettings::default(),
         }
     }
 }
@@ -446,6 +450,7 @@ impl Context {
             ten_bands: false,
             voice: VoiceListing::NotOnModel,
             adaptive: None,
+            own: listed::ListedSettings::from_support(t1),
         }
     }
 
@@ -548,7 +553,10 @@ pub(super) fn build_unguarded(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
-    request.check_writable(caps)?;
+    // What the device lists itself does not go by the model's table.
+    if !matches!(request, Request::SetListed(..)) {
+        request.check_writable(caps)?;
+    }
     check_listed(request, caps, context)?;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
@@ -632,6 +640,10 @@ pub(super) fn build_unguarded(
             Ok(vec![OP_GET_NC_ASM, NC_BUTTON])
         }
         Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
+        Request::Listed(setting) => context.own.get(*setting),
+        Request::SetListed(setting, value) => context.own.set(*setting, *value),
+        Request::GeneralName(slot) => Ok(listed::ListedSettings::ask_name(*slot)),
+        Request::ListedAvailable(setting) => context.own.ask_available(*setting),
     }
 }
 
@@ -963,7 +975,11 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::TouchFunctions
         | Request::SetTouchFunctions { .. }
         | Request::NcCycle
-        | Request::SetNcCycle(_) => MessageType::Command1,
+        | Request::SetNcCycle(_)
+        | Request::Listed(_)
+        | Request::SetListed(_, _)
+        | Request::GeneralName(_)
+        | Request::ListedAvailable(_) => MessageType::Command1,
     }
 }
 
@@ -982,6 +998,9 @@ pub fn decode(
     let Some((&opcode, _)) = payload.split_first() else {
         return Err(MessageError::Empty);
     };
+    if let Some(own) = context.own.decode(kind, payload) {
+        return own;
+    }
     match kind {
         MessageType::Command1 => match opcode {
             OP_RET_PROTOCOL_INFO => decode_protocol_info(payload),

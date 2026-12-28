@@ -9,6 +9,18 @@ const JABRA = {
     options: [["neutral", "Neutral"], ["bass", "Bass boost"], ["smooth", "Smooth"], ["speech", "Speech"], ["treble", "Treble boost"], ["energize", "Energize"]],
     words: v => ({ custom: "custom curve", neutral: "Neutral", bass: "Bass boost", smooth: "Smooth", speech: "Speech", treble: "Treble boost", energize: "Energize" })[v] }),
   pause: () => ({ type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }),
+  /* The settings with a few values that a recording of a real Elite 8 Active has (2026-12-28). */
+  pick: (key, title, value, options, sub) => ({ type: "choice", key, title, sub, value, options: options.map(o => [o]) }),
+  sw: (key, title, value, sub) => ({ type: "switch", key, title, sub, value }),
+  press: () => [JABRA.pick("cycle", "Noise control button", "All three", ["All three", "HearThrough and off", "HearThrough and noise cancelling"], "What a press of the button goes through"),
+    JABRA.sw("one", "HearThrough with one earbud", "off", "Turns on by itself while you wear only one"),
+    JABRA.pick("music", "Music during HearThrough", "Plays on", ["Plays on", "Muted"]), JABRA.pick("say", "Announcements", "Voice", ["Voice", "Tones", "None"])],
+  calls: () => ({ title: "Calls", rows: [JABRA.pick("side", "Hear your own voice in calls", "4", ["Off", "1", "2", "3", "4", "5", "6"]),
+    JABRA.pick("callsound", "Sound of calls", "Neutral", ["Neutral", "Bass", "Treble"]),
+    JABRA.sw("callvol", "Adaptive call volume", "on", "Follows the noise around you, so calls can get louder by themselves"),
+    JABRA.sw("answer", "Answer by putting an earbud in", "off", "Needs in-ear detection"), JABRA.sw("mute", "Mute by taking an earbud out", "off", "Needs in-ear detection"),
+    JABRA.sw("remind", "Reminder while muted", "off")] }),
+  battery: () => ({ title: "Battery", rows: [JABRA.pick("sleep", "Turn off when not used", "30 minutes", ["Never", "15 minutes", "30 minutes", "1 hour", "2 hours"])] }),
   EQ_NOTE: "The earbuds do not say whether their equalizer is on."
 };
 KIT.brand({
@@ -20,7 +32,7 @@ KIT.brand({
         { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
         { title: "Controls", rows: [
           { type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" },
-          JABRA.pause()] }] }) },
+          JABRA.pause(), ...JABRA.press()] }, JABRA.calls(), JABRA.battery()] }) },
     { id: "jabra10", name: "Office Buds", model: "Jabra Elite 10", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
         { title: "Noise control", rows: [JABRA.modes("hear"), JABRA.level()] },
@@ -43,6 +55,7 @@ KIT.brand({
   ],
   scenes: {
     "jabra": ["Elite 8 Active", { dev: "jabra" }],
+    "jabra-extras-wait": ["One of the settings with a few values waiting", { dev: "jabra", f: { side: "4>Off" } }],
     "jabra-wait": ["Mode waiting", { dev: "jabra", f: { nc: "nc>hear" } }],
     "jabra-failed": ["Mode not confirmed", { dev: "jabra", f: { nc: "nc!off" } }],
     "jabra-level-wait": ["Level waiting", { dev: "jabra", f: { level: "3>4" } }],

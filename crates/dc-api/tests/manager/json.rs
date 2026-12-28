@@ -661,7 +661,9 @@ async fn jabra_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control hear_through_level \
-         equalizer in_ear_detection auto_pause reduce_wind",
+         equalizer in_ear_detection auto_pause reduce_wind hear_through_music one_earbud_hear_through \
+         button_modes sidetone call_sound call_volume answer_by_wearing mute_by_taking_out mute_reminder \
+         sleep_timer announcements",
     );
     assert_values(
         &r,
@@ -677,6 +679,17 @@ async fn jabra_readings() {
             "in_ear_detection": true,
             "auto_pause": false,
             "reduce_wind": true,
+            "hear_through_music": "plays on",
+            "one_earbud_hear_through": false,
+            "button_modes": "all three",
+            "sidetone": "4",
+            "call_sound": "neutral",
+            "call_volume": true,
+            "answer_by_wearing": false,
+            "mute_by_taking_out": false,
+            "mute_reminder": false,
+            "sleep_timer": "30 minutes",
+            "announcements": "voice",
         }),
     );
 }

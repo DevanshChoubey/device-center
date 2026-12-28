@@ -315,7 +315,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out, wind noise, and eleven smaller settings (own voice in calls, sound and volume of calls, answer and mute by wearing, noise control button, sleep timer, announcements and others) in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx`; case battery and firmware shown |
 | Earbuds | Jabra | Elite Active 75t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G146) and `dcx`; case battery, firmware and equalizer shown only |
@@ -405,6 +405,9 @@ columns of the others are empty, apart from a note on three models):
   reported its adaptive ambient setting. Every other device that lists this type shows it.
 - **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N and WI-C100, when the
   device's own list names them. The other v2 models do not show them.
+- **What the device lists itself** (protocol v2, since 2026-12-28): the codec in use, touch controls, own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration,
+  battery care, power saving, and the ways of listening (background music with its room, cinema, voice boost, less leakage). Each is there only when the device names it, on any model but the
+  LinkBuds Clip, which only shows them. Not tried by us; the app and `dcx` name those that nobody is known to have tried on the model ([sony-id-audit.md](sony-id-audit.md)).
 - **Power-off timer:** the WF-C700N and WH-CH720N show it and cannot change it yet; one project alone has the command
   ([sony-id-audit.md](sony-id-audit.md)). The WH-1000XM3 and WH-XB900N take Off, 5 minutes, 30 minutes, 1 hour and
   3 hours.

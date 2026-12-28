@@ -5,8 +5,8 @@ Every frame the Jabra port sends or reads, with its sources. Written 2026-12-21.
 the authority and their tests check them.
 
 **Result.** Six models are read: Elite 8 Active, Elite 10, Elite Active 75t, Elite 85t, Evolve2 55 and Elite 7 Active. On the first two the
-noise mode, the equalizer preset, the HearThrough level and the pause when an earbud is taken out can be changed, and on the Elite 8 Active in-ear detection and wind noise too. On the Elite Active 75t, the Elite 85t
-and the Evolve2 55 the noise mode can be changed, and on the Elite 85t the equalizer preset. What each change since 2026-12-25 rests on is in `BASES`, with its kind, and a test fails without it. 27 more
+noise mode, the equalizer preset, the HearThrough level and the pause when an earbud is taken out can be changed, and on the Elite 8 Active in-ear detection, wind noise and eleven smaller settings too. On the Elite Active 75t, the Elite 85t
+and the Evolve2 55 the noise mode can be changed, and on the Elite 85t the equalizer preset. What each change since 2026-12-25 rests on is in `BASES` and `Extra::rests_on`, with its kind, and a test fails without it. 27 more
 models are recognised by name and are sent nothing. The owner has no Jabra device, and nothing here has been tried on
 a real device by us.
 
@@ -98,6 +98,27 @@ and macOS takes one record: which one they get is not known.
 | `13` change wind noise reduction | `EF 00`, 0 or 1 | acknowledgement | K L255-L264 (read back) |
 | `13` ask wind noise reduction | `EF 00` (without the `00` no answer comes) | `EF 00`, 0 off, 1 on | K L255-L264; F L209 |
 
+### The Elite 8 Active's smaller settings (2026-12-28)
+
+All are command `13` with one setting byte, asked with that byte alone. K recorded the vendor's app writing each to a real pair (firmware 4.6.0), one change at a time, and
+read each value back: evidence from a real device, so they need no second source. No other model is offered them. `jabra/extra.rs` has the bytes and the line of each.
+
+| Setting | Change | Values | K |
+| :--- | :--- | :--- | :--- |
+| Music during HearThrough | `76` | 1 plays on, 2 muted | L347 |
+| HearThrough with one earbud | `F0` | 0, 1 | L273 |
+| Noise control button | `BF`, count, modes | `03 00 01 02`, `02 00 01`, `02 01 02` | L353 |
+| Hear your own voice in calls | `7C`, 0 on or 1 off, level | `F7`, `FA`, `FD`, `00`, `03`, `06`; off sends the level that was read | L274 |
+| Sound of calls | `15` | 0 neutral, 1 bass, 2 treble | L352 |
+| Adaptive call volume | `F1` | 0, 1 | L351 |
+| Answer by putting an earbud in | `91 01` | 0, 1 | L348 |
+| Mute by taking an earbud out | `8F 00` | 0, 1 | L349 |
+| Reminder while muted | `1E` | 0 off, `14` on | L350 |
+| Turn off when not used | `90` | 0 never, `03`, `06`, `0C`, `18`: 15 and 30 minutes, 1 and 2 hours | L354 |
+| Announcements | `3A` | 1 voice, 0 tones, 2 none | L355 |
+
+A value that is not in the table is shown as not recognised and is never written.
+
 - **F** is `docs/jabra/SETTINGS.md` of P (`0ebba78`): the settings forms of the vendor's app, one per model. L49-L87 is the Elite 8 Active's. The pause (L56) has the same bytes and the same address
   there as K saw, so it can be changed.
 - **In-ear detection** is changed with `92` and the value at the address `04`. F has the address `08`; K recorded the app itself writing it to `04` on a real one and read it back, and a real device beats a reading.
@@ -146,8 +167,7 @@ From P `data/jabra/research/gnp_commands.json`: file access (`03`), tests (`04`,
 
 ## Left out
 
-- The Elite 8 Active's other proven settings (K L272-L277, L339-L355): sidetone, automatic HearThrough, answering and muting by wearing, the mute reminder, the call sound, the sleep timer and the
-  voice, left for later. Each needs its second source named first.
+- The Elite 8 Active's own five bands: K measured one band only, and the values may come back rounded (see `docs/vendor-parity.md`).
 - P's report files list answers under their first byte, not the selector asked for: do not read them as selectors.
 - The Elite 85t's pause (`83`, inverted: 0 is on): H changed it on a real one, where it follows the distance between the earbuds (more than 50 cm) and not the ear. That is another setting than our row says.
 - The Elite 85t's HearThrough and noise cancelling levels: H names no range for this model.

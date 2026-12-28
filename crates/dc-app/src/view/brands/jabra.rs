@@ -5,13 +5,14 @@
 //! `dc_api::jabra::change_refused`; no model is named here.
 
 use dc_api::jabra::{
-    EqPreset, Equalizer, HearThroughLevel, JabraFeature, JabraModel, JabraReadings, JabraSetting,
-    NoiseMode, Switch, change_refused, model_of, not_tried, nothing_sent,
+    EqPreset, Equalizer, Extra, HearThroughLevel, JabraFeature, JabraModel, JabraReadings,
+    JabraSetting, NoiseMode, Switch, change_refused, extra_choices, extra_title, model_of,
+    not_tried, nothing_sent,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
 use crate::view::kit::{
-    CONFIRMED_NOTE, Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has,
+    CONFIRMED_NOTE, Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has, unrecognised,
 };
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -103,6 +104,33 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
     k.group("Controls");
     switch(&mut k, model, r, Switch::InEarDetection);
     switch(&mut k, model, r, Switch::AutoPause);
+    extras(
+        &mut k,
+        r,
+        &[
+            Extra::ButtonModes,
+            Extra::OneEarbudHearThrough,
+            Extra::HearThroughMusic,
+            Extra::Announcements,
+        ],
+    );
+    if !r.extras.is_empty() {
+        k.group("Calls");
+        extras(
+            &mut k,
+            r,
+            &[
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::CallVolume,
+                Extra::AnswerByWearing,
+                Extra::MuteByTakingOut,
+                Extra::MuteReminder,
+            ],
+        );
+        k.group("Battery");
+        extras(&mut k, r, &[Extra::SleepTimer]);
+    }
     if !changes(JabraFeature::NoiseMode) {
         k.values_only(READ_ONLY_NOTE);
     } else if let Some(untried) = not_tried(model) {
@@ -159,6 +187,50 @@ fn switch(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings, which: Switch)
     })
     .sub(sub)
     .read_only(change_refused(model, JabraFeature::Switch(which)));
+}
+
+/// The rows of the settings with a few fixed values (design/mock/brands/jabra.js `jabra-extras`).
+fn extras(k: &mut Kit<'_>, r: &JabraReadings, these: &[Extra]) {
+    for extra in these {
+        let Some(reading) = r.extras.get(extra) else {
+            continue;
+        };
+        let (title, choices) = (extra_title(*extra), extra_choices(*extra));
+        let to = |place| Setting::Jabra(JabraSetting::Extra(*extra, place));
+        let row = if choices == ["Off", "On"] {
+            let on = Field::from(reading).map(|place| place == 1);
+            k.switch(title, on, |on| to(u8::from(on)))
+        } else {
+            let options: Vec<_> = choices.iter().copied().zip(0_u8..).collect();
+            let words = |place: &u8| {
+                choices.get(usize::from(*place)).map_or_else(
+                    || unrecognised(u32::from(*place)),
+                    |word| (*word).to_owned(),
+                )
+            };
+            k.choice(title, reading, &options, words, to)
+        };
+        if let Some(sub) = extra_sub(*extra) {
+            row.sub(sub);
+        }
+    }
+}
+
+const fn extra_sub(extra: Extra) -> Option<&'static str> {
+    match extra {
+        Extra::ButtonModes => Some("What a press of the button goes through"),
+        Extra::OneEarbudHearThrough => Some("Turns on by itself while you wear only one"),
+        Extra::CallVolume => {
+            Some("Follows the noise around you, so calls can get louder by themselves")
+        }
+        Extra::AnswerByWearing | Extra::MuteByTakingOut => Some("Needs in-ear detection"),
+        Extra::HearThroughMusic
+        | Extra::Sidetone
+        | Extra::CallSound
+        | Extra::MuteReminder
+        | Extra::SleepTimer
+        | Extra::Announcements => None,
+    }
 }
 
 /// The level of a slider step; the slider has no other.

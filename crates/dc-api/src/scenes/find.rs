@@ -560,6 +560,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_) => !sony_reads_only(s),
+        Setting::Listed(setting, _) => s.listed.contains_key(setting),
         Setting::Galaxy(x) => galaxy_can_set(s, x).is_ok(),
         Setting::Pixel(x) => crate::pixel::refusal(s, *x).is_none(),
         Setting::Gfps(x) => gfps_can_set(s, *x).is_ok(),

@@ -166,6 +166,16 @@ impl Protocol {
         }
     }
 
+    /// Keeps what a decoded message says of the settings the device lists itself (v2).
+    pub(super) fn note_listed(&mut self, message: &Message, payload: &[u8]) {
+        match self {
+            Self::V1 | Self::V2 { context: None } => {}
+            Self::V2 {
+                context: Some(context),
+            } => context.own.note(message, payload),
+        }
+    }
+
     /// Completes the context with the T2 support list `ids` (v2). Without a T1 list there is no
     /// context to complete.
     pub(super) fn learn_t2(&mut self, ids: &[u8]) {
@@ -268,6 +278,10 @@ impl Protocol {
         let Some(opcode) = payload.first().copied() else {
             return false;
         };
+        let listed = self.context().and_then(|c| c.own.about(kind, payload));
+        if let Some((_, pushed)) = listed {
+            return pushed;
+        }
         match (self, kind) {
             (Self::V1, MessageType::Command1) => matches!(
                 opcode,
@@ -305,7 +319,11 @@ impl Protocol {
         let param = payload.get(1).copied();
         match self {
             Self::V1 => failed_v1(kind, payload, opcode, param),
-            Self::V2 { .. } => failed_v2(kind, opcode, param),
+            Self::V2 { context } => context
+                .as_ref()
+                .and_then(|c| c.own.about(kind, payload))
+                .map(|(setting, _)| Failed::Setting(Want::Listed(setting)))
+                .or_else(|| failed_v2(kind, opcode, param)),
         }
     }
 }

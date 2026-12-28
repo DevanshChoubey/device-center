@@ -17,6 +17,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::jabra::extra::{Extra, Unknown};
 use dc_protocol::jabra::messages::{Equalizer, HearThroughLevel, NoiseMode, Request, Switch};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -66,17 +67,23 @@ impl Write {
             JabraSetting::HearThroughLevel(_) => Request::Level,
             JabraSetting::Equalizer(_) => Request::Equalizer,
             JabraSetting::Switch(switch, _) => Request::Switch(switch),
+            JabraSetting::Extra(extra, _) => Request::Extra(extra),
         }
     }
 }
 
 /// The first request of a change.
-const fn first(setting: JabraSetting) -> Request {
+const fn first(setting: JabraSetting, level: Option<u8>) -> Request {
     match setting {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
         JabraSetting::Equalizer(_) => Request::EqualizerOn,
         JabraSetting::Switch(switch, on) => Request::SetSwitch(switch, on),
+        JabraSetting::Extra(extra, place) => Request::SetExtra {
+            extra,
+            place,
+            level,
+        },
     }
 }
 
@@ -90,7 +97,8 @@ const fn after(setting: JabraSetting, done: Request) -> Option<Request> {
             JabraSetting::NoiseMode(_)
             | JabraSetting::HearThroughLevel(_)
             | JabraSetting::Equalizer(_)
-            | JabraSetting::Switch(..),
+            | JabraSetting::Switch(..)
+            | JabraSetting::Extra(..),
             _,
         ) => None,
     }
@@ -120,7 +128,7 @@ impl Session {
         }
         match self.begin(setting) {
             Ok(setting) => {
-                let request = first(setting);
+                let request = first(setting, self.voice_level);
                 self.queue.push_front(request);
                 self.write = Some(Write {
                     setting,
@@ -151,6 +159,11 @@ impl Session {
                 reason: MODE_NOT_SEEN,
             });
         }
+        if let JabraSetting::Extra(extra, place) = setting
+            && place >= extra.places()
+        {
+            return Err(ApiError::InvalidValue { what: "setting" });
+        }
         let now = self.clock.now();
         let mut begun = false;
         if self.identity == Identity::Confirmed {
@@ -162,6 +175,10 @@ impl Session {
                         start(&mut j.equalizer, Equalizer::Preset(preset), now)
                     }
                     JabraSetting::Switch(switch, on) => start(j.switch_mut(switch), on, now),
+                    JabraSetting::Extra(extra, place) => j
+                        .extras
+                        .get_mut(&extra)
+                        .is_some_and(|reading| start(reading, place, now)),
                 };
             });
         }
@@ -261,11 +278,15 @@ impl Session {
             Request::Level => j.hear_through_level = Reading::Error(why),
             Request::Equalizer => j.equalizer = Reading::Error(why),
             Request::Switch(switch) => *j.switch_mut(switch) = Reading::Error(why),
+            Request::Extra(extra) => {
+                j.extras.insert(extra, Reading::Error(why));
+            }
             Request::ProductId
             | Request::Firmware
             | Request::Subscribe
             | Request::Battery
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
@@ -322,6 +343,40 @@ impl Session {
         match on {
             Ok(value) => self.known(request, wanted, value, freshness, |j| j.switch_mut(switch)),
             Err(raw) => self.unread(request, invalid(JabraFeature::Switch(switch).name(), raw)),
+        }
+    }
+
+    /// The device said a setting with a few fixed values. `last` is the level of the own voice, which a later change of that
+    /// setting sends back.
+    pub(super) fn extra(
+        &mut self,
+        extra: Extra,
+        place: Result<u8, Unknown>,
+        last: Option<u8>,
+        freshness: Freshness,
+    ) {
+        if extra == Extra::Sidetone {
+            self.voice_level = last.filter(|_| place.is_ok());
+        }
+        let wanted = matches!(
+            self.write.as_ref().map(|w| w.setting),
+            Some(JabraSetting::Extra(which, want)) if which == extra && place == Ok(want)
+        );
+        let request = Request::Extra(extra);
+        match place {
+            Ok(value) => self.known(request, wanted, value, freshness, |j| {
+                j.extras
+                    .entry(extra)
+                    .or_insert(Reading::Error(ReadError::NotReadYet))
+            }),
+            Err(Unknown::Value(raw)) => self.unread(request, invalid("setting", raw)),
+            Err(Unknown::Length(len)) => self.unread(
+                request,
+                ReadError::InvalidValue {
+                    what: "setting length",
+                    raw: u32::try_from(len).unwrap_or(u32::MAX),
+                },
+            ),
         }
     }
 
@@ -396,6 +451,11 @@ impl Session {
             JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level),
             JabraSetting::Equalizer(_) => give_up(&mut j.equalizer),
             JabraSetting::Switch(switch, _) => give_up(j.switch_mut(switch)),
+            JabraSetting::Extra(extra, _) => {
+                if let Some(reading) = j.extras.get_mut(&extra) {
+                    give_up(reading);
+                }
+            }
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -434,6 +494,7 @@ fn own(setting: Setting, model: &'static str) -> Result<JabraSetting, ApiError> 
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

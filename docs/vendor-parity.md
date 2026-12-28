@@ -243,6 +243,7 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Quick Access and touch functions [SO1] | medium | partly: function per side and the noise control cycle; `api/touch.rs` | device; the music service on the phone | no service can be chosen |
 | Pause when taken off, power-off time, voice messages | medium | yes; the timer is read only on two models, voice messages on eleven of the newer ones; `api/sony.rs` | device | one source for that timer |
 | 360 Reality Audio, head tracking, listening mode [SO1] | low | no | device and cloud | not built; needs an ear photo for its best form (not verified) |
+| Head gestures, touch panel on and off, own voice in calls, battery care, background music, cinema, voice boost, adaptive volume | medium | yes, on newer models that list them; `protocol/sony/listed.rs` | device | not tried by us |
 | Find Your Equalizer, Safe Listening [SO1, SO2] | low | no | app | not built; hearing data |
 | Sound quality or stable link (not verified) | medium | partly: the codec is chosen on Linux; `desktop/codec.rs` | device | Windows and macOS let no app choose |
 | Firmware updates | low | no; `protocol/sony/guard/lists.rs` | cloud | left out; the WF-C700N needs one before we can help it |
@@ -318,11 +319,11 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 |---|---|---|---|---|
 | Noise cancelling, HearThrough [JA2] | high | partly: five models; `protocol/jabra/models.rs` | device | 27 models have a name and nothing else: no recording |
 | Equalizer: five bands and presets [JA2] | high | partly: presets on the Elite 8 Active, Elite 10 and Elite 85t; `protocol/jabra/messages.rs` | device | own bands not built |
-| Buttons (MyControls) [JA3] | medium | no; `api/jabra.rs` | device | not built |
+| Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through, on the Elite 8 Active; `protocol/jabra/extra.rs` | device | the rest is not built |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
 | SmartSound: changes by the surroundings [JA2] | low | no | app `?` | needs the phone |
-| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
+| In-ear detection, sidetone [JA2: sidetone] | low | yes on the Elite 8 Active, with the sound of calls, answering and muting by wearing, the sleep timer and announcements; `protocol/jabra/extra.rs` | device | one recorded model |
 | Find my Jabra, soundscapes [JA2, JA3] | low | no | app | left out |
 
 ### Sennheiser Smart Control Plus
@@ -413,7 +414,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 | 9 | Touch controls and shortcuts on Bose, JBL, Jabra, Sennheiser, AirPods and the newest Galaxy Buds | their apps | M per brand | recordings of real devices; AirPods: proof by connecting again |
 | 10 | Game sound: equalizer, balance of game and chat, microphone cleaning | GG Sonar, G HUB, Synapse | L | a sound engine on each system; much of it can be left to the system's tools |
 
-**Small wins on the way (S each, all brands of headphones):** pause when AirPods are taken out (we read it already); JBL's voice messages, power-off time and balance; Jabra's in-ear detection;
+**Small wins on the way (S each, all brands of headphones):** pause when AirPods are taken out (built 2026-12-28); JBL's voice messages, power-off time and balance; Jabra's in-ear detection;
 the DPI and profile actions on mice that have them, where two sources agree.
 
 ## 2. Pieces that serve all brands if built once

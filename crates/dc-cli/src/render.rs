@@ -509,6 +509,7 @@ fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         reading(&s.paired_hosts, |h| paired_hosts(h)),
     ));
     lines.extend(touch_lines(s));
+    lines.extend(crate::listed::lines(s));
     lines
 }
 

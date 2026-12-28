@@ -130,6 +130,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod listed;
 mod probe;
 mod protocol;
 mod reads;
@@ -453,7 +454,11 @@ fn has_setting(model: &ModelEntry, want: Want) -> bool {
         | Want::Firmware
         | Want::Battery(_)
         | Want::Listening
-        | Want::Equalizer => false,
+        | Want::Equalizer
+        // The device's list says which it has (`listed`).
+        | Want::Listed(_)
+        | Want::GeneralName(_)
+        | Want::ListedAvailable(_) => false,
     }
 }
 
@@ -469,6 +474,9 @@ fn setting_request(want: Want) -> Option<Request> {
         Want::PairedHosts => Some(Request::PairedHosts),
         Want::TouchFunctions => Some(Request::TouchFunctions),
         Want::NcCycle => Some(Request::NcCycle),
+        Want::Listed(setting) => Some(Request::Listed(setting)),
+        Want::GeneralName(slot) => Some(Request::GeneralName(slot)),
+        Want::ListedAvailable(setting) => Some(Request::ListedAvailable(setting)),
         Want::Protocol
         | Want::Support
         | Want::Support2
@@ -509,6 +517,7 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
     not_read_yet(&mut s.paired_hosts);
     not_read_yet(&mut s.touch_functions);
     not_read_yet(&mut s.nc_cycle);
+    s.listed.values_mut().for_each(not_read_yet);
 }
 
 fn not_read_yet<T>(reading: &mut Reading<T>) {
@@ -608,6 +617,8 @@ struct Session {
     /// link (protocol v1 writes it in the same command). Set together with that reading, so it is
     /// used only while the reading holds a value; `None` when not reported.
     speak_to_chat_focus: Option<bool>,
+    /// What the device last answered when asked whether it would take a way of listening.
+    available: Option<bool>,
     /// The level of the last report on this link that showed Ambient; `None` before one. Some
     /// devices report level 0 outside Ambient, so switching back needs it.
     ambient_level_seen: Option<u8>,
@@ -644,6 +655,7 @@ impl Session {
             watchdog: Watchdog::new(Instant::now(), now),
             speak_to_chat_focus: None,
             ambient_level_seen: None,
+            available: None,
         }
     }
 
@@ -820,7 +832,8 @@ impl Session {
             return self.read_all(Vec::new(), wanted).await;
         }
         self.read_state(wanted).await?;
-        self.read_settings().await
+        self.read_settings().await?;
+        self.read_listed().await
     }
 
     /// Sends `request` and waits 5 s for its reply, up to three times.
@@ -981,6 +994,12 @@ impl Session {
                     .send_modify(|s| off(&mut s.touch_functions, reason));
             }
             Want::NcCycle => self.state.send_modify(|s| off(&mut s.nc_cycle, reason)),
+            Want::Listed(setting) => self.state.send_modify(|s| {
+                if let Some(reading) = s.listed.get_mut(&setting) {
+                    off(reading, reason);
+                }
+            }),
+            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
         }
     }
 
@@ -1192,7 +1211,10 @@ impl Session {
             self.offer_modes();
         }
         match self.protocol.decode(kind, payload) {
-            Ok(message) => self.apply(message),
+            Ok(message) => {
+                self.protocol.note_listed(&message, payload);
+                self.apply(message);
+            }
             Err(error) => self.apply_error(kind, payload, &error),
         }
     }
@@ -1272,6 +1294,9 @@ impl Session {
             Message::NcCycle { cycle, pushed } => {
                 self.apply_setting(Want::NcCycle, cycle, pushed, now, |s| &mut s.nc_cycle);
             }
+            message @ (Message::Listed { .. }
+            | Message::GeneralNamed { .. }
+            | Message::ListedAvailable { .. }) => self.apply_listed(&message, now),
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
     }
@@ -1358,6 +1383,9 @@ impl Session {
             | Message::TenBandEqualizer { .. }
             | Message::TouchFunctions { .. }
             | Message::NcCycle { .. }
+            | Message::Listed { .. }
+            | Message::GeneralNamed { .. }
+            | Message::ListedAvailable { .. }
             | Message::Unknown { .. } => {}
         }
     }
@@ -1483,6 +1511,8 @@ impl Session {
             Want::PairedHosts => s.paired_hosts = Reading::Error(error.clone()),
             Want::TouchFunctions => s.touch_functions = Reading::Error(error.clone()),
             Want::NcCycle => s.nc_cycle = Reading::Error(error.clone()),
+            Want::Listed(setting) => listed::unread(s, setting, error),
+            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -1521,6 +1551,8 @@ impl Session {
                 self.fail_setting(want, pushed, reading_error, |s| &mut s.touch_functions);
             }
             Want::NcCycle => self.fail_setting(want, pushed, reading_error, |s| &mut s.nc_cycle),
+            Want::Listed(setting) => self.listed_undecodable(setting, &reading_error, pushed),
+            Want::GeneralName(_) | Want::ListedAvailable(_) => {}
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -1703,7 +1735,10 @@ impl Session {
             | Want::VoiceNotifications
             | Want::PairedHosts
             | Want::TouchFunctions
-            | Want::NcCycle => setting_request(want),
+            | Want::NcCycle
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => setting_request(want),
         };
         if let Some(reason) = request.and_then(|r| self.guard_off(&r)) {
             self.mark_off(want, reason);
@@ -1733,7 +1768,10 @@ impl Session {
             | Want::VoiceNotifications
             | Want::PairedHosts
             | Want::TouchFunctions
-            | Want::NcCycle => self.setting_unread(want, error),
+            | Want::NcCycle
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => self.setting_unread(want, error),
         }
     }
 
@@ -1792,6 +1830,9 @@ impl Session {
             update(&mut s.voice_notifications, time_out);
             update(&mut s.touch_functions, time_out);
             update(&mut s.nc_cycle, time_out);
+            for reading in s.listed.values_mut() {
+                update(reading, time_out);
+            }
             make_all_stale(s, now);
         });
         if let Some(write) = self.write.take() {

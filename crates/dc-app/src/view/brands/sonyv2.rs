@@ -10,11 +10,12 @@
 //! (G123). A model that is only read shows values and one footnote.
 
 use dc_api::sony::{
-    SonySettings, is_v2, reads_only, refuses_auto_power_off, refuses_listening, refuses_pause,
-    refuses_ten_band_presets, refuses_ten_bands, settings_of,
+    SonySettings, is_v2, listed_choices, listed_title, listed_word, reads_only,
+    refuses_auto_power_off, refuses_listening, refuses_pause, refuses_ten_band_presets,
+    refuses_ten_bands, settings_of,
 };
 use dc_api::{
-    AutoPowerOff, DeviceSnapshot, Equalizer, ListeningMode, NcAsmSetting, Setting,
+    AutoPowerOff, DeviceSnapshot, Equalizer, Listed, ListeningMode, NcAsmSetting, Setting,
     Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TenBandEqualizer, TenBandPreset,
 };
 use dc_core::{DeviceClass, Reading, WriteState};
@@ -44,6 +45,26 @@ const SPEAK_TO_CHAT_SUB: &str = "Pauses music and lets sound in when you talk";
 const WEARING: &str = "Wearing";
 const BATTERY: &str = "Battery";
 const POWER_OFF: &str = "Auto power off";
+// The settings the device lists itself (design/mock/brands/sonyv2.js `sonyv2-own`).
+const MUSIC: &str = "Music";
+const WAYS: &str = "Ways of listening";
+const WAYS_NOTE: &str =
+    "Only one of them can be on. The equalizer and DSEE can be off while one is.";
+const TOUCH: &str = "Touch and gestures";
+const CALLS: &str = "Calls";
+const WAYS_OF_LISTENING: [Listed; 5] = [
+    Listed::BackgroundMusic,
+    Listed::RoomSize,
+    Listed::Cinema,
+    Listed::VoiceBoost,
+    Listed::LessLeakage,
+];
+const TOUCH_AND_GESTURES: [Listed; 4] = [
+    Listed::TouchPanel,
+    Listed::TapSensitivity,
+    Listed::HeadGestures,
+    Listed::Vibration,
+];
 // New with G141.
 const SENSITIVITY: &str = "Sensitivity";
 const DURATION: &str = "Duration";
@@ -101,6 +122,11 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         k.group(ENHANCEMENTS);
         k.switch(DSEE, &s.dsee, Setting::Dsee).sub(DSEE_SUB);
     }
+    listed_group(&mut k, s, MUSIC, &[Listed::Codec, Listed::AdaptiveVolume]);
+    listed_group(&mut k, s, WAYS, &WAYS_OF_LISTENING);
+    if s.listed.keys().any(|l| WAYS_OF_LISTENING.contains(l)) {
+        k.group_note(WAYS_NOTE);
+    }
     speak_to_chat(&mut k, s, has);
     if has.pause_when_taken_off {
         k.group(WEARING);
@@ -113,9 +139,17 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         .sub(sub)
         .read_only(refuses_pause(model).filter(|_| !reads_only));
     }
+    listed_group(&mut k, s, TOUCH, &TOUCH_AND_GESTURES);
+    listed_group(&mut k, s, CALLS, &[Listed::VoiceInCalls]);
     if has.auto_power_off {
         power_off(&mut k, s, reads_only);
     }
+    listed_group(
+        &mut k,
+        s,
+        BATTERY,
+        &[Listed::BatteryCare, Listed::PowerSaving],
+    );
     if has.voice_notifications {
         k.group(VOICE_NOTIFICATIONS);
         k.switch(
@@ -125,6 +159,70 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         );
     }
     Some(k.finish())
+}
+
+/// The settings of `these` that the device lists itself, under `title`; nothing when it lists none of them.
+fn listed_group(k: &mut Kit<'_>, s: &DeviceSnapshot, title: &str, these: &[Listed]) {
+    let mut started = title == BATTERY
+        && s.model
+            .and_then(settings_of)
+            .is_some_and(|h| h.auto_power_off);
+    for setting in these {
+        let Some(reading) = s.listed.get(setting) else {
+            continue;
+        };
+        if !started {
+            k.group(title);
+            started = true;
+        }
+        listed_row(k, *setting, reading);
+    }
+}
+
+fn listed_row(k: &mut Kit<'_>, setting: Listed, reading: &Reading<WriteState<u8>>) {
+    let title = listed_title(setting);
+    let words = |v: &u8| {
+        listed_word(setting, *v).map_or_else(|| unrecognised(u32::from(*v)), str::to_owned)
+    };
+    match listed_choices(setting) {
+        [] => {
+            k.value(title, reading, words);
+        }
+        [("Off", _), ..] => {
+            let on = Field::from(reading).map(|v| v == 1);
+            let row = k.switch(title, on, |on| Setting::Listed(setting, u8::from(on)));
+            if let Some(sub) = listed_sub(setting) {
+                row.sub(sub);
+            }
+        }
+        choices => {
+            k.choice(title, reading, choices, words, |v| {
+                Setting::Listed(setting, v)
+            });
+        }
+    }
+}
+
+/// The line under a setting whose name does not say it all.
+const fn listed_sub(setting: Listed) -> Option<&'static str> {
+    match setting {
+        Listed::TouchPanel => Some("When this is off, touching does nothing."),
+        Listed::HeadGestures => Some("Nod to answer a call, shake your head to refuse it."),
+        Listed::AdaptiveVolume => {
+            Some("The volume follows the noise around you, so it can get louder by itself.")
+        }
+        Listed::BatteryCare => Some("Stops charging before the battery is full."),
+        Listed::BackgroundMusic => Some("The music sounds as if it came from the room."),
+        Listed::VoiceBoost => Some("Voices stand out."),
+        Listed::LessLeakage => Some("People near you hear less of it."),
+        Listed::Codec
+        | Listed::VoiceInCalls
+        | Listed::TapSensitivity
+        | Listed::Vibration
+        | Listed::PowerSaving
+        | Listed::RoomSize
+        | Listed::Cinema => None,
+    }
 }
 
 /// Whether `s` is a device this module draws. The model alone answers it.

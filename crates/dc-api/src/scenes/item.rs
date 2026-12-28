@@ -258,6 +258,7 @@ fn noise_control(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Cambridge(_) => false,
     }
 }
@@ -295,6 +296,7 @@ fn equalizer(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Gfps(_)
         | Setting::Cambridge(_)
         | Setting::Airpods(_) => false,
@@ -320,7 +322,8 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
-        | Setting::NcCycle(_) => false,
+        | Setting::NcCycle(_)
+        | Setting::Listed(..) => false,
         Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
         Setting::Nothing(s) => nothing(*s),

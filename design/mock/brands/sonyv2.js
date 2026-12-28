@@ -49,6 +49,21 @@
   const missing = (group, title, why) => ({ title: group, rows: [{ type: "value", title, value: null, sub: why }] });
   const voice = missing("Voice notifications", "Voice notifications", "not confirmed on this model yet, so Device Center does not show it");
 
+  /* What the device lists itself (approved wording of the rows; the row kinds are the kit's). Which rows are there is its own list's. */
+  const on = (key, title, value, sub) => ({ type: "switch", key, title, sub, value });
+  const MUSIC = { title: "Music", rows: [{ type: "value", key: "codec", title: "Codec", value: "LDAC" },
+    on("avol", "Adaptive volume", "off", "The volume follows the noise around you, so it can get louder by itself.")] };
+  const WAYS = { title: "Ways of listening", note: "Only one of them can be on. The equalizer and DSEE can be off while one is.", rows: [
+    on("bgm", "Background music", "on", "The music sounds as if it came from the room."),
+    { type: "choice", key: "room", title: "Room", value: "Medium", options: [["Small"], ["Medium"], ["Large"]] },
+    on("cinema", "Cinema", "off"), on("vboost", "Voice boost", "off", "Voices stand out."), on("leak", "Less sound for others", "off", "People near you hear less of it.")] };
+  const TOUCHES = { title: "Touch and gestures", rows: [on("tpanel", "Touch controls", "on", "When this is off, touching does nothing."),
+    { type: "choice", key: "taps", title: "Tap sensitivity", value: "Low", options: [["Low"], ["High"]] },
+    on("nod", "Head gestures", "off", "Nod to answer a call, shake your head to refuse it."), on("vib", "Vibration", "on")] };
+  const CALLS = { title: "Calls", rows: [on("sidetone", "Hear your own voice in calls", "off")] };
+  const care = g => ({ ...g, rows: [...g.rows, on("care", "Battery care", "off", "Stops charging before the battery is full."), on("save", "Power saving", "off")] });
+  const UNTRIED = "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: tap sensitivity, head gestures. A change counts only when the earbuds confirm it.";
+
   const PH = "The headphones pause the music themselves.", PE = "The earbuds pause the music themselves.";
   const OH = "Powers off when you take the headphones off. No timer.", OE = "Powers off when you take the earbuds out. No timer.";
   const over = pct => [{ key: "main", label: "Headphones", pct }], buds = [{ key: "l", label: "Left", pct: 70 }, { key: "r", label: "Right", pct: 72 }, { key: "case", label: "Case", pct: 90 }];
@@ -58,6 +73,8 @@
     devices: [
       { id: "sv5", name: "Office Cans", model: "Sony WH-1000XM5", brand: "Sony", cls: "headphones", tone: "#6c7bff", parts: over(80), about: { firmware: "2.3.1" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), equalizer(), dsee, chat(d), wearing(PH), worn(OH), voice] }) },
+      { id: "svo", name: "Tour Buds", model: "Sony WF-1000XM5", brand: "Sony", cls: "earbuds", tone: "#8a9a5b", parts: buds, about: { firmware: "6.1.0" },
+        page: (d, f) => ({ note: UNTRIED, groups: [listening(f, ["nc", "ambient", "off"], "nc"), dsee, MUSIC, WAYS, wearing(PE), TOUCHES, CALLS, care(worn(OE))] }) },
       { id: "sv6", name: "Desk Cans", model: "Sony WH-1000XM6", brand: "Sony", cls: "headphones", tone: "#c9a35c", parts: over(64), about: { firmware: "1.4.0" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenBands(), dsee, chat(d), wearing(PH), worn(OH), voice] }) },
       { id: "svb", name: "Coast Buds", model: "Sony WF-1000XM6", brand: "Sony", cls: "earbuds", tone: "#6fae8d", parts: buds, about: { firmware: "1.2.0" },
@@ -74,6 +91,9 @@
       { id: "svl", name: "Clip Buds", model: "Sony LinkBuds Clip", brand: "Sony", cls: "earbuds", tone: "#c98fb0", parts: buds, about: { firmware: "2.0.3" },
         page: () => ({ readOnly: ONLY_READ, groups: [tenValues(), dsee, voice] }) }],
     scenes: {
+      "sonyv2-own": ["What the device lists itself", { dev: "svo" }],
+      "sonyv2-own-wait": ["One of them waiting", { dev: "svo", f: { nod: "off>on" } }],
+      "sonyv2-own-refused": ["Not available now, or another one is on", { dev: "svo", f: { "cinema.refused": "Only one way of listening can be on. Turn the other one off first." } }],
       "sonyv2": ["Headphones, all read", { dev: "sv5" }],
       "sonyv2-mode-wait": ["Mode waiting", { dev: "sv5", f: { mode: "ambient>nc" } }],
       "sonyv2-mode-failed": ["Mode not confirmed", { dev: "sv5", f: { mode: "ambient!nc" } }],

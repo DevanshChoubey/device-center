@@ -8,6 +8,7 @@
 //! other Jabra device is known by its name only and nothing is sent to it
 //! (`docs/jabra-id-audit.md`). The protocol of Jabra's USB dongles is not in here.
 
+pub mod extra;
 pub mod frame;
 pub mod guard;
 pub mod messages;

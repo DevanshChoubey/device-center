@@ -9,6 +9,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - AirPods, and Beats that say where their earbuds are: pause the music on this computer when an earbud comes out, and play it again when it is back, as with Galaxy Buds. The page is "Ear Detection" on the
   page of the device. These earbuds do not say which one is left, and they say where they are only after one was moved: until then nothing is paused. Linux only, like everything of AirPods. Not checked on a real device.
+- Newer Sony headphones and earbuds (protocol v2): the codec in use, touch controls on and off, your own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration, battery care, power
+  saving, and the ways of listening: background music, cinema, voice boost, less leakage. Each is there only when the device itself lists it, and the app names those that nobody is known to have tried on the model.
+  Also as `dcx set <device> listed`. Not checked on a real device.
+- Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
+  HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 
 ## 0.1.31
 

@@ -24,6 +24,7 @@ use std::future::pending;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, Part, Percent, ReadError, Reading};
+use dc_protocol::jabra::extra::Extra;
 use dc_protocol::jabra::frame::{Decoder, Frame};
 use dc_protocol::jabra::messages::{
     Answer, Battery, EarbudLink, Event, Request, Side, Switch, Value, answer, event, is_equalizer,
@@ -73,6 +74,7 @@ pub(crate) async fn run_jabra(
         levels: None,
         earbuds: None,
         ask_changed: None,
+        voice_level: None,
         write: None,
         initialised: false,
     };
@@ -149,6 +151,8 @@ struct Session {
     earbuds: Option<EarbudLink>,
     /// When to ask for the settings an event said have changed.
     ask_changed: Option<Instant>,
+    /// The level of the own voice as last reported on this link: turning it off sends the level as it is.
+    voice_level: Option<u8>,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -214,6 +218,7 @@ impl Session {
                 for switch in Switch::ALL {
                     not_read_yet(j.switch_mut(switch));
                 }
+                j.extras.values_mut().for_each(not_read_yet);
             }
         });
         self.queue.push_back(Request::ProductId);
@@ -263,6 +268,9 @@ impl Session {
         }
         for switch in self.model.switches() {
             self.ask(Request::Switch(*switch));
+        }
+        for extra in self.model.extras() {
+            self.ask(Request::Extra(*extra));
         }
     }
 
@@ -339,9 +347,15 @@ impl Session {
             Request::Level => self.readings(|j| failure.put(&mut j.hear_through_level)),
             Request::Equalizer => self.readings(|j| failure.put(&mut j.equalizer)),
             Request::Switch(switch) => self.readings(|j| failure.put(j.switch_mut(switch))),
+            Request::Extra(extra) => self.readings(|j| {
+                if let Some(reading) = j.extras.get_mut(&extra) {
+                    failure.put(reading);
+                }
+            }),
             // Without the subscription no link event comes, and the levels stay without a side.
             Request::Subscribe
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
@@ -406,7 +420,10 @@ impl Session {
             Event::Link(link) => self.earbud_link(link),
             Event::ModeChanged => self.changed(),
             Event::SettingChanged(setting)
-                if is_noise(setting) || is_equalizer(setting) || is_switch(setting) =>
+                if is_noise(setting)
+                    || is_equalizer(setting)
+                    || is_switch(setting)
+                    || Extra::of(setting).is_some() =>
             {
                 self.changed();
             }
@@ -465,6 +482,7 @@ impl Session {
             Value::Level(level) => self.level(level, freshness),
             Value::Equalizer(curve) => self.equalizer(curve, freshness),
             Value::Switch(switch, on) => self.switch(switch, on, freshness),
+            Value::Extra { extra, place, last } => self.extra(extra, place, last, freshness),
             Value::Malformed(len) => self.malformed(request, len),
         }
     }
@@ -503,6 +521,7 @@ impl Session {
                 for switch in Switch::ALL {
                     asked_again(j.switch_mut(switch));
                 }
+                j.extras.values_mut().for_each(asked_again);
             }
         });
         if model.has_settings() {
@@ -580,9 +599,12 @@ impl Session {
             Request::Mode => self.unread(request, invalid("noise mode length")),
             Request::Level => self.unread(request, invalid("HearThrough level length")),
             Request::Equalizer => self.unread(request, invalid("equalizer layout length")),
-            Request::Switch(_) => self.unread(request, invalid("on/off setting length")),
+            Request::Switch(_) | Request::Extra(_) => {
+                self.unread(request, invalid("on/off setting length"));
+            }
             Request::Subscribe
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn

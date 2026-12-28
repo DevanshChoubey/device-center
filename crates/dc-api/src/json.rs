@@ -869,6 +869,22 @@ fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.value("paired_devices", &s.paired_hosts);
     r.setting("touch_functions", &s.touch_functions);
     r.setting("noise_control_cycle", &s.nc_cycle);
+    for (setting, reading) in &s.listed {
+        listed(r, *setting, reading);
+    }
+}
+
+/// A setting the device lists itself: `true` or `false` for a switch, else a word.
+fn listed(r: &mut Readings, setting: crate::Listed, reading: &Reading<WriteState<u8>>) {
+    let key = crate::sony::listed_key(setting);
+    let known = crate::sony::listed_choices(setting);
+    let is_switch = matches!(known, [("Off", _), ..]);
+    let value = |v: &u8| match crate::sony::listed_word(setting, *v) {
+        Some(_) if is_switch => json!(*v == 1),
+        Some(word) => json!(word.to_lowercase()),
+        None => json!({ "unknown": v }),
+    };
+    r.put(key, self::reading(reading, |w| written(w, value)));
 }
 
 fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
@@ -1055,6 +1071,18 @@ fn jabra(r: &mut Readings, j: &JabraReadings) {
     r.setting("in_ear_detection", &j.in_ear_detection);
     r.setting("auto_pause", &j.auto_pause);
     r.setting("reduce_wind", &j.reduce_wind);
+    for (extra, reading) in &j.extras {
+        let choices = crate::jabra::extra_choices(*extra);
+        let value = |place: &u8| match choices.get(usize::from(*place)) {
+            Some(_) if choices == ["Off", "On"] => json!(*place == 1),
+            Some(word) => json!(word.to_lowercase()),
+            None => json!({ "unknown": place }),
+        };
+        r.put(
+            crate::jabra::extra_key(*extra),
+            self::reading(reading, |w| written(w, value)),
+        );
+    }
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

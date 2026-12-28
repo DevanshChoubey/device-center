@@ -168,9 +168,9 @@ pub use pairing::{
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
     AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
-    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
-    NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
-    SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, Listed,
+    ListeningMode, NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime,
+    Setting, SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
     TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
     WearState, WriteOutcome,
 };

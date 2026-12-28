@@ -2,8 +2,11 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::jabra::{EqPreset, HearThroughLevel, JabraSetting, NoiseMode, Switch};
+use dc_api::jabra::{
+    EqPreset, Extra, HearThroughLevel, JabraSetting, NoiseMode, Switch, extra_choices, extra_key,
+};
 
+use crate::Failure;
 use crate::args::OnOff;
 
 /// A Jabra setting to change (Elite 8 Active and Elite 10; some on three more).
@@ -40,6 +43,14 @@ pub(crate) enum JabraChange {
     ReduceWind {
         /// On or off.
         state: OnOff,
+    },
+    /// Another setting of the Elite 8 Active, such as sidetone, sleep-timer or announcements.
+    Other {
+        /// The setting.
+        #[arg(value_parser = extra)]
+        setting: Extra,
+        /// Its value, as the app shows it, such as on, off or "15 minutes".
+        value: String,
     },
 }
 
@@ -80,11 +91,39 @@ fn level(text: &str) -> Result<HearThroughLevel, String> {
         })
 }
 
+fn word(extra: Extra) -> String {
+    extra_key(extra).replace('_', "-")
+}
+
+fn extra(text: &str) -> Result<Extra, String> {
+    Extra::ALL
+        .into_iter()
+        .find(|e| word(*e) == text)
+        .ok_or_else(|| {
+            let all: Vec<_> = Extra::ALL.into_iter().map(word).collect();
+            format!("possible values: {}", all.join(", "))
+        })
+}
+
+fn place(extra: Extra, value: &str) -> Result<Setting, Failure> {
+    let choices = extra_choices(extra);
+    let found = (0_u8..)
+        .zip(choices)
+        .find(|(_, word)| word.eq_ignore_ascii_case(value));
+    found
+        .map(|(place, _)| Setting::Jabra(JabraSetting::Extra(extra, place)))
+        .ok_or_else(|| {
+            let words: Vec<_> = choices.iter().map(|w| w.to_lowercase()).collect();
+            Failure::new(2, format!("{} can be: {}.", word(extra), words.join(", ")))
+        })
+}
+
 impl JabraChange {
     /// The setting to send.
-    pub(crate) fn setting(&self) -> Setting {
+    pub(crate) fn setting(&self) -> Result<Setting, Failure> {
         let switch = |which, state: &OnOff| JabraSetting::Switch(which, matches!(state, OnOff::On));
-        Setting::Jabra(match self {
+        Ok(Setting::Jabra(match self {
+            Self::Other { setting, value } => return place(*setting, value),
             Self::AutoPause { state } => switch(Switch::AutoPause, state),
             Self::InEarDetection { state } => switch(Switch::InEarDetection, state),
             Self::ReduceWind { state } => switch(Switch::ReduceWind, state),
@@ -102,7 +141,7 @@ impl JabraChange {
                 Preset::TrebleBoost => EqPreset::TrebleBoost,
                 Preset::Energize => EqPreset::Energize,
             }),
-        })
+        }))
     }
 }
 
@@ -123,7 +162,8 @@ mod tests {
     fn every_switch_has_a_command() {
         let built = |words: [&str; 2]| {
             let line = ["jabra"].into_iter().chain(words);
-            Line::try_parse_from(line).unwrap().change.setting()
+            let change = Line::try_parse_from(line).unwrap().change;
+            change.setting().ok().unwrap()
         };
         for (word, switch) in [
             ("in-ear-detection", Switch::InEarDetection),
@@ -135,5 +175,19 @@ mod tests {
                 assert_eq!(built([word, state]), want, "{word}");
             }
         }
+    }
+
+    #[test]
+    fn every_other_setting_takes_the_words_the_app_shows() {
+        for extra in Extra::ALL {
+            for (at, shown) in (0_u8..).zip(extra_choices(extra)) {
+                let line = ["jabra", "other", &word(extra), &shown.to_lowercase()];
+                let change = Line::try_parse_from(line).unwrap().change;
+                let want = Setting::Jabra(JabraSetting::Extra(extra, at));
+                assert_eq!(change.setting().ok(), Some(want), "{line:?}");
+            }
+            assert!(place(extra, "something").is_err());
+        }
+        assert!(Line::try_parse_from(["jabra", "other", "button-layout", "on"]).is_err());
     }
 }

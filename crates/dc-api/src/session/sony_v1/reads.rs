@@ -142,6 +142,7 @@ fn nothing_listed(s: &mut DeviceSnapshot, model: &ModelEntry) {
     s.paired_hosts = unsupported_because(NOTHING_LISTED);
     s.touch_functions = unsupported_because(NOTHING_LISTED);
     s.nc_cycle = unsupported_because(NOTHING_LISTED);
+    s.listed.clear();
 }
 
 impl Session {
@@ -188,7 +189,10 @@ impl Session {
             | Want::SpeakToChatConfig
             | Want::PauseWhenTakenOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => true,
+            | Want::PairedHosts
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => true,
         }
     }
 
@@ -259,6 +263,7 @@ impl Session {
             Protocol::V2 { .. } => {
                 self.protocol.learn(ids, &self.model.caps);
                 self.mark_unlisted();
+                self.publish_listed();
                 self.offer_modes();
             }
         }

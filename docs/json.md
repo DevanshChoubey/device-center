@@ -493,6 +493,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `paired_devices` | List of `name`, `connected`, `playing` |
 | `touch_functions` | `left`, `right`, each `noise-control`, `noise-control-quick-access`, `volume`, `playback` or `nothing` (protocol v2 earbuds) |
 | `noise_control_cycle` | `noise-cancelling-ambient-off`, `noise-cancelling-ambient`, `noise-cancelling-off` or `ambient-off` (protocol v2) |
+| `touch_controls`, `voice_in_calls`, `head_gestures`, `adaptive_volume`, `vibration`, `battery_care`, `power_saving`, `background_music`, `cinema`, `voice_boost`, `less_leakage` | On or off. Only what the device lists itself (protocol v2). Added 2026-12-28 |
+| `codec_in_use`, `room`, `tap_sensitivity` | A word: the codec, `small`, `medium` or `large`, `low` or `high`; `{"unknown": n}` for a value we do not know. Only what the device lists itself. Added 2026-12-28 |
 
 ### Samsung Galaxy Buds
 
@@ -634,6 +636,13 @@ A reading the model lacks is `unsupported` with the reason.
 | `in_ear_detection` | On or off (Elite 8 Active only) |
 | `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active and Elite 10) |
 | `reduce_wind` | On or off (Elite 8 Active only) |
+| `one_earbud_hear_through`, `call_volume`, `answer_by_wearing`, `mute_by_taking_out`, `mute_reminder` | On or off (Elite 8 Active only, as all below). Added 2026-12-28 |
+| `hear_through_music` | `plays on` or `muted` |
+| `button_modes` | `all three`, `hearthrough and off` or `hearthrough and noise cancelling` |
+| `sidetone` | `off`, or `1` to `6` |
+| `call_sound` | `neutral`, `bass` or `treble` |
+| `sleep_timer` | `never`, `15 minutes`, `30 minutes`, `1 hour` or `2 hours` |
+| `announcements` | `voice`, `tones` or `none` |
 
 ### Nothing and CMF
 
