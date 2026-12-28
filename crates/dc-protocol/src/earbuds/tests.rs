@@ -493,6 +493,83 @@ fn a_motorola_answer_and_a_report_say_the_same() {
     );
 }
 
+/// The tables of `docs/earbuds-id-audit.md` that have a row for every model say what its list has.
+#[test]
+fn the_audit_says_of_each_model_what_its_list_has() {
+    const AUDIT: &str = include_str!("../../../../docs/earbuds-id-audit.md");
+    let what = |words: &str| {
+        Some(match words {
+            "noise control" | "noise cancelling on or off" => "noise-control",
+            "kind of noise cancelling" => "noise-cancelling",
+            "transparency" => "transparency",
+            "game mode" => "game-mode",
+            "movie mode" => "movie-mode",
+            "spatial audio" => "spatial-audio",
+            "dynamic equalizer" => "dynamic-equalizer",
+            "bass boost" => "bass-boost",
+            "two devices" => "two-devices",
+            "in-ear detection" => "in-ear-detection",
+            "touch controls" => "touch-controls",
+            "microphone" => "microphone",
+            "automatic power off" => "auto-power-off",
+            "equalizer preset" => "equalizer",
+            "connection" => "connection",
+            "what happens when an earbud is taken out" => "taken-out",
+            "wind noise reduction" => "wind-noise-reduction",
+            "gestures" => "gestures",
+            _ => return None,
+        })
+    };
+    let mut missing = Vec::new();
+    for m in all().filter(|m| {
+        !matches!(
+            m.maker,
+            // Their tables name several models in one row, in short.
+            models::Maker::Technics
+                | models::Maker::Moondrop
+                | models::Maker::Motorola
+                | models::Maker::Baseus
+                | models::Maker::Haylou
+        )
+    }) {
+        let mut has: Vec<(String, bool)> = m
+            .offers()
+            .map(|o| {
+                let key = match o.what {
+                    What::Key(_) => "gestures".to_owned(),
+                    what => what.key(),
+                };
+                (key, o.only_shown.is_some())
+            })
+            .collect();
+        has.sort();
+        has.dedup();
+        let row = AUDIT.lines().find(|l| {
+            let first = l.strip_prefix("| ").and_then(|l| l.split(" | ").next());
+            first.is_some_and(|names| names.split(", ").any(|n| n == m.name))
+        });
+        let Some(row) = row else {
+            missing.push(m.name);
+            continue;
+        };
+        let last = row.trim_end_matches(" |").rsplit(" | ").next().unwrap();
+        let mut says: Vec<(String, bool)> = if last == "batteries and firmware only" {
+            Vec::new()
+        } else {
+            last.split(", ")
+                .map(|part| {
+                    let (words, aside) = part.split_once(" (").unwrap_or((part, ""));
+                    let key = what(words).unwrap_or_else(|| panic!("{}: {words}", m.name));
+                    (key.to_owned(), aside == "shown)")
+                })
+                .collect()
+        };
+        says.sort();
+        assert_eq!(says, has, "{}", m.name);
+    }
+    assert_eq!(missing, Vec::<&str>::new());
+}
+
 proptest! {
     #[test]
     fn no_bytes_make_a_panic(bytes in prop::collection::vec(any::<u8>(), 0..80), at in 0_usize..200) {

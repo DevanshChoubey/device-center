@@ -1080,7 +1080,7 @@ control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelli
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
 
-## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (2026-12-28, proposed; sent to the coordinator)
+## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (approved 2026-12-28 by the coordinator, under the owner's delegation)
 
 `brands/earbuds.js`, drawn with the page kit, no new component and no new state. Three demo devices: a SOUNDPEATS H3 with every group, a POP Clip without noise
 control that nobody has tried, an EarFun Air Pro 4. The page is drawn from the list of the model: Noise control, Sound, Controls, Left earbud, Right earbud, Device; a group without rows is
@@ -1088,7 +1088,7 @@ left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode"
 "Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
 For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
 switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
-Haylou, QCY and TOZO have the same page; new is the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own.
+Haylou, QCY and TOZO have the same page; new is the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. (This line: proposed, not approved yet.)
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
@@ -1255,7 +1255,9 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
 - **The system's battery service:** missing with the kernel's list in its place (a note), missing (a warning), not answering (a warning), and
   Windows and macOS, where this is not available yet (a note). The app's own devices are listed in every case.
   Since 2026-12-28 the app reads game controllers there itself; they are rows like any other. One that does not tell its level has the dash and
-  "battery level not reported" of every unknown battery, and the tooltip says why.
+  "battery level not reported" of every unknown battery, and the tooltip says why. This and the two sentences "Only headphones, earbuds
+  and game controllers are listed." and "Only headphones, earbuds, game controllers and some mice and keyboards on USB are listed.": approved 2026-12-28 by the
+  coordinator, under the owner's delegation.
 - **Tray popover:** the approved cards of the app's own devices, then "Other devices": one line each, connected ones only, the low ones
   first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
   be read it says so in one line. On Windows and macOS there is no section.

@@ -207,21 +207,21 @@ Capsule3 Pro and Pro+ speak QCY's protocol over Bluetooth LE. The Free 2S also e
 | 1MORE ComfoBuds Pro | left, right, case | noise control, spatial audio, what happens when an earbud is taken out |
 | 1MORE EVO | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown) |
 | 1MORE Fit | left, right, case | equalizer preset, game mode, spatial audio, what happens when an earbud is taken out, two devices (shown), gestures |
-| 1MORE Fit SE | left, right, case | spatial audio, equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE Fit SE | left, right, case | spatial audio, gestures |
 | 1MORE G50 | one | equalizer preset, connection, spatial audio, two devices (shown) |
 | 1MORE HQ20 | one | equalizer preset, game mode, two devices (shown) |
 | 1MORE HQ31 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
 | 1MORE HQ36 | one | noise control, equalizer preset, connection, two devices (shown) |
 | 1MORE HQ51 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
 | 1MORE HQ60 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
-| 1MORE NANO | one | equalizer preset, two devices (shown), noise control, equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE NANO | one | equalizer preset, two devices (shown) |
 | 1MORE PistonBuds Pro | left, right, case | noise control, equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
 | 1MORE PistonBuds PRO Q30, 1MORE PistonBuds PRO | left, right, case | noise control, equalizer preset, game mode, spatial audio, two devices (shown), gestures |
 | 1MORE Q12 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
 | 1MORE Q21 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
 | 1MORE Q22 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
 | 1MORE Q50 | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown), gestures |
-| 1MORE S-31 | left, right, case | equalizer preset, equalizer preset, game mode, gestures |
+| 1MORE S-31 | left, right, case | equalizer preset, gestures |
 | 1MORE S10AI | left, right, case | equalizer preset, game mode, gestures |
 | 1MORE S10S | left, right, case | equalizer preset, game mode, gestures |
 | 1MORE S11 | left, right | equalizer preset, game mode, gestures |

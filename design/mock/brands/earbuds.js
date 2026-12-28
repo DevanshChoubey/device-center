@@ -15,6 +15,10 @@
   const EAR_TAPS = [...ACTIONS.slice(0, 6), "Voice assistant", "Noise control"], EAR_LONG = [...ACTIONS.slice(0, 6), "Voice assistant", "Noise cancelling on or off", "Game mode"];
   const gestures = (list, long = list) => [["Left", ["Volume down", "Play or pause", "Previous track", long.includes("Noise control") ? "Noise control" : "Voice assistant"]], ["Right", ["Volume up", "Play or pause", "Next track", "Next track"]]]
     .map(([side, now]) => ({ title: side + " earbud", rows: ["single tap", "double tap", "triple tap", "touch and hold"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], i < 2 ? list : long)) }));
+  // 1MORE has two of the four gestures.
+  const MORE_ACTIONS = ["Nothing", "Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Voice assistant"];
+  const twoTaps = () => [["Left", ["Play or pause", "Previous track"]], ["Right", ["Play or pause", "Next track"]]]
+    .map(([side, now]) => ({ title: side + " earbud", rows: ["double tap", "triple tap"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], MORE_ACTIONS)) }));
   const note = names => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: ${names}. They come from the maker's own app. A change counts only when the earbuds confirm it.`;
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
@@ -42,6 +46,7 @@
         page: () => ({ groups: [
           { title: "Noise control", rows: [pick("nc", "Noise control", "Adaptive", ["Off", "Adaptive", "Strong noise cancelling", "Mild noise cancelling", "Against wind", "Transparency"])] },
           { title: "Sound", rows: [pick("eq", "Equalizer preset", "Studio", ["Studio", "Less bass", "More bass", "Acoustic", "Classical", "Podcast", "Deep", "Electronic", "Hip-hop", "Lounge", "Pop", "Loud", "Custom"]), game(), sw("spatial", "Spatial audio", "off")] },
+          ...twoTaps(),
           { title: "Device", rows: [{ ...two(), sub: "Only shown: a change restarts the earbuds. Change it in the maker's app." }] }],
           note: note("spatial audio") }) },
       { id: E, name: "Quartz Buds", model: "Technics EAH-AZ100", brand: "Technics", cls: "earbuds", tone: "#8d8f98", parts: parts(80, 82, 66), about: {},
