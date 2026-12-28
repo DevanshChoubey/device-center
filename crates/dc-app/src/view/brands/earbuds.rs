@@ -1,0 +1,197 @@
+//! The settings of SOUNDPEATS, TRUEFREE and `EarFun` devices on their device page: noise control, sound, touch and what is
+//! left, each a row of the page kit, made from the list that the model has (`dc_api::earbuds`).
+//!
+//! Which settings and values a model has, their names and why something cannot be changed are dc-api's. A model with no
+//! settings, and one that reports another model than its name says, have no page here: the device page shows the batteries.
+//! The mock is `design/mock/brands/earbuds.js`.
+
+use dc_api::earbuds::{
+    Choice, EarbudsReadings, EarbudsSetting, Model, Offer, Side, What, change_refused, model_of,
+    settings_not_tried,
+};
+use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
+use dc_core::{DeviceClass, ReadError, Reading};
+
+use crate::view::kit::{
+    CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Kit, Page, Segment, unrecognised,
+};
+use crate::view::time::Now;
+use crate::writes::Writes;
+
+/// The line under the game mode switch (the approved one of the OPPO page).
+const GAME_LINE: &str = "Less audio delay, for games";
+
+/// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
+pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
+    let readings = s.earbuds.as_ref()?;
+    if s.settings != SettingsSupport::CliOnly {
+        return None;
+    }
+    let model = model_of(s)?;
+    let mut k = Kit::new(s, writes, now);
+    if let Some(not_tried) = settings_not_tried(model) {
+        let confirmed = if s.class == Some(DeviceClass::Headphones) {
+            CONFIRMED_NOTE_HEADPHONES
+        } else {
+            CONFIRMED_NOTE
+        };
+        k.footnote(format!("{confirmed} {not_tried}"));
+    }
+    for group in [
+        Group::Noise,
+        Group::Sound,
+        Group::Controls,
+        Group::Left,
+        Group::Right,
+        Group::Device,
+    ] {
+        rows(&mut k, model, readings, group);
+    }
+    Some(k.finish())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Noise,
+    Sound,
+    Controls,
+    Left,
+    Right,
+    Device,
+}
+
+impl Group {
+    const fn of(what: What) -> Self {
+        match what {
+            What::Noise | What::Cancelling | What::Ambient => Self::Noise,
+            What::GameMode
+            | What::MovieMode
+            | What::SpatialAudio
+            | What::DynamicEq
+            | What::Bass
+            | What::Microphone => Self::Sound,
+            What::Touch | What::InEar => Self::Controls,
+            What::Key(key) => match key.side {
+                Side::Left => Self::Left,
+                Side::Right => Self::Right,
+            },
+            What::TwoDevices | What::AutoOff => Self::Device,
+        }
+    }
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Noise => "Noise control",
+            Self::Sound => "Sound",
+            Self::Controls => "Controls",
+            Self::Left => "Left earbud",
+            Self::Right => "Right earbud",
+            Self::Device => "Device",
+        }
+    }
+}
+
+fn rows(k: &mut Kit<'_>, model: &Model, readings: &EarbudsReadings, group: Group) {
+    let drawn: Vec<_> = model
+        .offers()
+        .filter(|offer| Group::of(offer.what) == group)
+        .filter_map(|offer| Some((offer, readings.get(offer.what)?)))
+        // A gesture that the earbuds leave out of their list is one they do not have.
+        .filter(|(offer, reading)| {
+            !(matches!(offer.what, What::Key(_))
+                && matches!(reading, Reading::Error(ReadError::NotReported)))
+        })
+        .collect();
+    if drawn.is_empty() {
+        return;
+    }
+    k.group(group.title());
+    for (offer, reading) in drawn {
+        row(k, offer, Field::from(reading));
+    }
+}
+
+fn row(k: &mut Kit<'_>, offer: &'static Offer, field: Field<Choice>) {
+    let what = offer.what;
+    let title = what.label();
+    let shown = field.shown().copied();
+    let lock = shown.and_then(|current| change_refused(offer, current));
+    let to = |choice| Setting::Earbuds(EarbudsSetting { what, choice });
+    let switch = offer
+        .values
+        .iter()
+        .all(|(c, _)| matches!(c, Choice::On | Choice::Off))
+        && !matches!(shown, Some(Choice::Unknown(_)));
+    if what == What::Noise {
+        k.modes(&title, field, &segments(offer), |c| words(*c), to)
+            .locked(lock);
+        return;
+    }
+    if switch {
+        let row = k.switch(&title, field.map(|c| c == Choice::On), |on| {
+            to(if on { Choice::On } else { Choice::Off })
+        });
+        if what == What::GameMode {
+            row.sub(GAME_LINE);
+        }
+        row.read_only(lock);
+        return;
+    }
+    let options: Vec<(String, Choice)> =
+        offer.values.iter().map(|(c, _)| (words(*c), *c)).collect();
+    let row = k.choice(&title, field, &options, |c| words(*c), to);
+    if offer.only_shown.is_some() {
+        row.read_only(lock);
+    } else {
+        row.locked(lock);
+    }
+}
+
+/// Every noise control mode, in the order of the page.
+const MODES: [(Choice, Face, &str, &str); 7] = [
+    (Choice::Off, Face::Off, "Off", "Off"),
+    (
+        Choice::Transparency,
+        Face::Transparency,
+        "Transparency",
+        "Transparency",
+    ),
+    (
+        Choice::NoiseCancelling,
+        Face::NoiseCancelling,
+        "Noise Cancelling",
+        "Noise Canc.",
+    ),
+    (
+        Choice::Level(1),
+        Face::NoiseCancelling,
+        "Level 1",
+        "Level 1",
+    ),
+    (
+        Choice::Level(2),
+        Face::NoiseCancelling,
+        "Level 2",
+        "Level 2",
+    ),
+    (Choice::Adaptive, Face::Adaptive, "Adaptive", "Adaptive"),
+    (Choice::Wind, Face::Wind, "Against wind", "Wind"),
+];
+
+fn segments(offer: &Offer) -> Vec<Segment<Choice>> {
+    MODES
+        .iter()
+        .filter(|(choice, ..)| offer.byte(*choice).is_some())
+        .map(|(choice, face, label, short)| Segment::new(*face, label, *choice).short(short))
+        .collect()
+}
+
+fn words(choice: Choice) -> String {
+    match choice {
+        Choice::Unknown(raw) => unrecognised(u32::from(raw)),
+        known => known.label(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

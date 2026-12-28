@@ -727,6 +727,7 @@ impl DeviceManager {
                 | Kind::EdifierModel(_)
                 | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
+                | Kind::Earbuds(_)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
                 | Kind::Huawei(_)
@@ -941,6 +942,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Edifier
         | Kind::EdifierModel(_)
         | Kind::Vivo(..)
+        | Kind::Earbuds(_)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
         | Kind::Jabra(_)
@@ -1119,6 +1121,8 @@ mod pixel_tests;
 mod airpods_tests;
 #[cfg(test)]
 mod cambridge_tests;
+#[cfg(test)]
+mod earbuds_tests;
 #[cfg(test)]
 mod edifier_tests;
 #[cfg(test)]

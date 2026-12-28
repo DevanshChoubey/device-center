@@ -73,6 +73,7 @@ use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
 use crate::check::journal::Ended;
+use crate::earbuds::earbuds_unreadable;
 use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
@@ -89,6 +90,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
+use crate::session::earbuds::run_earbuds;
 use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
@@ -194,6 +196,11 @@ pub(crate) enum SessionKind {
         /// The model's table entry, or `UNKNOWN`.
         model: &'static EdifierModel,
     },
+    /// A SOUNDPEATS, TRUEFREE or `EarFun` model, reached over RFCOMM on the serial port.
+    Earbuds {
+        /// The model's table entry.
+        model: &'static crate::earbuds::Model,
+    },
     /// A vivo model, reached over RFCOMM on vivo's control service.
     Vivo {
         /// The model's table entry.
@@ -253,6 +260,7 @@ impl SessionKind {
             Self::Cambridge
             | Self::MaybeSoundcore { .. }
             | Self::Huawei { .. }
+            | Self::Earbuds { .. }
             | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
@@ -307,6 +315,7 @@ impl SessionKind {
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
+            Self::Earbuds { model } => run_earbuds(link, model, clock, state, commands).await,
             Self::Vivo { model, tested } => {
                 run_vivo(link, model, *tested, clock, state, commands).await
             }
@@ -344,6 +353,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
@@ -374,6 +384,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
@@ -408,6 +419,7 @@ impl SessionKind {
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier { model } => edifier_model_unreadable(s, model, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
+            Self::Earbuds { model } => earbuds_unreadable(s, model, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
             Self::Huawei { model } => huawei_unreadable(s, model, error),
             Self::Jabra { model } => jabra_unreadable(s, model, error),
@@ -446,6 +458,7 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }

@@ -1,0 +1,302 @@
+//! The settings and their values, in our words.
+
+/// Which earbud a key is on.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Side {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+}
+
+/// How a key is pressed.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Press {
+    /// One tap.
+    Single,
+    /// Two taps.
+    Double,
+    /// Three taps.
+    Triple,
+    /// Press and hold.
+    Hold,
+}
+
+/// A gesture on one earbud.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct Key {
+    /// On which earbud.
+    pub side: Side,
+    /// Which gesture.
+    pub press: Press,
+}
+
+/// A setting.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum What {
+    /// Noise control.
+    Noise,
+    /// The kind or level of noise cancelling.
+    Cancelling,
+    /// What transparency lets through.
+    Ambient,
+    /// Game mode.
+    GameMode,
+    /// Movie mode.
+    MovieMode,
+    /// Spatial audio.
+    SpatialAudio,
+    /// Dynamic equalizer.
+    DynamicEq,
+    /// More bass.
+    Bass,
+    /// Two devices at once.
+    TwoDevices,
+    /// In-ear detection.
+    InEar,
+    /// Touch controls.
+    Touch,
+    /// Which earbud's microphone is used.
+    Microphone,
+    /// Automatic power off.
+    AutoOff,
+    /// What a gesture does.
+    Key(Key),
+}
+
+/// A value of a setting.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Choice {
+    /// Off.
+    Off,
+    /// On.
+    On,
+    /// Noise cancelling.
+    NoiseCancelling,
+    /// Transparency, or ambient sound.
+    Transparency,
+    /// Adapts to the surroundings.
+    Adaptive,
+    /// Adapts to the ear.
+    EarAdaptive,
+    /// Against wind noise.
+    Wind,
+    /// The usual kind.
+    Standard,
+    /// Balanced.
+    Balanced,
+    /// For indoors.
+    Indoor,
+    /// For outdoors.
+    Outdoor,
+    /// For traffic.
+    Traffic,
+    /// A numbered level.
+    Level(u8),
+    /// Voices.
+    Voice,
+    /// Everything around.
+    Full,
+    /// Sounding natural.
+    Natural,
+    /// The earbuds choose.
+    Automatic,
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+    /// After so many minutes.
+    Minutes(u8),
+    /// Never.
+    Never,
+    /// Nothing.
+    Nothing,
+    /// Play or pause.
+    PlayPause,
+    /// The next track.
+    Next,
+    /// The previous track.
+    Previous,
+    /// Louder.
+    VolumeUp,
+    /// Quieter.
+    VolumeDown,
+    /// The voice assistant.
+    Assistant,
+    /// Game mode on or off.
+    GameMode,
+    /// The next noise control mode.
+    NoiseControl,
+    /// Noise cancelling on or off.
+    NoiseSwitch,
+    /// Call the last number again.
+    Redial,
+    /// Spatial audio on or off.
+    SpatialAudio,
+    /// More bass on or off.
+    Bass,
+    /// A value this app does not know, as the earbuds sent it.
+    Unknown(u8),
+}
+
+impl Side {
+    const fn word(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Left => ("Left", "left"),
+            Self::Right => ("Right", "right"),
+        }
+    }
+}
+
+impl Press {
+    const fn word(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Single => ("single tap", "single"),
+            Self::Double => ("double tap", "double"),
+            Self::Triple => ("triple tap", "triple"),
+            Self::Hold => ("touch and hold", "hold"),
+        }
+    }
+}
+
+impl What {
+    /// Its name on the page.
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Self::Noise => "Noise control".to_owned(),
+            Self::Cancelling => "Noise cancelling".to_owned(),
+            Self::Ambient => "Transparency lets in".to_owned(),
+            Self::GameMode => "Game mode".to_owned(),
+            Self::MovieMode => "Movie mode".to_owned(),
+            Self::SpatialAudio => "Spatial audio".to_owned(),
+            Self::DynamicEq => "Dynamic equalizer".to_owned(),
+            Self::Bass => "Bass boost".to_owned(),
+            Self::TwoDevices => "Two devices at once".to_owned(),
+            Self::InEar => "In-ear detection".to_owned(),
+            Self::Touch => "Touch controls".to_owned(),
+            Self::Microphone => "Microphone".to_owned(),
+            Self::AutoOff => "Automatic power off".to_owned(),
+            Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
+        }
+    }
+
+    /// Its name in `dcx` and JSON.
+    #[must_use]
+    pub fn key(self) -> String {
+        match self {
+            Self::Noise => "noise-control".to_owned(),
+            Self::Cancelling => "noise-cancelling".to_owned(),
+            Self::Ambient => "transparency".to_owned(),
+            Self::GameMode => "game-mode".to_owned(),
+            Self::MovieMode => "movie-mode".to_owned(),
+            Self::SpatialAudio => "spatial-audio".to_owned(),
+            Self::DynamicEq => "dynamic-equalizer".to_owned(),
+            Self::Bass => "bass-boost".to_owned(),
+            Self::TwoDevices => "two-devices".to_owned(),
+            Self::InEar => "in-ear-detection".to_owned(),
+            Self::Touch => "touch-controls".to_owned(),
+            Self::Microphone => "microphone".to_owned(),
+            Self::AutoOff => "auto-power-off".to_owned(),
+            Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
+        }
+    }
+}
+
+impl Choice {
+    /// Its name on the page and in `dcx`'s output.
+    #[must_use]
+    pub fn label(self) -> String {
+        let word = match self {
+            Self::Off => "Off",
+            Self::On => "On",
+            Self::NoiseCancelling => "Noise cancelling",
+            Self::Transparency => "Transparency",
+            Self::Adaptive => "Adaptive",
+            Self::EarAdaptive => "Adapts to your ear",
+            Self::Wind => "Against wind",
+            Self::Standard => "Standard",
+            Self::Balanced => "Balanced",
+            Self::Indoor => "Indoor",
+            Self::Outdoor => "Outdoor",
+            Self::Traffic => "Traffic",
+            Self::Level(n) => return format!("Level {n}"),
+            Self::Voice => "Voices",
+            Self::Full => "Everything",
+            Self::Natural => "Natural",
+            Self::Automatic => "Automatic",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Minutes(n) => return format!("After {n} min"),
+            Self::Never => "Never",
+            Self::Nothing => "Nothing",
+            Self::PlayPause => "Play or pause",
+            Self::Next => "Next track",
+            Self::Previous => "Previous track",
+            Self::VolumeUp => "Volume up",
+            Self::VolumeDown => "Volume down",
+            Self::Assistant => "Voice assistant",
+            Self::GameMode => "Game mode",
+            Self::NoiseControl => "Noise control",
+            Self::NoiseSwitch => "Noise cancelling on or off",
+            Self::Redial => "Call again",
+            Self::SpatialAudio => "Spatial audio",
+            Self::Bass => "Bass boost",
+            Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
+        };
+        word.to_owned()
+    }
+
+    /// Its name as `dcx` takes it and JSON gives it.
+    #[must_use]
+    pub fn key(self) -> String {
+        let word = match self {
+            Self::Off => "off",
+            Self::On => "on",
+            Self::NoiseCancelling => "noise-cancelling",
+            Self::Transparency => "transparency",
+            Self::Adaptive => "adaptive",
+            Self::EarAdaptive => "ear-adaptive",
+            Self::Wind => "wind",
+            Self::Standard => "standard",
+            Self::Balanced => "balanced",
+            Self::Indoor => "indoor",
+            Self::Outdoor => "outdoor",
+            Self::Traffic => "traffic",
+            Self::Level(n) => return format!("level-{n}"),
+            Self::Voice => "voice",
+            Self::Full => "full",
+            Self::Natural => "natural",
+            Self::Automatic => "automatic",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Minutes(n) => return n.to_string(),
+            Self::Never => "never",
+            Self::Nothing => "nothing",
+            Self::PlayPause => "play-pause",
+            Self::Next => "next",
+            Self::Previous => "previous",
+            Self::VolumeUp => "volume-up",
+            Self::VolumeDown => "volume-down",
+            Self::Assistant => "assistant",
+            Self::GameMode => "game-mode",
+            Self::NoiseControl => "noise-control",
+            Self::NoiseSwitch => "noise-switch",
+            Self::Redial => "redial",
+            Self::SpatialAudio => "spatial-audio",
+            Self::Bass => "bass-boost",
+            Self::Unknown(raw) => return format!("unknown-{raw}"),
+        };
+        word.to_owned()
+    }
+}

@@ -1,0 +1,163 @@
+//! Masking a recorded stream for `dcx record` (rule D7).
+//!
+//! The answers this app reads are small numbers or the firmware's name, and pass. Every other payload may hold a name, an
+//! address or a serial number, so its bytes become `00`; that counts once in [`Scrubbed::masked`]. Bytes outside a frame, and
+//! an unfinished frame at the end, become `00` and count once in [`Scrubbed::unmasked`]. In `EarFun`'s own frame the sum is
+//! made again, so that a masked frame is still one.
+
+use super::frame::{Frame, Piece, take};
+use super::{Protocol, guard, text};
+use crate::sony::scrub::Scrubbed;
+
+fn passes(protocol: Protocol, frame: &Frame) -> bool {
+    let firmware = match protocol {
+        Protocol::Soundpeats | Protocol::EarfunGaia => 0x0309,
+        Protocol::Earfun => 0x1010,
+    };
+    let body = frame.payload.as_slice();
+    if frame.command == firmware {
+        let body = body.strip_prefix(&[0]).unwrap_or(body);
+        return body.len() <= 3 || text(body).is_some_and(|t| is_version(&t));
+    }
+    // Settings and gestures are small numbers; the letters of a name are not, and an address hardly ever is.
+    let small = body.len() <= 4 || (body.len() <= 40 && body.iter().all(|b| *b < 0x20));
+    guard::name_of(protocol, frame.command).is_some() && small
+}
+
+/// `1.2.3`, `v1.2`, or `S5_20250605_V0.4.9`.
+fn is_version(text: &str) -> bool {
+    let numbers = |v: &str| {
+        let v = v.strip_prefix(['v', 'V']).unwrap_or(v);
+        v.contains('.') && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+    };
+    match text
+        .split_once('_')
+        .and_then(|(_, rest)| rest.rsplit_once('_'))
+    {
+        Some((date, version)) => {
+            date.len() == 8 && date.chars().all(|c| c.is_ascii_digit()) && numbers(version)
+        }
+        None => numbers(text),
+    }
+}
+
+/// Masks one direction of one link.
+#[derive(Debug, Clone)]
+pub struct EarbudsScrubber {
+    protocol: Protocol,
+    pending: Vec<u8>,
+}
+
+impl EarbudsScrubber {
+    /// A scrubber for one direction of a link.
+    #[must_use]
+    pub const fn new(protocol: Protocol) -> Self {
+        Self {
+            protocol,
+            pending: Vec::new(),
+        }
+    }
+
+    /// Takes the next chunk.
+    pub fn push(&mut self, bytes: &[u8]) -> Scrubbed {
+        self.pending.extend_from_slice(bytes);
+        let mut out = Scrubbed::default();
+        while let Some(piece) = take(self.protocol, &mut self.pending) {
+            match piece {
+                Piece::Other(other) => {
+                    out.bytes
+                        .resize(out.bytes.len().saturating_add(other.len()), 0);
+                    out.unmasked = out.unmasked.saturating_add(1);
+                }
+                Piece::Frame {
+                    frame,
+                    mut raw,
+                    payload_at,
+                } => {
+                    if !passes(self.protocol, &frame) && frame.payload.iter().any(|b| *b != 0) {
+                        self.blank(&mut raw, payload_at, frame.payload.len());
+                        out.masked = out.masked.saturating_add(1);
+                    }
+                    out.bytes.extend(raw);
+                }
+            }
+        }
+        out
+    }
+
+    fn blank(&self, raw: &mut [u8], at: usize, len: usize) {
+        if let Some(payload) = raw.get_mut(at..at.saturating_add(len)) {
+            payload.fill(0);
+        }
+        match self.protocol {
+            Protocol::Soundpeats | Protocol::EarfunGaia => {}
+            Protocol::Earfun => {
+                let length = raw.get(3).copied().unwrap_or(0);
+                if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
+                    *sum = length;
+                }
+            }
+        }
+    }
+
+    /// Ends the stream.
+    pub fn finish(&mut self) -> Scrubbed {
+        let left = std::mem::take(&mut self.pending);
+        Scrubbed {
+            unmasked: u32::from(!left.is_empty()),
+            bytes: vec![0; left.len()],
+            ..Scrubbed::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // rule D7; the frames are made up from the layout
+    #[test]
+    fn known_numbers_pass_and_everything_else_is_zeroed() {
+        for (protocol, known) in [
+            (
+                Protocol::Soundpeats,
+                &[0xFF, 4, 0, 2, 0, 0x0A, 0x83, 6, 0, 0x64][..],
+            ),
+            (Protocol::Earfun, &[0xEF, 0x10, 0x14, 2, 80, 90, 172, 0xFE]),
+        ] {
+            let out = EarbudsScrubber::new(protocol).push(known);
+            assert_eq!(
+                (out.bytes.as_slice(), out.masked, out.unmasked),
+                (known, 0, 0)
+            );
+        }
+        // the known phones, and a serial number in place of the firmware
+        let phones = [&[0xFF, 4, 0, 5, 0, 0x0A, 0x83, 0x52][..], b"Alice"].concat();
+        let out = EarbudsScrubber::new(Protocol::Soundpeats).push(&phones);
+        assert_eq!(out.bytes, [&phones[..8], &[0; 5]].concat());
+        assert_eq!((out.masked, out.unmasked), (1, 0));
+        let serial = [&[0xFF, 4, 0, 5, 0, 0x0A, 0x83, 9][..], b"\0A1B2"].concat();
+        assert_eq!(
+            EarbudsScrubber::new(Protocol::EarfunGaia)
+                .push(&serial)
+                .masked,
+            1
+        );
+        let list = [0xEF, 0x21, 0x50, 2, 65, 66, 133, 0xFE];
+        let out = EarbudsScrubber::new(Protocol::Earfun).push(&list);
+        assert_eq!(out.bytes, [0xEF, 0x21, 0x50, 2, 0, 0, 2, 0xFE]);
+        assert_eq!(out.masked, 1);
+    }
+
+    #[test]
+    fn bytes_outside_a_frame_are_zeroed_and_counted() {
+        for protocol in [Protocol::Soundpeats, Protocol::Earfun] {
+            let mut s = EarbudsScrubber::new(protocol);
+            let out = s.push(b"name");
+            assert_eq!((out.bytes, out.unmasked), (vec![0; 4], 1));
+        }
+        let mut s = EarbudsScrubber::new(Protocol::Soundpeats);
+        assert_eq!(s.push(&[0xFF, 4, 0]).bytes, Vec::<u8>::new());
+        assert_eq!(s.finish().unmasked, 1);
+    }
+}

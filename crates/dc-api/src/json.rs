@@ -272,6 +272,7 @@ words! {
         Vivo: "vivo", Iqoo: "iqoo", Jbl: "jbl",
         Huawei: "huawei", Honor: "honor",
         Jabra: "jabra",
+        Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -806,6 +807,10 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         }
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
+    } else if let Some(e) = &s.earbuds {
+        for setting in &e.settings {
+            r.setting(&setting.what.key().replace('-', "_"), &setting.reading);
+        }
     } else if let Some(j) = &s.jbl {
         jbl(&mut r, j);
     } else if let Some(h) = &s.huawei {
@@ -1014,6 +1019,15 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("game_mode", &v.game_mode);
     r.setting("wear_detection", &v.wear_detection);
     r.value("wear", &v.places);
+}
+
+impl Json for crate::earbuds::Choice {
+    fn json(&self) -> Value {
+        match self {
+            Self::Unknown(raw) => json!({ "unknown": raw }),
+            known => json!(known.key()),
+        }
+    }
 }
 
 impl Json for crate::vivo::Places {

@@ -70,6 +70,12 @@ pub enum Brand {
     Honor,
     /// Jabra.
     Jabra,
+    /// SOUNDPEATS.
+    Soundpeats,
+    /// TRUEFREE, SOUNDPEATS' second brand (the same protocol).
+    Truefree,
+    /// `EarFun`.
+    Earfun,
 }
 
 /// A stable 16-byte device identifier.

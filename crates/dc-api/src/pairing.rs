@@ -931,6 +931,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::EdifierModel(_)
         | Kind::CambridgeOther(_)
         | Kind::Vivo(..)
+        | Kind::Earbuds(_)
         | Kind::VivoListed(_)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
@@ -974,6 +975,11 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             model.name,
             crate::vivo::brand_of(Some(model)),
             crate::vivo::support(model),
+        )),
+        Kind::Earbuds(model) => Some(known(
+            model.name,
+            crate::earbuds::brand(model),
+            Support::CliOnly,
         )),
         Kind::SonyV1 { model, .. } => {
             Some(known(model.name, Brand::Sony, sony_support(Family::SonyV1)))

@@ -148,6 +148,9 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Oppo
             | Brand::Dizo
             | Brand::Vivo
+            | Brand::Soundpeats
+            | Brand::Truefree
+            | Brand::Earfun
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::item::Item;
 use crate::bose::BoseSetting;
 use crate::cambridge::CambridgeSetting;
+use crate::earbuds::What;
 use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
@@ -219,6 +220,7 @@ fn bluetooth(setting: &Setting) -> Words {
             VivoSetting::GameMode(on) => of(GAME, on_off(*on)),
             VivoSetting::WearDetection(on) => of("In-ear detection", on_off(*on)),
         },
+        Setting::Earbuds(s) => of(earbuds(s.what), s.choice.label()),
         Setting::Jbl(s) => jbl(*s),
         Setting::Huawei(s) => match s {
             HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),
@@ -413,6 +415,25 @@ fn oppo(setting: &OppoSetting) -> Words {
 /// The title of one band of a Sennheiser equalizer, from 0.
 pub(super) fn sennheiser_band(band: u8) -> String {
     format!("Equalizer band {}", u32::from(band).saturating_add(1))
+}
+
+/// The name of a setting of [`crate::earbuds`]; the ones every brand has are called the same.
+pub(super) const fn earbuds(what: What) -> &'static str {
+    match what {
+        What::Noise => NOISE,
+        What::Cancelling => "Noise cancelling",
+        What::Ambient => TRANSPARENCY,
+        What::GameMode => GAME,
+        What::MovieMode => "Movie mode",
+        What::SpatialAudio => "Spatial audio",
+        What::DynamicEq => "Dynamic equalizer",
+        What::Bass => "Bass boost",
+        What::TwoDevices => "Two devices at once",
+        What::InEar => "In-ear detection",
+        What::Touch | What::Key(_) => TOUCH,
+        What::Microphone => "Microphone",
+        What::AutoOff => "Automatic power off",
+    }
 }
 
 fn sennheiser(setting: SennheiserSetting) -> Words {

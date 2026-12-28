@@ -630,6 +630,11 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
 | Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |
+| Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
+| Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
+| Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |
+| Touch controls | Some older SOUNDPEATS models | (a) that the switch is written the other way round is inferred | the app switching it once | the same |
+| Everything | EarFun Air, Air 2, Air Pro 2, Air Pro SV, Free 1S, Free Pro 2, Wave Pro | (a) other chips; nobody has read their protocols | a published reading of them | `earbuds/models/earfun.rs` |
 | Mode in use, equalizer, gaming mode | Cambridge Audio A100 | (a), or one origin | `00 0D` answered in all three modes; the usual recording for the others | `cambridge/guard.rs` |
 | Noise control | any other device with Fast Pair | (g) the device must list its modes; only Pixel Buds were seen answering | a device's answer to `08 11` | `gfps/guard/lists.rs` |
 

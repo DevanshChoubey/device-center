@@ -1,0 +1,265 @@
+//! Changes in the earbuds session: one at a time, sent once, with [`TIME`] to be confirmed.
+//!
+//! What confirms a change is the value itself, told after the change went out: a real pair sends it by itself about two
+//! seconds later, or as the answer to the question for it (PairFree 67877f47, `docs/soundpeats/PROTOCOL.md` sections 2 and
+//! 11). Another value ends nothing, because the old one may still be on its way.
+
+use std::time::Duration;
+
+use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::earbuds::{Choice, What, guard, question};
+use tokio::sync::oneshot;
+use tokio::time::Instant;
+use tracing::debug;
+
+use super::{Session, Stage, WAIT};
+use crate::earbuds::{EarbudsSetting, change_refused};
+use crate::session::reading::{time_out, update};
+use crate::{ApiError, Setting, WriteOutcome};
+
+/// How long a change may take to be confirmed once it is sent.
+const TIME: Duration = Duration::from_secs(10);
+/// When the value is first asked for after a change, and how long after that again.
+const FIRST_ASK: Duration = Duration::from_secs(1);
+const ASK_AGAIN: Duration = Duration::from_secs(3);
+
+/// The change in flight.
+#[derive(Debug)]
+pub(super) struct Write {
+    setting: EarbudsSetting,
+    /// The bytes, until they are sent.
+    bytes: Option<Vec<u8>>,
+    /// When the value is asked for next.
+    ask_at: Instant,
+    due: Instant,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+impl Write {
+    /// When it next needs attention.
+    pub(super) fn next(&self) -> Instant {
+        self.ask_at.min(self.due)
+    }
+}
+
+fn after(now: Instant, wait: Duration) -> Instant {
+    now.checked_add(wait).unwrap_or(now)
+}
+
+impl Session {
+    /// Refuses the change, or leaves it waiting to be sent.
+    pub(super) fn set(
+        &mut self,
+        setting: Setting,
+        reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    ) {
+        // What already arrived cannot be about this change.
+        while let Ok(bytes) = self.rx.try_recv() {
+            self.receive(&bytes);
+        }
+        match self.begin(setting) {
+            Ok((setting, bytes)) => {
+                // Time for the question in flight, then the change's own.
+                let due = after(Instant::now(), WAIT.saturating_mul(2));
+                self.write = Some(Write {
+                    setting,
+                    bytes: Some(bytes),
+                    ask_at: due,
+                    due,
+                    reply,
+                });
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    fn begin(&mut self, setting: Setting) -> Result<(EarbudsSetting, Vec<u8>), ApiError> {
+        let setting = own(setting, self.model.name)?;
+        if self.write.is_some() {
+            return Err(ApiError::WritePending);
+        }
+        let EarbudsSetting { what, choice } = setting;
+        let offer = self.model.offer(what).ok_or(ApiError::FeatureNotOnModel {
+            feature: feature(what),
+            model: self.model.name,
+        })?;
+        let unknown = ApiError::StateUnknown {
+            feature: feature(what),
+        };
+        if self.stage != Stage::Ready {
+            return Err(unknown);
+        }
+        let current = {
+            let state = self.state.borrow();
+            let reading = state.earbuds.as_ref().and_then(|e| e.get(what));
+            reading.and_then(|r| r.value().map(|w| *w.shown()))
+        };
+        let Some(current) = current else {
+            return Err(unknown);
+        };
+        if let Some(reason) = change_refused(offer, current) {
+            return Err(ApiError::Refused { reason });
+        }
+        let last = question(self.model.protocol, what)
+            .and_then(|ask| self.last.iter().find(|f| f.command == ask.command))
+            .map(|f| f.payload.as_slice());
+        let bytes = match guard::change(self.model, what, choice, last) {
+            Ok(bytes) => bytes,
+            Err(guard::Refused::NotReadYet) => return Err(unknown),
+            Err(guard::Refused::OnlyShown(reason)) => return Err(ApiError::Refused { reason }),
+            Err(guard::Refused::Command | guard::Refused::NotOnModel) => {
+                return Err(ApiError::InvalidValue {
+                    what: feature(what),
+                });
+            }
+        };
+        let now = self.clock.now();
+        let mut begun = false;
+        self.readings(|e| {
+            if let Some(reading) = e.get_mut(what) {
+                begun = start(reading, choice, now);
+            }
+        });
+        if begun {
+            Ok((setting, bytes))
+        } else {
+            Err(unknown)
+        }
+    }
+
+    /// The bytes of a change that waits to be sent. It is asked for them once.
+    pub(super) fn change_to_send(&mut self) -> Option<Vec<u8>> {
+        let write = self.write.as_mut()?;
+        let bytes = write.bytes.take()?;
+        let now = Instant::now();
+        write.due = after(now, TIME);
+        write.ask_at = after(now, FIRST_ASK);
+        Some(bytes)
+    }
+
+    /// Whether `choice` is what the change in flight asked for, and the change went out.
+    pub(super) fn confirms(&self, what: What, choice: Choice) -> bool {
+        self.write
+            .as_ref()
+            .is_some_and(|w| w.bytes.is_none() && w.setting == EarbudsSetting { what, choice })
+    }
+
+    /// Asks for the value, or ends a change that had its time.
+    pub(super) fn write_timer(&mut self, now: Instant) {
+        let Some(write) = self.write.as_mut() else {
+            return;
+        };
+        if write.due <= now {
+            self.not_confirmed();
+            return;
+        }
+        if write.ask_at <= now {
+            write.ask_at = after(now, ASK_AGAIN);
+            if let Some(ask) = question(self.model.protocol, write.setting.what) {
+                self.queue.retain(|a| *a != ask);
+                self.queue.push_front(ask);
+            }
+        }
+    }
+
+    /// The change in flight, if any, was not confirmed. One that was not sent yet never will be.
+    pub(super) fn not_confirmed(&mut self) {
+        let Some(what) = self.write.as_ref().map(|w| w.setting.what) else {
+            return;
+        };
+        self.readings(|e| {
+            if let Some(reading) = e.get_mut(what) {
+                update(reading, time_out);
+            }
+        });
+        self.conclude(WriteOutcome::NotConfirmed);
+    }
+
+    pub(super) fn conclude(&mut self, outcome: WriteOutcome) {
+        if let Some(write) = self.write.take() {
+            debug!(?outcome, "write finished");
+            let _ = write.reply.send(Ok(outcome));
+        }
+    }
+}
+
+/// The feature in an [`ApiError`].
+const fn feature(what: What) -> &'static str {
+    match what {
+        What::Noise => "noise control",
+        What::Cancelling => "kind of noise cancelling",
+        What::Ambient => "kind of transparency",
+        What::GameMode => "game mode",
+        What::MovieMode => "movie mode",
+        What::SpatialAudio => "spatial audio",
+        What::DynamicEq => "dynamic equalizer",
+        What::Bass => "bass boost",
+        What::TwoDevices => "setting for two devices",
+        What::InEar => "in-ear detection",
+        What::Touch => "touch controls",
+        What::Microphone => "microphone",
+        What::AutoOff => "automatic power off",
+        What::Key(_) => "gesture",
+    }
+}
+
+/// The setting, if it is one of ours.
+fn own(setting: Setting, model: &'static str) -> Result<EarbudsSetting, ApiError> {
+    let feature = match setting {
+        Setting::Earbuds(setting) => return Ok(setting),
+        Setting::Listening(_)
+        | Setting::EqPreset(_)
+        | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
+        | Setting::TenBandEqPreset(_)
+        | Setting::SpeakToChat(_)
+        | Setting::SpeakToChatConfig(_)
+        | Setting::TouchFunctions(_)
+        | Setting::NcCycle(_)
+        | Setting::Dsee(_)
+        | Setting::PauseWhenTakenOff(_)
+        | Setting::AutoPowerOff(_)
+        | Setting::VoiceNotifications(_) => "Sony headphone settings",
+        Setting::Galaxy(_)
+        | Setting::Airpods(_)
+        | Setting::Huawei(_)
+        | Setting::Edifier(_)
+        | Setting::Jbl(_)
+        | Setting::Jabra(_)
+        | Setting::Pixel(_)
+        | Setting::Nothing(_)
+        | Setting::Soundcore(_)
+        | Setting::Bose(_)
+        | Setting::Gfps(_)
+        | Setting::Oppo(_)
+        | Setting::Cambridge(_)
+        | Setting::Xiaomi(_)
+        | Setting::Vivo(_)
+        | Setting::Sennheiser(_) => "settings of another brand",
+    };
+    Err(ApiError::FeatureNotOnModel { feature, model })
+}
+
+/// Marks the reading as waiting for `want`, if the earbuds reported a value on this link.
+fn start<T: Clone>(reading: &mut Reading<WriteState<T>>, want: T, now: Timestamp) -> bool {
+    match reading {
+        Reading::Value {
+            value,
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+        } => match value.clone().request(want, now) {
+            Ok(pending) => {
+                *value = pending;
+                true
+            }
+            Err(_) => false,
+        },
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+        | Reading::Unsupported { .. }
+        | Reading::Error(_) => false,
+    }
+}

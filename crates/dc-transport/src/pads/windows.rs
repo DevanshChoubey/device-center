@@ -309,7 +309,10 @@ mod tests {
     #[test]
     fn one_that_says_nothing_is_not_there_and_one_that_cannot_tell_is() {
         let pad = raw((0x054C, 0x0CE6), PadLink::Bluetooth, GAMEPAD, "a");
-        assert_eq!(gather(std::slice::from_ref(&pad), &[], &mut |_, _| None), []);
+        assert_eq!(
+            gather(std::slice::from_ref(&pad), &[], &mut |_, _| None),
+            []
+        );
         let short = Told::NotKnown(Why::ShortReports);
         let found = gather(&[pad], &[], &mut |_, _| Some(short));
         assert_eq!(told(&found), [short]);

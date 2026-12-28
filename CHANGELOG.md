@@ -7,6 +7,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SOUNDPEATS, TRUEFREE and EarFun earbuds and headphones: 69 SOUNDPEATS and TRUEFREE models and 17 EarFun models tell their batteries and firmware, and what each has of noise control and its kind,
+  transparency, game mode, movie mode, spatial audio, dynamic equalizer, bass boost, in-ear detection, touch controls, gestures, microphone and automatic power off can be changed, in the app and with
+  `dcx set <device> earbuds <setting> <value>`. A change counts only when the earbuds tell the new value. The equalizer is not offered, because these earbuds cannot be asked for it. It comes from a public
+  reading of the makers' own apps; on all but two models nobody that we know of has tried a change, and the page says so. Which model has what: `docs/earbuds-id-audit.md`. Not checked on a real device.
 - Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
   firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, GameSir Nova 2 and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
   itself says. Only the battery is read, never what is pressed, and no controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full

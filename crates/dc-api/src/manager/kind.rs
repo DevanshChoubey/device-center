@@ -34,8 +34,11 @@ use crate::airpods::airpods_unreadable;
 use crate::bose_offer::has_settings;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::{MODEL, cambridge_unreadable, other_unsupported};
+use crate::earbuds;
 use crate::edifier::{edifier_model_unreadable, edifier_unreadable};
-use crate::frames::{bose_of, cambridge_of, galaxy_of, huawei_of, jabra_of, maybe_soundcore_of};
+use crate::frames::{
+    bose_of, cambridge_of, earbuds_of, galaxy_of, huawei_of, jabra_of, maybe_soundcore_of,
+};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::huawei::huawei_unreadable;
@@ -122,6 +125,8 @@ pub(crate) enum Kind {
     EdifierModel(&'static EdifierModel),
     /// A vivo model a public project tried, recognised by the control service and its exact name.
     Vivo(&'static VivoModel, Tested),
+    /// A SOUNDPEATS, TRUEFREE or `EarFun` model, recognised by its whole name and the serial port.
+    Earbuds(&'static earbuds::Model),
     /// Another vivo or iQOO device, sent nothing: the model its name says, if any. Asked for only
     /// after Fast Pair (`not_recognised_or_gfps`).
     VivoListed(Option<&'static VivoModel>),
@@ -216,6 +221,10 @@ impl Kind {
         if let Some(model) = jabra_of(device) {
             return Self::Jabra(model);
         }
+        // The same for these, whose serial port is anyone's too: the name must match whole.
+        if let Some(model) = earbuds_of(device) {
+            return Self::Earbuds(model);
+        }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
@@ -283,6 +292,7 @@ impl Kind {
             Self::CambridgeOther(_) => "cambridge audio, not supported yet",
             Self::Edifier | Self::EdifierModel(_) => "edifier",
             Self::Vivo(..) => "vivo",
+            Self::Earbuds(_) => "earbuds with a list of settings",
             Self::VivoListed(_) => "vivo, by name only",
             Self::Jbl { .. } => "jbl",
             Self::Huawei(_) => "huawei",
@@ -316,6 +326,7 @@ impl Kind {
             Self::CambridgeOther(model) => Some(model.name),
             Self::EdifierModel(model) => Some(model.name),
             Self::Vivo(model, _) => Some(model.name),
+            Self::Earbuds(model) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
             Self::Huawei(model) => Some(model.name),
             Self::Jabra(model) => Some(model.name),
@@ -350,6 +361,7 @@ impl Kind {
             Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
             Self::EdifierModel(model) => SessionKind::Edifier { model },
             Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
+            Self::Earbuds(model) => SessionKind::Earbuds { model },
             Self::Jbl {
                 model,
                 address,
@@ -446,6 +458,7 @@ impl Kind {
             Self::Vivo(model, tested) => {
                 vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
             }
+            Self::Earbuds(model) => earbuds::earbuds_unreadable(s, model, &ReadError::NotConnected),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
             Self::Huawei(model) => huawei_unreadable(s, model, &ReadError::NotConnected),
             Self::Jabra(model) => jabra_unreadable(s, model, &ReadError::NotConnected),
@@ -516,6 +529,13 @@ impl Kind {
             Self::Vivo(model, tested) => {
                 let mut s = vivo_named(id, name, Some(model));
                 vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
+                s
+            }
+            Self::Earbuds(model) => {
+                let class = Some(earbuds::class(model));
+                let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), class);
+                s.brand = Some(earbuds::brand(model));
+                earbuds::earbuds_unreadable(&mut s, model, &ReadError::NotConnected);
                 s
             }
             Self::VivoListed(model) => {

@@ -54,6 +54,7 @@ pub(super) fn own(
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Jbl(_)
         | Setting::Jabra(_) => "settings of another brand",
     };

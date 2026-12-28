@@ -1,0 +1,58 @@
+//! Which paired devices the manager takes for SOUNDPEATS, TRUEFREE and `EarFun`.
+
+use dc_protocol::model::{GFPS_UUID, SPP_UUID};
+
+use super::*;
+
+fn kind(name: &str, uuids: &[Uuid128]) -> Kind {
+    Kind::of(&PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 7]),
+        name: Some(name.to_owned()),
+        modalias: None,
+        uuids: uuids.to_vec(),
+        connected: false,
+        identity_known: true,
+    })
+}
+
+// provenance: docs/earbuds-id-audit.md, "Recognised by"
+#[test]
+fn the_whole_name_and_the_serial_port_make_a_model() {
+    for (name, brand, batteries) in [
+        ("SOUNDPEATS H3", Brand::Soundpeats, 3),
+        ("SOUNDPEATS Space", Brand::Soundpeats, 1),
+        ("TRUEFREE Clip C10", Brand::Truefree, 3),
+        ("EarFun Air Pro 4+", Brand::Earfun, 3),
+        ("EarFun Free 2S", Brand::Earfun, 2),
+    ] {
+        let found = kind(name, &[SPP_UUID, GFPS_UUID]);
+        assert!(found.session().is_some(), "{name}");
+        let s = found.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+        assert_eq!(
+            (s.model, s.brand, s.battery.len()),
+            (Some(name), Some(brand), batteries)
+        );
+        let not_connected = Reading::Error(dc_core::ReadError::NotConnected);
+        assert!(s.battery.iter().all(|p| p.reading == not_connected));
+    }
+}
+
+#[test]
+fn anything_less_is_not_opened_as_one() {
+    for (name, uuids) in [
+        ("SOUNDPEATS H3", &[][..]),
+        ("My H3", &[SPP_UUID]),
+        ("SOUNDPEATS H33", &[SPP_UUID]),
+        // other chips, whose protocols this app does not speak
+        ("EarFun Air", &[SPP_UUID]),
+        ("EarFun Free Pro 2", &[SPP_UUID]),
+        ("SOUNDPEATS Capsule3 Pro", &[SPP_UUID]),
+    ] {
+        assert_eq!(kind(name, uuids), Kind::NotRecognised, "{name}");
+    }
+    // Fast Pair still reads the batteries of those
+    assert_eq!(
+        kind("EarFun Air", &[SPP_UUID, GFPS_UUID]),
+        Kind::Gfps(GFPS_UUID)
+    );
+}

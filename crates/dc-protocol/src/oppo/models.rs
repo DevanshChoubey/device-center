@@ -364,6 +364,9 @@ impl OppoModel {
             Brand::Huawei => "Huawei",
             Brand::Honor => "Honor",
             Brand::Jabra => "Jabra",
+            Brand::Soundpeats => "SOUNDPEATS",
+            Brand::Truefree => "TRUEFREE",
+            Brand::Earfun => "EarFun",
         };
         format!("{brand} {}", self.name)
     }

@@ -21,6 +21,7 @@ use dc_transport::LinkProfile;
 use super::journal::{Content, Journal, Masker, Pen, Reader};
 use super::wire::{Family, plain};
 use crate::frames::{FrameDirection, readers};
+use dc_protocol::earbuds::Protocol as Earbuds;
 
 const ADDRESS: [u8; 6] = [0x02, 0x00, 0x00, 0x5A, 0xC3, 0x1D];
 /// The device's own name, and that of another device paired with this computer.
@@ -126,6 +127,14 @@ fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<
         Family::Cambridge => with(&[0xFF, 3, 0, len, 0x0B, 0x9E, high, low]),
         Family::Sennheiser => with(&[0xFF, 3, 0, len, 0x04, 0x95, high, low]),
         Family::Vivo => with(&[0xFF, 3, 0, len, 0x00, 0x1B, high, low]),
+        Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => {
+            with(&[0xFF, 4, 0, len, 0x00, 0x0A, high, low])
+        }
+        Family::Earbuds(Earbuds::Earfun) => {
+            let mut out = with(&[0xEF, high, low, len]);
+            out.extend([sum(&out[3..]), 0xFE]);
+            out
+        }
         Family::Xiaomi => {
             let kind = *[0x04, 0x07, 0xC0, 0xC4, 0xC7].get(usize::from(high))?;
             let status: &[u8] = if kind & 0x80 == 0 { &[0] } else { &[] };
@@ -282,6 +291,8 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Jabra => (0..=0x03FF).collect(),
         Family::Cambridge | Family::Sennheiser => numbers().filter(|n| *n < 0x2000).collect(),
         Family::Vivo => numbers().filter(|n| *n >= 0x8000).collect(),
+        Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => (0x8300..=0x83FF).collect(),
+        Family::Earbuds(Earbuds::Earfun) => (0x1000..=0x10FF).chain(0x2000..=0x24FF).collect(),
         Family::Pixel | Family::Unknown => Vec::new(),
     }
 }

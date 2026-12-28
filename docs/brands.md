@@ -59,6 +59,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono; seven other Melomania models are recognised and not opened, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project, some settings from the maker's app alone): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no source that can be followed tells which version of the messages they need. Not tested by us on hardware |
 | Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, with the HearThrough level and the pause when taken out, read and changed in the app and `dcx`, and on the Elite 8 Active in-ear detection and wind noise; Elite Active 75t, Elite 85t and Evolve2 55: the noise control mode is changed, on the Elite 85t the equalizer preset too, the rest read only (no earbud batteries); Elite 7 Active: read only, without the earbuds' batteries; 27 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
+| SOUNDPEATS and TRUEFREE | Supported (Untested) | a public reading of the makers' apps and reports of nine real models, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 69 models: batteries and firmware, and most settings but the equalizer, which cannot be read back; in the app and `dcx`. The H3's and Air5 Pro+'s changes were tried by that project's owner, not by us |
+| EarFun | Supported (Untested) | a public reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 17 models: batteries and firmware, and most settings but the equalizer; in the app and `dcx`. Nobody that we know of has tried a change. 7 more models have chips with other protocols and are not opened |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
@@ -262,6 +264,13 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 
 - Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
 - Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
+
+</details>
+
+<details>
+<summary>SOUNDPEATS, TRUEFREE and EarFun (not in BudsLink, 86)</summary>
+
+- The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 
 </details>
 

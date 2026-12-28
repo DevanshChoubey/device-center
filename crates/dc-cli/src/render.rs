@@ -449,6 +449,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
     }
+    if let Some(earbuds) = &s.earbuds {
+        return crate::render_earbuds::lines(s, earbuds);
+    }
     if let Some(jbl) = &s.jbl {
         let mut lines = crate::render_jbl::lines(jbl);
         lines.extend(dc_api::jbl::not_tried(s).map(|text| ("Note".to_owned(), text)));
@@ -607,6 +610,7 @@ fn sony_only(s: &DeviceSnapshot) -> bool {
         && s.airpods.is_none()
         && s.edifier.is_none()
         && s.vivo.is_none()
+        && s.earbuds.is_none()
         && s.huawei.is_none()
         && s.jbl.is_none()
         && s.jabra.is_none()
@@ -662,6 +666,9 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Apple
             | Brand::Edifier
             | Brand::Vivo
+            | Brand::Soundpeats
+            | Brand::Truefree
+            | Brand::Earfun
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor
@@ -717,6 +724,7 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
         .or(s.vivo.as_ref().map(drop))
+        .or(s.earbuds.as_ref().map(drop))
         .or(s.huawei.as_ref().map(drop))
         .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop))
         .or(s.jabra.as_ref().map(drop));

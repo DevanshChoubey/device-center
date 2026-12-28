@@ -74,6 +74,7 @@ pub(super) fn own(setting: Setting, model: &'static str) -> Result<EdifierSettin
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Huawei(_)
         | Setting::Jbl(_)
         | Setting::Jabra(_) => "settings of another brand",
