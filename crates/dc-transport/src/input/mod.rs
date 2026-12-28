@@ -146,6 +146,12 @@ pub trait InputLink: Send {
     /// # Errors
     /// [`HidError`].
     fn fetch(&mut self) -> Result<Vec<u8>, HidError>;
+
+    /// The version that the USB device says it has (`bcdDevice`): `0x0416` is 4.16. `None` when the system does not tell, and on
+    /// Bluetooth.
+    fn firmware(&self) -> Option<u16> {
+        None
+    }
 }
 
 /// The mice and keyboards of this computer.
