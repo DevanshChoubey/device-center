@@ -1,4 +1,4 @@
-//! The page of an ASUS mouse. It has only rows that other mice have. The reasons are those of `dc-protocol`, `input/asus/values.rs`. The
+//! The page of an ASUS mouse. It has only rows that other mice have. The reasons are those of `input/asus/values.rs`. The
 //! values are made up. The service is a fake one that keeps what it was asked. Not tested on hardware.
 
 mod rig;
@@ -97,14 +97,19 @@ fn keris() -> InputSnapshot {
 #[test]
 fn a_mouse_has_the_rows_that_others_have() {
     let (rig, _) = page(keris());
-    let texts = ["Lift-off distance", "Polling rate", "Logo", "calibrated"];
+    let texts = [
+        "Lift-off distance",
+        "It was calibrated for a surface of its own, and a change of the distance could undo that.",
+        "Polling rate",
+        "Lighting",
+    ];
     shows("keris", &rig, &texts);
 }
 
 #[test]
 fn a_rate_is_asked_for_and_the_distance_is_only_shown() {
     let (mut rig, fake) = page(keris());
-    rig.click("Polling rate: 500 Hz");
+    rig.click("Polling rate: 500");
     assert_eq!(fake.sets(), [InputSetting::PollingRate(500)]);
     assert!(!rig.has("Lift-off distance: Low"));
 }
