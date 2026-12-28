@@ -76,6 +76,30 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
   its transmitter loses power. A slider sends one value, when it is let go.
 - **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.
 
+### The later Arctis, and the Arctis Pro Wireless, of 2026-12-28
+
+Sources: Linux-Arctis-Manager `1ccd4e4` (LAM), which names the maker's file for each: `base_arctis_nova_elite_tx` (`docs/v3-backlog.md` L404; `arctis_nova_pro_omni_tx` includes it), `base_arctis_gamebuds_dongle` (L470),
+`base_arctis_nova_4_tx` (L421), `arctis-pro-wireless.device` (L10-L12 of its file): **official**. Real ones: HeadsetControl `17fc34f` (an Omni and `GameBuds`, battery), Arctis-Sound-Manager `cf5ece8` (ASM: an Omni with captures of the maker's app; an
+Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBuds X` in LAM.
+
+| Model | Read and changed | Read back | Sent without a check | Tried on a real one |
+| :--- | :--- | :--- | :--- | :--- |
+| Nova Elite (2244, 2270), Nova Pro Omni (2290) | noise control `BD`, its level `B8`, ambient level `B9`, timer `C1`, light of the muted microphone `BF`, `B2`, `B3`, screen `83` `85` `89` | `B0`, `80` | sidetone `38`, microphone level `37`, line-out `43`; Omni also noise filter `3C` | Omni: ASM says that writes were read back, without a list |
+| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
+| Arctis Pro Wireless (1290) | sidetone `39`, timer `3C`, light of the muted microphone `3E`, screen `85` `60`, Bluetooth when switched on `62`, sound during a call `63` | `12` | nothing any more | HC: sidetone and timer; the answer `12` of a real one: `06 01 0c 00 02 01 0a ...` |
+| Nova 7P, newer firmware (22A7, 2298) | as the Nova 7 Gen 2 without sidetone and balance | the same | – | ASM: the equalizer on a 2298 |
+| Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, keep | nobody; no source shows its USB interface |
+
+- **What a Nova Elite and an Omni say to `20`** is sidetone, microphone level, line-out and mix. The readings of real ones disagree: LAM's program waited for it for ever on an Elite and got only an echo on an Omni; ASM had an answer from both. So these are only sent.
+- **An Omni** answers only while the switch of its base is on USB-1 (ASM `devices/nova_pro_omni.yaml` L10-L19). On USB-2 it is another USB device (2292), which is not listed here.
+- **An Arctis Pro Wireless does not name its question** in its answers. The settings are taken only when every byte is one that the setting there can have; the answers about battery and connection never are. Between two reports there are 0.3 s.
+- **Keeping:** `09` for the Nova Elite, Omni and `GameBuds`, once after a confirmed change (half a second later on the first two, as the maker's file says). Not for an Arctis Pro Wireless: the maker's file has `09 AA`, HC and ASM have `90 AA`. The app says that a change
+  lasts until the base loses power.
+- **The Arctis 1 Wireless** is known by two more numbers (12D0 and 12D2, the Cyberpunk 2077 edition, official), and the first Arctis 7P and 7X (12D5, 12D7; HC and ASM) have their battery.
+- **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
+  Elite), the second sidetone of an Elite (`39`, its own microphones), the buttons of the `GameBuds` (`C9`): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
+  Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
+
 ## Logitech PRO X 2
 
 It speaks HID++ 2.0 in shape, in frames of its own, and the headset sits behind a feature of the dongle, the bridge. Sources: **GL** csmarvz/g-lite 584433cc (MIT), `docs/research/prox2.md`
@@ -332,12 +356,18 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries Arctis Nova 7 Gen 2 | 1038:227E | read, % | **change**, 4 levels | **change** | read | HC: an owner read the sidetone back |
 | SteelSeries Arctis Nova 7, 7X, newer firmware | 1038:22A1, 22A5, 22A9, 22AB, 22AD, 229E | read, % | **change**, not tried on these | **change**, not tried on these | read | L: capture of a `22A1`; the maker's description gives them the protocol of the `227E`, where a change was read back |
-| SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
+| SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253, 2264 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
 | SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | sent without a check | the same | read | HC and K |
 | SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | sent without a check | the same | read | HC; L: capture of the sibling `2212` |
-| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | sent without a check | the same | – | HC: made with an owner's headset; L |
+| SteelSeries Arctis Nova Elite | 1038:2244, 2270 | read, % | sent without a check | **change**, 7 choices, not tried | – | ASM: read |
+| SteelSeries Arctis Nova Pro Omni | 1038:2290 | read, % | sent without a check | the same | – | HC: battery; ASM: captures of the maker's app |
+| SteelSeries Arctis GameBuds, GameBuds X | 1038:230A, 2317 | read, %, left and right | sent without a check | **change**, not tried | – | HC and L: battery |
+| SteelSeries Arctis Nova 7P, newer firmware | 1038:22A7, 2298 | read, % | it has none | **change**, not tried | not shown | ASM: equalizer |
+| SteelSeries Arctis Nova 4, 4X | 1038:12F2, 12F6 | read, 5 steps | sent without a check | the same | read | none |
+| SteelSeries Arctis 7P, 7X Wireless (first ones) | 1038:12D5, 12D7 | read, % | not offered: one source on these | the same | – | HC |
+| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6, 12D0, 12D2 | read, % | sent without a check | the same | – | HC: made with an owner's headset; L |
 | SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | sent without a check | the same | not read yet | HC and K; L: an owner's log of a `12AD` |
-| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | sent without a check | the same | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
+| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | **change**, 0 to 9 | **change**, to 120 minutes | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
 | SteelSeries Arctis 9 | 1038:12C2 | connected or off; no level | **change**, 4 levels, nobody heard it | **change**, to 90 minutes, nobody tried it with the headset on | – | steelmc 7f97b20b: every setting changed, read back and put back on a real transmitter, with the headset off |
 | SteelSeries Arctis Nova Pro Wireless | 1038:12E0, 12E5, 225D | read, 9 steps | **change**, 4 levels, not tried | **change**, 7 choices, not tried | – | none for the changes |
 | SteelSeries Arctis Nova 3P, 3X Wireless | 1038:2269, 226D | read, % | **change**, 0 to 10, not tried | **change**, not tried | – | none |
@@ -399,6 +429,8 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Family | Interface | Usage page:usage | Output report | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries | 3 | FFC0:0001 | none numbered (0) | HC, K, L |
+| SteelSeries Nova Elite, Nova Pro Omni | 3 | FFC0:0001 | 01 | HC and ASM on real ones |
+| SteelSeries Nova 4 | any: nobody has seen it | FFC0:0001 | none numbered (0) | L |
 | SteelSeries Arctis 1 | 3 | FF43:0202 | 06 | HC, L |
 | SteelSeries Arctis 7 | 5 | FF43:0202 | 06 | HC, L |
 | SteelSeries Arctis Pro Wireless | 0 | FF00:0001 | none numbered (0) | L, K |
@@ -538,7 +570,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, not to the Logitech G522, G325 and PRO X 3 and the Astro A20 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, not to the Logitech G522, G325 and PRO X 3, the Astro A20 X and the SteelSeries Arctis Nova 4, and of a SteelSeries Arctis Nova Elite, Nova Pro Omni and GameBuds, a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

@@ -15,6 +15,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
   - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
   - The same in `dcx headset set`: `band`, `bluetooth-band`, `microphone-band`, `microphone-level`, `surround`, `mute-light`, `line-out`, `stream-main`, `screen-brightness`, `screen-off`, `home-screen`, `strips`, `logo`.
+- New gaming headsets: SteelSeries Arctis Nova Elite, Nova Pro Omni, GameBuds and GameBuds X (battery, noise control and its levels, power-off timer and more; what they do not say, such as the sidetone, can be sent), Arctis Nova 7P with newer firmware (as the
+  Nova 7), Nova 4 and 4X (battery and balance; the rest can be sent), and the battery of the first Arctis 7P and 7X. An Arctis Pro Wireless now says its sidetone, its timer, its lights and its Bluetooth, so they are changed and checked, no longer only sent.
+  Not checked on a real device by us; on most we know of nobody who tried the changes.
+- SteelSeries Arctis Nova 7, 7X and 7P with the first firmware: the microphone level, the light of the muted microphone, Bluetooth when switched on and what the game does during a call can be sent. Also as `dcx headset send`.
 - New gaming headsets: Logitech G522, G325 and PRO X 3 LIGHTSPEED, with battery, sidetone, power-off timer and the equalizer in the headset; the microphone level on the G522 and PRO X 3, and the noise filter of the microphone on the G325. Also the
   battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
 - SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app

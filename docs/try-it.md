@@ -109,7 +109,7 @@ the rest, so the keyboard would have to be opened another way, and writing the s
 
 ## Headsets
 
-The Arctis headsets that never say what they are set to (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
+The Arctis headsets that never say what they are set to, or do not say all of it (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
 dongle says that the headset is off.
 
 | Models | Hear your own voice | Turn off when not used | Keep |
@@ -118,12 +118,18 @@ dongle says that the headset is off.
 | Arctis Nova 7P (220A) | it has none | `A3` | closed, the same |
 | Arctis 7+ and 7X+ (220E, 2236, 2216) | `39` | `A3` | `09` |
 | Arctis 7P+ (2212) | it has none | `A3` | `09` |
-| Arctis 1 Wireless (12B3, 12B6) | `35`: off, 6, 12, 18 | `53` | `09` |
+| Arctis 1 Wireless (12B3, 12B6, 12D0, 12D2) | `35`: off, 6, 12, 18 | `53` | `09` |
 | Arctis 7 (1260, 12AD) | the same | `51` | `09` |
-| Arctis Pro Wireless (1290) | `39 AA`: 0, 3, 6, 9 | `3C AA`, in steps of 10 minutes | not offered: only HeadsetControl has the command (`90 AA`) |
+| Arctis Nova 4 and 4X (12F2, 12F6) | `39` | `A3` | `09` |
+| Arctis Nova Elite, Nova Pro Omni (2244, 2270, 2290) | `38`: off, 3, 6, 10 | can be read | `09` |
+| Arctis GameBuds, GameBuds X (230A, 2317) | `39`: 0, 3, 6, 10 | can be read | `09` |
 
 All rest on HeadsetControl 580e62d, whose settings were added by owners of the headsets, and on Linux-Arctis-Manager 1ccd4e4. For the Arctis 1 and 7 the two
-have another scale for the level (18 and 100): only levels up to 18 are sent. The equalizer, the volume limiter, the microphone level and the lights are not offered.
+have another scale for the level (18 and 100): only levels up to 18 are sent. The four later ones rest on SteelSeries' own descriptions, as Linux-Arctis-Manager retells them.
+
+Since 2026-12-28 these are sent, too: the microphone level (`37`; not 0, which is silence) and the light of the muted microphone (`AE`) on the Nova 7, 7X, 7P and Nova 4; Bluetooth when switched on (`B2`) and what the game does
+during a call (`B3`) on the Nova 7, 7X and 7P; the microphone level and the line-out (`43`) on the Nova Elite and Omni; the noise filter (`3C`) on the Omni; the microphone level on the GameBuds. What a headset does say stays on the page above.
+An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The equalizer and the volume limiter are not offered.
 
 # Keep in the mouse
 
