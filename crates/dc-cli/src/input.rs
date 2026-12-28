@@ -656,6 +656,7 @@ fn word(offer: &Offer) -> String {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay

@@ -1,7 +1,7 @@
 //! What the app and `dcx` say about a trial, the same in both.
 
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
-use dc_protocol::input::trial::{Before, Trial, tried};
+use dc_protocol::input::trial::{Before, Trial, Value, tried};
 
 use super::super::{InputSnapshot, effect_word};
 
@@ -22,6 +22,66 @@ pub struct TrialWords {
     pub value: &'static str,
     /// What can be done once it is open.
     pub then: &'static str,
+}
+
+/// The words for one value of a Razer mouse or keyboard.
+fn value_words(trial: Trial, value: Value) -> TrialWords {
+    match value {
+        Value::WheelModes => TrialWords {
+            title: "How the wheel turns",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The wheel is to turn in fine steps, or in its usual steps if they are fine already.",
+            question: "Does the wheel feel different when you turn it slowly?",
+            value: "another way for the wheel",
+            then: "You can now choose between three ways on the page of this mouse.",
+        },
+        Value::ReceiverLamp => TrialWords {
+            title: "Lamp of the receiver",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The lamp of the receiver is to show the battery of the mouse, or the connection if it shows the battery already.",
+            question: "Did the lamp of the receiver change, or does it still shine as it should?",
+            value: "something else for the lamp",
+            then: "You can now choose what the lamp shows on the page of this mouse.",
+        },
+        Value::LiftOff => TrialWords {
+            title: "Lift-off distance",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The mouse is to notice the table from higher up: 3 mm, or 1 mm if it is 3 mm already. Lift it a little and move it.",
+            question: "Does the pointer stop at another height than before?",
+            value: "another height",
+            then: "You can now choose 1, 2 or 3 mm on the page of this mouse.",
+        },
+        Value::DimOnBattery => TrialWords {
+            title: "Light gets darker, on the battery",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The light is to get darker after 1 minute without a key, or 2 if it is 1 already. That is only on the battery, so you will not see it within this half minute.",
+            question: "Is the light as before, and do the keys still type?",
+            value: "another time",
+            then: "You can now choose the time on the page of this keyboard.",
+        },
+        Value::TunedPresses => TrialWords {
+            title: "Key presses made for typing",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The keyboard is to tell two presses apart as is best for typing, or for games if it does so for typing already. Open a place where you can type, and type a few words.",
+            question: "Does every press still type one letter?",
+            value: "the other way",
+            then: "You can now choose this on the page of this keyboard.",
+        },
+        Value::Dial => TrialWords {
+            title: "What the dial does",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The dial is to go to the next and the previous track, or to change the volume if it does that already. Play some music and turn it.",
+            question: "Did the dial go to another track, or change the volume?",
+            value: "something else for the dial",
+            then: "You can now choose what the dial does on the page of this keyboard.",
+        },
+    }
 }
 
 /// The words for `trial`.
@@ -73,6 +133,16 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             value: "another stored profile",
             then: "You can now choose the stored profile on the page of this mouse.",
         },
+        Trial::KeyboardProfile => TrialWords {
+            title: "Stored profile",
+            unsure: tried(trial).unsure,
+            other: tried(trial).unsure,
+            change: "The keyboard is to use its next stored profile. Its light and its keys can then be others.",
+            question: "Does the keyboard show another light, or do its keys do what you set in that profile?",
+            value: "another stored profile",
+            then: "You can now choose the stored profile on the page of this keyboard.",
+        },
+        Trial::Value(value) => value_words(trial, value),
         Trial::LastWins => TrialWords {
             title: "Last key wins",
             unsure: tried(trial).unsure,
@@ -110,8 +180,8 @@ pub(super) fn old_value(before: &Before) -> Option<String> {
             |c| format!("{effect}, colour #{:02X}{:02X}{:02X}", c.r, c.g, c.b),
         ))
     } else {
-        // No trial is about another setting.
-        None
+        // One value: what it is called, and what it was.
+        Some(super::super::check::value(&setting))
     }
 }
 
@@ -135,7 +205,12 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
             })
         }
         // Not asked for before the trial, and not shown.
-        Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
+        Trial::SideLight
+        | Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => None,
         // Only such keys are tried.
         Trial::LastWins => Some("two ordinary keys".to_owned()),
         Trial::TapHold => Some("an ordinary key".to_owned()),

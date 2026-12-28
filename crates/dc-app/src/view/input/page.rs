@@ -3,7 +3,7 @@
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
-    LockKey, MOST_ROTATION, Offer, SensitivityCurve, WheelMode,
+    LockKey, MOST_ROTATION, More, MoreForm, Offer, SensitivityCurve, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -372,7 +372,7 @@ const STRAIGHT_LINES: &str =
 const MOTION_SYNC: &str =
     "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.";
 /// The rows of the keys or buttons. Not their layout options: those are bits whose meaning differs from model to model.
-const KEYS: [InputField; 14] = [
+const KEYS: [InputField; 16] = [
     InputField::Debounce,
     InputField::FnKeysFirst,
     InputField::KeySystem,
@@ -381,6 +381,8 @@ const KEYS: [InputField; 14] = [
     InputField::Haptics,
     InputField::CrownSmooth,
     InputField::ScreenBrightness,
+    InputField::More(More::Dial),
+    InputField::More(More::TunedPresses),
     InputField::KeyOff(LockKey::CapsLock),
     InputField::KeyOff(LockKey::NumLock),
     InputField::KeyOff(LockKey::ScrollLock),
@@ -444,10 +446,11 @@ const WHEEL: [InputField; 8] = [
 ];
 
 /// The rows about the connection and the battery, in their order.
-const CONNECTION: [InputField; 5] = [
+const CONNECTION: [InputField; 6] = [
     InputField::PollingRate,
     InputField::PerformanceMode,
     InputField::SleepAfter,
+    InputField::More(More::DimOnBattery),
     InputField::ReceiverLamp,
     InputField::ReceiverLamps,
 ];
@@ -566,6 +569,7 @@ impl Rows<'_> {
                             | InputField::KeyOff(_)
                             | InputField::RapidAllTheWay
                             | InputField::ScreenBrightness
+                            | InputField::More(_)
                     )
                 }),
             ),
@@ -698,6 +702,7 @@ impl Rows<'_> {
             InputField::SensitivityCurve => "Counts only while dynamic sensitivity is on",
             InputField::ReceiverLamp | InputField::ReceiverLamps => LAMPS,
             InputField::ScreenBrightness => "The small screen of the keyboard. At 0% it is dark.",
+            InputField::More(more) => more.about(),
             InputField::CrownSmooth => "Off: it turns in steps",
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
@@ -779,6 +784,9 @@ impl Rows<'_> {
                 self.one_of(offer, title, &all)
             }
             InputField::ReceiverLamps => return self.lamps(offer),
+            InputField::More(more) if more.form() == MoreForm::Switch => {
+                self.switch(field, title, |on| InputSetting::More(more, u16::from(on)))
+            }
             InputField::CrownSmooth => self.switch(field, title, InputSetting::CrownSmooth),
             InputField::SmartReel => self.switch(field, title, InputSetting::SmartReel),
             InputField::WheelAcceleration => {
@@ -822,6 +830,7 @@ impl Rows<'_> {
             | InputField::WheelForce
             | InputField::KeyLight
             | InputField::ReceiverLamp
+            | InputField::More(_)
             | InputField::ScreenBrightness
             | InputField::Brightness(_) => self.number(offer, title),
         }]
@@ -886,6 +895,7 @@ impl Rows<'_> {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
@@ -1603,6 +1613,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::PointerSpeed => Some(InputSetting::PointerSpeed(value)),
         InputField::LitFor(state) => Some(InputSetting::LitFor(state, value)),
         InputField::KeySystem => Some(InputSetting::KeySystem(KeySystems(value))),
+        InputField::More(more) => Some(InputSetting::More(more, value)),
         InputField::Haptics => small().map(InputSetting::Haptics),
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
@@ -1657,6 +1668,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
         | InputSetting::LitFor(_, v)
+        | InputSetting::More(_, v)
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
@@ -1748,6 +1760,7 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::ReceiverLamp(_)
         | InputSetting::ReceiverLamps(_)
         | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
         | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)

@@ -8,9 +8,9 @@ use super::{
     Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, MOST_ROTATION, MacroEnd,
-    MacroPlay, MacroThere, NEVER_FREED, Offer, SensitivityCurve, WheelMode, colour_word,
-    curve_word, effect_word, field_word, function_word, key_action_word, lamp_word, lift_word,
-    lit_word, lock_word, timer_word, wheel_word, zone_word,
+    MacroPlay, MacroThere, More, MoreForm, NEVER_FREED, Offer, SensitivityCurve, WheelMode,
+    colour_word, curve_word, effect_word, field_word, function_word, key_action_word, lamp_word,
+    lift_word, lit_word, lock_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -254,6 +254,14 @@ fn light(l: Light) -> Value {
     Value::Object(o)
 }
 
+fn more_value(more: More, value: u16) -> Value {
+    match more.form() {
+        MoreForm::Switch => json!(value != 0),
+        MoreForm::Seconds if value != 0 => json!(value),
+        MoreForm::Seconds | MoreForm::OneOf(_) => json!(more.value_word(value)),
+    }
+}
+
 fn value(setting: &InputSetting) -> Value {
     match setting {
         InputSetting::Dpi(d) => dpi(*d),
@@ -280,6 +288,7 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::LayoutOptions(v) => json!(v),
+        InputSetting::More(more, v) => more_value(*more, *v),
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
@@ -531,6 +540,9 @@ fn takes(offer: &Offer) -> Value {
             let all = all.iter().filter_map(|v| u8::try_from(*v).ok());
             let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
             json!({ "one_of": all.collect::<Vec<_>>() })
+        }
+        Limits::Choices(all) if let InputField::More(more) = offer.field => {
+            json!({ "one_of": all.iter().map(|v| more_value(more, *v)).collect::<Vec<_>>() })
         }
         Limits::Choices(all) if offer.field == InputField::KeyLight => {
             let all = all.iter().filter_map(|v| KeyLight::of_number(*v));

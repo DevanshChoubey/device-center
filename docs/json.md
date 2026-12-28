@@ -316,6 +316,9 @@ Each of the `settings` has:
 | `receiver-lamp` | What the lamp of the receiver shows: `nothing`, `battery`, `low-battery`, `connection`, `polling-rate` or `dpi-stage` | `one_of` |
 | `receiver-lamps` | The same of a receiver with three lamps: a list of three, from left to right | `one_of`, for each lamp |
 | `screen-brightness` | How bright the small screen of a keyboard is, in percent | `min`, `max` and `step` |
+| `dial` | What the dial of a keyboard does: `volume`, `tracks`, `screen`, `light`, `programs`, `zoom`, `within-track`, `scroll`, `scroll-sideways` | `one_of` |
+| `typing-presses` | Whether a keyboard tells two presses apart as is best for typing | `one_of` |
+| `dim-on-battery` | After how many seconds without a key the light gets darker while the keyboard runs on its battery, or `never` | `one_of` |
 | `crown-smooth` | `true`: the crown of a keyboard turns smoothly. `false`: in steps | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `breathing-two`, `breathing-random`, `wave-back`, `starlight`, `ripple`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`), `second_colour` for `breathing-two`, and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), `with_speed`, the effects that have one, where it is not all, and `colours`, whether a colour can be chosen |

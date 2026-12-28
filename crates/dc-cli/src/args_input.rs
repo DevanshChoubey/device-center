@@ -4,8 +4,8 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems,
-    LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED,
-    SensitivityCurve, SleepTimer, WheelMode, field_word, zone_word,
+    LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, More,
+    NEVER_FREED, SensitivityCurve, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -151,6 +151,14 @@ pub(crate) enum InputChange {
     CrownSmooth {
         /// On or off.
         state: Switch,
+    },
+    /// A setting that only a few models have, by the words that `dcx input show` has for it.
+    More {
+        /// Which one, such as `dial`.
+        #[arg(value_parser = more)]
+        name: More,
+        /// A number, `on`, `off`, `never`, or a word that `dcx input show` names.
+        value: String,
     },
     /// How fast a turn must be to free the wheel. It then turns freely until it stops.
     WheelRelease {
@@ -528,6 +536,11 @@ fn lift_off(text: &str) -> Result<LiftOff, String> {
     }
 }
 
+fn more(text: &str) -> Result<More, String> {
+    let words = || More::ALL.map(More::word).join(", ");
+    More::of_word(text).ok_or_else(|| format!("give one of: {}", words()))
+}
+
 fn release(text: &str) -> Result<u8, String> {
     if text == "never" {
         return Ok(NEVER_FREED);
@@ -626,6 +639,7 @@ fn zone(
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
@@ -678,12 +692,9 @@ impl InputChange {
             }
             Self::SensitivityCurve { curve } => InputSetting::SensitivityCurve(curve.curve()),
             Self::ReceiverLamp { shows } => InputSetting::ReceiverLamp(shows.shows()),
-            Self::ReceiverLamps { shows } => {
-                let all: Vec<LampShows> = shows.iter().map(|l| l.shows()).collect();
-                let three = all.try_into();
-                InputSetting::ReceiverLamps(three.map_err(|_| "Give three, one for each lamp.")?)
-            }
+            Self::ReceiverLamps { shows } => InputSetting::ReceiverLamps(three_lamps(shows)?),
             Self::ScreenBrightness { percent } => InputSetting::ScreenBrightness(*percent),
+            Self::More { name, value } => InputSetting::More(*name, more_value(*name, value)?),
             Self::CrownSmooth { state } => InputSetting::CrownSmooth(*state == Switch::On),
             Self::WheelAcceleration { state } => {
                 InputSetting::WheelAcceleration(*state == Switch::On)
@@ -729,6 +740,17 @@ impl InputChange {
             } => InputSetting::Brightness(zone(*asked, has, InputField::Brightness)?, *percent),
         })
     }
+}
+
+fn three_lamps(shows: &[LampArg]) -> Result<[LampShows; 3], String> {
+    let all: Vec<LampShows> = shows.iter().map(|l| l.shows()).collect();
+    let three = all.try_into();
+    three.map_err(|_| "Give three, one for each lamp.".to_owned())
+}
+
+fn more_value(name: More, value: &str) -> Result<u16, String> {
+    let known = name.value_of(value);
+    known.ok_or_else(|| format!("{} has no value {value}.", name.word()))
 }
 
 fn active_stage(asked: Option<u8>, stages: usize, has: &InputSettings) -> Result<u8, String> {
@@ -911,6 +933,23 @@ mod tests {
             light_traits: LightTraits::default(),
             left_out: None,
         }
+    }
+
+    #[test]
+    fn a_setting_of_few_models_is_given_by_its_words() {
+        let none = having(Vec::new());
+        let ask = |name: &str, value: &str| {
+            let name = more(name)?;
+            let value = value.to_owned();
+            InputChange::More { name, value }.setting(&none)
+        };
+        let dial = InputSetting::More(More::Dial, 1);
+        assert_eq!(ask("dial", "tracks"), Ok(dial));
+        let never = InputSetting::More(More::DimOnBattery, 0);
+        assert_eq!(ask("dim-on-battery", "never"), Ok(never));
+        let error = ask("dial", "coffee").unwrap_err();
+        assert_eq!(error, "dial has no value coffee.");
+        assert!(ask("lamp", "on").unwrap_err().contains("typing-presses"));
     }
 
     #[test]

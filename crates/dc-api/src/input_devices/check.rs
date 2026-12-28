@@ -87,7 +87,7 @@ pub(super) fn changes_something(next: &Exchange) -> bool {
 }
 
 /// A setting with its value, in words.
-fn value(setting: &InputSetting) -> String {
+pub(super) fn value(setting: &InputSetting) -> String {
     let field = name(setting.field());
     let on = |on: &bool| if *on { "on" } else { "off" }.to_owned();
     let value = match setting {
@@ -109,6 +109,7 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::SensitivityCurve(curve) => curve_word(*curve).to_owned(),
         InputSetting::ReceiverLamp(shows) => lamp_word(*shows).to_owned(),
         InputSetting::ReceiverLamps(all) => all.map(lamp_word).join(" "),
+        InputSetting::More(more, v) => more.value_word(*v),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
@@ -200,6 +201,7 @@ fn name(field: InputField) -> String {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay

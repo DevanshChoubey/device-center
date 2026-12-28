@@ -670,6 +670,7 @@ impl Has {
             | InputSetting::ReceiverLamp(_)
             | InputSetting::ReceiverLamps(_)
             | InputSetting::ScreenBrightness(_)
+            | InputSetting::More(..)
             | InputSetting::CrownSmooth(_)
             | InputSetting::PointerSpeed(_)
             | InputSetting::RapidAllTheWay(_)

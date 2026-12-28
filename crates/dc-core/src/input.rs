@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::more::More;
+
 /// A resolution in dots per inch, for each axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dpi {
@@ -409,6 +411,8 @@ pub enum InputField {
     ScreenBrightness,
     /// Whether the crown of a keyboard turns smoothly, or in steps.
     CrownSmooth,
+    /// One that only a few models have.
+    More(More),
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
     /// How strongly the wheel holds between its steps, in percent of the most it can.
@@ -505,6 +509,8 @@ pub enum InputSetting {
     ScreenBrightness(u8),
     /// [`InputField::CrownSmooth`].
     CrownSmooth(bool),
+    /// [`InputField::More`], as [`More::form`] says.
+    More(More, u16),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
     /// [`InputField::WheelForce`].
@@ -673,6 +679,7 @@ impl InputSetting {
             Self::ReceiverLamps(_) => InputField::ReceiverLamps,
             Self::ScreenBrightness(_) => InputField::ScreenBrightness,
             Self::CrownSmooth(_) => InputField::CrownSmooth,
+            Self::More(more, _) => InputField::More(*more),
             Self::KeysLit(_) => InputField::KeysLit,
             Self::PerformanceMode(_) => InputField::PerformanceMode,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
@@ -734,6 +741,13 @@ impl Offer {
             InputSetting::ReceiverLamp(shows) => self.number(shows.number()),
             InputSetting::ReceiverLamps(all) => all.iter().all(|l| self.number(l.number())),
             InputSetting::ScreenBrightness(percent) => self.number((*percent).into()),
+            InputSetting::More(_, value) => match self.limits {
+                Limits::Fixed => *value <= 1,
+                Limits::Choices(_)
+                | Limits::Range { .. }
+                | Limits::Dpi { .. }
+                | Limits::Light { .. } => self.number(*value),
+            },
             // A wheel with two modes has no numbers.
             InputSetting::Wheel(mode) => match self.limits {
                 Limits::Choices(_) => self.number(mode.number()),

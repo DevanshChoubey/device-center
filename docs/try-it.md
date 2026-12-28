@@ -24,7 +24,7 @@ One trial runs at a time. Meanwhile nothing else is written to that device, also
 
 `TRIED` in `crates/dc-protocol/src/input/trial.rs` is a list of its own, each entry with its source and why it is uncertain. `Frame::trial` takes a report only with a
 `Permit` for exactly these bytes, which only the conversation of a trial makes from what the device has just said. Every command must also be on the family's list of sent
-commands and on none of `NEVER_SENT`.
+commands, or on the list of what is only tried (`ONLY_HERE` in `razer/trial/values.rs`, `SET_SIDES` for RongYuan), and on none of `NEVER_SENT`.
 
 ## What can be tried
 
@@ -36,6 +36,16 @@ commands and on none of `NEVER_SENT`.
 | Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners by cable: two passed (0.12.1 and 0.14.0); in the second report the logo got dark, but the red was not seen, though the mouse had acknowledged it. The one test by receiver (00D7) sent the red to another light. OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
 | Colour of the logo, `0F:02`, light 4 | the same | the same | the same | the logo in blue; red if it is blue already |
 | Profile in use, `05:04` | Naga V2 Pro, 00A7 and 00A8 | whether the mouse takes another profile this way | Bmwascher/razer-naga-companion 7e7f69d8 `RazerProtocol.cs` L319-L325, on a real one: its light followed | the light of the profile changes, and the buttons can do something else. Only when the mouse has a second profile |
+| Profile in use, `05:04` | 38 ids of Razer keyboards (`MODELS` in `razer/trial/values.rs`): every one that rztray's list gives several places for a profile, but those where it is open | whether this model takes it | Couiz/rztray 6518c4db `docs/protocol.md` L397-L412 with a real BlackWidow V3 Pro, and its generated list `catalog/gen/keyboards.rs` | another light, or keys that do something else. Only when the keyboard has a second profile |
+| How the wheel turns, with fine steps, `02:30` | Basilisk V4 Pro, 00E2 and 00E3 | rztray alone has it for this mouse, "from data" (L486-L498) | the command works on a real Naga V3 Pro (uncoil) | the wheel feels different |
+| Lamp of the receiver, `07:10` | receivers of the Viper Mini Signature Edition (009F) and the Viper V3 Pro (00C1) | openrazer d2ef6275 `razerchromacommon.c` L1642-L1668 and freenapse 29577169 `FEATURES.md` L275 have one lamp, rztray's list has three; nobody wrote that it changed | the same | the lamp shows something else |
+| Lift-off distance, `0B:0B` | Viper V3 Pro and V4 Pro, 00C0, 00C1, 00E5, 00E6 | freenapse sends `0B:03` with 0 before it and rztray with 1, each with a real mouse. We send `0B:0B` alone, and only while the mouse has one distance | freenapse `src/sensor.rs`; rztray L328-L349 | the pointer stops at another height |
+| When the light gets darker on the battery, `07:0B` | 18 ids of wireless Razer keyboards | rztray alone (L271-L301), with a real BlackWidow V3 Pro | the same | nothing within half a minute, and the page says so |
+| How two presses are told apart, `02:02` | Huntsman V2 and its Tenkeyless, 026C and 026B | openrazer alone (`razerchromacommon.c` L917-L978); what the numbers mean is not said. The form that is stored (`02:15`) is left alone | the same | typing works as before |
+| What the dial does, `17:00` | BlackWidow V4 Pro 75%, 02B3 | uncoil 46055f5e `docs/PROTOCOL.md` L341-L371, from the log of the maker's app: it does not know whether the dial does it without that app | the same | the dial changes the track |
+
+The last six are one kind of trial (`Trial::Value`, `razer/trial/values.rs`): each command holds that one value and nothing else, and the old value goes back byte for byte. Their commands are on a list of their own there, not on the list of what is
+sent to every Razer device: they go out for a trial, and after a yes for that model with that firmware, never else.
 
 **The keys of a trial of last key wins or tap and hold go back also after a yes**, because nobody wants A and D or F to stay so. The yes opens the setting (`trial::always_goes_back`). It has several reports: what belongs to it is stored and read back first, then the mode. A keyboard whose
 tables are not in the known form (modes, 255 or the place of a key, times up to 1000 ms) is not written to, and neither are keys that do something else already. **"Stays on" is in no trial:** that the next press lets the key go again is known of the firmware of one model (sharkfin, the 2268).
@@ -160,3 +170,5 @@ it is gone, and Device Center shows it as off. No scene and no action can do thi
 | RongYuan colour of each key (`0C`, read with `8C`) | The sources do not agree whether the old colours can be read: two say that it works, one got old data, one only an echo (`docs/research/input/rongyuan-settings.md`). Then nothing certain could be saved or put back, and a trial proves nothing where reading is disputed. Each change also writes the memory of the keyboard seven times |
 | Newer lights of Logitech G devices (`8071`) | They show only while the device's own profiles are switched off (`8100` or `8101`), which is known to do harm, and the device then never dims or sleeps (mevdschee/logirgb 210216ec, `research/8071-rgb-effects.md` L526-L545, on a G515 TKL). A G915 and G915 TKL can keep their profiles, but nobody is on record who tried the lights there that way. The effect cannot be read back |
 | Knobs and layout options of a keyboard with VIA alone | See above |
+| Depth, rapid trigger and feel of the clicks of a Logitech PRO X 2 Superstrike (`1B0C`); rapid trigger and last key wins of the Logitech PRO X TKL RAPID and G515 RAPID (`1B08`) | A yes counts for one model and one firmware, and only feature `0003` tells both. It is on the list of what is never asked, because it also has the serial number |
+| Game mode of Razer keyboards (`03:00`, light 8) | On the one keyboard it was seen on (BlackWidow V3 Pro) it is only a lamp: the maker's app locks the keys (rztray `cap/gamemode.rs`). A lamp that says "game mode" while nothing is locked would be wrong |

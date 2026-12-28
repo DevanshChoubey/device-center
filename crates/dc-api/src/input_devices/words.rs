@@ -50,6 +50,7 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::ReceiverLamp => "receiver-lamp",
         InputField::ReceiverLamps => "receiver-lamps",
         InputField::ScreenBrightness => "screen-brightness",
+        InputField::More(more) => more.word(),
         InputField::CrownSmooth => "crown-smooth",
         InputField::Profile => "profile",
         InputField::Light(_) => "light",

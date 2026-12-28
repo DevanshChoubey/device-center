@@ -283,6 +283,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
@@ -350,6 +351,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
@@ -427,6 +429,13 @@ fn write_sleep(timer: SleepTimer, seconds: u16, now: &[u8]) -> Result<Option<Vec
     }
 }
 
+fn write_swap(on: bool, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    let old = wire::options(now).ok_or(())?;
+    let [system, layer, slip, steady, _] = old;
+    let new = [system, layer, slip, steady, u8::from(on)];
+    unless(new == old, wire::set_options(new))
+}
+
 /// The same for all but the light at the sides.
 fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let light = || wire::raw_light(now).ok_or(());
@@ -448,12 +457,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
             };
             return unless(now.get(at) == Some(ms), change);
         }
-        InputSetting::ArrowSwap(on) if board.may.options => {
-            let old = wire::options(now).ok_or(())?;
-            let [system, layer, slip, steady, _] = old;
-            let new = [system, layer, slip, steady, u8::from(*on)];
-            return unless(new == old, wire::set_options(new));
-        }
+        InputSetting::ArrowSwap(on) if board.may.options => return write_swap(*on, now),
         InputSetting::Light(LightZone::Keys, wanted) => {
             let old = light()?;
             (old, parse::with_light(board, old, *wanted).ok_or(())?)
@@ -503,6 +507,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::ReceiverLamp(_)
         | InputSetting::ReceiverLamps(_)
         | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
         | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)

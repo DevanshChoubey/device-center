@@ -5,7 +5,7 @@ use dc_core::input::{
 
 use super::offers::Polling;
 use super::plain;
-use super::settings::{self as wire, Command, command_of};
+use super::settings::{self as wire, Command};
 use super::settings_tests::{Mood, Mouse, known, model, read_from, talk};
 use super::*;
 use crate::input::settings::{Settings, change};
@@ -31,7 +31,8 @@ fn changed(product: u16, wanted: &InputSetting) -> (Settings, u16) {
 
 fn passes(id: u16, length: u8, arguments: &[u8]) -> bool {
     let bytes = report(0x1F, &Command::new(id, length, arguments.to_vec()));
-    command_of(&bytes) == Some(id)
+    let frame = Frame::new(Family::Razer, bytes);
+    frame.is_ok_and(|f| f.command().command == id)
 }
 
 // observed by others: MatthewSaintBull/freenapse 29577169, FEATURES.md L254, a real Viper V3 Pro: `01 00 f6` is off, with -10 degrees kept.

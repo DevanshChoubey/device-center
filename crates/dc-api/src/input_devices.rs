@@ -49,6 +49,7 @@ pub use dc_core::input_keys::{
     MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
+pub use dc_core::more::{More, MoreForm};
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
@@ -69,8 +70,9 @@ pub use macros::{
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
 pub use trials::{
-    ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
-    trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
+    ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialValue, TrialView, TrialWords,
+    Trials, trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways,
+    trial_words,
 };
 pub use unread::{
     Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,

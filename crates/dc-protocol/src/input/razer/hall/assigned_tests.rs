@@ -119,10 +119,11 @@ impl Keyboard {
 
     fn read(&mut self) -> KeyReading {
         let dialog = read(self.model(), 0, (VENDOR, self.product)).unwrap();
-        match self.talk(dialog) {
-            KeyOutcome::Read(reading) => reading,
-            other => panic!("{other:?}"),
-        }
+        let outcome = self.talk(dialog);
+        let KeyOutcome::Read(reading) = outcome else {
+            panic!("{outcome:?}");
+        };
+        reading
     }
 
     fn deep(&mut self, backup: &mut KeyBackup, keys: &[u8], to: DepthChange) -> KeyOutcome {
@@ -144,10 +145,10 @@ fn press(reading: &KeyReading, key: u8) -> u16 {
 }
 
 fn confirmed(outcome: KeyOutcome) -> KeyReading {
-    match outcome {
-        KeyOutcome::Confirmed(reading) => reading,
-        other => panic!("{other:?}"),
-    }
+    let KeyOutcome::Confirmed(reading) = outcome else {
+        panic!("{outcome:?}");
+    };
+    reading
 }
 
 #[test]

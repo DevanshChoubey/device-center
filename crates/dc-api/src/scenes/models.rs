@@ -31,6 +31,7 @@ use crate::oppo::OppoSetting;
 use crate::sennheiser::SennheiserSetting;
 use crate::soundcore::{EQ_RANGE_DB, SoundcoreSetting};
 use crate::{GalaxySetting, Setting};
+use dc_core::more::MoreForm;
 
 /// Whether `model` is one of the family `setting` belongs to.
 pub(super) fn fits(model: &str, setting: &Setting) -> bool {
@@ -212,6 +213,11 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
         InputSetting::Profile(n) => *n < 16,
+        InputSetting::More(more, v) => match more.form() {
+            MoreForm::Switch => *v <= 1,
+            MoreForm::OneOf(all) => usize::from(*v) < all.len(),
+            MoreForm::Seconds => *v <= 7200,
+        },
         InputSetting::Rotation(degrees) => degrees.unsigned_abs() <= MOST_ROTATION.unsigned_abs(),
         InputSetting::Brightness(_, percent)
         | InputSetting::Haptics(percent)

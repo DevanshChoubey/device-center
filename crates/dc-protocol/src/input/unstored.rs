@@ -86,6 +86,7 @@ impl Part {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay

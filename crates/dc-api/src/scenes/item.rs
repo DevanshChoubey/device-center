@@ -155,6 +155,7 @@ impl Item {
                 | InputField::ReceiverLamp
                 | InputField::ReceiverLamps
                 | InputField::ScreenBrightness
+                | InputField::More(_)
                 | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
@@ -220,6 +221,7 @@ impl Item {
                 | InputField::ReceiverLamp
                 | InputField::ReceiverLamps
                 | InputField::ScreenBrightness
+                | InputField::More(_)
                 | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay

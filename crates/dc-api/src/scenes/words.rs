@@ -544,6 +544,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::ScreenBrightness(percent) => {
             of("Brightness of the screen", format!("{percent}%"))
         }
+        InputSetting::More(more, v) => (more.title().to_owned(), more.value_name(*v)),
         InputSetting::CrownSmooth(on) => of("Crown turns smoothly", on_off(*on)),
         InputSetting::WheelAcceleration(on) => of("Wheel acceleration", on_off(*on)),
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),

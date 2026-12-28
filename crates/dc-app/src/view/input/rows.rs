@@ -502,6 +502,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::ReceiverLamp => "Lamp of the receiver",
         InputField::ReceiverLamps => "Lamps of the receiver",
         InputField::ScreenBrightness => "Brightness of the screen",
+        InputField::More(more) => more.title(),
         InputField::CrownSmooth => "Crown turns smoothly",
         InputField::Profile => "Profile in use",
         InputField::OnboardProfiles => "Onboard profiles",
@@ -609,6 +610,7 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::SensitivityCurve(SensitivityCurve::Classic) => "Classic".to_owned(),
         InputSetting::SensitivityCurve(SensitivityCurve::Natural) => "Natural".to_owned(),
         InputSetting::SensitivityCurve(SensitivityCurve::Jump) => "Jump".to_owned(),
+        InputSetting::More(more, v) => more.value_name(*v),
         InputSetting::ReceiverLamp(shows) => lamp_name(*shows).to_owned(),
         InputSetting::ReceiverLamps(all) => all.map(lamp_name).join(", "),
         InputSetting::WheelAcceleration(on)

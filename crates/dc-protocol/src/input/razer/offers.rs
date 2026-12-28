@@ -4,6 +4,8 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone, Limits, Offer, WheelMode};
 
+use dc_core::more::More;
+
 use super::lighting::{ANY_LED, Glow, TIMED};
 use super::plain;
 use super::settings::{
@@ -141,6 +143,8 @@ pub(super) struct Has {
     read: &'static [InputField],
     /// The lights whose brightness and effect can both be changed.
     lights: &'static [LightZone],
+    /// What a person opened on their own device ([`super::trial`]).
+    more: [Option<InputField>; 4],
 }
 
 /// The effects most lights have. Breathing is the one with one colour.
@@ -180,7 +184,22 @@ impl Has {
             untried: &[],
             read: &[],
             lights: &[],
+            more: [None; 4],
         }
+    }
+
+    /// The same with one setting more, which a person opened.
+    pub(super) fn opened(mut self, field: InputField) -> Self {
+        self.wheel_of_three |= field == InputField::Wheel;
+        if let Some(free) = self.more.iter_mut().find(|f| f.is_none()) {
+            *free = Some(field);
+        }
+        self
+    }
+
+    /// Whether a person opened `field`.
+    pub(super) fn is_opened(&self, field: InputField) -> bool {
+        self.more.contains(&Some(field))
     }
 
     pub(super) const fn change(mut self, fields: &'static [InputField]) -> Self {
@@ -351,6 +370,7 @@ impl Has {
             .chain(self.untried)
             .chain(self.read)
             .copied()
+            .chain(self.more.into_iter().flatten())
             .chain(lights)
             .chain(self.choose.map(|_| InputField::Profile))
             .collect();
@@ -420,6 +440,7 @@ impl Has {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
@@ -474,6 +495,7 @@ impl Has {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
@@ -532,6 +554,7 @@ impl Has {
                 | InputField::ReceiverLamp
                 | InputField::ReceiverLamps
                 | InputField::ScreenBrightness
+                | InputField::More(_)
                 | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
@@ -581,6 +604,11 @@ impl Has {
             InputField::ReceiverLamp => Limits::Choices(plain::lamp_choices(1)),
             InputField::ReceiverLamps => Limits::Choices(plain::lamp_choices(3)),
             InputField::ScreenBrightness => range((0, 100, 1)),
+            InputField::LiftOff => Limits::Choices(vec![10, 20, 30]),
+            InputField::More(More::DimOnBattery) => Limits::Choices(plain::DIM_OFFERED.to_vec()),
+            InputField::More(More::Dial) => {
+                Limits::Choices((0..u16::from(plain::DIAL_MODES)).collect())
+            }
             InputField::Brightness(_) => range((self.dimmest, 100, 1)),
             InputField::Light(_) => self.light_limits(),
             InputField::Debounce
@@ -592,7 +620,6 @@ impl Has {
             | InputField::RippleControl
             | InputField::DpiShift
             | InputField::DpiStart
-            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LitFor(_)
@@ -608,6 +635,7 @@ impl Has {
             | InputField::Rotation
             | InputField::DynamicSensitivity
             | InputField::SensitivityCurve
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
@@ -646,7 +674,9 @@ impl Has {
             // Only what it does now is written.
             kept: !matches!(
                 field,
-                InputField::RapidAllTheWay | InputField::ScreenBrightness
+                InputField::RapidAllTheWay
+                    | InputField::ScreenBrightness
+                    | InputField::More(More::TunedPresses | More::DimOnBattery)
             ),
         }
     }

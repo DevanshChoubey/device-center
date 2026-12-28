@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    ANSWER_WITHIN, Because, InputDevices, StuckBy, Trial, TrialStage, TrialView, trial_goes_back,
-    trial_ways, trial_words,
+    ANSWER_WITHIN, Because, InputDevices, StuckBy, Trial, TrialStage, TrialValue, TrialView,
+    trial_goes_back, trial_ways, trial_words,
 };
 use dc_core::DeviceId;
 
@@ -28,6 +28,20 @@ pub(crate) enum Which {
     LogoLight,
     /// The stored profile in use.
     Profile,
+    /// The stored profile that a keyboard uses.
+    KeyboardProfile,
+    /// How a wheel with three ways turns.
+    WheelModes,
+    /// What the lamp of the receiver shows.
+    ReceiverLamp,
+    /// At which height a lifted mouse stops.
+    LiftOff,
+    /// When the light of a keyboard gets darker on its battery.
+    DimOnBattery,
+    /// Whether a keyboard tells presses apart as is best for typing.
+    TypingPresses,
+    /// What the dial of a keyboard does.
+    Dial,
     /// Of two magnetic keys the last one pressed wins.
     LastWins,
     /// A magnetic key that types another key when it is only tapped.
@@ -42,6 +56,13 @@ impl Which {
             Self::LogoBrightness => Trial::LogoBrightness,
             Self::LogoLight => Trial::LogoLight,
             Self::Profile => Trial::Profile,
+            Self::KeyboardProfile => Trial::KeyboardProfile,
+            Self::WheelModes => Trial::Value(TrialValue::WheelModes),
+            Self::ReceiverLamp => Trial::Value(TrialValue::ReceiverLamp),
+            Self::LiftOff => Trial::Value(TrialValue::LiftOff),
+            Self::DimOnBattery => Trial::Value(TrialValue::DimOnBattery),
+            Self::TypingPresses => Trial::Value(TrialValue::TunedPresses),
+            Self::Dial => Trial::Value(TrialValue::Dial),
             Self::LastWins => Trial::LastWins,
             Self::TapHold => Trial::TapHold,
         }
@@ -54,6 +75,15 @@ impl Which {
             Trial::LogoBrightness => Self::LogoBrightness,
             Trial::LogoLight => Self::LogoLight,
             Trial::Profile => Self::Profile,
+            Trial::KeyboardProfile => Self::KeyboardProfile,
+            Trial::Value(value) => match value {
+                TrialValue::WheelModes => Self::WheelModes,
+                TrialValue::ReceiverLamp => Self::ReceiverLamp,
+                TrialValue::LiftOff => Self::LiftOff,
+                TrialValue::DimOnBattery => Self::DimOnBattery,
+                TrialValue::TunedPresses => Self::TypingPresses,
+                TrialValue::Dial => Self::Dial,
+            },
             Trial::LastWins => Self::LastWins,
             Trial::TapHold => Self::TapHold,
         }

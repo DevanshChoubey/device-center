@@ -264,6 +264,7 @@ fn name(field: InputField) -> String {
         InputField::ReceiverLamp => "lamp of the receiver",
         InputField::ReceiverLamps => "lamps of the receiver",
         InputField::ScreenBrightness => "brightness of the screen",
+        InputField::More(more) => more.within(),
         InputField::CrownSmooth => "how the crown turns",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",

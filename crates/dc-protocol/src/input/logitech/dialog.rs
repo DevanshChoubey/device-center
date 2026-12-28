@@ -308,6 +308,7 @@ impl Talk {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
@@ -1007,6 +1008,7 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::ReceiverLamp(_)
         | InputSetting::ReceiverLamps(_)
         | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
         | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)

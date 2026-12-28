@@ -255,6 +255,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
@@ -300,6 +301,7 @@ fn name_of(field: InputField) -> Text {
         InputField::ReceiverLamp => "lamp of the receiver",
         InputField::ReceiverLamps => "lamps of the receiver",
         InputField::ScreenBrightness => "brightness of the screen",
+        InputField::More(more) => more.within(),
         InputField::CrownSmooth => "crown mode",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
@@ -391,6 +393,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::ReceiverLamp(_)
         | InputSetting::ReceiverLamps(_)
         | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
         | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)

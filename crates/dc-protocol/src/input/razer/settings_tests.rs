@@ -119,6 +119,9 @@ impl Mouse {
         says.insert((plain::LAMP, 0, 0), vec![1]);
         says.insert((plain::LAMPS, 0, 0), vec![1, 2, 0]);
         says.insert((plain::SCREEN, 0, 0), vec![100]);
+        says.insert((plain::LIFT, 0, 0), vec![0, 4, 1, 0]);
+        says.insert((plain::DIM, 0, 0), vec![0, 1, 1, 0x2C, 20]);
+        says.insert((plain::PRESSES, 0, 0), vec![0, 0, 0, 0]);
         for profile in 0..=5 {
             let mut put = |id, led, a: Vec<u8>| says.insert((id, profile, led), a);
             put(wire::DPI, 0, vec![profile, 0x06, 0x40, 0x06, 0x40]);
@@ -130,6 +133,7 @@ impl Mouse {
             put(wire::SMART_REEL, 0, vec![profile, 1]);
             put(wire::WHEEL_STAGE, 0, vec![profile, 2]);
             put(plain::WHEEL_OF_THREE, 0, vec![profile, 0]);
+            put(plain::DIAL, 0, vec![profile, 0, 0, 0]);
             put(plain::ROTATION, 0, vec![profile, 0, 0xF6]);
             put(plain::DYNAMIC, 0, vec![profile, 0]);
             put(plain::CURVE, 0, vec![profile, 0]);

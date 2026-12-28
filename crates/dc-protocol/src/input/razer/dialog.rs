@@ -74,6 +74,8 @@ impl Turn {
             Frame::razer_light(*has.products.first()?, bytes)
         } else if has.sleep_switch && command.id == wire::SET_SLEEP {
             Frame::razer_sleep(*has.products.first()?, bytes)
+        } else if let Some(trial) = trial::values::opened(has, command.id) {
+            Permit::new(trial, bytes).frame(Family::Razer)
         } else {
             Frame::new(Family::Razer, bytes)
         };

@@ -151,6 +151,7 @@ fn label(field: InputField) -> String {
         InputField::ReceiverLamp => "Lamp of the receiver".to_owned(),
         InputField::ReceiverLamps => "Lamps of the receiver".to_owned(),
         InputField::ScreenBrightness => "Brightness of the screen".to_owned(),
+        InputField::More(more) => more.title().to_owned(),
         InputField::CrownSmooth => "Crown turns smoothly".to_owned(),
         InputField::Profile => "Profile".to_owned(),
         InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
@@ -179,6 +180,7 @@ fn number(field: InputField, v: u16) -> String {
             }
         }
         InputField::Debounce => format!("{v} ms"),
+        InputField::More(more) => more.value_word(v),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
@@ -269,6 +271,7 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Layers(v) => v.to_string(),
         // The firmware's own number: what a bit means differs per model.
         InputSetting::LayoutOptions(v) => format!("number {v}"),
+        InputSetting::More(more, v) => more.value_word(*v),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
@@ -372,6 +375,7 @@ fn several(field: InputField, fewest: u8, stages: u8) -> String {
         | InputField::ReceiverLamp
         | InputField::ReceiverLamps
         | InputField::ScreenBrightness
+        | InputField::More(_)
         | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::ScrollReversed

@@ -118,6 +118,7 @@ impl Group {
             | InputField::ReceiverLamp
             | InputField::ReceiverLamps
             | InputField::ScreenBrightness
+            | InputField::More(_)
             | InputField::CrownSmooth
             | InputField::PointerSpeed => Self::Dpi,
             InputField::PollingRate => Self::PollingRate,

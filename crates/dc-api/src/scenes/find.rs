@@ -838,6 +838,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::ReceiverLamp => I::ReceiverLamp(LampShows::Battery),
         F::ReceiverLamps => I::ReceiverLamps([LampShows::Nothing; 3]),
         F::ScreenBrightness => I::ScreenBrightness(0),
+        F::More(more) => I::More(more, 0),
         F::CrownSmooth => I::CrownSmooth(false),
         F::Profile => I::Profile(0),
         F::OnboardProfiles => I::OnboardProfiles(false),
