@@ -92,7 +92,9 @@ a Send button, and shows no state. What was sent last is a note with its time, i
 |---|---|---|---|---|
 | Polling rate | `6B` | `2B` | Aerox 3 Wireless (1838, 183A, 187A), Aerox 5 Wireless (1852, 1854, 185C, 185E, 1860, 1862), Prime Wireless (1840, 1842) | 125, 250, 500, 1000 |
 | DPI | `6D` | `2D` | the same | one step, which takes the place of all stored ones |
-| Sleep | `69` | `29` | the same | minutes, or never |
+| Polling rate | | `2B`; `04` | Aerox 3 (1836), Aerox 5 (1850); Rival 3 (1824, 184C) | 125, 250, 500, 1000 |
+| DPI | | `2D`; `0B` | the same, and Rival 5 (183C, 183E), which tells its polling rate | one step, as above |
+| Sleep | `69` | `29` | the wireless ones | minutes, or never |
 | Lights get dark | `63` | `23` | the same | seconds, or never. The same report holds the brightness and the smart mode, so it also sets full brightness and turns that mode off; the page says so |
 | How deep all magnetic keys must go | | `38 61` | Apex Pro TKL (2023) (1628), Apex Pro TKL Gen 3 (1642) | 0.2 to 4.0 mm, the same for all 68 keys, because what each one had is not known |
 | Rapid trigger for all magnetic keys | | `38 62` | the same | on, off |
@@ -135,6 +137,7 @@ An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The e
 
 What a SteelSeries mouse is told can be lost when it is switched off. "Keep in the mouse" sends the maker's save command once: `51 00` by receiver, `11 00` by cable, `09` on the Rival 3
 Wireless (1830). It is offered only after a change in this session that the mouse confirmed or that the person sent, and it asks first: the mouse keeps everything it has now, also what another program set.
+Since 2026-12-28 also the older mice with a cable: `11 00` on the Aerox 3, Aerox 5 and Rival 5, `09 00` on the Rival 3.
 The mouse does not say whether it kept it, and the app says so. Each product has two places of its own (`KEEPS`). Not for the Rival 3 Wireless Gen 2 (1872; known harm in the same part of its memory), and not
 for the Aerox 3 Wireless Gen 2 behind its receiver (1890): steelmc has `11 00` there; OpenMouse, from SteelSeries' files, and the rivalcfg in dms-aerox3-battery-widget 49cfdc4b have `51 00`. By its cable (1892) all have `11 00`.
 

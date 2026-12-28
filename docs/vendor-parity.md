@@ -96,7 +96,7 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Rival 3 Gen 2, Prime Mini (polling rate), Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5 and Prime Wireless cannot be asked what is set, so no change can be confirmed |
+| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Rival 3 Gen 2, Prime Mini (polling rate), Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5, with a cable and without, Prime Wireless and Rival 3 cannot be asked what is set, so theirs can only be sent. Rival 5: the polling rate is read, the DPI sent; on Windows only |
 | Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Rival 3 Gen 2, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
 | Macros [SS1, SS3] | medium | no | app `?` | not built |
 | Another set of settings for each program [SS3] | medium | no | app | not built |
@@ -663,7 +663,8 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Lights | Corsair, older cabled mice | (g) every source takes the lights over first | nothing | the same |
 | Battery | Corsair M75, Scimitar SE, Sabre v3 Pro, VANGUARD 96 | (a) OpenLinkHub; each has users who confirm it | whether a user's record counts as the second source: the owner | [input-id-audit.md](input-id-audit.md) |
 | Any change | SteelSeries Aerox 3 and 5 Wireless, Prime Wireless, Prime Mini Wireless | (f) two sources agree on nine changes, nothing reads them | the owner: a "Send" button that shows no state (`docs/research/input/steelseries.md`) | `input/steelseries/models.rs` |
-| Everything | SteelSeries Rival 5 | the page of its interface is not known | its report descriptors | the same |
+| Everything on Linux and macOS | SteelSeries Rival 5 | no source shows whether its buttons type over the same interface | its report descriptors | the same |
+| Everything | SteelSeries Rival 100 to 710, Sensei, Prime with a cable | the usage of their interface is not known | their report descriptors | the same |
 | DPI | SteelSeries Rival 3 Wireless Gen 2 | (e) a wrong write made the mouse unusable | nothing | the same |
 | Press depth, Rapid Trigger, keys | SteelSeries Apex Pro Mini Wireless, TKL Wireless Gen 3 | (f) | GG changing one key's depth, recorded with every answer | the same |
 | Keys, colours | SteelSeries Apex 3 TKL | (a); (f) | a second program that writes one key, and a reading after it | the same |

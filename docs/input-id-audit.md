@@ -1254,7 +1254,7 @@ Short names, with where each comes from.
 
 ### Models
 
-All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1. R and W give every mouse of a row the same command and
+All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1, the Rival 5 on 0. R and W give every mouse of a row the same command and
 layout, so what was seen on one holds for the row. The ids are in W 313-337.
 
 | USB ids (receiver, cable) | Model | Battery | Settings | Seen on the device |
@@ -1270,6 +1270,10 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
 | 184D (cable only) | Prime Mini | has none | report rate, **changed; nobody was seen to do it** | none |
+| 1824, 184C (cable only) | Rival 3 | has none | none | "Send", see "Older mice with a cable" below |
+| 1836 (cable only) | Aerox 3 | has none | none | the same |
+| 1850 (cable only) | Aerox 5 | has none | none | the same |
+| 183C, 183E (cable only) | Rival 5 | has none | report rate, **changed; nobody was seen to do it**; DPI: "Send" | the same |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**; depth and rapid trigger of all keys: "Send" | see "Apex Pro TKL (2023)" below |
@@ -1390,10 +1394,27 @@ chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by r
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
 | Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
 | Rival 3 Gen 2 | debounce; colours | no setting here that fits, or they cannot be read back |
-| Rival 5 (183C, 183E) | everything | the page of its interface 0 is not known. A record of its descriptors opens it |
+| Rival 5 (183C, 183E) | Linux and macOS | its settings are on interface 0, where the mouse itself is. No source shows whether the keys that its buttons press come there, too, so it is opened on Windows alone, where the system keeps the two apart. A record of its descriptors opens it |
+| the same, Rival 3 (1824, 184C), Aerox 3 (1836), Aerox 5 (1850) | buttons, colours | cannot be read back; the report of the buttons holds all of them, left and right click, too |
+| Rival 100, 105, 106, 110, 300, 300S, 310, 500, 600, 650, 700, 710, Sensei RAW, 310 and TEN, Prime, Prime+ | everything | all settings are on interface 0, and no source names the usage there, so the system cannot tell the settings from the mouse itself. The commands of the Rival 100, 110, 300, 600 and the Sensei RAW are known from SteelSeries' own files (OpenMouse mouse-protocol ef29e64d `src/steelseries/`). A record of the descriptors of one opens its family |
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
+
+#### Older mice with a cable
+
+Read 2026-12-28, facts only. Nobody is on record by name who saw each of these work, and none of it was tried by us.
+
+| Sent | Mouse | Sources |
+| :--- | :--- | :--- |
+| `AB`, answer `AB r`; `2B r`: report rate, 1 to 4 are 1000, 500, 250 and 125 Hz | Rival 5 | official: SteelSeries GG 121.0.0 `rival-5.lisp`, as OpenMouse mouse-protocol ef29e64d has it (MIT, `src/steelseries/rival-5.ts` L31, L67-L82) |
+| `2D 1 0` and five sensor values; `11` keeps | Rival 5 | the same L73-L74, L105-L129. The table of the sensor is that of the Aerox 9; OpenMouse compared four of its values with GG's file |
+| `2B r`; `2D 1 1 s`; `11 0` keeps | Aerox 3 | R 189ff05f `aerox3.py` L16-L43, L155-L158; steelmc c3555bcf `devices/families/mice.json` L8-L320, which says that it checked the commands in firmware 1.0.22 |
+| `2B r`; `2D 1 0 s`; `11 0` keeps | Aerox 5 | R `aerox5.py` L16-L43, L158-L161; steelmc L1198-L1620, firmware 1.0.1 |
+| `04 0 r`; `0B 0 1 1 s`; `09 0` keeps | Rival 3 | R `rival3.py` L22-L49, L144-L147; steelmc L5156-L5286, firmware 0.81 |
+
+steelmc has the names of R for models and fields, so only its look into the firmware counts as a second word. The usage of 1836, 1850 and 183C: OpenRGB 04aeccb4 `SteelSeriesControllerDetect.cpp` L479, L486, L514.
+For the Rival 3 it names only the interface, 3 (L511-L512); that its usage is that of its sisters is **our conclusion**. Were it another one, the mouse would not be found, and nothing sent.
 
 #### Apex Pro TKL (2023), 1628
 
