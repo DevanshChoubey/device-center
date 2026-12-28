@@ -419,6 +419,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
   AeroSound6 Pro**; a report of a real NC9 Pro. OurKode/tozo-control `edb421b` (GPL-3.0; its author's AeroSound3) sends the same bytes for noise control and game mode; vvr3ddy/tozo-eq `4908681` (MIT) has frame and
   advert from a real Open EarRing.
 - **Link:** Bluetooth LE, Linux only: written on `B611`, told on `B612`, in whatever service holds them. The LE address is taken only when its advert holds the paired device's address and the letters `WR` or `WOER`.
+  The charging case adverts in the same way and has the same two characteristics; the maker's app knows it by a byte of 09 to 0C after `WR`, and such an address is not opened.
 - **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
 - **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
   0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).

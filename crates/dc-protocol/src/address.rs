@@ -12,7 +12,7 @@ pub enum AddressClaim {
     /// 4.0.7); hamidriaz1998/qcy bf2ffa8 `protocol.go` and Samakz777/qcy-pc 90c67ed read the same from their own earbuds.
     Qcy,
     /// TOZO: the data is the address, the product's number and the letters `WR` or `WOER`. The first two bytes of the
-    /// address stand where the company's number should be.
+    /// address stand where the company's number should be. Its charging case is told apart by the byte after `WR`.
     ///
     /// derived-upstream: PairFree 67877f47, `docs/tozo/PROTOCOL.md` section 2 (`BleScanner.parseTozo` of TOZO 5.5.2);
     /// vvr3ddy/tozo-eq 4908681 `docs/PROTOCOL.md` section 1 has the same from an Open `EarRing`.
@@ -21,6 +21,9 @@ pub enum AddressClaim {
 
 const QCY_COMPANY: u16 = 0x521C;
 const QCY_LEAST: usize = 20;
+/// The batch that TOZO's charging cases have. A case adverts like its earbuds and has the same two characteristics.
+const TOZO_CASE_FIRST: u8 = 0x09;
+const TOZO_CASE_LAST: u8 = 0x0C;
 
 impl AddressClaim {
     /// Whether manufacturer data `data` of `company` names `classic`, the address as it is written.
@@ -40,6 +43,7 @@ impl AddressClaim {
                 company == u16::from_le_bytes([first, second])
                     && data.get(..4) == Some(&rest[..])
                     && (mark.starts_with(b"WR") || mark.starts_with(b"WOER"))
+                    && !matches!(mark, [b'W', b'R', TOZO_CASE_FIRST..=TOZO_CASE_LAST, ..])
             }
         }
     }
@@ -85,6 +89,20 @@ mod tests {
         assert!(!tozo.names(0x07E0, &with(b"WR"), PAIRED));
         assert!(!tozo.names(company, &with(b"XX"), PAIRED));
         assert!(!tozo.names(company, &PAIRED[2..], PAIRED));
+    }
+
+    // derived-upstream: PairFree 67877f47, docs/tozo/PROTOCOL.md section 11 (`TozoBleDevice.getDeviceType`): the case adverts
+    // like the earbuds, with a batch of 09 to 0C (the AeroSound6 Pro is `0D0E`, its case `0D09`), and has the same two
+    // characteristics.
+    #[test]
+    fn a_tozo_charging_case_is_not_its_earbuds() {
+        let advert = |batch| [&PAIRED[2..], &[0x0D], b"WR", &[batch]].concat();
+        for batch in 0x09..=0x0C {
+            assert!(!AddressClaim::Tozo.names(0xBBAA, &advert(batch), PAIRED));
+        }
+        for batch in [0x00, 0x0D, 0x0E] {
+            assert!(AddressClaim::Tozo.names(0xBBAA, &advert(batch), PAIRED));
+        }
     }
 
     #[test]
