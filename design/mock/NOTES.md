@@ -2016,6 +2016,13 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 **Built (2026-12-27):** all of it (`view/input/keys/several.rs`, `screens/input/depth.rs`; tests in `tests/input_keys.rs`, pictures `input_depth_several*`).
 
+**Found by walking through the built app (2026-12-27),** with made-up keyboards; words only, no new places:
+
+- After a cut-off the two buttons that put originals back can be used also when no key differs any more: the app may have been closed after the last write. The row at the end then says "The last change was cut off".
+- Where one key must keep rapid trigger (Razer), keys that do not agree say which have it, as always, and then why it cannot end for all. Only "Turn on for all" is there.
+- "The numbers are what it says now." in place of "said before", once the keyboard was read again.
+- "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
@@ -2023,6 +2030,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **On the keyboard's page** the banner says why it is not opened, and a row leads to the rule. Where there is none, the row says why: what is typed comes over the same interface, Linux does not say for certain, or it is the Flatpak version.
 - **The page of the rule** starts with the price, then the rule for exactly this keyboard (its ids and the number of its interface, from what Linux says), one button to copy it, and how to install and undo it.
 - **Device Center never installs it**, and never opens a keyboard to find out.
+- **For a Wooting keyboard** (`in-access-depths`) the first sentence is another one, because the keyboard tells every program that may open it how deep each key is.
 
 ## What else a key can do (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2073,3 +2081,31 @@ A game is a scene with one difference: the values from before go back. So it has
 - **"Nobody is known to have tried this kind of change on this model."** stands under a device where that is so: no real one was seen to take it without storing it. The page of a scene that follows the program in front says it too.
 - **Two games:** the one that was started last counts. **Another window in front** changes nothing. Meanwhile scenes do not switch by the program in front.
 - **"It is not in the list":** the game is started once, and the page shows what was started since. The names are forgotten with the page.
+
+## Magnetic keys of Keychron and Lemokey (no page of its own)
+
+The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys come from VIA. Where the content differs:
+
+- The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
+- "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
+- The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.
+
+## Analog keys of the Razer Huntsman V3 Pro (no page of its own)
+
+The same two pages, for a keyboard that only takes a change until it is unplugged:
+
+- The footnotes say "until it is unplugged. Then it does again what its profile has." in place of "in the profile in use, also on another computer".
+- Rapid trigger has no switch while no key has it, or while it is the only key that has it. The line under "Rapid trigger" says why, and what to do.
+- "Second jobs" has "Nothing more" and "Last key wins", for one pair.
+- On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
+
+## Magnetic keys of Wooting (no page of its own)
+
+The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:
+
+- "Second jobs" has "Nothing more" and "Last key wins". On the page about keys nothing can be chosen.
+- While another program reads the keyboard, nothing is asked or changed, and the line under the slider, or the page when nothing was read yet, says: "Another program, such as Wootility, is reading this keyboard now. Close it, then try again."
+
+## Magnetic keys of MCHOSE (no page of its own)
+
+The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.

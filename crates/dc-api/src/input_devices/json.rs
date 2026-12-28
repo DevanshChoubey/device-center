@@ -301,13 +301,14 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         last_wins,
         tap_hold,
         stays,
+        repeats,
         not_tried,
     } = jobs;
     let offered = [
         (last_wins, "last-wins"),
         (tap_hold, "tap-hold"),
         (stays, "stays"),
-        (stays, "repeats"),
+        (repeats, "repeats"),
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());
@@ -365,7 +366,8 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         .iter()
         .map(|o| {
             let mut one = json!({ "position": o.position.0, "name": o.name });
-            if let (Some(why), Some(one)) = (&o.read_only, one.as_object_mut()) {
+            let why = o.read_only.as_deref().or(k.fixed);
+            if let (Some(why), Some(one)) = (why, one.as_object_mut()) {
                 one.insert("read_only".to_owned(), json!(why));
             }
             one

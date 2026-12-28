@@ -412,6 +412,9 @@ pub struct KeyJobs {
     pub tap_hold: bool,
     /// A press stays until the next one.
     pub stays: bool,
+    /// A press can also come again and again until the next one. Such keyboards let go of a key that stays, too, when it was held longer;
+    /// the others keep it down however long it was held. Only these others let a key with a second job be changed otherwise.
+    pub repeats: bool,
     /// Nobody is known to have said how they work on this model.
     pub not_tried: bool,
 }

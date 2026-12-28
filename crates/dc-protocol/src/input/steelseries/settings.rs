@@ -930,7 +930,7 @@ impl Talk {
     /// Whether the answers are input reports, of which others can come in between.
     fn listens(&self) -> bool {
         match self.model.channel {
-            Channel::Interrupt { .. } => true,
+            Channel::Interrupt { .. } | Channel::Commands { .. } => true,
             Channel::Feature(_) | Channel::Both { .. } | Channel::Numbered(_) => false,
         }
     }

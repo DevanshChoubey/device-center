@@ -18,9 +18,9 @@ pub mod unread;
 
 pub use keys::{
     ActionChip, BOTH, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE, DepthCell,
-    DepthSlider, DepthView, Drawing, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind,
-    JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies, Opened,
-    Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target, depth_mark, depth_page,
+    DepthSlider, DepthView, Drawing, ForAll, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft,
+    JobKind, JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies,
+    Opened, Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target, depth_mark, depth_page,
     has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
@@ -484,8 +484,8 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
 
 /// Whether to warn, the title and the text of the banner over a device that is not opened, after `from`.
 fn no_access(s: &Shown, from: &str) -> (bool, String, String) {
-    if s.access().is_some() {
-        let (title, text) = access::banner();
+    if let Some(access) = s.access() {
+        let (title, text) = access::banner(access);
         return (true, title, format!("{from}{text}"));
     }
     let left = s.left_alone();

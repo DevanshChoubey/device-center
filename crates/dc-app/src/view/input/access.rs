@@ -38,11 +38,12 @@ pub fn access_page(s: &InputSnapshot) -> Option<AccessPage> {
     let Access::Rule(rule) = s.access()? else {
         return None;
     };
+    let (title, text) = rule.price();
     Some(AccessPage {
         price: Banner {
             warn: true,
-            title: "The price: every program you run can then change what the keys do.".to_owned(),
-            text: "With some keyboards it can also read which keys are held down.".to_owned(),
+            title: title.to_owned(),
+            text: text.to_owned(),
         },
         title: format!("The rule for {}", name(s)),
         rule: rule.text()?,
@@ -64,8 +65,12 @@ pub fn access_page(s: &InputSnapshot) -> Option<AccessPage> {
             ),
         ],
         footnote: format!(
-            "Device Center never installs it. The rule opens only the connection for the settings, not the one for what you type. It counts for \
-             every keyboard with the numbers {}. We have not tried it on a real keyboard.",
+            "Device Center never installs it. {} It counts for every keyboard with the numbers {}. We have not tried it on a real keyboard.",
+            if rule.shows_what_is_typed() {
+                "The rule opens the connection for the settings, which also says how deep each key is."
+            } else {
+                "The rule opens only the connection for the settings, not the one for what you type."
+            },
             rule.ids()
         ),
     })
@@ -95,10 +100,15 @@ pub(super) fn instead(s: &InputSnapshot) -> Option<InputPage> {
 }
 
 /// The banner of such a keyboard: title and text.
-pub(super) fn banner() -> (String, String) {
+pub(super) fn banner(access: &Access) -> (String, String) {
+    let typed = matches!(access, Access::Rule(rule) if rule.shows_what_is_typed());
+    let text = if typed {
+        "Device Center does not change that by itself: every program you run could then see how deep each key is pressed, and so what you type."
+    } else {
+        "Device Center does not change that by itself: every program you run could then change the keys of the keyboard."
+    };
     (
         "Linux does not let Device Center open this keyboard.".to_owned(),
-        "Device Center does not change that by itself: every program you run could then change the keys of the keyboard."
-            .to_owned(),
+        text.to_owned(),
     )
 }

@@ -6,8 +6,8 @@ use dc_api::input_devices::{
 };
 
 use super::{
-    ChosenDepth, DepthSlider, DistanceRow, RapidRow, RapidSwitch, RapidWay, Told, full_name,
-    listed, mm, name, number, still_is,
+    ChosenDepth, DepthSlider, DistanceRow, ForAll, RapidRow, RapidSwitch, RapidWay, Told, listed,
+    mm, name, number, still_is,
 };
 
 /// Which keys the page is about, as the person chose.
@@ -220,10 +220,15 @@ impl Told<'_> {
     }
 
     pub(super) fn choice(&self, picks: Picks, one: Option<&KeyOffer>) -> Choice {
-        let offers = &self.keys.offers;
+        let offers: Vec<&KeyOffer> = self.keys.physical().collect();
         let can = offers.iter().filter(|o| self.takes_depths(o));
         let can = KeySet::of(can.map(|o| o.position)).unwrap_or_default();
-        let named = |n: &&str| offers.iter().find(|o| o.name == **n).map(|o| o.position);
+        let named = |n: &&str| {
+            offers
+                .iter()
+                .find(|o| super::names::is_letter(o, n))
+                .map(|o| o.position)
+        };
         let wasd: Vec<KeyPosition> = ["W", "A", "S", "D"].iter().filter_map(named).collect();
         let has_wasd = wasd.len() == 4 && wasd.iter().all(|k| can.contains(*k));
         let (now, keys) = match picks {
@@ -269,7 +274,7 @@ impl Told<'_> {
         let same = presses.iter().min() == presses.iter().max();
         let changed = super::changed_in_depth(self.keys).any(|k| keys.contains(k));
         let limits = self.keys.limits;
-        let back = self.enabled && self.keys.has_backup && changed;
+        let back = self.can_go_back(changed);
         let enabled = self.enabled && !all.is_empty();
         let press = now.as_ref().map(|(least, _)| *least);
         let slider = limits.and_then(|l| {
@@ -386,6 +391,8 @@ impl Told<'_> {
     fn with_distances(&self, ready: &[KeyDepth]) -> RapidRow {
         const WHAT: &str = "Also reacts when a key changes direction further down";
         let (on, off): (Vec<KeyDepth>, Vec<KeyDepth>) = ready.iter().partition(|d| d.rapid);
+        let asked = |key| ready.iter().any(|d| d.position == key);
+        let refused = |to| self.keys.rapid_refused(asked, to);
         if !on.is_empty() && !off.is_empty() {
             let without = if off.len() > 4 {
                 format!("the other {}", off.len())
@@ -393,9 +400,29 @@ impl Told<'_> {
                 few(&self.names_in(&off))
             };
             let with = few(&self.names_in(&on));
+            // One of them can be the only one that has it, which can go to the others and not end.
+            let keeps = refused(false).map(crate::view::kit::sentence);
+            let sub = format!("{WHAT}. On for {with}, off for {without}.");
             return RapidRow {
-                for_all: Some(self.enabled),
-                ..row_of(ready, format!("{WHAT}. On for {with}, off for {without}."))
+                for_all: Some(ForAll {
+                    enabled: self.enabled,
+                    can_end: keeps.is_none(),
+                }),
+                ..row_of(
+                    ready,
+                    keeps.map_or(sub.clone(), |why| format!("{sub} {why}")),
+                )
+            };
+        }
+        if let Some(why) = refused(on.is_empty()) {
+            return RapidRow {
+                on: off.is_empty(),
+                distances: if off.is_empty() {
+                    self.distances_of(ready)
+                } else {
+                    Vec::new()
+                },
+                ..row_of(ready, crate::view::kit::sentence(why))
             };
         }
         let pending = matches!(
@@ -424,7 +451,7 @@ impl Told<'_> {
             let each: Vec<PressDepth> = all.iter().map(|m| hundredths(*m)).collect();
             let (least, words) = between(&each)?;
             let mixed = each.iter().any(|d| *d != least);
-            let slider = DepthSlider::new(least, RapidDistances::LIMITS, self.enabled, false)?;
+            let slider = DepthSlider::new(least, self.keys.move_limits(), self.enabled, false)?;
             Some(DistanceRow {
                 title,
                 sub: if mixed {
@@ -471,8 +498,8 @@ impl Told<'_> {
 
     /// The names of `keys`, in the order they are shown.
     fn names_of(&self, keys: impl Fn(KeyPosition) -> bool) -> Vec<String> {
-        let shown = self.keys.offers.iter().filter(|o| keys(o.position));
-        shown.map(full_name).collect()
+        let shown = self.keys.physical().filter(|o| keys(o.position));
+        shown.map(super::names::plain_name).collect()
     }
 
     /// Up to four keys by name, and more as a number.
@@ -495,8 +522,9 @@ impl Told<'_> {
         let name = name(self.s);
         let asked = self.say_several(keys, change);
         if self.old || differing.is_empty() {
+            let when = if self.old { "said before" } else { "says now" };
             return format!(
-                "{name} did not say whether it took {asked}. The numbers are what it said before."
+                "{name} did not say whether it took {asked}. The numbers are what it {when}."
             );
         }
         let left = |k: KeyPosition| keys.contains(k) && differing.contains(&k);

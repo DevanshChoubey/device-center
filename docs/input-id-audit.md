@@ -612,6 +612,29 @@ The owner allowed this on 2026-12-25, for mice only. What each source says, with
 - **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
   tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
+### Analog keys of the Razer Huntsman V3 Pro
+
+1532:02A6, 02CF, 02A7, 02D0, 02D8, 02B0, 02E5 and 02E6, by cable, on interface 3 with transaction id 1F (`crates/dc-protocol/src/input/razer/hall.rs`). No keyboard was read here. One official source: [janeblower/easyrazer 695830eb](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md),
+a reading of the Synapse 4 module of the V3 Pro and of its firmware 1.03.00, with a section for each of the other models. Its author ran rapid trigger, the pair and depths on a real V3 Pro Mini (02B0, firmware 2.00), all on
+profile 0; the depths there by an older command (`02/12`) that writes what the key does, too, and is not used here.
+
+| Command | What | Read back by |
+|---|---|---|
+| `02/99`, `02/19` | 0, profile, then for each key its number, where it is let go and where it counts, in 16380ths of a millimetre | `02/99` |
+| `02/9A`, `02/1A` | 0, profile, then for each key its number, on or off, and how far it moves up and down | `02/9A` |
+| `02/A1`, `02/21` | profile, on or off, two keys | `02/A1` |
+| `02/8D` with profile 0 | what a key does now; never set on these | |
+
+- **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
+- **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
+  the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.
+- **Where a key is let go** keeps its distance from where it counts: at least 256 units (`minBreak` in Synapse), and at most half of the new depth. Else a key that was let go 0.6 mm above 1.2 mm would be let go at 0 with a depth of
+  0.1 mm, and the least noise of its sensor would keep it down. The source says no more about it. An original goes back as it was, also one with 0.
+- **How many bytes a question announces** is taken from the answer in the source's own test (`packet.rs` L120: 7 for one key). No answer of a real keyboard to `02/99`, `02/9A` or `02/A1` is published. A keyboard that refuses them shows only what its keys do.
+- **Linux.** Every program that may open interface 3 can ask `02/9C`: how deep keys are now, many at a time, and so what is typed. So 02B0, 02CF, 02D0, 02D8, 02E5 and 02E6, which are new, have no rule from us; the page shows one to
+  copy, with the first sentence of Wooting. The interface has one feature report and nothing that is typed (protocol.md L35); with anything else on it there is no rule. For 02A6 and 02A7: "What the released rules let other programs ask" below.
+- **Never sent:** `02/9C` (how deep a key is now: it says what is held down) and `00/04` (the mode in which the keyboard tells that by itself, in report `0B`).
+
 ## RongYuan (MonsGeek, Akko and others)
 
 Sources, all read 2026-12-23: **F** dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`, `receiver.rs`,
@@ -1964,6 +1987,139 @@ user refreshes, or after a day. It is then a keyboard that can't be controlled y
   back, so it is not shown until it is switched on at the keyboard.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
+### Magnetic keys of Keychron and Lemokey
+
+Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
+version it answers is 4. No keyboard was read. Two official sources, which agree bit for bit:
+
+- **The firmware the maker published:** [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/analog_matrix.c#L862-L978),
+  branch `2025q3`, with `profile.c`, `analog_matrix_type.h` and `action_socd.c` beside it: the K2, K4, K6, K8, K10, Q0 to Q6, Q12 HE and the Lemokey L1, P1, P2, P3 HE.
+- **Keychron Launcher, the maker's web app:** [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/keychron-support.md),
+  a reading of `main.d60cabdb24f8f1c7.js` and of `static/device/*/json/v3.json`. Its author did not try it on a keyboard either.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A9 01` | version; 4 is spoken, all others end it here | |
+| `A9 10` | profile in use, how many, length of one, how many keys by depth and pairs | |
+| `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
+| `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
+| `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
+| `A9 16` profile, two keys, place, kind | a pair; from here only kind 3, the last one pressed | `A9 12` |
+| `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
+
+- **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, other kinds of pairs, the name of the
+  profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
+- **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
+- **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
+- **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
+- **Version 5** counts in finer steps, with 7 bytes for a key instead of 4. It is only in Launcher, its places for pairs are not in the reading, and it stays closed.
+- **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
+
+### Magnetic keys of Wooting
+
+Vendor 31E3, the collection FF55:0001, by cable. Two projects, each with captures of a real 60HE+:
+
+- [eng1n88r/wooting 7d4c6ad0](https://github.com/eng1n88r/wooting/blob/7d4c6ad09d78ffd783261ba93ac75233fbeece5d/docs/protocol.md), `docs/protocol.md` and `docs/captures/README.md`: firmware 2.14.1 and 2.14.2, what Wootility 5.4.2 sends.
+- [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/wooting-support.md), `docs/wooting-support.md` and `src/wooting/index.ts`:
+  firmware 2.13.0, and a reading of Wootility 5.4.2, the maker's app. Its author changed the depth and rapid trigger of single keys, read them back, and put them back.
+
+| Product ids | Model | |
+|---|---|---|
+| 1320 to 1322 | 60HE+ | depth and rapid trigger were changed on a real one |
+| 1230 to 1232, 1310 to 1312, 1340 to 1342 | Two HE (ARM), 60HE (ARM), 60HE v2 | nobody is known to have tried |
+| 1400 to 1402, 1410 to 1412 | 80HE, 80HE+ | nobody is known to have tried |
+| 1500 to 1502, 1510 to 1512 | UwU, UwU RGB | nobody is known to have tried |
+
+A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an input report. A change is an output report `n D1 DA kind flags length message`, without an answer. The messages are protocol buffers.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `01`, `0B` | firmware (2.10 or later is spoken, no other first number), profile in use | |
+| `27`, `30` | what all keys have, what the keys type; only read | |
+| output `15`, flags profile × 2 + 1 | the depths of single keys | `31` |
+| output `1D`, the same flags | rapid trigger of groups of keys | `3D` |
+| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here only the pair "last input priority" | `34` |
+| `26` | the keyboard takes the profile from its memory, once everything read back is right | its answer |
+
+- **What stays as it is.** Each list is read whole, changed for the keys that were chosen, and written once. What is in it of other keys stays byte for byte. A list with a field that is not known is neither shown nor changed. What all
+  keys have, what they do, the lights, the game controller and the other profiles are never written.
+- **Depths** are 0.1 to 4.0 mm, `0x4000` + millimetres / 4 × 16383.
+- **What is typed.** While Wootility is open it asks all the time how deep each key is (`49`, `4A`), and on Linux, macOS and Windows each program that has the interface open can get the answers. So:
+  - the keyboard is opened only for one conversation about its keys that somebody asked for: not to list it, and not to see whether it is there or may be opened;
+  - the first report with one of the four numbers of live values (`14`, `2C`, `49`, `4A`) ends the conversation. Only its first four bytes are compared. The rest is not looked at, kept, counted or logged; the interface is closed, and the
+    memory it was in is overwritten (what the system itself holds of it is out of reach);
+  - before a change the app listens once more for such a report, and after each change again. One that comes after a change makes it "not confirmed"; the old value is on disk;
+  - these commands are on the never-sent list.
+  Tests: `input/wooting/tests.rs` (at every read there is), `input_devices/tests_wooting.rs` (logs, state, the report of "Check my device").
+- **Linux.** No rule comes with Device Center, because each program of the user could then see what is typed. The page shows one to copy, and this price in its first sentence. Wooting publishes a rule file of its own for Wootility
+  ([help article 147](https://help.wooting.io/article/147-configuring-device-access-for-wootility-under-linux-udev-rules), known from a search result of 2026-12-27, not read whole): who installed that has given the same access already.
+- **Not known:** whether a pair works on the keyboard as Wootility says (it was only read and written), what firmware before 2.13 answers, and whether a list of depths or of rapid trigger that needs more than the report of 32 bytes is taken (from about five keys on): no
+  source sent one. What was not taken is told, because it is read back.
+- **Not here:** the One, the Two and the first 60HE. Their older firmware has another usage page and other reports.
+
+### Magnetic keys of MCHOSE
+
+Five keyboards, by cable. The source is a reading of the maker's app M HUB (`www.mchose.com.cn/cizhou`, `main.7d734adfcc65efb81c4d.js`, command set `glw`), checked on real keyboards by its authors:
+[OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/mchose-support.md), `docs/mchose-support.md`, `src/mchose/`.
+The mice of this maker are under "MCHOSE" above; they have other protocols.
+
+| Id | Model | Seen by the source |
+|---|---|---|
+| 41E4:2116 | Ace 68 II (also sold as Ace 68 Pro) | depth and rapid trigger changed, read back and put back; firmware 121 |
+| 41E4:2132 | Ace 68 Air III | one depth changed, read back and put back; of rapid trigger no change is named; firmware 116 |
+| 3837:3024 | Ace 68 V2 III | read only, firmware 116; nobody is known to have tried a change |
+| 3837:300D | Mix 87 III | read only, firmware 1.22; nobody is known to have tried a change |
+| 41E4:2120 | Ace 68 Air II | not at all, only in the app; nobody is known to have tried a change |
+
+A report is `55 command 00 sum length place place 00` and up to 56 bytes; the keyboard answers with `AA` in front.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `03`, `04` | firmware; which profile is in use | |
+| `05` | settings of the profile: from it only the layer in use and whether the debug mode is on | |
+| `07`, `08` | what the keys did when it was new, which says where they are, and what they do now; only read | |
+| `A1` profile × 1024 + place, 56 bytes | how the keys react: the pieces of the table that differ | `A0` |
+
+- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, and its distances in steps of 0.01 mm. The kind of the switch, the dead zones and which key of a pair counts stay bit for bit. A table with a number that the source does
+  not have is neither shown nor changed.
+- **The interface is an exception by name** (coordinator, under the owner's delegation, 2026-12-27). Its settings are on interface 1 in 0001:0000, "undefined", and not on a page of the maker's own, which is the rule for reading input reports. It is opened
+  only for these five ids, only on interface 1, only when that is the sole collection there, with 64 bytes in, 64 bytes out, no number and no feature report, and when nothing in the whole descriptor is a key, a button, a movement, or a control of
+  the system or of what plays. On Windows, which does not show the descriptor, the same is asked of what it says about each report. Tests: `its_interface_has_nothing_but_the_64_bytes_in_and_out`, `an_mchose_keyboard_is_opened_only_when_nothing_else_is_there`.
+  The descriptor of a real one is in no source: it may turn out that one of them stays closed.
+- **It must answer in the known form before anything is written:** the firmware with a date in letters, a list of the four profiles, a layer of the profile in use, at least 60 keys, and for each key the mark that every key had that was read.
+- **What is typed.** In a debug mode that M HUB turns on (its page of key travel, and the calibration) the keyboard tells every program that has it open which key moves and how deep, in reports that start with `A0`. All that is written under "What is typed" for
+  Wooting counts here, too. The settings are read before the keys; if the mode is on, nothing more is asked. The mode itself is never set, and the block that has it is never written.
+- **Linux.** No rule comes with Device Center; the page shows one to copy, with the same first sentence as for Wooting, because every program with access could turn that mode on.
+- **Never sent** (`mchose_he/mod.rs`): `06` (settings with the debug mode), `A8`, `A9`, `B1` (calibration), `EE` (reset), `5F` and `80` to `84` (firmware), and every other change.
+- **Not here:** second jobs (pairs, tap and hold, keys that stay on) need changes in three tables, the key map among them. Steps of 0.001 mm: the source says that an Ace 68 II accepts them and its keys then stop working. A key that has them is shown with them, and gets
+  steps of 0.01 mm when its distance is changed.
+
+### Not offered: AULA MINI60HE MAX
+
+0C45:80A1, by cable. [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/aula-hfd-support.md) (`docs/aula-hfd-support.md`) has its commands for depth,
+rapid trigger and pairs. Its authors changed them on a real one with firmware 1.53, read them back and put them back. It names no app of the maker and no place in one, so it is one ordinary source.
+
+- **What is missing:** a second, separate source for the numbers of the commands (H2). [megablue/mini60he-max-reverse-engineering](https://github.com/megablue/mini60he-max-reverse-engineering), a reading of the maker's firmware 1.52, confirms the id, the numbers of
+  the keys and eight bytes for each key, but does not name the commands.
+- A blog about a sister model (thefriendlyghost.nl, "Unshackling the AULA Mini 60 HE Pro") may have them. It was seen only in the results of a search on 2026-12-27, and not read.
+- The vendor id is that of a maker of chips, which many keyboards share. Such a keyboard must be recognised by more than its ids.
+
+### What the released rules let other programs ask
+
+A rule gives a device to every program of the person at the computer, not only to Device Center. For these keyboards the rules up to 0.1.30 did that before it was known what can be asked there. They stay for now, because without
+them the lights, keys and depths that work today would stop; the owner decides. Device Center never sends any of these commands: they are on the never-sent lists, and the guard refuses them.
+
+| Keyboards with a rule | What any program can ask | How sure |
+|---|---|---|
+| Razer 02A6 (Huntsman V3 Pro), 02A7 (its Tenkeyless) | `02/9C`: how deep keys are now | a reading of the firmware and of Synapse ([protocol.md L77](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md?plain=1#L77)); not seen on a real one |
+| Razer 02EA (Huntsman V3 HE Magnetic Tenkeyless) | perhaps the same | no source has its commands; its sisters have it, so it is taken as possible |
+| Razer 0266 (Huntsman V2 Analog), 0282 (Huntsman Mini Analog) | not `02/9C`, which their firmware does not have; in the mode of the factory `FE/A7`, the raw value of the sensor of each key | [protocol.md L336-L346, L364-L369](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L336-L346), on a real 0266; the 0282 only by reading |
+| RongYuan keyboards with magnetic keys (MonsGeek, Akko and others) | `E5` with table FE: how deep each key is now, answered on the interface that the rule opens | [sharkfin L667](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L667); older firmware (yc500) does not have it |
+| the same | `1B` turns on reports of each key that moves. The switch is on the interface that the rule opens; the reports come on another one (FFFF:0001), which it does not open | the same source, L759-L806, on real keyboards |
+
+A RongYuan keyboard without magnetic keys cannot tell a depth. Many models share one id, so a rule cannot tell them apart.
+
 ### Access on Linux
 
 No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a
@@ -1991,6 +2147,6 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{
 
 Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system; `udevadm verify` and `scripts/check-input-udev-rules.sh` on fake devices take it.
 
-**For which keyboards it is shown** (`crates/dc-api/src/input_devices/rule.rs`): those that Linux does not let the app open, that look like VIA, and whose rows and columns are in our list (`via/boards.txt`), so that there are keys to change. They are of every maker in that list, Keychron among them. Never for one
+**For which keyboards it is shown** (`crates/dc-api/src/input_devices/rule.rs`): those that Linux does not let the app open, that look like VIA, and whose rows and columns are in our lists (`via/boards.txt`, `via/keychron.txt`), so that there are keys to change. They are of every maker in that list, Keychron among them. Never for one
 that is open already, for one we have no settings for, or for another family. **It is refused** when a collection below FF00 is on the interface (what is typed could come with it), when its descriptor was not read or has none, when the keyboard has two interfaces that look the same, and in the Flatpak.
 **What goes into it:** two ids as four hexadecimal digits and the number of the interface as two, made from numbers and checked again. Never a name, a serial number or anything else that a device says, because the text is installed with `sudo`.

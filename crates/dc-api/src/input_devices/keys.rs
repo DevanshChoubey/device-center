@@ -20,12 +20,12 @@ use super::backups::{Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
 use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
-use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
+use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
     KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
-    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidMoves, Shared, Worker,
-    exchange,
+    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMoves,
+    Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -117,6 +117,12 @@ pub struct InputKeys {
     pub layer_not_tried: bool,
     /// Whether the second layer of a mouse is left alone ([`InputSnapshot::layer_unsure`]).
     pub layer_unsure: bool,
+    /// Why no key is changed in what it does, on a keyboard where only how its keys react is.
+    pub fixed: Option<&'static str>,
+    /// Whether rapid trigger is changed only while some key has it ([`InputKeys::rapid_refused`]).
+    pub rapid_needs_one: bool,
+    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]).
+    pub farthest_move: Option<PressDepth>,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -159,6 +165,8 @@ pub struct InputKeys {
     /// A change of several keys was begun and its end was not seen, also by an earlier run of this program: what the keyboard
     /// says of its depths may not be in effect ([`InputSnapshot::cut_off`]). The next change of depths settles it.
     pub cut_off: bool,
+    /// The last conversation ended at once, because another program reads how deep the keys are ([`InputSnapshot::read_by_another`]).
+    pub read_by_another: Option<&'static str>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -451,6 +459,9 @@ impl InputSnapshot {
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
             layer_unsure: reading.layer_unsure,
+            fixed: reading.fixed,
+            rapid_needs_one: reading.rapid_needs_one,
+            farthest_move: reading.farthest_move,
             media_not_tried: reading.media_not_tried,
             other_keys: backup
                 .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
@@ -470,6 +481,7 @@ impl InputSnapshot {
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
+            read_by_another: None,
             change,
         });
     }
@@ -561,6 +573,13 @@ impl Worker {
 }
 
 impl InputKeys {
+    /// The keys as they are on the device, each once: of a keyboard whose layers are all offered those of the first.
+    pub fn physical(&self) -> impl Iterator<Item = &KeyOffer> {
+        let first = |o: &KeyOffer| o.name.starts_with("Layer 1, ");
+        let layers = self.offers.iter().any(first);
+        self.offers.iter().filter(move |o| !layers || first(o))
+    }
+
     /// Whether a button of this device can do this.
     fn has(&self, function: MouseFunction) -> Result<(), ApiError> {
         let takes_dpi = |f: &MouseFunction| matches!(f, MouseFunction::DpiHeld(_));
@@ -582,6 +601,26 @@ impl InputKeys {
 
     /// Whether `requested` can be asked for, by what is known.
     pub(super) fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
+        if let KeyRequest::One(..) | KeyRequest::Macro(_) = requested
+            && let Some(why) = self.fixed
+        {
+            return Err(refused(why));
+        }
+        if let KeyRequest::Depth(_, DepthChange::Rapid(on))
+        | KeyRequest::Depths(_, DepthChange::Rapid(on)) = requested
+        {
+            let asked = |key| match requested {
+                KeyRequest::Depth(one, _) => one == key,
+                KeyRequest::Depths(keys, _) => keys.contains(key),
+                KeyRequest::One(..)
+                | KeyRequest::Macro(_)
+                | KeyRequest::Job(..)
+                | KeyRequest::PutAllBack => false,
+            };
+            if let Some(why) = self.rapid_refused(asked, on) {
+                return Err(refused(why));
+            }
+        }
         match requested {
             KeyRequest::PutAllBack => Ok(()),
             KeyRequest::Macro(position) => {
@@ -623,6 +662,35 @@ impl InputKeys {
         }
     }
 
+    /// How far a key of this keyboard can be set to move for rapid trigger.
+    #[must_use]
+    pub fn move_limits(&self) -> DepthLimits {
+        let all = RapidDistances::LIMITS;
+        DepthLimits {
+            max: self.farthest_move.unwrap_or(all.max),
+            ..all
+        }
+    }
+
+    /// Why rapid trigger of the keys that `asked` names cannot be turned `on` or off, on a keyboard that has a switch for all keys and does
+    /// not tell it.
+    pub fn rapid_refused(
+        &self,
+        asked: impl Fn(KeyPosition) -> bool,
+        on: bool,
+    ) -> Option<&'static str> {
+        if !self.rapid_needs_one {
+            return None;
+        }
+        let have = || self.depths.iter().filter(|d| d.rapid);
+        if have().next().is_none() {
+            on.then_some(NONE_HAS_IT)
+        } else {
+            let last = !on && have().all(|d| asked(d.position));
+            last.then_some(LAST_KEEPS_IT)
+        }
+    }
+
     /// The key at `position`, when its depth and its second job are known and it can be changed.
     fn magnetic(&self, position: KeyPosition) -> Result<&KeyDepth, ApiError> {
         let offer = self.offers.iter().find(|o| o.position == position);
@@ -650,7 +718,8 @@ impl InputKeys {
         let known = match job {
             KeyJob::LastWins { .. } => self.jobs.last_wins,
             KeyJob::TapHold { .. } => self.jobs.tap_hold,
-            KeyJob::Stays { .. } => self.jobs.stays,
+            KeyJob::Stays { repeats: false } => self.jobs.stays,
+            KeyJob::Stays { repeats: true } => self.jobs.repeats,
             KeyJob::None | KeyJob::Other => false,
         };
         if !known {
@@ -718,7 +787,13 @@ impl InputKeys {
                 let why = super::words::unknown_distances(moves);
                 Err(refused(super::settings::reason(&why)))
             }
-            DepthChange::Distances(new) if !new.fit() => {
+            DepthChange::Distances(new)
+                if !new.fit()
+                    || [new.press, new.release]
+                        .iter()
+                        .flatten()
+                        .any(|d| !self.move_limits().contains(*d)) =>
+            {
                 Err(ApiError::InvalidValue { what: "distance" })
             }
             DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
@@ -773,10 +848,25 @@ impl Heard {
         match &self.error {
             _ if self.stopped => Fault::Stopping,
             Some(error) => Fault::Hid(error.clone()),
-            None => Fault::Silent,
+            None => match &self.outcome {
+                KeyOutcome::NotRead(ReadError::ControlChannelBusy)
+                | KeyOutcome::NotConfirmed(ReadError::ControlChannelBusy) => Fault::ReadByAnother,
+                KeyOutcome::Read(_)
+                | KeyOutcome::Confirmed(_)
+                | KeyOutcome::Differs(..)
+                | KeyOutcome::OtherChanged(..)
+                | KeyOutcome::Refused(_)
+                | KeyOutcome::NotRead(_)
+                | KeyOutcome::NotConfirmed(_) => Fault::Silent,
+            },
         }
     }
 }
+
+const NONE_HAS_IT: &str = "no key has rapid trigger now. Once it is on for one key, which the maker's app can do, it can be changed here for the others: this \
+                           keyboard has another switch for all keys, and does not say whether that is on";
+const LAST_KEEPS_IT: &str =
+    "one key must keep rapid trigger, or it could not be turned on again from here";
 
 /// Why the original of a button is not offered whose copy was made while it played a macro of this app.
 const NO_ORIGINAL: &str = "the copy of this button was made while it played a macro, so what it did before cannot be put back. Choose what it should do now";
@@ -848,7 +938,7 @@ impl Desk<'_> {
                     changes = changes.saturating_add(usize::from(changes_something(&next)));
                     let stop = if in_a_round { &NEVER } else { self.stop() };
                     match exchange(&mut *link, &next, stop) {
-                        Ok(Some(report)) => dialog.answer(&report),
+                        Ok(Some(report)) => hear(report, |r| dialog.answer(r)),
                         Ok(None) => {}
                         Err(e) => {
                             error = Some(e);
@@ -932,6 +1022,12 @@ impl Desk<'_> {
         };
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
+            let kept = match (kept, backups) {
+                (Some(Ok(None)), Some(backups)) => {
+                    Some(Ok(backups.first_of_another_profile(id, reading)))
+                }
+                (kept, _) => kept,
+            };
             let backup = match &kept {
                 Some(Ok(Some(kept))) => {
                     let mut kept = kept.clone();
@@ -976,13 +1072,20 @@ impl Desk<'_> {
     /// The device could not be asked for its keys: what it said before is not current any more.
     pub(super) fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
         known.keys_are_old(slot, self.clock.now());
+        let family = known.interface.model.family;
+        if let Some(keys) = known.keys(slot) {
+            let another = fault == Fault::ReadByAnother;
+            keys.read_by_another = another.then(|| read_by_another(family));
+        }
         match fault {
             Fault::Silent => {
                 // It may be only this conversation that failed; the battery is asked next.
                 known.next = None;
                 refused(NO_ANSWER)
             }
-            Fault::Away | Fault::Hid(_) | Fault::Stopping => self.give_up(known, slot, fault),
+            Fault::Away | Fault::Hid(_) | Fault::Stopping | Fault::ReadByAnother => {
+                self.give_up(known, slot, fault)
+            }
         }
     }
 

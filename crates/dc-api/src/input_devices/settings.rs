@@ -19,7 +19,8 @@ use super::check::{ChangeNote, changes_something};
 use super::known::{not_requested, request};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
-    NO_ACCESS, NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange, why_no_access,
+    NO_ACCESS, NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange, hear,
+    why_no_access,
 };
 use crate::session::reading::{fail, observe, observe_as, update};
 use crate::{ApiError, WriteOutcome};
@@ -33,6 +34,28 @@ pub(crate) const NO_ANSWER: &str = "the device gave no answer; it may be asleep 
 /// A change that ended before anything that changes the device went out.
 pub(crate) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
      it may be asleep or out of reach. Try again";
+/// While another program asks a keyboard how deep its keys are, the keyboard tells everybody who has it open. Such an answer is not looked at, and ends
+/// the conversation. This is what is said then, with the name of the maker's program.
+pub(crate) fn read_by_another(family: Family) -> &'static str {
+    match family {
+        Family::MchoseHe => {
+            "another program, such as M HUB, is reading this keyboard now. Close it, then try again"
+        }
+        // No other keyboard does this.
+        Family::Wooting
+        | Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via
+        | Family::Atk
+        | Family::Mchose => {
+            "another program, such as Wootility, is reading this keyboard now. Close it, then try again"
+        }
+    }
+}
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
                              settings are not known yet";
@@ -101,6 +124,7 @@ pub(super) struct Read {
 }
 
 /// Why a conversation about settings gave nothing.
+#[derive(PartialEq)]
 pub(super) enum Fault {
     /// The device said, or its receiver did, that it is asleep or out of reach.
     Away,
@@ -110,6 +134,8 @@ pub(super) enum Fault {
     Hid(HidError),
     /// The service is stopping.
     Stopping,
+    /// It answered, and another program reads it, so nothing more was asked.
+    ReadByAnother,
 }
 
 /// How a conversation went.
@@ -177,7 +203,9 @@ fn can_have_nothing(family: Family) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        // Of these only what the keys do is known.
+        | Family::Wooting | Family::MchoseHe => false,
     }
 }
 
@@ -524,6 +552,10 @@ impl Worker {
         if !known.plugged {
             return Err(ApiError::NotConnected);
         }
+        // Held until the order is done (`Worker::run`).
+        if self.turn.is_none() {
+            self.turn = self.shared.turn_to_ask(known.interface.model)?;
+        }
         let desk = Desk {
             bus: &*self.bus,
             key: &self.key,
@@ -633,7 +665,7 @@ impl Desk<'_> {
                     sent |= next.frame.is_some();
                     changes = changes.saturating_add(usize::from((self.dialogs.alters)(&next)));
                     match exchange(&mut *link, &next, self.stop()) {
-                        Ok(Some(report)) => dialog.answer(&report),
+                        Ok(Some(report)) => hear(report, |r| dialog.answer(r)),
                         Ok(None) => {}
                         Err(e) => {
                             error = Some(e);
@@ -728,6 +760,9 @@ impl Desk<'_> {
         known.read.remove(&slot);
         match fault {
             Fault::Stopping => ApiError::Shutdown,
+            Fault::ReadByAnother => ApiError::Refused {
+                reason: read_by_another(known.interface.model.family),
+            },
             Fault::Silent => {
                 if let Some(settings) = known
                     .snapshots

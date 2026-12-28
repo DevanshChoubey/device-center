@@ -27,8 +27,12 @@ impl Heard {
 
 /// Has the whole conversation with one interface.
 pub(super) fn ask(bus: &dyn InputBus, known: &Known, stop: &AtomicBool) -> Result<Heard, HidError> {
-    let mut link = bus.open(&known.interface)?;
     let model = known.interface.model;
+    if input::opened_only_for_settings(model) {
+        bus.may_open(&known.interface)?;
+        return Ok(Heard::of(&*input::ask(model)));
+    }
+    let mut link = bus.open(&known.interface)?;
     let mut talk = if known.system_battery {
         input::ask_without_battery(model)
     } else {
@@ -49,12 +53,25 @@ pub(super) fn ask(bus: &dyn InputBus, known: &Known, stop: &AtomicBool) -> Resul
         && let Some(next) = talk.next()
     {
         match exchange(&mut *link, &next, stop) {
-            Ok(Some(report)) => talk.answer(&report),
+            Ok(Some(report)) => hear(report, |r| talk.answer(r)),
             Ok(None) => {}
             Err(error) => return failed(&*talk, error),
         }
     }
     Ok(Heard::of(&*talk))
+}
+
+/// Gives a report to a conversation, and overwrites it afterwards. On a device that answers every program that has it open, it can be the answer to
+/// somebody else's question.
+pub(super) fn hear(mut report: Vec<u8>, answer: impl FnOnce(&[u8])) {
+    answer(&report);
+    overwrite(&mut report);
+}
+
+/// Puts zeros into `report`, also where nobody reads them afterwards.
+pub(super) fn overwrite(report: &mut [u8]) {
+    report.fill(0);
+    std::hint::black_box(report);
 }
 
 /// Does one exchange; its answer, when one is read and the service is not stopping.
@@ -66,9 +83,9 @@ pub(super) fn exchange(
     if let Some(frame) = &next.frame {
         link.send(frame)?;
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     let quick = QUICK.get();
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "testing")))]
     let quick = false;
     let mut left = if quick { Duration::ZERO } else { next.wait };
     while !left.is_zero() && !stop.load(Ordering::Relaxed) {
@@ -112,8 +129,10 @@ impl Known {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 std::thread_local! {
     /// Whether a made-up device needs none of the waits: set before a service is made, which takes it over.
     pub(super) static QUICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether another Device Center is waited for as long as in the real program even so: for a test in which both get their turn.
+    pub(super) static PATIENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

@@ -15,6 +15,7 @@ pub mod buttons;
 pub(super) mod dialog;
 pub(super) mod for_now;
 pub(super) mod glance;
+pub(super) mod hall;
 mod has;
 pub mod keyboards;
 mod lighting;
@@ -125,6 +126,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         .or_else(|| settings::command_of(bytes))
         .or_else(|| buttons::command_of(bytes))
         .or_else(|| macros::asks(bytes))
+        .or_else(|| hall::command_of(bytes))
         .filter(|_| transaction != 0)
 }
 

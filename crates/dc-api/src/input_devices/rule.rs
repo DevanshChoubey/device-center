@@ -1,14 +1,15 @@
 //! The rule for Linux that opens one keyboard to whoever sits at the computer, for that person to read, copy and install. Device Center never
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
-//! No rule of ours covers these keyboards, because their ids are reused by others ("Access on Linux" in `docs/input-id-audit.md`).
+//! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
+//! magnetic keyboard of Wooting, MCHOSE or Razer can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
 
 use std::path::Path;
 
-use dc_protocol::input::Family;
+use dc_protocol::input::{Family, rule_comes_along, tells_how_deep};
 use dc_transport::input::Interface;
 
 use super::{InputSnapshot, InputState};
@@ -82,6 +83,28 @@ impl AccessRule {
         format!("/etc/udev/rules.d/61-device-center-{vendor:04x}-{product:04x}.rules")
     }
 
+    /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
+    #[must_use]
+    pub fn shows_what_is_typed(&self) -> bool {
+        dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
+    }
+
+    /// What the rule costs: the first sentence, and the rest.
+    #[must_use]
+    pub fn price(&self) -> (&'static str, &'static str) {
+        if self.shows_what_is_typed() {
+            (
+                "Every program you run can then see how deep each key is pressed, and so what you type.",
+                "It can also change how the keys react and what they do. Device Center never asks how deep the keys are.",
+            )
+        } else {
+            (
+                "The price: every program you run can then change what the keys do.",
+                "With some keyboards it can also read which keys are held down.",
+            )
+        }
+    }
+
     /// The ids as they are written in lists: `3434:0B10`.
     #[must_use]
     pub fn ids(&self) -> String {
@@ -105,10 +128,22 @@ impl AccessRule {
     }
 }
 
-/// The makers' keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows. For any other the rule would
-/// give access for nothing.
+/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and the magnetic ones of which every program can ask how
+/// deep their keys are. For any other the rule would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
-    interface.model.family == Family::Via && dc_protocol::input::via::is_listed(interface.ids)
+    match interface.model.family {
+        Family::Via => dc_protocol::input::via::is_listed(interface.ids),
+        Family::Wooting | Family::MchoseHe => true,
+        // Those that a release did not open already.
+        Family::Razer => !rule_comes_along(interface.model),
+        Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose => false,
+    }
 }
 
 /// What can be done about `interface`, which Linux does not let us open. `twins`: the device has another interface that looks the same.
@@ -124,7 +159,23 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
         return Some(Access::No(NoRule::NotCertain));
     };
     let own = |(page, _): &(u16, u16)| *page >= OWN_PAGES;
-    if !layout.collections.iter().all(own) {
+    // The one place of an MCHOSE keyboard: it was found only because nothing that is typed is in its descriptor. That of a Razer one is called
+    // "consumer control" and has nothing but the report for the settings (`protocol.md` L35 of the source of `razer/hall.rs`).
+    let alone = |place| layout.collections == [place];
+    let named = match interface.model.family {
+        Family::MchoseHe => alone((0x01, 0x00)),
+        Family::Razer => alone((0x0C, 0x01)),
+        Family::Via
+        | Family::Wooting
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose => false,
+    };
+    if !named && !layout.collections.iter().all(own) {
         return Some(Access::No(NoRule::TypedKeys));
     }
     if twins || layout.collections.is_empty() {
@@ -223,6 +274,51 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ATTRS{bInterfaceNumber}==\"01\", ENV
 SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\", ATTRS{idVendor}==\"3434\", ATTRS{idProduct}==\"0230\", TAG+=\"uaccess\"
 ";
         assert_eq!(rule.text().unwrap(), text);
+    }
+
+    #[test]
+    fn a_keyboard_that_tells_how_deep_keys_are_has_another_price() {
+        let ids = (0x31E3, 0x1340);
+        let keyboard = Interface {
+            model: dc_protocol::input::find(ids.0, ids.1).unwrap(),
+            ..keyboard(ids, Some(with(2, &[(0xFF55, 1)])))
+        };
+        let wooting = rule(of(&keyboard, false, false));
+        assert!(wooting.price().0.ends_with("so what you type."));
+        assert!(
+            wooting
+                .text()
+                .unwrap()
+                .contains("ATTRS{idProduct}==\"1340\"")
+        );
+        // The settings of an MCHOSE keyboard are on no page of the maker's, and are alone there.
+        let ids = (0x41E4, 0x2132);
+        let mchose = |collections| Interface {
+            model: dc_protocol::input::find(ids.0, ids.1).unwrap(),
+            ..self::keyboard(ids, Some(with(1, collections)))
+        };
+        let alone = rule(of(&mchose(&[(1, 0)]), false, false));
+        assert_eq!(alone.price(), wooting.price());
+        let typed = of(&mchose(&[(1, 0), (1, 6)]), false, false);
+        assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        // The same of a Razer one that no release opened: nothing else is on the interface with its settings. For the older ones a rule comes along.
+        let razer = |product, collections| Interface {
+            model: dc_protocol::input::find(0x1532, product).unwrap(),
+            ..self::keyboard((0x1532, product), Some(with(3, collections)))
+        };
+        for product in [0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6] {
+            let alone = rule(of(&razer(product, &[(0x0C, 1)]), false, false));
+            assert_eq!(alone.price(), wooting.price());
+            let typed = of(&razer(product, &[(0x0C, 1), (1, 6)]), false, false);
+            assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        }
+        assert_eq!(of(&razer(0x02A6, &[(0x0C, 1)]), false, false), None);
+        let via = rule(of(
+            &self::keyboard(LISTED, Some(with(1, &[RAW]))),
+            false,
+            false,
+        ));
+        assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
     }
 
     #[test]

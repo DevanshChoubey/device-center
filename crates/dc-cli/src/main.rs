@@ -394,7 +394,8 @@ fn inputs(
     } else {
         InputDevices::start
     };
-    let devices = start(key, dc_core::Clock::system(), repaint).ok()?;
+    let dir = app::data_dir().ok();
+    let devices = start(key, dir.as_deref(), dc_core::Clock::system(), repaint).ok()?;
     Some(batteries::Inputs::new(devices, !passive))
 }
 

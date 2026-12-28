@@ -18,6 +18,8 @@ words. Nothing was sent to a device by us.
 | Razer DeathAdder V4 Pro (00BE, 00BF), Naga Trinity (0067) | all | no: seen not to work |
 | 126 newer RongYuan keyboards (MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and others), on their cable | keys; press depth on 120 of them, firmware 3.00 to 5.FF | every key but Fn; press depth |
 | 32 older RongYuan keyboards, on their cable | keys | every key but Fn |
+| Keychron and Lemokey keyboards with magnetic keys, 175 pairs of USB ids, on their cable | keys as every VIA keyboard; press depth, rapid trigger, last key wins and stays on, version 4 of their protocol | the same; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey" |
+| Razer Huntsman V3 Pro family with analog keys, eight models (`razer/hall.rs`) | what the keys do now; press depth, rapid trigger, one pair | the last three, only in what the keyboard does now, which it forgets; `docs/input-id-audit.md`, "Analog keys of the Razer Huntsman V3 Pro" |
 | Mice on RongYuan hardware | no | no: `50`, which sets a button, is on the list of what is never sent (`docs/input-id-audit.md`) |
 | Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
 | Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |

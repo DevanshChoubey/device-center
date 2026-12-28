@@ -28,7 +28,7 @@ use super::macro_copies::{Kept, MacroCopies};
 use super::settings::{Desk, Fault, NO_ANSWER, NOT_SENT};
 use super::{
     InputDevices, InputSnapshot, KeyAction, KeyChange, KeyPosition, KeyRequest, Known, MacroId,
-    Order, OtherAction, Shared, Worker, exchange,
+    Order, OtherAction, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -594,7 +594,7 @@ impl Desk<'_> {
                         self.shared.macro_stage(id, MacroStage::ReadingBack);
                     }
                     match exchange(link, &next, self.stop()) {
-                        Ok(Some(report)) => dialog.answer(&report),
+                        Ok(Some(report)) => hear(report, |r| dialog.answer(r)),
                         Ok(None) => {}
                         Err(e) => {
                             error = Some(e);

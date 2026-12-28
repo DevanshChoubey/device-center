@@ -152,7 +152,7 @@ fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
     let path = dir.join("keyboard.txt");
     std::fs::write(
         &path,
-        "device 3151 5030\n".to_owned() + &model() + recording,
+        "no waits\ndevice 3151 5030\n".to_owned() + &model() + recording,
     )
     .unwrap();
     let Output {
@@ -176,6 +176,11 @@ fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
         String::from_utf8(stdout).unwrap(),
         String::from_utf8(stderr).unwrap(),
     )
+}
+
+/// The memory of a keyboard is written to once a second at most, by the clock on the wall, which these runs are now faster than.
+fn rest() {
+    std::thread::sleep(std::time::Duration::from_millis(1_050));
 }
 
 /// What is asked for the first change of `was`: the reading of the command, the one for the copy, and that of the change.
@@ -204,6 +209,7 @@ fn four_keys_get_a_depth_with_one_store_and_go_back() {
     };
     let writes = back(A, 0, 200) + &back(W, 0, 200) + &back(S, 0, 200) + &back(D, 1, 120);
     let recording = then.read().repeat(2) + &writes + &was.again();
+    rest();
     let (code, out, err) = dcx(
         dir.path(),
         &recording,
@@ -317,6 +323,7 @@ fn a_pair_is_made_shown_and_taken_off() {
         + &known.again()
         + &(set(9, D, 0, 255) + &set(9, A, 1, 255))
         + &was.again();
+    rest();
     let (code, out, err) = dcx(dir.path(), &recording, &["job", NAME, "d", "off"]);
     assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
 }

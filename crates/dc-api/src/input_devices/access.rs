@@ -1,6 +1,8 @@
 //! What to do when the system does not let this user open a device.
 
-use dc_protocol::input::{Model, find, keys_not_known, sends_keys_too, through_helper};
+use dc_protocol::input::{
+    Model, find, keys_not_known, rule_comes_along, sends_keys_too, through_helper,
+};
 
 use super::{InputSnapshot, InputState};
 use crate::{ApiError, Repaint, Ticket};
@@ -66,6 +68,15 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
+/// What to say when the system does not let this user open a keyboard that can tell every program how deep each key is: the magnetic ones of Wooting, MCHOSE and Razer. No rule comes
+/// with Device Center for these: "Magnetic keys of Wooting" in `docs/input-id-audit.md`.
+pub const TELLS_NO_ACCESS: &str = if cfg!(target_os = "linux") {
+    "Linux does not let Device Center open this keyboard. Device Center does not change that by itself: every program you run could then see how deep each \
+     key is pressed, and so what you type. The page of the keyboard in the app has a rule that you can read, copy and install yourself"
+} else {
+    NO_ACCESS_SETTINGS
+};
+
 /// Why a mouse whose settings come with its keys is not asked.
 #[cfg(not(target_os = "linux"))]
 pub const SENDS_KEYS_TOO: &str = "Device Center does not open this mouse on macOS. There its settings and battery \
@@ -109,6 +120,7 @@ pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this
 /// What to say of a `model` that this user's system does not let us open, or that is left alone.
 pub(crate) fn why_no_access(model: &Model) -> &'static str {
     match (sends_keys_too(model), keys_not_known(model)) {
+        _ if !rule_comes_along(model) => TELLS_NO_ACCESS,
         (false, _) => NO_ACCESS,
         _ if cfg!(windows) => NO_ACCESS,
         (true, false) => SENDS_KEYS_TOO,

@@ -119,7 +119,13 @@ pub static MODELS: &[Model] = &[
     device(0x02A5, "BlackWidow V4 75%", Kind::Keyboard, At::FourthUnnamed),
     device(0x02A6, "Huntsman V3 Pro", Kind::Keyboard, At::Fourth),
     device(0x02A7, "Huntsman V3 Pro Tenkeyless", Kind::Keyboard, At::Fourth),
+    device(0x02B0, "Huntsman V3 Pro Mini", Kind::Keyboard, At::Fourth),
+    device(0x02CF, "Huntsman V3 Pro 8KHz", Kind::Keyboard, At::Fourth),
+    device(0x02D0, "Huntsman V3 Pro Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
+    device(0x02D8, "Huntsman Signature Edition", Kind::Keyboard, At::Fourth),
     device(0x02E3, "Reclusa X Mini 65%", Kind::Keyboard, At::Third),
+    device(0x02E5, "Huntsman V3 Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
+    device(0x02E6, "Huntsman V3 Pro Low-profile Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
     device(0x02EA, "Huntsman V3 HE Magnetic Tenkeyless", Kind::Keyboard, At::Fourth),
     device(0x0A24, "BlackWidow V3 Tenkeyless", Kind::Keyboard, At::Third),
 ];

@@ -167,7 +167,9 @@ impl Known {
             | Family::Corsair
             | Family::CorsairNxp
             | Family::Atk
-            | Family::Mchose => false,
+            | Family::Mchose
+            | Family::Wooting
+            | Family::MchoseHe => false,
             Family::Via => true,
         };
         // It may come back with other firmware.
@@ -223,6 +225,15 @@ impl Known {
             let dropped = self.snapshots.remove(&slot);
             self.withdrawn.extend(dropped.map(|s| s.peripheral.id));
         }
+    }
+
+    /// Another Device Center talks with it, so nothing was asked. What is known of it stays, and it is asked soon.
+    pub(super) fn not_asked(&mut self, why: &crate::ApiError, key: &[u8; 32], clock: &Clock) {
+        if self.snapshots.is_empty() {
+            self.stand_for(self.interface.model.kind, key);
+            self.leave(&InputState::Failed(why.to_string()), clock);
+        }
+        self.next = std::time::Instant::now().checked_add(RESCAN);
     }
 
     /// Takes in what was heard, and says when to ask again.

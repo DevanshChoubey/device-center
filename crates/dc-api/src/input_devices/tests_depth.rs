@@ -38,6 +38,11 @@ pub(super) struct State {
     pub(super) leaves_after: Option<usize>,
     /// Told after the second of them, which then takes a while.
     second: Option<std::sync::mpsc::Sender<()>>,
+    /// How many have it open now, and the most there ever were: it answers whoever asks last.
+    open: (usize, usize),
+    asked: usize,
+    /// It takes a little time for each answer, so that two programs would meet.
+    slow: bool,
 }
 
 #[derive(Clone)]
@@ -65,6 +70,9 @@ impl Keyboard {
             deaf_key: None,
             leaves_after: None,
             second: None,
+            open: (0, 0),
+            asked: 0,
+            slow: false,
         })))
     }
 
@@ -162,11 +170,21 @@ impl InputBus for Keyboard {
     }
 
     fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.with(|k| {
+            let now = k.open.0.saturating_add(1);
+            k.open = (now, k.open.1.max(now));
+        });
         Ok(Box::new(Link(self.clone(), Vec::new())))
     }
 }
 
 struct Link(Keyboard, Vec<u8>);
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.0.with(|k| k.open.0 = k.open.0.saturating_sub(1));
+    }
+}
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
@@ -176,6 +194,7 @@ impl InputLink for Link {
         {
             return Err(HidError::Unplugged);
         }
+        self.0.with(|k| k.asked = k.asked.saturating_add(1));
         self.1 = self.0.with(|k| k.respond(frame.bytes()));
         let second = self.0.with(|k| (k.writes == 2).then(|| k.second.take()));
         if let Some(told) = second.flatten() {
@@ -186,6 +205,9 @@ impl InputLink for Link {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        if self.0.with(|k| k.slow) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         Ok(self.1.clone())
     }
 }
@@ -297,6 +319,123 @@ fn of_several_keys_the_one_that_did_not_take_it_is_named() {
     r.keyboard.with(|k| (k.deaf_key, k.writes) = (None, 0));
     assert_eq!(r.set_all(WASD, to(80)), Ok(WriteOutcome::Confirmed));
     assert_eq!(r.keyboard.with(|k| k.writes), 1);
+}
+
+// The app and `dcx` can run together. An answer of this keyboard does not say whose question it belongs to, so a page of keys that was read
+// while the other one asks can have the bytes of something else, and with it the first copy (seen with the built programs, 2026-12-27).
+#[test]
+fn two_device_centers_never_talk_with_a_keyboard_at_once() {
+    // Each waits for the other as long as the real program: how long a change takes here is up to the computer.
+    talk::PATIENT.set(true);
+    let r = rig();
+    let bus = Box::new(r.keyboard.clone());
+    let clock = r.clock.clone();
+    let dcx = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    dcx.keep_backups_in(r.dir.path());
+    dcx.listed().wait().unwrap();
+    r.keyboard.with(|k| (k.open, k.slow) = ((0, 0), true));
+    let app = r.service.set_depth(r.id, Q, to(80));
+    let other = dcx.read_keys(r.id);
+    let settings = dcx.read_settings(r.id);
+    assert_eq!(app.wait(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(other.wait(), Ok(()));
+    drop(settings.wait());
+    assert_eq!(r.keyboard.with(|k| k.open), (0, 1));
+}
+
+#[test]
+fn a_keyboard_that_the_other_device_center_talks_with_is_not_asked_and_not_changed() {
+    talk::QUICK.set(true);
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let other = std::fs::File::create(r.dir.path().join("input-devices.lock")).unwrap();
+    other.lock().unwrap();
+    let asked = r.keyboard.with(|k| k.asked);
+    let refused = |error: Option<ApiError>| {
+        let text = error.unwrap().to_string();
+        assert!(
+            text.contains("another Device Center, the app or dcx, talks with a keyboard now"),
+            "{text}"
+        );
+    };
+    refused(r.set(Q, to(80)).err());
+    refused(r.service.read_keys(r.id).wait().err());
+    refused(r.service.read_settings(r.id).wait().err());
+    r.service.refresh();
+    r.service.listed().wait().unwrap();
+    assert_eq!(r.keyboard.with(|k| k.asked), asked);
+    // What it said before is not thrown away for that.
+    let snapshot = r.service.snapshots().remove(0);
+    assert_eq!(snapshot.state, InputState::On);
+    drop(other);
+    assert_eq!(r.set(Q, to(80)), Ok(WriteOutcome::Confirmed));
+}
+
+#[test]
+fn one_that_starts_while_the_other_talks_says_so_and_asks_later() {
+    talk::QUICK.set(true);
+    let r = rig();
+    let other = std::fs::File::create(r.dir.path().join("input-devices.lock")).unwrap();
+    other.lock().unwrap();
+    let asked = r.keyboard.with(|k| k.asked);
+    let bus = Box::new(r.keyboard.clone());
+    let begin = Begin {
+        open: true,
+        dialogs: Dialogs::REAL,
+        data_dir: Some(r.dir.path()),
+    };
+    let dcx = InputDevices::begin(bus, [7; 32], r.clock.clone(), Arc::new(|| {}), &begin).unwrap();
+    dcx.listed().wait().unwrap();
+    let InputState::Failed(why) = &dcx.snapshots()[0].state else {
+        panic!("{:?}", dcx.snapshots()[0].state);
+    };
+    assert!(why.contains("another Device Center"), "{why}");
+    assert_eq!(r.keyboard.with(|k| k.asked), asked);
+    drop(other);
+    dcx.refresh();
+    dcx.listed().wait().unwrap();
+    assert_eq!(dcx.snapshots()[0].state, InputState::On);
+}
+
+/// Eight keyboards that are alike.
+struct Eight(Keyboard);
+
+impl InputBus for Eight {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let one = self.0.interfaces()?.remove(0);
+        let nth = |n: u8| Interface {
+            identity: vec![n],
+            ..one.clone()
+        };
+        Ok((0..8).map(nth).collect())
+    }
+
+    fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.0.open(interface)
+    }
+}
+
+// Each of them waited for the other program by itself, so five keyboards took nearly a minute.
+#[test]
+fn several_keyboards_wait_for_the_other_device_center_once() {
+    talk::QUICK.set(true);
+    let dir = tempfile::tempdir().unwrap();
+    let other = std::fs::File::create(dir.path().join("input-devices.lock")).unwrap();
+    other.lock().unwrap();
+    let begin = Begin {
+        open: true,
+        dialogs: Dialogs::REAL,
+        data_dir: Some(dir.path()),
+    };
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let bus = Box::new(Eight(Keyboard::new()));
+    let start = std::time::Instant::now();
+    let service = InputDevices::begin(bus, [7; 32], clock, Arc::new(|| {}), &begin).unwrap();
+    service.listed().wait().unwrap();
+    let took = start.elapsed();
+    assert_eq!(service.snapshots().len(), 8);
+    // One wait is 0.3 s here.
+    assert!(took < std::time::Duration::from_millis(1_800), "{took:?}");
 }
 
 /// The program ends and is started again, with the same keyboard and the same files.

@@ -19,13 +19,14 @@ use dc_core::input_keys::{
 };
 
 use super::boards::{self, Board};
+use super::he;
 use super::keycode::{can_write, decode, encode, label};
 use super::size::{self, Map, Question as Edge};
 use super::vial::{self, Part};
 use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
 use crate::input::Exchange;
 use crate::input::keys::{
-    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
+    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
 };
 use crate::input::razer::buttons::{Block, differing};
 
@@ -40,7 +41,7 @@ const CHECKS: u8 = 12;
 const VIAL: u8 = 9;
 /// A map with more keys than this is not read.
 const MOST_KEYS: usize = 4096;
-/// The profile. There is only one.
+/// The profile. What the keys do is the same in all.
 const PROFILE: u8 = 0;
 
 const NOT_CERTAIN: &str = "this keyboard does not show for certain where it keeps this key, so a change could reach \
@@ -172,14 +173,27 @@ fn may_write(block: Block) -> bool {
 }
 
 /// Whether these are all the keys of the keyboard `layout` names.
-pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -> bool {
+///
+/// `magnetic` and `depths` say how magnetic keys react; they are empty for other keyboards.
+pub(in crate::input) fn is_whole(
+    layout: Layout,
+    profile: u8,
+    keys: &[RawKey],
+    magnetic: &[u8],
+    depths: &[RawDepth],
+) -> bool {
     let Some(shape) = Shape::of(layout).filter(|s| s.is_sound()) else {
         return false;
     };
     let have = keys.iter().map(|k| Some((k.layer, k.position)));
-    profile == PROFILE
+    he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
         && have.eq((0..shape.keys()).map(|i| shape.key(i)))
         && keys.iter().all(|k| code(k.block).is_some())
+}
+
+/// The USB ids of the keyboard that `layout` names.
+pub(in crate::input) fn ids(layout: Layout) -> Option<(u16, u16)> {
+    Shape::of(layout).map(|s| s.ids)
 }
 
 /// The place of a key, counted through all layers.
@@ -299,6 +313,11 @@ impl Keys {
             sent: 0,
             outcome: None,
         }
+    }
+
+    /// The USB ids of the keyboard it is about.
+    pub(in crate::input) fn ids(&self) -> (u16, u16) {
+        self.ids
     }
 
     /// Reads the keyboard with these USB ids.
@@ -736,6 +755,9 @@ impl Keys {
             kept: true,
             raw: self.raw.clone(),
             raw_depths: Vec::new(),
+            fixed: None,
+            rapid_needs_one: false,
+            farthest_move: None,
             stored: Vec::new(),
             name: String::new(),
         }

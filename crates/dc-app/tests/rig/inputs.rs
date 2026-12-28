@@ -14,10 +14,10 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
-    LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton,
-    MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves,
-    Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite,
+    LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId,
+    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
+    RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -687,6 +687,9 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         not_tried: false,
         layer_not_tried: false,
         layer_unsure: false,
+        fixed: None,
+        rapid_needs_one: false,
+        farthest_move: None,
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),
@@ -700,6 +703,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
         cut_off: false,
+        read_by_another: None,
         no_original: Vec::new(),
         own: Vec::new(),
         has_backup: !changed.is_empty(),
@@ -1259,5 +1263,111 @@ pub fn layers() -> InputSnapshot {
 /// With the last change of its keys as `change`.
 pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
     s.keys.as_mut().unwrap().change = Some(change);
+    s
+}
+
+/// A Keychron Q2 HE, as far as a row and a half of it: magnetic keys, whose places are rows and columns, in two layers. Only the first has depths.
+pub fn q2he() -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Keychron Q2 HE".to_owned());
+    let rows = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    let mut all = Vec::new();
+    for layer in 1..=2 {
+        for (row, letters) in (0..).zip(rows) {
+            for (col, letter) in (0..).zip(letters.chars()) {
+                let name = format!(
+                    "Layer {layer}, row {}, column {}: {letter}",
+                    row + 1,
+                    col + 1
+                );
+                let usage = u8::try_from(letter).unwrap() - b'A' + 4;
+                let action = if layer == 1 {
+                    stroke(0, usage)
+                } else {
+                    KeyAction::Other(OtherAction::LayerBelow)
+                };
+                all.push((
+                    offer((layer - 1) * 30 + row * 10 + col, &name, None),
+                    action,
+                ));
+            }
+        }
+    }
+    let first = all.iter().take(26);
+    let depths = first.map(|(offer, _)| KeyDepth {
+        position: offer.position,
+        press: PressDepth(200),
+        rapid: false,
+        moves: Some(RapidMoves {
+            press: RapidMove {
+                count: 4,
+                per_mm: 10,
+            },
+            release: RapidMove {
+                count: 4,
+                per_mm: 10,
+            },
+        }),
+        job: Some(KeyJob::None),
+    });
+    let depths = depths.collect();
+    let mut keys = keys(all, &[]);
+    keys.depths = depths;
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(20),
+        max: PressDepth(380),
+    });
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        stays: true,
+        not_tried: true,
+        ..KeyJobs::default()
+    };
+    (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
+    s.keys = Some(keys);
+    s
+}
+
+/// A Wooting 60HE v2, as far as its letters: how the keys react is changed in its profile, and what they do only shown. It has no settings here.
+pub fn wooting() -> InputSnapshot {
+    let mut s = huntsman();
+    s.peripheral.name = Some("Wooting 60HE v2".to_owned());
+    (s.ids, s.settings) = ((0x31E3, 0x1340), None);
+    let keys = s.keys.as_mut().unwrap();
+    (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
+    keys.jobs.not_tried = true;
+    keys.fixed = Some(
+        "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does",
+    );
+    keys.rapid_needs_one = false;
+    keys.farthest_move = None;
+    keys.memory = KeyMemory::Stored;
+    s
+}
+
+/// A Razer Huntsman V3 Pro Mini, as far as its letters: how the keys react is changed until it is unplugged, and what they do only shown.
+pub fn huntsman() -> InputSnapshot {
+    let mut s = q2he();
+    s.peripheral.name = Some("Razer Huntsman V3 Pro Mini".to_owned());
+    s.peripheral.batteries.clear();
+    let keys = s.keys.as_mut().unwrap();
+    keys.offers.truncate(26);
+    for offer in &mut keys.offers {
+        let (_, letter) = offer.name.split_once(": ").unwrap();
+        offer.name = letter.to_owned();
+    }
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(400),
+    });
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        ..KeyJobs::default()
+    };
+    (keys.depths_not_tried, keys.rapid_not_tried) = (false, false);
+    keys.fixed = Some("on this keyboard only how the keys react is changed from here");
+    keys.rapid_needs_one = true;
+    keys.farthest_move = Some(PressDepth(100));
+    keys.memory = KeyMemory::Working;
     s
 }

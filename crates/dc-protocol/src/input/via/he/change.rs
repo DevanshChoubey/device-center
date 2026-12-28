@@ -1,0 +1,340 @@
+//! What is written for a change, and to get back to a copy.
+
+use dc_core::input_keys::{
+    DepthChange, JobChange, KeyAction, KeyJob, KeyPosition, PressDepth, RapidDistances, RapidMove,
+    RapidMoves,
+};
+
+use super::profile::{LAST_WINS, Profile, Slot, limits, pair};
+use super::{Hall, MOST, boards};
+use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
+
+const BY_DEPTH: &str = "this key does something of its own by how deep it is pressed, or belongs to a pair of another kind; \
+                        change that in Keychron Launcher";
+const TAKEN: &str = "this key has a second job already; take that off first";
+const OTHER_TAKEN: &str = "the other key has a second job already; take that off first";
+const SAME: &str = "a key cannot be a pair with itself";
+const NO_ROOM: &str = "this keyboard has no room for another pair; take one off first";
+const NO_KEY: &str = "this key does not type a key now, and it is not known how it works with a second job; put it back first";
+const NOT_THIS: &str = "this key is not changed from here";
+const TENTHS: &str = "this keyboard counts in steps of 0.1 mm";
+
+/// What is to be another way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::input) struct Change {
+    /// The places, a bit for each.
+    keys: [u128; 2],
+    to: To,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum To {
+    Depth(DepthChange),
+    Job(JobChange),
+}
+
+/// The profile as it should be, and how to get there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::input) struct Asked {
+    pub(super) profile: Profile,
+    pub(super) writes: Vec<Hall>,
+    /// What stays as it is, because it cannot be written.
+    pub(in crate::input) left_out: Vec<KeyPosition>,
+}
+
+fn place(KeyPosition(position): KeyPosition) -> Result<u8, NotChanged> {
+    u8::try_from(position).map_err(|_| NotChanged::NoSuchKey)
+}
+
+/// A distance in tenths of a millimetre.
+fn tenths(PressDepth(hundredths): PressDepth) -> Result<u8, NotChanged> {
+    if !hundredths.is_multiple_of(10) {
+        return Err(NotChanged::ReadOnly(TENTHS));
+    }
+    let tenths = u8::try_from(hundredths / 10).ok().filter(|t| *t <= MOST);
+    tenths.ok_or(NotChanged::Depth)
+}
+
+impl Change {
+    pub(in crate::input) fn depths(
+        positions: &[KeyPosition],
+        change: DepthChange,
+    ) -> Result<Self, NotChanged> {
+        let mut keys = [0_u128; 2];
+        for position in positions {
+            let place = place(*position)?;
+            if let Some(half) = keys.get_mut(usize::from(place / 128)) {
+                *half |= 1 << (place % 128);
+            }
+        }
+        if positions.is_empty() {
+            return Err(NotChanged::NoSuchKey);
+        }
+        Ok(Self {
+            keys,
+            to: To::Depth(change),
+        })
+    }
+
+    pub(in crate::input) fn job(
+        position: KeyPosition,
+        change: JobChange,
+    ) -> Result<Self, NotChanged> {
+        let one = Self::depths(&[position], DepthChange::Original)?;
+        Ok(Self {
+            to: To::Job(change),
+            ..one
+        })
+    }
+
+    fn places(self) -> impl Iterator<Item = u8> {
+        let has = move |p: &u8| {
+            let half = self.keys.get(usize::from(p / 128));
+            half.is_some_and(|half| half >> (p % 128) & 1 == 1)
+        };
+        (0..u8::MAX).filter(has)
+    }
+
+    /// What can be said before the keyboard is asked anything.
+    pub(super) fn check(self, ids: (u16, u16), backup: &KeyBackup) -> Result<(), NotChanged> {
+        let Some(old) = Profile::stored(backup.stored()) else {
+            return Err(NotChanged::NoWayBack);
+        };
+        let limits = limits(ids).ok_or(NotChanged::Model)?;
+        let board = boards::find(ids).ok_or(NotChanged::Model)?;
+        if !self.places().all(|p| board.has(p.into())) {
+            return Err(NotChanged::NoSuchKey);
+        }
+        match self.to {
+            To::Depth(DepthChange::To(depth)) => {
+                if !limits.contains(depth) {
+                    return Err(NotChanged::Depth);
+                }
+                tenths(depth)?;
+            }
+            To::Depth(DepthChange::Distances(new)) => {
+                if !new.fit() {
+                    return Err(NotChanged::Steps);
+                }
+                for distance in [new.press, new.release].into_iter().flatten() {
+                    tenths(distance)?;
+                }
+            }
+            To::Depth(DepthChange::Rapid(_) | DepthChange::Original)
+            | To::Job(JobChange::Off | JobChange::Use(KeyJob::Stays { repeats: false })) => {}
+            To::Job(JobChange::Use(KeyJob::LastWins { with })) => {
+                let with = place(with)?;
+                // The rest of this program has no number for a partner beyond.
+                if !board.has(with.into()) || with >= 128 || self.places().any(|p| p >= 128) {
+                    return Err(NotChanged::NoSuchKey);
+                }
+                if self.places().any(|p| p == with) {
+                    return Err(NotChanged::ReadOnly(SAME));
+                }
+            }
+            To::Job(JobChange::Use(
+                KeyJob::None
+                | KeyJob::Other
+                | KeyJob::TapHold { .. }
+                | KeyJob::Stays { repeats: true },
+            )) => return Err(NotChanged::NotPossible),
+        }
+        if self.places().all(|p| old.key(p).can_be_set(false)) {
+            Ok(())
+        } else {
+            Err(NotChanged::NoWayBack)
+        }
+    }
+
+    /// What is written to a keyboard with the profile `now`.
+    pub(super) fn plan(
+        self,
+        ids: (u16, u16),
+        now: &Profile,
+        backup: &KeyBackup,
+        reading: &KeyReading,
+    ) -> Result<Asked, NotChanged> {
+        if Some(backup.layout()) != reading.layout {
+            return Err(NotChanged::OtherDevice);
+        }
+        self.check(ids, backup)?;
+        let old = Profile::stored(backup.stored()).ok_or(NotChanged::NoWayBack)?;
+        let back = self.to == To::Depth(DepthChange::Original);
+        let open = |p: u8| {
+            let mut offers = reading.offers.iter();
+            let offer = offers.find(|o| o.position == p.into());
+            offer.is_some_and(|o| o.read_only.is_none())
+        };
+        if !back && !self.places().all(open) {
+            return Err(NotChanged::ReadOnly(NOT_THIS));
+        }
+        let mut asked = now.clone();
+        for place in self.places() {
+            match self.to {
+                To::Depth(change) => {
+                    let key = now.key(place);
+                    if key.has_job() && !key.stays() {
+                        return Err(NotChanged::ReadOnly(BY_DEPTH));
+                    }
+                    let to = reacting(now, place, change, old.key(place))?;
+                    asked.set_key(place, key.reacting_as(to));
+                }
+                To::Job(change) => job(&mut asked, place, change, reading)?,
+            }
+        }
+        let asked = plan(&asked, now);
+        if asked.left_out.is_empty() {
+            Ok(asked)
+        } else {
+            Err(NotChanged::NotPossible)
+        }
+    }
+}
+
+/// How the key at `place` reacts after `change`. It gets numbers of its own, also those that it had from all keys, so that a later
+/// change of all does not reach it.
+fn reacting(
+    now: &Profile,
+    place: u8,
+    change: DepthChange,
+    original: Slot,
+) -> Result<Slot, NotChanged> {
+    let [mode, depth, press, release] = now.reacts(place);
+    let count = |n: u8| RapidMove {
+        count: n.into(),
+        per_mm: 10,
+    };
+    let moves = RapidMoves {
+        press: count(press),
+        release: count(release),
+    };
+    let new = match change {
+        DepthChange::To(new) => [mode, tenths(new)?, press, release],
+        DepthChange::Rapid(true) if !moves.are_known() => return Err(NotChanged::Steps),
+        DepthChange::Rapid(on) => [if on { 2 } else { 1 }, depth, press, release],
+        DepthChange::Distances(_) if !moves.can_change() => return Err(NotChanged::NoWayBack),
+        DepthChange::Distances(RapidDistances {
+            press: down,
+            release: up,
+        }) => {
+            let or = |new: Option<PressDepth>, old| new.map_or(Ok(old), tenths);
+            [mode, depth, or(down, press)?, or(up, release)?]
+        }
+        DepthChange::Original => return Ok(original),
+    };
+    let new = Slot::new(new);
+    // What all keys have can be a little more than one key can be set to.
+    let fits = new.can_be_set(false);
+    fits.then_some(new).ok_or(NotChanged::NotPossible)
+}
+
+/// Gives the key at `place` a second job in `asked`, or takes it off.
+fn job(
+    asked: &mut Profile,
+    place: u8,
+    change: JobChange,
+    reading: &KeyReading,
+) -> Result<(), NotChanged> {
+    let free = |asked: &Profile, place: u8, why| {
+        let key = asked.key(place);
+        if key.has_job() || !asked.pairs_with(place).is_empty() {
+            return Err(NotChanged::ReadOnly(why));
+        }
+        match reading.map.action(place.into()) {
+            Some(KeyAction::Key(_)) => Ok(()),
+            _ => Err(NotChanged::ReadOnly(NO_KEY)),
+        }
+    };
+    match change {
+        JobChange::Use(KeyJob::Stays { .. }) => {
+            free(asked, place, TAKEN)?;
+            asked.set_key(place, asked.key(place).staying(true));
+        }
+        JobChange::Use(KeyJob::LastWins { with }) => {
+            let with = u8::try_from(with.0).map_err(|_| NotChanged::NoSuchKey)?;
+            free(asked, place, TAKEN)?;
+            free(asked, with, OTHER_TAKEN)?;
+            let pairs = asked.pairs();
+            let mut empty = (0..u8::MAX).zip(&pairs).filter(|(_, p)| **p == [0; 3]);
+            let number = empty.next().ok_or(NotChanged::ReadOnly(NO_ROOM))?.0;
+            let keys = asked.at(place).zip(asked.at(with));
+            let new = keys.and_then(|(one, other)| pair(one, other, LAST_WINS));
+            asked.set_pair(number, new.ok_or(NotChanged::NoSuchKey)?);
+        }
+        JobChange::Use(KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. }) => {
+            return Err(NotChanged::NotPossible);
+        }
+        JobChange::Off => {
+            let (key, pairs) = (asked.key(place), asked.pairs_with(place));
+            match pairs.as_slice() {
+                [] if !key.has_job() => {}
+                [] if key.stays() => asked.set_key(place, key.staying(false)),
+                [(number, _, LAST_WINS)] if !key.has_job() => asked.set_pair(*number, [0; 3]),
+                _ => return Err(NotChanged::ReadOnly(BY_DEPTH)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How to get from the profile `now` to `to`, but for its name, which stays as it is. A pair or a job goes before another comes, so
+/// that a key never has two.
+pub(super) fn plan(to: &Profile, now: &Profile) -> Asked {
+    let mut asked = now.clone();
+    let (mut off, mut on) = (Vec::new(), Vec::new());
+    let profile = now.head.profile;
+    if to.all() != now.all() && to.all().can_be_set(true) {
+        asked.set_all(now.all().reacting_as(to.all()));
+        on.push(Hall::Set(profile, None, Slot::new(to.all().fields())));
+    }
+    for place in now.places() {
+        let (then, is) = (to.key(place), now.key(place));
+        let Some(at) = now.at(place) else { continue };
+        let mut new = is;
+        if is.reacting_as(then) != is && then.can_be_set(false) {
+            new = is.reacting_as(then);
+            let slot = Slot::new(then.fields());
+            on.push(Hall::Set(profile, Some(at), slot));
+        }
+        if then.job() != is.job() && (then.stays() || !then.has_job()) {
+            new = new.staying(then.stays());
+            let write = Hall::Stays(profile, at, then.stays());
+            let list = if then.stays() { &mut on } else { &mut off };
+            list.push(write);
+        }
+        asked.set_key(place, new);
+    }
+    let pairs = to.pairs().into_iter().zip(now.pairs());
+    for (number, (then, is)) in (0..u8::MAX).zip(pairs) {
+        if then == is {
+            continue;
+        }
+        let (one, other) = super::profile::keys_of(then);
+        if pair(one, other, then[2]) != Some(then) {
+            continue;
+        }
+        asked.set_pair(number, then);
+        let write = Hall::Pair(profile, number, then);
+        let list = if then[2] == 0 { &mut off } else { &mut on };
+        list.push(write);
+    }
+    let left_out = to.differing(&asked).unwrap_or_default();
+    off.append(&mut on);
+    Asked {
+        profile: asked,
+        writes: off,
+        left_out,
+    }
+}
+
+/// Adds to a plan for the keys what goes back of how they react.
+pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) {
+    let Some((old, now)) = Profile::stored(copy).zip(Profile::stored(now)) else {
+        return;
+    };
+    let back = self::plan(&old, &now);
+    let after = back.profile.all_depths();
+    let differ = after.into_iter().zip(now.all_depths());
+    plan.depths = differ.filter(|(a, b)| a != b).map(|(a, _)| a).collect();
+    plan.left_out.extend(back.left_out);
+}

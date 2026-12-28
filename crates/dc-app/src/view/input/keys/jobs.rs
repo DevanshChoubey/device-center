@@ -8,8 +8,7 @@ use dc_api::input_devices::{
 
 use super::{
     Ask, Count, Drawing, KeyAsks, KeyCopyChoice, KeysPage, Now, OlderCopies, ReadEnd, Told,
-    WriteLine, action_name, drawing, from_words, full_name, name, names, off_note, with,
-    without_keys,
+    WriteLine, action_name, drawing, from_words, name, names, off_note, with, without_keys,
 };
 
 /// The title of the row that leads to the page.
@@ -292,7 +291,7 @@ impl Told<'_> {
         draft: Option<JobDraft>,
         now: &Now,
     ) -> JobsView {
-        let offers: Vec<&KeyOffer> = self.keys.offers.iter().collect();
+        let offers: Vec<&KeyOffer> = self.keys.physical().collect();
         let drawing = drawing(self.s, &offers);
         let picked = offers.iter().find(|o| Some(o.position) == open);
         let had = || {
@@ -305,8 +304,14 @@ impl Told<'_> {
         let other = draft.and_then(|d| d.other);
         let n = with_job(self.keys).count();
         let (line, retry) = self.line();
-        let kept = "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on \
-                    the pages about keys and depth until you take the job off.";
+        let kept = self.keeps("does");
+        let kept = if self.keys.jobs.repeats {
+            format!(
+                "{kept} A key with a second job has no other changes on the pages about keys and depth until you take the job off."
+            )
+        } else {
+            kept
+        };
         let picking = draft.is_some_and(|d| d.picking);
         JobsView {
             older: self.older(copy, now),
@@ -336,7 +341,7 @@ impl Told<'_> {
             footnote: if self.old {
                 format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
             } else {
-                with(kept.to_owned(), self.s.jobs_not_tried())
+                with(kept, self.s.jobs_not_tried())
             },
             can_be_other: draft.map_or_else(Vec::new, |d| {
                 let all = offers.iter().map(|o| o.position);
@@ -405,7 +410,7 @@ impl Told<'_> {
         };
         JobCell {
             position,
-            label: format!("{}{says}", full_name(offer)),
+            label: format!("{}{says}", names::plain_name(offer)),
             cap: names::cap_of(offer, self.does(position)),
             tag: tag(job),
             has: job != KeyJob::None,
@@ -441,7 +446,7 @@ impl Told<'_> {
     }
 
     fn chosen_job(&self, offer: &KeyOffer, draft: JobDraft) -> ChosenJob {
-        let (key, name) = (offer.position, full_name(offer));
+        let (key, name) = (offer.position, names::plain_name(offer));
         let has = self.job(key).unwrap_or(KeyJob::None);
         let is_set = has != KeyJob::None;
         let fixed = match (&offer.read_only, has) {
@@ -472,7 +477,7 @@ impl Told<'_> {
             what: if nothing {
                 None
             } else {
-                Self::what(&name, draft.kind, has)
+                self.what(&name, draft.kind, has)
             },
             second: if nothing {
                 None
@@ -503,7 +508,7 @@ impl Told<'_> {
         }
     }
 
-    fn what(name: &str, kind: JobKind, has: KeyJob) -> Option<(&'static str, String)> {
+    fn what(&self, name: &str, kind: JobKind, has: KeyJob) -> Option<(&'static str, String)> {
         match kind {
             JobKind::Nothing => Some((
                 JobKind::Nothing.label(),
@@ -512,6 +517,10 @@ impl Told<'_> {
             JobKind::Stays if has == (KeyJob::Stays { repeats: true }) => Some((
                 "One press turns it on, the next one off",
                 "While it is on, the key is pressed again and again.".to_owned(),
+            )),
+            JobKind::Stays if !self.keys.jobs.repeats => Some((
+                "One press turns it on, the next one off",
+                "However long you hold it, it stays pressed until you press it again.".to_owned(),
             )),
             JobKind::Stays => Some((
                 "One press turns it on, the next one off",
@@ -530,10 +539,21 @@ impl Told<'_> {
             ),
             JobKind::TapHold => (
                 "When it is only tapped",
-                format!(
-                    "Held, it is {} as before. Tapped, it is this key.",
-                    self.sentence(draft.key).unwrap_or_else(|| name.to_owned())
-                ),
+                match self.does(draft.key) {
+                    Some(KeyAction::Off | KeyAction::Other(_)) => {
+                        "Held, it does what it did before. Tapped, it is this key.".to_owned()
+                    }
+                    Some(
+                        KeyAction::Key(_)
+                        | KeyAction::Mouse(_)
+                        | KeyAction::Media(_)
+                        | KeyAction::Function(_),
+                    )
+                    | None => format!(
+                        "Held, it is {} as before. Tapped, it is this key.",
+                        self.sentence(draft.key).unwrap_or_else(|| name.to_owned())
+                    ),
+                },
             ),
             JobKind::Nothing | JobKind::Stays => return None,
         };
@@ -545,7 +565,7 @@ impl Told<'_> {
                 .and_then(|o| self.types(o))
                 .map(|t| action_name(KeyAction::Key(t)))
         } else {
-            draft.other.map(|o| self.named(o))
+            draft.other.map(|o| self.switch(o))
         };
         let button = if draft.picking {
             (
@@ -609,7 +629,7 @@ impl Told<'_> {
                     && draft.kind == JobKind::LastWins
                     && self.job(other).is_some_and(|j| j != KeyJob::None) =>
             {
-                let other = self.named(other);
+                let other = self.switch(other);
                 (
                     None,
                     format!("{other} has another job. Take that off first."),
@@ -622,14 +642,17 @@ impl Told<'_> {
 
     /// A change of a second job in words: "\"Last key wins\" for A and D".
     pub(super) fn say_job(&self, position: KeyPosition, change: JobChange) -> String {
-        let key = self.named(position);
+        let key = self.switch(position);
         let JobChange::Use(job) = change else {
             return format!("{key} without a second job");
         };
         let label = JobKind::of(job).map_or("another job", JobKind::label);
         match job {
             KeyJob::LastWins { with } => {
-                format!("\u{201c}{label}\u{201d} for {key} and {}", self.named(with))
+                format!(
+                    "\u{201c}{label}\u{201d} for {key} and {}",
+                    self.switch(with)
+                )
             }
             KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => {
                 format!("\u{201c}{label}\u{201d} for {key}")
@@ -659,7 +682,7 @@ impl Told<'_> {
                     } else {
                         (other, position)
                     };
-                    let (took, not) = (self.named(took), self.named(not));
+                    let (took, not) = (self.switch(took), self.switch(not));
                     format!(
                         " {took} took it and {not} did not. Take it off {took}, then try again."
                     )
@@ -687,5 +710,5 @@ pub(super) fn failed_job(told: &Told<'_>, position: KeyPosition) -> String {
         Some(Some(JobKind::Nothing)) => "still without a second job",
         Some(_) => "still with a second job",
     };
-    format!("{}: {has}", told.named(position))
+    format!("{}: {has}", told.switch(position))
 }

@@ -1,0 +1,685 @@
+//! With a made-up keyboard that has the captured answers of a real Ace 68 Air III with firmware 116 (`OpenMouse-Project/keyboard-protocol` 518e27c7,
+//! `src/mchose/protocol.test.ts` L33-L41) and does with a change what `docs/mchose-support.md` there says.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "small numbers of a made-up keyboard"
+)]
+
+use std::collections::VecDeque;
+
+use dc_core::Timestamp;
+use dc_core::input_keys::{
+    JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction, PressDepth,
+    RapidDistances,
+};
+use proptest::prelude::*;
+
+use super::values::{MAP, Record};
+use super::*;
+use crate::headsets::descriptor;
+use crate::input::keys::{
+    back_up, change, change_depths, change_job, changed_depths, changed_rapid, read, restore,
+};
+use crate::input::{ask, find, guard, opened_only_for_settings};
+
+const AIR: (u16, u16) = (0x41E4, 0x2132);
+const PRO: (u16, u16) = (0x41E4, 0x2116);
+/// Of the captured answers, from the first byte of the data.
+const INFO: &[u8] = b"\x16\x01Nov  8 2025,16:25:57GL8KH-PRO";
+const PROFILES_SAID: [u8; 8] = [1, 3, 0, 1, 2, 3, 0xAA, 0xBB];
+const CONFIG: [u8; 40] = [
+    0x50, 0x04, 0xAA, 0xBB, 0x01, 0x01, 0x00, 0x06, 0x02, 0x64, 0x02, 0x00, 0x01, 0x00, 0xFF, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x01, 0x50, 0x02, 0x00, 0x01, 0x66, 0xE2, 0xFF,
+    0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
+];
+/// 0.31 mm, rapid trigger, 0.1 mm down and 0.13 mm up, 0.15 mm of dead zone at both ends.
+const RECORD: [u8; 8] = [0xA0, 0x01, 0x1E, 0x00, 0x09, 0x1E, 0x0C, 0x1E];
+/// "A key report": which key, and how far it is pressed; made up after the table in the source.
+const LIVE: [u8; 12] = [0, 0xA0, 0x10, 0, 0x17, 0xE7, 0xE7, 0xE7, 0xE7, 0, 0xFF, 0];
+/// The place of Fn.
+const FN: u8 = 127;
+
+/// The usage of the key at each place: 66 of them, all over the table.
+fn printed() -> Vec<(u8, u8)> {
+    let usages = (0x04..=0x39).chain([0x49, 0x4C, 0x4F, 0x50, 0x51, 0x52]);
+    let mut keys: Vec<(u8, u8)> = (0_u8..)
+        .zip(usages.filter(|u| *u != 0x32))
+        .map(|(at, usage)| (u8::try_from(u16::from(at) * 37 % 128).unwrap(), usage))
+        .collect();
+    keys.retain(|(place, _)| *place != FN);
+    keys
+}
+
+fn place(usage: u8) -> u8 {
+    printed().into_iter().find(|(_, u)| *u == usage).unwrap().0
+}
+
+const A: u8 = 0x04;
+const D: u8 = 0x07;
+const S: u8 = 0x16;
+const W: u8 = 0x1A;
+
+struct Keyboard {
+    ids: (u16, u16),
+    info: Vec<u8>,
+    profiles: Vec<u8>,
+    config: Vec<u8>,
+    /// Of four profiles.
+    table: Vec<u8>,
+    map: Vec<u8>,
+    factory: Vec<u8>,
+    /// It says yes to a change and does nothing.
+    deaf: bool,
+    mute_from: usize,
+    live_at: usize,
+    reads: usize,
+    sent: Vec<Vec<u8>>,
+    waiting: VecDeque<Vec<u8>>,
+}
+
+impl Keyboard {
+    fn new() -> Self {
+        let mut factory = vec![0; MAP];
+        // Places without a key.
+        for entry in factory.chunks_mut(3) {
+            entry[0] = 0x10;
+        }
+        for (place, usage) in printed() {
+            factory[usize::from(place) * 3 + 2] = usage;
+        }
+        factory[usize::from(FN) * 3..][..3].copy_from_slice(&[0xF0, 0xFF, 1]);
+        let mut config = CONFIG.to_vec();
+        config.resize(64, 0x10);
+        let mut profiles = PROFILES_SAID.to_vec();
+        profiles.resize(56, 0xA2);
+        Self {
+            ids: AIR,
+            info: INFO.to_vec(),
+            profiles,
+            config,
+            table: RECORD.repeat(4 * 128),
+            map: factory.clone(),
+            factory,
+            deaf: false,
+            mute_from: usize::MAX,
+            live_at: usize::MAX,
+            reads: 0,
+            sent: Vec::new(),
+            waiting: VecDeque::new(),
+        }
+    }
+
+    fn model(&self) -> &'static Model {
+        find(self.ids.0, self.ids.1).unwrap()
+    }
+
+    /// The bytes of a key in the second profile, which is the one in use.
+    fn at(place: u8) -> std::ops::Range<usize> {
+        let from = 1024 + usize::from(place) * 8;
+        from..from + 8
+    }
+
+    fn respond(&mut self, sent: &[u8]) {
+        assert_eq!((sent.len(), sent[0], sent[1], sent[3]), (65, 0, 0x55, 0));
+        let (command, count) = (sent[2], usize::from(sent[5]));
+        let at = usize::from(u16::from_le_bytes([sent[6], sent[7]]));
+        let sum = sent[5..].iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+        assert_eq!(sum, sent[4]);
+        let part = |all: &[u8], start: usize| all[at - start..at - start + count].to_vec();
+        let data = match command {
+            0x03 => self.info.clone(),
+            0x04 => part(&self.profiles, 0),
+            0x05 => part(&self.config, usize::from(self.profiles[0]) * 64),
+            0x07 => part(&self.factory, 0),
+            0x08 => part(&self.map, usize::from(self.config[1]) * 512),
+            0xA0 => part(&self.table, 0),
+            0xA1 => {
+                let data = sent[9..9 + count].to_vec();
+                if !self.deaf {
+                    self.table[at..at + count].copy_from_slice(&data);
+                }
+                data
+            }
+            other => panic!("{other:02X}"),
+        };
+        let mut answer = sent[..9].to_vec();
+        (answer[1], answer[5]) = (0xAA, u8::try_from(data.len()).unwrap());
+        answer.extend(data);
+        answer[4] = answer[5..].iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+        answer.resize(65, 0);
+        self.waiting.push_back(answer);
+    }
+
+    fn talk(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
+        self.sent.clear();
+        self.waiting.clear();
+        self.reads = 0;
+        while let Some(next) = dialog.next() {
+            assert!(self.reads < 400, "it never ends");
+            if let Some(frame) = next.frame {
+                let sent = frame.bytes().to_vec();
+                assert!(guard::allowed(Family::MchoseHe, &sent));
+                self.sent.push(sent.clone());
+                if self.sent.len() <= self.mute_from {
+                    self.respond(&sent);
+                }
+            }
+            assert!(next.read, "whatever comes is looked at");
+            if self.reads == self.live_at {
+                self.waiting.push_front(LIVE.to_vec());
+            }
+            self.reads += 1;
+            dialog.answer(&self.waiting.pop_front().unwrap_or_default());
+        }
+        dialog.outcome()
+    }
+
+    fn outcome(&mut self) -> KeyOutcome {
+        let dialog = read(self.model(), 0, self.ids).unwrap();
+        self.talk(dialog)
+    }
+
+    fn read(&mut self) -> KeyReading {
+        let outcome = self.outcome();
+        let KeyOutcome::Read(reading) = outcome else {
+            panic!("{outcome:?}");
+        };
+        reading
+    }
+
+    fn depths(&mut self, backup: &mut KeyBackup, usages: &[u8], to: DepthChange) -> KeyOutcome {
+        let keys: Vec<KeyPosition> = usages.iter().map(|u| place(*u).into()).collect();
+        let dialog = change_depths(self.model(), backup, &keys, to, later()).unwrap();
+        self.talk(dialog)
+    }
+
+    /// Where each change starts in the table of the profile.
+    fn changes(&self) -> Vec<usize> {
+        let changes = self.sent.iter().filter(|s| s[2] == 0xA1);
+        let at = |s: &Vec<u8>| usize::from(u16::from_le_bytes([s[6], s[7]])) - 1024;
+        changes.map(at).collect()
+    }
+}
+
+/// Every change at another time, far enough apart.
+fn later() -> Timestamp {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static NOW: AtomicI64 = AtomicI64::new(1_000_000);
+    Timestamp::from_millis(NOW.fetch_add(2_000, Ordering::Relaxed))
+}
+
+fn depth(reading: &KeyReading, usage: u8) -> KeyDepth {
+    let mut depths = reading.depths.iter();
+    *depths.find(|d| d.position == place(usage).into()).unwrap()
+}
+
+fn confirmed(outcome: KeyOutcome) -> KeyReading {
+    let KeyOutcome::Confirmed(reading) = outcome else {
+        panic!("{outcome:?}");
+    };
+    reading
+}
+
+fn to(hundredths: u16) -> DepthChange {
+    DepthChange::To(PressDepth(hundredths))
+}
+
+#[test]
+fn it_tells_how_every_key_reacts_in_the_profile_in_use() {
+    let mut keyboard = Keyboard::new();
+    // Another profile has other depths.
+    keyboard.table[..1024].copy_from_slice(&[0xA0, 0, 0xFF, 0, 9, 0, 9, 0].repeat(128));
+    // Steps of 0.005 mm down and of 0.001 mm up.
+    keyboard.table[Keyboard::at(place(S))].copy_from_slice(&[0xA0, 2, 99, 0x0C, 40, 0, 80, 0]);
+    let reading = keyboard.read();
+    let a = depth(&reading, A);
+    assert_eq!((a.press, a.rapid), (PressDepth(31), true));
+    let moves = a.moves.unwrap();
+    assert_eq!(
+        (moves.press.thousandths(), moves.release.thousandths()),
+        (100, 130)
+    );
+    let s = depth(&reading, S);
+    let moves = s.moves.unwrap();
+    assert_eq!((s.press, s.rapid), (PressDepth(100), true));
+    assert_eq!(
+        (moves.press.thousandths(), moves.release.thousandths()),
+        (205, 81)
+    );
+    let keys = printed().len() + 1;
+    assert_eq!((reading.offers.len(), reading.depths.len()), (keys, keys));
+    assert_eq!(reading.map.profile, 1);
+    let names: Vec<&str> = reading
+        .offers
+        .iter()
+        .take(4)
+        .map(|o| o.name.as_str())
+        .collect();
+    assert_eq!(names, ["Esc", "`", "1", "2"], "along the rows");
+    let of = |place: u8| reading.map.action(place.into()).unwrap();
+    assert_eq!(of(place(A)), KeyAction::Key(KeyStroke::new(0, A).unwrap()));
+    assert_eq!(of(FN), KeyAction::Other(OtherAction::Layer));
+    assert!(reading.kept && reading.fixed.is_some() && !reading.jobs.last_wins);
+    assert_eq!(keyboard.changes(), [] as [usize; 0]);
+}
+
+#[test]
+fn every_model_says_who_tried_it() {
+    for (ids, [depths, rapid]) in [
+        (PRO, [true, true]),
+        (AIR, [true, false]),
+        ((0x41E4, 0x2120), [false, false]),
+        ((0x3837, 0x3024), [false, false]),
+        ((0x3837, 0x300D), [false, false]),
+    ] {
+        let mut keyboard = Keyboard::new();
+        keyboard.ids = ids;
+        let reading = keyboard.read();
+        let said = [!reading.depths_not_tried, !reading.rapid_not_tried];
+        assert_eq!(said, [depths, rapid], "{ids:04X?}");
+        assert!(back_up(&reading).is_some());
+    }
+    assert_eq!(MODELS.len(), 5);
+}
+
+// The first answers must have the known form before anything else is asked, and long before anything is written.
+#[test]
+fn a_keyboard_that_answers_another_way_is_left_alone() {
+    type Edit = fn(&mut Keyboard);
+    let edits: [(Edit, usize); 7] = [
+        (|k| k.info[1] = 2, 1),
+        (|k| k.info[5] = 0x07, 1),
+        (|k| k.info.truncate(10), 1),
+        (|k| k.profiles[0] = 3, 2),
+        (|k| k.profiles[2..6].copy_from_slice(&[0, 0, 1, 2]), 2),
+        (|k| k.profiles[1] = 9, 2),
+        // The layer of another profile.
+        (|k| k.config[1] = 0, 4),
+    ];
+    for (at, (edit, sent)) in edits.iter().enumerate() {
+        let mut keyboard = Keyboard::new();
+        edit(&mut keyboard);
+        let left = KeyOutcome::NotRead(ReadError::ModelNotRecognised);
+        assert_eq!(keyboard.outcome(), left, "{at}");
+        assert_eq!(keyboard.sent.len(), *sent, "{at}");
+    }
+    // What the table has is not all known: nothing is shown and changed.
+    let edits: [fn(&mut Keyboard); 4] = [
+        |k| k.table[Keyboard::at(place(A))][0] = 0x10,
+        |k| k.table[Keyboard::at(place(A))][1] = 3,
+        // More than 3.4 mm, and steps of a fourth kind.
+        |k| k.table[Keyboard::at(place(A))][2..4].copy_from_slice(&[0x60, 1]),
+        |k| k.table[Keyboard::at(place(A))][3] = 0x18,
+    ];
+    for (at, edit) in edits.iter().enumerate() {
+        let mut keyboard = Keyboard::new();
+        edit(&mut keyboard);
+        let left = KeyOutcome::NotRead(ReadError::NotReported);
+        assert_eq!(keyboard.outcome(), left, "{at}");
+    }
+}
+
+#[test]
+fn a_depth_goes_out_in_the_piece_that_has_it_and_goes_back() {
+    let mut keyboard = Keyboard::new();
+    let before = keyboard.table.clone();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let reading = confirmed(keyboard.depths(&mut backup, &[A, D], to(300)));
+    let pieces = |usages: &[u8]| {
+        let start = |u: &u8| (usize::from(place(*u)) * 8 / 56 * 56).min(1024 - 56);
+        let mut all: Vec<usize> = usages.iter().map(start).collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(keyboard.changes(), pieces(&[A, D]));
+    // Its ninth bit. The switch, the dead zones and the distances stay.
+    let a = &keyboard.table[Keyboard::at(place(A))];
+    assert_eq!(a, [0xA0, 0x01, 0x2B, 0x01, 0x09, 0x1E, 0x0C, 0x1E]);
+    assert_eq!(depth(&reading, A).press, PressDepth(300));
+    assert_eq!(depth(&reading, S).press, PressDepth(31));
+    let was = Some(PressDepth(31));
+    let mut changed = changed_depths(&backup, &reading).unwrap();
+    changed.sort_unstable_by_key(|c| c.0.0);
+    let mut both = [(place(A).into(), was), (place(D).into(), was)];
+    both.sort_unstable_by_key(|c: &(KeyPosition, _)| c.0.0);
+    assert_eq!(changed, both);
+    confirmed(keyboard.depths(&mut backup, &[A, D], DepthChange::Original));
+    assert_eq!(keyboard.table, before);
+}
+
+#[test]
+fn the_last_piece_ends_with_the_table_and_splits_a_key_that_stays() {
+    let mut keyboard = Keyboard::new();
+    // A key behind the last piece that starts at a multiple of 56, 1008.
+    let last = printed()
+        .into_iter()
+        .find(|(p, _)| *p >= 126)
+        .map(|(p, _)| p);
+    let old = keyboard.read();
+    let values = Values::stored(&old.stored).unwrap();
+    let mut new = values.clone();
+    let place = last.unwrap_or(126);
+    let record = values.record(place).unwrap();
+    new.set_record(place, record.with_depth(PressDepth(200)).unwrap());
+    let writes = Ask::writes(1, &values.table, &new.table);
+    assert_eq!(writes.len(), 1);
+    let report = writes[0].report().unwrap();
+    assert_eq!(report[6..8], (1024_u16 + 968).to_le_bytes());
+    assert!(guard::allowed(Family::MchoseHe, &report));
+    keyboard.respond(&report);
+    assert_eq!(keyboard.table[1024..2048], new.table);
+}
+
+#[test]
+fn rapid_trigger_and_its_distances() {
+    let mut keyboard = Keyboard::new();
+    let off = [0xA1, 0x30, 0x95, 0x0C, 0x31, 0x1F, 0x31, 0x1E];
+    keyboard.table[Keyboard::at(place(W))].copy_from_slice(&off);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let on = DepthChange::Rapid(true);
+    let reading = confirmed(keyboard.depths(&mut backup, &[W], on));
+    // As the keyboards ship; which key of a pair counts stays in the other half of the byte.
+    assert_eq!(keyboard.table[Keyboard::at(place(W))][1], 0x32);
+    assert_eq!(
+        changed_rapid(&backup, &reading).unwrap(),
+        [(place(W).into(), false)]
+    );
+    let new = DepthChange::Distances(RapidDistances {
+        press: Some(PressDepth(20)),
+        release: None,
+    });
+    let reading = confirmed(keyboard.depths(&mut backup, &[W], new));
+    // Counted in hundredths now; the other way stays as it was, in thousandths.
+    let w = &keyboard.table[Keyboard::at(place(W))];
+    assert_eq!(w, [0xA1, 0x32, 0x95, 0x04, 19, 0x1E, 0x31, 0x1E]);
+    let moves = depth(&reading, W).moves.unwrap();
+    assert_eq!(
+        (moves.press.thousandths(), moves.release.thousandths()),
+        (200, 50)
+    );
+    confirmed(keyboard.depths(&mut backup, &[W], DepthChange::Original));
+    assert_eq!(keyboard.table[Keyboard::at(place(W))], off);
+    let refused = keyboard.depths(&mut backup, &[W], new);
+    assert!(matches!(
+        refused,
+        KeyOutcome::Refused(NotChanged::ReadOnly(_))
+    ));
+    // The kind that a key had comes back with it.
+    confirmed(keyboard.depths(&mut backup, &[A], DepthChange::Rapid(false)));
+    confirmed(keyboard.depths(&mut backup, &[A], on));
+    assert_eq!(keyboard.table[Keyboard::at(place(A))], RECORD);
+}
+
+#[test]
+fn what_cannot_be_is_not_sent() {
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let model = keyboard.model();
+    let mut ask = |key: u8, to| change_depths(model, &mut backup, &[key.into()], to, later()).err();
+    assert_eq!(ask(place(A), to(341)), Some(NotChanged::Depth));
+    assert_eq!(ask(place(A), to(9)), Some(NotChanged::Depth));
+    assert_eq!(ask(200, to(100)), Some(NotChanged::NoSuchKey));
+    // Fn, and a place without a key.
+    let mut change_of = |place: u8| {
+        let dialog = change_depths(model, &mut backup, &[place.into()], to(100), later());
+        keyboard.talk(dialog.unwrap())
+    };
+    assert!(matches!(
+        change_of(FN),
+        KeyOutcome::Refused(NotChanged::ReadOnly(_))
+    ));
+    let empty = (0..128).find(|p| *p != FN && printed().iter().all(|k| k.0 != *p));
+    let none = KeyOutcome::Refused(NotChanged::NoSuchKey);
+    assert_eq!(change_of(empty.unwrap()), none);
+    let off = change(
+        model,
+        0,
+        &mut backup,
+        place(A).into(),
+        KeyChange::Off,
+        later(),
+    );
+    assert_eq!(off.err(), Some(NotChanged::Model));
+    let with = place(D).into();
+    let pair = JobChange::Use(KeyJob::LastWins { with });
+    let job = change_job(model, &mut backup, place(A).into(), pair, later());
+    assert_eq!(job.err(), Some(NotChanged::NotPossible));
+}
+
+#[test]
+fn a_key_with_another_job_is_shown_with_it() {
+    let mut keyboard = Keyboard::new();
+    keyboard.map[usize::from(place(A)) * 3..][..3].copy_from_slice(&[0x94, 3, 1]);
+    let reading = keyboard.read();
+    assert_eq!(depth(&reading, A).job, Some(KeyJob::Other));
+    let name = reading
+        .offers
+        .iter()
+        .find(|o| o.position == place(A).into());
+    assert_eq!(name.unwrap().name, "A", "by what is printed on it");
+}
+
+#[test]
+fn a_change_that_does_not_arrive_is_told_and_silence_is_not_believed() {
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    keyboard.deaf = true;
+    let outcome = keyboard.depths(&mut backup, &[A], to(100));
+    assert!(matches!(outcome, KeyOutcome::Differs(_, keys) if keys == [place(A).into()]));
+
+    let mut whole = Keyboard::new();
+    let backup = back_up(&whole.read()).unwrap();
+    confirmed(whole.depths(&mut backup.clone(), &[A, D], to(100)));
+    let (total, writes) = (whole.sent.len(), whole.changes().len());
+    for mute_from in [0, 1, 5, 20, total - 21, total - 20, total - 19, total - 1] {
+        let mut keyboard = Keyboard::new();
+        keyboard.mute_from = mute_from;
+        let outcome = keyboard.depths(&mut backup.clone(), &[A, D], to(100));
+        if keyboard.changes().is_empty() {
+            assert_eq!(
+                outcome,
+                KeyOutcome::NotRead(ReadError::NoReply),
+                "{mute_from}"
+            );
+        } else {
+            let silent = KeyOutcome::NotConfirmed(ReadError::NoReply);
+            assert_eq!(outcome, silent, "{mute_from}");
+            assert!(keyboard.changes().len() <= writes, "none is sent twice");
+        }
+    }
+}
+
+#[test]
+fn everything_goes_back_and_not_to_another_profile() {
+    let mut keyboard = Keyboard::new();
+    let before = keyboard.table.clone();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    confirmed(keyboard.depths(&mut backup, &[A, W], to(70)));
+    confirmed(keyboard.depths(&mut backup, &[A, S], DepthChange::Rapid(false)));
+    let file = serde_json::to_string(&backup).unwrap();
+    let mut backup: KeyBackup = serde_json::from_str(&file).unwrap();
+    let changed = keyboard.table.clone();
+    // The first profile.
+    (keyboard.profiles[0], keyboard.config[1]) = (0, 0);
+    let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+    let other = KeyOutcome::Refused(NotChanged::OtherProfile);
+    assert_eq!(keyboard.talk(dialog), other);
+    assert_eq!(keyboard.table, changed);
+    (keyboard.profiles[0], keyboard.config[1]) = (1, 4);
+    let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+    confirmed(keyboard.talk(dialog));
+    assert_eq!(keyboard.table, before);
+    assert_ne!(changed, before);
+}
+
+// While M HUB shows how far keys are pressed, the keyboard says it to every program. Not one byte of that may be used.
+#[test]
+fn a_report_about_a_moving_key_ends_it_at_once() {
+    let mut whole = Keyboard::new();
+    let backup = back_up(&whole.read()).unwrap();
+    confirmed(whole.depths(&mut backup.clone(), &[A], to(100)));
+    let (reads, reports) = (whole.reads, whole.sent.clone());
+    let (mut before, mut after) = (0, 0);
+    for live_at in 0..reads {
+        let mut keyboard = Keyboard::new();
+        keyboard.live_at = live_at;
+        let outcome = keyboard.depths(&mut backup.clone(), &[A], to(100));
+        assert_eq!(keyboard.reads, live_at + 1, "nothing is read after it");
+        assert!(
+            reports.starts_with(&keyboard.sent),
+            "nothing is sent after it"
+        );
+        let busy = ReadError::ControlChannelBusy;
+        if keyboard.changes().is_empty() {
+            before += 1;
+            assert_eq!(outcome, KeyOutcome::NotRead(busy), "{live_at}");
+        } else {
+            after += 1;
+            assert_eq!(outcome, KeyOutcome::NotConfirmed(busy), "{live_at}");
+        }
+    }
+    assert!(before > 30 && after > 19, "{before} {after}");
+    // The mode is on, and no key moved yet.
+    let mut keyboard = Keyboard::new();
+    keyboard.config[7] |= 8;
+    let busy = KeyOutcome::NotRead(ReadError::ControlChannelBusy);
+    assert_eq!(keyboard.outcome(), busy);
+    assert!(keyboard.sent.iter().all(|s| matches!(s[2], 3..=5)));
+}
+
+#[test]
+fn nothing_of_such_a_report_is_kept() {
+    let mut dialog = Keys::read(Keyboard::new().model());
+    let _ = dialog.next().unwrap();
+    dialog.answer(&LIVE);
+    assert!(dialog.next().is_none());
+    let shown = format!("{dialog:?} {:?}", dialog.outcome());
+    for bytes in ["231", "E7", "e7", "160"] {
+        assert!(!shown.contains(bytes), "{shown}");
+    }
+}
+
+#[test]
+fn it_is_asked_nothing_to_see_that_it_is_there() {
+    for model in MODELS {
+        assert!(opened_only_for_settings(model) && !crate::input::has_battery(model));
+        let mut battery = ask(model);
+        assert!(battery.next().is_none());
+        assert_eq!(battery.found()[0].presence, Presence::On);
+    }
+}
+
+// Decided by name for these five (2026-12-27): one test for each thing that must close it.
+#[test]
+fn its_interface_has_nothing_but_the_64_bytes_in_and_out() {
+    let of = |page: u8, usage: u8, inside: &[u8], length: u8| {
+        let head = [
+            0x05, page, 0x09, usage, 0xA1, 0x01, 0x75, 0x08, 0x95, length,
+        ];
+        let reports = [0x09, 0x00, 0x81, 0x02, 0x09, 0x00, 0x91, 0x02];
+        descriptor::parse(&[&head[..], inside, &reports, &[0xC0]].concat()).unwrap()
+    };
+    assert!(is_its_interface(&of(1, 0, &[], 64)));
+    // Another usage, page and length.
+    assert!(!is_its_interface(&of(1, 6, &[], 64)) && !is_its_interface(&of(0x0C, 0, &[], 64)));
+    assert!(!is_its_interface(&of(1, 0, &[], 32)));
+    for inside in [
+        // A number, a feature report, a second input report, keys, media keys, movement, a keypad inside.
+        &[0x85, 0x01][..],
+        &[0x09, 0x00, 0xB1, 0x02],
+        &[0x85, 0x02, 0x09, 0x00, 0x81, 0x02, 0x85, 0x01],
+        &[0x05, 0x07, 0x09, 0x04, 0x81, 0x02, 0x05, 0x01],
+        &[0x05, 0x0C, 0x09, 0xE9, 0x81, 0x02, 0x05, 0x01],
+        &[0x09, 0x31, 0x81, 0x06],
+        &[0x09, 0x07, 0xA1, 0x02, 0xC0],
+    ] {
+        assert!(!is_its_interface(&of(1, 0, inside, 64)), "{inside:02X?}");
+    }
+    let keys: &[u8] = &[0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+    let own: &[u8] = &[0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0xC0];
+    let its: &[u8] = &[
+        0x05, 0x01, 0x09, 0x00, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x00, 0x81, 0x02, 0x09,
+        0x00, 0x91, 0x02, 0xC0,
+    ];
+    for beside in [keys, own] {
+        let both = descriptor::parse(&[its, beside].concat()).unwrap();
+        assert!(!is_its_interface(&both), "alone, whatever the other is");
+    }
+}
+
+#[test]
+fn only_these_reports_may_be_sent() {
+    let report = |command: u8, count: u8, at: u16, data: &[u8]| {
+        let [low, high] = at.to_le_bytes();
+        let mut report = vec![0, 0x55, command, 0, 0, count, low, high, 0];
+        report.extend(data);
+        report.resize(65, 0);
+        report[4] = report[5..].iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+        report
+    };
+    let allowed = |r: &[u8]| guard::allowed(Family::MchoseHe, r);
+    // observed: the question of the source's own test, and the sum it has.
+    let question = report(0xA0, 56, 1024, &[]);
+    assert_eq!(question[4], 0x3C);
+    assert!(allowed(&question));
+    for command in 0..=255 {
+        let ours = [0x03, 0x04, 0x05, 0x07, 0x08, 0xA0].contains(&command);
+        assert_eq!(allowed(&report(command, 56, 0, &[])), ours, "{command:02X}");
+    }
+    let table = RECORD.repeat(7);
+    let write = report(0xA1, 56, 1024, &table);
+    // The sum of the echo in the capture.
+    assert_eq!(write[4], 0xAC);
+    assert!(allowed(&write) && allowed(&report(0xA1, 56, 1024 + 56 * 17, &table)));
+    // Not at any place, not less, no fifth profile, no wrong sum, and no number that the source does not have.
+    assert!(!allowed(&report(0xA1, 56, 1032, &table)));
+    assert!(!allowed(&report(0xA1, 48, 1024, &table[..48])));
+    assert!(!allowed(&report(0xA1, 56, 4096, &table)));
+    let mut wrong = write;
+    wrong[4] ^= 1;
+    assert!(!allowed(&wrong));
+    for (at, value) in [(1, 0x03), (3, 0x19), (2, 0x05)] {
+        let mut table = table.clone();
+        table[8 + at] = value;
+        assert!(!allowed(&report(0xA1, 56, 1024, &table)), "{at}");
+    }
+    // The debug mode, the calibration and the reset.
+    for command in [0x06, 0xA8, 0xA9, 0xB1, 0xEE] {
+        assert!(NEVER_SENT.iter().any(|n| n.command == command));
+    }
+}
+
+proptest! {
+    #[test]
+    fn whatever_it_says_nothing_breaks(answers in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..70), 0..60)) {
+        let mut dialog = Keys::read(find(AIR.0, AIR.1).unwrap());
+        for mut answer in answers {
+            if dialog.next().is_none() {
+                break;
+            }
+            if answer.len() > 2 {
+                (answer[0], answer[1]) = (0, 0xAA);
+            }
+            dialog.answer(&answer);
+        }
+        let _ = dialog.outcome();
+    }
+
+    #[test]
+    fn a_copy_of_any_bytes_is_read_or_refused(bytes in prop::collection::vec(any::<u8>(), 0..2000)) {
+        if let Some(values) = Values::stored(&bytes) {
+            prop_assert_eq!(values.to_store(), bytes);
+        }
+    }
+
+    #[test]
+    fn a_change_of_a_record_changes_only_that(bytes in any::<[u8; 8]>(), depth in 10_u16..=340) {
+        let record = Record(bytes);
+        let new = record.with_depth(PressDepth(depth)).unwrap();
+        prop_assert_eq!(new.0[2], u8::try_from((depth - 1) & 0xFF).unwrap());
+        prop_assert_eq!(new.0[3] & 1, u8::try_from((depth - 1) >> 8).unwrap());
+        let mut same = new.0;
+        (same[2], same[3]) = (bytes[2], same[3] & 0xFE | bytes[3] & 1);
+        prop_assert_eq!(same, bytes);
+    }
+}

@@ -116,6 +116,34 @@ macro_rules! freenapse {
     };
 }
 
+/// The analog keys of the Huntsman V3 Pro family: a reading of the maker's app and of its firmware.
+macro_rules! easyrazer {
+    ($lines:literal) => {
+        concat!(
+            "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md?plain=1#",
+            $lines
+        )
+    };
+}
+/// The program of the same author. Its rapid trigger and its pair ran on a real Huntsman V3 Pro Mini.
+const EASYRAZER: &str = "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/crates/core/src/trigger.rs#L1-L60";
+
+const fn hall_asks(command: u16, name: &'static str, url: &'static str) -> Sent {
+    Sent {
+        command,
+        name,
+        purpose: Purpose::Ask,
+        proofs: [code(url), code(EASYRAZER)],
+    }
+}
+
+const fn hall_changes(command: u16, name: &'static str, read_back: u16, url: &'static str) -> Sent {
+    Sent {
+        purpose: Purpose::Change { read_back },
+        ..hall_asks(command, name, url)
+    }
+}
+
 /// A source that saw it on a real device.
 const fn seen(url: &'static str) -> Proof {
     Proof { url, real: true }
@@ -582,6 +610,27 @@ pub static SENT: &[Sent] = &[
             seen(naga_synapse!("nagasynapse/device.py#L426-L427")),
         ],
     },
+    hall_asks(0x0299, "how deep keys must go", easyrazer!("L73")),
+    hall_changes(
+        0x0219,
+        "set how deep keys must go",
+        0x0299,
+        easyrazer!("L72"),
+    ),
+    hall_asks(0x029A, "rapid trigger of keys", easyrazer!("L75")),
+    hall_changes(
+        0x021A,
+        "set rapid trigger of keys",
+        0x029A,
+        easyrazer!("L74"),
+    ),
+    hall_asks(0x02A1, "the pair of keys", easyrazer!("L92-L93")),
+    hall_changes(
+        0x0221,
+        "set the pair of keys",
+        0x02A1,
+        easyrazer!("L92-L93"),
+    ),
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -599,6 +648,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0041, "pairing", "the device can lose its receiver"),
     never(0x0042, "unpairing", "the device can lose its receiver"),
     never(0x0046, "pairing mode", "the device can lose its receiver"),
+    never(0x029C, "how deep a key is now", "it says which keys are held down"),
     never(0x0502, "new profile", "it disturbs what the profile holds"),
     never(0x0503, "delete profile", "it removes what the owner stored"),
     never(0x0508, "profile name", "a partly written one damages the profile"),

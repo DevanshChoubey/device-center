@@ -482,6 +482,12 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         );
         lines.push(render::value_line("Older copy", &text));
     }
+    if let Some(why) = keys.fixed {
+        lines.push(render::value_line(
+            "What they do",
+            &format!("read only: {why}"),
+        ));
+    }
     if keys.memory == KeyMemory::Working && keys.offers.iter().any(|o| o.read_only.is_none()) {
         lines.push(render::value_line("", FORGETS));
     }
@@ -497,12 +503,14 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
             last_wins,
             tap_hold,
             stays,
+            repeats,
             not_tried: _,
         } = keys.jobs;
         let all = [
             (last_wins, "last-wins"),
             (tap_hold, "tap-hold"),
             (stays, "stays"),
+            (repeats, "stays --repeat"),
         ];
         let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
         lines.push(render::value_line("Second jobs", &words.join(", ")));
@@ -535,7 +543,10 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
         Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
     });
     let Some((keys, differing)) = differing else {
-        return format!("{start} What its keys do now is not known; see `dcx input keys`.");
+        let why = s.read_by_another().map_or_default(crate::input::sentence);
+        let text =
+            format!("{start} What its keys do now is not known; see `dcx input keys`. {why}");
+        return text.trim_end().to_owned();
     };
     let told: Vec<String> = keys
         .offers

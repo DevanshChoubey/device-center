@@ -373,8 +373,8 @@ fn at(layer: u8, button: u8) -> KeyPosition {
 
 impl Walked for Mouse {
     const BUTTONS: [KeyPosition; 3] = [THUMB, KeyPosition(4), KeyPosition(5)];
-    const WALKS: u64 = 10;
-    const GROUPS: u64 = 4;
+    const WALKS: u64 = 4;
+    const GROUPS: u64 = 10;
     const GIVES: usize = 150;
     const LONG: std::ops::Range<usize> = 16..25;
     const PLACES: std::ops::Range<u16> = 1..7;

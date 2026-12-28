@@ -22,7 +22,7 @@ use windows::Win32::Devices::HumanInterfaceDevice::{
     GUID_DEVINTERFACE_HID, HIDD_ATTRIBUTES, HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE,
     HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS, HidD_FlushQueue, HidD_FreePreparsedData,
     HidD_GetAttributes, HidD_GetPreparsedData, HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps,
-    HidP_GetValueCaps, HidP_Output, PHIDP_PREPARSED_DATA,
+    HidP_GetValueCaps, HidP_Input, HidP_Output, PHIDP_PREPARSED_DATA,
 };
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING, DEVPROPTYPE,
@@ -258,33 +258,31 @@ fn inspect(handle: &OwnedHandle, named: HidIds) -> Result<HidCaps, HidFailure> {
     let mut caps = HIDP_CAPS::default();
     // SAFETY: the data are valid while the guard lives; `caps` is live and writable.
     understood(unsafe { HidP_GetCaps(data.0, &raw mut caps) })?;
+    let mut usages = Vec::new();
+    let input = (caps.NumberInputButtonCaps, caps.NumberInputValueCaps);
+    let output = (caps.NumberOutputButtonCaps, caps.NumberOutputValueCaps);
+    let feature = (caps.NumberFeatureButtonCaps, caps.NumberFeatureValueCaps);
+    numbers(&data, HidP_Input, input, &mut usages)?;
+    let output_numbers = numbers(&data, HidP_Output, output, &mut usages)?;
+    let feature_numbers = numbers(&data, HidP_Feature, feature, &mut usages)?;
     Ok(HidCaps {
         page: caps.UsagePage,
         usage: caps.Usage,
         input: caps.InputReportByteLength.into(),
         output: caps.OutputReportByteLength.into(),
         feature: caps.FeatureReportByteLength.into(),
-        output_numbers: numbers(
-            &data,
-            HidP_Output,
-            caps.NumberOutputButtonCaps,
-            caps.NumberOutputValueCaps,
-        )?,
-        feature_numbers: numbers(
-            &data,
-            HidP_Feature,
-            caps.NumberFeatureButtonCaps,
-            caps.NumberFeatureValueCaps,
-        )?,
+        output_numbers,
+        feature_numbers,
+        usages,
     })
 }
 
-/// The numbers of the reports of one kind, sorted, each once.
+/// The numbers of the reports of one kind, sorted, each once. What is in them goes to `usages`.
 fn numbers(
     data: &Preparsed,
     kind: HIDP_REPORT_TYPE,
-    mut buttons: u16,
-    mut values: u16,
+    (mut buttons, mut values): (u16, u16),
+    usages: &mut Vec<(u16, u16, u16)>,
 ) -> Result<Vec<u8>, HidFailure> {
     let mut found = Vec::new();
     if buttons > 0 {
@@ -293,13 +291,26 @@ fn numbers(
         understood(unsafe {
             HidP_GetButtonCaps(kind, caps.as_mut_ptr(), &raw mut buttons, data.0)
         })?;
-        found.extend(caps.iter().take(buttons.into()).map(|c| c.ReportID));
+        for cap in caps.iter().take(buttons.into()) {
+            found.push(cap.ReportID);
+            // SAFETY: Windows filled the entry. `Range` and `NotRange` are both 16-bit numbers that start with the usage, which `NotRange` follows with a
+            // reserved one.
+            let range = unsafe { cap.Anonymous.Range };
+            let (first, last) = (range.UsageMin, range.UsageMax);
+            usages.push((cap.UsagePage, first, if cap.IsRange { last } else { first }));
+        }
     }
     if values > 0 {
         let mut caps = vec![HIDP_VALUE_CAPS::default(); values.into()];
         // SAFETY: `caps` has room for `values` entries; the data are valid while the guard lives.
         understood(unsafe { HidP_GetValueCaps(kind, caps.as_mut_ptr(), &raw mut values, data.0) })?;
-        found.extend(caps.iter().take(values.into()).map(|c| c.ReportID));
+        for cap in caps.iter().take(values.into()) {
+            found.push(cap.ReportID);
+            // SAFETY: as above.
+            let range = unsafe { cap.Anonymous.Range };
+            let (first, last) = (range.UsageMin, range.UsageMax);
+            usages.push((cap.UsagePage, first, if cap.IsRange { last } else { first }));
+        }
     }
     found.sort_unstable();
     found.dedup();
@@ -523,6 +534,21 @@ impl ReportLink {
         if !listed.caps.is_the_makers_own() {
             return Err(HidFailure::NotTheMakersOwn);
         }
+        Self::open_listed(listed)
+    }
+
+    /// The same for a collection that the caller knows by name and has looked at: 0001:0000, "undefined", with nothing in it that is typed or moved.
+    ///
+    /// # Errors
+    /// As [`Self::open`], for any other usage.
+    pub fn open_undefined(listed: &HidCollection) -> Result<Self, HidFailure> {
+        if (listed.caps.page, listed.caps.usage) != (0x01, 0x00) {
+            return Err(HidFailure::NotTheMakersOwn);
+        }
+        Self::open_listed(listed)
+    }
+
+    fn open_listed(listed: &HidCollection) -> Result<Self, HidFailure> {
         // Looked at first without the right to read: the path could lead to another collection by now.
         drop(reopen(listed, 0)?);
         Ok(Self {

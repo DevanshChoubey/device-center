@@ -331,6 +331,8 @@ static KEYBOARDS: &[Has] = &[
     // Huntsman V3 Pro and its Tenkeyless, Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
     Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
         .effects(ALL_EFFECTS),
+    // The other Huntsman V3 with analog keys, by a reading of the maker's app and firmware, which has the same light for all of them: `hall.rs`.
+    Has::new(&[0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     // And those that two sources describe: BlackWidow Elite, Ornata V2, Huntsman Mini Analog, BlackWidow V4 X, Ornata V3 X.
     Has::new(&[0x0228, 0x025D, 0x0282, 0x0293], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     Has::new(&[0x0294], 0x1F, 0).untried(NEW_KEYS),

@@ -181,7 +181,9 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Via { .. }
         | Layout::Logitech { .. }
         | Layout::Atk { .. }
-        | Layout::Mchose(_) => None,
+        | Layout::Mchose(_)
+        | Layout::Wooting(_)
+        | Layout::MchoseHe { .. } => None,
     }
 }
 
@@ -441,6 +443,11 @@ pub(in crate::input) fn moves(depth: &RawDepth) -> Option<RapidMoves> {
 /// Whether a key that reacts like this has rapid trigger.
 pub(in crate::input) fn is_rapid(mode: u8) -> bool {
     magnetic::is_rapid(mode)
+}
+
+/// The mode of a key that does one thing, with rapid trigger or without.
+pub(in crate::input) fn reacting(rapid: bool) -> u8 {
+    magnetic::mode(rapid)
 }
 
 /// How to get from `current` to `backup`.
@@ -1469,6 +1476,9 @@ impl Keys {
             limits: board.limits(id).filter(|_| agrees),
             kept: true,
             raw,
+            fixed: None,
+            rapid_needs_one: false,
+            farthest_move: None,
             raw_depths,
             stored: Vec::new(),
             name: String::new(),

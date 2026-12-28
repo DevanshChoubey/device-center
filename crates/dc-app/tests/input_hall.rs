@@ -1,0 +1,286 @@
+//! The pages of the magnetic keys of a Keychron keyboard: the same as those of other makers (design/mock/magnetic.js), with its keys in the order
+//! of a list, and with a job that stays on however long the key is held. What it says is made up. Not tested on hardware.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test support: a scene that cannot be built must stop the test"
+)]
+
+mod rig;
+
+use dc_api::ApiError;
+use dc_api::input_devices::{
+    DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet, KeyWrite,
+    PressDepth,
+};
+use dc_app::route::{InputSub, Route};
+use dc_core::{Freshness, Reading, Timestamp};
+use rig::inputs::*;
+use rig::{Rig, ThemeMode};
+
+/// W, A, S and D.
+const WASD: [KeyPosition; 4] = [
+    KeyPosition(1),
+    KeyPosition(10),
+    KeyPosition(11),
+    KeyPosition(12),
+];
+
+fn open(sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
+    open_with(&q2he(), sub, theme)
+}
+
+fn open_with(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
+    let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
+    let mut rig = home(&fake, theme);
+    rig.resize(1140.0, 1300.0, 1.0);
+    rig.go(Route::Input(s.peripheral.id, sub));
+    rig.advance_ms(100);
+    (rig, fake)
+}
+
+fn says(rig: &Rig, what: &str) -> bool {
+    painted(rig).iter().any(|t| t.contains(what))
+}
+
+#[test]
+fn the_page_of_depths_has_every_key_once_and_knows_wasd() {
+    let (mut rig, fake) = open(InputSub::Depth, ThemeMode::Dark);
+    let texts = painted(&rig);
+    assert_eq!(texts.iter().filter(|t| *t == "W").count(), 1);
+    assert!(says(&rig, "The keys are in the order of a list"));
+    assert!(says(&rig, "nobody has tried"));
+    rig.click("All keys");
+    shows("all", &rig, &["All 26 keys"]);
+    rig.click("W A S D");
+    shows("four", &rig, &["W, A, S and D"]);
+    assert!(says(&rig, "3.8 mm"));
+    rig.click("Rapid trigger");
+    let keys = KeySet::of(WASD).unwrap();
+    let asked = KeyRequest::Depths(keys, DepthChange::Rapid(true));
+    assert_eq!(fake.key_sets(), [asked]);
+}
+
+#[test]
+fn a_key_that_stays_does_so_however_long_it_is_held() {
+    let (mut rig, fake) = open(InputSub::Jobs, ThemeMode::Dark);
+    rig.click("W");
+    shows(
+        "kinds",
+        &rig,
+        &["Nothing more", "Last key wins", "Stays on"],
+    );
+    hides("kinds", &rig, &["Tap and hold"]);
+    rig.click("Stays on");
+    assert!(says(&rig, "However long you hold it"));
+    assert!(!says(&rig, "Held a little longer"));
+    // Its depth can still be changed.
+    assert!(!says(&rig, "until you take the job off"));
+    rig.click("Use it");
+    let change = JobChange::Use(KeyJob::Stays { repeats: false });
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(WASD[0], change)]);
+}
+
+#[test]
+fn a_keyboard_that_forgets_says_so_and_does_not_offer_what_it_cannot_confirm() {
+    let s = huntsman();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "until it is unplugged"));
+    assert!(!says(&rig, "also on another computer"));
+    // No key has rapid trigger, and whether it can work then is not known.
+    assert!(says(&rig, "which the maker's app can do"));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets(), []);
+    // What the keys do is only shown.
+    rig.go(Route::Input(s.peripheral.id, InputSub::Keys));
+    rig.advance_ms(100);
+    assert!(says(&rig, "only how the keys react is changed from here"));
+    hides("keys", &rig, &["Put every original back\u{2026}"]);
+
+    // With one that has it the others can get it, and the last one keeps it.
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().depths[0].rapid = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "One key must keep rapid trigger"));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets(), []);
+    rig.click("W A S D");
+    rig.click("Rapid trigger");
+    let asked = KeyRequest::Depths(KeySet::of(WASD).unwrap(), DepthChange::Rapid(true));
+    assert_eq!(fake.key_sets(), [asked]);
+}
+
+#[test]
+fn one_changed_key_is_told_as_one() {
+    let mut s = huntsman();
+    let keys = s.keys.as_mut().unwrap();
+    keys.has_backup = true;
+    keys.changed_rapid = vec![(WASD[0], false)];
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(
+        &rig,
+        "1 key changed: what it does, or how deep it goes"
+    ));
+}
+
+// Seen in the built app, closed after the last write and before the last reading: the page asked to put the originals back, and nothing could
+// be clicked, because every key had its own again already.
+#[test]
+fn after_a_cut_off_the_originals_can_be_put_back_also_when_nothing_differs() {
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().has_backup = true;
+    let (mut rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    let back = ["Put the originals back", "Put every original back\u{2026}"];
+    rig.click("All keys");
+    assert!(back.iter().all(|b| rig.disabled(b)));
+    s.keys.as_mut().unwrap().cut_off = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(!rig.disabled("Put the original back"), "one key");
+    rig.click("All keys");
+    assert!(back.iter().all(|b| !rig.disabled(b)));
+    assert!(says(&rig, "The last change was cut off"));
+    rig.click(back[0]);
+    let sent = fake.key_sets();
+    assert!(
+        matches!(&sent[..], [KeyRequest::Depths(_, DepthChange::Original)]),
+        "{sent:?}"
+    );
+}
+
+// Seen in the built app: of all keys one had it, the page said "Off", and there was no way to give it to the others.
+#[test]
+fn of_all_keys_the_one_with_rapid_trigger_is_named_and_the_others_can_get_it() {
+    let mut s = huntsman();
+    s.keys.as_mut().unwrap().depths[0].rapid = true;
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    rig.click("All keys");
+    let n = s.keys.as_ref().unwrap().depths.len() - 1;
+    assert!(
+        says(&rig, &format!("off for the other {n}")),
+        "{:?}",
+        painted(&rig)
+    );
+    assert!(says(&rig, "One key must keep rapid trigger"));
+    hides("all", &rig, &["Turn off for all", "Off"]);
+    rig.click("Turn on for all");
+    let sent = fake.key_sets();
+    assert!(
+        matches!(&sent[..], [KeyRequest::Depths(_, DepthChange::Rapid(true))]),
+        "{sent:?}"
+    );
+}
+
+/// The one whose live depths another program reads: a change of A was sent, and not read back.
+fn read_by_another() -> InputSnapshot {
+    let mut s = wooting();
+    let keys = s.keys.as_mut().unwrap();
+    keys.read_by_another = Some(
+        "another program, such as Wootility, is reading this keyboard now. Close it, then try again",
+    );
+    keys.change = Some(KeyWrite::NotConfirmed {
+        requested: KeyRequest::Depth(WASD[1], DepthChange::To(PressDepth(100))),
+        differing: Vec::new(),
+    });
+    if let Reading::Value { freshness, .. } = &mut keys.map {
+        *freshness = Freshness::Stale {
+            since: Timestamp::from_millis(0),
+        };
+    }
+    s
+}
+
+const ANOTHER: &str =
+    "Another program, such as Wootility, is reading this keyboard now. Close it, then try again.";
+
+#[test]
+fn while_another_program_reads_the_keyboard_the_page_says_so() {
+    let (rig, _) = open_with(&read_by_another(), InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, ANOTHER));
+    assert!(says(&rig, "did not confirm"));
+    // Also when nothing was changed.
+    let mut s = read_by_another();
+    s.keys.as_mut().unwrap().change = None;
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, ANOTHER) && !says(&rig, "did not confirm"));
+    let (rig, _) = open_with(&wooting(), InputSub::Depth, ThemeMode::Dark);
+    assert!(!says(&rig, "Another program"));
+    assert!(says(&rig, "also on another computer"));
+}
+
+// Found by walking through the built app (2026-12-27): "Layer 1, row 2, column 3: D" stood where "D" is meant. A key has one switch for all layers.
+#[test]
+fn how_a_switch_reacts_is_said_without_a_layer() {
+    let pair = |with| JobChange::Use(KeyJob::LastWins { with });
+    for (requested, said) in [
+        (KeyRequest::Job(WASD[1], pair(WASD[3])), "for A and D"),
+        (
+            KeyRequest::Depth(WASD[1], DepthChange::To(PressDepth(100))),
+            "did not confirm A at 1.0 mm",
+        ),
+    ] {
+        let mut s = q2he();
+        let keys = s.keys.as_mut().unwrap();
+        for (key, with) in [(1, 3), (3, 1)] {
+            let mut depths = keys.depths.iter_mut();
+            let depth = depths.find(|d| d.position == WASD[key]).unwrap();
+            depth.job = Some(KeyJob::LastWins { with: WASD[with] });
+        }
+        keys.change = Some(KeyWrite::NotConfirmed {
+            requested,
+            differing: Vec::new(),
+        });
+        for page in [InputSub::Jobs, InputSub::Depth] {
+            let (mut rig, _) = open_with(&s, page, ThemeMode::Dark);
+            if page == InputSub::Jobs {
+                rig.click("A");
+            }
+            assert!(!says(&rig, "Layer 1"), "{:?}", painted(&rig));
+            assert!(says(&rig, said), "{said}");
+        }
+    }
+}
+
+// Found by walking through the built app (2026-12-27): the keys were read again, and the line still said "now".
+#[test]
+fn once_the_other_program_is_closed_the_page_does_not_say_it_any_more() {
+    let s = wooting();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    let reason = "another program, such as Wootility, is reading this keyboard now. Close it, then try again";
+    fake.0.lock().unwrap().set_ends = Some(Err(ApiError::Refused { reason }));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets().len(), 1);
+    let mut busy = s.clone();
+    let keys = busy.keys.as_mut().unwrap();
+    keys.read_by_another = Some(reason);
+    let is = |s: &InputSnapshot| fake.0.lock().unwrap().list = vec![s.clone()];
+    is(&busy);
+    rig.advance_ms(300);
+    assert!(says(&rig, ANOTHER));
+    is(&s);
+    rig.advance_ms(300);
+    assert!(!says(&rig, "Another program"));
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, sub, clicks) in [
+            ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
+            ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
+            ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
+            ("stored", wooting(), InputSub::Depth, &["W A S D"]),
+            ("another", read_by_another(), InputSub::Depth, &[]),
+        ] {
+            let (mut rig, _) = open_with(&s, sub, mode);
+            for click in clicks {
+                rig.click(click);
+            }
+            rig.resize(1140.0, 900.0, 1.0);
+            rig.snapshot(&format!("input_hall_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}

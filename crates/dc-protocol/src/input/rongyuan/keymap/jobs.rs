@@ -28,16 +28,18 @@ use crate::input::trial::{Opened, Trial};
 pub(super) const TAP_LAYER: u8 = 1;
 
 const TAP_HOLD: u8 = 3;
-const STAYS: u8 = 4;
+pub(in crate::input) const STAYS: u8 = 4;
 const REPEATS: u8 = 5;
-const LAST_WINS: u8 = 7;
+pub(in crate::input) const LAST_WINS: u8 = 7;
+/// Several actions by how deep the key is pressed.
+pub(in crate::input) const BY_DEPTH: u8 = 2;
 /// The bits of a mode that say which job it is.
 const JOB: u8 = 0x7F;
 
 /// How long a tap is at most, in the unit of the keyboard: 1000 ms.
 const LONGEST_TAP: u8 = 100;
 /// What stands for no other key.
-const NOBODY: u8 = 255;
+pub(in crate::input) const NOBODY: u8 = 255;
 
 const TAKEN: &str = "this key has a second job already; take that off first";
 const OTHER_TAKEN: &str = "the other key has a second job already; take that off first";
@@ -119,6 +121,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
             last_wins: true,
             tap_hold: true,
             stays: true,
+            repeats: true,
             // They were stored and read back on one of them (2307), whose author asks for word from somebody who typed with them (README.md L187).
             not_tried: true,
         };
@@ -134,6 +137,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
         tap_hold: open(Trial::TapHold),
         // Never a trial: that a second press lets the key go again is known of the firmware of one model.
         stays: false,
+        repeats: false,
         not_tried: false,
     }
 }

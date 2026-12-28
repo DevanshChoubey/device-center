@@ -85,7 +85,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent) | device | not built; no second source looked for |
-| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | no; `protocol/input/razer/keyboards.rs` | device or app | not built |
+| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
 | Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
@@ -122,6 +122,43 @@ search. So on Linux and Macs we compete with little.
 | FlashTap, Rapid Trigger (not verified) | medium | no | device `?` | no source |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
 | Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite; `protocol/headsets/corsair.rs` | app `?` | the sources disagree on sidetone |
+
+### Wootility (magnetic keys)
+
+By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-audit.md`, "Magnetic keys of Wooting".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
+| The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
+| Snap Tap (last key wins) | medium | yes; `protocol/input/wooting/change.rs` | device | never tried by us |
+| Other kinds of pairs, DKS, mod-tap, toggle | medium | no: shown as "other" and left alone | device | not built |
+| What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
+| Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
+| The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
+
+### MCHOSE M HUB (magnetic keys)
+
+By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/input-id-audit.md`, "Magnetic keys of MCHOSE".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/mchose_he/change.rs` | device | never tried by us |
+| Snap Tap and other pairs, tap and hold, toggle, DKS | medium | no: shown as "other" and left alone | device | needs changes in three tables |
+| Dead zones, steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | the finest steps stop the keys of one model |
+| What the keys do, lights, profiles, polling rate, macros | high | no: what the keys do is only shown | device | not built |
+| Calibration, live depth, reset, firmware | low | no; `protocol/input/mchose_he/mod.rs` | device | on the never-sent list |
+
+### Keychron Launcher (magnetic keys)
+
+By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
+| Snap Tap (last key wins) and toggle | medium | yes; `protocol/input/via/he/change.rs` | device | never tried by us |
+| Other kinds of pairs, DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
 
 ### MonsGeek and Akko driver
 

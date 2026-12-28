@@ -231,7 +231,8 @@ impl Extras {
             | Ask::SetKey(..)
             | Ask::Light(..)
             | Ask::SetLight(..)
-            | Ask::SaveLight(_) => None,
+            | Ask::SaveLight(_)
+            | Ask::Hall(_) => None,
         }
     }
 
@@ -389,7 +390,8 @@ impl Extras {
             | Ask::Settings(_)
             | Ask::SetKnob(..)
             | Ask::SetLayout(_)
-            | Ask::SetSetting(..) => Vec::new(),
+            | Ask::SetSetting(..)
+            | Ask::Hall(_) => Vec::new(),
         }
     }
 

@@ -7,9 +7,21 @@ use super::*;
 use crate::input::find;
 use crate::input::keys::{back_up, change, change_depth, read, restore};
 
-/// Every keyboard, on each of its ids.
+/// Every keyboard whose keys can be changed, on each of its ids.
 fn products() -> impl Iterator<Item = u16> {
-    KEYBOARDS.iter().flat_map(|k| k.products).copied()
+    let changed = KEYBOARDS.iter().filter(|k| k.layout.is_some());
+    changed.flat_map(|k| k.products).copied()
+}
+
+#[test]
+fn only_those_with_analog_keys_are_only_read() {
+    let read = KEYBOARDS.iter().filter(|k| k.layout.is_none());
+    for product in read.flat_map(|k| k.products) {
+        let model = model(*product);
+        assert!(crate::input::razer::hall::is(model), "{product:04X}");
+        // No message sets one of its keys: a change is refused before one is built.
+        assert_eq!(super::layout(model), None);
+    }
 }
 
 fn model(product: u16) -> &'static Model {

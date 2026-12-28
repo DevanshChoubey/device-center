@@ -2,12 +2,18 @@
 //! anything. Without this one could give a button the macro that the other is about to delete, and each would hear answers
 //! to questions of the other. A file in the app's data folder is locked while macros or keys are talked about; the system
 //! lets go of it when the program ends, however that ends.
+//!
+//! A keyboard is never talked with outside a turn: its keys are read in dozens of questions, and many keyboards answer without
+//! saying which question they answer, or answer every program that has them open. Seen with the built programs on 2026-12-27:
+//! a page of keys had the bytes of another one, and keys that were right were written again.
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
+
+use dc_protocol::input::{Family, Kind, Model};
 
 use super::Shared;
 use super::keys::refused;
@@ -16,11 +22,16 @@ use crate::ApiError;
 const FILE: &str = "input-devices.lock";
 /// How long the other one is waited for: only a moment. It can be busy for half a minute, and this thread has other devices.
 const PATIENCE: Duration = Duration::from_millis(300);
+/// The same for a keyboard, which can be read for some seconds: the other one is nearly always done by then.
+const LONG_PATIENCE: Duration = Duration::from_secs(10);
 const AGAIN: Duration = Duration::from_millis(50);
 
 /// Why nothing is done with macros while the other one has its turn.
 pub(super) const OTHER: &str =
     "another Device Center, the app or dcx, reads or stores macros now; try again when it is done";
+/// The same for a keyboard.
+const TALKS: &str =
+    "another Device Center, the app or dcx, talks with a keyboard now; try again when it is done";
 const NO_LOCK: &str = "the file input-devices.lock in Device Center's data folder cannot be opened, so nothing is done with macros. \
                        After \"sudo dcx\" it can belong to another user: delete that file, then try again";
 
@@ -35,6 +46,12 @@ impl Drop for Turn {
     fn drop(&mut self) {
         self.has.store(false, Ordering::Relaxed);
     }
+}
+
+/// Whether nobody else may ask it anything meanwhile. Mice of `RongYuan` answer as its
+/// keyboards do. A mouse that stores macros has turns of its own.
+pub(super) fn needs_a_turn(model: &Model) -> bool {
+    model.kind == Kind::Keyboard || model.family == Family::RongYuan
 }
 
 impl Shared {
@@ -93,8 +110,39 @@ impl Shared {
         file.map(Some).map_err(failed)
     }
 
+    /// The turn for a talk with a device of `model`; `None` for one that needs none, and where one is held already.
+    pub(super) fn turn_to_ask(&self, model: &Model) -> Result<Option<Turn>, ApiError> {
+        if !needs_a_turn(model) || self.has_turn() {
+            return Ok(None);
+        }
+        // A test that needs no waits needs this one neither.
+        #[cfg(any(test, feature = "testing"))]
+        let patience = if super::talk::QUICK.get() && !super::talk::PATIENT.get() {
+            PATIENCE
+        } else {
+            LONG_PATIENCE
+        };
+        #[cfg(not(any(test, feature = "testing")))]
+        let patience = LONG_PATIENCE;
+        match self.turn_within(patience, TALKS) {
+            Err(error) if error == refused(NO_LOCK) => Ok(Some(self.takes(None))),
+            turn => turn.map(Some),
+        }
+    }
+
     /// Waits a moment for the turn of this program.
     pub(super) fn turn(&self) -> Result<Turn, ApiError> {
+        if self.has_turn() {
+            // Part of what holds it, which ends later.
+            return Ok(Turn {
+                _file: None,
+                has: Arc::default(),
+            });
+        }
+        self.turn_within(PATIENCE, OTHER)
+    }
+
+    fn turn_within(&self, patience: Duration, busy: &'static str) -> Result<Turn, ApiError> {
         let Some(file) = self.lock_file()? else {
             return Ok(self.takes(None));
         };
@@ -105,10 +153,10 @@ impl Shared {
                 Err(TryLockError::WouldBlock) if self.stop.load(Ordering::Relaxed) => {
                     return Err(ApiError::Shutdown);
                 }
-                Err(TryLockError::WouldBlock) if began.elapsed() < PATIENCE => {
+                Err(TryLockError::WouldBlock) if began.elapsed() < patience => {
                     std::thread::sleep(AGAIN);
                 }
-                Err(TryLockError::WouldBlock) => return Err(refused(OTHER)),
+                Err(TryLockError::WouldBlock) => return Err(refused(busy)),
                 Err(TryLockError::Error(error)) => {
                     tracing::warn!(kind = ?error.kind(), "the lock file cannot be locked");
                     return Err(refused(NO_LOCK));

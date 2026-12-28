@@ -70,6 +70,35 @@ fn a_row_leads_to_the_rule_which_is_only_copied() {
     assert_eq!(fake.key_sets(), []);
 }
 
+fn wooting_closed() -> InputSnapshot {
+    let rule = dc_api::input_devices::testing_rule((0x31E3, 0x1340), 2);
+    let mut s = closed(Some(Access::Rule(rule)));
+    s.peripheral.name = Some("Wooting 60HE v2".to_owned());
+    s.ids = (0x31E3, 0x1340);
+    s
+}
+
+#[test]
+fn of_a_keyboard_that_tells_how_deep_keys_are_the_price_is_said_first_and_plainly() {
+    let s = wooting_closed();
+    let (mut rig, _) = open(&s, None, ThemeMode::Dark);
+    assert!(says(
+        &rig,
+        "could then see how deep each key is pressed, and so what you type"
+    ));
+    assert!(!says(&rig, "60-device-center-input.rules"));
+    rig.click("Allow it for this keyboard");
+    for text in [
+        "Every program you run can then see how deep each key is pressed, and so what you type.",
+        "Device Center never asks how deep the keys are.",
+        "ATTRS{idVendor}==\"31e3\", ATTRS{idProduct}==\"1340\", TAG+=\"uaccess\"",
+        "The rule opens the connection for the settings, which also says how deep each key is.",
+    ] {
+        assert!(says(&rig, text), "{text}");
+    }
+    assert!(!says(&rig, "not the one for what you type"));
+}
+
 #[test]
 fn it_goes_when_the_keyboard_is_open_or_no_rule_is_there() {
     let mut on = with_rule();

@@ -119,6 +119,33 @@ impl Backups {
             .collect()
     }
 
+    /// The first copy of this profile, for a keyboard whose keys do the same in all profiles and that has a copy of another one: what they
+    /// did before the first change is only in that. `None` when there is no such copy, or this one cannot be kept.
+    pub(super) fn first_of_another_profile(
+        &self,
+        id: DeviceId,
+        reading: &KeyReading,
+    ) -> Option<Kept> {
+        let mut backup = keys::back_up(reading)?;
+        let profile = backup.profile();
+        let files = fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let names = files.filter_map(|f| f.file_name().into_string().ok());
+        let mut profiles: Vec<u8> = names
+            .filter_map(|n| named(&n))
+            .filter(|(of, p)| *of == id && *p != profile)
+            .map(|(_, p)| p)
+            .collect();
+        profiles.sort_unstable();
+        let others = profiles.into_iter().filter_map(|p| self.load(id, p).ok()?);
+        let made = others
+            .filter(|other| backup.takes_keys_of(&other.backup))
+            .map(|other| other.made)
+            .next()?;
+        let kept = self.keep_first(id, Kept { backup, made });
+        kept.inspect_err(|failure| tracing::warn!(?failure, "a copy of the keys was not made"))
+            .ok()
+    }
+
     /// Keeps the first copy. When another program was faster, theirs is the first, and is returned.
     pub(super) fn keep_first(&self, id: DeviceId, new: Kept) -> Result<Kept, Failure> {
         let profile = new.backup.profile();

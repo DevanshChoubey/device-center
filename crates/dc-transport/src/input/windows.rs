@@ -12,7 +12,8 @@
 //!
 //! Which collections are used is decided here, in functions that are tested on every system.
 
-use dc_protocol::input::{Channel, Model, Plug, find};
+use dc_protocol::headsets::descriptor::is_typed;
+use dc_protocol::input::{Channel, Family, Model, Plug, find};
 use dc_transport_windows::hid::{HidCollection, HidFailure};
 
 use super::{HidError, Interface, Layout};
@@ -107,6 +108,19 @@ fn to_open(
                 && Some(caps.output) == output.checked_add(1);
             return fits.then(|| vec![main.clone()]);
         }
+        Channel::Commands {
+            feature, reports, ..
+        } => {
+            let caps = &main.caps;
+            let own = caps.is_the_makers_own() || is_the_named_exception(model, main, all);
+            let features = &[(1, feature.saturating_sub(1))];
+            let fits = own
+                && caps.feature == feature
+                && (feature == 0 || caps.has_numbered_features(features))
+                && reports.iter().all(|r| caps.takes_output(r.0))
+                && declares(main, reports);
+            return fits.then(|| vec![main.clone()]);
+        }
         Channel::Interrupt { reports, .. } => reports,
     };
     if !main.caps.is_the_makers_own() {
@@ -126,6 +140,21 @@ fn to_open(
         }
     }
     Some(open)
+}
+
+/// The settings of five MCHOSE keyboards are in 0001:0000, "undefined": on no page of the maker's own. It is taken only when it is alone on its interface, has 64 bytes in
+/// and out and no feature report, and nothing in it is typed or moved.
+fn is_the_named_exception(model: &Model, main: &HidCollection, all: &[HidCollection]) -> bool {
+    let caps = &main.caps;
+    let typed = |(page, first, last): &(u16, u16, u16)| is_typed(*page, *first, *last);
+    let same = all
+        .iter()
+        .filter(|c| (&c.usb, c.ids) == (&main.usb, main.ids));
+    model.family == Family::MchoseHe
+        && (caps.page, caps.usage) == (0x01, 0x00)
+        && (caps.input, caps.output, caps.feature) == (65, 65, 0)
+        && !caps.usages.iter().any(typed)
+        && same.count() == 1
 }
 
 /// Whether the longest of the listed `reports` that a collection takes is as long as it declares. Windows tells
@@ -201,6 +230,21 @@ mod bus {
                         ReportLink::open(main).map_err(error)?,
                     )
                 }
+                Channel::Commands { limit, .. } => {
+                    let main = collections.first().ok_or(HidError::Unplugged)?;
+                    Open::Commands {
+                        feature: FeatureLink::open(main).map_err(error)?,
+                        // Only one of the two passes `listed`.
+                        reports: [if main.caps.is_the_makers_own() {
+                            ReportLink::open(main)
+                        } else {
+                            ReportLink::open_undefined(main)
+                        }
+                        .map_err(error)?],
+                        limit,
+                        waiting: VecDeque::new(),
+                    }
+                }
                 Channel::Interrupt { limit, .. } => Open::Reports {
                     links: collections
                         .iter()
@@ -229,6 +273,13 @@ mod bus {
         Feature(FeatureLink),
         /// The same collection twice: for its feature reports, and for its output reports.
         Both(FeatureLink, ReportLink),
+        /// The same collection twice: for its feature reports, which ask, and for its output reports and the answers.
+        Commands {
+            feature: FeatureLink,
+            reports: [ReportLink; 1],
+            limit: Duration,
+            waiting: VecDeque<Vec<u8>>,
+        },
         /// One link for each of the collections, in their order.
         Reports {
             links: Vec<ReportLink>,
@@ -236,6 +287,19 @@ mod bus {
             /// Reports that came together with one that was given out.
             waiting: VecDeque<Vec<u8>>,
         },
+    }
+
+    /// The next report: one that came together with the last, or one that comes now. Empty when none does.
+    fn next(
+        links: &[ReportLink],
+        limit: Duration,
+        waiting: &mut VecDeque<Vec<u8>>,
+    ) -> Result<Vec<u8>, HidFailure> {
+        if let Some(report) = waiting.pop_front() {
+            return Ok(report);
+        }
+        waiting.extend(next_reports(links, limit)?);
+        Ok(waiting.pop_front().unwrap_or_default())
     }
 
     /// A feature report with its number, 0: the interface numbers no reports.
@@ -283,6 +347,19 @@ mod bus {
                     Some(ReportKind::Output) => Ok(output.write(bytes)),
                     None => Err(HidError::NotTheListedInterface),
                 },
+                // What came before is looked at: it can say that somebody else reads the device.
+                (
+                    Open::Commands {
+                        feature,
+                        reports: [link],
+                        ..
+                    },
+                    channel,
+                ) => match channel.kind_of(bytes) {
+                    Some(ReportKind::Feature) => Ok(feature.set(bytes)),
+                    Some(ReportKind::Output) => Ok(link.write(bytes)),
+                    None => Err(HidError::NotTheListedInterface),
+                },
                 (Open::Reports { links, waiting, .. }, Channel::Interrupt { .. })
                     if self.model.channel.kind_of(bytes).is_some() =>
                 {
@@ -317,13 +394,13 @@ mod bus {
                     links,
                     limit,
                     waiting,
-                } => match waiting.pop_front() {
-                    Some(report) => Ok(report),
-                    None => next_reports(links, *limit).map(|reports| {
-                        waiting.extend(reports);
-                        waiting.pop_front().unwrap_or_default()
-                    }),
-                },
+                } => next(links, *limit, waiting),
+                Open::Commands {
+                    reports,
+                    limit,
+                    waiting,
+                    ..
+                } => next(reports, *limit, waiting),
             };
             got.map_err(|e| self.failed(e))
         }
@@ -576,6 +653,68 @@ mod tests {
         model.usage = (1, 6);
         (main.caps.page, main.caps.usage) = (1, 6);
         assert_eq!(to_open(&model, &main, &[]), None);
+    }
+
+    // derived-doc: eng1n88r/wooting 7d4c6ad0, docs/protocol.md, "Interfaces": a 60HE+ declares output reports 1 to 6 and a feature report 1 of 7 bytes.
+    #[test]
+    fn a_wooting_keyboard_is_one_collection_with_its_questions_and_reports() {
+        let mut main = taking(collection(2, 1, (0xFF55, 1)), &[1, 2, 3, 4, 5, 6], 2046);
+        (main.ids.vendor, main.ids.product) = (0x31E3, 0x1320);
+        (main.caps.feature, main.caps.feature_numbers) = (8, vec![1]);
+        let mut keys = collection(0, 1, (1, 6));
+        keys.ids = main.ids;
+        let found = listed(&[keys, main.clone()]);
+        assert_eq!(paths(&found[0].1), ["path-2-1"]);
+        assert_eq!(found[0].0.model.name, "60HE+");
+        let wrong: [fn(&mut HidCollection); 5] = [
+            |c| c.caps.feature = 9,
+            |c| c.caps.feature_numbers = vec![2],
+            |c| c.caps.output = 63,
+            |c| c.caps.output_numbers = vec![1, 2],
+            |c| c.caps.page = 0x1337,
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(listed(&[other]), Vec::new(), "{at}");
+        }
+    }
+
+    // One change for each thing that must close it (`docs/input-id-audit.md`, "Magnetic keys of MCHOSE").
+    #[test]
+    fn an_mchose_keyboard_is_opened_only_when_nothing_else_is_there() {
+        let mut main = taking(collection(1, 1, (0x01, 0x00)), &[0], 64);
+        (main.ids.vendor, main.ids.product) = (0x41E4, 0x2132);
+        main.caps.input = 65;
+        main.caps.usages = vec![(0x01, 0, 0), (0xFF00, 1, 1)];
+        let found = listed(std::slice::from_ref(&main));
+        assert_eq!(paths(&found[0].1), ["path-1-1"]);
+        let mut beside = collection(1, 2, (0xFF00, 1));
+        beside.ids = main.ids;
+        assert_eq!(listed(&[main.clone(), beside]), Vec::new());
+        let wrong: [fn(&mut HidCollection); 12] = [
+            |c| c.ids.interface = 0,
+            |c| c.ids.product = 0x2133,
+            |c| c.caps.usage = 6,
+            |c| c.caps.page = 0x0C,
+            |c| c.caps.input = 33,
+            |c| c.caps.output = 33,
+            |c| c.caps.feature = 65,
+            |c| c.caps.output_numbers = vec![1],
+            |c| c.caps.usages.push((0x07, 0, 0xFF)),
+            |c| c.caps.usages.push((0x0C, 0xE2, 0xE2)),
+            |c| c.caps.usages.push((0x01, 0x30, 0x31)),
+            |c| c.caps.usages.push((0x01, 0x07, 0x07)),
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(listed(&[other]), Vec::new(), "{at}");
+        }
+        // Another maker's device in the same form stays closed.
+        let mut other = main;
+        (other.ids.vendor, other.ids.product) = (0x31E3, 0x1320);
+        assert_eq!(listed(&[other]), Vec::new());
     }
 
     #[test]

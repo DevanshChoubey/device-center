@@ -354,6 +354,9 @@ impl Buttons {
             firmware: None,
             raw,
             raw_depths: Vec::new(),
+            fixed: None,
+            rapid_needs_one: false,
+            farthest_move: None,
             stored: Vec::new(),
             name: String::new(),
         })

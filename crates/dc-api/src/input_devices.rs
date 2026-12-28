@@ -31,8 +31,8 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 use access::why_no_access;
 pub use access::{
     KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
-    SENDS_KEYS_TOO, SYSTEM_BATTERY, THROUGH_HELPER, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
-    ask_for_access, says_no_access,
+    SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER, THROUGH_HELPER_IN_CASE,
+    VIA_NO_ACCESS, ask_for_access, says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
@@ -116,7 +116,7 @@ use live::Follow;
 use macro_copies::MacroCopies;
 use macros::MacroOrder;
 use settings::{Dialogs, Read};
-use talk::exchange;
+use talk::{exchange, hear};
 
 /// How often the list of devices is read. That asks no device anything (rule D9).
 const RESCAN: Duration = Duration::from_secs(5);
@@ -278,6 +278,15 @@ enum Order {
     More(more::More),
 }
 
+/// How the service begins.
+struct Begin<'a> {
+    /// Whether devices may be opened.
+    open: bool,
+    dialogs: Dialogs,
+    /// The app's data folder, in which one Device Center takes turns with the other from the first question on.
+    data_dir: Option<&'a std::path::Path>,
+}
+
 /// The identities of the devices that have several interfaces that look alike.
 fn twins(here: &[Interface]) -> Vec<Vec<u8>> {
     let alike = |i: &&Interface| here.iter().filter(|o| o.identity == i.identity).count() > 1;
@@ -334,12 +343,18 @@ fn system() -> Result<Box<dyn InputBus>, ApiError> {
 
 impl InputDevices {
     /// Starts reading the devices of this computer. `key` is the one of [`crate::load_or_create_id_key`];
-    /// `repaint` is called on every change.
+    /// `repaint` is called on every change. In `data_dir`, the app's data folder, this takes turns with another Device Center
+    /// that runs now.
     ///
     /// # Errors
     /// [`ApiError::NotSupported`] on another system, [`ApiError::Startup`] when the thread cannot start.
-    pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
-        Self::on(system()?, key, clock, repaint, true)
+    pub fn start(
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::start_as(true, key, data_dir, clock, repaint)
     }
 
     /// As [`Self::start`], but no device is opened until [`Self::open_devices`] allows it. For a program
@@ -347,13 +362,33 @@ impl InputDevices {
     ///
     /// # Errors
     /// As [`Self::start`].
-    pub fn start_passive(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
-        Self::on(system()?, key, clock, repaint, false)
+    pub fn start_passive(
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::start_as(false, key, data_dir, clock, repaint)
+    }
+
+    fn start_as(
+        open: bool,
+        key: [u8; 32],
+        data_dir: Option<&std::path::Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let begin = Begin {
+            open,
+            dialogs: Dialogs::REAL,
+            data_dir,
+        };
+        Self::begin(system()?, key, clock, repaint, &begin)
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
     /// When its first line is `made-up settings`, the settings are the ones the recording itself describes
-    /// (`made_up.rs`), not what a real device was asked.
+    /// (`made_up.rs`), not what a real device was asked. With `no waits` before it or alone, nothing waits for the device.
     ///
     /// # Errors
     /// [`ApiError::InvalidValue`] when it is not a recording, and as [`Self::start`].
@@ -364,7 +399,7 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        let (dialogs, recording) = made_up::dialogs_for(recording);
+        let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
         Self::with(recorded(recording)?, key, clock, repaint, true, dialogs)
     }
 
@@ -379,10 +414,11 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        let (dialogs, recording) = made_up::dialogs_for(recording);
+        let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
         Self::with(recorded(recording)?, key, clock, repaint, false, dialogs)
     }
 
+    #[cfg(test)]
     fn on(
         bus: Box<dyn InputBus>,
         key: [u8; 32],
@@ -393,6 +429,7 @@ impl InputDevices {
         Self::with(bus, key, clock, repaint, open, Dialogs::REAL)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     fn with(
         bus: Box<dyn InputBus>,
         key: [u8; 32],
@@ -400,6 +437,21 @@ impl InputDevices {
         repaint: Repaint,
         open: bool,
         dialogs: Dialogs,
+    ) -> Result<Self, ApiError> {
+        let begin = Begin {
+            open,
+            dialogs,
+            data_dir: None,
+        };
+        Self::begin(bus, key, clock, repaint, &begin)
+    }
+
+    fn begin(
+        bus: Box<dyn InputBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        begin: &Begin<'_>,
     ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
@@ -417,6 +469,9 @@ impl InputDevices {
             stop: AtomicBool::new(false),
             repaint,
         });
+        if let Some(dir) = begin.data_dir {
+            shared.take_turns_in(dir);
+        }
         let (orders, inbox) = sync_channel(REQUESTS);
         let worker = Worker {
             bus,
@@ -424,17 +479,21 @@ impl InputDevices {
             clock,
             shared: Arc::clone(&shared),
             known: Vec::new(),
-            open,
-            dialogs,
+            open: begin.open,
+            dialogs: begin.dialogs,
             changes: BTreeMap::new(),
             follow: None,
             trial: None,
+            turn: None,
         };
-        #[cfg(test)]
-        let quick = talk::QUICK.get();
+        #[cfg(any(test, feature = "testing"))]
+        let (quick, patient) = (talk::QUICK.get(), talk::PATIENT.get());
         let run = move || {
-            #[cfg(test)]
-            talk::QUICK.set(quick);
+            #[cfg(any(test, feature = "testing"))]
+            {
+                talk::QUICK.set(quick);
+                talk::PATIENT.set(patient);
+            }
             worker.run(&inbox);
         };
         let thread = std::thread::Builder::new()
@@ -665,6 +724,8 @@ struct Worker {
     follow: Option<Follow>,
     /// The trial that waits for the person.
     trial: Option<trials::Going>,
+    /// The turn that the order that is done now holds, for a device that needs one (`turns.rs`).
+    turn: Option<turns::Turn>,
 }
 
 impl Worker {
@@ -675,7 +736,7 @@ impl Worker {
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
             // A test that needs no waits says itself when to look.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             let rest = if talk::QUICK.get() {
                 Duration::from_mins(60)
             } else {
@@ -693,14 +754,18 @@ impl Worker {
                 match inbox.recv_timeout(wait) {
                     Ok(order) => {
                         self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
-                        if self.serve(order) {
+                        let look_again = self.serve(order);
+                        self.turn = None;
+                        if look_again {
                             break;
                         }
                     }
                     // The batteries come before a look at the open page.
                     Err(RecvTimeoutError::Timeout) if wait == left => break,
                     Err(RecvTimeoutError::Timeout) => {
-                        if self.look() {
+                        let ask_batteries = self.look();
+                        self.turn = None;
+                        if ask_batteries {
                             break;
                         }
                     }
@@ -880,6 +945,8 @@ impl Worker {
 
     /// Asks the devices whose time has come, or every one.
     fn ask_due(&mut self, all: bool) {
+        // Another Device Center is waited for once, not by each keyboard.
+        let mut busy: Option<ApiError> = None;
         for known in self.known.iter_mut().filter(|k| k.plugged) {
             if self.shared.stop.load(Ordering::Relaxed) {
                 return;
@@ -890,6 +957,23 @@ impl Worker {
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
+                let model = known.interface.model;
+                let turn = match busy.take() {
+                    Some(error) if turns::needs_a_turn(model) => Err(error),
+                    still => {
+                        busy = still;
+                        self.shared.turn_to_ask(model)
+                    }
+                };
+                let _turn = match turn {
+                    Ok(turn) => turn,
+                    Err(error) => {
+                        known.not_asked(&error, &self.key, &self.clock);
+                        self.shared.publish(known);
+                        busy = Some(error);
+                        continue;
+                    }
+                };
                 known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
             }
             self.shared.publish(known);
@@ -939,6 +1023,10 @@ mod tests_depth;
 #[cfg(test)]
 mod tests_extras;
 #[cfg(test)]
+mod tests_hall;
+#[cfg(test)]
+mod tests_huntsman;
+#[cfg(test)]
 mod tests_jobs;
 #[cfg(test)]
 mod tests_keys;
@@ -970,3 +1058,5 @@ mod tests_unread;
 mod tests_via;
 #[cfg(test)]
 mod tests_walk;
+#[cfg(test)]
+mod tests_wooting;

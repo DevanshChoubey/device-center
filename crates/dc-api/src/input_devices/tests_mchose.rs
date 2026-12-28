@@ -156,6 +156,7 @@ fn rig(product: u16) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let clock = Clock::fixed(Timestamp::from_millis(0));
     let bus = Box::new(mouse.clone());
+    talk::QUICK.set(true);
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     service.keep_backups_in(dir.path());
     service.listed().wait().unwrap();
@@ -324,6 +325,7 @@ impl InputBus for Shut {
 #[cfg(not(windows))]
 fn a_mouse_whose_interface_nobody_has_shown_says_so_and_a_report_shows_it() {
     let clock = Clock::fixed(Timestamp::from_millis(0));
+    talk::QUICK.set(true);
     let service = InputDevices::on(Box::new(Shut), [7; 32], clock, Arc::new(|| {}), true).unwrap();
     service.listed().wait().unwrap();
     let one = service.snapshots().remove(0);

@@ -227,6 +227,13 @@ impl InputBus for HidrawInput {
         }
     }
 
+    fn may_open(&self, interface: &Interface) -> Result<(), HidError> {
+        let both = rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK;
+        // Nobody else's either: a sandbox does not show the node at all.
+        rustix::fs::access(self.dev.join(&interface.node), both)
+            .map_err(|_| HidError::PermissionDenied)
+    }
+
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
         if interface.model.plug == Plug::Bluetooth {
             return BluetoothInput::at(&self.sys).open(interface);
@@ -296,7 +303,12 @@ impl InputLink for Node {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
-            ReportKind::Feature if matches!(self.channel, Channel::Numbered(_)) => {
+            ReportKind::Feature
+                if matches!(
+                    self.channel,
+                    Channel::Numbered(_) | Channel::Commands { .. }
+                ) =>
+            {
                 self.asked = bytes.first().copied().unwrap_or(0);
                 dc_transport_linux::set_feature(&self.file, bytes).map_err(|e| failure(&e))?;
                 Ok(())
@@ -307,6 +319,10 @@ impl InputLink for Node {
                 report.extend_from_slice(bytes);
                 dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
                 Ok(())
+            }
+            // What came before is looked at: it can say that somebody else reads the device, and then nothing is sent.
+            ReportKind::Output if matches!(self.channel, Channel::Commands { .. }) => {
+                write_report(&mut self.file, bytes)
             }
             ReportKind::Output => {
                 // What came before the question answers somebody else.
@@ -343,10 +359,9 @@ impl InputLink for Node {
                 report.truncate(got);
                 Ok(report)
             }
-            Channel::Interrupt { reports, limit } => Ok(answer_with_number(
-                reports,
-                next_report(&mut self.file, limit)?,
-            )),
+            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => Ok(
+                answer_with_number(reports, next_report(&mut self.file, limit)?),
+            ),
         }
     }
 }
@@ -505,6 +520,94 @@ mod tests {
         let dir = mchose(0x1001, &[&keys[..], MCHOSE].concat());
         let bus = HidrawInput::at(dir.path(), dir.path());
         assert_eq!(bus.interfaces().unwrap(), []);
+    }
+
+    /// The settings of a Wooting 60HE+: `FF55:0001`, output reports 1 to 6 and a feature report 1 of 7 bytes. derived-doc:
+    /// eng1n88r/wooting 7d4c6ad0, `docs/protocol.md`, "Interfaces".
+    fn wooting() -> Vec<u8> {
+        let mut out = vec![0x06, 0x55, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08];
+        for (number, length) in [
+            (1, 32_u16),
+            (2, 62),
+            (3, 254),
+            (4, 510),
+            (5, 1022),
+            (6, 2046),
+        ] {
+            let [low, high] = length.to_le_bytes();
+            out.extend([0x85, number, 0x96, low, high, 0x09, 0x01, 0x91, 0x02]);
+        }
+        out.extend([0x85, 1, 0x95, 7, 0x09, 0x02, 0xB1, 0x02, 0xC0]);
+        out
+    }
+
+    fn of_wooting(descriptor: &[u8]) -> tempfile::TempDir {
+        let dir = mchose(0x1001, descriptor);
+        let hid = fs::canonicalize(dir.path().join("class/hidraw/hidraw0/device")).unwrap();
+        let id = "HID_ID=0003:000031E3:00001320\n";
+        fs::write(hid.join("uevent"), id).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_wooting_keyboard_is_found_only_without_keys_beside_its_settings() {
+        let dir = of_wooting(&wooting());
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let found = bus.interfaces().unwrap().remove(0);
+        assert_eq!(found.model.name, "60HE+");
+        assert_eq!(bus.may_open(&found), Ok(()));
+        // Whether it may be opened is seen without opening it.
+        fs::remove_file(dir.path().join("hidraw0")).unwrap();
+        assert_eq!(bus.may_open(&found), Err(HidError::PermissionDenied));
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        let dir = of_wooting(&[&keys[..], &wooting()].concat());
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        assert_eq!(bus.interfaces().unwrap(), []);
+    }
+
+    // Its page is no maker's, so everything in its descriptor counts (`dc_protocol`, `input/mchose_he`).
+    #[test]
+    fn an_mchose_keyboard_is_found_only_on_its_interface_with_nothing_else() {
+        let its = [
+            0x05, 0x01, 0x09, 0x00, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x00, 0x81, 0x02,
+            0x09, 0x00, 0x91, 0x02, 0xC0,
+        ];
+        let found = |descriptor: &[u8], number: &str| {
+            let dir = mchose(0x3024, descriptor);
+            let interface = dir.path().join("devices/usb1/1-4/1-4:1.2");
+            fs::write(interface.join("bInterfaceNumber"), number).unwrap();
+            let bus = HidrawInput::at(dir.path(), dir.path());
+            let found = bus.interfaces().unwrap();
+            found.first().map(|i| (i.model.name, bus.may_open(i)))
+        };
+        assert_eq!(found(&its, "01\n"), Some(("Ace 68 V2 III", Ok(()))));
+        assert_eq!(found(&its, "00\n"), None);
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        assert_eq!(found(&[&its[..], &keys].concat(), "01\n"), None);
+    }
+
+    // It can be the answer to another program's question, and then nothing may be sent: so the conversation has to see it.
+    #[test]
+    fn what_comes_before_a_change_of_a_wooting_keyboard_is_not_dropped() {
+        use std::io::{Read as _, Write as _};
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let model = find(0x31E3, 0x1320).unwrap();
+        let mut node = Node {
+            file: File::from(std::os::fd::OwnedFd::from(ours)),
+            channel: model.channel,
+            asked: 0,
+        };
+        theirs.write_all(&[3, 0xD1, 0xDA, 0x4A]).unwrap();
+        let mut change = vec![1, 0xD1, 0xDA, 0x15, 1];
+        change.resize(33, 0);
+        let frame = Frame::new(Family::Wooting, change.clone()).unwrap();
+        node.send(&frame).unwrap();
+        assert_eq!(node.fetch(), Ok(vec![3, 0xD1, 0xDA, 0x4A]));
+        assert_eq!(node.fetch(), Ok(Vec::new()));
+        let mut sent = vec![0; 33];
+        theirs.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, change);
     }
 
     /// Whether the one interface is listed, and if so whether the system reads its battery.

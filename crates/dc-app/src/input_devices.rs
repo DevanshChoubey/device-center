@@ -166,7 +166,7 @@ impl Services {
                 None
             }
         };
-        let devices = InputDevices::start(key, clock, repaint)?;
+        let devices = InputDevices::start(key, data_dir, clock, repaint)?;
         if let Some(dir) = data_dir {
             devices.keep_backups_in(dir);
         }
@@ -448,6 +448,21 @@ struct Reads {
     waits: Option<Answer<()>>,
     /// When it was last asked for.
     asked: Option<Instant>,
+}
+
+impl Open {
+    /// Whether the keys are read now: every minute on their own pages, and also on the page of the device while they could not be read. Once
+    /// they were, it only leads there.
+    fn keys_are_due(
+        &self,
+        on_keys: bool,
+        ended: Option<&Result<(), ApiError>>,
+        now: Instant,
+    ) -> bool {
+        // One whose keys are not known is not asked again.
+        let failed = matches!(ended, Some(Err(e)) if !matches!(e, ApiError::NotSupported { .. }));
+        self.keys.left(now).is_none() && (on_keys || self.keys.asked.is_none() || failed)
+    }
 }
 
 impl Reads {
@@ -963,11 +978,12 @@ impl InputHub {
             Some(Part::Settings) | None => false,
         };
         let (settings, keys) = (open.settings.left(now), open.keys.left(now));
+        let keys_due = open.keys_are_due(on_keys, self.keys_read.get(&id), now);
         if !on_keys && settings.is_none() {
             open.settings.asked = Some(now);
             open.settings.waits = Some(service.read(id));
             None
-        } else if keys.is_none() && (on_keys || open.keys.asked.is_none()) {
+        } else if keys_due {
             open.keys.asked = Some(now);
             open.keys.waits = Some(service.read_keys(id));
             Some(A_MOMENT)
@@ -1107,5 +1123,45 @@ impl InputHub {
             changed = true;
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Seen in the built app: another Device Center had the keyboard when its page was opened. "Not read" stayed there, and the row of the depths
+    // never came, until the page of the keys was opened.
+    #[test]
+    fn keys_that_could_not_be_read_are_tried_again_from_the_page_of_the_device_too() {
+        let then = Instant::now();
+        let open = Open {
+            id: DeviceId::from_bytes([1; 16]),
+            on: true,
+            settings: Reads::default(),
+            keys: Reads {
+                asked: Some(then),
+                waits: None,
+            },
+            macros: Reads::default(),
+        };
+        let soon = then + Duration::from_secs(5);
+        let later = then + READ_AGAIN;
+        let failed = Err(ApiError::Refused { reason: "busy" });
+        let never = Err(ApiError::NotSupported { reason: "none" });
+        for (ended, on_keys, now, due) in [
+            (&failed, false, soon, false),
+            (&failed, false, later, true),
+            (&failed, true, later, true),
+            (&Ok(()), false, later, false),
+            (&Ok(()), true, later, true),
+            (&never, false, later, false),
+        ] {
+            assert_eq!(
+                open.keys_are_due(on_keys, Some(ended), now),
+                due,
+                "{ended:?} {on_keys}"
+            );
+        }
     }
 }

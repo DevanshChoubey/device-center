@@ -45,12 +45,22 @@ pub struct Descriptor {
     pub outputs: Vec<OutputReport>,
     /// The feature reports, in the order they first appear.
     pub features: Vec<OutputReport>,
+    /// The input reports, in the order they first appear.
+    pub inputs: Vec<OutputReport>,
+    /// Whether any collection or report in it is for what is typed or moved ([`is_typed`]).
+    typed: bool,
     /// Each usage page that has something in a report, in, out or feature, with the id of that report. The page of the collection
     /// around it counts, too.
     pages: Vec<(u8, u16)>,
 }
 
 impl Descriptor {
+    /// Whether anything in it, in a collection of any depth or in a report, is for what is typed or moved ([`is_typed`]).
+    #[must_use]
+    pub fn has_typed(&self) -> bool {
+        self.typed
+    }
+
     /// Whether everything in the reports `id`, in, out and feature, is on pages from `first` on, and there is such a report.
     #[must_use]
     pub fn has_only_pages_from(&self, id: u8, first: u16) -> bool {
@@ -59,10 +69,28 @@ impl Descriptor {
     }
 }
 
+/// Whether a usage from `first` to `last` on this page is a key, a button, a movement, or a control of the system or of what plays: something that a
+/// person types or moves.
+///
+/// derived-doc: USB-IF, HID Usage Tables 1.5 (<https://usb.org/document-library/hid-usage-tables-15>): pages 01 (Generic Desktop), 07 (Keyboard/Keypad),
+/// 09 (Button), 0C (Consumer), 0D (Digitizers), and FFFF ranges are not used.
+#[must_use]
+pub fn is_typed(page: u16, first: u16, last: u16) -> bool {
+    // Pointer, mouse, joystick, gamepad, keyboard, keypad and the like; axes, wheels and pads; power, sleep and other system keys.
+    const DESKTOP: [(u16, u16); 3] = [(0x01, 0x0F), (0x30, 0x4B), (0x80, 0xCF)];
+    match page {
+        0x01 => DESKTOP
+            .iter()
+            .any(|(from, to)| first <= *to && last >= *from),
+        0x07 | 0x09 | 0x0C | 0x0D => true,
+        _ => false,
+    }
+}
+
 /// Linux refuses a longer descriptor (`HID_MAX_DESCRIPTOR_SIZE`).
 const MAX_DESCRIPTOR: usize = 4096;
-/// The longest report we would ever build.
-const MAX_REPORT_BITS: u32 = 8 * 1024;
+/// The longest report we would ever build: a Wooting keyboard has one of 2046 bytes.
+const MAX_REPORT_BITS: u32 = 8 * 4096;
 
 #[derive(Clone, Copy, Default)]
 struct Globals {
@@ -70,6 +98,32 @@ struct Globals {
     size: u32,
     count: u32,
     id: u8,
+}
+
+/// The usages since the last main item: the page of each, if it names one, and its number. Each is one usage, or the first or last of several.
+#[derive(Default)]
+struct Usages(Vec<(Option<u16>, u16)>);
+
+impl Usages {
+    /// Takes in an item. At a main item: whether what it has is typed or moved. A page that came after a usage counts for it, too (6.2.2.8).
+    fn take(&mut self, item: u8, value: u32, page: u16) -> bool {
+        match item {
+            0x08 | 0x18 | 0x28 => {
+                let number = u16::try_from(value & 0xFFFF).unwrap_or(0);
+                self.0.push((page_of(value), number));
+                false
+            }
+            0x80 | 0x90 | 0xA0 | 0xB0 => {
+                // Between the first and the last of several can be any.
+                let lowest = self.0.iter().map(|u| u.1).min().unwrap_or(0);
+                let typed =
+                    |(own, last): (Option<u16>, u16)| is_typed(own.unwrap_or(page), lowest, last);
+                let any = self.0.drain(..).any(typed);
+                any || is_typed(page, 0, 0)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Reads `bytes`. `None` for a descriptor that is cut short, too long or not balanced: such an
@@ -85,6 +139,7 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
     let mut usage: Option<u32> = None;
     // The pages that usages name themselves, since the last main item.
     let mut named: Vec<u16> = Vec::new();
+    let mut usages = Usages::default();
     let mut depth = 0u32;
     let mut rest = bytes;
     while let Some((&prefix, after)) = rest.split_first() {
@@ -108,6 +163,7 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
         if let (0x08 | 0x18 | 0x28, Some(own)) = (prefix & 0xFC, page_of(value)) {
             named.push(own);
         }
+        out.typed |= usages.take(prefix & 0xFC, value, g.page);
         // An input, output or feature report: the page of its usages, their own ones, and that of the collection.
         if let 0x80 | 0x90 | 0xB0 = prefix & 0xFC {
             let around = out.collections.last().map_or(0, |c| c.page);
@@ -143,16 +199,10 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
                 usage = None;
                 named.clear();
             }
-            0x90 => {
-                add_output(&mut out.outputs, g)?;
+            tag @ (0x80 | 0x90 | 0xB0) => {
+                add_report(&mut out, tag, g)?;
                 usage = None;
             }
-            0xB0 => {
-                add_output(&mut out.features, g)?;
-                usage = None;
-            }
-            // Input reports end the local items too.
-            0x80 => usage = None,
             _ => {}
         }
     }
@@ -169,6 +219,18 @@ fn collection(page: u16, usage: Option<u32>) -> Collection {
     Collection {
         page: page_of(usage).unwrap_or(page),
         usage: u16::try_from(usage & 0xFFFF).unwrap_or(0),
+    }
+}
+
+/// Adds what a main item puts into a report. Nothing is built from an input report, so its length closes nothing.
+fn add_report(out: &mut Descriptor, tag: u8, g: Globals) -> Option<()> {
+    match tag {
+        0x80 => {
+            let _ = add_output(&mut out.inputs, g);
+            Some(())
+        }
+        0x90 => add_output(&mut out.outputs, g),
+        _ => add_output(&mut out.features, g),
     }
 }
 
@@ -219,6 +281,34 @@ mod tests {
         let lengths: Vec<_> = d.outputs.iter().map(|o| (o.id, o.len())).collect();
         assert_eq!(lengths, [(0x11, 19), (0x10, 6)]);
         assert!(!d.outputs[0].is_empty());
+    }
+
+    // derived-doc: as above, and HID Usage Tables 1.5 for the numbers. The one collection is 0001:0000, "undefined", with 64 bytes in and out.
+    #[test]
+    fn a_key_or_a_movement_is_seen_wherever_it_stands() {
+        let around = |inside: &[u8]| {
+            let head = [0x05, 0x01, 0x09, 0x00, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40];
+            let reports = [0x09, 0x00, 0x81, 0x02, 0x09, 0x00, 0x91, 0x02];
+            parse(&[&head[..], inside, &reports, &[0xC0]].concat()).unwrap()
+        };
+        let plain = around(&[]);
+        assert!(!plain.has_typed());
+        assert_eq!((plain.inputs[0].id, plain.inputs[0].len()), (0, 64));
+        assert!(!around(&[0x06, 0x00, 0xFF, 0x09, 0x02, 0x81, 0x02, 0x05, 0x01]).has_typed());
+        for typed in [
+            // A keyboard inside; keys, keys without a usage, media keys, buttons; an axis; from below to above a wheel; a page named by the usage.
+            &[0x09, 0x06, 0xA1, 0x02, 0xC0][..],
+            &[0x05, 0x07, 0x19, 0x00, 0x29, 0xFF, 0x81, 0x00, 0x05, 0x01],
+            &[0x05, 0x07, 0x81, 0x00, 0x05, 0x01],
+            &[0x05, 0x0C, 0x09, 0xE2, 0x81, 0x00, 0x05, 0x01],
+            &[0x05, 0x09, 0x09, 0x01, 0x91, 0x00, 0x05, 0x01],
+            &[0x09, 0x30, 0x81, 0x06],
+            &[0x19, 0x20, 0x29, 0x7F, 0x81, 0x06],
+            &[0x0B, 0x04, 0x00, 0x07, 0x00, 0x81, 0x06],
+        ] {
+            assert!(around(typed).has_typed(), "{typed:02X?}");
+        }
+        assert!(parse(TWO).unwrap().has_typed());
     }
 
     // derived-doc: as above. No report id item: the one report has id 0.

@@ -8,7 +8,10 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Family, Model, Plug, atk, keys_not_known, logitech, sends_keys_too};
+use dc_protocol::input::{
+    Family, Model, Plug, atk, keys_not_known, logitech, rule_comes_along, sends_keys_too,
+    tells_how_deep,
+};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -46,9 +49,11 @@ const LOGITECH: u16 = 0x046D;
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
 /// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
 /// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
-/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along.
+/// An MCHOSE mouse gets one only when a source shows that nothing typed comes along. A magnetic keyboard of Wooting, MCHOSE or Razer gets none: every program that may open it
+/// can see how deep each key is, and so what is typed. The person can install one for theirs. Those that a release opened already stay ([`rule_comes_along`]).
 fn models() -> impl Iterator<Item = &'static Model> {
-    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m))
+    dc_protocol::input::models()
+        .filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m) && rule_comes_along(m))
 }
 
 /// The interface that gets access.
@@ -199,6 +204,34 @@ fn no_rule_is_for_an_interface_that_a_mouse_types_on() {
             model.vendor, model.product
         );
         assert!(!rules.contains(&ids), "{}", model.name);
+    }
+}
+
+// Every program that may open such a keyboard can see how deep each key is, and so what is typed. What version 0.1.30 opened stays for now.
+#[test]
+fn no_rule_is_for_a_keyboard_that_can_tell_how_deep_its_keys_are() {
+    let rules = rules().to_lowercase();
+    let mut without = BTreeSet::new();
+    let mut released = BTreeSet::new();
+    for model in dc_protocol::input::models().filter(|m| tells_how_deep(m)) {
+        let id = format!(
+            r#"attrs{{idvendor}}=="{:04x}", attrs{{idproduct}}=="{:04x}""#,
+            model.vendor, model.product
+        );
+        assert_eq!(rules.contains(&id), rule_comes_along(model), "{id}");
+        let list = if rule_comes_along(model) {
+            &mut released
+        } else {
+            &mut without
+        };
+        list.insert(model.maker);
+    }
+    for maker in ["Wooting", "MCHOSE", "Razer"] {
+        assert!(without.contains(maker), "{maker}: {without:?}");
+    }
+    assert!(!released.contains("Wooting") && !released.contains("MCHOSE"));
+    for vendor in ["31e3", "41e4"] {
+        assert!(!rules.contains(vendor), "{vendor}");
     }
 }
 

@@ -86,7 +86,10 @@ pub(crate) struct Mouse {
 pub(crate) fn mouse(ids: (u16, u16)) -> Option<Mouse> {
     let model = find(ids.0, ids.1)?;
     let maker = MAKERS.iter().find(|m| m.family == model.family)?;
-    let one_way = !matches!(model.channel, Channel::Both { .. });
+    let one_way = !matches!(
+        model.channel,
+        Channel::Both { .. } | Channel::Commands { .. }
+    );
     let mouse = model.kind == Kind::Mouse && maker.why_a_mouse(model).is_some();
     (mouse && one_way && through_helper(model)).then_some(Mouse { model, maker })
 }
@@ -112,7 +115,8 @@ impl Mouse {
     pub(crate) fn numbers(self) -> impl Iterator<Item = u8> {
         let (takes, answers): (&[_], &[_]) = match self.model.channel {
             Channel::Interrupt { reports, .. } => (reports, self.maker.answers),
-            Channel::Numbered(reports) => (reports, &[]),
+            // No mouse has the second kind.
+            Channel::Numbered(reports) | Channel::Commands { reports, .. } => (reports, &[]),
             // The reports of such an interface have no number.
             Channel::Feature(_) | Channel::Both { .. } => (&[(0, 0)], &[]),
         };

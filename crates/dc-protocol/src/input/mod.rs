@@ -20,6 +20,7 @@ pub mod keys;
 pub mod logitech;
 pub mod macros;
 pub mod mchose;
+pub mod mchose_he;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -28,6 +29,7 @@ pub mod trial;
 pub mod unread;
 pub mod unstored;
 pub mod via;
+pub mod wooting;
 
 pub use guard::Frame;
 
@@ -63,6 +65,10 @@ pub enum Family {
     Atk,
     /// MCHOSE mice ([`mchose`]).
     Mchose,
+    /// Wooting keyboards with the ARM firmware ([`wooting`]).
+    Wooting,
+    /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
+    MchoseHe,
 }
 
 /// How it is connected.
@@ -103,6 +109,16 @@ pub enum Channel {
     /// Numbered feature reports: number, and length without it. A [`Frame`] and an answer start with the number. The
     /// answer is read with the number of the report that was last sent.
     Numbered(&'static [(u8, usize)]),
+    /// Short numbered feature reports for questions, and numbered output reports for changes; the answers are input reports. A [`Frame`] and an answer
+    /// start with the number. Only for a collection of the maker's own usage page, as with [`Channel::Interrupt`].
+    Commands {
+        /// The length of the feature report with its number, 0 where there is none. No output report is as long.
+        feature: usize,
+        /// The output and input reports: number, and length without it.
+        reports: &'static [(u8, usize)],
+        /// The longest wait for an answer. Without one the conversation gets an empty answer.
+        limit: Duration,
+    },
 }
 
 /// The kinds of report that are sent.
@@ -129,6 +145,12 @@ impl Channel {
                 feature,
                 output: length,
             } => (bytes.len() == feature, output(0, length)),
+            Self::Commands {
+                feature, reports, ..
+            } => (
+                feature > 0 && bytes.len() == feature && bytes.first() == Some(&1),
+                reports.iter().any(|r| output(r.0, r.1)),
+            ),
         };
         match (feature, output) {
             (true, false) => Some(ReportKind::Feature),
@@ -252,6 +274,8 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(corsair::nxp::MODELS)
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
+        .chain(wooting::MODELS)
+        .chain(mchose_he::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -274,7 +298,9 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::CorsairNxp
             | Family::Via
             | Family::Atk
-            | Family::Mchose,
+            | Family::Mchose
+            | Family::Wooting
+            | Family::MchoseHe,
             _,
         ) => None,
     }
@@ -285,7 +311,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
-        Family::Via | Family::CorsairNxp => false,
+        Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
         Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
@@ -313,7 +339,9 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -330,7 +358,9 @@ pub fn through_helper(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
 }
 
@@ -347,8 +377,56 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Wooting
+        | Family::MchoseHe => false,
     }
+}
+
+/// Whether nothing is asked of `model` to see that it is there, so that it is not opened for that either. Every program that has such a keyboard open can
+/// get what another one asked it: how deep each key is.
+#[must_use]
+pub fn opened_only_for_settings(model: &Model) -> bool {
+    matches!(model.family, Family::Wooting | Family::MchoseHe)
+}
+
+/// Whether every program that may open the interface with the settings of `model` can ask there how deep each key is now, and so see what is typed. Device
+/// Center never asks that. Where a source names the command: [`Family::Wooting`] `49` and `4A`, [`Family::MchoseHe`] the debug mode, Razer `02/9C`,
+/// `RongYuan` `E5` with table FE. The keyboards of VIA have words of their own in the app.
+#[must_use]
+pub fn tells_how_deep(model: &Model) -> bool {
+    match model.family {
+        Family::Wooting | Family::MchoseHe => true,
+        Family::Razer => razer::hall::is(model),
+        Family::RongYuan => model.kind == Kind::Keyboard,
+        Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Mchose => false,
+    }
+}
+
+/// Whether the rules for Linux that come with Device Center may have `model`: not one that [`tells_how_deep`] its keys are, unless a release opened it before
+/// that was known. Taking those away again would break what works, and is for the owner to decide (2026-12-27).
+#[must_use]
+pub fn rule_comes_along(model: &Model) -> bool {
+    let released = match model.family {
+        Family::Razer => razer::hall::rule_was_released(model),
+        Family::RongYuan => true,
+        Family::Wooting
+        | Family::MchoseHe
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Mchose => false,
+    };
+    released || !tells_how_deep(model)
 }
 
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
@@ -364,7 +442,9 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
-        | Family::Mchose => ask(model),
+        | Family::Mchose
+        | Family::Wooting
+        | Family::MchoseHe => ask(model),
     }
 }
 
@@ -381,7 +461,9 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => None,
+        | Family::Mchose
+        | Family::Wooting
+        | Family::MchoseHe => None,
     }
 }
 
@@ -398,6 +480,8 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Via => Box::new(via::Battery::new()),
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
+        Family::Wooting => Box::new(wooting::Battery),
+        Family::MchoseHe => Box::new(mchose_he::Battery),
     }
 }
 

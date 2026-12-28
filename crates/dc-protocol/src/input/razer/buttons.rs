@@ -103,6 +103,30 @@ pub(in crate::input) fn place(layout: Layout, key: &RawKey) -> KeyPosition {
     of_layout(layout).map_or_else(|| key.position.into(), |m| m.place(key))
 }
 
+/// The numbers of the keys of the model with this product id, in the order they are asked.
+pub(super) fn numbers_of(product: u16) -> Vec<u8> {
+    let known = known_ones().find(|m| m.products.contains(&product));
+    known.map_or_else(Vec::new, |m| m.buttons.iter().map(|b| b.0).collect())
+}
+
+#[cfg(test)]
+pub(super) fn name_of(product: u16, number: u8) -> Option<&'static str> {
+    let known = known_ones().find(|m| m.products.contains(&product))?;
+    known.buttons.iter().find(|b| b.0 == number).map(|b| b.1)
+}
+
+/// Whether these are the keys of the model with this product id, each once.
+pub(in crate::input) fn has_every_key(product: u16, keys: &[RawKey]) -> bool {
+    let have = keys.iter().map(|k| (k.layer, k.position));
+    have.eq(numbers_of(product).into_iter().map(|n| (NORMAL, n)))
+}
+
+/// What the backups of a keyboard are called of which only is changed how its keys react.
+pub(super) fn hall_layout(product: u16) -> Option<Layout> {
+    let known = known_ones().find(|m| m.products.contains(&product))?;
+    Some(Layout::Razer(*known.products.first()?))
+}
+
 /// What the backups of `model` are called; `None` when none of its buttons is changed.
 #[must_use]
 pub fn layout(model: &Model) -> Option<Layout> {
@@ -293,7 +317,9 @@ pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
             } else {
                 ones.any(|k| k.can_change(position)) && can_write_key(*block)
             };
-            stored(profile) && layer == NORMAL && allowed && built
+            // What a key does now is asked of those whose keys are only shown, and never set.
+            let now = id == GET_KEY && profile == LIVE;
+            (stored(profile) || now) && layer == NORMAL && allowed && built
         }
         _ => false,
     };
@@ -459,6 +485,9 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         kept: true,
         raw: raw.to_vec(),
         raw_depths: Vec::new(),
+        fixed: None,
+        rapid_needs_one: false,
+        farthest_move: None,
         stored: Vec::new(),
         name: String::new(),
     }
@@ -607,6 +636,11 @@ impl Buttons {
         let there = |(_, place): &(usize, (u8, u8))| !self.found.missing.contains(place);
         let mut places = self.places().enumerate().skip(from);
         places.find(there).map(|(index, _)| index)
+    }
+
+    /// The numbers of the keys it asks for.
+    pub(super) fn numbers(&self) -> Vec<u8> {
+        self.mouse.buttons.iter().map(|b| b.0).collect()
     }
 
     pub(in crate::input) fn read(model: &'static Model) -> Option<Self> {

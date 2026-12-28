@@ -422,7 +422,7 @@ pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
     };
     Some(if keys.other_keys.is_some() {
         "The keyboard can be using another profile".to_owned()
-    } else if keys.offers.iter().all(|o| o.read_only.is_some()) {
+    } else if keys.fixed.is_some() || keys.offers.iter().all(|o| o.read_only.is_some()) {
         "They can't be changed here".to_owned()
     } else if keys.older.is_empty() {
         count(keys.changed.len()).text
@@ -489,7 +489,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
                 || "how deep it goes now is not known".to_owned(),
                 |d| format!("still {}", still_is(*change, *d)),
             );
-            format!("{}: {still}", told.named(*position))
+            format!("{}: {still}", told.switch(*position))
         }
     })
 }
@@ -685,6 +685,12 @@ impl<'a> Told<'a> {
         self.keys.depths.iter().find(|d| d.position == position)
     }
 
+    /// Whether the originals can be put back of what `differs` from them. After a change that was cut off also of what does not: it
+    /// may not be in effect, and that settles it.
+    fn can_go_back(&self, differs: bool) -> bool {
+        self.enabled && self.keys.has_backup && (differs || self.keys.cut_off)
+    }
+
     /// "Put every original back".
     fn back_all(&self) -> (bool, String) {
         let (n, part) = (all_changed(self.keys), part(self.s));
@@ -695,7 +701,12 @@ impl<'a> Told<'a> {
             (n, None) if let Some(settings) = &settings => {
                 format!("Changed: {}, {settings}", some(n, part))
             }
+            (0, _) if self.keys.cut_off => "The last change was cut off".to_owned(),
             (0, _) => count(0).text,
+            (1, Some(_)) => format!(
+                "{} changed: what it does, or how deep it goes",
+                some(1, part)
+            ),
             (n, Some(_)) => {
                 format!(
                     "{} changed: what they do, or how deep they go",
@@ -704,10 +715,7 @@ impl<'a> Told<'a> {
             }
             (n, None) => format!("{} changed", some(n, part)),
         };
-        (
-            self.enabled && self.keys.has_backup && (n > 0 || settings.is_some()),
-            sub,
-        )
+        (self.can_go_back(n > 0 || settings.is_some()), sub)
     }
 
     fn does(&self, position: KeyPosition) -> Option<KeyAction> {
@@ -785,6 +793,12 @@ impl<'a> Told<'a> {
         offer.map_or_else(|| format!("{} {}", part(self.s), position.0), named)
     }
 
+    /// The same for what a key's switch does, which is one for all layers: its name without one.
+    fn switch(&self, position: KeyPosition) -> String {
+        let offer = self.keys.offers.iter().find(|o| o.position == position);
+        offer.map_or_else(|| self.named(position), names::plain_name)
+    }
+
     fn view(
         &self,
         title: &'static str,
@@ -793,8 +807,14 @@ impl<'a> Told<'a> {
         now: &Now,
     ) -> KeysView {
         let (it, part) = (word(self.s), part(self.s));
-        let fixed = self.keys.offers.iter().all(|o| o.read_only.is_some());
-        let (layers, offers) = layer(&self.keys.offers, opened);
+        let mut all = self.keys.offers.clone();
+        if let Some(why) = self.keys.fixed {
+            for offer in &mut all {
+                offer.read_only = Some(why.to_owned());
+            }
+        }
+        let fixed = all.iter().all(|o| o.read_only.is_some());
+        let (layers, offers) = layer(&all, opened);
         let drawing = drawing(self.s, &offers);
         let (line, retry) = self.line();
         let footnote = if self.old {
@@ -982,7 +1002,7 @@ impl<'a> Told<'a> {
             KeyRequest::Job(position, change) => self.say_job(position, change),
             KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
-                let key = self.named(position);
+                let key = self.switch(position);
                 match change {
                     DepthChange::To(depth) => format!("{key} at {}", mm(depth)),
                     DepthChange::Rapid(true) => format!("rapid trigger of {key}"),
@@ -1011,6 +1031,23 @@ impl<'a> Told<'a> {
 
     /// The line about the last change, and what "Try again" asks for.
     fn line(&self) -> (WriteLine, Option<KeyRequest>) {
+        let (line, again) = self.last_change();
+        let Some(why) = self.s.read_by_another().map(sentence) else {
+            return (line, again);
+        };
+        let line = match line {
+            WriteLine::None => WriteLine::Refused(why),
+            WriteLine::NotConfirmed { text } => WriteLine::NotConfirmed {
+                text: format!("{text} {why}"),
+            },
+            // It says why itself, or is about something else.
+            WriteLine::Waiting(_) | WriteLine::Refused(_) | WriteLine::NotOffered(_) => line,
+        };
+        (line, again)
+    }
+
+    /// How the last change ended.
+    fn last_change(&self) -> (WriteLine, Option<KeyRequest>) {
         let name = name(self.s);
         if let Some(waits) = self.waits {
             let text = format!("Waiting for {name} to confirm {}\u{2026}", self.say(waits));
@@ -1021,6 +1058,10 @@ impl<'a> Told<'a> {
         }
         let none: &[KeyPosition] = &[];
         let (requested, differing) = match (self.ask, &self.keys.change) {
+            // It was so when the change was asked for, and is not so now.
+            (Ask::Ended(_, Err(error)), _) if self.s.was_read_by_another(error) => {
+                return (WriteLine::None, None);
+            }
             (Ask::Ended(_, Err(error)), _) => return (WriteLine::Refused(refusal(error)), None),
             (_, Some(KeyWrite::OtherChanged { requested, changed })) => {
                 return (self.reached_another(*requested, changed), None);
@@ -1287,11 +1328,19 @@ pub struct RapidRow {
     pub switch: Option<RapidSwitch>,
     /// What there is in place of the switch, for a key with distances nobody knows.
     pub way: Option<RapidWay>,
-    /// Two buttons in place of the switch, "Turn on for all" and "Turn off for all", for keys that do not agree: whether they can
-    /// be used now.
-    pub for_all: Option<bool>,
+    /// Buttons in place of the switch, for keys that do not agree.
+    pub for_all: Option<ForAll>,
     /// The two distances, down and up, while it is on.
     pub distances: Vec<DistanceRow>,
+}
+
+/// "Turn on for all" and "Turn off for all".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForAll {
+    /// Whether they can be used now.
+    pub enabled: bool,
+    /// Whether there is the second one: on some keyboards one key must keep it.
+    pub can_end: bool,
 }
 
 /// The button of a key that cannot have rapid trigger with the distances it has.
@@ -1412,7 +1461,7 @@ pub fn depth_page(
 impl Told<'_> {
     fn depths(&self, copy: Ask<'_, KeyCopyChoice>, opened: Opened, now: &Now) -> DepthView {
         let keys = self.keys;
-        let offers: Vec<&KeyOffer> = keys.offers.iter().collect();
+        let offers: Vec<&KeyOffer> = keys.physical().collect();
         let drawing = drawing(self.s, &offers);
         let picked = offers.iter().find(|o| Some(o.position) == opened.key);
         let can = keys.limits.is_some();
@@ -1452,16 +1501,27 @@ impl Told<'_> {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
                 (false, true) => with(
-                    format!(
-                        "{}The keyboard keeps this itself, in the profile in use, also on another computer.",
-                        self.left_out(choice)
-                    ),
+                    format!("{}{}", self.left_out(choice), self.keeps("keeps")),
                     self.s.depth_page_not_tried(),
                 ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()
                 }
             },
+        }
+    }
+
+    /// Where a change of how the keys react is, and for how long. `does`: what the keyboard does with it.
+    pub(super) fn keeps(&self, does: &str) -> String {
+        if self.keys.memory == KeyMemory::Stored {
+            format!(
+                "The keyboard {does} this itself, in the profile in use, also on another computer."
+            )
+        } else {
+            format!(
+                "The keyboard {does} this itself until it {}. Then it does again what its profile has.",
+                loses_power(self.s)
+            )
         }
     }
 
@@ -1479,7 +1539,7 @@ impl Told<'_> {
         let changed = changed_in_depth(self.keys).any(|p| p == position);
         DepthCell {
             position,
-            name: full_name(offer),
+            name: names::plain_name(offer),
             cap: names::cap_of(offer, self.does(position)),
             depth: self
                 .depth(position)
@@ -1519,11 +1579,11 @@ impl Told<'_> {
             }
         };
         let changed = changed_in_depth(self.keys).any(|p| p == position);
-        let back = self.enabled && self.keys.has_backup && changed;
+        let back = self.can_go_back(changed);
         ChosenDepth {
             target: Target::One(position),
             odd: None,
-            name: full_name(offer),
+            name: names::plain_name(offer),
             press: depth.map(|d| d.press),
             words: depth.map_or_else(|| "\u{2014}".to_owned(), |d| mm(d.press)),
             sub,
@@ -1551,6 +1611,11 @@ impl Told<'_> {
             Some(KeyRequest::Depth(of, DepthChange::Rapid(_))) if of == depth.position
         );
         let enabled = self.enabled && self.chose();
+        let refused = self
+            .keys
+            .rapid_refused(|k| k == depth.position, !depth.rapid)
+            .filter(|_| can);
+        let sub = refused.map_or(sub, crate::view::kit::sentence);
         let unknown = depth.moves.filter(|m| can && !m.are_known());
         if let Some(moves) = unknown.filter(|_| !depth.rapid) {
             let can = moves.can_change();
@@ -1592,7 +1657,7 @@ impl Told<'_> {
             // Not before both distances are known.
             switch: depth
                 .moves
-                .filter(|_| can)
+                .filter(|_| can && refused.is_none())
                 .map(|_| RapidSwitch { enabled, pending }),
             way: None,
             distances: depth
@@ -1618,7 +1683,7 @@ impl Told<'_> {
                 },
                 words: distance_words(now),
                 up,
-                slider: DepthSlider::new(press, RapidDistances::LIMITS, enabled, false)?,
+                slider: DepthSlider::new(press, self.keys.move_limits(), enabled, false)?,
             })
         };
         let down = row(DOWN, false, now.press, was.map(|w| w.press));
