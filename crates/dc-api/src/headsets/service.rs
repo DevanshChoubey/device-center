@@ -27,6 +27,8 @@ const POLL: Duration = Duration::from_secs(60);
 const POLL_OFF: Duration = Duration::from_secs(15);
 /// How often a headset is asked whose receiver has to be put in another mode for it.
 const POLL_REMOTE: Duration = Duration::from_secs(300);
+/// How long after the last change of an equalizer the headset is told to keep it: once for all that was moved.
+const KEEP_AFTER: Duration = Duration::from_secs(10);
 /// Requests that may wait.
 const REQUESTS: usize = 16;
 
@@ -285,6 +287,8 @@ struct Known {
     asked: Option<Timestamp>,
     plugged: bool,
     next: Option<Instant>,
+    /// When it is told to keep a changed equalizer.
+    keep: Option<Instant>,
 }
 
 struct Worker {
@@ -301,12 +305,14 @@ impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
             self.rescan();
+            self.keep_due(false);
             self.read_due(false);
             // A program that runs all day beside the app sleeps longer (rule D9).
             let rest = if self.open { RESCAN } else { POLL };
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
+                    self.keep_due(true);
                     return;
                 }
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
@@ -336,7 +342,10 @@ impl Worker {
                         done.complete(self.send(id, what));
                     }
                     Err(RecvTimeoutError::Timeout) => break,
-                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        self.keep_due(true);
+                        return;
+                    }
                 }
             }
         }
@@ -364,6 +373,7 @@ impl Worker {
                 asked: None,
                 plugged: false,
                 next: None,
+                keep: None,
             });
             // Kept when an entry goes: the system's list still has it, as not connected.
             for entry in self.bus.system_entries(&dongle) {
@@ -402,6 +412,28 @@ impl Worker {
                 .is_some_and(|next| next.saturating_duration_since(Instant::now()) <= seldom)
         {
             known.next = None;
+        }
+    }
+
+    /// Has the headsets keep a changed equalizer whose time has come, or all of them.
+    fn keep_due(&mut self, all: bool) {
+        let now = Instant::now();
+        for known in self.known.values_mut() {
+            let due = known.keep.is_some_and(|at| all || at <= now);
+            if !due {
+                continue;
+            }
+            known.keep = None;
+            // Switched off meanwhile, it cannot hear it.
+            if known.plugged && self.open && known.features.unsaved {
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .keep(&mut known.features);
+            }
         }
     }
 
@@ -530,6 +562,9 @@ impl Worker {
             stop: &self.shared.stop,
         }
         .change(&mut known.snapshot, &mut known.features, setting);
+        if known.features.unsaved {
+            known.keep = Instant::now().checked_add(KEEP_AFTER);
+        }
         self.shared.publish(&known.snapshot);
         outcome
     }

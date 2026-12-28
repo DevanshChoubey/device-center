@@ -1,0 +1,221 @@
+//! What each Arctis and Logitech headset takes beside sidetone and timer. How it is sent: [`super::guard::nova`],
+//! [`super::guard::nine`], [`super::guard::logitech`] and [`super::guard::pro_x_2`].
+
+use super::extras::{Extra, ExtraOffer, Values, offer_of};
+
+/// Ten bands of an equalizer, each with the same gains.
+macro_rules! ten_bands {
+    ($kind:path, $values:expr) => {
+        [
+            offer_of($kind(0), $values),
+            offer_of($kind(1), $values),
+            offer_of($kind(2), $values),
+            offer_of($kind(3), $values),
+            offer_of($kind(4), $values),
+            offer_of($kind(5), $values),
+            offer_of($kind(6), $values),
+            offer_of($kind(7), $values),
+            offer_of($kind(8), $values),
+            offer_of($kind(9), $values),
+        ]
+    };
+}
+/// Several lists of settings as one.
+#[allow(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "only statics are made with it, so a wrong length does not compile"
+)]
+const fn joined<const N: usize>(lists: &[&[ExtraOffer]]) -> [ExtraOffer; N] {
+    let mut all = [offer_of(Extra::Preset, Values::Switch); N];
+    let (mut list, mut to) = (0, 0);
+    while list < lists.len() {
+        let mut from = 0;
+        while from < lists[list].len() {
+            all[to] = lists[list][from];
+            from += 1;
+            to += 1;
+        }
+        list += 1;
+    }
+    all
+}
+
+/// Half decibels up to 10, as the maker's app has them on a Nova Pro Wireless, a Nova 5 and an Arctis 9.
+const TEN_DECIBELS: Values = Values::Decibels {
+    min: -10,
+    max: 10,
+    per: 2,
+    every: 1,
+};
+/// Up to 12, told in tenths and offered in halves.
+const TWELVE_DECIBELS: Values = Values::Decibels {
+    min: -12,
+    max: 12,
+    per: 10,
+    every: 5,
+};
+/// Its lowest value is silence, which is the headset's own button to choose.
+const fn microphone(max: u8) -> ExtraOffer {
+    offer_of(Extra::MicrophoneLevel, Values::Level { min: 1, max })
+}
+const START_BLUETOOTH: ExtraOffer = offer_of(Extra::StartBluetooth, Values::Switch);
+/// Down by 12 dB, or silent.
+const CALL_SOUND: ExtraOffer = offer_of(
+    Extra::CallSound,
+    Values::Named(&[(0, "Mixed"), (1, "Lower"), (2, "Muted")]),
+);
+/// The own preset of a Nova Pro Wireless and of an Arctis 9: only with it are the own bands heard.
+pub const OWN_PRESET: u8 = 4;
+
+const NOVA_PRO_PRESETS: &[(u8, &str)] = &[
+    (0, "Flat"),
+    (1, "Bass Boost"),
+    (2, "Focus"),
+    (3, "Smiley"),
+    (OWN_PRESET, "Custom"),
+    (5, "Apex Legends"),
+    (6, "Baldur's Gate 3"),
+    (7, "COD MWII"),
+    (8, "COD Warzone 2"),
+    (9, "Destiny 2"),
+    (10, "Diablo IV"),
+    (11, "Fortnite"),
+    (12, "FPS Footsteps"),
+    (13, "GTA V"),
+    (14, "Minecraft"),
+    (15, "Overwatch 2"),
+    (16, "PUBG"),
+    (17, "Rainbow Six Siege"),
+    (18, "Rocket League"),
+];
+const SCREEN_TIMES: &[(u8, &str)] = &[
+    (0, "Never"),
+    (1, "1 minute"),
+    (2, "5 minutes"),
+    (3, "10 minutes"),
+    (4, "15 minutes"),
+    (5, "30 minutes"),
+    (6, "60 minutes"),
+];
+const fn share(what: Extra) -> ExtraOffer {
+    offer_of(what, Values::Level { min: 0, max: 100 })
+}
+pub(super) static NOVA_PRO: [ExtraOffer; 22] = joined(&[
+    &[
+        microphone(10),
+        offer_of(Extra::MuteLight, Values::Level { min: 1, max: 10 }),
+        offer_of(Extra::Preset, Values::Named(NOVA_PRO_PRESETS)),
+    ],
+    &ten_bands!(Extra::Band, TEN_DECIBELS),
+    &[
+        START_BLUETOOTH,
+        CALL_SOUND,
+        offer_of(
+            Extra::LineOut,
+            Values::Named(&[(1, "Speakers"), (2, "Stream")]),
+        ),
+        share(Extra::StreamMain),
+        share(Extra::StreamAux),
+        share(Extra::StreamMicrophone),
+        offer_of(Extra::ScreenBrightness, Values::Level { min: 1, max: 10 }),
+        offer_of(Extra::ScreenOff, Values::Named(SCREEN_TIMES)),
+        offer_of(
+            Extra::HomeScreen,
+            Values::Named(&[(0, "Detailed"), (1, "Simple")]),
+        ),
+    ],
+]);
+pub(super) static NOVA_SEVEN: [ExtraOffer; 34] = joined(&[
+    &[
+        microphone(7),
+        offer_of(
+            Extra::MuteLight,
+            Values::Named(&[(0, "Off"), (1, "Low"), (2, "Medium"), (3, "High")]),
+        ),
+        START_BLUETOOTH,
+        CALL_SOUND,
+    ],
+    &ten_bands!(Extra::Band, TWELVE_DECIBELS),
+    &ten_bands!(Extra::BluetoothBand, TWELVE_DECIBELS),
+    &ten_bands!(Extra::MicrophoneBand, TWELVE_DECIBELS),
+]);
+pub(super) static NOVA_FIVE: [ExtraOffer; 22] = joined(&[
+    &[
+        microphone(15),
+        offer_of(
+            Extra::MuteLight,
+            Values::Named(&[(0, "Off"), (1, "Low"), (4, "Medium"), (10, "High")]),
+        ),
+    ],
+    &ten_bands!(Extra::Band, TEN_DECIBELS),
+    &ten_bands!(Extra::BluetoothBand, TEN_DECIBELS),
+]);
+pub(super) static NOVA_THREE: [ExtraOffer; 21] = joined(&[
+    &[microphone(15)],
+    &ten_bands!(Extra::Band, TWELVE_DECIBELS),
+    &ten_bands!(Extra::BluetoothBand, TWELVE_DECIBELS),
+]);
+
+/// The gain of its microphone is told in decibels.
+pub(super) static ARCTIS_NINE: [ExtraOffer; 13] = joined(&[
+    &[
+        offer_of(
+            Extra::MicrophoneLevel,
+            Values::Decibels {
+                min: -25,
+                max: 0,
+                per: 1,
+                every: 1,
+            },
+        ),
+        offer_of(Extra::Surround, Values::Switch),
+        offer_of(
+            Extra::Preset,
+            Values::Named(&[
+                (0, "Flat"),
+                (1, "Bass Boost"),
+                (2, "Reference"),
+                (3, "Smiley"),
+                (OWN_PRESET, "Custom"),
+            ]),
+        ),
+    ],
+    &ten_bands!(Extra::Band, TEN_DECIBELS),
+]);
+
+/// Whole decibels up to 12.
+const WHOLE_DECIBELS: Values = Values::Decibels {
+    min: -12,
+    max: 12,
+    per: 1,
+    every: 1,
+};
+const LIGHT: Values = Values::Named(&[
+    (0, "Off"),
+    (1, "White"),
+    (2, "Red"),
+    (3, "Orange"),
+    (4, "Yellow"),
+    (5, "Green"),
+    (6, "Cyan"),
+    (7, "Blue"),
+    (8, "Purple"),
+    (9, "All colours in turn"),
+]);
+const LIGHTS: [ExtraOffer; 2] = [
+    offer_of(Extra::SideLight, LIGHT),
+    offer_of(Extra::LogoLight, LIGHT),
+];
+pub(super) static G733: [ExtraOffer; 2] = LIGHTS;
+/// With an equalizer in the headset ([`super::guard::logitech`] says why only these).
+pub(super) static G93X: [ExtraOffer; 12] =
+    joined(&[&ten_bands!(Extra::Band, WHOLE_DECIBELS), &LIGHTS]);
+/// It has five bands.
+pub(super) static PRO_X_2: [ExtraOffer; 5] = [
+    offer_of(Extra::Band(0), WHOLE_DECIBELS),
+    offer_of(Extra::Band(1), WHOLE_DECIBELS),
+    offer_of(Extra::Band(2), WHOLE_DECIBELS),
+    offer_of(Extra::Band(3), WHOLE_DECIBELS),
+    offer_of(Extra::Band(4), WHOLE_DECIBELS),
+];

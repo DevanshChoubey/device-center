@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::inzone::Noise;
+use dc_protocol::headsets::guard::logitech::Zone;
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
@@ -26,7 +27,10 @@ use crate::{ApiError, WriteOutcome};
 
 mod astro;
 mod inzone;
+mod logitech;
 mod maxwell;
+mod nine;
+mod nova_more;
 mod razer;
 mod razer_listening;
 mod razer_pa;
@@ -57,6 +61,18 @@ pub(super) struct Features {
     timer: Option<Feature>,
     /// Whose remote mode it is, of a Razer headset that needs it.
     mode: razer_pa::Mode,
+    /// The equalizer of a Logitech headset, and the frequencies of its bands.
+    equalizer: Option<Feature>,
+    hertz: [u16; 10],
+    /// It has none that is known here.
+    no_equalizer: bool,
+    /// Its lights, and what each zone can show.
+    lights: Option<Feature>,
+    zones: [Option<(Extra, Zone)>; 2],
+    /// It has none that says what it shows.
+    no_lights: bool,
+    /// An equalizer was changed, and the headset was not yet told to keep it ([`Session::keep`]).
+    pub(super) unsaved: bool,
 }
 
 /// What a session works with.
@@ -113,6 +129,25 @@ struct Talk<'a> {
     noise: Option<Noise>,
     /// Remote mode was on already, and is left to whoever switched it on.
     left_on: bool,
+    /// What was heard in this round of reading.
+    said: Said,
+}
+
+/// What was heard while a dongle is open, so that nothing is asked for twice.
+#[derive(Debug, Default)]
+struct Said {
+    /// The answers of a Nova headset since the last look at whether it is on.
+    heard: Vec<Vec<u8>>,
+    /// The questions of a Nova headset that had no answer, by command and number: not asked again meanwhile.
+    silent: Vec<(u8, Option<u8>)>,
+    /// The frequency of the band that was read last, where the headset says it.
+    hertz: Option<u16>,
+    /// An Arctis 9 has the known firmware.
+    nine_known: bool,
+    /// The gains that were read, until one is changed: of an Arctis 9, a G933 and a PRO X 2.
+    nine_gains: Option<[u8; 10]>,
+    gains: Option<[i8; 10]>,
+    few_gains: Option<[i8; 5]>,
 }
 
 impl Talk<'_> {
@@ -131,7 +166,11 @@ impl Talk<'_> {
         answer: impl Fn(&[u8]) -> Option<Result<T, Fault>>,
     ) -> Result<T, Fault> {
         self.send(request, feature)?;
-        self.hear(REPLY_SLICES, answer)
+        let answer = self.hear(REPLY_SLICES, answer);
+        if self.is_nova() && matches!(answer, Err(Fault::NoReply)) {
+            self.note_silence(request);
+        }
+        answer
     }
 
     /// Waits for a report `answer` takes.
@@ -147,7 +186,12 @@ impl Talk<'_> {
             }
             match self.link.read(SLICE)? {
                 Some(report) => match answer(&report) {
-                    Some(result) => return result,
+                    Some(result) => {
+                        if self.is_nova() {
+                            self.said.heard.push(report);
+                        }
+                        return result;
+                    }
                     None => others = others.saturating_add(1),
                 },
                 None => quiet = quiet.saturating_add(1),
@@ -381,7 +425,17 @@ impl Talk<'_> {
     }
 
     /// A further setting.
-    fn extra(&mut self, what: Extra) -> Result<u8, Fault> {
+    fn extra(&mut self, features: &mut Features, what: Extra) -> Result<u8, Fault> {
+        self.said.hertz = None;
+        if self.is_nova() {
+            return self.nova_extra(what);
+        }
+        if self.model.family == Family::ArctisNine {
+            return self.nine_extra(what);
+        }
+        if matches!(self.model.family, Family::HidPp | Family::Centurion) {
+            return self.logitech_extra(features, what);
+        }
         if self.model.family == Family::Inzone || self.model.family == Family::InzoneBuds {
             return self.inzone_extra(what);
         }
@@ -466,6 +520,7 @@ impl Talk<'_> {
         features: &mut Features,
         known: bool,
     ) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        self.said.heard.clear();
         match self.model.family {
             family @ (Family::NovaPercent | Family::NovaSteps | Family::NovaFive) => self
                 .ask(Request::Status, None, |r| nova::status(family, r).map(Ok))
@@ -578,6 +633,7 @@ impl Talk<'_> {
         let known = self.ask(Request::Connection, None, |r| {
             arctis_nine::is_known(r).map(Ok)
         })?;
+        self.said.nine_known = known;
         known.then_some(()).ok_or(Fault::Missing)
     }
 
@@ -620,6 +676,69 @@ impl Talk<'_> {
 }
 
 type Battery = Result<BatteryReport, Invalid>;
+
+/// A value that a setting cannot have.
+fn out_of_range(what: &'static str, raw: u8) -> Fault {
+    Fault::Invalid(Invalid {
+        what,
+        raw: u16::from(raw),
+    })
+}
+
+/// Whether `what` is asked for only when the headset was switched on, and after a change: it would need a question of its own, and more
+/// questions can be heard ([`nova_more`]).
+pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
+    let screen = [Extra::ScreenBrightness, Extra::ScreenOff, Extra::HomeScreen].contains(&what);
+    match model.family {
+        Family::NovaPercent => what.band().is_some(),
+        Family::NovaFive => matches!(what, Extra::BluetoothBand(_)),
+        Family::NovaPro => screen,
+        Family::ArctisNine | Family::HidPp | Family::Centurion => true,
+        Family::NovaSteps
+        | Family::ArctisOne
+        | Family::ArctisSeven
+        | Family::ArctisPro
+        | Family::CorsairVoid
+        | Family::CloudTwo
+        | Family::CloudThreeS
+        | Family::CloudThree
+        | Family::CloudAlpha
+        | Family::AudezeMaxwell
+        | Family::Inzone
+        | Family::InzoneBuds
+        | Family::Razer
+        | Family::RazerListening
+        | Family::RazerFeature
+        | Family::RazerRemote
+        | Family::RazerTells
+        | Family::AstroThree
+        | Family::AstroFour
+        | Family::AstroFive => false,
+    }
+}
+
+/// Whether there was an answer since the headset was switched on, also that it has none.
+fn is_answered<T>(reading: &Reading<T>) -> bool {
+    match reading {
+        Reading::Value { freshness, .. } => !matches!(freshness, Freshness::Stale { .. }),
+        Reading::Unsupported { .. } => true,
+        Reading::Error(error) => !matches!(
+            error,
+            ReadError::NotReadYet | ReadError::NotConnected | ReadError::LinkDropped
+        ),
+    }
+}
+
+/// Why a further setting is missing.
+fn missing(what: Extra) -> &'static str {
+    if what.band().is_some() {
+        "Device Center does not know the equalizer that this headset has"
+    } else if matches!(what, Extra::LogoLight | Extra::SideLight) {
+        "this headset does not say what this light shows"
+    } else {
+        NOT_THERE
+    }
+}
 
 /// The first parameter of a HID++ answer.
 fn first(parameters: &[u8]) -> Result<u8, Fault> {
@@ -669,6 +788,7 @@ impl Session<'_> {
             tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
             noise: None,
             left_on: false,
+            said: Said::default(),
         }
     }
 
@@ -765,8 +885,25 @@ impl Session<'_> {
             self.limiter(&mut s.volume_limiter, answer)?;
         }
         for extra in &mut s.extras {
-            let answer = talk.extra(extra.offer.what);
-            self.settle(&mut extra.reading, answer, NOT_THERE)?;
+            if asked_once(self.dongle.model, extra.offer.what) && is_answered(&extra.reading) {
+                continue;
+            }
+            let answer = talk.extra(features, extra.offer.what);
+            self.settle(&mut extra.reading, answer, missing(extra.offer.what))?;
+            extra.hertz = talk.said.hertz.or(extra.hertz);
+        }
+        for told in &mut s.told {
+            let answer = talk.nova_told(told.what);
+            let mut reading = Reading::Error(ReadError::NotReadYet);
+            self.settle(&mut reading, answer, NOT_THERE)?;
+            told.reading = match reading {
+                Reading::Value { value, freshness } => Reading::Value {
+                    value: *value.shown(),
+                    freshness,
+                },
+                Reading::Unsupported { reason } => Reading::Unsupported { reason },
+                Reading::Error(error) => Reading::Error(error),
+            };
         }
         Ok(())
     }
@@ -794,6 +931,21 @@ impl Session<'_> {
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         }
         Ok(())
+    }
+
+    /// Has a headset keep what was changed in its equalizer. Without an answer: it has none for this. While the app closes, nothing is
+    /// waited for.
+    pub(super) fn keep(&self, features: &mut Features) {
+        features.unsaved = false;
+        let kept = self.open().and_then(|mut talk| {
+            talk.send(Request::Save, None)?;
+            talk.pause(SAVE_SLICES)
+        });
+        if let Err(fault) = kept
+            && fault != Fault::Refused
+        {
+            tracing::debug!(?fault, "a headset could not be told to keep its equalizer");
+        }
     }
 
     /// As [`Self::settle`] for the volume limiter, which is only read.
@@ -1067,7 +1219,28 @@ impl Talk<'_> {
             | Family::CloudTwo
             | Family::CloudThreeS
             | Family::CloudThree
-            | Family::CloudAlpha => self.change_by_request(features, setting),
+            | Family::CloudAlpha => match setting {
+                HeadsetSetting::Extra(what, value) => self.change_extra(features, what, value),
+                HeadsetSetting::Sidetone(_)
+                | HeadsetSetting::PowerOff(_)
+                | HeadsetSetting::Equalizer(_) => self.change_by_request(features, setting),
+            },
+        }
+    }
+
+    /// The same for a further setting of the Arctis and Logitech headsets.
+    fn change_extra(
+        &mut self,
+        features: &mut Features,
+        what: Extra,
+        value: u8,
+    ) -> Result<u8, Fault> {
+        if self.is_nova() {
+            self.nova_change(features, what, value)
+        } else if self.model.family == Family::ArctisNine {
+            self.nine_change(what, value)
+        } else {
+            self.logitech_change(features, what, value)
         }
     }
 

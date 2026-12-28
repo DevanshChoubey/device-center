@@ -6,8 +6,8 @@
 
 use dc_api::headsets::{
     Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
-    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Values, headset_levels,
-    headset_unread_line,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Told, Values,
+    headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
 use dc_api::{ApiError, WriteOutcome};
@@ -71,8 +71,24 @@ const UNTIL_IT_ANSWERS: &str = "Changes are off until the headset answers.";
 /// A setting that was never read.
 const NOT_READ: &str = "Not read";
 
+/// The same of a band of the equalizer.
+const ONLY_CUSTOM: &str = "Only while the equalizer is on Custom.";
+/// The preset with the own bands, of a headset with presets and bands.
+const CUSTOM: &str = "Custom";
+/// Under settings that are not read every minute.
+const READ_ONCE: &str = "Read when the headset is switched on, and after a change.";
+
+/// The band with a number, counted from 0.
+type Band = fn(u8) -> Extra;
+/// The equalizers: their groups.
+const EQUALIZERS: [(&str, Band); 3] = [
+    ("Equalizer in the headset", Extra::Band),
+    ("Equalizer for Bluetooth", Extra::BluetoothBand),
+    ("Equalizer of the microphone", Extra::MicrophoneBand),
+];
+
 /// The groups before "Power", each with its rows.
-const LATER_GROUPS: [(&str, &[Extra]); 3] = [
+const LATER_GROUPS: [(&str, &[Extra]); 5] = [
     (
         "When it is switched on",
         &[Extra::StartNoise, Extra::StartBluetooth],
@@ -86,8 +102,23 @@ const LATER_GROUPS: [(&str, &[Extra]); 3] = [
             Extra::StreamAux,
         ],
     ),
+    (
+        "Screen of the base",
+        &[Extra::ScreenBrightness, Extra::ScreenOff, Extra::HomeScreen],
+    ),
+    ("Lights", &[Extra::SideLight, Extra::LogoLight]),
     ("Voice prompts", &[Extra::VoicePrompts]),
 ];
+/// The group of a base whose line-out can carry a stream. Its shares are in it, not in a group of their own.
+const LINE_OUT: (&str, &[Extra]) = (
+    "Line-out",
+    &[
+        Extra::LineOut,
+        Extra::StreamMain,
+        Extra::StreamAux,
+        Extra::StreamMicrophone,
+    ],
+);
 
 /// What was last asked of a headset here.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -655,27 +686,31 @@ fn refusal<T>(reading: &Reading<T>) -> Option<&str> {
     }
 }
 
+/// A group without a note.
+fn plain(title: &str, rows: Vec<Row<HeadsetSetting>>) -> Group<HeadsetSetting> {
+    Group {
+        title: title.to_owned(),
+        rows,
+        note: None,
+    }
+}
+
 impl Rows<'_> {
     /// The page's groups, and the footnote of a model with nothing to change.
     fn groups(&self) -> (Vec<Group<HeadsetSetting>>, Option<String>) {
-        let group = |title: &str, rows| Group {
-            title: title.to_owned(),
-            rows,
-            note: None,
-        };
         let has_balance = refusal(&self.s.balance).is_none();
         let (side, timer) = (refusal(&self.s.sidetone), refusal(&self.s.power_off));
         let mut groups = Vec::new();
         // One reason for both is the footnote; the page then has only what is read.
         if let (Some(why), true, true) = (side, side == timer, has_balance) {
-            groups.push(group("Game and chat", vec![self.balance(false)]));
+            groups.push(plain("Game and chat", vec![self.balance(false)]));
             let note = format!("{} Change it in the maker's app.", sentence(why));
             return (groups, Some(note));
         }
         if side.is_some() && timer.is_some() && !has_balance && self.s.extras.is_empty() {
             let rows = vec![self.sidetone(), self.power_off()];
             return (
-                vec![group(SETTINGS_GROUP, rows)],
+                vec![plain(SETTINGS_GROUP, rows)],
                 Some(BATTERY_ONLY.to_owned()),
             );
         }
@@ -686,49 +721,130 @@ impl Rows<'_> {
             Extra::VoiceFocus,
         ]);
         if !noise.is_empty() {
-            groups.push(group("Noise control", noise));
+            groups.push(plain("Noise control", noise));
         }
         let mut microphone = vec![self.sidetone()];
         microphone.extend(self.extras(&[
             Extra::MicrophoneLevel,
             Extra::NoiseFilter,
             Extra::NoiseGate,
+            Extra::MuteLight,
         ]));
-        groups.push(group("Microphone", microphone));
+        groups.push(plain("Microphone", microphone));
         if has_balance {
-            groups.push(group("Game and chat", vec![self.balance(true)]));
+            groups.push(plain("Game and chat", vec![self.balance(true)]));
         }
         if let Some(balance) = self.extra(Extra::Balance) {
-            groups.push(group("Game and chat", vec![balance]));
+            groups.push(plain("Game and chat", vec![balance]));
         }
         if !self.s.equalizer_presets.is_empty() {
             let mut sound = vec![self.equalizer()];
             if refusal(&self.s.volume_limiter).is_none() {
                 sound.push(self.limiter());
             }
-            groups.push(group("Sound", sound));
+            groups.push(plain("Sound", sound));
         }
+        let sound = self.extras(&[Extra::Preset, Extra::Surround]);
+        if !sound.is_empty() {
+            groups.push(plain("Sound", sound));
+        }
+        groups.extend(self.middle_groups());
+        let mut power = vec![self.power_off()];
+        power.extend(self.extra(Extra::PowerSaving));
+        power.extend(self.told(&[Told::SpareBattery]));
+        groups.push(plain("Power", power));
+        let told = self.told(&[Told::NoiseControl, Told::AmbientLevel, Told::Microphone]);
+        if !told.is_empty() {
+            groups.push(plain("Set on the headset", told));
+        }
+        // They are long, so they come last.
+        groups.extend(self.equalizers());
+        (groups, None)
+    }
+
+    /// The groups between "Sound" and "Power".
+    fn middle_groups(&self) -> Vec<Group<HeadsetSetting>> {
+        let mut groups = Vec::new();
         for (title, what) in [
-            ("Sound", Extra::Preset),
             ("Calls", Extra::BlockCalls),
             ("Calls", Extra::CallSound),
             ("Buttons", Extra::FunctionKey),
             ("Light on the dongle", Extra::DongleLight),
         ] {
             if let Some(row) = self.extra(what) {
-                groups.push(group(title, vec![row]));
+                groups.push(plain(title, vec![row]));
             }
         }
+        let has_line_out = self.has(Extra::LineOut);
         for (title, all) in LATER_GROUPS {
+            let stream = all.contains(&Extra::StreamAux);
+            let (title, all) = if stream && has_line_out {
+                LINE_OUT
+            } else {
+                (title, all)
+            };
             let rows = self.extras(all);
             if !rows.is_empty() {
-                groups.push(group(title, rows));
+                groups.push(Group {
+                    note: self.read_once(all),
+                    ..plain(title, rows)
+                });
             }
         }
-        let mut power = vec![self.power_off()];
-        power.extend(self.extra(Extra::PowerSaving));
-        groups.push(group("Power", power));
-        (groups, None)
+        groups
+    }
+
+    fn has(&self, what: Extra) -> bool {
+        self.s.extras.iter().any(|e| e.offer.what == what)
+    }
+
+    /// What must be said under settings that are not read every minute.
+    fn read_once(&self, all: &[Extra]) -> Option<String> {
+        let mut ours = self.s.extras.iter().filter(|e| all.contains(&e.offer.what));
+        ours.any(|e| e.once).then(|| READ_ONCE.to_owned())
+    }
+
+    /// A group for each equalizer that the headset has: a slider for each band, or one line for one that is not known.
+    fn equalizers(&self) -> Vec<Group<HeadsetSetting>> {
+        let mut out = Vec::new();
+        for (title, band) in EQUALIZERS {
+            let bands: Vec<Extra> = (0..10).map(band).collect();
+            let ours = self.s.extras.iter();
+            let mut ours = ours.filter(|e| bands.contains(&e.offer.what)).peekable();
+            let Some(first) = ours.peek().copied() else {
+                continue;
+            };
+            let known = ours.any(|e| e.reading.value().is_some());
+            out.push(Group {
+                title: title.to_owned(),
+                rows: if known {
+                    self.extras(&bands)
+                } else {
+                    vec![self.dash(title, &first.reading)]
+                },
+                note: self.read_once(&bands),
+            });
+        }
+        // Said once, where the settings it speaks of end.
+        if let (Some(last), Some(more)) = (out.last_mut(), self.s.some_not_tried()) {
+            let read = last.note.take();
+            last.note = Some(read.map_or_else(|| more.clone(), |read| format!("{read} {more}")));
+        }
+        out
+    }
+
+    /// The rows of what the headset only tells.
+    fn told(&self, all: &[Told]) -> Vec<Row<HeadsetSetting>> {
+        let ours = self.s.told.iter().filter(|t| all.contains(&t.what));
+        ours.map(|t| match t.reading.value() {
+            Some(value) => Row::Value(Value {
+                title: t.what.title().to_owned(),
+                sub: None,
+                value: Some(t.what.words(*value)),
+            }),
+            None => self.dash(t.what.title(), &t.reading),
+        })
+        .collect()
     }
 
     /// The rows of those of `all` that the headset has.
@@ -823,9 +939,15 @@ impl Rows<'_> {
 
     /// A further setting, if the headset has it.
     fn extra(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
-        let ExtraReading { offer, reading } =
-            self.s.extras.iter().find(|e| e.offer.what == what)?;
-        let title = extra_title(what);
+        let ExtraReading {
+            offer,
+            reading,
+            hertz,
+            ..
+        } = self.s.extras.iter().find(|e| e.offer.what == what)?;
+        let title = &what
+            .band()
+            .map_or_else(|| extra_title(what).to_owned(), |n| band_title(n, *hertz));
         let Some(value) = reading.value().map(|v| *v.shown()) else {
             return Some(self.dash(title, reading));
         };
@@ -834,6 +956,8 @@ impl Rows<'_> {
         let locked = self.is_locked(what);
         let sub = if locked && what == Extra::NoiseLevel {
             Some(ONLY_WITH_NOISE)
+        } else if locked && what.band().is_some() {
+            Some(ONLY_CUSTOM)
         } else if locked {
             Some(ONLY_AMBIENT)
         } else {
@@ -859,7 +983,7 @@ impl Rows<'_> {
             Values::Switch => {
                 let stand = self.stand(reading, &words, &to, false);
                 Row::Switch(Switch {
-                    title: title.to_owned(),
+                    title: title.clone(),
                     sub: sub.map(str::to_owned),
                     on: value == 1,
                     pending: stand.waits.is_some(),
@@ -870,16 +994,18 @@ impl Rows<'_> {
                     retry: stand.retry.filter(|_| !locked),
                 })
             }
-            Values::Level { .. } | Values::Balance { .. } => {
+            Values::Level { .. } | Values::Balance { .. } | Values::Decibels { .. } => {
                 let stand = self.stand(reading, &words, &to, true);
                 let all = offer.all();
                 let end = |v: Option<&u8>| v.map_or(0, |v| i32::from(*v));
                 let step = match offer.values {
-                    Values::Balance { step, .. } => i32::from(step),
+                    Values::Balance { step, .. } | Values::Decibels { every: step, .. } => {
+                        i32::from(step)
+                    }
                     Values::Named(_) | Values::Switch | Values::Level { .. } => 1,
                 };
                 Row::Slider(Slider {
-                    title: title.to_owned(),
+                    title: title.clone(),
                     sub: sub.map(str::to_owned),
                     value: i32::from(value),
                     words: words(value),
@@ -909,6 +1035,14 @@ impl Rows<'_> {
                 !mode.is_some_and(|m| AMBIENT_MODES.contains(&m))
             }
             Extra::NoiseLevel => mode.is_none_or(|m| m == 0),
+            // Where there are presets, the own bands belong to one of them.
+            Extra::Band(_) => {
+                let preset = self.s.extras.iter().find(|e| e.offer.what == Extra::Preset);
+                preset.is_some_and(|e| {
+                    let now = e.reading.value().map(|v| e.offer.words(*v.shown()));
+                    now.as_deref() != Some(CUSTOM)
+                })
+            }
             Extra::NoiseFilter
             | Extra::NoiseControl
             | Extra::Balance
@@ -926,7 +1060,18 @@ impl Rows<'_> {
             | Extra::StreamMicrophone
             | Extra::StreamChat
             | Extra::StreamGame
-            | Extra::StreamAux => false,
+            | Extra::StreamAux
+            | Extra::StreamMain
+            | Extra::LineOut
+            | Extra::MuteLight
+            | Extra::ScreenBrightness
+            | Extra::ScreenOff
+            | Extra::HomeScreen
+            | Extra::Surround
+            | Extra::LogoLight
+            | Extra::SideLight
+            | Extra::BluetoothBand(_)
+            | Extra::MicrophoneBand(_) => false,
         }
     }
 
@@ -1146,11 +1291,11 @@ fn preset_words(names: &[&str], value: u8) -> String {
 }
 
 /// The title of a further setting in its group.
-const fn extra_title(what: Extra) -> &'static str {
+fn extra_title(what: Extra) -> &'static str {
     match what {
         Extra::StartNoise => "Noise control",
         Extra::StartBluetooth => "Bluetooth",
-        Extra::DongleLight => "Shows",
+        Extra::DongleLight | Extra::HomeScreen => "Shows",
         Extra::NoiseFilter
         | Extra::NoiseControl
         | Extra::AmbientLevel
@@ -1164,11 +1309,34 @@ const fn extra_title(what: Extra) -> &'static str {
         | Extra::FunctionKey
         | Extra::PowerSaving
         | Extra::MicrophoneLevel
+        | Extra::MuteLight
+        | Extra::Surround
+        | Extra::LogoLight
+        | Extra::SideLight
+        | Extra::Band(_)
+        | Extra::BluetoothBand(_)
+        | Extra::MicrophoneBand(_)
         | Extra::NoiseGate => what.title(),
+        Extra::StreamMain => "Computer",
+        Extra::LineOut => "Used for",
+        Extra::ScreenBrightness => "Brightness",
+        Extra::ScreenOff => "Goes dark after",
         Extra::StreamMicrophone => "Microphone",
         Extra::StreamChat => "Chat",
         Extra::StreamGame => "Game",
         Extra::StreamAux => "Aux",
+    }
+}
+
+/// The title of band `n`: its frequency, once it is known.
+fn band_title(n: u8, hertz: Option<u16>) -> String {
+    let Some(hertz) = hertz else {
+        return format!("Band {}", n.saturating_add(1));
+    };
+    match (hertz / 1000, hertz % 1000 / 100) {
+        (0, _) => format!("{hertz} Hz"),
+        (whole, 0) => format!("{whole} kHz"),
+        (whole, tenth) => format!("{whole}.{tenth} kHz"),
     }
 }
 
@@ -1193,7 +1361,19 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::StreamMicrophone
         | Extra::StreamChat
         | Extra::StreamGame
-        | Extra::StreamAux => None,
+        | Extra::StreamAux
+        | Extra::StreamMain
+        | Extra::MuteLight
+        | Extra::ScreenBrightness
+        | Extra::ScreenOff
+        | Extra::HomeScreen
+        | Extra::Surround
+        | Extra::LogoLight
+        | Extra::SideLight
+        | Extra::Band(_)
+        | Extra::BluetoothBand(_)
+        | Extra::MicrophoneBand(_) => None,
+        Extra::LineOut => Some("Speakers, or a mix for a stream"),
         Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
         Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),
     }

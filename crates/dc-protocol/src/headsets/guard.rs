@@ -12,7 +12,11 @@ use super::models::{Family, Model};
 
 pub mod astro;
 pub mod inzone;
+pub mod logitech;
 pub mod maxwell;
+pub mod nine;
+pub mod nova;
+pub mod pro_x_2;
 pub mod razer;
 pub mod razer_pa;
 pub mod razer_x;
@@ -1011,6 +1015,12 @@ pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
         families: NOVA,
         command: 0x3A,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: NOVA_FIVE,
+        command: 0x27,
         name: "volume limiter",
         why: "it is a hearing protection setting",
     },

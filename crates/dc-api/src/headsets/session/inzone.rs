@@ -105,7 +105,19 @@ impl Talk<'_> {
             | Extra::StreamMicrophone
             | Extra::StreamChat
             | Extra::StreamGame
-            | Extra::StreamAux => Err(Fault::Missing),
+            | Extra::StreamAux
+            | Extra::StreamMain
+            | Extra::LineOut
+            | Extra::MuteLight
+            | Extra::ScreenBrightness
+            | Extra::ScreenOff
+            | Extra::HomeScreen
+            | Extra::Surround
+            | Extra::LogoLight
+            | Extra::SideLight
+            | Extra::Band(_)
+            | Extra::BluetoothBand(_)
+            | Extra::MicrophoneBand(_) => Err(Fault::Missing),
             Extra::NoiseControl => self.sony_noise().map(|n| n.mode),
             Extra::AmbientLevel => self.sony_noise().map(|n| n.level),
             Extra::VoiceFocus => self.sony_noise().map(|n| u8::from(n.voices)),
@@ -165,7 +177,19 @@ impl Talk<'_> {
             | Extra::StreamMicrophone
             | Extra::StreamChat
             | Extra::StreamGame
-            | Extra::StreamAux => {
+            | Extra::StreamAux
+            | Extra::StreamMain
+            | Extra::LineOut
+            | Extra::MuteLight
+            | Extra::ScreenBrightness
+            | Extra::ScreenOff
+            | Extra::HomeScreen
+            | Extra::Surround
+            | Extra::LogoLight
+            | Extra::SideLight
+            | Extra::Band(_)
+            | Extra::BluetoothBand(_)
+            | Extra::MicrophoneBand(_) => {
                 return Err(Fault::Missing);
             }
             Extra::NoiseControl => Ask::SetNoise(Noise {

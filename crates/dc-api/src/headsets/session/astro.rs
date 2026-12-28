@@ -146,7 +146,19 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::NoiseLevel
             | Extra::CallSound
             | Extra::FunctionKey
-            | Extra::PowerSaving => None,
+            | Extra::PowerSaving
+            | Extra::StreamMain
+            | Extra::LineOut
+            | Extra::MuteLight
+            | Extra::ScreenBrightness
+            | Extra::ScreenOff
+            | Extra::HomeScreen
+            | Extra::Surround
+            | Extra::LogoLight
+            | Extra::SideLight
+            | Extra::Band(_)
+            | Extra::BluetoothBand(_)
+            | Extra::MicrophoneBand(_) => None,
         },
     }
 }

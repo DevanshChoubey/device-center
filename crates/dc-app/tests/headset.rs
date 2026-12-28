@@ -90,13 +90,67 @@ fn nova() -> HeadsetSnapshot {
         chat: 60,
     });
     s.power_off = read(WriteState::Confirmed(30));
+    // Microphone, light, Bluetooth, calls, and the three equalizers in tenths of a decibel from -12.
+    let own = [150, 140, 120, 120, 105, 120, 120, 130, 140, 120];
+    for (at, extra) in s.extras.iter_mut().enumerate() {
+        let gain = own.get(at.wrapping_sub(4)).copied().unwrap_or(120);
+        let value = [7, 3, 0, 0].get(at).copied().unwrap_or(gain);
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
+    s.told[0].reading = read(0);
     s
+}
+
+/// The frequencies of ten bands, as a real Nova 7P Gen 2 has them.
+fn hertz(band: u8) -> u16 {
+    [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000][usize::from(band)]
 }
 
 fn g733(level: Level) -> HeadsetSnapshot {
     let mut s = charged(model(G733), Charge::Level(level), false);
     s.sidetone = read(WriteState::Confirmed(30));
     s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([7, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+/// A Nova Pro Wireless as in the mock: on this preset, whose bands are heard only on "Custom" (4).
+fn nova_pro(preset: u8) -> HeadsetSnapshot {
+    let mut s = charged(model("1038 12e0"), Charge::Level(Level::High), false);
+    s.sidetone = read(WriteState::Confirmed(1));
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [
+        8, 10, preset, 26, 24, 20, 20, 17, 20, 20, 22, 24, 20, 1, 0, 2, 100, 40, 0, 8, 2, 0,
+    ];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(|n| match n {
+            0 => 31,
+            1 => 62,
+            n => hertz(n),
+        });
+    }
+    for (told, value) in s.told.iter_mut().zip([2, 5, 0, 8]) {
+        told.reading = read(value);
+    }
+    s
+}
+
+/// A G933 as in the mock.
+fn g933() -> HeadsetSnapshot {
+    let mut s = charged(model("046d 0a5b"), Charge::Level(Level::High), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [12, 12, 13, 14, 16, 17, 16, 16, 14, 13, 7, 9];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
     s
 }
 
@@ -117,6 +171,12 @@ fn away(mut s: HeadsetSnapshot, state: HeadsetState) -> HeadsetSnapshot {
     s.sidetone = s.sidetone.make_stale(since);
     s.power_off = s.power_off.make_stale(since);
     s.balance = s.balance.make_stale(since);
+    for extra in &mut s.extras {
+        extra.reading = extra.reading.clone().make_stale(since);
+    }
+    for told in &mut s.told {
+        told.reading = told.reading.clone().make_stale(since);
+    }
     s
 }
 
@@ -129,6 +189,13 @@ fn unread(state: HeadsetState, battery: ReadError, error: &ReadError) -> Headset
     s.sidetone = Reading::Error(error.clone());
     s.power_off = Reading::Error(error.clone());
     s.balance = Reading::Error(error.clone());
+    for extra in &mut s.extras {
+        extra.reading = Reading::Error(error.clone());
+        extra.hertz = None;
+    }
+    for told in &mut s.told {
+        told.reading = Reading::Error(error.clone());
+    }
     s
 }
 
@@ -810,6 +877,9 @@ out 00 20
 in 20 07 01 00
 out 00 a0
 in a0 1e 03 00
+out 00 32 00
+out 00 32 01
+out 00 32 02
 ";
 /// The question whether it is on, before and after a change.
 const IS_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00\n";
@@ -860,6 +930,8 @@ fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
 fn a_timer_whose_read_back_stays_silent_ends_as_not_confirmed() {
     let change = format!("{IS_ON}out 00 a3 3c\nout 00 09\n{IS_ON}out 00 a0\n");
     let mut rig = played(&format!("{READ}{change}"));
+    // The row is below the first screenful.
+    rig.resize(1140.0, 1400.0, 1.0);
     rig.click("Turn off when not used: 60");
     let id = the_id(&rig);
     answered(&mut rig, id);
@@ -971,6 +1043,74 @@ fn every_scene_matches_its_snapshot() {
             results.extend(rig.take_snapshot_results());
         }
     }
+}
+
+// design/mock/brands/headsets.js, `headset-nova-pro`, `headset-nova-pro-preset` and `headset-g933`.
+#[test]
+fn the_further_settings_have_the_rows_of_their_mocks() {
+    let mut rig = tall(nova_pro(4), ThemeMode::Dark);
+    rig.resize(1140.0, 3600.0, 1.0);
+    shows(
+        "headset-nova-pro",
+        &rig,
+        &[
+            "Microphone level",
+            "8 of 10",
+            "Light of the muted microphone",
+            "Overwatch 2",
+            "Line-out",
+            "Speakers, or a mix for a stream",
+            "Computer",
+            "Screen of the base",
+            "Goes dark after",
+            "Battery in the base",
+            "Full",
+            "Set on the headset",
+            "Noise cancelling",
+            "Equalizer in the headset",
+            "31 Hz",
+            "+3 dB",
+            "-1.5 dB",
+            "Read when the headset is switched on, and after a change.",
+        ],
+    );
+    assert_eq!(rig.selected("Equalizer: Custom"), Some(true));
+    let locked = "Only while the equalizer is on Custom.";
+    let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t == text);
+    assert!(!has(&rig, locked));
+    let mut rig = tall(nova_pro(1), ThemeMode::Dark);
+    rig.resize(1140.0, 3600.0, 1.0);
+    assert!(has(&rig, locked));
+
+    let mut rig = tall(g933(), ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    shows(
+        "headset-g933",
+        &rig,
+        &[
+            "Lights",
+            "Strips",
+            "Logo",
+            "All colours in turn",
+            "+5 dB",
+            "16 kHz",
+        ],
+    );
+    assert_eq!(rig.selected("Strips: Blue"), Some(true));
+}
+
+// Nothing was read of its equalizers: one line for each, not ten.
+#[test]
+fn an_equalizer_that_is_not_known_is_one_line() {
+    let shown = painted(&page("headset-off-new"));
+    for title in [
+        "Equalizer in the headset",
+        "Equalizer for Bluetooth",
+        "Equalizer of the microphone",
+    ] {
+        assert_eq!(shown.iter().filter(|t| *t == title).count(), 1, "{title}");
+    }
+    assert!(!shown.iter().any(|t| t == "Band 1"));
 }
 
 // A Maxwell has presets to choose from and a limiter that is only shown; no other headset has either.
@@ -1181,13 +1321,20 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_razer_ps", v2_pro_ps()),
         ("headset_astro_a50", a50()),
         ("headset_astro_a50_gen5", a50_newest()),
+        ("headset_nova_pro", nova_pro(4)),
+        ("headset_g933", g933()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, headset) in &scenes {
             let id = headset.peripheral.id;
             let mut rig = page_of(headset.clone(), mode);
-            rig.resize(1140.0, 1500.0, 1.0);
+            let height = match *name {
+                "headset_nova_pro" => 3300.0,
+                "headset_g933" => 2000.0,
+                _ => 1500.0,
+            };
+            rig.resize(1140.0, height, 1.0);
             rig.go(Route::Device(id));
             rig.snapshot(&format!("{name}_{theme}"));
             results.extend(rig.take_snapshot_results());

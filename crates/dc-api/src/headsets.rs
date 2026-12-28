@@ -14,6 +14,8 @@ use dc_protocol::headsets::guard::maxwell::PRESETS;
 use dc_protocol::headsets::models::LinuxRule;
 pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tried, Values};
 use dc_protocol::headsets::models::{Family, Model, Offer};
+pub use dc_protocol::headsets::told::Told;
+use dc_protocol::headsets::told::told;
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
@@ -166,12 +168,16 @@ pub struct HeadsetSnapshot {
     pub equalizer_presets: &'static [&'static str],
     /// Its further settings, in the order of the page.
     pub extras: Vec<ExtraReading>,
+    /// What it only tells.
+    pub told: Vec<ToldReading>,
     /// Whether the headset's volume limiter is on. It is only read.
     pub volume_limiter: Reading<bool>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
     /// Who changed its settings on a real one.
     pub tried: Tried,
+    /// The further settings that nobody is known to have changed on this model, although others of it were.
+    pub not_tried: Option<&'static str>,
     /// How often it is asked.
     pub asked: Asked,
     /// What its base cannot do.
@@ -219,6 +225,19 @@ pub struct ExtraReading {
     pub offer: ExtraOffer,
     /// What the headset says.
     pub reading: Reading<WriteState<u8>>,
+    /// The frequency of a band of an equalizer, in hertz, once it is known.
+    pub hertz: Option<u16>,
+    /// It is read when the headset is switched on and after a change, not every minute.
+    pub once: bool,
+}
+
+/// Something a headset only tells ([`Told::words`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToldReading {
+    /// What it is.
+    pub what: Told,
+    /// What the headset says.
+    pub reading: Reading<u8>,
 }
 
 /// A setting of a headset that can be changed.
@@ -322,6 +341,26 @@ fn unsupported<T>(reason: &str) -> Reading<T> {
     }
 }
 
+/// Its further settings, before they are read.
+fn extras_of(model: &Model) -> Vec<ExtraReading> {
+    let one = |offer: &ExtraOffer| ExtraReading {
+        offer: *offer,
+        reading: Reading::Error(ReadError::NotReadYet),
+        hertz: None,
+        once: session::asked_once(model, offer.what),
+    };
+    model.extras.iter().map(one).collect()
+}
+
+impl ToldReading {
+    const fn new(what: Told) -> Self {
+        Self {
+            what,
+            reading: Reading::Error(ReadError::NotReadYet),
+        }
+    }
+}
+
 impl HeadsetSnapshot {
     fn new(id: dc_core::DeviceId, model: &Model, product: u16) -> Self {
         Self {
@@ -357,14 +396,8 @@ impl HeadsetSnapshot {
                 Reading::Error(ReadError::NotReadYet)
             },
             equalizer_presets: equalizer_presets(model),
-            extras: model
-                .extras
-                .iter()
-                .map(|offer| ExtraReading {
-                    offer: *offer,
-                    reading: Reading::Error(ReadError::NotReadYet),
-                })
-                .collect(),
+            extras: extras_of(model),
+            told: told(model).iter().copied().map(ToldReading::new).collect(),
             volume_limiter: if model.limiter {
                 Reading::Error(ReadError::NotReadYet)
             } else {
@@ -376,6 +409,7 @@ impl HeadsetSnapshot {
                 unsupported(NO_BALANCE)
             },
             tried: model.tried,
+            not_tried: model.not_tried(),
             asked: if model.family == Family::RazerListening {
                 Asked::Once
             } else if model.family == Family::RazerRemote {
@@ -461,6 +495,13 @@ impl HeadsetSnapshot {
         })
     }
 
+    /// That nobody has tried some of its settings, where that is so.
+    #[must_use]
+    pub fn some_not_tried(&self) -> Option<String> {
+        let which = self.not_tried?;
+        Some(format!("{NOT_TRIED_START} {which} on this model yet."))
+    }
+
     /// Its battery. Of earbuds the lower one that is known: never the case, whose level is from when an earbud was last
     /// put in.
     #[must_use]
@@ -528,6 +569,9 @@ impl HeadsetSnapshot {
         for extra in &mut self.extras {
             unknown(&mut extra.reading);
         }
+        for told in &mut self.told {
+            unknown(&mut told.reading);
+        }
         unknown(&mut self.volume_limiter);
         unknown(&mut self.balance);
     }
@@ -550,6 +594,9 @@ impl HeadsetSnapshot {
         gone(&mut self.equalizer, now);
         for extra in &mut self.extras {
             gone(&mut extra.reading, now);
+        }
+        for told in &mut self.told {
+            gone(&mut told.reading, now);
         }
         gone(&mut self.volume_limiter, now);
         gone(&mut self.balance, now);

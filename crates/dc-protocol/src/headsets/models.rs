@@ -2,6 +2,11 @@
 //!
 //! `docs/headset-id-audit.md` has the sources of every row.
 
+pub use super::extras::{Extra, ExtraOffer, Values};
+use super::nova_offers::{
+    ARCTIS_NINE, G93X, G733, NOVA_FIVE, NOVA_PRO, NOVA_SEVEN, NOVA_THREE, PRO_X_2,
+};
+
 /// How a headset's dongle is talked to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -74,165 +79,6 @@ impl Offer {
     #[must_use]
     pub const fn is_change(self) -> bool {
         matches!(self, Offer::Change)
-    }
-}
-
-/// A setting beside those every headset can have. What each model has and takes is in its [`Model::extras`].
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum Extra {
-    /// How much of the sounds around you the microphone leaves out.
-    NoiseFilter,
-    /// Noise cancelling, ambient sound or neither.
-    NoiseControl,
-    /// How much ambient sound comes through.
-    AmbientLevel,
-    /// Voices come through more than other ambient sound.
-    VoiceFocus,
-    /// The balance of game and chat, where the headset takes a change.
-    Balance,
-    /// Noise control when the headset is switched on.
-    StartNoise,
-    /// Bluetooth when the headset is switched on.
-    StartBluetooth,
-    /// Spoken messages of the headset.
-    VoicePrompts,
-    /// The sound preset, of a headset that has its own numbers for them.
-    Preset,
-    /// Calls over Bluetooth are kept out.
-    BlockCalls,
-    /// What the light of the dongle shows.
-    DongleLight,
-    /// How strong noise cancelling or ambient sound is, of a headset with one level for both.
-    NoiseLevel,
-    /// What the game does while a call over Bluetooth is on.
-    CallSound,
-    /// What the function key does.
-    FunctionKey,
-    /// It saves power when it is not used.
-    PowerSaving,
-    /// How loud the microphone is.
-    MicrophoneLevel,
-    /// From which loudness on the microphone sends.
-    NoiseGate,
-    /// How loud the microphone is on the stream port of a base.
-    StreamMicrophone,
-    /// The same of the chat.
-    StreamChat,
-    /// The same of the game.
-    StreamGame,
-    /// The same of what is plugged into its aux input.
-    StreamAux,
-}
-
-impl Extra {
-    /// What it is called.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::NoiseFilter => "Noise filter",
-            Self::NoiseControl => "Noise control",
-            Self::AmbientLevel => "Ambient sound level",
-            Self::VoiceFocus => "Focus on voices",
-            Self::Balance => "Balance",
-            Self::StartNoise => "Noise control when switched on",
-            Self::StartBluetooth => "Bluetooth when switched on",
-            Self::VoicePrompts => "Voice prompts",
-            Self::Preset => "Equalizer",
-            Self::BlockCalls => "Block Bluetooth calls",
-            Self::DongleLight => "Light on the dongle",
-            Self::NoiseLevel => "Noise control level",
-            Self::CallSound => "Game sound during a call",
-            Self::FunctionKey => "Function key",
-            Self::PowerSaving => "Power saving",
-            Self::MicrophoneLevel => "Microphone level",
-            Self::NoiseGate => "Noise gate",
-            Self::StreamMicrophone => "Stream, microphone",
-            Self::StreamChat => "Stream, chat",
-            Self::StreamGame => "Stream, game",
-            Self::StreamAux => "Stream, aux",
-        }
-    }
-}
-
-/// The values an [`Extra`] takes on a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Values {
-    /// These, each with its name.
-    Named(&'static [(u8, &'static str)]),
-    /// 0 is off and 1 is on.
-    Switch,
-    /// Every level of a range.
-    Level {
-        /// The lowest.
-        min: u8,
-        /// The highest.
-        max: u8,
-    },
-    /// 0 is all game and `max` all chat, in steps.
-    Balance {
-        /// All chat; half of it is even.
-        max: u8,
-        /// One step.
-        step: u8,
-    },
-}
-
-/// An [`Extra`] of a model, and the values it takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExtraOffer {
-    /// Which one.
-    pub what: Extra,
-    /// Its values.
-    pub values: Values,
-}
-
-impl ExtraOffer {
-    /// Whether it takes a value.
-    #[must_use]
-    pub fn takes(&self, value: u8) -> bool {
-        match self.values {
-            Values::Named(all) => all.iter().any(|(v, _)| *v == value),
-            Values::Switch => value <= 1,
-            Values::Level { min, max } => (min..=max).contains(&value),
-            Values::Balance { max, step } => value <= max && value.checked_rem(step) == Some(0),
-        }
-    }
-
-    /// Every value it takes, in order.
-    #[must_use]
-    pub fn all(&self) -> Vec<u8> {
-        (0..=u8::MAX).filter(|v| self.takes(*v)).collect()
-    }
-
-    /// A value in words, also one that it does not take but the headset has.
-    #[must_use]
-    pub fn words(&self, value: u8) -> String {
-        match self.values {
-            Values::Named(all) => all.iter().find(|(v, _)| *v == value).map_or_else(
-                || {
-                    if self.what == Extra::Preset && super::razer_pa::ESPORTS.contains(&value) {
-                        "Esports preset".to_owned()
-                    } else {
-                        format!("Value {value}")
-                    }
-                },
-                |(_, name)| (*name).to_owned(),
-            ),
-            Values::Switch if value == 0 => "Off".to_owned(),
-            Values::Switch => "On".to_owned(),
-            Values::Level { max, .. } => format!("{value} of {max}"),
-            Values::Balance { max, step } => {
-                let even = max.checked_div(2).unwrap_or(0);
-                let steps = value.abs_diff(even).checked_div(step).unwrap_or(0);
-                match value.cmp(&even) {
-                    std::cmp::Ordering::Equal => "Even".to_owned(),
-                    std::cmp::Ordering::Less => format!("Game +{steps}"),
-                    std::cmp::Ordering::Greater => format!("Chat +{steps}"),
-                }
-            }
-        }
     }
 }
 
@@ -492,23 +338,30 @@ const HIDPP_LONG: (u16, u16) = (0xFF43, 0x0202);
 
 /// Every headset this app opens.
 pub static MODELS: &[Model] = &[
-    steelseries(
-        &[0x227E],
-        "Arctis Nova 7 Gen 2",
-        Family::NovaPercent,
-        Offer::Change,
-    ),
+    Model {
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x227E],
+            "Arctis Nova 7 Gen 2",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    },
     // The maker's own description gives all of these the protocol of the Gen 2, word for word
     // (Linux-Arctis-Manager 1ccd4e4, `nova_7_gen2.yaml` L1-L70), the updated WoW Edition, 22AB, too
     // (also Arctis-Sound-Manager 4a0f228, `tests/test_status_offsets_vs_spec.py` L111-L125).
-    untried(steelseries(
-        &[0x22A1, 0x22A5, 0x22A9, 0x22AB, 0x22AD, 0x229E],
-        "Arctis Nova 7 or 7X (newer firmware)",
-        Family::NovaPercent,
-        Offer::Change,
-    )),
+    untried(Model {
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x22A1, 0x22A5, 0x22A9, 0x22AB, 0x22AD, 0x229E],
+            "Arctis Nova 7 or 7X (newer firmware)",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    }),
     Model {
         sidetone_max: 10,
+        extras: &NOVA_FIVE,
         ..steelseries(
             &[0x2232, 0x2253],
             "Arctis Nova 5 or 5X",
@@ -535,6 +388,7 @@ pub static MODELS: &[Model] = &[
     untried(Model {
         sidetone_max: 10,
         balance: false,
+        extras: &NOVA_THREE,
         ..steelseries(
             &[0x2269, 0x226D],
             "Arctis Nova 3P or 3X Wireless",
@@ -582,6 +436,7 @@ pub static MODELS: &[Model] = &[
     untried(Model {
         interface: Some(0),
         balance: false,
+        extras: &ARCTIS_NINE,
         ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
     }),
     // Official: SteelSeries' `base_arctis_nova_pro_wireless.device` in Linux-Arctis-Manager 1ccd4e4, with
@@ -592,6 +447,7 @@ pub static MODELS: &[Model] = &[
         report: 6,
         balance: false,
         power_off_choices: NOVA_PRO_MINUTES,
+        extras: &NOVA_PRO,
         ..steelseries(
             &[0x12E0, 0x12E5, 0x225D],
             "Arctis Nova Pro Wireless",
@@ -599,22 +455,31 @@ pub static MODELS: &[Model] = &[
             Offer::Change,
         )
     }),
-    logitech(
-        &[0x0AB5, 0x0AFE],
-        "G733",
-        G733_CURVES,
-        HIDPP_LONG,
-        Offer::Change,
-    ),
-    logitech(&[0x0A5B], "G933", G933_CURVES, HIDPP_LONG, Offer::Change),
-    logitech(
-        &[0x0A87],
-        "G935",
-        G933_CURVES,
-        HIDPP_LONG,
-        // Read and set on a real one: g935-linux d2ec7e7, `g935-control.py` L506-L507, L1139-L1155.
-        Offer::Change,
-    ),
+    Model {
+        extras: &G733,
+        ..logitech(
+            &[0x0AB5, 0x0AFE],
+            "G733",
+            G733_CURVES,
+            HIDPP_LONG,
+            Offer::Change,
+        )
+    },
+    Model {
+        extras: &G93X,
+        ..logitech(&[0x0A5B], "G933", G933_CURVES, HIDPP_LONG, Offer::Change)
+    },
+    Model {
+        extras: &G93X,
+        ..logitech(
+            &[0x0A87],
+            "G935",
+            G933_CURVES,
+            HIDPP_LONG,
+            // Read and set on a real one: g935-linux d2ec7e7, `g935-control.py` L506-L507, L1139-L1155.
+            Offer::Change,
+        )
+    },
     logitech(
         &[0x0AC4],
         "G535",
@@ -637,6 +502,7 @@ pub static MODELS: &[Model] = &[
     Model {
         family: Family::Centurion,
         curves: None,
+        extras: &PRO_X_2,
         report: 0x51,
         ..logitech(
             &[0x0AF7],
@@ -764,7 +630,24 @@ impl Model {
     /// other programs changed, so it is not sent.
     #[must_use]
     pub const fn forgets(&self) -> bool {
-        matches!(self.family, Family::AstroThree | Family::AstroFour)
+        matches!(
+            self.family,
+            // An Arctis 9: steelmc 7f97b20b, `arctis/README.md` L35.
+            Family::AstroThree | Family::AstroFour | Family::ArctisNine
+        )
+    }
+
+    /// Which of its further settings nobody is known to have changed on this very model, although others of it were.
+    #[must_use]
+    pub fn not_tried(&self) -> Option<&'static str> {
+        if self.products == [0x227E] {
+            // The equalizer was, on its sister 2298 (loteran/Arctis-Sound-Manager cf5ece8, `CHANGELOG.md` L1656).
+            Some("the microphone level, the light, Bluetooth and the equalizers")
+        } else if self.products == [0x0A87] {
+            Some("the equalizer")
+        } else {
+            None
+        }
     }
 
     /// Whether a collection with this page and usage is the listed one.

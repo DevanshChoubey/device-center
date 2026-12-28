@@ -44,6 +44,10 @@ out 00 20
 in 20 07 01 00
 out 00 a0
 in a0 1e 03 00
+out 00 32 00
+in 32 00 20 00 01 0f 86 05 40 00 01 00 86 05 7d 00 01 00 86 05 fa 00 01 00 86 05 f4 01 01 00 86 05 e8 03 01 00 86 05 d0 07 01 00 86 05 a0 0f 01 00 86 05 40 1f 01 00 86 05 80 3e 01 00 86 05 00 00
+out 00 32 01
+out 00 32 02
 ";
 const NAME: &str = "SteelSeries Arctis Nova 7 Gen 2";
 const ON: &str = "out 00 b0\nin b0 03 50 03 64 3c\n";
@@ -65,6 +69,10 @@ fn list_and_status_show_what_the_headset_said() {
         "after 30 minutes  read ",
         "minutes: never, 1, 5, 10, 15, 30, 45, 60, 75, 90",
         "game 100%, chat 60%  read ",
+        "7 of 7  read ",
+        "decibels: -12, -11.5 and so on to 12",
+        "set on the headset itself",
+        "nobody has tried the microphone level, the light, Bluetooth and the equalizers on this model yet.",
     ] {
         assert!(out.contains(text), "{text}: {out}");
     }
@@ -87,6 +95,38 @@ fn set_waits_for_the_headset() {
         ),
         "{out}"
     );
+}
+
+// The layout of the equalizer: dc-protocol, `headsets/guard/nova/tests.rs`.
+#[test]
+fn a_band_is_shown_with_its_frequency_and_set_in_decibels() {
+    let (_, out, _) = dcx(NOVA, &["status", NAME]);
+    let band = |n: &str| {
+        out.lines()
+            .map(str::trim_start)
+            .find(|l| l.starts_with(n))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(band("Equalizer band 1 ").contains("+1.5 dB"), "{out}");
+    assert!(band("Equalizer band 1 ").ends_with(" at 32 Hz"), "{out}");
+    assert!(band("Equalizer band 10").ends_with(" at 16000 Hz"), "{out}");
+    let read = NOVA.lines().nth(8).unwrap();
+    let louder = read.replace("80 3e 01 00", "80 3e 01 e2");
+    let bands = louder
+        .trim_start_matches("in 32 00 ")
+        .trim_end_matches(" 00 00");
+    let recording = format!(
+        "{NOVA}{ON}out 00 32 00\n{read}\nout 00 a7 00 01 43 75 73 74 6f 6d\nout 00 33 00 {bands}\nout 00 27\n{ON}out 00 32 00\n\
+         {louder}\nout 00 09\n"
+    );
+    let (code, out, err) = dcx(&recording, &["set", NAME, "band", "10", "-3"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+    let (code, _, err) = dcx(NOVA, &["set", NAME, "band", "1", "13"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Give decibels: -12, -11.5"), "{err}");
+    let (code, _, _) = dcx(NOVA, &["set", NAME, "band", "11", "1"]);
+    assert_eq!(code, 2);
 }
 
 #[test]

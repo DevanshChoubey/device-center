@@ -1,0 +1,236 @@
+use super::super::super::models::{MODELS, find};
+use super::super::{Request, encode as ask_the_old_way};
+use super::*;
+
+fn model(product: u16) -> &'static Model {
+    find(0x1038, product).unwrap()
+}
+
+fn bytes(product: u16, ask: Ask) -> Result<Vec<u8>, Refusal> {
+    encode(model(product), &ask).map(|f| f.bytes().to_vec())
+}
+
+/// observed: an Arctis Nova 7P Gen 2 (2298), firmware not recorded, Linux, 2026: its answer to `32 00`, with the maker's preset "Flat", in
+/// loteran/Arctis-Sound-Manager cf5ece8 `tests/test_hardware_eq_readback.py` L89-L102.
+const SEVEN_FLAT: [u8; 64] = [
+    0x32, 0x00, 0x20, 0x00, 0x01, 0x00, 0x86, 0x05, 0x40, 0x00, 0x01, 0x00, 0x86, 0x05, 0x7d, 0x00,
+    0x01, 0x00, 0x86, 0x05, 0xfa, 0x00, 0x01, 0x00, 0x86, 0x05, 0xf4, 0x01, 0x01, 0x00, 0x86, 0x05,
+    0xe8, 0x03, 0x01, 0x00, 0x86, 0x05, 0xd0, 0x07, 0x01, 0x00, 0x86, 0x05, 0xa0, 0x0f, 0x01, 0x00,
+    0x86, 0x05, 0x40, 0x1f, 0x01, 0x00, 0x86, 0x05, 0x80, 0x3e, 0x01, 0x00, 0x86, 0x05, 0x00, 0x00,
+];
+/// observed: an Arctis Nova 5 (2232), firmware not recorded, Linux, 2026: its answer to `20`, the same file L460-L473.
+const FIVE_FOCUS: [u8; 64] = [
+    0x20, 0x20, 0x00, 0x04, 0x0a, 0x86, 0x05, 0x40, 0x00, 0x01, 0x0d, 0x86, 0x05, 0x7d, 0x00, 0x01,
+    0x12, 0x86, 0x05, 0xfa, 0x00, 0x01, 0x0d, 0x86, 0x05, 0xf4, 0x01, 0x01, 0x0f, 0x86, 0x05, 0xe8,
+    0x03, 0x01, 0x1c, 0x86, 0x05, 0xd0, 0x07, 0x01, 0x20, 0x86, 0x05, 0xa0, 0x0f, 0x01, 0x0d, 0x86,
+    0x05, 0x40, 0x1f, 0x01, 0x14, 0x86, 0x05, 0x80, 0x3e, 0x01, 0x14, 0x86, 0x05, 0x0f, 0x00, 0x01,
+];
+
+fn words(product: u16, what: Extra, value: u8) -> String {
+    model(product).extra(what).unwrap().words(value)
+}
+
+#[test]
+fn the_equalizers_of_real_headsets_are_read() {
+    let seven = model(0x227E);
+    let flat = bands(seven, Curve::Dongle, &SEVEN_FLAT).unwrap();
+    let five = model(0x2232);
+    let focus = bands(five, Curve::Dongle, &FIVE_FOCUS).unwrap();
+    let hertz = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000];
+    let gains = [
+        "-5", "-3.5", "-1", "-3.5", "-2.5", "+4", "+6", "-3.5", "0", "0",
+    ];
+    for n in 0..10_u8 {
+        let at = usize::from(n);
+        assert_eq!(gain(seven, &flat, n), Some((120, hertz[at])));
+        assert_eq!(words(0x227E, Extra::Band(n), 120), "0 dB");
+        let (value, frequency) = gain(five, &focus, n).unwrap();
+        assert_eq!(frequency, hertz[at]);
+        assert_eq!(
+            words(0x2232, Extra::Band(n), value),
+            format!("{} dB", gains[at])
+        );
+    }
+    // One byte further on the same bytes are bands of 8192 Hz and more, which no headset has with that width.
+    assert_eq!(bands(five, Curve::Dongle, &SEVEN_FLAT), None);
+    assert_eq!(bands(seven, Curve::Dongle, &SEVEN_FLAT[..61]), None);
+}
+
+// The gains: SteelSeries' own words, 0 dB = 00, 12 dB = 78, -12 dB = 88 (Linux-Arctis-Manager 1ccd4e4, `docs/v3-backlog.md` L416); on a
+// Nova 5 2 x (10 + dB) (the same, L370).
+#[test]
+fn a_change_moves_one_gain_and_nothing_else() {
+    let seven = model(0x227E);
+    let flat = bands(seven, Curve::Dongle, &SEVEN_FLAT).unwrap();
+    for (value, raw) in [(0, 0x88), (120, 0), (240, 0x78), (125, 5), (115, 0xFB)] {
+        let changed = with_gain(seven, flat, 9, value).unwrap();
+        let mut expected = flat;
+        expected[57] = raw;
+        assert_eq!(changed, expected);
+        assert_eq!(gain(seven, &changed, 9), Some((value, 16_000)));
+    }
+    assert_eq!(with_gain(seven, flat, 0, 241), None);
+    assert_eq!(with_gain(seven, flat, 10, 120), None);
+    let five = model(0x2232);
+    let focus = bands(five, Curve::Dongle, &FIVE_FOCUS).unwrap();
+    assert_eq!(with_gain(five, focus, 0, 40).unwrap()[3], 40);
+    assert_eq!(with_gain(five, focus, 0, 41), None);
+    // A Nova 3 writes them as a Nova 7 does, in the frame of a Nova 5.
+    let three = model(0x2269);
+    assert_eq!(with_gain(three, flat, 0, 0).unwrap()[3], 0x88);
+}
+
+// Typed out from the files at each entry, so that a change to the lists cannot move with the test.
+#[test]
+fn each_headset_gets_the_bytes_of_its_sources() {
+    let flat = bands(model(0x227E), Curve::Dongle, &SEVEN_FLAT).unwrap();
+    let after = |head: &[u8]| [head, &flat].concat();
+    for (product, ask, expected) in [
+        (0x227E, Ask::Curve(Curve::Dongle), vec![0, 0x32, 0]),
+        (0x227E, Ask::Curve(Curve::Microphone), vec![0, 0x32, 2]),
+        (
+            0x227E,
+            Ask::Name(Curve::Bluetooth),
+            [&[0, 0xA7, 1, 1][..], b"Custom"].concat(),
+        ),
+        (
+            0x227E,
+            Ask::Bands(Curve::Bluetooth, flat),
+            after(&[0, 0x33, 1]),
+        ),
+        (0x227E, Ask::Apply, vec![0, 0x27]),
+        (
+            0x22A9,
+            Ask::Set(Extra::MicrophoneLevel, 7),
+            vec![0, 0x37, 7],
+        ),
+        (0x227E, Ask::Set(Extra::MuteLight, 3), vec![0, 0xAE, 3]),
+        (0x227E, Ask::Set(Extra::StartBluetooth, 1), vec![0, 0xB2, 1]),
+        (0x227E, Ask::Set(Extra::CallSound, 2), vec![0, 0xB3, 2]),
+        (0x2269, Ask::Bands(Curve::Dongle, flat), after(&[0, 0x33])),
+        (
+            0x2269,
+            Ask::Bands(Curve::Bluetooth, flat),
+            after(&[0, 0x34]),
+        ),
+        (0x2269, Ask::Curve(Curve::Bluetooth), vec![0, 0x22]),
+        (
+            0x2269,
+            Ask::Set(Extra::MicrophoneLevel, 15),
+            vec![0, 0x37, 15],
+        ),
+        (0x2232, Ask::Set(Extra::MuteLight, 10), vec![0, 0xAE, 10]),
+        (0x12E0, Ask::Screen, vec![6, 0x80]),
+        (
+            0x12E0,
+            Ask::Set(Extra::MicrophoneLevel, 10),
+            vec![6, 0x37, 10],
+        ),
+        (0x12E0, Ask::Set(Extra::Preset, 18), vec![6, 0x2E, 18]),
+        (0x12E0, Ask::Set(Extra::LineOut, 2), vec![6, 0x43, 2]),
+        (0x12E0, Ask::Set(Extra::StartBluetooth, 0), vec![6, 0xB2, 0]),
+        (0x12E0, Ask::Set(Extra::CallSound, 1), vec![6, 0xB3, 1]),
+        (0x12E0, Ask::Set(Extra::MuteLight, 1), vec![6, 0xBF, 1]),
+        (0x12E0, Ask::Set(Extra::ScreenOff, 6), vec![6, 0x83, 6]),
+        (
+            0x12E0,
+            Ask::Set(Extra::ScreenBrightness, 10),
+            vec![6, 0x85, 10],
+        ),
+        (0x12E0, Ask::Set(Extra::HomeScreen, 1), vec![6, 0x89, 1]),
+        (
+            0x12E0,
+            Ask::Stream([100, 0, 30]),
+            vec![6, 0x47, 100, 100, 0, 30],
+        ),
+        (
+            0x12E0,
+            Ask::Gains([20; 10]),
+            [&[6, 0x33][..], &[20; 10]].concat(),
+        ),
+    ] {
+        assert_eq!(
+            bytes(product, ask).as_ref(),
+            Ok(&expected),
+            "{product:X} {ask:?}"
+        );
+    }
+}
+
+#[test]
+fn what_a_headset_does_not_take_is_not_sent() {
+    let flat = bands(model(0x227E), Curve::Dongle, &SEVEN_FLAT).unwrap();
+    let focus = bands(model(0x2232), Curve::Dongle, &FIVE_FOCUS).unwrap();
+    let mut loud = flat;
+    loud[3] = 0x79;
+    let mut nowhere = flat;
+    nowhere[0] = 0;
+    for (product, ask) in [
+        // Silence is for the button of the headset.
+        (0x227E, Ask::Set(Extra::MicrophoneLevel, 0)),
+        (0x12E0, Ask::Set(Extra::MicrophoneLevel, 0)),
+        (0x227E, Ask::Set(Extra::MicrophoneLevel, 8)),
+        (0x2232, Ask::Set(Extra::MuteLight, 2)),
+        (0x2269, Ask::Set(Extra::MuteLight, 1)),
+        (0x12E0, Ask::Set(Extra::Preset, 19)),
+        (0x12E0, Ask::Set(Extra::Surround, 1)),
+        (0x12E0, Ask::Stream([101, 0, 0])),
+        (0x12E0, Ask::Gains([41; 10])),
+        (0x12E0, Ask::Apply),
+        (0x12E0, Ask::Curve(Curve::Dongle)),
+        (0x227E, Ask::Bands(Curve::Dongle, loud)),
+        (0x227E, Ask::Bands(Curve::Dongle, nowhere)),
+        // The gains of a Nova 7 are none of a Nova 5: 88 is -12 dB there and too much here.
+        (
+            0x2232,
+            Ask::Bands(Curve::Dongle, with_gain(model(0x227E), flat, 0, 0).unwrap()),
+        ),
+        (0x2232, Ask::Bands(Curve::Microphone, focus)),
+        // 27 is the volume limiter of a Nova 5.
+        (0x2232, Ask::Apply),
+        (0x2269, Ask::Apply),
+        (0x2202, Ask::Set(Extra::MicrophoneLevel, 1)),
+        (0x12C2, Ask::Screen),
+    ] {
+        assert!(bytes(product, ask).is_err(), "{product:X} {ask:?}");
+    }
+    for product in [0x2232, 0x2269] {
+        let refused = check(model(product), &[0, 0x27, 1]);
+        assert_eq!(refused, Err(Refusal::NeverSent("volume limiter")));
+        let radio = check(model(product), &[0, 0x35, 1]);
+        assert_eq!(radio, Err(Refusal::NeverSent("radio mode")));
+    }
+    assert_eq!(
+        check(model(0x227E), &[0, 0x3A, 1]),
+        Err(Refusal::NeverSent("volume limiter"))
+    );
+    assert!(check(model(0x12E0), &[6, 0xC3, 1]).is_err());
+}
+
+#[test]
+fn every_setting_has_a_command_with_a_source_and_none_is_on_a_list_of_never() {
+    for m in MODELS {
+        let nova = [Family::NovaPro, Family::NovaPercent, Family::NovaFive].contains(&m.family);
+        if !nova {
+            continue;
+        }
+        for offer in m.extras {
+            let whole = offer.what.band().is_some()
+                || [Extra::StreamMain, Extra::StreamAux, Extra::StreamMicrophone]
+                    .contains(&offer.what);
+            assert_eq!(setting(m, offer.what).is_some(), !whole, "{:?}", offer.what);
+        }
+    }
+    let all = SETTINGS.iter().chain(FIVE).chain(THREE);
+    for (families, command, basis) in all.map(|s| (vec![s.family], s.command, s.basis)).chain(
+        SENT.iter()
+            .map(|s| (s.families.to_vec(), s.command, s.basis)),
+    ) {
+        assert_eq!(basis.lacks(u16::from(command)), None, "{command:X}");
+        for family in families {
+            assert_eq!(denied(family, u32::from(command)), None, "{command:X}");
+        }
+    }
+    // The old way knows none of them.
+    assert!(ask_the_old_way(model(0x12E0), Request::Charging, None).is_err());
+}

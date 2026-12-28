@@ -229,6 +229,18 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::StreamMicrophone
         | Extra::StreamChat
         | Extra::StreamGame
-        | Extra::StreamAux => None,
+        | Extra::StreamAux
+        | Extra::StreamMain
+        | Extra::LineOut
+        | Extra::MuteLight
+        | Extra::ScreenBrightness
+        | Extra::ScreenOff
+        | Extra::HomeScreen
+        | Extra::Surround
+        | Extra::LogoLight
+        | Extra::SideLight
+        | Extra::Band(_)
+        | Extra::BluetoothBand(_)
+        | Extra::MicrophoneBand(_) => None,
     }
 }
