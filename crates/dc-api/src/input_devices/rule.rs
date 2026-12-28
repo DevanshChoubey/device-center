@@ -143,7 +143,8 @@ fn is_for(interface: &Interface) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Mchose
-        | Family::Asus => false,
+        | Family::Asus
+        | Family::Rapoo => false,
     }
 }
 
@@ -175,7 +176,8 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Mchose
-        | Family::Asus => false,
+        | Family::Asus
+        | Family::Rapoo => false,
     };
     if !named && !layout.collections.iter().all(own) {
         return Some(Access::No(NoRule::TypedKeys));

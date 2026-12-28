@@ -170,7 +170,7 @@ impl Device {
                         | Family::MchoseHe,
                     )
                     | None => NO_ACCESS,
-                    Some(Family::Atk | Family::Mchose) => {
+                    Some(Family::Atk | Family::Mchose | Family::Rapoo) => {
                         let left = ours.iter().find_map(|i| i.left_alone());
                         left.unwrap_or(NO_ACCESS)
                     }
@@ -184,7 +184,7 @@ impl Device {
                 | Family::SteelSeries
                 | Family::Corsair
                 | Family::CorsairNxp
-                | Family::Mchose | Family::Asus | Family::Wooting | Family::MchoseHe,
+                | Family::Mchose | Family::Asus | Family::Rapoo | Family::Wooting | Family::MchoseHe,
             ) if self.receiver.is_none() => Control::Ours,
             // Only its answer says that it speaks VIA; what a receiver of ours carries may be another model. A
             // Logitech one that is not in our list is left to the kernel.
@@ -194,7 +194,7 @@ impl Device {
                 | Family::SteelSeries
                 | Family::Corsair
                 | Family::CorsairNxp
-                | Family::Mchose | Family::Asus | Family::Wooting | Family::MchoseHe
+                | Family::Mchose | Family::Asus | Family::Rapoo | Family::Wooting | Family::MchoseHe
                 | Family::Logitech
                 | Family::Via
                 // Which mouse it is only its answer says, and it may be one that is not opened here.

@@ -1047,6 +1047,8 @@ mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]
 mod tests_one_entry;
 #[cfg(test)]
+mod tests_rapoo;
+#[cfg(test)]
 mod tests_razer;
 #[cfg(test)]
 mod tests_scenes;

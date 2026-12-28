@@ -201,6 +201,7 @@ fn number(model: &Model) -> u8 {
         Channel::Feature(_)
         | Channel::Both { .. }
         | Channel::Numbered(_)
+        | Channel::Fetched { .. }
         | Channel::Commands { .. } => 0,
     }
 }

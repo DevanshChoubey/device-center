@@ -10,6 +10,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
   straight lines, sleep, lift-off distance, lights and the profile in use. The colour of a stage, the low battery warning and the surface chosen in ASUS' app stay as they are. Where the sources disagree a setting is left out; which mouse has what is in
   [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. Not checked on a real device.
+- Rapoo mice, by cable and by their own receiver, on Windows and Linux: 89 models with their battery and whether it charges. On 87 of them DPI stages, polling rate up to 8000 Hz, motion sync and sleep can be changed, and on 64 the lift-off distance.
+  Everything is read twice before it counts, because the answers of these mice do not say what they answer. Debounce and straight lines are left out: the sources disagree on them. On Linux the helper program of the `.deb` asks them. On macOS they are not opened,
+  because their settings come together with the keys of their buttons. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
 
 ## 0.1.31
 

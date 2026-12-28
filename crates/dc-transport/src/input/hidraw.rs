@@ -18,6 +18,7 @@ use dc_protocol::input::{
 use rustix::fs::OFlags;
 
 use super::bluetooth::BluetoothInput;
+use super::fetch::fetched;
 use super::helper::Helper;
 use super::listed::{answer_with_number, is_the_listed_one, keys_come_along, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
@@ -321,7 +322,12 @@ impl InputLink for Node {
                 Ok(())
             }
             // What came before is looked at: it can say that somebody else reads the device, and then nothing is sent.
-            ReportKind::Output if matches!(self.channel, Channel::Commands { .. }) => {
+            ReportKind::Output
+                if matches!(
+                    self.channel,
+                    Channel::Commands { .. } | Channel::Fetched { .. }
+                ) =>
+            {
                 write_report(&mut self.file, bytes)
             }
             ReportKind::Output => {
@@ -359,6 +365,9 @@ impl InputLink for Node {
                 report.truncate(got);
                 Ok(report)
             }
+            Channel::Fetched { report, how } => fetched(report, how, |buffer| {
+                dc_transport_linux::get_input(&self.file, buffer).map_err(|e| failure(&e))
+            }),
             Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => Ok(
                 answer_with_number(reports, next_report(&mut self.file, limit)?),
             ),
@@ -718,7 +727,12 @@ mod tests {
 
     impl dc_mouse_helper::Door for Pretend {
         fn check(&self, hello: &Hello) -> Result<(), Refusal> {
-            let right = [(0x3554, 0xF58A), (0x3837, 0x4019), (0x2023, 0xF017)];
+            let right = [
+                (0x3554, 0xF58A),
+                (0x3837, 0x4019),
+                (0x2023, 0xF017),
+                (0x24AE, 0x1416),
+            ];
             let right = right.contains(&hello.ids) && hello.port() == "1-4";
             right.then_some(()).ok_or(Refusal::Unplugged)
         }
@@ -762,6 +776,11 @@ mod tests {
                 _ => report.copy_from_slice(&POWER),
             }
             Ok(report.len())
+        }
+
+        fn get_input(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+            report[..3].copy_from_slice(&[1, 1, 0x64]);
+            Ok(3)
         }
 
         fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
@@ -825,6 +844,29 @@ mod tests {
         assert_eq!(link.fetch(), Ok(FIRST_A5.to_vec()));
         let numbered = [vec![0], second].concat();
         assert_eq!(*mouse.0.lock().unwrap(), [asked, numbered]);
+    }
+
+    // A VT7 MAX, whose answers are fetched: `matheusgomes062/rvt` `e0454e07`, `docs/PROTOCOL.md` 29-41.
+    #[test]
+    fn a_mouse_whose_answers_are_fetched_is_asked_by_the_helper_program_too() {
+        let settings = [
+            0x06, 0x00, 0xFF, 0x09, 0x0E, 0xA1, 0x01, 0x85, 0x06, 0x75, 0x08, 0x95, 0x20, 0x09,
+            0x0E, 0x81, 0x02, 0x09, 0x0E, 0x91, 0x02, 0xC0,
+        ];
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        let (dir, _) = atk((0x24AE, 0x1416), 1, &[&keys[..], &settings].concat());
+        // Without the helper program it is found and stays closed.
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let one = bus.interfaces().unwrap().remove(0);
+        assert_eq!(bus.open(&one).err(), Some(HidError::PermissionDenied));
+        let mouse = Pretend::default();
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![6, 0xA5, 0xAA];
+        asked.resize(33, 0);
+        let frame = Frame::new(Family::Rapoo, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(link.fetch(), Ok(vec![6, 1, 1, 0x64]));
+        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
     }
 
     /// The one mouse of `dir`, opened by a helper that has `mouse`. Who opens the node gets an error: it is not there.

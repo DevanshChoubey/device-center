@@ -229,6 +229,22 @@ By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit
 | Angle tuning, acceleration, zone mode, motion sync | low | no | device | no row, or one source |
 | Pairing, firmware, factory reset | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
+### Rapoo web driver and A HUB (Rapoo mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Rapoo".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 89 models; `protocol/input/rapoo/battery.rs` | device | macOS hands the keys of the buttons over with it |
+| DPI stages, and which one is used | high | yes on 87 models, in steps of 50; `protocol/input/rapoo/settings.rs` | device | the number of stages stays; the finer steps of the newer sensors are not offered |
+| Polling rate | high | yes on 87 models, on 15 of them by receiver only; `protocol/input/rapoo/settings.rs` | device | by their cable the sources disagree |
+| Motion sync, sleep | medium | yes on 87 models; `protocol/input/rapoo/settings.rs` | device | not tried by us |
+| Lift-off | medium | yes on 64 models; `protocol/input/rapoo/models.rs` | device | the sources disagree on the PAW3398 |
+| Straight lines, ripple control, debounce | medium | no; `docs/input-id-audit.md` | device | the sources disagree on what the numbers mean |
+| Key scan rate, sensor mode, angle, glass mode, radio | medium | no | device | no row in the app |
+| Buttons, macros, profiles and their names | high | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
 ### VIA
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

@@ -931,7 +931,10 @@ impl Talk {
     fn listens(&self) -> bool {
         match self.model.channel {
             Channel::Interrupt { .. } | Channel::Commands { .. } => true,
-            Channel::Feature(_) | Channel::Both { .. } | Channel::Numbered(_) => false,
+            Channel::Feature(_)
+            | Channel::Both { .. }
+            | Channel::Numbered(_)
+            | Channel::Fetched { .. } => false,
         }
     }
 

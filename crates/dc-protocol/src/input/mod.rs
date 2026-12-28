@@ -16,12 +16,14 @@ pub mod asus;
 pub mod atk;
 pub mod corsair;
 pub mod extras;
+pub mod fetched;
 pub mod guard;
 pub mod keys;
 pub mod logitech;
 pub mod macros;
 pub mod mchose;
 pub mod mchose_he;
+pub mod rapoo;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -68,6 +70,8 @@ pub enum Family {
     Mchose,
     /// ASUS ROG and TUF mice ([`asus`]).
     Asus,
+    /// Rapoo mice ([`rapoo`]).
+    Rapoo,
     /// Wooting keyboards with the ARM firmware ([`wooting`]).
     Wooting,
     /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
@@ -122,6 +126,14 @@ pub enum Channel {
         /// The longest wait for an answer. Without one the conversation gets an empty answer.
         limit: Duration,
     },
+    /// Output reports. The answer is fetched as the input report of the same number, and nothing else that the interface sends is
+    /// read. A [`Frame`] and an answer start with the number. An answer is empty when the device did not take the question.
+    Fetched {
+        /// Its number, and its length without it.
+        report: (u8, usize),
+        /// When what is fetched is the answer.
+        how: fetched::Fetching,
+    },
 }
 
 /// The kinds of report that are sent.
@@ -144,6 +156,7 @@ impl Channel {
             Self::Numbered(reports) => (reports.iter().any(|r| output(r.0, r.1)), false),
             Self::Feature(length) => (bytes.len() == length, false),
             Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
+            Self::Fetched { report, .. } => (false, output(report.0, report.1)),
             Self::Both {
                 feature,
                 output: length,
@@ -278,6 +291,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
         .chain(asus::MODELS)
+        .chain(rapoo::MODELS)
         .chain(wooting::MODELS)
         .chain(mchose_he::MODELS)
 }
@@ -304,6 +318,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Atk
             | Family::Mchose
             | Family::Asus
+            | Family::Rapoo
             | Family::Wooting
             | Family::MchoseHe,
             _,
@@ -320,7 +335,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Asus => asus::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
+        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose | Family::Rapoo => true,
     }
 }
 
@@ -339,6 +354,7 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Rapoo => true,
         Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -359,6 +375,7 @@ pub fn through_helper(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::through_helper(model),
+        Family::Rapoo => true,
         Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -378,6 +395,7 @@ pub fn through_helper(model: &Model) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Rapoo => rapoo::keys_not_known(model),
         Family::Atk
         | Family::Razer
         | Family::RongYuan
@@ -415,6 +433,7 @@ pub fn tells_how_deep(model: &Model) -> bool {
         | Family::Atk
         | Family::Via
         | Family::Asus
+        | Family::Rapoo
         | Family::Mchose => false,
     }
 }
@@ -435,6 +454,7 @@ pub fn rule_comes_along(model: &Model) -> bool {
         | Family::Atk
         | Family::Via
         | Family::Asus
+        | Family::Rapoo
         | Family::Mchose => false,
     };
     released || !tells_how_deep(model)
@@ -455,6 +475,7 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::Via
         | Family::Mchose
         | Family::Asus
+        | Family::Rapoo
         | Family::Wooting
         | Family::MchoseHe => ask(model),
     }
@@ -475,6 +496,7 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Atk
         | Family::Mchose
         | Family::Asus
+        | Family::Rapoo
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -494,6 +516,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
         Family::Asus => Box::new(asus::Battery::new(model)),
+        Family::Rapoo => Box::new(rapoo::Battery::new(model)),
         Family::Wooting => Box::new(wooting::Battery),
         Family::MchoseHe => Box::new(mchose_he::Battery),
     }

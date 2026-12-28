@@ -24,6 +24,21 @@ pub struct Official {
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
     Official {
+        starts: "https://github.com/hschraep/open-ahub/blob/5b87d0975706feaccf63984abdac507d9b177ded/device-models.json",
+        app: "Rapoo's web driver (hub.rapoo.com), AHUB_WEB, index-Cb1PF5vF.js",
+        place: "its manifests with type \"mouse\": name, ids, sensor and driver class of each",
+    },
+    Official {
+        starts: "https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/uno/RapooControl/Device/Catalog.g.cs",
+        app: "RapooDevice.dll of Rapoo A HUB 1.0.19",
+        place: "the device registry, and the class that DeviceFactory picks for each name",
+    },
+    Official {
+        starts: "https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md",
+        app: "libRapooDevice.dylib of Rapoo A HUB 1.0.19 for macOS, and Rapoo's web driver",
+        place: "MouseForNordic54 and MessageManager::getMessageList, and the ADDRESS table of VT_nrf54L",
+    },
+    Official {
         starts: "https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md",
         app: "ASUS Gear Link (gearlink.asus.com)",
         place: "its page /view/6804 for the ROG Harpe Ace Aim Lab Edition: setDPI, switchDPI, setPollingRate, setProfile, setPowerConfig and setCalibration",

@@ -13,6 +13,8 @@ pub use crate::hid::HidError;
 
 #[cfg(target_os = "linux")]
 mod bluetooth;
+#[cfg(any(test, target_os = "linux", windows))]
+mod fetch;
 #[cfg(target_os = "linux")]
 mod helper;
 #[cfg(target_os = "linux")]

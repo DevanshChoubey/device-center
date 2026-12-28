@@ -31,6 +31,7 @@ fn has_listed(model: &Model, d: &Descriptor) -> bool {
                 (feature == 0 || has_numbered(d, 1, feature.saturating_sub(1)))
                     && reports.iter().all(|r| has_output(d, r.0, r.1))
             }
+            Channel::Fetched { report, .. } => has_output(d, report.0, report.1),
         }
 }
 
@@ -42,7 +43,8 @@ fn must_be_alone(model: &Model) -> bool {
         Channel::Numbered(_)
         | Channel::Both { .. }
         | Channel::Interrupt { .. }
-        | Channel::Commands { .. } => true,
+        | Channel::Commands { .. }
+        | Channel::Fetched { .. } => true,
     }
 }
 

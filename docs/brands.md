@@ -24,6 +24,8 @@ that the `.deb` installs asks them. **MCHOSE** mice (Supported, Untested): batte
 the helper program asks most of them and the app itself some; the A7e and two receivers are not opened there ([popular-mice.md](popular-mice.md#mchose)).
 New on 2026-12-28: **ASUS ROG and TUF** mice (Supported, Untested), by cable, by their own receiver and by the ROG Omni receiver, on Linux, Windows and macOS: 42 models with their name and, where they have one, their battery; 33 of them with settings, by
 model DPI stages, polling rate, debounce, straight lines, sleep, lift-off, lights and the profile in use ([input-id-audit.md](input-id-audit.md#asus-rog-and-tuf)).
+**Rapoo** mice (Supported, Untested), by cable and by their own receiver, on Windows and Linux: 89 models with their battery, 87 of them with DPI stages, polling rate, motion sync and sleep, and 64 with lift-off ([input-id-audit.md](input-id-audit.md#rapoo)).
+On Linux the helper program asks them; on macOS they are listed and not opened, because their settings come together with the keys of their buttons.
 
 ## Status values
 

@@ -420,7 +420,7 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
-            Family::Corsair | Family::CorsairNxp | Family::Asus => false,
+            Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => false,
         };
         let has_bytes = matches!(
             family(layout),
@@ -493,6 +493,7 @@ impl KeyBackup {
             | Family::Corsair
             | Family::CorsairNxp
             | Family::Asus
+            | Family::Rapoo
             | Family::Atk
             | Family::Mchose
             | Family::Wooting
@@ -866,7 +867,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
-        Family::Corsair | Family::CorsairNxp | Family::Asus => None,
+        Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => None,
     }
 }
 
@@ -913,7 +914,9 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
-        Family::Corsair | Family::CorsairNxp | Family::Asus => return Err(NotChanged::Model),
+        Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => {
+            return Err(NotChanged::Model);
+        }
     };
     if fits {
         Ok(())
@@ -965,7 +968,8 @@ pub fn change(
         | Family::MchoseHe
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Asus => {
+        | Family::Asus
+        | Family::Rapoo => {
             return Err(NotChanged::Model);
         }
     };
@@ -1033,6 +1037,7 @@ pub fn change_depths(
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Asus
+        | Family::Rapoo
         | Family::Atk
         | Family::Mchose => return Err(NotChanged::Model),
     };
@@ -1074,6 +1079,7 @@ pub fn change_job(
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Asus
+        | Family::Rapoo
         | Family::Atk
         | Family::Mchose => return Err(NotChanged::Model),
     };
@@ -1137,7 +1143,9 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             }
             plan
         }
-        Family::Corsair | Family::CorsairNxp | Family::Asus => return Err(NotChanged::Model),
+        Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => {
+            return Err(NotChanged::Model);
+        }
     })
 }
 
@@ -1190,7 +1198,7 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Mchose => Meaning::Of(mchose::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
         Family::MchoseHe => Meaning::Of(mchose_he::decode),
-        Family::Corsair | Family::CorsairNxp | Family::Asus => Meaning::Unknown,
+        Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => Meaning::Unknown,
     }
 }
 
@@ -1265,6 +1273,7 @@ pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Asus
+        | Family::Rapoo
         | Family::Via
         | Family::Atk
         | Family::Mchose
@@ -1401,7 +1410,9 @@ pub fn restore(
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
-        Family::Corsair | Family::CorsairNxp | Family::Asus => return Err(NotChanged::Model),
+        Family::Corsair | Family::CorsairNxp | Family::Asus | Family::Rapoo => {
+            return Err(NotChanged::Model);
+        }
     };
     backup.note(now);
     // Depths are stored in rounds, also when they go back.

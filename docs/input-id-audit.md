@@ -2036,6 +2036,81 @@ tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after a
 
 Whether the usage 0001 is right on the older models (O and G only say the page), how often a change can be stored, and whether a rate above 1000 Hz works with the booster on a Harpe Ace Aim Lab Edition: it is offered from two sources and was seen on a Keris II Ace.
 
+## Rapoo
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Rapoo. The code is in `crates/dc-protocol/src/input/rapoo/`: ids and what each mouse has in `models.rs`,
+the commands and the never-sent list with two links beside each in `mod.rs`, what may follow a command in `report.rs`; how an answer is fetched is in `input/fetched.rs`.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| H | [hschraep/open-ahub 5b87d097](https://github.com/hschraep/open-ahub/blob/5b87d0975706feaccf63984abdac507d9b177ded/device-models.json): the list of mice in Rapoo's web driver (hub.rapoo.com, `index-Cb1PF5vF.js`) with ids, sensor and driver class; its author has a VT3 | GPL-3.0 | official, and a real device |
+| C | [nico2525nn/rapoo-control cc597229](https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/docs/PROTOCOL.md): `RapooDevice.dll` of A HUB 1.0.19, its list of mice and the class of each; its author has a VT9 Pro 4K | MIT | official, and a real device |
+| 7 | [matheus-wallace/rapoo-vt7max-linux ab911c24](https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md): `libRapooDevice.dylib` of A HUB 1.0.19 and the web driver, tried on a VT7 MAX | MIT | official, and a real device |
+| R | [matheusgomes062/rvt e0454e07](https://github.com/matheusgomes062/rvt/blob/e0454e07ef93cd9252156a12663d8c7f72dd438e/docs/PROTOCOL.md): another VT7 MAX, on Windows, with A HUB recorded | MIT | a real device |
+| 2 | [baoru0908/rapoo-vt2-hid-protocol 132cb3c5](https://github.com/baoru0908/rapoo-vt2-hid-protocol/blob/132cb3c52f3c7a8736b59b6717a1c163a19f7753/docs/protocol.md): a VT2 on macOS, with the web driver recorded | Apache-2.0; data CC0, texts CC BY 4.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/tree/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs): `rapoo-vt2.md`, `rapoo-vt9-pro-testing.md`, `rapoo-mt760.md` and the recordings beside them | AGPL-3.0 | real devices |
+| T | [D3m0nZOnFire/mousectl 8a8ddd77](https://github.com/D3m0nZOnFire/mousectl/blob/8a8ddd7721d46405ed17e84849b92054a2eb4191/docs/PROTOCOLS.md): RapooGameDevDriver 1.6.29, tried on a VT3 Pro HSDM by its receiver | MIT | a real device |
+| 9 | [sahil-tgs/rapoo-vt9-mac ea0946b9](https://github.com/sahil-tgs/rapoo-vt9-mac/blob/ea0946b97ea08df07957f20f56abd637c132c8a3/teardown/TEARDOWN.md): the first VT9 Pro on nRF52 | none | a real device |
+| P | [pedro3z0/rapoo-software-linux e7fce5c7](https://github.com/pedro3z0/rapoo-software-linux/tree/e7fce5c76392592c0bd6437ecfcc782b83d40f2b): the project the brief named. It rests on the web driver and A HUB 1.0.19; its own documents list the form of the answers as still to be confirmed on a device. R took its places from it, so the two count once | MIT | ordinary |
+
+Facts only were taken; no code. The ids and names in H and C agree for every mouse that both have.
+
+### How a mouse is recognised
+
+Vendor 24AE, a listed product id, interface 1 (the MT760: any), on it a collection FF00:000E with the report 6 of 32 bytes, or BA of 31, in and out. Behind a receiver of an nRF54 mouse the mouse then says its own id (`A3`), and what is offered is what that mouse
+has; one we do not know is asked for nothing more. The memory must look like that of such a mouse (rate, stages, resolutions within the sensor's, motion sync, height), or nothing is shown and nothing is written.
+
+**An answer does not say which question it belongs to.** So everything is read twice, the second time backwards, and only what is the same twice counts. It is not sent by the mouse either: it is fetched with `GET_REPORT(Input)`.
+The mice of the first HSDM and 4K line lose about four questions in ten, and an old answer then still lies there: one counts only after the mouse was busy (M, T). A lost question is asked again; a lost **change** is not, and is then reported as not done.
+
+**Linux:** the interface with the settings also has the keys that the buttons press (R, 2, 9), so there is no rule for it, and the helper program asks the mouse. It fetches one report by its number and never reads what the interface sends. **Windows** makes a
+device of every collection, and only FF00:000E is opened. **macOS** hands over the whole interface, so these mice are listed there and not opened. Of the HSDM and 4K mice and the MT760 no source shows whether keys come along; they are treated the same way.
+
+### What is offered
+
+By receiver and by cable. "tried": somebody changed it on a real one and read it back; on every other mouse the app and `dcx` say that nobody is known to have.
+
+| Mice (receiver, cable) | Battery | DPI stages | Rate | Motion sync | Sleep | Lift-off |
+| --- | --- | --- | --- | --- | --- | --- |
+| **PAW3398:** VT0 (1410, 4610), VT1 (1415, 4615), VT2 (1422, 4622), VT3 (1412, 4612), VT3S (1411, 4611), VT6 (1451, 4651), VT7 (1413, 4613), VT9 (1414, 4614) | percent, charging | 50 to 26000 | 125 to 8000 Hz | yes | 2 to 120 minutes | no |
+| **PAW3950:** VT0 Air MAX (14A1, 46A1), VT0 MAX (1420, 4620), VT0 MAX MASTER (144A, 464A), VT1 MAX (1444, 4644), VT1S V2 (146A, 466A), VT2 MAX (1423, 4623), VT2 V2 (1468, 4668), VT2K MAX (14A4, 46A4), VT2S V2 (145D, 465D), VT3 MAX (1417, 4617), VT3 V2 (1462, 4662), VT3S Air MAX (14A2, 46A2), VT3S MAX (1421, 4621), VT3S MAX MASTER (144B, 464B), VT3S V2 (1464, 4664), VT4 V2 (145B, 465B), VT6 MAX (1452, 4652), VT7 MAX (1416, 4616), VT7 V2 (1460, 4660), VT7S V2 (1459, 4659), VT8 V2 (146C, 466C), VT9 MAX (1418, 4618), VT9 V2 (1466, 4666), VT9S V2 (1453, 4653) | percent, charging | 50 to 45000 | 125 to 8000 Hz | yes | 2 to 120 minutes | 0.7 to 1.7 mm |
+| **PAW3955:** VT1S MAX V2 (1B0A, 4B0A), VT2 Air MAX V2 (1B12, 4B12), VT2 MAX Gen 3 (1B17, 4B17), VT2 MAX MASTER V2 (1475, 4675), VT2 MAX V2 (1B09, 4B09), VT2S Air MAX V2 (1B13, 4B13), VT2S MAX MASTER V2 (1476, 4676), VT2S MAX V2 (1B04, 4B04), VT3 Air MAX V2 (1B0C, 4B0C), VT3 MAX Gen 3 (1B18, 4B18), VT3 MAX MASTER V2 (146D, 466D), VT3 MAX V2 (1B06, 4B06), VT3 Pro V2 (14A5, 46A5), VT3S Air MAX V2 (1B0D, 4B0D), VT3S MAX MASTER V2 (146E, 466E), VT3S MAX V2 (1B07, 4B07), VT3S Pro V2 (14A6, 46A6), VT4 Air MAX V2 (1B14, 4B14), VT4 MAX MASTER V2 (1477, 4677), VT4 MAX V2 (1B03, 4B03), VT7 Air MAX V2 (1B0E, 4B0E), VT7 MAX Gen 3 (1B19, 4B19), VT7 MAX MASTER V2 (1470, 4670), VT7 MAX V2 (1B05, 4B05), VT7 Pro V2 (14A7, 46A7), VT7S Air MAX V2 (1B0F, 4B0F), VT7S MAX MASTER V2 (1471, 4671), VT7S MAX V2 (1B02, 4B02), VT7S Pro V2 (14A8, 46A8), VT8 Air MAX V2 (1B15, 4B15), VT8 MAX MASTER V2 (1478, 4678), VT8 MAX V2 (1B0B, 4B0B), VT9 Air MAX V2 (1B10, 4B10), VT9 MAX MASTER V2 (1473, 4673), VT9 MAX V2 (1B08, 4B08), VT9 Pro V2 (14A9, 46A9), VT9S Air MAX V2 (1B11, 4B11), VT9S MAX MASTER V2 (1474, 4674), VT9S MAX V2 (1B01, 4B01), VT9S Pro V2 (14AA, 46AA) | percent, charging | 50 to 60000 | 125 to 8000 Hz | yes | 2 to 120 minutes | 0.7 to 1.7 mm |
+| **First 4K and HSDM line:** VT9 Air HSDM (1200, 4400), VT9 Pro HSDM (1205, 4405), VT1 Pro HSDM (1214, 4414), VT3 Pro HSDM (1215, 4415), VT3 Pro HSDM (1231, 4431), VT0 Pro 4K (1202, 4402), VT0 Mini 4K (1203, 4403), V20 Pro 4K (1207, 4407), V200 Pro 4K (1210, 4410), VT9 Pro 4K (1211, 4411), VT2 Pro 4K (1212, 4412), V30 Pro 4K (1213, 4413) | percent, charging | 50 to 26000 | 125 to 4000 Hz, by receiver only | yes | 2 to 120 minutes | no |
+| **The same with a newer sensor:** VT1 Pro MAX HSDM (1233, 4433), VT1 Air MAX HSDM (1234, 4434), VT3 Pro MAX HSDM (1244, 4444) | percent, charging | 50 to 45000 | 125 to 4000 Hz, by receiver only | yes | 2 to 120 minutes | no |
+| VT9 Pro on nRF52 (185A, 418A) | percent, charging | no | no | no | no | no |
+| MT760 (1870, 4500) | percent | no | no | no | no | no |
+
+Tried: DPI stages, rate, motion sync and sleep on a VT2 (2, M), VT3 (H), VT7 MAX (7, R), VT9 Pro 4K (C) and, by its receiver, a VT3 Pro HSDM 1231 (T); lift-off on the VT7 MAX.
+
+DPI goes in steps of 50, though the newer sensors know finer ones, and the number of stages stays as it is. A mouse on which one stage has a value between two steps does not take changes of its stages here. By the cable a battery of 1 % is shown as "not known": a VT2 said
+that when its receiver was pulled out (2, `docs/battery.md` 5).
+
+### What stays closed
+
+- **Straight lines and ripple control:** one byte, and the sources disagree on whether a set bit means on or off (7, M, T and 9: off; H, P and R: on) and which bit is which (C has them the other way round).
+- **Debounce:** the same number is 4 ms in 7, R and M, 2 ms in 2 and in C for the revision B of the first line, 16 ms in one reading of M, and again 2 ms in C, in steps of a half, for the first line.
+- **Lift-off on the PAW3398:** Rapoo's list counts from 1.0 mm (P, C), a VT2 showed one step less (2). On the first 4K and HSDM line no source settles the scale.
+- **Rate by the cable on the first 4K and HSDM line:** T writes the third byte, C the first and the third.
+- **Settings of the first VT9 Pro (nRF52):** 9 found resolutions in steps of 50, C reads them as they are.
+- **Settings of the MT760:** its memory is laid out differently (M). M changed them on a real one; not built.
+- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, buttons, macros.
+
+Not listed: the revision B of the first line (such as 1227, 4427) except that VT3 Pro, because C gives them other commands and a VT3 Pro of that revision took the first ones (T); the cafe mice (ESM...), VT2 RT, VT7 SE, VT1 SE, VT2 Ultra, the office mice other than the MT760, keyboards,
+and 3040, a receiver that waits for new firmware.
+
+### Never sent
+
+`A0` and `A1` (pairing), `A7` (one source says restart, another says it reads a mode), `A8` (firmware), `AD` (factory reset), `AB` (a greeting of one driver, after which more is allowed), every place outside the ones above: the left and right button, the address of the radio, the names of
+the profiles (an empty name resets a profile, R 5.3), macros. The feature report `2B` of the HSDM mice cuts the mouse off until the cable is pulled (M); no feature report is asked for at all.
+
+### Not known
+
+- Whether `AA` gives the battery on every nRF54 mouse. It did on a VT7 MAX (7); 2 did not find it in the VT2's desktop program and did not try it. A mouse that refuses it is shown without a battery.
+- Whether a change of the rate makes a receiver drop off for a moment, as other makers' do.
+- How long a mouse of the first line needs after a change before it can be read again.
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.

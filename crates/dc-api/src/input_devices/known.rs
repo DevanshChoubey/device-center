@@ -169,6 +169,7 @@ impl Known {
             | Family::Atk
             | Family::Mchose
             | Family::Asus
+            | Family::Rapoo
             | Family::Wooting
             | Family::MchoseHe => false,
             Family::Via => true,

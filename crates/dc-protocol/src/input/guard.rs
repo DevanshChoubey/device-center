@@ -6,8 +6,8 @@
 use thiserror::Error;
 
 use super::{
-    Family, asus, atk, corsair, logitech, mchose, mchose_he, razer, rongyuan, steelseries, via,
-    wooting,
+    Family, asus, atk, corsair, logitech, mchose, mchose_he, rapoo, razer, rongyuan, steelseries,
+    via, wooting,
 };
 
 /// One independent source of a command.
@@ -236,6 +236,7 @@ impl Frame {
             | Family::Atk
             | Family::Mchose
             | Family::Asus
+            | Family::Rapoo
             | Family::Wooting
             | Family::MchoseHe
             | Family::Via => None,
@@ -259,7 +260,7 @@ impl Frame {
     }
 }
 
-const FAMILIES: [Family; 12] = [
+const FAMILIES: [Family; 13] = [
     Family::Razer,
     Family::RongYuan,
     Family::Logitech,
@@ -270,6 +271,7 @@ const FAMILIES: [Family; 12] = [
     Family::Atk,
     Family::Mchose,
     Family::Asus,
+    Family::Rapoo,
     Family::Wooting,
     Family::MchoseHe,
 ];
@@ -288,6 +290,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Atk => atk::SENT,
         Family::Mchose => mchose::SENT,
         Family::Asus => asus::SENT,
+        Family::Rapoo => rapoo::SENT,
         Family::Wooting => wooting::SENT,
         Family::MchoseHe => mchose_he::SENT,
     }
@@ -307,6 +310,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Atk => atk::NEVER_SENT,
         Family::Mchose => mchose::NEVER_SENT,
         Family::Asus => asus::NEVER_SENT,
+        Family::Rapoo => rapoo::NEVER_SENT,
         Family::Wooting => wooting::NEVER_SENT,
         Family::MchoseHe => mchose_he::NEVER_SENT,
     }
@@ -338,6 +342,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
         Family::Atk => atk::command_of(bytes),
         Family::Mchose => mchose::command_of(bytes),
         Family::Asus => asus::command_of(bytes),
+        Family::Rapoo => rapoo::command_of(bytes),
         Family::Wooting => wooting::command_of(bytes),
         Family::MchoseHe => mchose_he::command_of(bytes),
     };

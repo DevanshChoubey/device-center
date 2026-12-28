@@ -178,6 +178,18 @@ Added 2026-12-28, for Linux, Windows and macOS, by cable, by their own receiver 
 | Older ROG and TUF mice | Rate, debounce and lights on most, DPI on about half |
 | TUF M4 Wireless, Harpe Ace Extreme, ProArt MD301 and others | Battery only |
 
+## Rapoo
+
+Added 2026-12-28, for Windows and Linux, by cable and by receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#rapoo). Not tried by us.
+
+| Mouse | Can Rapoo's program go? |
+| --- | --- |
+| VT7 MAX | For battery, DPI, rate to 8000 Hz, motion sync, sleep and lift-off. Others changed all of these on one. Not for debounce, straight lines, buttons and macros |
+| VT2, VT3 | The same without lift-off |
+| Every other VT mouse with an nRF54 chip (VT0 to VT9, MAX, Air, V2, Pro V2, MASTER, Gen 3) | The same by Rapoo's own list; nobody is known to have tried it |
+| VT9 Pro 4K, VT3 Pro HSDM and the others of that line | Battery, DPI, rate to 4000 Hz by receiver, motion sync, sleep. These mice lose some questions: a change can fail, and the app then says so |
+| VT9 Pro (nRF52), MT760 | Battery only |
+
 ## MCHOSE
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the

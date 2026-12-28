@@ -14,6 +14,7 @@
 //! - The interface is open for one question and closed after it; after a change it is closed at once and nothing is read.
 //! - Some mice speak in feature reports. Those are set and fetched one by one, and no input report is asked for: what the
 //!   buttons press meanwhile stays in the kernel and goes with the open file.
+//! - The answers of Rapoo's mice are fetched the same way, as an input report that is asked for by its number (6 or BA).
 //! - With the other mice, keys that the buttons press in that moment reach this program. Every report but those with
 //!   settings (number 8 of an ATK mouse, 4D of an MCHOSE one) is overwritten and dropped, unread but for its number, and
 //!   never passed on, counted or written anywhere. Of the others only the answer to the question goes to the app.
