@@ -105,7 +105,7 @@ fn label(field: InputField) -> String {
         InputField::StageColours => "Colours of the stages".to_owned(),
         InputField::DpiShift => "Shift DPI".to_owned(),
         InputField::DpiStart => "DPI at the start".to_owned(),
-        InputField::DpiActive => "DPI stage in use".to_owned(),
+        InputField::DpiActive => "Profile 1 DPI stage".to_owned(),
         InputField::LiftOff => "Lift-off distance".to_owned(),
         InputField::PollingRate => "Polling rate".to_owned(),
         InputField::SleepAfter => "Sleep after".to_owned(),

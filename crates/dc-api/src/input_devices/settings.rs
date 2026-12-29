@@ -289,7 +289,7 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
-        InputField::DpiActive => "active DPI stage",
+        InputField::DpiActive => "Profile 1 DPI stage",
         InputField::StageColours => "list of the colours of the stages",
         InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
         InputField::LiftOff => "lift-off distance",

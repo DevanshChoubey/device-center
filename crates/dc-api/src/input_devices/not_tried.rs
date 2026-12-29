@@ -361,7 +361,7 @@ fn name(field: InputField) -> String {
         InputField::StageColours => "colours of the stages",
         InputField::DpiShift => "shift DPI",
         InputField::DpiStart => "DPI at the start",
-        InputField::DpiActive => "DPI stage in use",
+        InputField::DpiActive => "Profile 1 DPI stage",
         InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
         InputField::SleepAfter => "sleep",

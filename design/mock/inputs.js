@@ -349,8 +349,8 @@ const INP = (() => {
       const foot = recovery ? "Values from 14:32. Changes are off until the mouse answers."
         : c.old ? `Values from 14:29. ${offNote(d)}` : "Every setting shows what the mouse last confirmed. These changes have not been tested on this model with Device Center. A change counts only when the mouse confirms it.";
       return out(`${warn}${fgrp("DPI", [
-        ...kr({ type: "value", title: "DPI now", value: dpi, sub: "Choose a DPI stage to change the current DPI." }),
-        ...kr({ type: "choice", key: "active", title: "DPI stage in use", sub: "Choose one of the DPI stages already on the mouse", value: x.vals.active, options: stages.map(v => [v, stage(v)]), words: stage })
+        ...kr({ type: "value", title: "DPI now", value: dpi, sub: "The current DPI depends on the profile and stage in use." }),
+        ...kr({ type: "choice", key: "active", title: "Profile 1 DPI stage", sub: "Choose which DPI stage hardware profile 1 uses", value: x.vals.active, options: stages.map(v => [v, stage(v)]), words: stage })
       ])}${fgrp("Lighting", kr({ type: "slider", key: "bri.whole", title: "Brightness", value: x.vals["bri.whole"], min: 0, max: 100, words: v => `${v}%` }))}
       ${fgrp("Connection", poll({ readOnly: "Changing the polling rate reconnects this mouse." }))}<p class="footnote">${foot}</p>`);
     }

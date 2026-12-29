@@ -45,7 +45,7 @@ pub(crate) enum InputChange {
         /// Its number, from 1.
         stage: u8,
     },
-    /// Choose which of the existing DPI stages is in use.
+    /// Choose which DPI stage hardware profile 1 uses.
     DpiActive {
         /// Its number, from 1.
         stage: u8,

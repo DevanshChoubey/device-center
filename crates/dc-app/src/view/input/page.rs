@@ -673,7 +673,7 @@ impl Rows<'_> {
             InputField::Debounce => DEBOUNCE_KEYS,
             InputField::DpiShift => DPI_SHIFT,
             InputField::DpiStart => "The stage the mouse begins with when it is switched on",
-            InputField::DpiActive => "Choose one of the DPI stages already on the mouse",
+            InputField::DpiActive => "Choose which DPI stage hardware profile 1 uses",
             InputField::LiftOff => self.lift_off_sub(),
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",

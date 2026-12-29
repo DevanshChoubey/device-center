@@ -1648,7 +1648,7 @@ opening the interface cannot expose keystrokes or mouse clicks. No udev rule is 
 | --- | --- | --- |
 | `03` | Temporary mode switch | 1 hardware, 2 software |
 | `02` | Read and change brightness | 0–100%, sent in tenths of a percent |
-| `4F` | Read and select active DPI step | 1–3 on screen, 0–2 on wire |
+| `4F` | Read and select the profile 1 DPI stage | 1–3 on screen, 0–2 on wire |
 | `01`, `21`, `22` | Read report rate and live DPI | USB report rate and separate X/Y DPI |
 
 The app and `dcx` wait at least 30 seconds after wake before sending changes, record recovery before entering

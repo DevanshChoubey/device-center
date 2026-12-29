@@ -109,7 +109,9 @@ impl Recovery {
         let mut note = options.open(&self.note).map_err(|_| JOURNAL)?;
         note.write_all(NOTE).map_err(|_| JOURNAL)?;
         note.sync_all().map_err(|_| JOURNAL)?;
-        self.sync()
+        #[cfg(unix)]
+        self.sync()?;
+        Ok(())
     }
 
     fn check_note(&self) -> Result<(), ApiError> {
@@ -123,6 +125,7 @@ impl Recovery {
             // throughout the operation. It can then be removed after verified recovery.
             fs::hard_link(&self.note, self.note.with_extension("quarantine"))
                 .map_err(|_| JOURNAL)?;
+            #[cfg(unix)]
             self.sync()?;
         }
         Ok(())
@@ -130,11 +133,13 @@ impl Recovery {
 
     fn clear(&self) -> Result<(), ApiError> {
         fs::remove_file(&self.note).map_err(|_| JOURNAL)?;
-        self.sync()
+        #[cfg(unix)]
+        self.sync()?;
+        Ok(())
     }
 
+    #[cfg(unix)]
     fn sync(&self) -> Result<(), ApiError> {
-        #[cfg(unix)]
         File::open(self.note.parent().ok_or(JOURNAL)?)
             .and_then(|dir| dir.sync_all())
             .map_err(|_| JOURNAL)?;

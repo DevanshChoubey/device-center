@@ -115,7 +115,7 @@ impl Read {
                 let why = if field == InputField::PollingRate {
                     "Changing the polling rate reconnects this mouse."
                 } else if field == InputField::Dpi {
-                    "Choose a DPI stage to change the current DPI."
+                    "The current DPI depends on the profile and stage in use."
                 } else {
                     "Reconnect the mouse and close iCUE before changing this setting."
                 };
@@ -161,7 +161,7 @@ impl Read {
                     let stage = u8::try_from(slot)
                         .ok()
                         .filter(|stage| *stage < 3)
-                        .ok_or_else(|| invalid("active DPI stage", slot))?;
+                        .ok_or_else(|| invalid("Profile 1 DPI stage", slot))?;
                     Ok(InputSetting::DpiActive(stage))
                 }),
             ),

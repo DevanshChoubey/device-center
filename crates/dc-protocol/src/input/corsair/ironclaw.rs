@@ -5,7 +5,8 @@ use crate::input::guard::{Frame, Proof, Purpose, Refused, Sent};
 use crate::input::{ANY_INTERFACE, Channel, Exchange, Family, Kind, Model, Plug};
 
 const CAPTURE: &str = "https://github.com/OpenMouse-Project/mouse-protocol/blob/1fc5be739666a968ad08e1dcdb0b353ed0ee5e75/captures/corsair-ironclaw-rgb-wireless/README.md#checked-on-the-wired-mouse";
-const CODEC: &str = "https://github.com/OpenMouse-Project/mouse-protocol/blob/1fc5be739666a968ad08e1dcdb0b353ed0ee5e75/src/corsair/bragi.ts";
+// The independent iCUE metadata identifies 0x4F as the stage index for hardware profile 1.
+const BRAGI_PROPERTIES: &str = "https://github.com/greatgreatasset/iCUE-Debloated/blob/39ea8dfcf4123d64cd963892079ed1007024471c/docs/PROTOCOL.md#4-useful-properties";
 const CKB: &str = "https://github.com/ckb-next/ckb-next/blob/e22eaf2fba7f93764b4c6d4413bb83eeca75d10a/src/daemon/bragi_proto.h";
 pub(super) const MODE: u8 = 0x03;
 pub(super) const STAGE: u8 = 0x4F;
@@ -35,7 +36,7 @@ pub(super) const MODEL: Model = Model {
 };
 
 pub(super) const READ_MODE: Sent = sent(MODE, "hardware or software mode", CAPTURE, CKB);
-pub(super) const READ_STAGE: Sent = sent(STAGE, "active DPI stage", CAPTURE, CODEC);
+pub(super) const READ_STAGE: Sent = sent(STAGE, "Profile 1 DPI stage", CAPTURE, BRAGI_PROPERTIES);
 
 /// Whether the model is the Ironclaw on its cable.
 #[must_use]
@@ -179,7 +180,7 @@ const fn change(property: u8, name: &'static str, source: &'static str) -> Sent 
 static CHANGES: [Sent; 3] = [
     change(MODE, "temporary hardware or software mode", CKB),
     change(dialog::BRIGHTNESS, "whole-device brightness", CKB),
-    change(STAGE, "active DPI stage", CODEC),
+    change(STAGE, "Profile 1 DPI stage", BRAGI_PROPERTIES),
 ];
 
 pub(crate) fn write_command(model: &Model, bytes: &[u8]) -> Option<&'static Sent> {

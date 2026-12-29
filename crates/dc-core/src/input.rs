@@ -409,7 +409,7 @@ pub enum InputField {
     DpiShift,
     /// Which of the stages it begins with, from 0.
     DpiStart,
-    /// Which of the existing DPI stages is in use, from 0.
+    /// Which DPI stage hardware profile 1 uses, from 0.
     DpiActive,
     /// How far above the pad it still follows, in every stage.
     LiftOff,

@@ -466,7 +466,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::StageColours => "Colours of the stages",
         InputField::DpiShift => "Shift DPI",
         InputField::DpiStart => "DPI at the start",
-        InputField::DpiActive => "DPI stage in use",
+        InputField::DpiActive => "Profile 1 DPI stage",
         InputField::LiftOff => "Lift-off distance",
         InputField::PollingRate => "Polling rate",
         InputField::SleepAfter => "Sleep when not used",

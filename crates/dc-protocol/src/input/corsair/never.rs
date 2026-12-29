@@ -26,7 +26,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x01, 0x01, "report rate", SETTING),
     never(0x01, 0x02, "brightness", SETTING),
     never(0x01, 0x21, "resolution", SETTING),
-    never(0x01, 0x4F, "DPI stage in use", SETTING),
+    never(0x01, 0x4F, "Profile 1 DPI stage", SETTING),
     never(0x0D, 0x00, "open a part of the memory", MEMORY),
     never(0x06, 0x00, "write data", MEMORY),
     never(0x07, 0x00, "write more data", MEMORY),
