@@ -779,7 +779,27 @@ fn each_tap_has_what_the_model_can_do_with_it() {
     h.taps
         .insert(Press::RightTriple, live(TapAction::BassBoost));
     h.taps.insert(Press::LeftHold, live(TapAction::VolumeDown));
-    let page = rows(&device("Momentum Sport", h));
+    h.battery_protection = live(false);
+    let s = device("Momentum Sport", h);
+    // A group of their own, the left earbud first, so that nothing else is lost between them.
+    let (drawn, _) = groups(&s);
+    let of = |name: &str| titles(&drawn.iter().find(|g| g.title == name).unwrap().rows);
+    let own = of("What each tap does");
+    assert_eq!(
+        own,
+        [
+            "Left, two taps",
+            "Left, three taps",
+            "Left, touch and hold",
+            "Right, two taps",
+            "Right, three taps",
+            "Right, touch and hold"
+        ]
+    );
+    let controls = of("Controls");
+    assert!(controls.contains(&"Battery protection"));
+    assert!(!controls.iter().any(|title| own.contains(title)));
+    let page = rows(&s);
     let all: Vec<&str> = titles(&page);
     assert!(!all.contains(&"Left, one tap"), "the Sport has none");
     let hold = choice(&page, "Left, touch and hold");

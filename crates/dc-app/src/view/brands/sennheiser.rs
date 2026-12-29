@@ -83,6 +83,7 @@ fn settings(mut k: Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) -> 
     noise_control(&mut k, model, h);
     sound(&mut k, model, h);
     controls(&mut k, model, h);
+    taps(&mut k, model, h);
     hosts(&mut k, h);
     k.finish()
 }
@@ -374,7 +375,6 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             SennheiserSetting::AutoPowerOff(PowerOff::Never),
         ));
     }
-    taps(k, model, h);
     let sub = "The battery charges more slowly and not to the full, so that it lasts longer";
     switch(
         k,
@@ -386,8 +386,12 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     );
 }
 
-/// What each tap does, on earbuds that have it.
+/// What each tap does, on earbuds that have it: a group of its own, the left earbud first.
 fn taps(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
+    if h.taps.is_empty() {
+        return;
+    }
+    k.group("What each tap does");
     for (press, reading) in &h.taps {
         let options: Vec<_> = model
             .tap_choices(*press)
