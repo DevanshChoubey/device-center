@@ -21,6 +21,10 @@ enum At {
     FourthUnnamed,
 }
 
+/// The keyboards of which no source has the report descriptor or the usage of the interface. 02F0: rztray has its number and nothing else about it; the usage
+/// is that of its sister 02A5.
+pub(super) const INTERFACE_NOT_SHOWN: [u16; 1] = [0x02F0];
+
 const fn device(product: u16, name: &'static str, kind: Kind, at: At) -> Model {
     let (interface, usage) = match at {
         At::First => (0, (0x0001, 0x0002)),

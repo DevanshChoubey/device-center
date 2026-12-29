@@ -1,7 +1,8 @@
 //! What to do when the system does not let this user open a device.
 
 use dc_protocol::input::{
-    Model, find, keys_not_known, rule_comes_along, sends_keys_too, through_helper,
+    Model, find, interface_not_shown, keys_not_known, rule_comes_along, sends_keys_too,
+    through_helper,
 };
 
 use super::{InputSnapshot, InputState};
@@ -77,6 +78,15 @@ pub const TELLS_NO_ACCESS: &str = if cfg!(target_os = "linux") {
     NO_ACCESS_SETTINGS
 };
 
+/// What to say when the system does not let this user open a keyboard of which no source shows what else comes with its settings. No rule comes with
+/// Device Center for it.
+pub const NOT_SHOWN_NO_ACCESS: &str = if cfg!(target_os = "linux") {
+    "Linux does not let Device Center open this keyboard. Device Center does not change that by itself: no source shows yet what else comes over the \
+     connection for its settings. The page of the keyboard in the app has a rule that you can read, copy and install yourself, or says why there is none"
+} else {
+    NO_ACCESS_SETTINGS
+};
+
 /// Why a mouse whose settings come with its keys is not asked.
 #[cfg(not(target_os = "linux"))]
 pub const SENDS_KEYS_TOO: &str = "Device Center does not open this mouse on macOS. There its settings and battery \
@@ -120,6 +130,7 @@ pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this
 /// What to say of a `model` that this user's system does not let us open, or that is left alone.
 pub(crate) fn why_no_access(model: &Model) -> &'static str {
     match (sends_keys_too(model), keys_not_known(model)) {
+        _ if interface_not_shown(model) => NOT_SHOWN_NO_ACCESS,
         _ if !rule_comes_along(model) => TELLS_NO_ACCESS,
         (false, _) => NO_ACCESS,
         _ if cfg!(windows) => NO_ACCESS,

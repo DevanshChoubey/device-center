@@ -93,6 +93,11 @@ fn question(id: u16) -> Command {
     Command::new(id, 2, Vec::new())
 }
 
+/// Whether no source shows what else the interface of the keyboard with this product id sends.
+pub(super) fn interface_not_shown(product: u16) -> bool {
+    wired::INTERFACE_NOT_SHOWN.contains(&product)
+}
+
 /// Whether a light of the model with this USB product id can be changed.
 pub(super) fn is_lit(product: u16) -> bool {
     has::of(product).is_some_and(offers::Has::is_lit)

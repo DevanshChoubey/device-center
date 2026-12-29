@@ -576,7 +576,9 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
   two ids only; `Frame::new` still refuses it everywhere.
 - **New, wireless and their cables:** 00EB, 025C, 02BA, 02B9, 02CC, 02CD. For the last three the usage is taken from their sisters.
 - **New, by cable:** mice 0068, 006A, 0093, 0096, 00A1; keyboards and keypads 021E, 0226, 0227, 0228, 022B, 0241, 0243, 024E, 025D, 025E,
-  0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. 02F0 (BlackWidow V4 75% Xbox edition, 2026-12-28) by RT alone: only read. An 0287 or 028D with firmware from 1.5 on has
+  0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. 02F0 (BlackWidow V4 75% Xbox edition, 2026-12-28) by RT alone: only read. RT has its number and
+  no descriptor, and its interface 3 and usage 01:00 are taken from its sister 02A5. So no Linux rule comes with Device Center for it: the page shows one to copy, only when Linux shows
+  the settings alone on that interface. An 0287 or 028D with firmware from 1.5 on has
   another usage (000C:0001) and is not found.
 
 ### Left out

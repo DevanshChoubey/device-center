@@ -409,7 +409,14 @@ pub fn tells_how_deep(model: &Model) -> bool {
     }
 }
 
-/// Whether the rules for Linux that come with Device Center may have `model`: not one that [`tells_how_deep`] its keys are, unless a release opened it before
+/// Whether no source shows what else the interface with the settings of this keyboard sends, so that no rule for Linux comes along for it. The person can
+/// install one once its descriptor shows that nothing else is there.
+#[must_use]
+pub fn interface_not_shown(model: &Model) -> bool {
+    model.family == Family::Razer && razer::interface_not_shown(model.product)
+}
+
+/// Whether the rules for Linux that come with Device Center may have `model`: not one whose [`interface_not_shown`], and not one that [`tells_how_deep`] its keys are, unless a release opened it before
 /// that was known. Taking those away again would break what works, and is for the owner to decide (2026-12-27).
 #[must_use]
 pub fn rule_comes_along(model: &Model) -> bool {
@@ -426,7 +433,7 @@ pub fn rule_comes_along(model: &Model) -> bool {
         | Family::Via
         | Family::Mchose => false,
     };
-    released || !tells_how_deep(model)
+    released || !(tells_how_deep(model) || interface_not_shown(model))
 }
 
 /// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose

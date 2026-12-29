@@ -215,3 +215,77 @@ fn only_a_keyboard_that_can_keep_it_is_asked_what_is_stored() {
         assert!(Frame::razer_at_rest(MINI, wrong).is_err());
     }
 }
+
+/// The keyboards that can keep it.
+const KEEP: [u16; 8] = [
+    0x02A6, 0x02A7, 0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6,
+];
+
+/// A report as it goes out, written here byte by byte: its command, how many bytes it announces, and what it says.
+fn frame(command: [u8; 2], announced: u8, says: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0, 0x1F, 0, 0, 0, announced, command[0], command[1]];
+    bytes.extend(says);
+    bytes.resize(90, 0);
+    summed(bytes)
+}
+
+/// With its checksum: every byte from the third on, up to it.
+fn summed(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes[88] = bytes[2..88].iter().fold(0, |sum, b| sum ^ b);
+    bytes
+}
+
+/// The three questions about the key A, which has the number 31.
+fn questions(profile: u8) -> [Vec<u8>; 3] {
+    [
+        frame([0x02, 0x99], 7, &[0, profile, 31]),
+        frame([0x02, 0x9A], 8, &[0, profile, 31]),
+        frame([0x02, 0xA1], 4, &[profile]),
+    ]
+}
+
+#[test]
+fn of_a_stored_profile_these_frames_pass_and_no_other() {
+    let passes = |product, bytes: &[u8]| Frame::razer_at_rest(product, bytes.to_vec()).is_ok();
+    for product in KEEP {
+        for profile in 0..=u8::MAX {
+            for question in questions(profile) {
+                let stored = (1..=6).contains(&profile);
+                assert_eq!(passes(product, &question), stored, "{profile}");
+            }
+        }
+        // Every other command there is, with the same words.
+        for command in 0..=u16::MAX {
+            let command = command.to_be_bytes();
+            for (announced, says) in [(7, [0, 1, 31]), (8, [0, 1, 31]), (4, [1, 0, 0])] {
+                let bytes = frame(command, announced, &says);
+                let known = questions(1).contains(&bytes);
+                assert_eq!(passes(product, &bytes), known, "{command:02X?}");
+            }
+        }
+    }
+    for product in (0..=u16::MAX).filter(|p| !KEEP.contains(p)) {
+        assert!(!questions(1).iter().any(|q| passes(product, q)));
+    }
+}
+
+#[test]
+fn one_byte_otherwise_and_the_frame_is_refused() {
+    let numbers = crate::input::razer::buttons::numbers_of(MINI);
+    for (n, question) in questions(1).into_iter().enumerate() {
+        // Where the profile is, and where the key.
+        let (profile, key) = if n == 2 { (8, None) } else { (9, Some(10)) };
+        for at in 0..question.len() {
+            for value in (0..=u8::MAX).filter(|v| *v != question[at]) {
+                let mut bytes = question.clone();
+                bytes[at] = value;
+                let allowed = (at == profile && (1..=6).contains(&value))
+                    || (Some(at) == key && numbers.contains(&value));
+                // With a checksum that fits, but where the checksum itself is the other byte.
+                let bytes = if at == 88 { bytes } else { summed(bytes) };
+                let taken = Frame::razer_at_rest(MINI, bytes).is_ok();
+                assert_eq!(taken, allowed, "question {n}, byte {at}: {value:02X}");
+            }
+        }
+    }
+}
