@@ -4,9 +4,10 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect,
-    Limits, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word, distance_words, effect_word,
-    function_word, key_action_word, key_light_words, lift_word, wheel_word, zone_word,
+    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeySystems, KeyWrite, LiftOff, Light,
+    LightEffect, Limits, LitWhile, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word,
+    distance_words, effect_word, function_word, key_action_word, key_light_words, lift_word,
+    lock_name, systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -133,6 +134,16 @@ fn label(field: InputField) -> String {
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
         InputField::FnKeysFirst => "F1 to F12 without Fn".to_owned(),
+        InputField::KeyOff(key) => format!("Switch off {}", lock_name(key)),
+        InputField::KeySystem => "The keys are for".to_owned(),
+        InputField::LitFor(state) => match state {
+            LitWhile::HandsAway => "Light stays on, hands away",
+            LitWhile::HandsNear => "Light stays on, hands near",
+            LitWhile::Charging => "Light stays on, on the cable",
+        }
+        .to_owned(),
+        InputField::Haptics => "Vibration".to_owned(),
+        InputField::RapidAllTheWay => "Rapid trigger all the way".to_owned(),
         InputField::Profile => "Profile".to_owned(),
         InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
         InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
@@ -151,19 +162,26 @@ fn dpi(d: Dpi) -> String {
 fn number(field: InputField, v: u16) -> String {
     match field {
         InputField::PollingRate => format!("{v} Hz"),
-        InputField::SleepAfter | InputField::Sleep(_) => match (v, v.checked_rem(60)) {
-            (0, _) => "never".to_owned(),
-            (60, _) => "1 minute".to_owned(),
-            (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
-            (_, Some(_) | None) => format!("{v} seconds"),
-        },
+        InputField::SleepAfter | InputField::Sleep(_) | InputField::LitFor(_) => {
+            match (v, v.checked_rem(60)) {
+                (0, _) => "never".to_owned(),
+                (60, _) => "1 minute".to_owned(),
+                (7200.., _) if v.is_multiple_of(3600) => {
+                    format!("{} hours", v.div_euclid(3600))
+                }
+                (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
+                (_, Some(_) | None) => format!("{v} seconds"),
+            }
+        }
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
-        InputField::Brightness(_) | InputField::PointerSpeed | InputField::WheelForce => {
-            format!("{v}%")
-        }
+        InputField::Brightness(_)
+        | InputField::PointerSpeed
+        | InputField::WheelForce
+        | InputField::Haptics => format!("{v}%"),
+        InputField::KeySystem => systems_words(KeySystems(v)),
         InputField::KeyLight => match KeyLight::of_number(v) {
             Some(KeyLight::Level(level)) => level.to_string(),
             Some(light) => key_light_words(light),
@@ -187,8 +205,10 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::SmartReel
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::Light(_) => v.to_string(),
     }
@@ -206,9 +226,11 @@ fn value(setting: &InputSetting) -> String {
         }
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
+        | InputSetting::LitFor(_, v)
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
+        | InputSetting::Haptics(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelRelease(v)
         | InputSetting::WheelStage(v)
@@ -216,6 +238,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
+        InputSetting::KeySystem(systems) => systems_words(*systems),
         InputSetting::LiftOff(height) => lift_word(*height),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
@@ -232,8 +255,10 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
+        | InputSetting::KeyOff(_, on)
         | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::RapidAllTheWay(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
@@ -295,6 +320,10 @@ fn takes(offer: &Offer) -> String {
             let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
             format!("{ends}never, in quarter turns a second")
         }
+        // Each can be several systems, with a comma between them.
+        Limits::Choices(all) if offer.field == InputField::KeySystem => {
+            all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join("; ")
+        }
         Limits::Choices(all) => all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join(", "),
         Limits::Range { min, max, step } => {
             let steps = steps(offer.field, *step);
@@ -317,6 +346,7 @@ fn takes(offer: &Offer) -> String {
                 | InputField::DpiStart
                 | InputField::LiftOff
                 | InputField::PollingRate
+                | InputField::LitFor(_)
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::StraightLines
@@ -325,11 +355,13 @@ fn takes(offer: &Offer) -> String {
                 | InputField::ArrowSwap
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::KeySystem
                 | InputField::LayoutOptions
                 | InputField::Debounce
                 | InputField::Wheel
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
+                | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
@@ -337,8 +369,10 @@ fn takes(offer: &Offer) -> String {
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
                 | InputField::KeysLit
+                | InputField::KeyOff(_)
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
+                | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
                 | InputField::Profile
                 | InputField::Light(_)

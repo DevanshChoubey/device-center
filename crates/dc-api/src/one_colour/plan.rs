@@ -168,6 +168,7 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::DpiStart
         | InputField::LiftOff
         | InputField::PollingRate
+        | InputField::LitFor(_)
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::Debounce
@@ -178,19 +179,23 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::MotionSync
         | InputField::RippleControl
         | InputField::WheelRelease
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::OnboardProfiles
         | InputField::ArrowSwap
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions => None,
     };
     let mut all: Vec<_> = settings.offers.iter().filter_map(of).collect();

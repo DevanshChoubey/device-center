@@ -15,6 +15,7 @@ mod keys;
 mod more;
 mod mouse;
 mod sent;
+mod series;
 
 use mouse::*;
 

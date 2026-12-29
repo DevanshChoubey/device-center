@@ -128,12 +128,17 @@ impl Group {
             | InputField::Brightness(_)
             | InputField::KeyLight
             | InputField::KeysLit
+            | InputField::LitFor(_)
             | InputField::StageColours => Self::Lights,
             InputField::ArrowSwap
             | InputField::Layers
+            | InputField::KeySystem
+            | InputField::KeyOff(_)
             | InputField::LayoutOptions
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst => Self::Keys,
             InputField::PerformanceMode
+            | InputField::Haptics
             | InputField::Debounce
             | InputField::LiftOff
             | InputField::MotionSync

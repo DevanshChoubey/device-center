@@ -5,7 +5,8 @@ equalizer presets, battery, often touch controls. For mice and keyboards we chan
 simple lights, what a button does.
 
 **What is missing most is everything the maker's app does while it runs:** another profile for each program, macros, buttons that
-open programs, gestures, lights that move together. We have none of it. It is one shared piece of work, not one per brand.
+open programs, gestures, lights that move together. A scene for each game, macros and opening programs are there since; gestures and lights that
+move together are not.
 
 **Three brands are hardly covered:** Corsair (almost everything is read only), Logitech office devices over Bluetooth or, on Linux, on a Unifying
 receiver (no settings), and AirPods (only the noise control mode can be changed).
@@ -14,7 +15,7 @@ receiver (no settings), and AirPods (only the noise control mode can be changed)
 **Three things will always need the maker:** firmware updates, accounts, and hearing tests. The honest promise is: "you need the maker's app
 only now and then, for the firmware or a hearing test, never on a normal day".
 
-As of version 0.1.25, 2026-12-24.
+As of version 0.1.25, 2026-12-24. The tables of Logitech and Razer: 2026-12-28.
 
 ## How to read this
 
@@ -41,10 +42,10 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 |---|---|---|---|---|
 | DPI and up to 5 DPI steps [GH1] | high | yes, on mice with profiles in memory and on newer mice; `protocol/input/logitech/stored.rs`, `dialog.rs` | device | hardly tried; formats 6 to 8 are unknown |
 | Polling rate | medium | yes, the same mice; `protocol/input/logitech/stored.rs` | device | hardly tried |
-| Simple button changes: key, mouse button, media key [GH1] | high | partly: mice with profiles in memory; not left and right; `protocol/input/logitech/buttons.rs` | device | DPI, profile and tilt cannot be chosen as an action (`dc-core/src/input_keys.rs`) |
-| Another profile for each game or program, by itself [GH1, GH3] | high | no; `api/desktop/press.rs` has the only actions there are | app | not built |
+| Simple button changes: key, mouse button, media key [GH1] | high | partly: mice with profiles in memory; not left and right; `protocol/input/logitech/buttons.rs` | device | not left and right click; DPI, the profile and tilt can be chosen, too; hardly tried |
+| Another profile for each game or program, by itself [GH1, GH3] | high | partly: a scene for each game; only what is not written to the device's memory each time; `api/scenes/game.rs`, `switch.rs` | app | the memory of a mouse wears with every change |
 | Macros, text blocks, opening programs [GH1] | medium | yes. While the app runs, on every device whose keys can be changed: `desktop/typing.rs`, `api/actions/`, `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/logitech/macros.rs` | app; a simple macro also device | not tried with a real mouse; no mouse clicks in an action; endless repeat only in a macro of the mouse |
-| G-Shift, a second set of buttons [GH3: only the name was seen] | medium | no; `protocol/input/logitech/buttons.rs` | device or app `?` | not built |
+| G-Shift, a second set of buttons [GH3: only the name was seen] | medium | yes, on mice with profiles in memory; `protocol/input/logitech/buttons.rs` | device | not tried by us |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
 | Headset: equalizer | medium | no; `protocol/headsets/guard.rs` | device or app `?` | no source checked by us; G HUB's side not verified |
@@ -65,7 +66,8 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
 | Wheel in steps or free, how fast a turn frees it, how strongly it holds | medium | yes; `protocol/input/logitech/office.rs` | device | not tried by us |
 | Thumb wheel, scroll direction (not verified) | medium | yes; `protocol/input/logitech/office.rs` | device | the kernel sets the usual scroll direction again when the mouse connects |
-| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | the duration of the light is known and not built |
+| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | how long the light stays on, the computer the keys are for, and Caps Lock, Num Lock, Scroll Lock, Insert and the Windows key off are there since 2026-12-28; `protocol/input/logitech/office/more.rs`; not tried by us |
+| How strongly the mouse shakes (MX Master 4, not verified) | low | yes; `protocol/input/logitech/office/more.rs` | device | not tried by us |
 | Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | yes, to a computer that the device knows, after a question ([try-it.md](try-it.md)) | device | not tried by us |
 | Flow: one mouse for several computers, with the clipboard [LO1] | low | no | app, over the home network | network rule |
 | Copy of the settings in the cloud [LO1, LO2] | low | no | cloud | rule: no accounts; export to a file would do |
@@ -77,15 +79,15 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 |---|---|---|---|---|
 | DPI, steps, polling rate, sleep time | high | yes, many models; `protocol/input/razer/has.rs` | device | tried by us on one model |
 | Profiles in the mouse [RZ1] | medium | partly: choosing one on the Basilisk V3, V3 Pro and V3 Pro 35K; `protocol/input/razer/settings.rs` | device | one source or none for the other models |
-| Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | no | app | not built; we could do more than Razer here |
+| Another profile for each game (Linked Games) [RZ4]; Synapse 4 is said not to do it for browsers [RZ5] | high | partly: a scene for each game; `api/scenes/game.rs`, `switch.rs` | app | only what is not written to the device's memory each time |
 | Simple button changes | high | yes on 83 mouse and 15 keyboard ids; `protocol/input/razer/buttons.rs` | device | not tried by us; DeathAdder V4 Pro and Naga Trinity do not use a change |
-| Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on most Vipers and the Naga Trinity; `protocol/input/razer/buttons/tables.rs` | device | one Viper answered with the wrong layer |
+| Hypershift, a second set of buttons [RZ1] | medium | yes, on most mice whose buttons can be changed, not on most Vipers and the Naga Trinity; the keys with Fn of two keyboards; `protocol/input/razer/buttons/tables.rs`, `keyboards.rs` | device | one Viper answered with the wrong layer |
 | Macros, recorded [RZ3] | medium | yes. While the app runs, keys only: `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/razer/buttons/macros.rs` | app, some in the device | not tried with a real mouse; no mouse moves; not stored in keyboards |
 | Lights: off, one colour, breathing, all colours, wave, light when pressed | high | yes; the last two on 42 keyboard ids; `protocol/input/razer/lighting.rs`, `has.rs` | device | on mice the sources have two commands for the last two |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
-| Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent) | device | not built; no second source looked for |
-| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
+| Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent: `0B 02`, `04`, `05`, `08`, `09`, `0C`, `0D`; the rest of class `0B` is not on that list) | device | not built; no second source looked for |
+| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
 | Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
@@ -209,6 +211,82 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Profiles, macros | medium | no; `protocol/input/mchose/mod.rs` | device | not built |
 | Lights of the charging dock | low | no | device | the dock is a device of its own |
 | Pairing, firmware, factory reset | low | no; `protocol/input/mchose/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### Armoury Crate and Gear Link (ASUS ROG and TUF mice)
+
+By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "ASUS ROG and TUF".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| DPI stages | high | yes on 21 models; `protocol/input/asus/values.rs` | device | on 9 the sources count the steps differently; not tried by us |
+| Choosing the stage in use | medium | on 5 models; `protocol/input/asus/models.rs` | device | one source for the others |
+| Polling rate, straight lines | high | yes on 32 and 30 models; `protocol/input/asus/values.rs` | device | the Pugio: the sources disagree |
+| Debounce | medium | yes on 23 models; `protocol/input/asus/values.rs` | device | the newest have none in ASUS' app |
+| Sleep, with the low battery warning as it was | high | on 5 models; `protocol/input/asus/values.rs` | device | one source for the others |
+| Lift-off | medium | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | the command that sets it also calibrates (`setCalibration` in ASUS Gear Link) |
+| Choosing or calibrating a surface | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | calibration is left out on purpose |
+| Lights: steady, breathing, all colours, reacting, brightness | medium | yes on 28 models; `protocol/input/asus/values.rs` | device | rainbow and comet belong to all zones together and have no row |
+| Profile in use | medium | yes on 22 models; `protocol/input/asus/values.rs` | device | on some the sources disagree how many there are |
+| Buttons and keys on them | high | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | not built yet; two sources and a recording exist |
+| Angle tuning, acceleration, zone mode, motion sync | low | no | device | no row, or one source |
+| Pairing, firmware, factory reset | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### Rapoo web driver and A HUB (Rapoo mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Rapoo".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 89 models; `protocol/input/rapoo/battery.rs` | device | macOS hands the keys of the buttons over with it |
+| DPI stages, and which one is used | high | yes on 87 models, in steps of 50; `protocol/input/rapoo/settings.rs` | device | the number of stages stays; the finer steps of the newer sensors are not offered |
+| Polling rate | high | yes on 87 models, on 15 of them by receiver only; `protocol/input/rapoo/settings.rs` | device | by their cable the sources disagree |
+| Motion sync, sleep | medium | yes on 87 models; `protocol/input/rapoo/settings.rs` | device | not tried by us |
+| Lift-off | medium | yes on 64 models; `protocol/input/rapoo/models.rs` | device | the sources disagree on the PAW3398 |
+| Straight lines, ripple control, debounce | medium | no; `docs/input-id-audit.md` | device | the sources disagree on what the numbers mean |
+| Key scan rate, sensor mode, angle, glass mode, radio | medium | no | device | no row in the app |
+| Buttons, macros, profiles and their names | high | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### Lamzu Aurora, WL MOUSE HUB and Pulsar Fusion (Lamzu, WLmouse and Pulsar mice)
+
+By cable or receiver. The newer mice of Lamzu and all of WLmouse on Linux, Windows and macOS; the first ones of Lamzu and Pulsar on Windows and Linux. Sources: `docs/input-id-audit.md`, "Lamzu and WLmouse" and "First Lamzu mice, and Pulsar".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes; `protocol/input/lamzu/battery.rs`, `protocol/input/atk/battery.rs` | device | of the first ones macOS hands the keys over with it |
+| DPI stages, and which one is used | high | yes; `protocol/input/lamzu/values.rs`, `protocol/input/atk/settings.rs` | device | on Pulsar the stage in use only by the button |
+| Polling rate, lift-off, debounce, sleep | high | yes; the same files | device | not tried by us |
+| Straight lines, motion sync, ripple control | medium | yes; the same files | device | not tried by us |
+| Profile in use | medium | on the newer Lamzu and on WLmouse; `protocol/input/lamzu/values.rs` | device | not built for the first ones |
+| Angle, glass mode, frame rate, performance mode, light of the receiver | low | no | device | no row in the app |
+| Buttons, macros | high | no; `protocol/input/lamzu/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/lamzu/mod.rs`, `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### NinjaForce and Glorious CORE (Ninjutso and Glorious mice)
+
+By cable or receiver. Ninjutso on Windows and Linux, Glorious on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "Ninjutso" and "Glorious".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 3 Ninjutso and 13 Glorious models; `protocol/input/ninjutso/battery.rs`, `protocol/input/glorious/battery.rs`, `protocol/input/lamzu/battery.rs` | device | not tried by us |
+| DPI stages | high | yes on the TEN, the Sora V3 and 2 Glorious models; `protocol/input/ninjutso/settings.rs`, `protocol/input/glorious/settings.rs` | device | the number of stages stays; on Glorious the stage in use only by the button |
+| Polling rate | high | yes on the same; the same files | device | the older Glorious mice can not be asked what they have; the settings of the TEN AIR are only shown, from one source |
+| Lift-off, sleep | medium | lift-off on the TEN, sleep on the Sora V3, both on 2 Glorious models; the same files | device | the sources name the heights of the Sora V3 differently; one source for the sleep of the TEN |
+| Motion sync | medium | yes on the TEN and 2 Glorious models; the same files | device | one source for the Sora V3 |
+| Debounce, light, receiver light, angle, system mode | medium | no | device | no row in the app that fits |
+| Buttons, macros | high | no; `NEVER_SENT` in both `mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `NEVER_SENT` in both `mod.rs` | device, file from cloud | left out on purpose |
+
+### Redragon's app and AULA HUB (Redragon and AULA mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Redragon" and "AULA".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery | high | on the M933-ULT with charging, on the AULA V9 and X9 series without; `protocol/input/atk/battery.rs`, `protocol/input/aula/mod.rs` | device | the sources know no sign for charging |
+| DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | not built for AULA |
+| Buttons, macros, light | high | no; `NEVER_SENT` in `protocol/input/atk/mod.rs` and `protocol/input/aula/mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; the same lists | device, file from cloud | left out on purpose |
 
 ### VIA
 

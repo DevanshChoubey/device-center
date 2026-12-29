@@ -2,9 +2,9 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- Lets the person who sits at the computer start one program of Device Center with all rights, without a password: the
-     one that asks a listed mouse (ATK, VXE, VGN, MCHOSE) whose settings come, or may come, together with the keys that its
-     buttons press. It takes no path and
-     no argument, sends only what a fixed list allows, and passes no key on: crates/dc-mouse-helper. Nobody else may
+     one that asks a listed mouse (ATK, VXE, VGN, Lamzu, Pulsar, Redragon, MCHOSE, Rapoo, Ninjutso, AULA) whose settings
+     come, or may come, together with the keys that its buttons press, or the ROG Omni
+     receiver of ASUS, which can carry a keyboard beside the mouse. It takes no path and no argument, sends only what a fixed list allows, and passes no key on: crates/dc-mouse-helper. Nobody else may
      start it, such as over the network or while another person uses the computer. -->
 <policyconfig>
   <vendor>Device Center</vendor>

@@ -12,15 +12,22 @@ use std::time::Duration;
 
 use crate::headsets::descriptor::Descriptor;
 
+pub mod asus;
 pub mod atk;
+pub mod aula;
 pub mod corsair;
 pub mod extras;
+pub mod fetched;
+pub mod glorious;
 pub mod guard;
 pub mod keys;
+pub mod lamzu;
 pub mod logitech;
 pub mod macros;
 pub mod mchose;
 pub mod mchose_he;
+pub mod ninjutso;
+pub mod rapoo;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -65,6 +72,18 @@ pub enum Family {
     Atk,
     /// MCHOSE mice ([`mchose`]).
     Mchose,
+    /// ASUS ROG and TUF mice ([`asus`]).
+    Asus,
+    /// Rapoo mice ([`rapoo`]).
+    Rapoo,
+    /// Ninjutso mice ([`ninjutso`]).
+    Ninjutso,
+    /// The newer wireless mice of Glorious ([`glorious`]).
+    Glorious,
+    /// AULA mice ([`aula`]).
+    Aula,
+    /// Lamzu mice from the Maya X on, and `WLmouse` mice ([`lamzu`]).
+    Lamzu,
     /// Wooting keyboards with the ARM firmware ([`wooting`]).
     Wooting,
     /// MCHOSE magnetic keyboards of the Ace 68 and Mix 87 series ([`mchose_he`]).
@@ -119,6 +138,14 @@ pub enum Channel {
         /// The longest wait for an answer. Without one the conversation gets an empty answer.
         limit: Duration,
     },
+    /// Output reports. The answer is fetched as the input report of the same number, and nothing else that the interface sends is
+    /// read. A [`Frame`] and an answer start with the number. An answer is empty when the device did not take the question.
+    Fetched {
+        /// Its number, and its length without it.
+        report: (u8, usize),
+        /// When what is fetched is the answer.
+        how: fetched::Fetching,
+    },
 }
 
 /// The kinds of report that are sent.
@@ -141,6 +168,7 @@ impl Channel {
             Self::Numbered(reports) => (reports.iter().any(|r| output(r.0, r.1)), false),
             Self::Feature(length) => (bytes.len() == length, false),
             Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
+            Self::Fetched { report, .. } => (false, output(report.0, report.1)),
             Self::Both {
                 feature,
                 output: length,
@@ -274,6 +302,12 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(corsair::nxp::MODELS)
         .chain(atk::MODELS)
         .chain(mchose::MODELS)
+        .chain(asus::MODELS)
+        .chain(rapoo::MODELS)
+        .chain(ninjutso::MODELS)
+        .chain(glorious::MODELS)
+        .chain(aula::MODELS)
+        .chain(lamzu::models())
         .chain(wooting::MODELS)
         .chain(mchose_he::MODELS)
 }
@@ -299,6 +333,12 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::Via
             | Family::Atk
             | Family::Mchose
+            | Family::Asus
+            | Family::Lamzu
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
             | Family::Wooting
             | Family::MchoseHe,
             _,
@@ -313,16 +353,26 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Razer => razer::has_battery(model),
         Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
+        Family::Asus => asus::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair | Family::Atk | Family::Mchose => true,
+        Family::RongYuan
+        | Family::Corsair
+        | Family::Atk
+        | Family::Mchose
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
+        | Family::Lamzu => true,
     }
 }
 
 /// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// `ids` are there to say what it is not: some use the same descriptor for something else.
 /// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
 #[must_use]
-pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
-    via::recognise(descriptor).then_some(&via::MODEL)
+pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(ids, descriptor).then_some(&via::MODEL)
 }
 
 /// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
@@ -333,13 +383,17 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Asus => asus::carries_a_keyboard(model),
+        Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
+        | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -352,16 +406,32 @@ pub fn through_helper(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::through_helper(model),
+        Family::Asus => asus::carries_a_keyboard(model),
+        Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
+        | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
+}
+
+/// Whether `model` is a receiver that can carry a keyboard beside the mouse, on the interface that is asked.
+#[must_use]
+pub fn carries_a_keyboard(model: &Model) -> bool {
+    model.family == Family::Asus && asus::carries_a_keyboard(model)
+}
+
+/// Whether an input report of `model` with this number is overwritten and dropped before anything looks at it.
+#[must_use]
+pub fn is_left_unread(model: &Model, number: u8) -> bool {
+    model.family == Family::Asus && asus::is_left_unread(model, number)
 }
 
 /// Of one that [`sends_keys_too`]: whether that is only not known. Then its descriptor says it, on a system that shows it
@@ -370,7 +440,13 @@ pub fn through_helper(model: &Model) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Asus => asus::carries_a_keyboard(model),
+        Family::Rapoo => rapoo::keys_not_known(model),
+        // No source lists every collection of the interface.
+        Family::Ninjutso => true,
         Family::Atk
+        | Family::Glorious
+        | Family::Aula
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -378,6 +454,7 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
+        | Family::Lamzu
         | Family::Wooting
         | Family::MchoseHe => false,
     }
@@ -405,6 +482,12 @@ pub fn tells_how_deep(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Via
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Mchose => false,
     }
 }
@@ -424,6 +507,12 @@ pub fn rule_comes_along(model: &Model) -> bool {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Via
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Mchose => false,
     };
     released || !tells_how_deep(model)
@@ -443,6 +532,12 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::CorsairNxp
         | Family::Via
         | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => ask(model),
     }
@@ -462,6 +557,12 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -480,6 +581,12 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Via => Box::new(via::Battery::new()),
         Family::Atk => Box::new(atk::Battery::new(model)),
         Family::Mchose => Box::new(mchose::Battery::new(model)),
+        Family::Asus => Box::new(asus::Battery::new(model)),
+        Family::Lamzu => Box::new(lamzu::Battery::new(model)),
+        Family::Rapoo => Box::new(rapoo::Battery::new(model)),
+        Family::Ninjutso => Box::new(ninjutso::Battery::new(model)),
+        Family::Glorious => Box::new(glorious::Battery::new(model)),
+        Family::Aula => Box::new(aula::Battery::new(model)),
         Family::Wooting => Box::new(wooting::Battery),
         Family::MchoseHe => Box::new(mchose_he::Battery),
     }

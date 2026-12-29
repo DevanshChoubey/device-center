@@ -200,6 +200,85 @@ fn a_mouse_with_feature_reports_is_found_only_with_those_and_with_no_key_in_them
     }
 }
 
+/// FF00:000E with a report `number` of so many bytes in and out, and the rest of a VT7 MAX beside it: `matheusgomes062/rvt` `e0454e07`,
+/// `docs/PROTOCOL.md` 29-41.
+fn rapoo(number: u8, (into, out): (u8, u8)) -> Vec<u8> {
+    let settings = [
+        0x06, 0x00, 0xFF, 0x09, 0x0E, 0xA1, 0x01, 0x85, number, 0x75, 0x08, 0x95, into, 0x09, 0x0E,
+        0x81, 0x02, 0x95, out, 0x09, 0x0E, 0x91, 0x02, 0xC0,
+    ];
+    let beside = [
+        (KEYBOARD, None),
+        (MEDIA, None),
+        ((1, 0x80), None),
+        ((0xFF00, 0x0F), None),
+        ((0xFF00, 2), None),
+    ];
+    [&descriptor(&beside)[..], &settings].concat()
+}
+
+#[test]
+fn a_rapoo_mouse_is_found_with_its_report_in_and_out_and_no_key_in_it() {
+    let check = |product, interface, bytes: &[u8]| {
+        let ids = (0x24AE, product);
+        let there = Pretend::new().plug(0, "1-4", ids, interface, bytes);
+        there.check(ids, "1-4")
+    };
+    let no = Err(Refusal::NotListed);
+    let (first, second) = (rapoo(6, (32, 32)), rapoo(0xBA, (31, 31)));
+    for product in [0x1416, 0x4616, 0x1422, 0x14A1] {
+        assert_eq!(check(product, 1, &first), Ok(()), "{product:04x}");
+        assert_eq!(check(product, 2, &first), no);
+        for wrong in [&second, &rapoo(6, (31, 32)), &rapoo(6, (32, 31))] {
+            assert_eq!(check(product, 1, wrong), no);
+        }
+        // A key under the number of the settings.
+        let key = [
+            0x05, 1, 0x09, 6, 0xA1, 1, 0x85, 6, 0x05, 7, 0x75, 8, 0x95, 1, 0x81, 0, 0xC0,
+        ];
+        assert_eq!(check(product, 1, &[&first[..], &key].concat()), no);
+    }
+    for product in [0x1205, 0x4411, 0x1870, 0x185A] {
+        assert_eq!(check(product, 1, &second), Ok(()), "{product:04x}");
+        assert_eq!(check(product, 1, &first), no);
+    }
+    // A keyboard of the same maker.
+    assert_eq!(check(0x4814, 1, &first), no);
+}
+
+/// FF01:0001 with report 1 and FF01:0003 with 3, of 63 bytes in and out, and between them that of a keyboard with 2: `phifogg/squire-gear`
+/// `b1062ce2`, `CLAUDE.md` 321. Which usage has which number is made up.
+fn omni(length: u8) -> Vec<u8> {
+    let part = |number: u8| {
+        [
+            0x06, 0x01, 0xFF, 0x09, number, 0xA1, 0x01, 0x85, number, 0x75, 0x08, 0x95, length,
+            0x09, 0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+        ]
+    };
+    [part(1), part(2), part(3)].concat()
+}
+
+#[test]
+fn the_omni_receiver_is_found_only_where_nothing_is_typed_or_moved() {
+    let check = |ids, interface, bytes: &[u8]| {
+        let there = Pretend::new().plug(0, "1-4", ids, interface, bytes);
+        there.check(ids, "1-4")
+    };
+    let (receiver, right) = ((0x0B05, 0x1ACE), omni(63));
+    let no = Err(Refusal::NotListed);
+    assert_eq!(check(receiver, 2, &right), Ok(()));
+    assert_eq!(check(receiver, 0, &right), no);
+    assert_eq!(check(receiver, 2, &omni(62)), no);
+    for beside in [KEYBOARD, MEDIA] {
+        let more = [&right[..], &descriptor(&[(beside, None)])].concat();
+        assert_eq!(check(receiver, 2, &more), no);
+    }
+    // The app itself opens these.
+    for product in [0x1AD0, 0x1C0C] {
+        assert_eq!(check((0x0B05, product), 2, &right), no);
+    }
+}
+
 #[test]
 fn what_is_not_such_a_mouse_is_refused_here_whoever_asks() {
     let shared = descriptor(&[(KEYBOARD, None), FIRST_SETTINGS]);

@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::input::logitech::ROOT;
-use crate::input::logitech::wire::DEVICE_NAME;
+use crate::input::logitech::wire::{DEVICE_NAME, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
 use crate::input::settings::{self, Dialog};
 use crate::input::{Family, Model, find, guard};
 
@@ -27,6 +27,8 @@ struct Fake {
     force: bool,
     /// What it says its performance mode is changed by.
     switch: u8,
+    /// The parts of the ways its keys can work.
+    ways: Vec<[u8; 8]>,
     written: Vec<(u16, Vec<u8>)>,
 }
 
@@ -38,6 +40,7 @@ fn fake(features: &[(u16, &[u8])]) -> Fake {
         version: 0,
         force: false,
         switch: 0,
+        ways: Vec::new(),
         written: Vec::new(),
     }
 }
@@ -68,17 +71,21 @@ impl Fake {
             // Whether its force can be chosen, then the usual speed, force and the most it can, in gram.
             (SMART_SHIFT_ENHANCED, 0) => vec![u8::from(self.force), 16, 50, 80],
             (MODE_STATUS, 2) => vec![0, self.switch],
-            // Levels, and the one it shines with.
-            (BACKLIGHT, 2) => vec![8, 5],
+            // Levels, the one it shines with, why, and its effect; then its usual times: 20 seconds each.
+            (BACKLIGHT, 2) => vec![8, 5, 5, 0, 4, 0, 4, 0, 4, 0],
+            // Which can be switched off, and which are.
+            (DISABLE_KEYS, 0) => held[..1].to_vec(),
+            (DISABLE_KEYS, 1) => held[1..].to_vec(),
+            (MULTI_PLATFORM, 1) => self.ways[usize::from(p[0])].to_vec(),
             // Its name; the kind is a keyboard.
             (DEVICE_NAME, 0) => vec![u8::try_from(held.len()).unwrap()],
             (DEVICE_NAME, 2) => vec![0],
             (
                 SMART_SHIFT | POINTER_SPEED | FN_KEYS | FN_KEYS_2 | HOSTS_INFO | BACKLIGHT
-                | MODE_STATUS,
+                | MODE_STATUS | MULTI_PLATFORM,
                 0,
             )
-            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME, 1) => held,
+            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME | HAPTICS, 1) => held,
             (FN_KEYS_HOSTS, 0) => {
                 assert_eq!(p[0], THIS_HOST);
                 held
@@ -112,6 +119,13 @@ impl Fake {
             // Which computer, then the state. A number for "this one" is the one it has.
             FN_KEYS_HOSTS if p[0] == held[0] || p[0] == THIS_HOST => held[1] = p[1],
             FN_KEYS_HOSTS => {}
+            DISABLE_KEYS => held[1] = p[0],
+            MULTI_PLATFORM => {
+                assert_eq!(p[0], held[5]);
+                held[6] = p[1];
+            }
+            // What it says of its levels stays.
+            HAPTICS => held[..2].copy_from_slice(&p[..2]),
             POINTER_SPEED => *held = p[..2].to_vec(),
             // The bits that the third byte names.
             MODE_STATUS => held[0] = held[0] & !p[2] | p[0] & p[2],
@@ -527,7 +541,13 @@ fn a_light_the_sources_do_not_know_is_not_offered() {
 fn the_keyboards_somebody_tried_are_known_by_their_name() {
     let untried = |product, name: &str| {
         let mut keys = fake(&[(DEVICE_NAME, name.as_bytes()), (BACKLIGHT, &DARK)]);
-        !read_of(product, &mut keys).not_tried.is_empty()
+        let not_tried = read_of(product, &mut keys).not_tried;
+        // How long the light stays on is a setting of its own, which nobody is known to have changed.
+        let (times, rest): (Vec<_>, Vec<_>) = not_tried
+            .into_iter()
+            .partition(|f| matches!(f, InputField::LitFor(_)));
+        assert_eq!(times.len(), 3);
+        !rest.is_empty()
     };
     assert!(!untried(BOLT, "MX KEYS S"));
     assert!(!untried(BOLT, "MX Keys Mini"));
@@ -745,3 +765,5 @@ fn only_these_bytes_of_the_three_are_reports_of_ours() {
         assert!(!mode(&p), "{p:?}");
     }
 }
+
+mod more;

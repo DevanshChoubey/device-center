@@ -139,17 +139,22 @@ impl Item {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
+                | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
                 | InputField::KeyLight
                 | InputField::ScrollReversed
                 | InputField::KeysLit
+                | InputField::KeyOff(_)
+                | InputField::KeySystem
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
+                | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
                 | InputField::PollingRate
+                | InputField::LitFor(_)
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::Debounce
@@ -195,6 +200,7 @@ impl Item {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
+                | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::WheelStage
@@ -203,6 +209,10 @@ impl Item {
                 | InputField::KeysLit
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
+                | InputField::RapidAllTheWay
+                | InputField::KeyOff(_)
+                | InputField::LitFor(_)
+                | InputField::KeySystem
                 | InputField::FnKeysFirst => 4,
                 InputField::Dpi => 5,
                 InputField::SleepAfter

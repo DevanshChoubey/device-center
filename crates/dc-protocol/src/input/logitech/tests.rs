@@ -512,10 +512,12 @@ proptest! {
 }
 
 // derived-upstream: Blue-Sky-Bandit/mousey 19c6dbe4, STATUS.md lines 184 to 187 (G502 HERO), and elberacasa/omalogi d722f076,
-// docs/hardware-tests.md lines 151 to 156 (G502 X): what is asked is on the second interface. Both have only a cable.
+// docs/hardware-tests.md lines 151 to 156 (G502 X): what is asked is on the second interface. Of C092 and C332 two that do not come from each
+// other say it: pwr-Solaar/Solaar e7304c4c, lib/logitech_receiver/descriptors.py L424 and L429, and CalcProgrammer1/OpenRGB 04aeccb4,
+// Controllers/LogitechController/LogitechControllerDetect.cpp L1543 and L1753. All four have only a cable.
 #[test]
 fn a_mouse_that_has_only_a_cable_is_asked_on_its_second_interface_and_not_for_a_battery() {
-    for product in [0xC08B, 0xC099] {
+    for product in [0xC08B, 0xC099, 0xC092, 0xC332] {
         let model = find(0x046D, product).unwrap();
         assert_eq!((model.interface, model.usage), (1, (0xFF00, 1)));
         assert!(!crate::input::has_battery(model));

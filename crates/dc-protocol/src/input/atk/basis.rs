@@ -5,6 +5,7 @@
 //! recording of the app itself while it changed a mouse. That a model has a setting is in its device lists
 //! ([`super::identities`]); how the setting is written belongs to the protocol the app uses for all of them.
 
+use super::series::Series;
 use super::{V1, V2};
 
 /// What can be changed.
@@ -22,6 +23,9 @@ pub(super) enum Part {
     /// The time after which the radio of an A9 Ultimate+ sleeps.
     RadioSleep,
     Straight,
+    /// Motion sync and ripple control, of the mice of Lamzu and Pulsar.
+    Motion,
+    Ripple,
     Light,
     /// What a button does to the mouse itself, or another mouse button.
     Buttons,
@@ -50,6 +54,53 @@ const VXE_CTL: &str = "a3aeeb6de3736f61e420ac7a820b20d277d21a47";
 const ATKCTL: &str = "1755d85106630cacc2f6c77a843b5819c4e07c37";
 const GRYZON: &str = "6146f2fa72e5c64776144e8a9b79bd96c0b879bb";
 const HW_RE: &str = "22f71edeb091cfb566462ca6f1fad12a6fc49678";
+
+const ATLANTIS: u8 = Series::Atlantis.bases();
+const PULSAR: u8 = Series::Pulsar.bases();
+const M933: u8 = Series::M933.bases();
+const OPENMOUSE_SERIES: &str = "ef29e64d2cacd845c9a312715c67a10ecea59a43";
+const LAMZU_CFG: &str = "51c087919f731d55ef593b8006030b8aecc97676";
+const X2A: &str = "43530a78bbc97c572977a5e21b74474d1cd9253a";
+
+/// The maker's own program beside a real Atlantis Mini: what it showed and what stood at that place in the mouse.
+const fn lamzu(place: &'static str) -> Basis {
+    Basis::Official {
+        place,
+        read_in: (
+            "OpenMouse-Project/mouse-protocol",
+            OPENMOUSE_SERIES,
+            "docs/lamzu-atlantis-testing.md, Flash fields",
+        ),
+    }
+}
+
+/// Two programs whose authors each changed it on a mouse of their own: an X2H Mini and an X2A Custom.
+const fn pulsar(in_cli: &'static str) -> Basis {
+    Basis::Separate([
+        (
+            "OpenMouse-Project/mouse-protocol",
+            OPENMOUSE_SERIES,
+            "docs/pulsar-x2h-mini-testing.md",
+        ),
+        ("Royza/Pulsar-X2A-Gnome-Ext", X2A, in_cli),
+    ])
+}
+
+/// Two programs whose authors each have one; the second found the places by what Redragon's app changed.
+const fn redragon(in_map: &'static str) -> Basis {
+    Basis::Separate([
+        (
+            "OpenMouse-Project/mouse-protocol",
+            OPENMOUSE_SERIES,
+            "docs/redragon-m933-ult.md",
+        ),
+        (
+            "ladishash/m933-configurator",
+            "a9fa26b2d005b8135462f0a9328921f15d9eb572",
+            in_map,
+        ),
+    ])
+}
 
 /// The app itself, recorded while it changed an R1 Pro.
 const fn recorded(place: &'static str) -> Basis {
@@ -218,22 +269,153 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
             ),
         ]),
     ),
+    (
+        ATLANTIS,
+        Part::Rate,
+        lamzu("mouse drive beta 1.0.0.4, polling rate"),
+    ),
+    (
+        ATLANTIS,
+        Part::Stages,
+        lamzu("mouse drive beta 1.0.0.4, DPI stages"),
+    ),
+    (
+        ATLANTIS,
+        Part::LiftOff,
+        lamzu("mouse drive beta 1.0.0.4, lift-off"),
+    ),
+    (
+        ATLANTIS,
+        Part::Debounce,
+        lamzu("mouse drive beta 1.0.0.4, debounce"),
+    ),
+    (
+        ATLANTIS,
+        Part::Sleep,
+        lamzu("mouse drive beta 1.0.0.4, sleep at 1 minute and 10 seconds"),
+    ),
+    (
+        ATLANTIS,
+        Part::Straight,
+        lamzu("mouse drive beta 1.0.0.4, angle snapping"),
+    ),
+    (
+        ATLANTIS,
+        Part::Motion,
+        lamzu("mouse drive beta 1.0.0.4, motion sync"),
+    ),
+    (
+        ATLANTIS,
+        Part::Ripple,
+        Basis::Separate([
+            (
+                "OpenMouse-Project/mouse-protocol",
+                OPENMOUSE_SERIES,
+                "docs/lamzu-atlantis-testing.md, Flash fields",
+            ),
+            (
+                "LeadSun/lamzu-cfg",
+                LAMZU_CFG,
+                "src/atlantis.rs, RIPPLE_CONTROL",
+            ),
+        ]),
+    ),
+    (PULSAR, Part::Rate, pulsar("pulsar_battery/cli.py, polling")),
+    (
+        PULSAR,
+        Part::Stages,
+        pulsar("pulsar_battery/cli.py, DPI stages"),
+    ),
+    (PULSAR, Part::LiftOff, pulsar("pulsar_battery/cli.py, lod")),
+    (
+        PULSAR,
+        Part::Debounce,
+        pulsar("pulsar_battery/cli.py, debounce"),
+    ),
+    (
+        PULSAR,
+        Part::Straight,
+        pulsar("pulsar_battery/cli.py, angle-snap"),
+    ),
+    (
+        PULSAR,
+        Part::Motion,
+        pulsar("pulsar_battery/cli.py, motion-sync"),
+    ),
+    (
+        PULSAR,
+        Part::Ripple,
+        pulsar("pulsar_battery/cli.py, ripple"),
+    ),
+    (M933, Part::Rate, redragon("configurator/M933.cs, Map.Rate")),
+    (
+        M933,
+        Part::Stages,
+        redragon("configurator/M933.cs, Map.DpiTable"),
+    ),
+    (
+        M933,
+        Part::LiftOff,
+        redragon("configurator/M933.cs, Map.Lod"),
+    ),
+    (
+        M933,
+        Part::Debounce,
+        redragon("configurator/M933.cs, Map.Debounce"),
+    ),
+    (
+        M933,
+        Part::Sleep,
+        redragon("configurator/M933.cs, Map.Sleep"),
+    ),
+    (
+        M933,
+        Part::Straight,
+        redragon("configurator/M933.cs, Map.AngleSnap"),
+    ),
+    (
+        M933,
+        Part::Motion,
+        redragon("configurator/M933.cs, Map.MotionSync"),
+    ),
+    (
+        M933,
+        Part::Ripple,
+        redragon("configurator/M933.cs, Map.Ripple"),
+    ),
+    (
+        PULSAR,
+        Part::Sleep,
+        Basis::Official {
+            place: "Pulsar Fusion 1.3.3, Auto Sleep at 10 seconds, 2 and 10 minutes",
+            read_in: (
+                "packerlschupfer/pulsar-mouse-linux",
+                "7c7198d4b419eddbb7fef17ce00a9910d9a4998a",
+                "src/pulsar_mouse/drivers/nordic.py, ADDR_AUTOSLEEP",
+            ),
+        },
+    ),
 ];
 
-/// Whether a source says how `part` is written in `protocol`. Without one it is not offered.
-pub(super) fn is_based(protocol: u8, part: Part) -> bool {
-    BASES.iter().any(|b| (b.0, b.1) == (protocol, part))
+/// Whether a source says how `part` is written in the list `of`: one of the two protocols, or a series of another maker.
+/// Without one it is not offered.
+pub(super) fn is_based(of: u8, part: Part) -> bool {
+    BASES.iter().any(|b| (b.0, b.1) == (of, part))
 }
 
 use Part::{
-    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, RadioSleep, Rate, Sleep, Stages,
-    Straight,
+    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, Motion, RadioSleep, Rate, Ripple,
+    Sleep, Stages, Straight,
 };
 
 const ALL_BUT_KEYS: &[Part] = &[
     Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light, Buttons,
 ];
 const NO_LIGHT_OR_BUTTONS: &[Part] = &[Rate, Stages, LiftOff, Debounce, Sleep, Straight];
+
+const SERIES: &[Part] = &[
+    Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple,
+];
 
 /// Second protocol, CID, MID, and what an owner is known to have changed on such a mouse and read back.
 ///
@@ -256,6 +438,16 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (false, 2, 54, ALL_BUT_KEYS),
     (false, 2, 67, &[Rate, Stages, Light, Buttons]),
     (false, 2, 83, NO_LIGHT_OR_BUTTONS),
+    // Pulsar X2H Mini: `OpenMouse` `ef29e64d`, `docs/pulsar-x2h-mini-testing.md`.
+    (false, 6, 0x0D, &[Rate, Stages, LiftOff, Debounce, Straight, Motion, Ripple]),
+    // Redragon M933-ULT, by its cable and behind its receiver: `docs/redragon-m933-ult.md`.
+    (false, 23, 0, SERIES),
+    (false, 23, 47, SERIES),
+    // Lamzu Atlantis OG V2, Atlantis Mini, Thorn, Maya: `docs/lamzu-atlantis-testing.md`, `-thorn-`, `-maya-`.
+    (false, 11, 1, &[Rate, Stages, LiftOff]),
+    (false, 11, 2, SERIES),
+    (false, 11, 3, &[Rate]),
+    (false, 11, 4, &[Rate, Stages, LiftOff, Debounce, Motion]),
     // R1 NK, R1 S NK, R1 SE+, A9 Plus 3.0.
     (true, 2, 8, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons, Keys]),
     (true, 2, 9, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons]),
@@ -275,9 +467,9 @@ mod tests {
     use super::super::identities::ROWS;
     use super::*;
 
-    const PARTS: [Part; 12] = [
+    const PARTS: [Part; 14] = [
         Rate, Stages, Colours, LiftOff, Heights, Debounce, Sleep, RadioSleep, Straight, Light,
-        Buttons, Keys,
+        Buttons, Keys, Motion, Ripple,
     ];
 
     #[test]
@@ -289,17 +481,25 @@ mod tests {
                 "{project}"
             );
         };
-        for protocol in [V1, V2] {
+        for protocol in [V1, V2, ATLANTIS, PULSAR, M933] {
             for part in PARTS {
                 let of = |b: &&(u8, Part, Basis)| (b.0, b.1) == (protocol, part);
                 let bases: Vec<_> = BASES.iter().filter(of).collect();
                 // The second protocol's mice with a light were never seen: none is offered there. It has one time to sleep.
-                let none = protocol == V2 && [Light, Colours, RadioSleep].contains(&part);
+                // The mice of Lamzu and Pulsar have what the others do not, and no light, buttons or heights here.
+                let of_series = [ATLANTIS, PULSAR, M933].contains(&protocol);
+                let none = if of_series {
+                    [Light, Colours, RadioSleep, Heights, Buttons, Keys].contains(&part)
+                } else {
+                    let light = [Light, Colours, RadioSleep].contains(&part);
+                    [Motion, Ripple].contains(&part) || protocol == V2 && light
+                };
                 let expected = usize::from(!none);
                 assert_eq!(bases.len(), expected, "{protocol} {part:?}");
                 match bases.first().map(|b| b.2) {
                     Some(Basis::Official { place, read_in }) => {
-                        assert!(place.starts_with("ATK H"), "{place}");
+                        let app = ["ATK H", "mouse drive", "Pulsar Fusion"];
+                        assert!(app.iter().any(|a| place.starts_with(a)), "{place}");
                         pinned(read_in);
                     }
                     Some(Basis::Separate([one, other])) => {
@@ -318,7 +518,8 @@ mod tests {
         for (second, cid, mid, parts) in TRIED {
             let listed =
                 |r: &&super::super::identities::Row| (r.0, r.1, r.2) == (*second, *cid, *mid);
-            assert!(ROWS.iter().any(|r| listed(&r)), "{second} {cid},{mid}");
+            let all = ROWS.iter().chain(super::super::series::ROWS);
+            assert!(all.filter(listed).count() == 1, "{second} {cid},{mid}");
             assert_ne!(parts.len(), 0);
         }
         assert!(!is_tried(true, (2, 67), Rate));

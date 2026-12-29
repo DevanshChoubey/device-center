@@ -351,15 +351,20 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::LitFor(_)
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -380,6 +385,7 @@ impl Has {
             }
             InputField::Debounce
             | InputField::PollingRate
+            | InputField::LitFor(_)
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::StageColours
@@ -392,16 +398,20 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::WheelStage
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -426,6 +436,7 @@ impl Has {
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
                 | InputField::PollingRate
+                | InputField::LitFor(_)
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::StageColours
@@ -438,16 +449,20 @@ impl Has {
                 | InputField::LiftOff
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease
                 | InputField::KeyLight
                 | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::KeysLit
+                | InputField::KeyOff(_)
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
+                | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
+                | InputField::KeySystem
                 | InputField::LayoutOptions
                 | InputField::Profile,
             ) => false,
@@ -503,15 +518,20 @@ impl Has {
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::LitFor(_)
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration
@@ -542,7 +562,8 @@ impl Has {
             field,
             limits: self.limits(field),
             read_only,
-            kept: true,
+            // Only what it does now is written.
+            kept: field != InputField::RapidAllTheWay,
         }
     }
 }

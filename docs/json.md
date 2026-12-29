@@ -271,6 +271,8 @@ Each of the `settings` has:
 | Field | Meaning |
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
+| `key` | For `key-off`: `caps-lock`, `num-lock`, `scroll-lock`, `insert` or `windows` |
+| `while` | For `lit-for`: `hands-away`, `hands-near` or `charging` |
 | `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
 | `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides`, `below` or `dpi-lights` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
@@ -310,6 +312,11 @@ Each of the `settings` has:
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
 | `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
 | `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |
+| `key-off` | `true`: that `key` of an office keyboard does nothing | `one_of` |
+| `key-system` | The systems the keys are for, a list such as `["Windows", "Linux"]` | `one_of`: each way of the keys as a list like that |
+| `lit-for` | Seconds until the light of an office keyboard goes off by itself, for one `while` | `one_of` |
+| `haptics` | How strongly the mouse shakes, in percent of the most it can; 0 is not at all | `one_of` |
+| `rapid-all-the-way` | `true`: a key with rapid trigger goes on with it until it is let go all the way | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
@@ -379,8 +386,9 @@ starts with `Layer 2, `. The actions are:
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`
 - `volume-up`, `volume-down`, `mute`, `play-pause`, `next-track`, `previous-track`, `stop`
-- `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
+- `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `previous-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
   second layer while it is held), and `dpi-400` for another DPI while held: only those in `functions`
+- `screen-brighter`, `screen-darker`, `browser`, `mail`, `calculator`, and on keyboards `computer-sleep` and `computer-wake`: only those in `functions`
 - a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
   (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
 

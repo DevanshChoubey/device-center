@@ -42,8 +42,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, GUID, HRESULT, PCWSTR};
 
 use crate::hid::{
-    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device,
-    feature_data, from_win32, padded, strings, wait_ms,
+    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, SET_OUTPUT,
+    device, feature_data, from_win32, padded, strings, wait_ms,
 };
 
 /// The interface class of HID collections.
@@ -453,7 +453,7 @@ fn request(
     let length = u32::try_from(buffer.len()).map_err(|_| HidFailure::WrongLength)?;
     let start = |handle: HANDLE, memory: &mut Memory| {
         let bytes: *mut c_void = memory.buffer.as_mut_ptr().cast();
-        let (input, output) = if code == SET_FEATURE {
+        let (input, output) = if code == SET_FEATURE || code == SET_OUTPUT {
             ((Some(bytes.cast_const()), length), (None, 0))
         } else {
             ((None, 0), (Some(bytes), length))
@@ -613,6 +613,16 @@ impl ReportLink {
             .wait(TRANSFER)?
             .map(|_| ())
             .ok_or(HidFailure::TimedOut)
+    }
+
+    /// Sends an output report, which starts with its number, as a request to the device and not through its pipe. Some devices take it
+    /// only this way.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn set(&self, report: &[u8]) -> Result<(), HidFailure> {
+        let report = padded(report, self.output).ok_or(HidFailure::WrongLength)?;
+        request(&self.handle, SET_OUTPUT, report).map(|_| ())
     }
 
     /// Asks for the input report `number`, and gives it with its number in front.
