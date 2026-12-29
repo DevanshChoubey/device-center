@@ -128,7 +128,10 @@ fn only_send_writes_and_it_uses_the_preview_even_if_the_file_changes() {
 fn key_pages_wait_for_the_screen_release() {
     use dc_app::route::{InputSub, Route};
 
-    let keyboard = wired();
+    let mut keyboard = wired();
+    // The actual Apex fixture has no Jobs page. Give this test double a job
+    // so the router exercises all three editors instead of leaving that page.
+    keyboard.keys.as_mut().unwrap().jobs.last_wins = true;
     let id = keyboard.peripheral.id;
     let (mut rig, fake) = open(keyboard, ThemeMode::Light);
     prepare(&mut rig, &fake);
@@ -139,7 +142,8 @@ fn key_pages_wait_for_the_screen_release() {
     rig.advance_ms(100);
     for page in [InputSub::Keys, InputSub::Depth, InputSub::Jobs] {
         rig.go(Route::Input(id, page));
-        assert!(says(&rig, "Key editing paused"));
+        assert_eq!(*rig.core_mut().route(), Route::Input(id, page));
+        assert!(says(&rig, "Key editing paused"), "{:#?}", painted(&rig));
     }
     fake.0.lock().unwrap().picture_released = Some(Ok(()));
     rig.advance_ms(100);
