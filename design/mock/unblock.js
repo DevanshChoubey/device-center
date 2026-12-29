@@ -55,7 +55,7 @@ const UNB = (() => {
     ...(fv("in.lightoff", "") ? { readOnly: "Another program switched the whole light off, so it can only be read here. Switch it on there first." } : {}) }));
   /* On the page of how deep a key goes, for one key: a switch where depths can be changed. W, A, S and D had it before the first change. */
   const rapid = (d, key, P, v, c, off) => {
-    const far = fv("in.moves", "");
+    const far = fv("in.moves", ""), fine = d.id === "inq1he", scale = fine ? 100 : 10;
     if (far === "0" || far === "2.55") {
       const w = fv("in.moveswait", ""), can = far === "0";
       return (w ? fwait(`Waiting for ${d.name} to confirm rapid trigger of ${P[key].full} with 0.2 mm down and 0.2 mm up…`) : "")
@@ -68,10 +68,10 @@ const UNB = (() => {
     const to = on ? v.now.split(",").filter(i => i !== key).join(",") : `${v.now},${key}`;
     const line = v.wait ? fwait(`Waiting for ${d.name} to confirm ${say(v.wait)}…`)
       : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(v.bad)}. Still ${on ? "with" : "without"} rapid trigger. ${fbtn("Try again", fto(k, v.now, v.bad))}</div>` : "";
-    return line + fr("Rapid trigger", `Also reacts when the key changes direction further down${on === was ? "" : `. The original is ${was ? "on" : "off"}.`}`,
+    return line + fr("Rapid trigger", `Also reacts when the key changes direction further down${fine ? on ? ". Set for this key." : ". Uses the profile default." : on === was ? "" : `. The original is ${was ? "on" : "off"}.`}`,
       fsw(on, fto(k, v.now, to), "Rapid trigger", { pending: !!v.wait, disabled: off || c.lock }))
-      + (on ? [["Presses again after", "How far down it must move again"], ["Lets go after", "How far up it must move"]].map(([t, what]) => fr(t, what + (far ? ". The original is 0 mm." : ""), `<span class="row-value">${far || "0.5"} mm</span>`)
-        + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="1" max="20" value="${Math.round((far || .5) * 10)}" aria-label="${P[key].full}, ${t}" ${off || c.lock ? "disabled" : ""}></div>`).join("") : "");
+      + (on ? [["Presses again after", "How far down it must move again"], ["Lets go after", "How far up it must move"]].map(([t, what]) => fr(t, what + (fine ? ". Uses the profile default." : far ? ". The original is 0 mm." : ""), `<span class="row-value">${far || "0.5"} mm</span>`)
+        + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="${scale / 10}" max="${scale * 2}" value="${Math.round((far || .5) * scale)}" aria-label="${P[key].full}, ${t}" ${off || c.lock ? "disabled" : ""}></div>`).join("") : "");
   };
   const scenes = sc => ({
     "Mice and keyboards: settings that were opened": {

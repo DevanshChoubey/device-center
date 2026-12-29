@@ -2362,3 +2362,14 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
   The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
   goes to the computer only: what the left and right button of a device do is never written.
 - **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.
+
+### Profile defaults and individual magnetic keys
+
+`in-depth-profile`, `in-depth-profile-default` and `in-depth-profile-several` show the existing depth page for the Q1 HE 8K with a reduced example board and made-up settings.
+The separate profile control keeps its Apply button and offers its own restore button when changed.
+Selecting even all editable keys below it changes individual settings only. A position without magnetic depth is omitted.
+The depth and both rapid trigger sliders move in hundredths of a millimetre. Each setting can follow the profile independently.
+One key shows which settings follow the profile and which are set for the key. Restoring a key restores those choices too.
+Pending and failed writes appear beside the control they belong to. Readback describes the profile and makes no claim about live thresholds.
+When the default can't be expressed exactly, the default control stays hidden and the footnote says "The profile default can't be changed here." Individual settings remain available only for keys with exact readings.
+Each changed rapid trigger field uses the same restore wording as depth if it stopped or started following the profile.
