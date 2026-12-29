@@ -94,7 +94,7 @@ KIT.brand({
     { id: "hsnova", name: "SteelSeries Arctis Nova 7 Gen 2", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
       parts: HEADSET.one(80), page: HEADSET.nova },
     { id: "hsnova5", name: "SteelSeries Arctis Nova 5 or 5X", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
-      parts: HEADSET.one(76), page: () => ({ note: "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery, because asking often can make it crackle.", groups: [
+      parts: HEADSET.one(76), page: () => ({ note: "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery and the balance, because asking often can make it crackle.", groups: [
         { title: "Microphone", rows: [HEADSET.own(2, 10), HEADSET.mic(15, 1, 15), { type: "choice", key: "mutelight", title: "Light of the muted microphone", value: "4", options: [["0", "Off"], ["1", "Low"], ["4", "Medium"], ["10", "High"]] }] },
         { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 100%", sub: "Turn the dial on the headset to change it" }] },
         { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] },

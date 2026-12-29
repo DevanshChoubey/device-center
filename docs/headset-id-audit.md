@@ -97,7 +97,7 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 | GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
 | Arctis Pro Wireless (1290) | sidetone `39`, timer `3C`, light of the muted microphone `3E`, screen `85` `60`, Bluetooth when switched on `62`, sound during a call `63` | `12` | nothing any more | HC: sidetone and timer; the answer `12` of a real one: `06 01 0c 00 02 01 0a ...` |
 | Nova 7P, newer firmware (22A7, 2298) | as the Nova 7 Gen 2 without sidetone and balance | the same | – | ASM: the equalizer on a 2298 |
-| Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, keep | nobody; no source shows its USB interface |
+| Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, the ten bands `33`, keep | nobody; no source shows its USB interface |
 
 - **What a Nova Elite and an Omni say to `20`** is sidetone, microphone level, line-out and mix. The readings of real ones disagree: LAM's program waited for it for ever on an Elite and got only an echo on an Omni; ASM had an answer from both. So these are only sent.
 - **An Omni** answers only while the switch of its base is on USB-1 (ASM `devices/nova_pro_omni.yaml` L10-L19). On USB-2 it is another USB device (2292), which is not listed here.
@@ -108,6 +108,8 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 - **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
   Elite), the second sidetone of an Elite (`39`, its own microphones), the buttons of the `GameBuds` (`C9`): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
   Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
+
+- **Ten bands by "Send"** (`33`): Arctis 7+, 7P+, 7X+ and Nova 4, 4X. Sources, scale and why the first Nova 7 and the Cloud III S are closed: [try-it.md](try-it.md#headsets).
 
 ## Logitech PRO X 2
 

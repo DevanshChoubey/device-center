@@ -1230,6 +1230,37 @@ fn what_is_sent_to_a_headset_that_never_answers_is_never_a_reading() {
     assert_eq!((now.last_sent, now.can_keep), (Some(kept), false));
 }
 
+/// derived-doc: `39` as above; `33`, then 24 and two for each decibel (`dc_protocol::headsets::unread`). Synthetic. The dongle comes back at the
+/// end: nothing goes out by itself.
+#[test]
+fn ten_bands_go_out_once_and_are_never_a_reading() {
+    let gains = [6, 4, 0, 0, 0, 0, -3, 0, 2, 24];
+    let rig = Rig::new(&format!(
+        "{SEVEN_PLUS}out 00 b0\nin b0 03 02 03 64 64\nout 00 33 1e 1c 18 18 18 18 15 18 1a 30\n"
+    ));
+    let s = rig.one();
+    assert_eq!(s.sends.unwrap().bands.len(), 10);
+    let out = |what| rig.headsets.send_unread(&s.peripheral.id, what).wait();
+    assert!(out(HeadsetUnread::Bands([25; 10])).is_err());
+    let sent = out(HeadsetUnread::Bands(gains)).unwrap();
+    let now = rig.one();
+    assert_eq!((now.last_sent, now.can_keep), (Some(sent), true));
+    assert!(now.extras.is_empty(), "{:?}", now.extras);
+    assert_eq!(
+        headset_unread_line(s.sends.unwrap(), sent.what),
+        "+3, +2, 0, 0, 0, 0, -1.5, 0, +1, +12 dB"
+    );
+    // Off and on again, and then plugged in anew: only the usual question is asked.
+    rig.again("dongle 1038 220e\nout 00 b0\nin b0 01 02 03 64 64\n");
+    assert_eq!(rig.again(SEVEN_PLUS).last_sent, Some(sent));
+    rig.recorded.unplug();
+    rig.headsets.refresh();
+    rig.headsets.listed().wait().unwrap();
+    let again = rig.again(SEVEN_PLUS);
+    assert_eq!((again.last_sent, again.can_keep), (None, false));
+    assert!(rig.recorded.finished());
+}
+
 #[test]
 fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
     let off = Rig::new(&format!("{SEVEN_PLUS}out 00 b0\nin b0 01 02 03 64 64\n"));

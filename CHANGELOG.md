@@ -7,6 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
 - Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
   has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.

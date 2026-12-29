@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::headsets::{
-    Balance, Extra, ExtraOffer, ExtraReading, HeadsetOffers, HeadsetSetting, HeadsetSnapshot,
-    HeadsetState, HeadsetUnread, Headsets, Values, headset_levels, headset_unread_line,
+    Balance, Extra, ExtraOffer, ExtraReading, HEADSET_BAND_LIMIT, HeadsetOffers, HeadsetSetting,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets, Values, headset_gain, headset_levels,
+    headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
@@ -41,7 +42,8 @@ pub(crate) enum HeadsetCommand {
         /// What to set.
         #[arg(requires = "value")]
         what: Option<SendWhat>,
-        /// off, low, medium or high; for the timer never or minutes.
+        /// off, low, medium or high; for the timer never or minutes; for the equalizer ten gains such as "3,2,0,0,0,0,-1.5,0,1,2".
+        #[arg(allow_hyphen_values = true)]
         value: Option<String>,
         /// Then have it keep everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
@@ -68,6 +70,8 @@ pub(crate) enum SendWhat {
     StartBluetooth,
     /// What the line-out of the base is for.
     LineOut,
+    /// The ten bands of the equalizer, all of them at once, in decibels.
+    Equalizer,
 }
 
 /// A headset setting to change. What a model does not have is refused with the reason.
@@ -561,6 +565,8 @@ fn sent_values(offers: &HeadsetOffers, what: SendWhat) -> Vec<(String, HeadsetUn
         SendWhat::CallSound => sent_extra(offers, Extra::CallSound),
         SendWhat::StartBluetooth => sent_extra(offers, Extra::StartBluetooth),
         SendWhat::LineOut => sent_extra(offers, Extra::LineOut),
+        // Too many to name them all: `sent_bands`.
+        SendWhat::Equalizer => Vec::new(),
     }
 }
 
@@ -583,6 +589,55 @@ fn sent_extra(offers: &HeadsetOffers, what: Extra) -> Vec<(String, HeadsetUnread
 fn words_of(values: &[(String, HeadsetUnread)]) -> String {
     let words: Vec<&str> = values.iter().map(|v| v.0.as_str()).collect();
     words.join(", ")
+}
+
+/// What the ten bands take.
+fn bands_taken(offers: &HeadsetOffers) -> String {
+    let hertz: Vec<String> = offers.bands.iter().map(u16::to_string).collect();
+    let most = HEADSET_BAND_LIMIT / 2;
+    format!(
+        "ten gains from -{most} to {most} dB in steps of 0.5, such as \"3,2,0,0,0,0,-1.5,0,1,2\", for {} Hz; all ten are sent together",
+        hertz.join(", ")
+    )
+}
+
+/// Ten gains in half decibels, when that is what `text` has.
+fn ten_gains(text: &str) -> Option<[i8; 10]> {
+    let gain = |word: &str| {
+        let word = word.trim();
+        (-HEADSET_BAND_LIMIT..=HEADSET_BAND_LIMIT).find(|halves| {
+            let name = headset_gain(*halves);
+            name == word || name.trim_start_matches('+') == word
+        })
+    };
+    let gains: Option<Vec<i8>> = text.split(',').map(gain).collect();
+    gains?.try_into().ok()
+}
+
+/// The value to send that `text` names.
+fn sent_value(
+    offers: &HeadsetOffers,
+    what: SendWhat,
+    text: &str,
+) -> Result<HeadsetUnread, Failure> {
+    let values = sent_values(offers, what);
+    let bands = what == SendWhat::Equalizer && !offers.bands.is_empty();
+    let chosen = if bands {
+        ten_gains(text).map(HeadsetUnread::Bands)
+    } else {
+        let named = values.iter().find(|v| v.0.eq_ignore_ascii_case(text));
+        named.map(|v| v.1)
+    };
+    chosen.ok_or_else(|| {
+        let takes = if bands {
+            bands_taken(offers)
+        } else if values.is_empty() {
+            return Failure::new(USAGE, "This cannot be sent to this headset.");
+        } else {
+            words_of(&values)
+        };
+        Failure::new(USAGE, format!("It does not take \"{text}\". Give {takes}."))
+    })
 }
 
 /// `dcx headset send`. What was sent is never called what the headset has.
@@ -618,21 +673,15 @@ fn send(
                 say(&format!("{name}: {}", words_of(&values)))?;
             }
         }
+        if !offers.bands.is_empty() {
+            say(&format!("equalizer: {}", bands_taken(offers)))?;
+        }
         return Ok(0);
     };
-    let values = sent_values(offers, what);
-    let chosen = values.iter().find(|v| v.0.eq_ignore_ascii_case(value));
-    let Some((_, chosen)) = chosen else {
-        let text = if values.is_empty() {
-            "This cannot be sent to this headset.".to_owned()
-        } else {
-            format!("It does not take \"{value}\". Give {}.", words_of(&values))
-        };
-        return Err(Failure::new(USAGE, text));
-    };
+    let chosen = sent_value(offers, what, value)?;
     let failed = |e: ApiError| Failure::new(1, sentence(&e.to_string()));
     let id = &s.peripheral.id;
-    let sent = headsets.send_unread(id, *chosen).wait().map_err(failed)?;
+    let sent = headsets.send_unread(id, chosen).wait().map_err(failed)?;
     let line = headset_unread_line(offers, sent.what);
     say(&format!(
         "Sent: {line}. The headset does not say whether it took it."

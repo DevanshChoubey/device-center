@@ -127,7 +127,12 @@ have another scale for the level (18 and 100): only levels up to 18 are sent. Th
 
 Since 2026-12-28 these are sent, too: the microphone level (`37`; not 0, which is silence) and the light of the muted microphone (`AE`) on the Nova 7, 7X, 7P and Nova 4; Bluetooth when switched on (`B2`) and what the game does
 during a call (`B3`) on the Nova 7, 7X and 7P; the microphone level and the line-out (`43`) on the Nova Elite and Omni; the noise filter (`3C`) on the Omni; the microphone level on the GameBuds. What a headset does say stays on the page above.
-An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The equalizer and the volume limiter are not offered.
+An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The volume limiter is not offered.
+
+Since 2026-12-29 the ten bands of the equalizer (`33`, one byte for each band: 24 and two for each decibel) on the Arctis 7+, 7P+, 7X+ and on the Nova 4 and 4X, from -12 to 12 dB, as the sources have it. One button sends all ten; nothing goes out while a slider
+moves, and nothing again by itself when the dongle comes back. For the 7+ family: HeadsetControl 580e62d, whose settings were added by owners, and Linux-Arctis-Manager 1ccd4e4. For the Nova 4: two projects that name SteelSeries' own description, `base_arctis_nova_4_tx`.
+**Closed:** the first Nova 7, 7X and 7P, because HeadsetControl has one step for each decibel there and Linux-Arctis-Manager and Arctis-Sound-Manager cf5ece8 two; the HyperX Cloud III S, because only one of its two sources puts `01` into the last band to apply
+the curve, and whether they are separate is not settled (coordinator, 2026-12-29).
 
 # Keep in the mouse
 

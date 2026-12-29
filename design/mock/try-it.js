@@ -108,7 +108,7 @@ const TRY = (() => {
       : st === "failed" ? `<div class="status-line err" role="status">Could not be sent: the headset is off. ${fbtn("Try again", "bands:wait:sent:")}</div>` : "";
     return fgrp("Equalizer in the headset", [`<div class="row noicon"><span class="row-main"><span class="row-title">Ten bands, sent together</span><span class="row-sub">They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.</span></span><button class="btn small primary" aria-label="Send the ten bands" ${st === "wait" ? "disabled" : ""} data-fx="bands:wait:sent:">Send</button></div>${line}`,
       ...HZ.map((h, i) => fr(h, "", `<span class="row-value">${db(set[i])}</span>`) + `<div class="slider-row"><input type="range" min="-12" max="12" step="0.5" value="${set[i]}" aria-label="${h}" aria-valuetext="${db(set[i])}" ${st === "wait" ? "disabled" : ""}></div>`)]); };
-  const FROWS = [VOICE(FOUR), MICL(10), ["Microphone", "Light of the muted microphone", "", FOUR], ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
+  const FROWS = [VOICE(FOUR), MICL(7), ["Microphone", "Light of the muted microphone", "", FOUR], ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
   const fourPage = was => { const a = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
     return was.slice(0, a) + hnote("This headset never says what it is set to.") + hrows(FROWS) + was.slice(a, end) + sendBands() + HEND; };
   const headPage = was => { const at = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');

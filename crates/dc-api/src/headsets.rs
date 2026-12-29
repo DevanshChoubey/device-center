@@ -35,7 +35,10 @@ mod session;
 mod unread;
 
 pub use service::Headsets;
-pub use unread::{HeadsetOffers, HeadsetSent, HeadsetUnread, headset_levels, headset_unread_line};
+pub use unread::{
+    HEADSET_BAND_LIMIT, HeadsetOffers, HeadsetSent, HeadsetUnread, headset_gain, headset_levels,
+    headset_unread_line,
+};
 
 /// What to do when the system does not let this user open a dongle.
 #[cfg(windows)]

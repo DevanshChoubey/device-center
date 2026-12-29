@@ -1239,8 +1239,8 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
   Where a group says so, the last line of the page is "Every setting shows what the headset last confirmed. Everything else is read once a minute."
 - **Bluetooth equalizer of a Nova 5** (`headset-nova5`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
   only shown on this headset, because one source alone says how it is changed."
-- **A Nova 5 is asked less often** (`headset-nova5`, the last line, **to be approved**): "It is asked for them when it is switched on and after a change, and once a minute only for its battery, because asking often can make it crackle."
-- **Voice prompts of a HyperX Cloud Alpha** (`headset-alpha`, **to be approved**): the switch of the INZONE pages, between "Microphone" and "Power".
+- **A Nova 5 is asked less often** (`headset-nova5`, the last line, **approved 2026-12-29 by the coordinator, under the owner's delegation**): "It is asked for them when it is switched on and after a change, and once a minute only for its battery and the balance, because asking often can make it crackle."
+- **Voice prompts of a HyperX Cloud Alpha** (`headset-alpha`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): the switch of the INZONE pages, between "Microphone" and "Power".
 - **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
   equalizer. No new kind of row; the line is the one of a refused change.
 - **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
@@ -1969,7 +1969,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
 | Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
-| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **to be approved**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. | `one-mute*` |
+| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **approved 2026-12-29 by the coordinator, under the owner's delegation**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. | `one-mute*` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.
@@ -1997,8 +1997,8 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
 | Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Jabra Elite 7 Active) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
-| Try it on a gaming headset (**to be approved**): the equalizer that an Arctis Nova 5 uses over Bluetooth. The same pages with its words. The trial takes the lowest three bands down by 6 dB, never below -10, and nothing up; when none of them can go down, it says so and sends nothing. The person listens to a phone, because this equalizer is not used for the computer. After a yes the value rows are sliders, and "Close it again" is below them | `try-headset*` |
-| Send, ten bands (**to be approved**): a headset that never tells its equalizer (drawn: Arctis Nova 4). One button sends the ten together; nothing is sent while a slider moves. They start at 0 dB, and the row says that this is not what the headset has. The other rows are those of the approved page | `send-bands*` |
+| Try it on a gaming headset (**approved 2026-12-29 by the coordinator, under the owner's delegation**): the equalizer that an Arctis Nova 5 uses over Bluetooth. The same pages with its words. The trial takes the lowest three bands down by 6 dB, never below -10, and nothing up; when none of them can go down, it says so and sends nothing. The person listens to a phone, because this equalizer is not used for the computer. After a yes the value rows are sliders, and "Close it again" is below them | `try-headset*` |
+| Send, ten bands (**approved 2026-12-29 by the coordinator, under the owner's delegation**): a headset that never tells its equalizer (drawn: Arctis Nova 4). One button sends the ten together; nothing is sent while a slider moves. They start at 0 dB, and the row says that this is not what the headset has. The other rows are those of the approved page | `send-bands*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 
@@ -2045,7 +2045,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 |---|---|
 | The row of choices above the keyboard, "One key" chosen: the page is as before | `in-depth` |
 | W A S D; keys of one's own choice; all keys; none | `in-depth-several`, `-own`, `-all`, `-none` |
-| A second press further down, and a guard against slips, on the page of one key of an Apex Pro with firmware 4.16.8 (**to be approved**): two groups below the key. What the second press does is chosen on the page about keys, where a choice of the press is above the keyboard. The maker calls the guard "Protection Mode". The time is one for the whole keyboard. Fn and the left Windows key have neither | `in-deeper*` |
+| A second press further down, and a guard against slips, on the page of one key of an Apex Pro with firmware 4.16.8 (**approved 2026-12-29 by the coordinator, under the owner's delegation**): two groups below the key. What the second press does is chosen on the page about keys, where a choice of the press is above the keyboard. The maker calls the guard "Protection Mode". The time is one for the whole keyboard. Fn and the left Windows key have neither | `in-deeper*` |
 | Waiting; the originals on their way back | `-wait`, `-back` |
 | Some keys did not take it; none did; no answer; cut off in the middle | `-some`, `-failed`, `-silent`, `-cut` |
 | Rapid trigger: waiting; one key did not take it; no distances yet; a distance nobody knows; different distances | `-rapid-wait`, `-rapid-some`, `-zero`, `-odd`, `-mixed` |

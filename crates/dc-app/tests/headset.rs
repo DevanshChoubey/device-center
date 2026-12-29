@@ -158,6 +158,18 @@ fn nova_omni() -> HeadsetSnapshot {
     s
 }
 
+/// An Arctis Nova 4 as in the mock, `send-bands`.
+#[cfg(feature = "snapshots")]
+fn nova_four() -> HeadsetSnapshot {
+    HeadsetSnapshot {
+        balance: read(Balance {
+            game: 100,
+            chat: 100,
+        }),
+        ..charged(model("1038 12f2"), Charge::Level(Level::Normal), false)
+    }
+}
+
 /// The `GameBuds` as in the mock, `headset-gamebuds`.
 fn game_buds() -> HeadsetSnapshot {
     let mut s = charged(model("1038 230a"), percent(80), false);
@@ -1030,7 +1042,8 @@ fn until_shown(rig: &mut Rig, text: &str) {
 fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
     let mut rig = arctis_seven_plus(&format!("out 00 39 02\n{is_on}out 00 09\n"));
-    rig.resize(1140.0, 1400.0, 1.0);
+    // High enough for its ten bands, which stand above the button.
+    rig.resize(1140.0, 2300.0, 1.0);
     let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t.contains(text));
     assert!(!has(&rig, "Keep in the headset"));
     rig.click("Hear your own voice: Medium");
@@ -1048,6 +1061,42 @@ fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
     rig.click("Keep\u{2026}");
     rig.click("Keep");
     until_shown(&mut rig, "The headset does not say whether it kept them.");
+}
+
+// design/mock/try-it.js, `send-bands*`.
+#[test]
+fn ten_bands_go_out_together_with_the_button_and_not_while_a_slider_moves() {
+    let mut rig = arctis_seven_plus("out 00 33 30 18 18 18 18 18 18 18 18 18\n");
+    rig.resize(1140.0, 2100.0, 1.0);
+    let start = [
+        "Equalizer in the headset",
+        "Ten bands, sent together",
+        "They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.",
+        "31 Hz",
+        "16 kHz",
+        "0 dB",
+    ];
+    shows("send-bands", &rig, &start);
+    let id = the_id(&rig);
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    shows("send-bands-chosen", &rig, &["+12 dB", "0 dB"]);
+    assert_eq!(rig.core().headsets.send_state(id).waits, None);
+    assert!(!painted(&rig).iter().any(|t| t.contains("Sent at")));
+    rig.click("Send the ten bands");
+    until_shown(
+        &mut rig,
+        ": +12, 0, 0, 0, 0, 0, 0, 0, 0, 0 dB. The headset does not say whether it took them.",
+    );
+    // The sliders stay where they are.
+    shows("send-bands-sent", &rig, &["+12 dB"]);
+}
+
+#[test]
+fn a_headset_whose_bands_are_not_known_for_certain_has_no_sliders() {
+    let mut rig = page("headset-steps");
+    rig.resize(1140.0, 2100.0, 1.0);
+    assert!(!painted(&rig).iter().any(|t| t.contains("bands")));
 }
 
 /// Every scene against `tests/snapshots/<scene>_<theme>.png`, and Home with headsets.
@@ -1170,7 +1219,7 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
             "Equalizer for Bluetooth",
             "+6 dB",
             "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
-            "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery, because asking often can make it crackle.",
+            "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery and the balance, because asking often can make it crackle.",
         ],
     );
     let s = nova_five();
@@ -1281,6 +1330,8 @@ fn the_later_arctis_match_their_snapshots() {
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, shown, height) in [
             ("nova_omni", nova_omni(), 2600.0),
+            // design/mock/try-it.js, `send-bands`.
+            ("nova_4", nova_four(), 2100.0),
             ("gamebuds", game_buds(), 1500.0),
         ] {
             let mut rig = tall(shown, mode);

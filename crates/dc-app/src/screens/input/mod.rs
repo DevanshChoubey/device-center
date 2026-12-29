@@ -265,7 +265,11 @@ fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {
     banner(ui, kind, &note.title, &note.text, svgs, pal);
 }
 
-fn plain<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> RowSpec<'a> {
+pub(super) fn plain<'a>(
+    title: &'a str,
+    sub: Option<&'a str>,
+    value: Option<&'a str>,
+) -> RowSpec<'a> {
     RowSpec {
         icon: None,
         title,

@@ -2,6 +2,8 @@
 //! banner when it cannot be read, and its settings. It is no Bluetooth device, so there is no
 //! Disconnect, Forget or About.
 
+mod bands;
+
 use dc_api::headsets::HeadsetSnapshot;
 use egui::{Id, Ui};
 
@@ -76,10 +78,13 @@ pub fn show(
         if let Some(dial) = headset::dial(headset, core.headsets.ask(id)) {
             draw_page(ui, id, (name, tone), &dial, svgs, pal);
         }
+        let bands = headset::sent_bands(headset, state, &now)
+            .and_then(|bands| draw.bands(ui, &bands, svgs))
+            .map(SendIntent::Send);
         let keeps = headset::keep_row(headset, state, &now)
             .is_some_and(|(can, line)| draw.keep(ui, KEEP_TITLE, KEEP_SUB, (can, &line), svgs));
         footnote_of(ui, &page.footnote, pal);
-        let sent = sent.or(keeps.then_some(SendIntent::AskKeep));
+        let sent = sent.or(bands).or(keeps.then_some(SendIntent::AskKeep));
         let write = write.map(|setting| Intent::WriteHeadset(id, setting));
         return write.or(sent.map(|step| Intent::SendHeadset(id, step)));
     }
