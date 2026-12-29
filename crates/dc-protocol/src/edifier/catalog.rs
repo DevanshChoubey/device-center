@@ -506,11 +506,32 @@ const FITCLIP_ULTRA: Protocol = Protocol {
     ..EVO_PRO
 };
 
-/// The `NeoBuds` Pro 3: earbuds-tray-windows `docs/PROTOCOLS_EDIFIER.md` L38-L84 (a capture). It
-/// reported a noise control group nobody explains, so noise control is not asked for.
+/// The `NeoBuds` Pro 3: earbuds-tray-windows `docs/PROTOCOLS_EDIFIER.md` L38-L84 (a capture). Real ones
+/// reported noise control group `20`, mode `06`, while Edifier's app showed off (L88 there). What each
+/// mode of that group is, is from Edifier's app (`guard::FROM_THE_APP`).
 const NEOBUDS_PRO_3: Protocol = Protocol {
     version: false,
-    noise: None,
+    noise: Some(NoiseControl {
+        group: 0x20,
+        modes: Choices {
+            known: &[
+                (0x01, NoiseMode::Adaptive),
+                (0x02, NoiseMode::Deep),
+                (0x03, NoiseMode::Comfort),
+                (0x04, NoiseMode::Ambient),
+                (0x05, NoiseMode::Wind),
+                (0x06, NoiseMode::Off),
+            ],
+            settable: &[
+                NoiseMode::Adaptive,
+                NoiseMode::Deep,
+                NoiseMode::Comfort,
+                NoiseMode::Wind,
+                NoiseMode::Ambient,
+                NoiseMode::Off,
+            ],
+        },
+    }),
     ..EVO_PRO
 };
 
@@ -690,6 +711,7 @@ fn key(name: &str) -> String {
 pub fn not_tried(name: &str) -> &'static [&'static str] {
     match name {
         "NeoBuds Evo" => &["equalizer", "game mode"],
+        "NeoBuds Pro 3" => &["noise control"],
         _ => &[],
     }
 }
@@ -846,6 +868,18 @@ mod tests {
         assert_eq!(mode("NeoBuds Evo", 3), Some(NoiseMode::Light));
         assert_eq!(mode("NeoBuds Evo", 5), Some(NoiseMode::Wind));
         assert_eq!(mode("W820NB Plus", 3), None);
+        // Group `20`: PairFree 67877f4 EdifierModeTables.kt L53, from Edifier's app.
+        for (byte, is) in [
+            (1, NoiseMode::Adaptive),
+            (2, NoiseMode::Deep),
+            (3, NoiseMode::Comfort),
+            (4, NoiseMode::Ambient),
+            (5, NoiseMode::Wind),
+            (6, NoiseMode::Off),
+        ] {
+            assert_eq!(mode("NeoBuds Pro 3", byte), Some(is));
+        }
+        assert_eq!(not_tried("NeoBuds Pro 3"), ["noise control"]);
         assert_eq!(X5_MODES.value(3), Some(NoiseMode::Off));
         assert_eq!(X5_MODES.value(4), None);
     }

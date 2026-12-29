@@ -225,14 +225,29 @@ fn bluetooth(setting: &Setting) -> Words {
         },
         Setting::Earbuds(s) => of(earbuds(s.what), s.choice.label()),
         Setting::Jbl(s) => jbl(*s),
-        Setting::Huawei(s) => match s {
-            HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),
-            HuaweiSetting::CancellingLevel(l) => of(LEVEL, said(l)),
-            HuaweiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
-            HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(p)),
-            HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(*on)),
-        },
+        Setting::Huawei(s) => huawei(*s),
         Setting::Jabra(s) => jabra(*s),
+    }
+}
+
+fn huawei(setting: HuaweiSetting) -> Words {
+    match setting {
+        HuaweiSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        HuaweiSetting::CancellingLevel(l) => of(LEVEL, said(&l)),
+        HuaweiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(on)),
+        HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(on)),
+        HuaweiSetting::AiAwareness(on) => of("AI awareness", on_off(on)),
+        HuaweiSetting::AwarenessTime(time) => of("Goes back after", said(&time)),
+        HuaweiSetting::DoubleTap(side, tap) => of(
+            match side {
+                crate::huawei::Side::Left => "Double tap, left",
+                crate::huawei::Side::Right => "Double tap, right",
+            },
+            said(&tap),
+        ),
+        HuaweiSetting::Hold(action) => of("Press and hold", said(&action)),
+        HuaweiSetting::HoldModes(modes) => of("Noise modes to step through", said(&modes)),
     }
 }
 

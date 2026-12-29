@@ -77,6 +77,7 @@ page is a no, and a trial that was cut off stays on Home until the old value is 
 | Sound modes and equalizers of the Edifier FitBuds Turbo and FitClip Ultra; everything on the Soundcore Liberty 2 Pro | They do not say their firmware, so a yes could not end with an update |
 | Equalizer off on the JBL Live 770NC and Tune Flex 2 | Can be louder than the preset before it |
 | HearThrough of the Jabra Evolve2 55 | Lets sound in, so louder than before |
+| Noise cancelling level of the HONOR CHOICE Earbuds X5 Pro and X5s Pro | The sources disagree on the words of the four numbers. Only comparing strengths, with noise cancelling on already, would tell, and one of them would let more noise in. One change from off does not tell the two lists apart |
 | Equalizer of the Edifier W830NB | Only one value is on record |
 | Voice assistant as a gesture on realme earbuds (03 or 04) | On a computer the person cannot tell which one works |
 | Galaxy settings on which the sources disagree; every Soundcore equalizer that carries hearing data | Closed by the coordinator for the owner, 2026-12-26 |

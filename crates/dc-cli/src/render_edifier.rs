@@ -54,6 +54,7 @@ const fn mode(v: NoiseMode) -> &'static str {
         NoiseMode::Comfort => "Comfort noise cancelling",
         NoiseMode::Light => "Light noise cancelling",
         NoiseMode::Broadband => "Broadband noise cancelling",
+        NoiseMode::Adaptive => "Adaptive noise cancelling",
         NoiseMode::Wind => "Wind noise reduction",
     }
 }

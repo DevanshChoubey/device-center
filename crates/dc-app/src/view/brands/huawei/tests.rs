@@ -2,7 +2,7 @@
 //! model takes is the model table of the protocol crate, whose sources are in docs/huawei-id-audit.md.
 
 use dc_api::SettingsSupport;
-use dc_api::huawei::HuaweiReadings;
+use dc_api::huawei::{HonorReadings, HuaweiReadings};
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, Reading, WriteState};
 
 use super::*;
@@ -45,6 +45,15 @@ fn device(model: &'static str) -> DeviceSnapshot {
         low_latency: live(false),
         eq_preset: live(EqPreset::Bass),
         eq_offered: vec![1, 2, 3, 9, 10],
+        honor: HonorReadings {
+            ai_awareness: live(true),
+            awareness_time: live(AwarenessTime::Seconds10),
+            double_tap_left: live(TapAction::PlayPause),
+            double_tap_right: live(TapAction::Next),
+            taps_offered: vec![1, 2, 7, 0, 255],
+            hold: live(HoldAction::NoiseControl),
+            hold_modes: live(HoldModes::All),
+        },
     });
     s
 }
@@ -236,5 +245,105 @@ fn the_page_says_what_comes_from_the_makers_app_alone() {
             note(model),
             "Every setting shows what the earbuds last confirmed."
         );
+    }
+}
+
+// The page of the HONOR Earbuds 3 Pro as design/mock/brands/huawei.js draws it (`huawei-honor-3`).
+#[test]
+fn the_earbuds_3_pro_have_awareness_and_gestures() {
+    let mut s = device("HONOR Earbuds 3 Pro");
+    s.brand = Some(Brand::Honor);
+    let titles = |s: &DeviceSnapshot| -> Vec<(String, usize)> {
+        rows(s).into_iter().map(|(t, r)| (t, r.len())).collect()
+    };
+    let [noise, gestures, wearing] =
+        [("Noise control", 4), ("Gestures", 4), ("Wearing", 1)].map(|(t, n)| (t.to_owned(), n));
+    assert_eq!(titles(&s), [noise, gestures, wearing]);
+    let labels = |s: &DeviceSnapshot, title| -> Vec<String> {
+        let c = choice(&rows(s), title).clone();
+        c.options.into_iter().map(|o| o.label).collect()
+    };
+    assert_eq!(
+        labels(&s, "Noise cancelling level"),
+        ["Intelligent", "Cozy", "Moderate", "Ultra"]
+    );
+    assert_eq!(
+        labels(&s, "Goes back after"),
+        ["5 seconds", "10 seconds", "30 seconds"]
+    );
+    assert_eq!(
+        labels(&s, "Double tap, left"),
+        [
+            "Play or pause",
+            "Next track",
+            "Previous track",
+            "Voice assistant",
+            "Nothing"
+        ]
+    );
+    assert_eq!(labels(&s, "Press and hold"), ["Noise control", "Nothing"]);
+    assert_eq!(
+        labels(&s, "Noise modes to step through"),
+        [
+            "Noise cancelling, awareness and off",
+            "Noise cancelling and awareness",
+            "Noise cancelling and off",
+            "Awareness and off"
+        ]
+    );
+    assert_eq!(
+        choice(&rows(&s), "Double tap, right").write(0),
+        Some(Setting::Huawei(HuaweiSetting::DoubleTap(
+            Side::Right,
+            TapAction::PlayPause
+        )))
+    );
+    // Only what the earbuds list is offered.
+    s.huawei.as_mut().unwrap().honor.taps_offered = vec![1, 2];
+    assert_eq!(
+        labels(&s, "Double tap, left"),
+        ["Play or pause", "Next track"]
+    );
+    // Seen working on two real pairs.
+    let Some(Page::Groups { footnote, .. }) = page(&s, &Writes::new(), &now()) else {
+        panic!("no page");
+    };
+    assert_eq!(
+        footnote.as_deref(),
+        Some("Every setting shows what the earbuds last confirmed.")
+    );
+    // The other Honor earbuds have none of it.
+    assert_eq!(titles(&device("HONOR CHOICE Earbuds X5 Pro")).len(), 2);
+}
+
+#[test]
+fn the_time_is_off_with_ai_awareness_and_an_unknown_value_stays() {
+    let mut s = device("HONOR Earbuds 3 Pro");
+    let honor = |s: &mut DeviceSnapshot, change: fn(&mut HonorReadings)| {
+        change(&mut s.huawei.as_mut().unwrap().honor);
+    };
+    honor(&mut s, |h| h.ai_awareness = live(false));
+    let time = choice(&rows(&s), "Goes back after").clone();
+    assert!(!time.enabled);
+    assert_eq!(time.write(0), None);
+    assert_eq!(time.sub.as_deref(), Some(TIME_OFF));
+    honor(&mut s, |h| {
+        h.double_tap_left = live(TapAction::Unknown(11));
+        h.hold_modes = live(HoldModes::Unknown(7));
+    });
+    for title in ["Double tap, left", "Noise modes to step through"] {
+        let held = choice(&rows(&s), title).clone();
+        assert!(!held.enabled, "{title}");
+        assert_eq!(held.write(0), None);
+        assert_eq!(
+            held.sub.as_deref(),
+            Some(
+                "The earbuds use a value Device Center could not set again, so it does not \
+                 replace it."
+            )
+        );
+    }
+    for title in ["Press and hold", "Double tap, right"] {
+        assert!(choice(&rows(&s), title).enabled, "{title}");
     }
 }

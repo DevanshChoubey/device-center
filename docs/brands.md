@@ -80,7 +80,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Motorola | Supported (Untested) | a public reading of the maker's app and an owner's report, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (Motorola's service UUID and the whole name) | None | 8 models: batteries with charging, and settings, in the app and `dcx`; nobody that we know of has tried a change |
 | Baseus | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | The Bowie MH1 alone: battery, firmware, noise control, game mode and bass boost; the maker's other models are not known well enough |
 | Haylou | Supported (Untested) | two projects of people who have one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the maker's service UUID and the whole name) | None | The S40 alone: battery, noise control, wind noise reduction, game mode and two devices. Not known: which service an S40 lists for its control channel |
-| QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models with other chips | 61 models with JieLi's chips: batteries, firmware and settings. **Missing for the other 99:** their battery is on a characteristic of its own, which our link does not carry |
+| QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Names that two products share | 133 models: batteries, firmware and settings; 61 with JieLi's chips, 72 with others. **Missing:** 10 names (among them T5, T7, T8, T13) that a product with each kind of chip has; the chip is in the advert, which our link does not pass on |
 | TOZO | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models on other protocols | 63 models: batteries, firmware and settings. Not reached: earbuds that do not advertise while they are connected (a real NC9 Pro) |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
@@ -88,7 +88,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Skullcandy | Research needed | None known | Not known | Later | None |
 | Shokz | Research needed | None known | Not known | Later | None |
 | Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 26 change settings, 5 battery and firmware only, 1 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
-| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 8 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars, EarLink, OpenFreebuds and PairFree (Honor's app), facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 3 Pro also its level, AI awareness, gestures and wearing detection, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 7 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audeze | Supported (Untested) | audezectl, HeadsetControl and others, facts only ([headset-id-audit.md](headset-id-audit.md)) | USB dongle, not Bluetooth | None | The first Maxwell: battery, sidetone, power-off timer, equalizer preset; Maxwell 2: battery, sidetone, noise filter, equalizer preset |
 | Razer | Supported (Untested) | openrazer, HaloBattery and others, facts only ([headset-id-audit.md](headset-id-audit.md)) | USB dongle, not Bluetooth | None | BlackShark V2 HyperSpeed, V3, V3 Pro and V3 X, Barracuda X Chroma: battery, sidetone, power-off timer and more; Kraken V4 Pro: battery and equalizer preset; Barracuda X (2022), Barracuda, Barracuda Pro and BlackShark V2 Pro (2023, and for PlayStation): battery, most with some settings; not tested on hardware by us |
 | Astro | Supported (Untested) | eh-fifty, OpenAstroCC, HeadsetControl and others, facts only ([headset-id-audit.md](headset-id-audit.md)) | USB dongle, not Bluetooth | None | A50 of generation 3 and 4: battery, sidetone, microphone and stream levels, on generation 4 also noise gate and equalizer preset; generation 5 and A50 X: battery and balance; not tested on hardware by us |
@@ -120,7 +120,7 @@ them.
   control channel found" until it reconnects. Not tried on a real device yet. The named models with a protocol of their own use
   RFCOMM instead, except the Atom Max.
 - QCY and TOZO use GATT too. Their adverts hold the paired address in a way of their own (`dc_protocol::address`); the rest is
-  as for Edifier. Where no such link is opened, a device that lists Google Fast Pair is read over that.
+  as for Edifier. QCY's models without JieLi's chip have the batteries, the firmware and the gestures on characteristics of their own, which the same link carries (`dc_protocol::address::Aside`). Where no such link is opened, a device that lists Google Fast Pair is read over that.
 - JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
   the session checks the address the device reports before it reads anything. Without that link, on
   Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
@@ -292,7 +292,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 282)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 354)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 
@@ -301,7 +301,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 <details>
 <summary>Huawei and Honor (not in BudsLink, 45)</summary>
 
-- Settings: HUAWEI FreeBuds 4, 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE, SE 2, SE 3, SE 4 ANC, SE 5 MAX, Neo, Lipstick, Lipstick 2, Pro 2, Pro 2+, Pro 3, Pro 4, Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
+- Settings: HUAWEI FreeBuds 4, 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE, SE 2, SE 3, SE 4 ANC, SE 5 MAX, Neo, Lipstick, Lipstick 2, Pro 2, Pro 2+, Pro 3, Pro 4, Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro, HONOR Earbuds 3 Pro
 - Batteries and firmware: HUAWEI FreeBuds 3, 3i, Pro, Studio, FreeLace Pro; HONOR Earbuds 4, FlyPods 3, Magic Earbuds
 - Named only: the 9 other models of `crates/dc-protocol/src/huawei/models.rs`
 
