@@ -20,6 +20,7 @@ use crate::args::Cli;
 use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
+use crate::input_colours::{self, ColoursCommand};
 use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
@@ -64,6 +65,14 @@ pub(crate) enum InputCommand {
         name: Option<String>,
         /// Its new value, or `original`.
         value: Option<String>,
+    },
+    /// The colour of each key, on Keychron and Lemokey keyboards that keep one for every light. Without a command: all of them. What the keys had before
+    /// the first change is kept, for `back`.
+    Colours {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ColoursCommand>,
     },
     /// Send a mouse or keyboard to another computer it knows. It is gone from this one then; the key or button on the device brings it back.
     /// `dcx input more` lists its computers.
@@ -323,6 +332,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             name,
             value,
         } => input_more::run(&devices, device, name.as_deref(), value.as_deref()),
+        InputCommand::Colours { device, command } => {
+            input_colours::run(&devices, device, command.as_ref())
+        }
         InputCommand::Leave {
             device,
             computer,
@@ -394,6 +406,7 @@ fn change_of_a_key(
         | InputCommand::Try { .. }
         | InputCommand::Set { .. }
         | InputCommand::More { .. }
+        | InputCommand::Colours { .. }
         | InputCommand::Leave { .. }
         | InputCommand::Access { .. }
         | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),

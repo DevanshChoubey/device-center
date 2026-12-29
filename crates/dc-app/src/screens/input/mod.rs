@@ -12,6 +12,7 @@ mod depth;
 mod dpi;
 pub mod extras;
 mod jobs;
+pub mod key_colours;
 mod keys;
 mod layers;
 pub(super) mod light;
@@ -127,6 +128,7 @@ pub fn show(
     let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
     let sent = draw.extras(ui, core, svgs).or(sent);
     let sent = draw.screen(ui, core, device, svgs).or(sent);
+    let sent = draw.colours_row(ui, core, svgs).or(sent);
     // Below everything, also what is not of the page.
     let footnote = sends.as_ref().map(|s| s.footnote.as_str());
     // The screen card supplies its own footnote. Other pages, including
@@ -458,6 +460,7 @@ impl Page<'_> {
                         | InputSub::NewMacro
                         | InputSub::Knobs
                         | InputSub::OwnKeys
+                        | InputSub::Colours
                         | InputSub::Access
                         | InputSub::Try(_) => Icon::Hand,
                     };

@@ -95,6 +95,7 @@ impl Page<'_> {
                 label: k.label.clone(),
                 cap: &k.cap,
                 below: Some(k.tag),
+                under: None,
                 changed: k.has,
                 pending: k.pending,
                 on: k.on,

@@ -98,6 +98,9 @@ fn board_scale(width: f32) -> f32 {
     }
 }
 
+/// How high the line for the colour of a key is.
+const UNDER: f32 = 5.0;
+
 /// One key in a drawing.
 pub(super) struct Cell<'a> {
     pub(super) position: KeyPosition,
@@ -106,6 +109,8 @@ pub(super) struct Cell<'a> {
     pub(super) cap: &'a str,
     /// The line under the cap, on the page of the depths.
     pub(super) below: Option<&'a str>,
+    /// The colour of its light, as a line at its lower edge.
+    pub(super) under: Option<Color32>,
     pub(super) changed: bool,
     pub(super) pending: bool,
     pub(super) on: bool,
@@ -333,6 +338,11 @@ impl Page<'_> {
                 Stroke::new(1.0, line),
                 StrokeKind::Inside,
             );
+        }
+        if let Some(under) = cell.under {
+            // `inset 0 -5px`: the lower part of the same rounded shape.
+            let low = Rect::from_min_max(pos2(rect.left(), rect.bottom() - UNDER), rect.max);
+            painter.with_clip_rect(low).rect_filled(rect, round, under);
         }
         if cell.pending {
             outline(painter, rect, KEY_RADIUS, self.tone);
@@ -772,6 +782,7 @@ fn cell_of(key: &KeyCell, chosen: Option<KeyPosition>) -> Cell<'_> {
         label,
         cap: &key.cap,
         below: None,
+        under: None,
         changed: key.changed,
         pending: key.pending,
         on: chosen == Some(key.position),

@@ -325,6 +325,8 @@ By cable, on Linux with a rule that the app shows. Which keyboard has what is in
 | Debounce | medium | yes, 0 to 50 ms, on 258 ids; the same file | device | its kind stays as it is: no row for it |
 | Sleep on battery | medium | yes, 1 minute to 4 hours, on 196 ids; the same file | device | the time until the light goes out stays as it is: no row for it |
 | Pairs of keys of which one counts (Snap Click) | medium | yes, by letter, where the firmware has it and we know the keys (86 ids); `protocol/input/via/letters.rs` | device | never tried by us |
+| Colour for each key | medium | yes, where the firmware has it and we know the keys; `protocol/input/via/colours.rs` | device | never tried by us |
+| Zones with an effect each | low | no | device | not built |
 | All keys at once (N-key rollover) | low | no | device | the firmware refuses the change on every keyboard: `keychron_common.mk` line 1 sets `APDAPTIVE_NKRO_ENABLE` for all, and all keys always count |
 | Factory reset, firmware | low | no; `protocol/input/via/never.rs` | device, file from cloud | left out on purpose |
 

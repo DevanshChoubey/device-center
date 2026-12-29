@@ -2388,7 +2388,7 @@ Pending and failed writes appear beside the control they belong to. Readback des
 When the default can't be expressed exactly, the default control stays hidden and the footnote says "The profile default can't be changed here." Individual settings remain available only for keys with exact readings.
 Each changed rapid trigger field uses the same restore wording as depth if it stopped or started following the profile.
 
-## Colour of each key, for several keys at once (waits for approval)
+## Colour of each key, for several keys at once (approved 2026-12-29 by the coordinator, under the owner's delegation; built the same day)
 
 `key-colours.js`, group "Mice and keyboards: the colour of each key". The approved page `nine-colours`, with the row of choices of "Key depth" above the keyboard (one key, W A S D, several, all) and one group more.
 For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
@@ -2398,10 +2398,11 @@ For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
 | One key, nothing changed | `in-colours` |
 | Chosen and not sent yet; waiting; not confirmed | `-draft`, `-wait`, `-failed` |
 | Confirmed, while the keyboard has another effect | `-set` |
+| Shown from here: the old effect can be put back | `-shown` |
 | All keys, with different colours | `-mixed` |
 | Unplugged | `-unplugged` |
 
-- **A colour is only chosen by a click.** "Save" sends all of them at once, because each time counts for the memory of the keyboard. "Cancel" sends nothing.
+- **A colour is only chosen by a click.** "Save" sends all of them at once, and the keyboard stores them once: its memory takes only so many saves. "Cancel" sends nothing.
 - **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
-- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect. Saving colours never changes the effect by itself.
+- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect, and then "Put the old effect back" stands in its place. Saving colours never changes the effect by itself.
 - The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.

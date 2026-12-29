@@ -101,7 +101,7 @@ fn allowed(bytes: &[u8]) -> bool {
 }
 
 /// Command, argument and one more byte of every message that is one, but for those with a test of their own.
-const ALLOWED: [[u8; 3]; 114] = [
+const ALLOWED: [[u8; 3]; 117] = [
     [0x01, 0, 0],
     [0x02, 0x02, 0],
     // The layout options, the knobs and the times for tapping of a Vial keyboard: opened by the owner on 2026-12-26.
@@ -167,6 +167,10 @@ const ALLOWED: [[u8; 3]; 114] = [
     [0xA7, 0x0E, 3],
     [0xA7, 0x0E, 4],
     [0xA7, 0x0E, 5],
+    // The colours of the keys: the version, storing, and how many there are. The others need a number (`colours/tests.rs`).
+    [0xA8, 0x01, 0],
+    [0xA8, 0x02, 0],
+    [0xA8, 0x05, 0],
     // Magnetic keys of Keychron and Lemokey, from the firmware the maker published. The rest of them have tests of their own (`he/tests.rs`).
     [0xA9, 0x01, 0],
     [0xA9, 0x10, 0],

@@ -20,6 +20,7 @@ use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, P
 use crate::headsets::descriptor::{Collection, Descriptor};
 
 mod boards;
+pub(super) mod colours;
 pub(in crate::input) mod extras;
 pub(in crate::input) mod he;
 pub(in crate::input) mod keychron;
@@ -37,6 +38,7 @@ mod vial;
 pub use lookalikes::only_looks_like_it;
 pub use never::NEVER_SENT;
 pub use read::Read;
+pub(super) use read::{colour as colour_of, nearest as nearest_colour};
 pub use sent::SENT;
 
 /// The length of a message.
@@ -248,6 +250,8 @@ enum Ask {
     Hall(he::Hall),
     /// What else a Keychron or Lemokey keyboard has.
     More(keychron::More),
+    /// The colour of each of its keys.
+    Colours(colours::Lights),
 }
 
 /// The most bytes of the key map in one answer.
@@ -261,6 +265,12 @@ fn vial_head(command: u8, id: u16) -> Vec<u8> {
 }
 
 impl Ask {
+    /// Whether the keyboard writes much to its memory before it answers.
+    fn stores_much(self) -> bool {
+        let lights = Self::Colours(colours::Lights::Store);
+        matches!(self, Self::Hall(he::Hall::Store(_))) || self == lights
+    }
+
     /// The bytes that name it. The answer starts with the same ones.
     fn head(self) -> Vec<u8> {
         let light = |command: u8, form: LightForm, value| {
@@ -295,6 +305,7 @@ impl Ask {
             Self::SetSetting(id, _) => vial_head(0x0B, id),
             Self::Hall(ask) => ask.head(),
             Self::More(ask) => ask.head(),
+            Self::Colours(ask) => ask.head(),
         }
     }
 
@@ -311,6 +322,7 @@ impl Ask {
             Self::SetLight(_, _, value) => report.extend(value),
             Self::Hall(ask) => report.extend(ask.rest()),
             Self::More(ask) => report.extend(ask.rest()),
+            Self::Colours(ask) => report.extend(ask.rest()),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -338,6 +350,7 @@ impl Ask {
             | Self::SetSetting(..) => true,
             Self::Hall(ask) => ask.changes(),
             Self::More(ask) => ask.changes(),
+            Self::Colours(ask) => ask.changes(),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -401,6 +414,7 @@ impl Ask {
                 whole.then_some(Self::Keys(from, count))
             }
             0xA7 => keychron::More::of(rest).map(Self::More),
+            0xA8 => colours::Lights::of(rest).map(Self::Colours),
             0xA9 => he::Hall::of(rest).map(Self::Hall),
             0xFE => match args[0] {
                 0x00 => Some(vial::Part::Id),
@@ -463,7 +477,8 @@ impl Ask {
             | Self::SetKnob(..)
             | Self::SetLayout(_)
             | Self::Hall(_)
-            | Self::More(_) => false,
+            | Self::More(_)
+            | Self::Colours(_) => false,
         }
     }
 }
@@ -491,7 +506,8 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | Ask::SetLayout(_)
         | Ask::SetSetting(..)
         | Ask::Hall(_)
-        | Ask::More(_) => byte(1),
+        | Ask::More(_)
+        | Ask::Colours(_) => byte(1),
     };
     Some(u16::from_be_bytes([byte(0), argument]))
 }
@@ -565,7 +581,7 @@ impl Question {
             reads: 0,
             wait: if matches!(ask, Ask::SetLight(_, LightValue::Effect, _)) {
                 SETTLE
-            } else if matches!(ask, Ask::Hall(he::Hall::Store(_))) {
+            } else if ask.stores_much() {
                 STORES
             } else {
                 Duration::ZERO
@@ -597,7 +613,7 @@ impl Question {
 
     /// Takes a report; the outcome, when it is the answer.
     fn answer(&mut self, report: &[u8]) -> Option<Outcome> {
-        if report.is_empty() && !matches!(self.ask, Ask::Hall(he::Hall::Store(_))) {
+        if report.is_empty() && !self.ask.stores_much() {
             // Nothing came in time, so nothing more is on its way.
             self.reads = 0;
         }

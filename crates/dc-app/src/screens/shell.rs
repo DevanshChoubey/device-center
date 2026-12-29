@@ -214,6 +214,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::KeyColours(id, step)) => {
+            core.input_devices.apply_colours(id, step);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Extra(id, ask)) => {
             core.input_devices.ask_extra(id, ask);
             ui.ctx().request_repaint();
@@ -517,6 +522,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                     InputSub::Macros | InputSub::Macro(_) => s.stores_macros,
                     InputSub::NewMacro => core.input_devices.draft(*now).is_some(),
                     // How it ended is shown also when there is nothing to try any more.
+                    InputSub::Colours => dc_api::input_devices::has_key_colours(s),
                     InputSub::Try(_) | InputSub::Knobs | InputSub::OwnKeys => true,
                 })
             });
@@ -893,6 +899,7 @@ fn screen(
                 let own = page == InputSub::OwnKeys;
                 super::input::extras::knobs(ui, core, s, own, svgs, pal)
             }
+            InputSub::Colours => super::input::key_colours::show(ui, core, s, svgs, pal),
             InputSub::Try(trial) => super::input::trial::show(ui, core, s, trial, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),

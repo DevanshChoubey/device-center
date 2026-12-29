@@ -69,6 +69,9 @@ pub use json::{
     counts_word, device as json_device, devices as json_devices,
     macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
+pub use key_colours::{
+    KEY_COLOURS_NOT_TRIED, KeyColours, Painted, has_key_colours, key_colour_shown,
+};
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
 pub(crate) use list::same_device;
@@ -109,6 +112,7 @@ mod extra_words;
 mod extras;
 mod ironclaw;
 mod json;
+mod key_colours;
 mod key_words;
 mod keys;
 mod known;
@@ -342,6 +346,7 @@ struct Shared {
     trials: Mutex<trials::Table>,
     /// What was sent to devices that never say how they are set, and which can keep what was changed.
     unread: Mutex<BTreeMap<DeviceId, unread::Notes>>,
+    key_colours: Mutex<key_colours::Table>,
     extras: Mutex<extras::Table>,
     /// What a device stored although it was not to ([`STORED_ALL_THE_SAME`]): that is changed by hand only while this program runs.
     stored: Mutex<BTreeSet<(DeviceId, InputField)>>,
@@ -495,6 +500,7 @@ impl InputDevices {
             turns: Mutex::default(),
             trials: Mutex::default(),
             unread: Mutex::default(),
+            key_colours: Mutex::default(),
             extras: Mutex::default(),
             stored: Mutex::default(),
             followed: Mutex::default(),
@@ -755,6 +761,7 @@ impl Known {
         self.plugged = false;
         shared.forget_sent(self);
         shared.forget_extras(self);
+        shared.forget_key_colours(self);
         self.leave(&InputState::Unplugged, clock);
         shared.publish(self);
     }
@@ -1097,6 +1104,8 @@ mod tests_huntsman;
 mod tests_jobs;
 #[cfg(test)]
 mod tests_kept;
+#[cfg(test)]
+mod tests_key_colours;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]
