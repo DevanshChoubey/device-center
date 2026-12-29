@@ -29,7 +29,7 @@ const BYD = (() => {
       "in-more-deep-open": ["By depth: what happens at one point", b({ "in.four": run, "in.cell": "1.1" })],
       "in-more-deep-stuck": ["By depth: a key that would stay pressed", b({ "in.four": "w.pnnl_lshift.npnn", "in.cell": "1.3" })],
       "in-more-deep-unsure": ["By depth: a keyboard whose second point may be elsewhere", b({ "in.four": run, "in.sure": "no" })],
-      "in-more-deep-own": ["By depth: a keyboard whose points are not chosen", b({ "in.four": run, "in.own": "1" })],
+      "in-more-deep-own": ["By depth on a wired Wooting 60HE+", b({ "in.four": run, "in.own": "1", "in.kinds": "1" })],
       "in-more-deep-wait": ["By depth: waiting", b({ "in.four": run, "in.wait": "1" })],
       "in-more-deep-failed": ["By depth: not confirmed", b({ "in.four": run, "in.bad": "all" })],
       "in-more-deep-set": ["By depth: in use", b({ "in.four": run, "in.jobs": "w=deep4" })] } }; };

@@ -43,6 +43,7 @@ const INP = (() => {
     ...TRY.devices
   };
   Object.assign(DEVICES, POP.devices);   /* popular-mice.js */
+  DEVICES.inwooting = { ...DEVICES.inkeys60, id: "inwooting", name: "Wooting 60HE+", vals: { map: "", depth: "" } };
   /* The lights of a Razer Huntsman V2: every effect it is known to have. */
   DEVICES.inhuntsv2 = { ...DEVICES.inkeys, id: "inhuntsv2", name: "Razer Huntsman V2", tone: "#4caf50", zones: { keys: ["two", "ff3b30", 1, "2f6bff"] }, speeds: 2, timed: ["wave", "back", "stars"],
     effects: ["off", "static", "breathing", "spectrum", "wave", "reactive", "two", "random", "back", "stars"], vals: { profile: "1", poll: "1000", "bri.keys": "75" } };
@@ -204,7 +205,15 @@ const INP = (() => {
     K("Ctrl|1.25|lctrl|Left_Ctrl Win|1.25|super|Left_Win Alt|1.25|lalt|Left_Alt Space|6.25 Alt|1.25|ralt|Right_Alt Fn|1.25 Menu|1.25 Ctrl|1.25|rctrl|Right_Ctrl")];
   const VIA = [..."QWERTYUIOPASDFGHJKLZXCVBNM12345"].map((l, i) => ({ l: l, w: 1, id: "k" + i, full: `Row ${Math.floor(i / 12) + 1}, column ${i % 12 + 1}: ${l}` }));
   const VIAROWS = [VIA.slice(0, 14), VIA.slice(14, 28), [...VIA.slice(28), ...Array.from({ length: 11 }, () => null)]];
-  const rowsOf = d => X(d).layers ? VIAROWS : X(d).small ? ROWS60 : ROWS;
+  /* The 60HE+ reports matrix order. Show a list of equal-width keys, fourteen to a row. */
+  const listed60 = [...ROWS60.slice(0, 4).flat(),
+    ...K("Ctrl||lctrl|Left_Ctrl Win||super|Left_Win Alt||lalt|Left_Alt Space Alt||ralt|Right_Alt Win||rsuper|Right_Win Fn Ctrl||rctrl|Right_Ctrl")];
+  const WOOTROWS = Array.from({length: Math.ceil(listed60.length / 14)}, (_, row) =>
+    Array.from({length: 14}, (_, i) => {
+      const key = listed60[row * 14 + i];
+      return key ? { ...key, l: key.id === "bksp" ? "Back…" : key.l, w: 1 } : null;
+    }));
+  const rowsOf = d => d.id === "inwooting" ? WOOTROWS : X(d).layers ? VIAROWS : X(d).small ? ROWS60 : ROWS;
   const KEYS = Object.fromEntries(ROWS.flat().map(k => [k.id, k]));
   const SHORT = { "Left Ctrl": "Ctrl", "Right Ctrl": "Ctrl", "Volume up": "Vol+", "Volume down": "Vol−", "Play or pause": "Play", "Does nothing": "None", "Next track": "Next", "Previous track": "Prev", "Caps Lock": "Caps", "Left Shift": "Shift", "Left Alt": "Alt" };
   /* A Basilisk V3 Pro: name, what it does when new, its place in the drawing, and why it cannot be changed. */
@@ -291,7 +300,7 @@ const INP = (() => {
   const deepPage = d => { const TOP = X(d).top || 3.4;
     if (X(d).deep && MAG.chosen() !== "one") return MAG.page(d, { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO });
     const c = ctx(d), v = val(d, "depth"), at = depthOf(v.now), sel = fv("in.key", "w"), one = at(sel), P = partsOf(d), y = p => 26 + p * 22, can = X(d).deep, locked = c.lock || !!+fv("in.older", "0"), k = `${d.id}.depth`;
-    const ids = rowsOf(d).flat().map(q => q.id), n = ids.filter(i => at(i) !== ORIG).length, keys = Object.keys(parse(val(d, "map").now, "~")), both = new Set([...keys, ...ids.filter(i => at(i) !== ORIG)]).size;
+    const ids = rowsOf(d).flat().filter(Boolean).map(q => q.id), n = ids.filter(i => at(i) !== ORIG).length, keys = Object.keys(parse(val(d, "map").now, "~")), both = new Set([...keys, ...ids.filter(i => at(i) !== ORIG)]).size;
     const put = to => join(Object.fromEntries(ids.map(i => [i, i === sel ? to : at(i)]).filter(([, x]) => x !== ORIG)), ",");
     const wants = v.wait ? depthOf(v.wait) : null, first = v.wait || v.bad, moved = first ? ids.find(i => depthOf(first)(i) !== at(i)) : null;
     const say = t => t === v.now ? `${at(moved)} mm` : depthOf(t)(moved) === ORIG ? `the original depth of ${P[moved].full}` : `${P[moved].full} at ${depthOf(t)(moved)} mm`;
@@ -406,7 +415,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inapexpro", "inhuntsv2", "invia", "inlogi", "inironclaw", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, LAY.ID, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inwooting", "inapex", "inkeys60", "inhunts60", "inapexpro", "inhuntsv2", "invia", "inlogi", "inironclaw", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, LAY.ID, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
