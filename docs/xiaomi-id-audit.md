@@ -116,10 +116,15 @@ that does not ask for an answer gets none. Not tested on our own hardware.
 | `C4 F3` | `0007` | Read the equalizer preset | `EQ_PRESET` | `feature-capture-findings.md` L83 | `PROTOCOL.md` L293 |
 | `C4 F3` | `000B` | Read noise control | `ANC` | `feature-capture-findings.md` L58 | `PROTOCOL.md` L296 |
 | `C4 F3` | `002F` | Read low latency | `LOW_LATENCY` | `LowLatency.kt` L29 | `PROTOCOL.md` L380 |
+| `C4 F3` | `0003` | Read auto answer | `AUTO_ANSWER` | none; PairFree `PROTOCOL.md` L59 | `PROTOCOL.md` L292 |
+| `C4 F3` | `0025` | Read automatic noise cancelling | `ADAPTIVE_ANC` | none; PairFree `PROTOCOL.md` L59 | |
 | `C4 08` | | Switch noise control (attribute 4) | `SET_DEVICE_INFO`, named and not sent | `xiaomi-earbuds-analysis.md` L154 | `PROTOCOL.md` L317 |
 | `C4 F2` | `0002` | Change one gesture | `GESTURES` | `feature-capture-findings.md` L186 | `PROTOCOL.md` L381 |
 | `C4 F2` | `0007` | Change the equalizer preset | `EQ_PRESET` | `feature-capture-findings.md` L84 | `PROTOCOL.md` L379 |
 | `C4 F2` | `002F` | Change low latency | `LOW_LATENCY` | `feature-capture-findings.md` L98 | `PROTOCOL.md` L380 |
+
+| `C4 F2` | `0003` | Change auto answer | `AUTO_ANSWER` | none; the official app's frame, xiaomi-buds-watch-control `ProtocolSelfTest.java` L42 (`9bd4865`) | |
+| `C4 F2` | `0025` | Change automatic noise cancelling | `ADAPTIVE_ANC` | none; PairFree `PROTOCOL.md` L59 | |
 
 Beside these, two answers to reports: `04 0E` and `04 F4` (`REPORT_ANSWERS` in `guard.rs`, "Answering the earbuds'
 reports" above).
@@ -133,7 +138,7 @@ values:
 - **Equalizer preset:** `00` Standard, `01` Voice, `05` Bass, `06` Treble, `07` Boost volume (6 Play,
   `RedmiBuds6Play.js`), `0A` Custom, the curve set in the Xiaomi app (Komimi `docs/PROTOCOL.md` L267 and the vendor's
   list), and on the OpenWear Pro `0E` Harman, `0F` Harman Master and `15` Balanced. Which of them a model takes is in "Changes per model".
-- **Low latency:** `00` or `01`.
+- **Low latency, auto answer, automatic noise cancelling:** `00` or `01`.
 - **Gesture:** `kind left right`, kind `04` single tap, `01` double tap, `02` triple tap, `03` touch and hold. One side
   is the new action and the other is `FF`, which leaves that earbud as it is (OpenXia's captured triple tap change,
   `fedcbac4f200073605000202ff02ef`). Tap actions: `01` play/pause, `02` previous, `03` next, `04` volume up, `05`
@@ -226,6 +231,22 @@ Harman, `0F` Harman Master, `15` balanced.
 **Not in the list:** low latency of the Redmi Buds 5 Pro and 6 Pro; the gestures of the Redmi Buds 3 Pro; every setting of the
 models that read their battery only.
 
+## Auto answer, automatic noise cancelling and the level
+
+Since 2026-12-29, all three from the vendor's list (PairFree `629c134`, `data/xiaomi/products.json`; the line of each is in `xiaomi/evidence.rs` and
+`xiaomi/levels.rs`).
+
+- **Automatic noise cancelling** (`0025`, function 1001), changed on 11 models: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6 and 6 Pro, Xiaomi Buds 3, 3T Pro, 4 Pro, 5 and 6. While it is on, the
+  earbuds set the level themselves. Nobody that we know of has tried it: Redmibuds6proComputer-Control-Center has a control for it and says that not every one was tried.
+- **Auto answer** (`0003`, function 3008), changed on 10: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6, 6 Pro, 8 and 8 Pro, Xiaomi Buds 5 and 6. Tried on a real Redmi Buds 8 Pro, written and read back
+  (xiaomi-buds-watch-control `README.md` L24, `9bd4865`). The caller can hear the room at once, so the row says so. It is never part of a scene, and the app never turns it on by itself.
+- **The level** (second byte of `000B`) is read on 13 models and shown, with the line that Device Center can't change it yet. Noise cancelling: `00` balanced, `01` light, `02` deep, or 6 steps (Xiaomi
+  Buds 4 Pro) or 20 (Redmi Buds 6 Pro, 8 Pro). Transparency: `00` regular, `01` voices, `02` surroundings. It belongs to the mode in the same report, and there is none while noise control is off.
+  The change is `F2` of `000B`, which is on the never-sent list, so it waits for the owner. For that question: the vendor's app changes the level so, while the mode is in force (PairFree
+  `docs/xiaomi/PROTOCOL.md` L56), and a real Redmi Buds 8 Pro took it (xiaomi-buds-watch-control `README.md`); on a real 6 Lite, whose list has one level, writing `000B` changed no sound.
+- **Closed.** *Adaptive sound* (`0029`): changed on a real 8 Pro, but no source says whether the earbuds measure with a sound in the ear when it goes on. *Adaptive volume* (`0048`): it changes the volume by
+  itself, as on the OPPO models. *Two devices* (`0004`): it can end the connection. *Spatial audio, head tracking and scene sound* (`001D` or `001E`, `0036`): the readings disagree on the number.
+
 ## Never sent
 
 | Kind, opcode | Config | Name | Why |
@@ -295,6 +316,6 @@ updates nobody asked for.
   handshake error or "not reported".
 - **Changes nobody tried.** Those marked "no" above. A recording of the official app changing noise control or touch and hold on
   one of these models would settle it.
-- **Not done yet.** Noise control levels, automatic noise cancelling, spatial audio, dual connection and automatic
-  answering are in several of the sources above. The app has no setting for them on these earbuds.
+- **Not done yet.** See "Auto answer, automatic noise cancelling and the level" for the level, adaptive sound, spatial audio, two devices and adaptive
+  volume.
 - **One connection.** The earbuds accept one control connection. The Xiaomi Earbuds app must be closed.

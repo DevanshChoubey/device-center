@@ -64,10 +64,19 @@ fn buds(model: &'static str) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    let caps = model_of(&s).unwrap().caps;
+    let buds = model_of(&s).unwrap();
+    let caps = buds.caps;
+    let level = NoiseLevel::of(buds, NoiseControl::NoiseCancelling, 0);
     s.xiaomi = Some(XiaomiReadings {
         noise_control: if caps.noise_control {
             live(NoiseControl::NoiseCancelling)
+        } else {
+            no()
+        },
+        noise_level: level.map_or_else(no, read),
+        auto_noise: if buds.auto_noise() { live(false) } else { no() },
+        auto_answer: if buds.auto_answer() {
+            live(false)
         } else {
             no()
         },
@@ -560,7 +569,7 @@ fn the_page_says_what_nobody_tried() {
              the earbuds confirm it."
         )
     );
-    assert_eq!(note("Redmi Buds 6"), CONFIRMED_NOTE);
+    assert_eq!(note("Redmi Buds 8 Active"), CONFIRMED_NOTE);
 }
 
 #[test]
@@ -604,4 +613,67 @@ fn a_value_that_could_not_be_put_back_keeps_its_row_off() {
         assert_eq!(row.sub.as_deref(), Some(why));
     }
     assert!(choice(&s, "Right double tap").enabled);
+}
+
+fn switch_of(s: &DeviceSnapshot, title: &str) -> Switch {
+    rows(s)
+        .into_iter()
+        .find_map(|r| match r {
+            Row::Switch(w) if w.title == title => Some(w),
+            Row::Switch(_)
+            | Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .unwrap_or_else(|| panic!("the {title} switch"))
+}
+
+// `xiaomi-5`, `xiaomi-pro`: the level is a value, with why it has no control; the two switches; auto answer says what it means.
+#[test]
+fn the_buds_5_show_their_level_and_have_two_more_switches() {
+    let mut s = buds("Redmi Buds 5");
+    let level = value(&s, "Noise cancelling level");
+    assert_eq!(level.value.as_deref(), Some("Balanced"));
+    assert_eq!(
+        level.sub.as_deref(),
+        Some("Device Center can't change it yet.")
+    );
+    let auto = switch_of(&s, "Automatic noise cancelling");
+    assert_eq!(
+        auto.sub.as_deref(),
+        Some("The earbuds set the level by the noise around you")
+    );
+    let calls = switch_of(&s, "Auto answer");
+    assert_eq!(
+        calls.sub.as_deref(),
+        Some("The earbuds answer calls without a press. The caller can hear you at once.")
+    );
+    let (cards, note) = groups(&s);
+    let titles: Vec<&str> = cards.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Noise control",
+            "Sound",
+            "On calls",
+            "Left earbud",
+            "Right earbud"
+        ]
+    );
+    assert!(note.contains("automatic noise cancelling, auto answer"));
+    let steps = value(&buds("Redmi Buds 6 Pro"), "Noise cancelling level");
+    assert_eq!(steps.value.as_deref(), Some("1 of 20"));
+
+    // The row is the level of the mode in use, or gone.
+    let x = readings(&mut s);
+    x.noise_control = live(NoiseControl::Transparency);
+    x.noise_level = read(NoiseLevel::Voices);
+    let kind = value(&s, "Transparency type");
+    assert_eq!(kind.value.as_deref(), Some("Voices"));
+    let x = readings(&mut s);
+    x.noise_control = live(NoiseControl::Off);
+    x.noise_level = no();
+    assert_eq!(groups(&s).0[0].rows.len(), 2);
 }

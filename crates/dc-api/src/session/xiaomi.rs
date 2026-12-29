@@ -249,6 +249,9 @@ impl Session {
                 not_read_yet(&mut x.noise_control);
                 not_read_yet(&mut x.eq_preset);
                 not_read_yet(&mut x.low_latency);
+                not_read_yet(&mut x.noise_level);
+                not_read_yet(&mut x.auto_noise);
+                not_read_yet(&mut x.auto_answer);
                 not_read_yet(&mut x.gestures);
             }
         });
@@ -527,6 +530,9 @@ impl Session {
                 error_unless_unsupported(&mut x.noise_control, why);
                 error_unless_unsupported(&mut x.eq_preset, why);
                 error_unless_unsupported(&mut x.low_latency, why);
+                error_unless_unsupported(&mut x.noise_level, why);
+                error_unless_unsupported(&mut x.auto_noise, why);
+                error_unless_unsupported(&mut x.auto_answer, why);
                 error_unless_unsupported(&mut x.gestures, why);
             }
         });

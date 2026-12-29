@@ -9,9 +9,9 @@
 //! owner's delegation.
 
 use dc_api::xiaomi::{
-    EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiFeature, XiaomiModel,
-    XiaomiReadings, XiaomiSetting, gesture_actions, model_of, no_way_back, noise_modes, presets,
-    read_only_reason, reads_only, settings_not_tried,
+    EqPreset, Gesture, GestureAction, GestureKind, LEVEL_ONLY_SHOWN, NoiseControl, NoiseLevel,
+    Side, XiaomiFeature, XiaomiModel, XiaomiReadings, XiaomiSetting, gesture_actions, model_of,
+    no_way_back, noise_modes, presets, read_only_reason, reads_only, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{ReadError, Reading, WriteState};
@@ -22,6 +22,15 @@ use crate::writes::Writes;
 
 /// The line under the low latency switch (the approved one of the OPPO page's game mode).
 const LATENCY_LINE: &str = "Less audio delay, for games";
+
+/// The line under automatic noise cancelling.
+const AUTO_NOISE_LINE: &str = "The earbuds set the level by the noise around you";
+/// The line under auto answer: a call answered by accident lets others hear the room.
+const ANSWER_LINE: &str =
+    "The earbuds answer calls without a press. The caller can hear you at once.";
+/// The row of the level of noise cancelling, and the one of the type of transparency.
+const LEVEL_ROW: &str = "Noise cancelling level";
+const TYPE_ROW: &str = "Transparency type";
 
 /// The page's footnote where every gesture, most of its rows, is only shown for lack of proof.
 const ONLY_SHOWN: &str = "Device Center only shows the settings without a control on this model. \
@@ -63,6 +72,7 @@ fn settings(
     }
     noise(&mut k, model, readings);
     sound(&mut k, model, readings);
+    calls(&mut k, readings);
     gestures(&mut k, model, readings, said_once);
     k.finish()
 }
@@ -110,6 +120,45 @@ fn noise(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
     )
     .locked(no_way_back(model, XiaomiFeature::NoiseControl, Side::Left, r).map(sentence))
     .read_only(row_reason(model, XiaomiFeature::NoiseControl));
+    if has(&r.auto_noise) {
+        k.switch(
+            "Automatic noise cancelling",
+            answered(&r.auto_noise),
+            |on| Setting::Xiaomi(XiaomiSetting::AutoNoise(on)),
+        )
+        .sub(AUTO_NOISE_LINE);
+    }
+    // The level belongs to the mode in use; one without levels has no row.
+    if let Some(level) = r.noise_level.value() {
+        let title = match level {
+            NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings => TYPE_ROW,
+            NoiseLevel::Light
+            | NoiseLevel::Balanced
+            | NoiseLevel::Deep
+            | NoiseLevel::Step { .. } => LEVEL_ROW,
+            NoiseLevel::Unknown(_) => match r.noise_control.value().map(WriteState::shown) {
+                Some(NoiseControl::Transparency) => TYPE_ROW,
+                Some(
+                    NoiseControl::Off | NoiseControl::NoiseCancelling | NoiseControl::Unknown(_),
+                )
+                | None => LEVEL_ROW,
+            },
+        };
+        k.value(title, Field::reported(&r.noise_level), |l| level_words(*l))
+            .sub(sentence(LEVEL_ONLY_SHOWN));
+    }
+}
+
+/// Auto answer, in a group of its own with what it means in its line.
+fn calls(k: &mut Kit<'_>, r: &XiaomiReadings) {
+    if !has(&r.auto_answer) {
+        return;
+    }
+    k.group("On calls");
+    k.switch("Auto answer", answered(&r.auto_answer), |on| {
+        Setting::Xiaomi(XiaomiSetting::AutoAnswer(on))
+    })
+    .sub(ANSWER_LINE);
 }
 
 fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
@@ -262,6 +311,19 @@ fn noise_words(mode: NoiseControl) -> String {
         NoiseControl::NoiseCancelling => "Noise cancelling".to_owned(),
         NoiseControl::Transparency => "Transparency".to_owned(),
         NoiseControl::Unknown(raw) => unrecognised(u32::from(raw)),
+    }
+}
+
+fn level_words(level: NoiseLevel) -> String {
+    match level {
+        NoiseLevel::Light => "Light".to_owned(),
+        NoiseLevel::Balanced => "Balanced".to_owned(),
+        NoiseLevel::Deep => "Deep".to_owned(),
+        NoiseLevel::Step { step, of } => format!("{step} of {of}"),
+        NoiseLevel::Regular => "Regular".to_owned(),
+        NoiseLevel::Voices => "Voices".to_owned(),
+        NoiseLevel::Surroundings => "Surroundings".to_owned(),
+        NoiseLevel::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
 

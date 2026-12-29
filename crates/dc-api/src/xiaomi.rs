@@ -22,6 +22,7 @@ pub use dc_protocol::xiaomi::messages::GestureKind;
 pub use dc_protocol::xiaomi::models::{Caps, Changes, SlotActions, XIAOMI_MODELS, XiaomiModel};
 
 use dc_protocol::xiaomi::evidence::{Change, OPENED, opened};
+use dc_protocol::xiaomi::levels::{Cancelling, levels};
 
 use crate::DeviceSnapshot;
 use crate::input_devices::NOT_TRIED_START;
@@ -68,6 +69,64 @@ impl NoiseControl {
         }
     }
 }
+
+/// The level inside the noise control mode in use (config `0x0B`, second byte). It is shown and never changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum NoiseLevel {
+    /// Noise cancelling, light (`1`).
+    Light,
+    /// Noise cancelling, balanced (`0`).
+    Balanced,
+    /// Noise cancelling, deep (`2`).
+    Deep,
+    /// Noise cancelling, on a model that counts its levels.
+    Step {
+        /// Which, from 1, the lightest.
+        step: u8,
+        /// Of how many.
+        of: u8,
+    },
+    /// Transparency, regular (`0`).
+    Regular,
+    /// Transparency, voices come through most (`1`).
+    Voices,
+    /// Transparency, the surroundings come through most (`2`).
+    Surroundings,
+    /// A level this app does not name.
+    Unknown(u8),
+}
+
+impl NoiseLevel {
+    /// The level `raw` of `mode` on `model`; `None` where that mode has none.
+    #[must_use]
+    pub fn of(model: &XiaomiModel, mode: NoiseControl, raw: u8) -> Option<NoiseLevel> {
+        let levels = levels(model.name)?;
+        match mode {
+            NoiseControl::NoiseCancelling => Some(match (levels.cancelling?, raw) {
+                (Cancelling::Named, 0) => NoiseLevel::Balanced,
+                (Cancelling::Named, 1) => NoiseLevel::Light,
+                (Cancelling::Named, 2) => NoiseLevel::Deep,
+                (Cancelling::Steps(of), step) if step < of => NoiseLevel::Step {
+                    step: step.saturating_add(1),
+                    of,
+                },
+                (Cancelling::Named | Cancelling::Steps(_), other) => NoiseLevel::Unknown(other),
+            }),
+            NoiseControl::Transparency => levels.transparency.then_some(match raw {
+                0 => NoiseLevel::Regular,
+                1 => NoiseLevel::Voices,
+                2 => NoiseLevel::Surroundings,
+                other => NoiseLevel::Unknown(other),
+            }),
+            NoiseControl::Off | NoiseControl::Unknown(_) => None,
+        }
+    }
+}
+
+/// Why the level is only shown (`docs/xiaomi-id-audit.md`, "Never sent": the setting that carries it).
+pub const LEVEL_ONLY_SHOWN: &str = "Device Center can't change it yet";
+/// Why there is no level.
+const NO_LEVEL: &str = "the noise control mode in use has no level";
 
 /// An equalizer preset (config `0x07`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -236,6 +295,12 @@ impl Gesture {
 pub struct XiaomiReadings {
     /// The noise control mode.
     pub noise_control: Reading<WriteState<NoiseControl>>,
+    /// The level of the mode in use; `Unsupported` where it has none. Read only.
+    pub noise_level: Reading<NoiseLevel>,
+    /// Automatic noise cancelling on or off: the earbuds set the level themselves.
+    pub auto_noise: Reading<WriteState<bool>>,
+    /// Auto answer on or off.
+    pub auto_answer: Reading<WriteState<bool>>,
     /// The equalizer preset.
     pub eq_preset: Reading<WriteState<EqPreset>>,
     /// Low latency on or off.
@@ -253,6 +318,10 @@ pub enum XiaomiSetting {
     EqPreset(EqPreset),
     /// Turn low latency on or off.
     LowLatency(bool),
+    /// Turn automatic noise cancelling on or off.
+    AutoNoise(bool),
+    /// Turn auto answer on or off: the earbuds take a call without a press.
+    AutoAnswer(bool),
     /// Give one gesture of one earbud an action.
     Gesture {
         /// The gesture.
@@ -273,6 +342,10 @@ pub enum XiaomiFeature {
     EqPreset,
     /// Low latency.
     LowLatency,
+    /// Automatic noise cancelling.
+    AutoNoise,
+    /// Auto answer.
+    AutoAnswer,
     /// One touch gesture.
     Gesture(GestureKind),
 }
@@ -302,6 +375,8 @@ pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&
         XiaomiFeature::NoiseControl => !changes.noise_modes.is_empty(),
         XiaomiFeature::EqPreset => !changes.eq_presets.is_empty(),
         XiaomiFeature::LowLatency => changes.low_latency,
+        XiaomiFeature::AutoNoise => model.auto_noise(),
+        XiaomiFeature::AutoAnswer => model.auto_answer(),
         XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),
     };
     (!taken).then_some(NOT_CHANGED)
@@ -336,7 +411,9 @@ pub fn no_way_back(
                 .is_none_or(|p| changes.eq_presets.contains(&p)),
         ),
         // On and off are both there.
-        XiaomiFeature::LowLatency => return None,
+        XiaomiFeature::LowLatency | XiaomiFeature::AutoNoise | XiaomiFeature::AutoAnswer => {
+            return None;
+        }
         XiaomiFeature::Gesture(kind) => (
             match kind {
                 GestureKind::Hold => Change::Hold,
@@ -368,6 +445,8 @@ pub fn settings_not_tried(model: &XiaomiModel) -> Option<String> {
             Change::NothingOnDouble => "nothing on the double tap",
             Change::Hold => "touch and hold",
             Change::LowLatency => "low latency",
+            Change::AutoNoise => "automatic noise cancelling",
+            Change::AutoAnswer => "auto answer",
         })
         .collect();
     (!names.is_empty()).then(|| {
@@ -466,22 +545,40 @@ impl XiaomiReadings {
     pub(crate) fn for_model(model: Option<&XiaomiModel>, why: &ReadError) -> Self {
         fn one<T>(
             model: Option<&XiaomiModel>,
-            has: fn(&Caps) -> bool,
+            has: fn(&XiaomiModel) -> bool,
             why: &ReadError,
             name: &str,
         ) -> Reading<T> {
             match model {
-                Some(m) if !has(&m.caps) => Reading::Unsupported {
+                Some(m) if !has(m) => Reading::Unsupported {
                     reason: format!("device-center does not read {name} on {}", m.name),
                 },
                 Some(_) | None => Reading::Error(why.clone()),
             }
         }
         Self {
-            noise_control: one(model, |c| c.noise_control, why, "noise control"),
-            eq_preset: one(model, |c| !c.eq_presets.is_empty(), why, "the equalizer"),
-            low_latency: one(model, |c| c.low_latency, why, "low latency"),
-            gestures: one(model, |c| c.gestures, why, "the gestures"),
+            noise_control: one(model, |m| m.caps.noise_control, why, "noise control"),
+            noise_level: one(
+                model,
+                |m| levels(m.name).is_some(),
+                why,
+                "the noise control level",
+            ),
+            auto_noise: one(
+                model,
+                XiaomiModel::auto_noise,
+                why,
+                "automatic noise cancelling",
+            ),
+            auto_answer: one(model, XiaomiModel::auto_answer, why, "auto answer"),
+            eq_preset: one(
+                model,
+                |m| !m.caps.eq_presets.is_empty(),
+                why,
+                "the equalizer",
+            ),
+            low_latency: one(model, |m| m.caps.low_latency, why, "low latency"),
+            gestures: one(model, |m| m.caps.gestures, why, "the gestures"),
         }
     }
 
@@ -494,15 +591,45 @@ impl XiaomiReadings {
         }
         Self {
             noise_control: no(reason),
+            noise_level: no(reason),
+            auto_noise: no(reason),
+            auto_answer: no(reason),
             eq_preset: no(reason),
             low_latency: no(reason),
             gestures: no(reason),
         }
     }
 
+    /// Keeps the level that came with the mode, `bytes` of config `0x0B`: both are of the same report.
+    pub(crate) fn level_said(
+        &mut self,
+        model: &XiaomiModel,
+        bytes: &[u8],
+        freshness: dc_core::Freshness,
+    ) {
+        if levels(model.name).is_none() {
+            return;
+        }
+        let Some((mode, rest)) = bytes.split_first() else {
+            return;
+        };
+        self.noise_level = match rest.first() {
+            None => Reading::Error(ReadError::NotReported),
+            Some(raw) => match NoiseLevel::of(model, NoiseControl::of(*mode), *raw) {
+                Some(value) => Reading::Value { value, freshness },
+                None => Reading::Unsupported {
+                    reason: NO_LEVEL.to_owned(),
+                },
+            },
+        };
+    }
+
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_control, since, end_writes);
+        update(&mut self.noise_level, |old| old.make_stale(since));
+        stale_write(&mut self.auto_noise, since, end_writes);
+        stale_write(&mut self.auto_answer, since, end_writes);
         stale_write(&mut self.eq_preset, since, end_writes);
         stale_write(&mut self.low_latency, since, end_writes);
         stale_write(&mut self.gestures, since, end_writes);

@@ -46,6 +46,8 @@ enum Wanted {
     NoiseControl(NoiseControl),
     EqPreset(EqPreset),
     LowLatency(bool),
+    AutoNoise(bool),
+    AutoAnswer(bool),
     Gesture {
         kind: GestureKind,
         side: Side,
@@ -59,6 +61,8 @@ impl Wanted {
             Wanted::NoiseControl(_) => Config::NoiseControl,
             Wanted::EqPreset(_) => Config::EqPreset,
             Wanted::LowLatency(_) => Config::LowLatency,
+            Wanted::AutoNoise(_) => Config::AutoNoise,
+            Wanted::AutoAnswer(_) => Config::AutoAnswer,
             Wanted::Gesture { .. } => Config::Gestures,
         }
     }
@@ -68,7 +72,9 @@ impl Wanted {
         match (self, parsed) {
             (Wanted::NoiseControl(want), Parsed::NoiseControl(got)) => want == *got,
             (Wanted::EqPreset(want), Parsed::EqPreset(got)) => want == *got,
-            (Wanted::LowLatency(want), Parsed::LowLatency(got)) => want == *got,
+            (Wanted::LowLatency(want), Parsed::LowLatency(got))
+            | (Wanted::AutoNoise(want), Parsed::AutoNoise(got))
+            | (Wanted::AutoAnswer(want), Parsed::AutoAnswer(got)) => want == *got,
             (Wanted::Gesture { kind, side, action }, Parsed::Gestures(got)) => got
                 .iter()
                 .find(|g| g.kind == kind)
@@ -77,6 +83,8 @@ impl Wanted {
                 Wanted::NoiseControl(_)
                 | Wanted::EqPreset(_)
                 | Wanted::LowLatency(_)
+                | Wanted::AutoNoise(_)
+                | Wanted::AutoAnswer(_)
                 | Wanted::Gesture { .. },
                 _,
             ) => false,
@@ -155,6 +163,8 @@ impl Session {
             XiaomiSetting::NoiseControl(_) => XiaomiFeature::NoiseControl,
             XiaomiSetting::EqPreset(_) => XiaomiFeature::EqPreset,
             XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::AutoNoise(_) => XiaomiFeature::AutoNoise,
+            XiaomiSetting::AutoAnswer(_) => XiaomiFeature::AutoAnswer,
             XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
         };
         if let Some(reason) = read_only_reason(model, asked) {
@@ -183,6 +193,8 @@ impl Session {
                 (Wanted::EqPreset(preset), ConfigSet::EqPreset(wire))
             }
             XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
+            XiaomiSetting::AutoNoise(on) => (Wanted::AutoNoise(on), ConfigSet::AutoNoise(on)),
+            XiaomiSetting::AutoAnswer(on) => (Wanted::AutoAnswer(on), ConfigSet::AutoAnswer(on)),
             XiaomiSetting::Gesture { kind, side, action } => {
                 let wire = action
                     .wire()
@@ -227,7 +239,9 @@ impl Session {
             XiaomiSetting::Gesture { side, .. } => side,
             XiaomiSetting::NoiseControl(_)
             | XiaomiSetting::EqPreset(_)
-            | XiaomiSetting::LowLatency(_) => Side::Left,
+            | XiaomiSetting::LowLatency(_)
+            | XiaomiSetting::AutoNoise(_)
+            | XiaomiSetting::AutoAnswer(_) => Side::Left,
         };
         let state = self.state.borrow();
         no_way_back(model, feature, side, state.xiaomi.as_ref()?)
@@ -283,6 +297,9 @@ impl Session {
         let freshness = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
+        if let Some(value) = value {
+            self.level(value, freshness);
+        }
         self.reported(wanted, parsed, freshness, true);
     }
 
@@ -299,6 +316,7 @@ impl Session {
         let acknowledged = !matches!(write.stage, Stage::Sent(_));
         if let Ok(parsed) = parse(config, &value.value) {
             let freshness = self.live();
+            self.level(value, freshness);
             self.reported(wanted, parsed, freshness, acknowledged);
         }
         true
@@ -315,6 +333,7 @@ impl Session {
             return false;
         }
         if let Ok(parsed) = parse(config, &value.value) {
+            self.level(value, freshness);
             self.readings(|x| store(x, parsed, freshness, false));
         }
         true
@@ -364,6 +383,8 @@ impl Session {
         self.readings(|x| match config {
             Config::EqPreset => update(&mut x.eq_preset, time_out),
             Config::LowLatency => update(&mut x.low_latency, time_out),
+            Config::AutoNoise => update(&mut x.auto_noise, time_out),
+            Config::AutoAnswer => update(&mut x.auto_answer, time_out),
             Config::Gestures => update(&mut x.gestures, time_out),
             Config::NoiseControl => update(&mut x.noise_control, time_out),
         });
@@ -423,6 +444,8 @@ fn feature(config: Config) -> &'static str {
     match config {
         Config::EqPreset => "equalizer preset",
         Config::LowLatency => "low latency setting",
+        Config::AutoNoise => "automatic noise cancelling",
+        Config::AutoAnswer => "auto answer",
         Config::Gestures => "gestures",
         Config::NoiseControl => "noise control",
     }
@@ -434,6 +457,8 @@ fn mark_pending(x: &mut XiaomiReadings, wanted: Wanted, now: dc_core::Timestamp)
         Wanted::NoiseControl(mode) => pend(&mut x.noise_control, |_| Some(mode), now),
         Wanted::EqPreset(p) => pend(&mut x.eq_preset, |_| Some(p), now),
         Wanted::LowLatency(on) => pend(&mut x.low_latency, |_| Some(on), now),
+        Wanted::AutoNoise(on) => pend(&mut x.auto_noise, |_| Some(on), now),
+        Wanted::AutoAnswer(on) => pend(&mut x.auto_answer, |_| Some(on), now),
         Wanted::Gesture { kind, side, action } => pend(
             &mut x.gestures,
             |old: &Vec<Gesture>| {
@@ -480,6 +505,8 @@ fn revert(x: &mut XiaomiReadings, config: Config) {
     match config {
         Config::EqPreset => back(&mut x.eq_preset),
         Config::LowLatency => back(&mut x.low_latency),
+        Config::AutoNoise => back(&mut x.auto_noise),
+        Config::AutoAnswer => back(&mut x.auto_answer),
         Config::Gestures => back(&mut x.gestures),
         Config::NoiseControl => back(&mut x.noise_control),
     }
@@ -503,6 +530,10 @@ fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: Freshness, confirmed
     match (parsed, confirmed) {
         (Parsed::EqPreset(p), true) => observe(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), true) => observe(&mut x.low_latency, on, freshness),
+        (Parsed::AutoNoise(on), true) => observe(&mut x.auto_noise, on, freshness),
+        (Parsed::AutoAnswer(on), true) => observe(&mut x.auto_answer, on, freshness),
+        (Parsed::AutoNoise(on), false) => keep(&mut x.auto_noise, on, freshness),
+        (Parsed::AutoAnswer(on), false) => keep(&mut x.auto_answer, on, freshness),
         (Parsed::Gestures(g), true) => observe(&mut x.gestures, g, freshness),
         (Parsed::EqPreset(p), false) => keep(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), false) => keep(&mut x.low_latency, on, freshness),

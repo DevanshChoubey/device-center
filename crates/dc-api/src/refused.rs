@@ -438,10 +438,16 @@ fn cambridge_readings(r: &mut CambridgeReadings, reason: &str) {
 fn xiaomi_readings(r: &mut XiaomiReadings, reason: &str) {
     let XiaomiReadings {
         noise_control,
+        noise_level,
+        auto_noise,
+        auto_answer,
         eq_preset,
         low_latency,
         gestures,
     } = r;
+    one(noise_level, reason);
+    one(auto_noise, reason);
+    one(auto_answer, reason);
     one(noise_control, reason);
     one(eq_preset, reason);
     one(low_latency, reason);

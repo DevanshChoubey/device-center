@@ -28,7 +28,7 @@ pub struct Sent {
     /// BudsLink's name for it (first source).
     pub budslink: &'static str,
     /// thetriu/OpenXia: captures of the official app and a Redmi Buds 6 Play, and the client built
-    /// from them.
+    /// from them. For auto answer and automatic noise cancelling, which it does not have, what the app itself does.
     pub second: Source,
     /// creeperkafasi/redmi-buds-linux: notes from the vendor app and a capture, tried on a Redmi
     /// Buds 6 Play and 6 Lite. `None` where it does not send the frame.
@@ -97,6 +97,38 @@ macro_rules! watch_control {
                 $at
             ),
             date: "2026-12-21",
+        }
+    };
+}
+
+/// A public reading of the maker's own app: the settings that are one byte, 0 or 1.
+macro_rules! pair_free {
+    ($name:literal, $id:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
+                "docs/xiaomi/PROTOCOL.md#L59"
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
+/// The app's own frame, from its log with a real Redmi Buds 8 Pro.
+macro_rules! frame_of_the_app {
+    () => {
+        Source::Command {
+            name: "auto answer on",
+            id: 0x0003,
+            url: concat!(
+                "https://github.com/Sam11112222/xiaomi-buds-watch-control/blob/",
+                "9bd48654e445a0627b4b3a98f59525f21b832d0e/",
+                "app/src/test/java/ProtocolSelfTest.java#L42"
+            ),
+            date: "2026-12-29",
         }
     };
 }
@@ -254,6 +286,38 @@ pub static SENT: &[Sent] = &[
             "docs/feature-capture-findings.md#L98"
         ),
         third: rbl!("low latency / game mode", 0x002F, "PROTOCOL.md#L380"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0003),
+        budslink: "GET_CONFIG AUTO_ANSWER",
+        second: pair_free!("Auto answer", 0x0003),
+        third: rbl!("auto-answer", 0x0003, "PROTOCOL.md#L292"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0025),
+        budslink: "GET_CONFIG ADAPTIVE_ANC",
+        second: pair_free!("Automatic noise cancellation", 0x0025),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0003),
+        budslink: "SET_CONFIG AUTO_ANSWER",
+        second: frame_of_the_app!(),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0025),
+        budslink: "SET_CONFIG ADAPTIVE_ANC",
+        second: pair_free!("Automatic noise cancellation", 0x0025),
+        third: None,
     },
 ];
 
@@ -430,7 +494,7 @@ fn payload_ok(frame: &Frame) -> bool {
             [0x03, 0x00, 0x07, preset] => {
                 [0, 1, 5, 6, 7, 10, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x15].contains(preset)
             }
-            [0x03, 0x00, 0x2F, on] => *on <= 1,
+            [0x03, 0x00, 0x03 | 0x25 | 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
                     && gesture_side(*kind, *left)
@@ -485,10 +549,13 @@ mod tests {
     fn every_sent_id_has_a_second_source_that_agrees() {
         for s in SENT {
             assert_ne!(s.budslink, "");
-            for (source, repo) in [
-                (Some(s.second), "thetriu/OpenXia"),
-                (s.third, "redmi-buds-linux"),
-            ] {
+            let new = matches!(s.config, Some(0x03 | 0x25));
+            let second = match (s.opcode, s.config) {
+                (0xF2, Some(0x03)) => "xiaomi-buds-watch-control",
+                _ if new => "Omega-Destroyer/PairFree",
+                _ => "thetriu/OpenXia",
+            };
+            for (source, repo) in [(Some(s.second), second), (s.third, "redmi-buds-linux")] {
                 let Some(source) = source else { continue };
                 assert!(source.agrees_id(s.id()), "{:#x} {:#x}", s.opcode, s.id());
                 let Source::Command { url, date, .. } = source else {
@@ -496,7 +563,8 @@ mod tests {
                 };
                 assert!(url.contains(repo) && url.contains("/blob/") && url.contains("#L"));
                 assert!(!url.contains("BudsLink") && !url.contains("Gadgetbridge"));
-                assert_eq!(date, "2026-12-05");
+                let own = new && repo == second;
+                assert_eq!(date, if own { "2026-12-29" } else { "2026-12-05" });
             }
         }
     }
@@ -571,6 +639,10 @@ mod tests {
             }
         }
         let want: Vec<Vec<u8>> = [
+            // provenance: observed by others: the official app's log with a real Redmi Buds 8 Pro, "auto answer on"
+            // (Sam11112222/xiaomi-buds-watch-control ProtocolSelfTest.java:42, 9bd4865), read 2026-12-29
+            [3, 0, 0x03, 0],
+            [3, 0, 0x03, 1],
             [3, 0, 0x07, 0],
             [3, 0, 0x07, 1],
             [3, 0, 0x07, 5],
@@ -592,6 +664,10 @@ mod tests {
             [3, 0, 0x07, 0x0E],
             [3, 0, 0x07, 0x0F],
             [3, 0, 0x07, 0x15],
+            // provenance: derived-doc: Omega-Destroyer/PairFree docs/xiaomi/PROTOCOL.md:59 (the app's items that are one byte,
+            // 0 or 1), 629c134, read 2026-12-29
+            [3, 0, 0x25, 0],
+            [3, 0, 0x25, 1],
             [3, 0, 0x2F, 0],
             [3, 0, 0x2F, 1],
         ]
@@ -653,7 +729,7 @@ mod tests {
             get(&[0, 0x27]),
             Err(Refusal::NeverSent("GET_CONFIG SERIAL_NUMBER"))
         );
-        assert!(matches!(get(&[0, 0x03]), Err(Refusal::NotListed { .. })));
+        assert!(matches!(get(&[0, 0x04]), Err(Refusal::NotListed { .. })));
         assert!(get(&[]).is_err() && get(&[0]).is_err());
         let mut challenge = vec![0x01];
         challenge.extend([0xAB; 16]);

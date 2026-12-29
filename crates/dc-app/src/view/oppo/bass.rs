@@ -34,7 +34,7 @@ pub struct BassRow {
     pub pending: bool,
     /// Whether the slider can be moved: a ready-made preset is in use, dynamic bass is confirmed on and nothing waits.
     pub enabled: bool,
-    /// Why it cannot be moved. On a model with three levels [`TONES_ROW`] says it.
+    /// Why it cannot be moved. On a model with three levels the row over them says it.
     pub note: Option<String>,
     /// The line about a write.
     pub line: WriteLine,

@@ -566,6 +566,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, or `{"unknown": n}`; read only |
 | `equalizer` | `standard`, `voice`, `bass`, `treble`, `boost-volume`, `custom`, or `{"unknown": n}` |
 | `low_latency` | On or off |
+| `noise_level` | Read only, of the mode in use: `light`, `balanced`, `deep` or `{"step": n, "of": n}`; in transparency `regular`, `voices`, `surroundings`; or `{"unknown": n}`. Added 2026-12-29 |
+| `automatic_noise_cancelling`, `auto_answer` | On or off. Added 2026-12-29 |
 | `gestures` | A list of `gesture` (`single-tap`, `double-tap`, `triple-tap`, `touch-and-hold`), `left` and `right` (`play-pause`, `previous-track`, `next-track`, `volume-up`, `volume-down`, `none`, or `{"unknown": n}`) |
 
 ### Sennheiser

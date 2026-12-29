@@ -2,7 +2,7 @@
 //! freshness, or a dash and the reason it has none (rules A1, A2).
 
 use dc_api::xiaomi::{
-    EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiReadings,
+    EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, NoiseLevel, Side, XiaomiReadings,
     XiaomiSetting,
 };
 use dc_core::Freshness;
@@ -15,6 +15,18 @@ pub(crate) fn lines(x: &XiaomiReadings) -> Vec<(String, String)> {
         (
             "Noise control".to_owned(),
             reading(&x.noise_control, |w| write_state(w, |v| noise_control(*v))),
+        ),
+        (
+            "Noise control level".to_owned(),
+            reading(&x.noise_level, |l| noise_level(*l)),
+        ),
+        (
+            "Automatic noise cancelling".to_owned(),
+            reading(&x.auto_noise, |w| write_state(w, |v| switch(*v))),
+        ),
+        (
+            "Auto answer".to_owned(),
+            reading(&x.auto_answer, |w| write_state(w, |v| switch(*v))),
         ),
         (
             "EQ preset".to_owned(),
@@ -42,6 +54,8 @@ pub(crate) fn confirmed_value(
         XiaomiSetting::NoiseControl(_) => confirmed(&x.noise_control, |v| noise_control(*v)),
         XiaomiSetting::EqPreset(_) => confirmed(&x.eq_preset, |v| eq_preset(*v)),
         XiaomiSetting::LowLatency(_) => confirmed(&x.low_latency, |v| switch(*v)),
+        XiaomiSetting::AutoNoise(_) => confirmed(&x.auto_noise, |v| switch(*v)),
+        XiaomiSetting::AutoAnswer(_) => confirmed(&x.auto_answer, |v| switch(*v)),
         XiaomiSetting::Gesture { kind, side, .. } => confirmed(&x.gestures, |g| {
             g.iter()
                 .find(|g| g.kind == kind)
@@ -91,6 +105,19 @@ fn noise_control(mode: NoiseControl) -> String {
         NoiseControl::NoiseCancelling => "Noise Cancelling".to_owned(),
         NoiseControl::Transparency => "Transparency".to_owned(),
         NoiseControl::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn noise_level(level: NoiseLevel) -> String {
+    match level {
+        NoiseLevel::Light => "Light".to_owned(),
+        NoiseLevel::Balanced => "Balanced".to_owned(),
+        NoiseLevel::Deep => "Deep".to_owned(),
+        NoiseLevel::Step { step, of } => format!("{step} of {of}"),
+        NoiseLevel::Regular => "Regular".to_owned(),
+        NoiseLevel::Voices => "Voices".to_owned(),
+        NoiseLevel::Surroundings => "Surroundings".to_owned(),
+        NoiseLevel::Unknown(raw) => unrecognised(raw),
     }
 }
 

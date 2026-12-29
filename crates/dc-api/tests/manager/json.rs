@@ -451,7 +451,7 @@ async fn xiaomi_readings() {
     .await;
     assert_names(
         &r,
-        "battery_left battery_right battery_case firmware noise_control equalizer low_latency \
+        "battery_left battery_right battery_case firmware noise_control noise_level automatic_noise_cancelling auto_answer equalizer low_latency \
          gestures",
     );
     assert_values(

@@ -26,6 +26,10 @@ pub enum Change {
     Hold,
     /// Low latency, config `0x2F`.
     LowLatency,
+    /// Automatic noise cancelling, config `0x25`.
+    AutoNoise,
+    /// Auto answer, config `0x03`.
+    AutoAnswer,
 }
 
 impl Change {
@@ -37,6 +41,8 @@ impl Change {
             Self::EqPreset => 0x07,
             Self::Taps | Self::NothingOnDouble | Self::Hold => 0x02,
             Self::LowLatency => 0x2F,
+            Self::AutoNoise => 0x25,
+            Self::AutoAnswer => 0x03,
         }
     }
 }
@@ -86,7 +92,9 @@ macro_rules! list {
     };
 }
 
-use Change::{EqPreset, Hold, LowLatency, NoiseControl, NothingOnDouble, Taps};
+use Change::{
+    AutoAnswer, AutoNoise, EqPreset, Hold, LowLatency, NoiseControl, NothingOnDouble, Taps,
+};
 
 /// Everything opened that way.
 pub static OPENED: &[Opened] = &[
@@ -719,6 +727,193 @@ pub static OPENED: &[Opened] = &[
             0x02
         )),
     },
+    Opened {
+        model: "Redmi Buds 4",
+        change: AutoNoise,
+        basis: list!(
+            "l77g, function 1001",
+            "72",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 4 Pro",
+        change: AutoNoise,
+        basis: list!(
+            "l76g, function 1001",
+            "10",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5",
+        change: AutoNoise,
+        basis: list!(
+            "n77g, function 1001",
+            "341",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5 Pro",
+        change: AutoNoise,
+        basis: list!(
+            "n76g, function 1001",
+            "534",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6",
+        change: AutoNoise,
+        basis: list!(
+            "o77g, function 1001",
+            "845",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6 Pro",
+        change: AutoNoise,
+        basis: list!(
+            "o76gl, function 1001",
+            "1168",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 3",
+        change: AutoNoise,
+        basis: list!(
+            "k75g, function 1001",
+            "124",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 3T Pro",
+        change: AutoNoise,
+        basis: list!(
+            "k73ag, function 1001",
+            "173",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 4 Pro",
+        change: AutoNoise,
+        basis: list!(
+            "l71g, function 1001",
+            "221",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 5",
+        change: AutoNoise,
+        basis: list!(
+            "n75g, function 1001",
+            "417",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 6",
+        change: AutoNoise,
+        basis: list!(
+            "p75g, function 1001",
+            "1533",
+            "automatic noise cancelling",
+            0x25
+        ),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 4",
+        change: AutoAnswer,
+        basis: list!("l77g, function 3008", "114", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 4 Pro",
+        change: AutoAnswer,
+        basis: list!("l76g, function 3008", "63", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5",
+        change: AutoAnswer,
+        basis: list!("n77g, function 3008", "388", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5 Pro",
+        change: AutoAnswer,
+        basis: list!("n76g, function 3008", "535", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6",
+        change: AutoAnswer,
+        basis: list!("o77g, function 3008", "908", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6 Pro",
+        change: AutoAnswer,
+        basis: list!("o76gl, function 3008", "1157", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 8",
+        change: AutoAnswer,
+        basis: list!("p77g, function 3008", "1842", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 8 Pro",
+        change: AutoAnswer,
+        basis: list!("p76gl, function 3008", "1391", "auto answer", 0x03),
+        tried: Some(source!(
+            "Sam11112222/xiaomi-buds-watch-control",
+            "9bd48654e445a0627b4b3a98f59525f21b832d0e",
+            "README.md#L24",
+            "auto answer, written and read back",
+            0x03
+        )),
+    },
+    Opened {
+        model: "Xiaomi Buds 5",
+        change: AutoAnswer,
+        basis: list!("n75g, function 3008", "431", "auto answer", 0x03),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 6",
+        change: AutoAnswer,
+        basis: list!("p75g, function 3008", "1600", "auto answer", 0x03),
+        tried: None,
+    },
 ];
 
 /// The entry for `change` of the model of this name, if it was opened that way.
@@ -742,7 +937,9 @@ mod tests {
     // (7aead4c). Presets: Xiaomi-Buds BudsProtocol.cs:225 and XiaomiPods XiaomiPodsClient.java:361
     // (39577a9). Taps and touch and hold: XiaomiPodsClient.java:349-352 and BudsPanel MiProtocol.cs:356,
     // and the change recorded in Fixtures.swift:26 (single tap, left 2). Low latency: OpenXia
-    // docs/feature-capture-findings.md:98 (f2650cf). The values are those of the maker's list, read
+    // docs/feature-capture-findings.md:98 (f2650cf). Auto answer: the
+    // official app's frame, xiaomi-buds-watch-control ProtocolSelfTest.java:42 (9bd4865); automatic noise cancelling: PairFree
+    // docs/xiaomi/PROTOCOL.md:59 (629c134). The values are those of the maker's list, read
     // again 2026-12-25
     #[test]
     fn what_was_opened_is_written_as_its_sources_write_it() {
@@ -790,6 +987,16 @@ mod tests {
                     let bytes = |on| written(ConfigSet::LowLatency(on));
                     assert_eq!(bytes(true), "FEDCBAC4F200050403002F01EF");
                     assert_eq!(bytes(false), "FEDCBAC4F200050403002F00EF");
+                }
+                Change::AutoNoise => {
+                    let bytes = |on| written(ConfigSet::AutoNoise(on));
+                    assert_eq!(bytes(true), "FEDCBAC4F200050403002501EF");
+                    assert_eq!(bytes(false), "FEDCBAC4F200050403002500EF");
+                }
+                Change::AutoAnswer => {
+                    let bytes = |on| written(ConfigSet::AutoAnswer(on));
+                    assert_eq!(bytes(true), "FEDCBAC4F200050403000301EF");
+                    assert_eq!(bytes(false), "FEDCBAC4F200050403000300EF");
                 }
                 Change::Taps | Change::NothingOnDouble | Change::Hold => {
                     for (kind, start) in [

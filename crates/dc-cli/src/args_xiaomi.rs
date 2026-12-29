@@ -24,6 +24,16 @@ pub(crate) enum XiaomiChange {
         /// On or off.
         state: OnOff,
     },
+    /// Automatic noise cancelling: the earbuds set the level by the noise around you.
+    AutoNoise {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Auto answer: the earbuds answer calls without a press. The caller can hear you at once.
+    AutoAnswer {
+        /// On or off.
+        state: OnOff,
+    },
     /// What a touch gesture does on one earbud; the other earbud keeps its own.
     Gesture {
         /// The gesture.
@@ -142,6 +152,8 @@ impl XiaomiChange {
                 PresetArg::LessBass => EqPreset::LessBass,
             }),
             Self::LowLatency { state } => XiaomiSetting::LowLatency(state.is_on()),
+            Self::AutoNoise { state } => XiaomiSetting::AutoNoise(state.is_on()),
+            Self::AutoAnswer { state } => XiaomiSetting::AutoAnswer(state.is_on()),
             Self::Gesture {
                 gesture,
                 side,

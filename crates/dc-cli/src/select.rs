@@ -328,6 +328,9 @@ fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
         return true;
     };
     !(waiting(&x.noise_control)
+        || waiting(&x.noise_level)
+        || waiting(&x.auto_noise)
+        || waiting(&x.auto_answer)
         || waiting(&x.eq_preset)
         || waiting(&x.low_latency)
         || waiting(&x.gestures))
@@ -555,9 +558,14 @@ fn jabra_pending(s: &DeviceSnapshot) -> bool {
 
 /// Whether a write to a Xiaomi or Redmi setting waits for the device.
 fn xiaomi_pending(s: &DeviceSnapshot) -> bool {
-    s.xiaomi
-        .as_ref()
-        .is_some_and(|x| pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures))
+    s.xiaomi.as_ref().is_some_and(|x| {
+        pending(&x.noise_control)
+            || pending(&x.auto_noise)
+            || pending(&x.auto_answer)
+            || pending(&x.eq_preset)
+            || pending(&x.low_latency)
+            || pending(&x.gestures)
+    })
 }
 
 /// Whether a write to a Pixel Buds setting waits for the device.

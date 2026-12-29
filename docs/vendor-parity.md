@@ -692,6 +692,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Low latency; gestures | Redmi Buds 5 Pro, 6 Pro; Redmi Buds 3 Pro | (a) not in the maker's list | the usual recording | the same |
 | Settings | the other 14 Xiaomi and Redmi models (battery and firmware; the two headphones firmware only) | (a) the maker's list has no entry that we can use | the usual recording | the same |
 | Own equalizer curve | Xiaomi and Redmi | (b) what `37` is | the app saving one curve | `xiaomi/guard.rs` |
+| Level of noise cancelling and transparency | 13 Xiaomi and Redmi models that have one | (d) the change is on the never-sent list; shown only | the owner's yes ([xiaomi-id-audit.md](xiaomi-id-audit.md)) | `xiaomi/levels.rs` |
+| Adaptive sound | Xiaomi and Redmi | (b) whether the earbuds measure with a sound in the ear | what one hears when it is turned on | the same |
 | Noise control stored by `000B` | Redmi Buds 6 Lite | (e) stored, and the sound stays | nothing: another command does it | the same |
 | Noise cancelling level | Huawei FreeBuds Pro 3; Honor X5 Pro, X5s Pro | (b); of the X5s Pro one real pair says something else than Honor's app and another real pair | each level once (`2B 04`) | `huawei/models.rs` |
 | Level | Huawei FreeBuds 5i | (e) tried and failed | nothing | the same |

@@ -111,10 +111,15 @@ const READ_NOISE: &str = "out fe dc ba c4 f3 00 07 03 00 02 00 07 00 0b ef";
 /// The gestures of [`SETTINGS`]; Standard; noise cancelling.
 const SETTINGS_NOISE: &str = "in fe dc ba 04 f3 00 1a 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
                               04 05 03 00 07 00 04 00 0b 01 00 ef";
-/// The settings read of a Redmi Buds 6 Pro: the four, noise control before low latency.
-const READ_6_PRO: &str = "out fe dc ba c4 f3 00 09 03 00 02 00 07 00 0b 00 2f ef";
-const SETTINGS_6_PRO: &str = "in fe dc ba 04 f3 00 1e 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
-                              04 05 03 00 07 00 04 00 0b 01 00 03 00 2f 00 ef";
+/// The settings read of a Redmi Buds 5: also auto answer (`0003`, off) and automatic noise cancelling (`0025`, off), which the
+/// maker's list gives it.
+const READ_5: &str = "out fe dc ba c4 f3 00 0b 03 00 02 00 03 00 07 00 0b 00 25 ef";
+const SETTINGS_5: &str = "in fe dc ba 04 f3 00 22 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 05 \
+                          03 00 03 00 03 00 07 00 04 00 0b 01 00 03 00 25 00 ef";
+/// The settings read of a Redmi Buds 6 Pro: the same and low latency.
+const READ_6_PRO: &str = "out fe dc ba c4 f3 00 0d 03 00 02 00 03 00 07 00 0b 00 25 00 2f ef";
+const SETTINGS_6_PRO: &str = "in fe dc ba 04 f3 00 26 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                              04 05 03 00 03 00 03 00 07 00 04 00 0b 01 00 03 00 25 00 03 00 2f 00 ef";
 
 // Switching a Redmi Buds 6 Lite to transparency. derived-doc: the order and layouts are muirbil/Komimi
 // docs/PROTOCOL.md:164-167 (a real Redmi Buds 6 Lite: the report comes before the answer), e1ffbd3,

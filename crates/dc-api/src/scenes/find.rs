@@ -672,6 +672,8 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
                 XiaomiFeature::EqPreset
             }
             XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::AutoNoise(_) => XiaomiFeature::AutoNoise,
+            XiaomiSetting::AutoAnswer(_) => XiaomiFeature::AutoAnswer,
             XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
         };
         crate::xiaomi::read_only_reason(m, feature).is_none()

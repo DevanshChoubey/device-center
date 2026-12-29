@@ -33,8 +33,10 @@ impl Session {
         let caps = model.caps;
         let configs: Vec<Config> = [
             (caps.gestures, Config::Gestures),
+            (model.auto_answer(), Config::AutoAnswer),
             (!caps.eq_presets.is_empty(), Config::EqPreset),
             (caps.noise_control, Config::NoiseControl),
+            (model.auto_noise(), Config::AutoNoise),
             (caps.low_latency, Config::LowLatency),
         ]
         .into_iter()
@@ -113,9 +115,23 @@ impl Session {
         self.readings(|x| match config {
             Config::Gestures => no_reply(&mut x.gestures),
             Config::EqPreset => no_reply(&mut x.eq_preset),
-            Config::NoiseControl => no_reply(&mut x.noise_control),
+            Config::NoiseControl => {
+                no_reply(&mut x.noise_control);
+                no_reply(&mut x.noise_level);
+            }
+            Config::AutoNoise => no_reply(&mut x.auto_noise),
+            Config::AutoAnswer => no_reply(&mut x.auto_answer),
             Config::LowLatency => no_reply(&mut x.low_latency),
         });
+    }
+
+    /// The level in a report of the noise control mode; nothing in any other.
+    pub(super) fn level(&self, value: &ConfigValue, freshness: Freshness) {
+        if value.id == Config::NoiseControl.id()
+            && let Some(model) = self.model
+        {
+            self.readings(|x| x.level_said(model, &value.value, freshness));
+        }
     }
 
     /// What the earbuds said about a setting the model reads; anything else is ignored.
@@ -126,9 +142,12 @@ impl Session {
         if !self.reads(config) {
             return;
         }
+        self.level(value, freshness);
         self.readings(|x| match parse(config, &value.value) {
             Ok(Parsed::EqPreset(p)) => observe(&mut x.eq_preset, p, freshness),
             Ok(Parsed::LowLatency(on)) => observe(&mut x.low_latency, on, freshness),
+            Ok(Parsed::AutoNoise(on)) => observe(&mut x.auto_noise, on, freshness),
+            Ok(Parsed::AutoAnswer(on)) => observe(&mut x.auto_answer, on, freshness),
             Ok(Parsed::Gestures(g)) => observe(&mut x.gestures, g, freshness),
             Ok(Parsed::NoiseControl(mode)) => observe(&mut x.noise_control, mode, freshness),
             Err(why) => set_error(x, config, &why),
@@ -141,6 +160,8 @@ impl Session {
             Config::Gestures => m.caps.gestures,
             Config::EqPreset => !m.caps.eq_presets.is_empty(),
             Config::NoiseControl => m.caps.noise_control,
+            Config::AutoNoise => m.auto_noise(),
+            Config::AutoAnswer => m.auto_answer(),
             Config::LowLatency => m.caps.low_latency,
         })
     }

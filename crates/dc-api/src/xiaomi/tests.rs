@@ -217,34 +217,35 @@ fn what_nobody_tried_is_said() {
         .filter_map(|m| Some((m.name, settings_not_tried(m)?)))
         .collect();
     let want = [
-        ("Redmi Buds 4", "noise control, taps, touch and hold"),
+        ("Redmi Buds 4", "noise control, taps, touch and hold, automatic noise cancelling, auto answer"),
         ("Redmi Buds 4 Active", "low latency"),
         (
             "Redmi Buds 4 Pro",
-            "noise control, EQ preset, taps, touch and hold",
+            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer",
         ),
-        ("Redmi Buds 5", "taps, touch and hold"),
-        ("Redmi Buds 5 Pro", "touch and hold"),
+        ("Redmi Buds 5", "taps, touch and hold, automatic noise cancelling, auto answer"),
+        ("Redmi Buds 5 Pro", "touch and hold, automatic noise cancelling, auto answer"),
+        ("Redmi Buds 6", "automatic noise cancelling, auto answer"),
         ("Redmi Buds 6 Active", "EQ preset, taps"),
         ("Redmi Buds 6 Lite", "taps, touch and hold"),
         (
             "Redmi Buds 6 Pro",
-            "nothing on the double tap, touch and hold",
+            "nothing on the double tap, touch and hold, automatic noise cancelling, auto answer",
         ),
-        ("Redmi Buds 8", "touch and hold"),
-        ("Xiaomi Buds 3", "noise control, taps, touch and hold"),
-        ("Xiaomi Buds 3T Pro", "noise control, taps, touch and hold"),
+        ("Redmi Buds 8", "touch and hold, auto answer"),
+        ("Xiaomi Buds 3", "noise control, taps, touch and hold, automatic noise cancelling"),
+        ("Xiaomi Buds 3T Pro", "noise control, taps, touch and hold, automatic noise cancelling"),
         (
             "Xiaomi Buds 4 Pro",
-            "noise control, taps, touch and hold",
+            "noise control, taps, touch and hold, automatic noise cancelling",
         ),
         (
             "Xiaomi Buds 5",
-            "noise control, taps, touch and hold",
+            "noise control, taps, touch and hold, automatic noise cancelling, auto answer",
         ),
         (
             "Xiaomi Buds 6",
-            "noise control, EQ preset, taps, touch and hold",
+            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer",
         ),
     ]
     .map(|(name, what)| {
