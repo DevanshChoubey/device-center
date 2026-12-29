@@ -2147,6 +2147,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **Another program has it, just after sleep, the note cannot be saved:** nothing is sent, and the page says why.
 - **Only shown on the mouse:** the polling rate, because a change makes the mouse leave USB in the middle of the visit. Lift-off is not there: what its numbers mean on this mouse is not known.
 - **Stages:** only those the mouse says are switched on. If it does not say them in its own mode, the stage is only shown.
+- **After building (2026-12-29)** two words were set to what every page of the app has: "1600 DPI", and a full stop after the reason of the polling rate.
 
 ## A picture on the keyboard's screen (approved 2026-12-29 by the coordinator, under the owner's delegation)
 

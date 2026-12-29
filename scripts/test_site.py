@@ -70,7 +70,7 @@ class Models(Copy):
             ("Huawei", "FreeLace", "name"), ("CMF", "Clip Pro", "change"), ("Nothing", "Ear (open)", "change"),
             ("Razer", "Naga Epic Chroma", "shown"), ("Razer", "Basilisk V3 Pro", "tried"),
             ("SteelSeries", "Prime Wireless", "shown"), ("SteelSeries", "Rival Pro", "change"),
-            ("Corsair", "Nightsword RGB", "change"), ("Corsair", "Harpoon RGB Wireless", "shown"),
+            ("Corsair", "Nightsword RGB", "change"), ("Corsair", "Harpoon RGB Wireless", "shown"), ("Corsair", "Ironclaw RGB Wireless", "change"),
             ("MonsGeek", "M5W", "shown"), ("Akko", "5075B Plus", "change"),
         ]:
             with self.subTest(brand=brand, model=model):

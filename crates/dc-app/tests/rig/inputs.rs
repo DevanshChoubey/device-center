@@ -403,6 +403,8 @@ pub struct State {
     pub list: Vec<InputSnapshot>,
     pub connected: Vec<ConnectedInput>,
     pub reads: Vec<DeviceId>,
+    /// How often every device was to be asked again.
+    pub looks: usize,
     pub read_ends: Option<Result<(), ApiError>>,
     pub sets: Vec<InputSetting>,
     /// Those of them that the device must not store.
@@ -456,6 +458,10 @@ impl InputService for Fake {
 
     fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
         self.0.lock().unwrap().connected.clone()
+    }
+
+    fn look_again(&self) {
+        self.0.lock().unwrap().looks += 1;
     }
 
     fn read(&self, id: DeviceId) -> Answer<()> {

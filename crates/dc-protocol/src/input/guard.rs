@@ -149,6 +149,19 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// A report of the short visit that one Corsair mouse is allowed on its own cable: only [`crate::corsair_visit`] makes those, and [`Self::new`] refuses every one of
+    /// them. The owner allowed it for this mouse and one headset on 2026-12-29.
+    ///
+    /// # Errors
+    /// [`Refused`] for a report to the headset.
+    pub fn of_corsair_visit(frame: &crate::corsair_visit::Frame) -> Result<Self, Refused> {
+        let listed = corsair::cable::visited(frame.bytes()).ok_or(Refused)?;
+        Ok(Self {
+            bytes: frame.bytes().to_vec(),
+            listed,
+        })
+    }
+
     /// Whether the device stores nothing because of it: it only asks, or is a change in the form that is not stored
     /// ([`super::unstored`]). Only such ones are sent for a game or for the program in front.
     #[must_use]

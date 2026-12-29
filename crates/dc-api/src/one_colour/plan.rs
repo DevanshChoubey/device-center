@@ -7,6 +7,7 @@ use dc_protocol::input::settings::nearest_hue;
 
 use super::kept::{Before, Kept, Whose};
 use super::words;
+use crate::headsets::SpecialMode;
 use crate::input_devices::{
     Colour, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight, Light,
     LightEffect, LightZone, Limits, Offer, ToldLights,
@@ -515,7 +516,10 @@ pub fn has_light(device: &InputSnapshot) -> bool {
         ToldLights::Cannot(_) => false,
         ToldLights::No => true,
     };
-    told && device.state == InputState::On
+    // One that takes a change only in a special mode is changed by hand only.
+    device.special == SpecialMode::Never
+        && told
+        && device.state == InputState::On
         && match &device.settings {
             Some(settings) if !settings.offers.is_empty() => settings.offers.iter().any(of),
             Some(_) | None => device.known_lit,
@@ -572,6 +576,9 @@ fn told(device: &InputSnapshot, wish: Wish) -> Option<Plan> {
 pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     if let Some(why) = away(&device.state) {
         return Plan::LeftOut(why.to_owned());
+    }
+    if device.special != SpecialMode::Never {
+        return Plan::LeftOut(words::BY_HAND.to_owned());
     }
     if let Some(told) = told(device, wish) {
         return told;

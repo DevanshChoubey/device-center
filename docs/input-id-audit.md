@@ -1584,6 +1584,19 @@ All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
 A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
 product id names it.
 
+### By its own cable
+
+| USB id | Model | Interface | Sources |
+| --- | --- | --- | --- |
+| 1B4C | Ironclaw RGB Wireless | 1, usage FF42:0001, 64 bytes | O 4bf0a06 (`src/devices/devices.go` L868: interface 1, 64 bytes), K (`usb.h` L167), P ef29e64 (`captures/corsair-ironclaw-rgb-wireless/README.md`; real: it answers on FF42:01, firmware 5.1.135) |
+
+- **What else its interface sends is in no source.** Its receiver and a sister on its cable (2B22) have nothing but the maker's page on interface 1 (P, `captures/`); its own descriptor was not
+  captured. So no rule for Linux comes with Device Center, and Linux and macOS open it only when its descriptor shows the maker's page alone. `KEYS_NOT_KNOWN` says so on the page. An owner's report from "Check my device" could change it.
+- **Asked** as `08 02 PP`: `12` (which mouse it is), `01`, `02`, `21`, `22` as below, `4F` the stage in use (P, two real mice) and `1F` the stages that are on (the number: the settings that iCUE wrote to this mouse, P `wired-dpi-save.hex`,
+  and K `bragi_proto.h` L26). Whether it answers `1F` in its own mode is not known: without an answer, or when the stage in use is not in the list, the stage is only shown.
+- **Its battery is not asked for:** it is reported to say 100 percent whatever its charge (H 633).
+- **Changed:** brightness (`02`) and the stage in use (`4F`), in the short visit described below. The resolution now is only shown: it goes back when the visit ends (P). Not tried with Device Center on a real one.
+
 ### Commands
 
 `TT 02 PP`, zeros. `TT` 08 is the receiver, 09 the device in its first place. The answer is `SS 02 ST v0 v1`: who
@@ -1613,12 +1626,12 @@ does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wire
 **Why nothing is changed:** two sources agree on the writes, but the rule at the top does not open them, because they are known not to work
 as the device is: every write a source shows is made in software mode, in which the device no longer
 behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
-refused a write with status 3 (I 29-30). The mode is never switched; whether it may be is the owner's decision. It would open the report
+refused a write with status 3 (I 29-30). The mode is not switched on these; whether it may be is the owner's decision. It would open the report
 rate (`01`), brightness (`02`), DPI and its stages (`21`, `22`), sleep (`0E`, `37`, one origin so far), lights, and the buttons and keys, which
 the program would then have to play itself for as long as the mode lasts.
 
 **One mouse is allowed a short visit in that mode (owner, 2026-12-29): the Ironclaw RGB Wireless by its cable, 1B4C.** Asked by the coordinator: "Should I allow this short visit to Corsair's special mode, only for the Ironclaw RGB Wireless and the Virtuoso XT?" The answer, word for word: "Allow for these two".
-Brightness and the stage in use, one change in each visit; the note about the way back is on disk first, and the value counts only when it is read again in mode 1 (`dc-protocol/src/corsair_visit.rs`; the app does not use it yet). Closed on it: the report rate, because a change makes the mouse leave
+Brightness and the stage in use, one change in each visit; the note about the way back is on disk first, and the value counts only when it is read again in mode 1 (`dc-protocol/src/corsair_visit.rs`, `dc-api/src/corsair_visits.rs`, `dc-api/src/input_devices/visits.rs`). Closed on it: the report rate, because a change makes the mouse leave
 USB in the middle of the visit; lift-off, because nobody has explained its numbers on this mouse; its receivers 1B66 and 1BDC, because nobody tried a change through them (OpenMouse mouse-protocol ef29e64, `captures/corsair-ironclaw-rgb-wireless/README.md` L29-L55). Every other id stays refused.
 
 Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
@@ -1647,8 +1660,7 @@ reads above.
 - **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
   (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
 - **Places 2 to 7** of a receiver: no record of a real device in one on these four.
-- **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
-  cables have one origin or no record from a real device.
+- **Other cables** than that of the Ironclaw RGB Wireless: they have one origin or no record from a real device.
 - **Other receivers** (1BDC, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.

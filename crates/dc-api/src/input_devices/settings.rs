@@ -122,7 +122,7 @@ pub(super) enum Lasts {
 }
 
 /// Why a change is not made when the device must not store it.
-const STORES: &str = "the device may store this, so it is changed by hand only";
+pub(super) const STORES: &str = "the device may store this, so it is changed by hand only";
 
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
@@ -337,7 +337,11 @@ pub(super) fn reason(why: &str) -> Text {
 }
 
 /// Whether `setting` can be asked for, from what the device offers.
-fn allowed(offers: &[Offer], setting: &InputSetting, model: &Model) -> Result<(), ApiError> {
+pub(super) fn allowed(
+    offers: &[Offer],
+    setting: &InputSetting,
+    model: &Model,
+) -> Result<(), ApiError> {
     let field = setting.field();
     let offer = offers
         .iter()
@@ -655,6 +659,9 @@ impl Worker {
     ) -> Result<WriteOutcome, ApiError> {
         let shared = Arc::clone(&self.shared);
         shared.no_other_trial_on(id)?;
+        if self.needs_a_visit(id) {
+            return self.set_in_visit(id, setting, lasts, note);
+        }
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -667,8 +674,7 @@ impl Worker {
         let _turn = has_macros
             .then(|| shared.turn_if_there_is_one())
             .transpose()?;
-        let fresh = |r: &Read| r.at.elapsed() < desk.dialogs.fresh;
-        if !known.read.get(&slot).is_some_and(fresh) {
+        if !known.read.get(&slot).is_some_and(|r| r.is_fresh(&desk)) {
             desk.read(known, slot)?;
         }
         desk.change(known, slot, setting, lasts, note)
@@ -981,7 +987,7 @@ impl Desk<'_> {
 
     /// The change to `setting`, as the device puts it, has ended, and the device said that it has `value`, or did not
     /// say. `refused`: it was not written, for this reason.
-    fn settle(
+    pub(super) fn settle(
         &self,
         known: &mut Known,
         slot: u8,
@@ -1017,6 +1023,15 @@ impl Desk<'_> {
 }
 
 impl Read {
+    /// Whether a change may be built on it.
+    pub(super) fn is_fresh(&self, desk: &Desk<'_>) -> bool {
+        self.at.elapsed() < desk.dialogs.fresh
+    }
+
+    pub(super) fn offers(&self) -> &[Offer] {
+        &self.settings.offers
+    }
+
     fn value(&self, field: InputField) -> Option<InputSetting> {
         let mut values = self.settings.values.iter().rev();
         let (_, value) = values.find(|(f, _)| *f == field)?;

@@ -32,7 +32,7 @@ use crate::session::reading::update;
 
 mod service;
 mod session;
-mod special;
+pub(crate) mod special;
 mod trials;
 mod unread;
 
@@ -540,7 +540,7 @@ impl HeadsetSnapshot {
                 "This headset takes a change only in a special mode of Corsair's, for a moment. You hear a short pop, and its lights and \
                  buttons may pause. Others have changed these settings on this model, but nobody has yet with Device Center.",
             ),
-            SpecialMode::Owed => Some(
+            SpecialMode::Owed | SpecialMode::StillOwed => Some(
                 "It may still be in Corsair's special mode. Turn it off and on again if its buttons or lights behave oddly.",
             ),
             SpecialMode::Back => {

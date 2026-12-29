@@ -653,7 +653,7 @@ impl<'a> Told<'a> {
             }
             (
                 Some(KeyWrite::NotConfirmed { .. } | KeyWrite::OtherChanged { .. }) | None,
-                Ask::Nothing | Ask::Busy | Ask::Ended(..),
+                Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Ended(..),
             ) => match macros {
                 MacroState::Waiting(MacroAsk::Give(position, _)) => {
                     Some(KeyRequest::Macro(*position))
@@ -699,7 +699,7 @@ impl<'a> Told<'a> {
             line: match ask {
                 Ask::Waiting(_) => WriteLine::Waiting("Keeping your choice\u{2026}".to_owned()),
                 Ask::Ended(_, Err(error)) => WriteLine::Refused(refusal(error)),
-                Ask::Nothing | Ask::Busy | Ask::Ended(_, Ok(_)) => WriteLine::None,
+                Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Ended(_, Ok(_)) => WriteLine::None,
             },
         })
     }
@@ -1148,6 +1148,7 @@ impl<'a> Told<'a> {
             (
                 Ask::Nothing
                 | Ask::Busy
+                | Ask::Choosing(_)
                 | Ask::Waiting(_)
                 | Ask::Ended(_, Ok(WriteOutcome::Confirmed)),
                 Some(KeyWrite::Pending { .. }) | None,

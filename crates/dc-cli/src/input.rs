@@ -559,6 +559,9 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
         if let Some(text) = device.through_helper() {
             say(text)?;
         }
+        if let Some(text) = device.about_its_special_mode() {
+            say(text)?;
+        }
         if let Some(text) = device.settings_not_tried() {
             say(&text)?;
         }
@@ -629,6 +632,11 @@ fn set(
                 WriteOutcome::NotConfirmed => {
                     if !json {
                         say(&not_confirmed(&device, field))?;
+                        if let Some(more) = device.about_its_special_mode()
+                            && !device.special.takes_a_change()
+                        {
+                            say(more)?;
+                        }
                     }
                     Ok(NOT_CONFIRMED)
                 }

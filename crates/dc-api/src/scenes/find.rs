@@ -780,7 +780,8 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
 /// ([`crate::input_devices::InputDevices::read_settings`]).
 #[must_use]
 pub(super) fn of_input(s: &InputSnapshot) -> Vec<Found> {
-    if s.state != InputState::On {
+    // The same as of a headset.
+    if s.state != InputState::On || s.special != SpecialMode::Never {
         return Vec::new();
     }
     let mut list = s.settings.as_ref().map_or_else(Vec::new, settings);

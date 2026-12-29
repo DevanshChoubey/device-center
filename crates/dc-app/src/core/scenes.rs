@@ -43,7 +43,7 @@ pub(super) fn stands<S: PartialEq>(
 ) -> Option<Result<WriteOutcome, ApiError>> {
     use crate::view::input::Ask;
     match ask {
-        Ask::Waiting(_) | Ask::Busy => None,
+        Ask::Choosing(_) | Ask::Waiting(_) | Ask::Busy => None,
         Ask::Ended(what, answer) if *what == sent => Some((*answer).clone()),
         // Its device went while it waited, and the answer with it.
         Ask::Ended(..) | Ask::Nothing => Some(Ok(WriteOutcome::NotConfirmed)),

@@ -88,6 +88,7 @@ impl Known {
                 only_ours,
                 battery_from_system: self.system_battery,
                 known_lit: false,
+                special: self.special,
                 told_lights: if dc_protocol::input::unread::only_told(interface.model) {
                     super::ToldLights::NotLooked
                 } else {

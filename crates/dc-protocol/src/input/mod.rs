@@ -323,12 +323,12 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
 pub fn no_battery(model: &Model) -> Option<&'static str> {
     match (model.family, model.plug) {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
-        (Family::RongYuan, Plug::Receiver | Plug::Bluetooth)
+        (Family::Corsair, Plug::Cable) => Some(corsair::cable::NO_BATTERY),
+        (Family::RongYuan | Family::Corsair, Plug::Receiver | Plug::Bluetooth)
         | (
             Family::Razer
             | Family::Logitech
             | Family::SteelSeries
-            | Family::Corsair
             | Family::CorsairNxp
             | Family::Via
             | Family::Atk
@@ -384,13 +384,13 @@ pub fn sends_keys_too(model: &Model) -> bool {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
         Family::SteelSeries => steelseries::keys_not_known(model),
+        Family::Corsair => corsair::cable::is(model),
         Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
         | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
-        | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
         | Family::Lamzu
@@ -441,6 +441,7 @@ pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
         Family::SteelSeries => steelseries::keys_not_known(model),
+        Family::Corsair => corsair::cable::is(model),
         Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo => rapoo::keys_not_known(model),
         // No source lists every collection of the interface.
@@ -451,7 +452,6 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
-        | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
         | Family::Lamzu
@@ -600,6 +600,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
         Family::Logitech => Box::new(logitech::Battery::new(model)),
         Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair if corsair::cable::is(model) => Box::new(corsair::cable::Present::new()),
         Family::Corsair => Box::new(corsair::Battery::new(model)),
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),

@@ -16,6 +16,7 @@ use dc_protocol::corsair_visit::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::headsets::SpecialMode;
 use crate::input_devices::whole;
 
 const FILE: &str = "corsair-visits.json";
@@ -266,6 +267,54 @@ pub(crate) fn run<W: Wire>(
                 });
             }
         }
+    }
+}
+
+/// Sends the way back when it is owed, and says where the device stands afterwards. `open` opens its interface; `before` is where it stood.
+pub(crate) fn settle<W: Wire>(
+    before: SpecialMode,
+    with: With<'_>,
+    open: impl FnOnce() -> Option<W>,
+) -> SpecialMode {
+    if !with.notes.have_a_place() {
+        return SpecialMode::NoNote;
+    }
+    let owed = match before {
+        SpecialMode::StillOwed => SpecialMode::StillOwed,
+        SpecialMode::Never
+        | SpecialMode::Before
+        | SpecialMode::Owed
+        | SpecialMode::Back
+        | SpecialMode::AnotherProgram
+        | SpecialMode::JustWoke
+        | SpecialMode::NoNote => SpecialMode::Owed,
+    };
+    match with.notes.owes(with.device, with.serial, with.now) {
+        Err(_) => SpecialMode::NoNote,
+        Ok(false) => match before {
+            SpecialMode::AnotherProgram => {
+                let asked = open().map(|mut wire| is_in_its_own_mode(&mut wire, with.device));
+                if matches!(asked, Some(Ok(Some(true)))) {
+                    SpecialMode::Before
+                } else {
+                    before
+                }
+            }
+            // The half minute after waking up ends with the clock (`SpecialMode::after_waking`).
+            SpecialMode::Back | SpecialMode::JustWoke => before,
+            SpecialMode::Never
+            | SpecialMode::Before
+            | SpecialMode::Owed
+            | SpecialMode::StillOwed
+            | SpecialMode::NoNote => SpecialMode::Before,
+        },
+        Ok(true) => match open().map(|mut wire| run(Visit::way_back(with.device), &mut wire, with))
+        {
+            Some(Ok(ended)) if ended.end == End::Back => SpecialMode::Back,
+            // Another Device Center makes its visit now: the note is that one's.
+            Some(Err(NotNow::Busy)) => before,
+            Some(Ok(_) | Err(NotNow::NoPlace)) | None => owed,
+        },
     }
 }
 

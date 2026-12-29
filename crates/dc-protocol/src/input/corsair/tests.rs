@@ -41,6 +41,7 @@ fn play(product: u16, answers: &[Vec<u8>]) -> (Found, Vec<u8>) {
     (found[0].clone(), asked)
 }
 
+mod cable;
 mod settings;
 
 #[test]

@@ -469,7 +469,7 @@ fn special_banner(s: &HeadsetSnapshot) -> Option<Banner> {
             "This headset takes a change only in a special mode of Corsair's. Device Center switches it on, makes the one change, and \
              switches it off again. You hear a short pop, and its lights and buttons may pause for that moment.",
         ),
-        SpecialMode::Owed => (
+        SpecialMode::Owed | SpecialMode::StillOwed => (
             true,
             format!("{name} may still be in Corsair's special mode."),
             "Turn it off and on again if its buttons or lights behave oddly. Device Center keeps trying to switch the mode off.",
@@ -501,7 +501,7 @@ fn special_banner(s: &HeadsetSnapshot) -> Option<Banner> {
 /// Whether the banner has the button that sends the way back again.
 #[must_use]
 pub fn can_try_now(s: &HeadsetSnapshot) -> bool {
-    s.state == HeadsetState::On && s.special == SpecialMode::Owed
+    s.state == HeadsetState::On && matches!(s.special, SpecialMode::Owed | SpecialMode::StillOwed)
 }
 
 // ---- The settings
@@ -1512,6 +1512,7 @@ impl Rows<'_> {
                         words(value)
                     ),
                     SpecialMode::Owed
+                    | SpecialMode::StillOwed
                     | SpecialMode::AnotherProgram
                     | SpecialMode::JustWoke
                     | SpecialMode::NoNote => {

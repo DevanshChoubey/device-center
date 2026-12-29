@@ -6,7 +6,7 @@
 //! another program can share the interface, so the level is read until two readings agree.
 //!
 //! A receiver can hold any device, so the device is asked for its own product id before it is named. Only the
-//! first place is read. The mode is never switched. Charging was not seen through these receivers, so it is
+//! first place is read. The mode is never switched, but for a short visit to one mouse on its own cable ([`cable`]). Charging was not seen through these receivers, so it is
 //! not asked.
 //!
 //! Layout and sources: `docs/input-id-audit.md`.
@@ -92,6 +92,7 @@ pub static MODELS: &[Model] = &[
     receiver(0x2B00, Kind::Mouse),
     // Sold with the K57 RGB Wireless.
     receiver(0x1B62, Kind::Keyboard),
+    cable::MODEL,
 ];
 
 macro_rules! ckb {
@@ -118,6 +119,9 @@ macro_rules! ironclaw {
         "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-ironclaw-rgb-wireless/README.md?plain=1#L13-L30"
     };
 }
+
+// Below the macros it uses.
+pub mod cable;
 
 const fn sent(property: u8, name: &'static str, real: &'static str, second: &'static str) -> Sent {
     Sent {
@@ -188,15 +192,18 @@ pub static SENT: &[Sent] = &[
     ),
 ];
 
-/// Asks the device in a receiver's first place for its settings.
+/// Asks the device in a receiver's first place for its settings, or the one at the end of the cable.
 #[must_use]
-pub fn read_settings() -> Box<dyn Dialog> {
-    Box::new(Read::new())
+pub fn read_settings(model: &Model) -> Box<dyn Dialog> {
+    Box::new(Read::new(cable::is(model)))
 }
 
 /// The report that reads `property`, with its number in front.
 fn packet(property: u8) -> Vec<u8> {
-    let target = if property == LINKS { RECEIVER } else { FIRST };
+    packet_to(if property == LINKS { RECEIVER } else { FIRST }, property)
+}
+
+fn packet_to(target: u8, property: u8) -> Vec<u8> {
     let mut report = vec![0, target, GET, property];
     report.resize(REPORT + 1, 0);
     report
@@ -209,7 +216,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     if !SENT.iter().any(|s| s.command == number(property)) {
         return None;
     }
-    (bytes == packet(property)).then_some(number(property))
+    // The mouse on its own cable has the address of a receiver there; only it is asked these by that address.
+    let known = bytes == packet(property) || cable::is_question(bytes);
+    known.then_some(number(property))
 }
 
 /// An answer from the target that was asked.

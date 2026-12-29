@@ -800,3 +800,41 @@ fn one_mouse_on_its_cable_and_its_receiver_is_asked_about() {
     );
     assert_eq!(lights_all(START, &["put-back"]).0, 1, "nothing is left");
 }
+
+/// The Ironclaw RGB Wireless by its cable: a question for `number`, and `value` as the answer. Synthetic.
+fn corsair(number: u8, value: u16) -> String {
+    let [low, high] = value.to_le_bytes();
+    format!("out 00 08 02 {number:02x} 00*61\nin 00 00 02 00 {low:02x} {high:02x} 00*59\n")
+}
+
+#[test]
+fn a_mouse_with_a_special_mode_says_what_a_change_does_and_is_sent_nothing_without_a_note() {
+    let asked = [
+        (1, 4),
+        (2, 1000),
+        (0x21, 1600),
+        (0x22, 1600),
+        (0x4F, 1),
+        (0x1F, 7),
+    ];
+    let settings: String = asked.map(|(n, v)| corsair(n, v).repeat(2)).concat();
+    let recording = format!(
+        "no waits\ndevice 1b1c 1b4c\n{}{settings}",
+        corsair(0x12, 0x1B4C)
+    );
+    let name = "Corsair Ironclaw RGB Wireless";
+    let (code, out, err) = dcx(&recording, &["status", name]);
+    assert_eq!(code, 0, "{out}{err}");
+    for text in [
+        "Stage in use",
+        "a change makes this mouse leave the computer",
+        "This mouse takes a change only in a special mode of Corsair's",
+        "nobody has yet with Device Center",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+    // A recording has no folder for the note.
+    let (code, out, err) = dcx(&recording, &["set", name, "more", "stage", "3"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("save a note"), "{err}");
+}

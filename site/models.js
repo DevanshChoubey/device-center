@@ -253,7 +253,7 @@ window.siteModels = [
 ["Corsair","HS80 MAX Wireless","shown","Windows; Linux only with access you give yourself"],
 ["Corsair","HS80 RGB Wireless","shown","Linux and Windows"],
 ["Corsair","Ironclaw RGB","change"],
-["Corsair","Ironclaw RGB Wireless","shown"],
+["Corsair","Ironclaw RGB Wireless","change","Changes only by its cable; there Linux only with access you give yourself"],
 ["Corsair","K57 RGB Wireless","shown"],
 ["Corsair","M65 RGB Ultra Wireless","shown"],
 ["Corsair","Nightsword RGB","change"],

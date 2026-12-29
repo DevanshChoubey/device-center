@@ -8,6 +8,8 @@ use crate::input_devices::{InputField, InputSetting, LightEffect, LightZone};
 use crate::scenes::{Item, value};
 
 pub(super) const NO_LIGHT: &str = "Has no light that Device Center can set";
+/// Of one that takes a change only in a special mode.
+pub(super) const BY_HAND: &str = "Is changed by hand only, on its page";
 pub(super) const HAS_IT: &str = "Has this colour already. Nothing is sent";
 pub(super) const IS_DARK: &str = "Is dark already. Nothing is sent";
 pub(super) const NO_COLOUR: &str = "Has only brightness, no colour from here";

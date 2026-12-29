@@ -590,19 +590,7 @@ impl Worker {
         let woke = self.wakes.just_now(at);
         for known in self.known.values_mut() {
             let special = &mut known.snapshot.special;
-            *special = match *special {
-                SpecialMode::Before | SpecialMode::Back | SpecialMode::AnotherProgram if woke => {
-                    SpecialMode::JustWoke
-                }
-                SpecialMode::JustWoke if !woke => SpecialMode::Before,
-                same @ (SpecialMode::Never
-                | SpecialMode::Before
-                | SpecialMode::Back
-                | SpecialMode::AnotherProgram
-                | SpecialMode::JustWoke
-                | SpecialMode::Owed
-                | SpecialMode::NoNote) => same,
-            };
+            *special = special.after_waking(woke);
         }
     }
 
@@ -645,7 +633,7 @@ impl Worker {
         self.shared.publish(&known.snapshot);
         let reason = match special {
             _ if woke => WOKE,
-            SpecialMode::Owed => OWED,
+            SpecialMode::Owed | SpecialMode::StillOwed => OWED,
             SpecialMode::NoNote => super::special::NO_NOTE,
             SpecialMode::Never
             | SpecialMode::Before

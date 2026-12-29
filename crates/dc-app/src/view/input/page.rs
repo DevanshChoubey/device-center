@@ -1,5 +1,6 @@
 //! The settings part of the page of a mouse or keyboard, as plain data.
 
+use dc_api::headsets::SpecialMode;
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
@@ -13,7 +14,7 @@ use super::rows::{
     self, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch, WHITE,
     ZoneLights,
 };
-use super::{Ask, ReadEnd, name, settings_read, word};
+use super::{Ask, ReadEnd, name, settings_read, visit, word};
 use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -124,7 +125,8 @@ pub fn page(
         word: it,
         by_cable_only: by_cable_only(s),
         on,
-        enabled: !old && !waits,
+        enabled: !old && !waits && s.special.takes_a_change(),
+        special: s.special,
     };
     if let Some(number) = unread_profile(settings) {
         let mut rest = without_settings(s, read);
@@ -143,6 +145,7 @@ pub fn page(
         footnote: match settings_read(s) {
             Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
             Some(_) | None if old => note,
+            Some(_) | None if s.special != SpecialMode::Never => visit::FOOT.to_owned(),
             Some(_) | None => {
                 let all = format!("Every setting shows what the {it} last confirmed.");
                 let all = with(all, s.settings_not_tried());
@@ -362,8 +365,9 @@ struct Rows<'a> {
     /// It has no battery.
     by_cable_only: bool,
     on: bool,
-    /// It is on, its values are current and nothing waits.
+    /// It is on, its values are current, nothing waits, and it takes a change now.
     enabled: bool,
+    special: SpecialMode,
 }
 
 /// Under the switches of the sensor.
@@ -419,8 +423,9 @@ const RIPPLE_CONTROL: &str =
 /// Under "Shift DPI".
 const DPI_SHIFT: &str = "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held";
 /// The rows about the resolution, in their order.
-const RESOLUTION: [InputField; 6] = [
+const RESOLUTION: [InputField; 7] = [
     InputField::Dpi,
+    InputField::More(More::StageInUse),
     InputField::DpiStages,
     InputField::StageColours,
     InputField::DpiShift,
@@ -486,6 +491,11 @@ impl Rows<'_> {
         self.settings.offers.iter().find(|o| o.field == field)
     }
 
+    /// Whether a change of it is a visit in its special mode.
+    fn visits(&self) -> bool {
+        self.special != SpecialMode::Never
+    }
+
     fn has(&self, field: InputField) -> bool {
         self.offer(field).is_some()
     }
@@ -532,6 +542,7 @@ impl Rows<'_> {
             self.has(InputField::SleepAfter) || self.has(InputField::PerformanceMode),
         ) {
             (true, true) => "Connection and power",
+            (true, false) if self.visits() => "Polling rate",
             (true, false) => "Connection",
             (false, _) => "Power",
         };
@@ -593,7 +604,15 @@ impl Rows<'_> {
         let profiles = self.profiles();
         let profiles = (!profiles.rows.is_empty()).then_some(profiles);
         let others = groups.into_iter().filter_map(group);
-        profiles.into_iter().chain(others).collect()
+        self.in_order(profiles.into_iter().chain(others).collect())
+    }
+
+    /// As the page with the special mode was drawn: what cannot be changed beside the DPI, the light below.
+    fn in_order(&self, mut groups: Vec<InputGroup>) -> Vec<InputGroup> {
+        if self.visits() {
+            groups.sort_by_key(|g| g.title == "Lighting");
+        }
+        groups
     }
 
     // ---- The profile
@@ -913,12 +932,14 @@ impl Rows<'_> {
         };
         let sub = match (&offer.read_only, &value) {
             (_, None) if offer.read_only.is_some() || !choosable => self.why(field),
+            // Nothing more is to be said of the DPI beside the stage in use.
+            (Some(_), _) if self.visits() && field == InputField::Dpi => String::new(),
             (Some(why), _) => sentence(why),
             (None, _) => return None,
         };
         Some(InputRow::Kit(Row::Value(Value {
             title: title.to_owned(),
-            sub: Some(sub),
+            sub: Some(sub).filter(|sub| !sub.is_empty()),
             value,
         })))
     }
@@ -945,7 +966,9 @@ impl Rows<'_> {
         let waits = match (state, self.ask) {
             (Some(WriteState::Pending { requested, .. }), _) => Some(requested.clone()),
             (_, Ask::Waiting(asked)) if asked.field() == field => Some(asked.clone()),
-            (_, Ask::Nothing | Ask::Busy | Ask::Waiting(_) | Ask::Ended(..)) => None,
+            (_, Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Waiting(_) | Ask::Ended(..)) => {
+                None
+            }
         };
         let stand = |line, retry: Option<InputSetting>| Stand {
             shown: shown.clone(),
@@ -959,12 +982,18 @@ impl Rows<'_> {
             } else {
                 format!(" {}", say(value))
             };
-            let text = format!("Waiting for {name} to confirm{what}\u{2026}");
+            let text = if self.visits() {
+                format!(
+                    "Waiting for {name} to confirm{what}, and to be back in its own mode\u{2026}"
+                )
+            } else {
+                format!("Waiting for {name} to confirm{what}\u{2026}")
+            };
             return stand(WriteLine::Waiting(text), None);
         }
         let ended = match self.ask {
             Ask::Ended(asked, answer) if asked.field() == field => Some((asked, answer)),
-            Ask::Nothing | Ask::Busy | Ask::Waiting(_) | Ask::Ended(..) => None,
+            Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Waiting(_) | Ask::Ended(..) => None,
         };
         if let Some((_, Err(error))) = ended {
             return stand(WriteLine::Refused(refusal(error)), None);
@@ -977,7 +1006,7 @@ impl Rows<'_> {
         let Some(requested) = failed else {
             return stand(WriteLine::None, None);
         };
-        let what = if names == Names::All {
+        let what = if names == Names::All || self.visits() {
             say(requested)
         } else {
             "the change".to_owned()
@@ -985,7 +1014,12 @@ impl Rows<'_> {
         let still = shown.as_ref().map_or_else(String::new, |now| {
             format!(" Still {}.", rows::difference(now, requested))
         });
-        let text = format!("{name} did not confirm {what}.{still}");
+        let back = if self.visits() && visit::is_back(self.special) {
+            " It is back in its own mode."
+        } else {
+            ""
+        };
+        let text = format!("{name} did not confirm {what}.{still}{back}");
         stand(WriteLine::NotConfirmed { text }, Some(requested.clone()))
     }
 
@@ -1095,12 +1129,19 @@ impl Rows<'_> {
         targets: Vec<InputSetting>,
     ) -> InputRow {
         let stand = self.stand(field, Names::Waiting);
-        let value = stand.shown.as_ref().and_then(number_of).unwrap_or(0);
+        // Where it was dragged to, until it rests.
+        let at = match self.ask {
+            Ask::Choosing(chosen) if chosen.field() == field => Some(chosen),
+            Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Waiting(_) | Ask::Ended(..) => {
+                stand.shown.as_ref()
+            }
+        };
+        let value = at.and_then(number_of).unwrap_or(0);
         InputRow::Kit(Row::Slider(Slider {
             title,
             sub: self.sub(field),
             value: i32::from(value),
-            words: stand.shown.as_ref().map_or_else(String::new, rows::words),
+            words: at.map_or_else(String::new, rows::words),
             range,
             enabled: self.enabled,
             notes: Vec::new(),

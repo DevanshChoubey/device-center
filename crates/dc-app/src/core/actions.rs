@@ -266,7 +266,7 @@ impl AppCore {
             return true;
         }
         match self.input_devices.ask_keys(place.device).change {
-            Ask::Waiting(_) | Ask::Busy => return false,
+            Ask::Choosing(_) | Ask::Waiting(_) | Ask::Busy => return false,
             Ask::Ended(requested, Ok(WriteOutcome::Confirmed)) if *requested == wanted => {
                 let left = places.iter().skip(1).cloned().collect();
                 self.actions.deleting = Deleting::PutsBack(left);

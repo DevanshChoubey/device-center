@@ -141,7 +141,7 @@ impl Told<'_> {
         });
         let asked = match self.ask {
             Ask::Ended(requested, _) => Some(*requested),
-            Ask::Nothing | Ask::Busy | Ask::Waiting(_) => None,
+            Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Waiting(_) => None,
         };
         self.waits.or(asked).or(kept)
     }

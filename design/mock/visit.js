@@ -21,8 +21,8 @@ const VIS = (() => {
     return `${fr("Brightness", d.id === HEAD ? "Of the light on the headset" : "", `<span class="row-value">${v}%</span>`)}<div class="slider-row"><input type="range" min="0" max="100" value="${v}" aria-label="Brightness" aria-valuetext="${v}%" ${off ? "disabled" : ""}></div>${line(d)}`; };
   const chips = (title, sub, all, on) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div><div class="f-pick"><span class="chips" role="group" aria-label="${title}">${all.map(t => `<button class="chip" aria-pressed="${t === on}" ${locked() || at() === "during" ? "disabled" : ""}>${t}</button>`).join("")}</span></div>`;
   const val = t => `<span class="row-value">${t}</span>`;
-  const mouse = d => `${fgrp("DPI", [fr("DPI now", "", val("1600")), chips("Stage in use", "The stages themselves are set in Corsair's app", ["1", "2", "3"], "2")])}
-    ${fgrp("Polling rate", [fr("Polling rate", "Only shown: a change makes this mouse leave the computer in the middle of the special mode", val("1000 a second"))])}
+  const mouse = d => `${fgrp("DPI", [fr("DPI now", "", val("1600 DPI")), chips("Stage in use", "The stages themselves are set in Corsair's app", ["1", "2", "3"], "2")])}
+    ${fgrp("Polling rate", [fr("Polling rate", "Only shown: a change makes this mouse leave the computer in the middle of the special mode.", val("1000 a second"))])}
     ${fgrp("Lighting", [bright(d)])}`;
   const head = d => `${fgrp("Microphone", [fr("Hear your own voice", "Also called sidetone or microphone monitoring", val("30 of 100")) + `<div class="slider-row"><input type="range" min="0" max="100" value="30" aria-label="Hear your own voice" ${locked() || at() === "during" ? "disabled" : ""}></div>`])}
     ${fgrp("Lights", [bright(d)])}

@@ -15,6 +15,7 @@ mod rows;
 mod tests;
 pub mod trial;
 pub mod unread;
+pub mod visit;
 
 pub use keys::{
     ActionChip, BOTH, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE, DOES_TITLE,
@@ -34,6 +35,7 @@ pub use rows::{
 use std::collections::BTreeMap;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
+use dc_api::headsets::SpecialMode;
 use dc_api::input_devices::{
     InputSetting, InputSettings, InputSnapshot, InputState, KEYS_NOT_KNOWN, LightTraits, NO_ACCESS,
     says_no_access,
@@ -71,6 +73,8 @@ pub type ReadEnd<'a> = Option<&'a Result<(), ApiError>>;
 pub enum Ask<'a, T = InputSetting> {
     /// Nothing, or its end no longer matters.
     Nothing,
+    /// It was chosen with a slider that may still move, and is not asked for yet.
+    Choosing(&'a T),
     /// This change was asked for and has no answer yet.
     Waiting(&'a T),
     /// This change ended so.
@@ -176,6 +180,7 @@ impl Shown {
             only_ours: false,
             battery_from_system: own.is_some(),
             known_lit: false,
+            special: SpecialMode::Never,
             told_lights: dc_api::input_devices::ToldLights::No,
             keys: None,
             stores_macros: false,

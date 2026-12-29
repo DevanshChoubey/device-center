@@ -322,6 +322,8 @@ fn other(now: &InputSetting) -> Option<InputSetting> {
             More::DimOnBattery => 60,
             More::TunedPresses | More::Dial if *value == 1 => 0,
             More::TunedPresses | More::Dial => 1,
+            // No Razer device has it.
+            More::StageInUse => return None,
         };
         Some(InputSetting::More(*more, value))
     } else {

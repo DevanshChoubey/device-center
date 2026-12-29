@@ -110,6 +110,9 @@ fn from_input(s: &InputSnapshot) -> Place {
         model: Some(name.clone()).filter(|m| valid_model(m)),
         name,
         away: match &s.state {
+            InputState::On if s.special != SpecialMode::Never => {
+                Some("is changed by hand only, on its page")
+            }
             InputState::On => None,
             InputState::NotReadYet => Some("has not been read yet"),
             InputState::Off => Some("is asleep, off or out of reach"),

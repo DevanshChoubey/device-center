@@ -10,6 +10,7 @@
 //! `dc_api::connected_inputs` lists every mouse and keyboard that is connected, also one that Device Center
 //! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
+mod choosing;
 mod extras;
 mod macros;
 mod told_lights;
@@ -81,6 +82,8 @@ pub trait InputService: Send {
     fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
     /// Takes a macro from the list that is not in the mouse. Nothing is sent, and its copy stays.
     fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
+    /// Asks every device again now.
+    fn look_again(&self) {}
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
@@ -180,6 +183,10 @@ impl Services {
 }
 
 impl InputService for Services {
+    fn look_again(&self) {
+        self.devices.refresh();
+    }
+
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.devices.snapshots()
     }
@@ -297,6 +304,10 @@ impl InputService for Services {
 }
 
 impl InputService for InputDevices {
+    fn look_again(&self) {
+        self.refresh();
+    }
+
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.snapshots()
     }
@@ -557,6 +568,8 @@ pub struct InputHub {
     /// Lights that are only told.
     told: told_lights::ToldDesk,
     extra: extras::ExtraDesk,
+    /// Chosen on a slider that may still move (`choosing.rs`).
+    choosing: BTreeMap<DeviceId, (InputSetting, Instant)>,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
@@ -791,6 +804,9 @@ impl InputHub {
         if self.macro_waits(id) {
             return Ask::Busy;
         }
+        if let (None, Some((setting, _))) = (self.asked.get(&id), self.choosing.get(&id)) {
+            return Ask::Choosing(setting);
+        }
         match (self.asked.get(&id), self.ended.get(&id)) {
             (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
             (Some((Change::Keys(_) | Change::Copy(_), _)), _) => Ask::Busy,
@@ -831,7 +847,9 @@ impl InputHub {
 
     /// Asks for a change of a setting. One at a time: nothing is sent while another waits.
     pub(crate) fn request(&mut self, id: DeviceId, setting: InputSetting) {
-        self.send(id, Change::Setting(setting));
+        if !self.chooses(id, &setting) {
+            self.send(id, Change::Setting(setting));
+        }
     }
 
     /// The same for a game or for the program in front: the device must not store it.
@@ -1030,6 +1048,7 @@ impl InputHub {
         let pending =
             |r: &Reading<WriteState<_>>| matches!(r.value(), Some(WriteState::Pending { .. }));
         !self.asked.is_empty()
+            || !self.choosing.is_empty()
             || self.macros.asked.is_some()
             || self
                 .list
@@ -1083,6 +1102,7 @@ impl InputHub {
             .filter_map(|(id, (_, answer))| Some((*id, answer()?)))
             .collect();
         let mut changed = !answered.is_empty();
+        changed |= self.send_chosen();
         changed |= self.poll_aside();
         // The devices of which another profile was chosen.
         let mut chosen = Vec::new();
@@ -1141,6 +1161,7 @@ impl InputHub {
                 .any(|s| s.peripheral.id == *id && s.state == InputState::On)
         };
         self.ended.retain(|id, _| on(id));
+        self.choosing.retain(|id, _| on(id));
         if self.putting_back.is_some() && self.put_back_dialog().is_none() {
             self.putting_back = None;
             changed = true;

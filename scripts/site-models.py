@@ -504,7 +504,12 @@ def corsair(root):
     in_code = dict(re.findall(r'0x([0-9A-F]{4}) => \("Corsair ([^"]+)"', read(root, f"{PROTOCOL}/input/corsair/products.rs")))
     if in_code != {row["Id"]: row["Name"] for row in products}:
         raise Unreadable(f"{AUDIT}, Corsair, Product ids: not the same as in input/corsair/products.rs")
-    out = [("Corsair", row["Name"], "shown", "") for row in products]
+    # One of them can be changed on its own cable.
+    cabled = {row["Model"] for row in table(section(text, "### By its own cable", AUDIT), ("USB id", "Model"), AUDIT)}
+    if not cabled <= {row["Name"] for row in products}:
+        raise Unreadable(f"{AUDIT}, Corsair, By its own cable: a mouse that is not in Product ids")
+    by_cable = f"Changes only by its cable; there Linux only {BY_HAND}"
+    out = [("Corsair", row["Name"], *(("change", by_cable) if row["Name"] in cabled else ("shown", ""))) for row in products]
     return out + [("Corsair", row["Model"], "change", "") for row in table(wired, ("USB id", "Model"), AUDIT)]
 
 

@@ -23,7 +23,9 @@ use dc_protocol::input::{Family, Model, Plug};
 use dc_transport::input::{InputBus, InputLink, Interface, system_input};
 
 use crate::check::Report;
-use crate::headsets::SystemEntryIds;
+use crate::corsair_visits::Notes;
+use crate::headsets::special::Wakes;
+use crate::headsets::{SpecialMode, SystemEntryIds};
 use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
@@ -113,6 +115,7 @@ mod told_lights;
 mod trials;
 mod turns;
 mod unread;
+mod visits;
 pub(crate) mod whole;
 mod words;
 
@@ -193,6 +196,8 @@ pub struct InputSnapshot {
     pub battery_from_system: bool,
     /// Whether it is known to have a light that can be set, before its settings were read.
     pub known_lit: bool,
+    /// What is known of Corsair's special mode, in which alone one mouse takes a change ([`Self::about_its_special_mode`]).
+    pub special: SpecialMode,
     /// Whether its lights can only be told, and never say what they show.
     pub told_lights: ToldLights,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
@@ -495,6 +500,8 @@ impl InputDevices {
             follow: None,
             trial: None,
             turn: None,
+            visits: begin.data_dir.map_or_else(Notes::default, Notes::within),
+            wakes: Wakes::default(),
         };
         #[cfg(any(test, feature = "testing"))]
         let (quick, patient) = (talk::QUICK.get(), talk::PATIENT.get());
@@ -711,6 +718,8 @@ struct Known {
     system_battery: bool,
     /// Which devices the system has here, where it says for certain.
     behind: Option<Vec<Behind>>,
+    /// [`InputSnapshot::special`].
+    special: SpecialMode,
 }
 
 /// A device that the system has behind an interface, with ids in place of what they are made from.
@@ -736,12 +745,16 @@ struct Worker {
     trial: Option<trials::Going>,
     /// The turn that the order that is done now holds, for a device that needs one (`turns.rs`).
     turn: Option<turns::Turn>,
+    /// The notes about a special mode that a device was not seen to leave.
+    visits: Notes,
+    wakes: Wakes,
 }
 
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
             self.end_late_trial();
+            self.look_at_the_clocks();
             self.rescan();
             self.ask_due(false);
             let rest = if self.open { RESCAN } else { POLL_OFF };
@@ -755,7 +768,7 @@ impl Worker {
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
-                    return self.end_trial();
+                    return self.end();
                 }
                 self.end_late_trial();
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
@@ -779,10 +792,15 @@ impl Worker {
                             break;
                         }
                     }
-                    Err(RecvTimeoutError::Disconnected) => return self.end_trial(),
+                    Err(RecvTimeoutError::Disconnected) => return self.end(),
                 }
             }
         }
+    }
+
+    fn end(&mut self) {
+        self.last_way_back();
+        self.end_trial();
     }
 
     /// Does one order. Whether to look at what is plugged in and at the batteries now.
@@ -893,11 +911,13 @@ impl Worker {
                     known.interface = interface;
                     known.plugged = true;
                     known.next = None;
+                    known.is_plugged_in_again();
                 }
             } else {
                 changed.push(interface.model);
                 self.forget_moved(interface.ids);
                 self.known.push(Known {
+                    special: Known::first_mode(interface.model),
                     interface,
                     plugged: true,
                     next: None,
@@ -984,7 +1004,9 @@ impl Worker {
                         continue;
                     }
                 };
+                known.settle_visit(&*self.bus, &self.clock, &self.shared.stop, &self.visits);
                 known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
+                known.next = known.look_again_in(known.next);
             }
             self.shared.publish(known);
         }
@@ -1009,6 +1031,7 @@ impl Shared {
         let model = known.interface.model;
         for snapshot in known.snapshots.values_mut() {
             let name = snapshot.peripheral.name.as_deref().unwrap_or_default();
+            snapshot.special = known.special;
             snapshot.known_lit = dc_protocol::input::settings::is_lit(model, name);
             let old = all.insert(snapshot.peripheral.id, snapshot.clone());
             news |= old.as_ref() != Some(&*snapshot);
@@ -1076,6 +1099,8 @@ mod tests_trials;
 mod tests_unread;
 #[cfg(test)]
 mod tests_via;
+#[cfg(test)]
+mod tests_visits;
 #[cfg(test)]
 mod tests_walk;
 #[cfg(test)]

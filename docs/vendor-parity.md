@@ -118,7 +118,7 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, brightness | high | read only on wireless devices; DPI steps changed on two older cabled mice; `protocol/input/corsair/mod.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
+| DPI, polling rate, brightness | high | read only on wireless devices; brightness and the DPI stage in use changed on the Ironclaw RGB Wireless by its cable, in a short visit in "software mode" (owner, 2026-12-29); DPI steps changed on two older cabled mice; `protocol/input/corsair/mod.rs`, `cable.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
 | Key assignments, macros, opening programs [CO1] | high | no; `protocol/input/corsair/never.rs` | app, partly device | the same |
 | Profiles for games and programs [CO1] | high | no | app | not built |
 | Lights: Murals from a picture, a film, sound or the screen [CO1] | high | no; `protocol/input/corsair/never.rs` | app; simple ones in the device | needs software mode |
@@ -126,7 +126,7 @@ search. So on Linux and Macs we compete with little.
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
 | FlashTap, Rapid Trigger, press depth | medium | no | device `?` | OpenLinkHub alone has them for the K70 PRO TKL, K70 MAX and Vanguard Pro 96, and only in software mode, which is never sent |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
-| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode |
+| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode; the Virtuoso XT is changed in a short visit there (sidetone, timer, brightness) |
 
 ### Wootility (magnetic keys)
 
@@ -495,7 +495,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 | 1 | Buttons, wheel and gestures of Logitech office mice and keyboards (MX and similar), also over Bluetooth and Unifying | Options+ | L | reading them over Bluetooth; a safe way on Unifying under Linux; taking a button over while we run (1B04) and playing the action ourselves |
 | 2 | Another profile for each program, by itself | G HUB, Options+, Synapse, GG, iCUE | L (M without Wayland) | our own profiles; knowing the program in front; choosing a stored profile and not writing the memory each time |
 | 3 | Macros that the device stores (macros, text and opening a program are there while the app runs, `docs/actions.md`), DPI and profile buttons | the same, Akko, VIA | L (S for DPI and profile buttons where the device has them) | a copy before stored macros are overwritten |
-| 4 | Corsair: change anything at all | iCUE | L | the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
+| 4 | Corsair: change anything at all | iCUE | L | allowed for two devices, for one change at a time (owner, 2026-12-29): the Ironclaw RGB Wireless by its cable and the Virtuoso XT. For the others the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
 | 5 | Lights: more effects, a colour for each key, effects on all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | L | one colour or off on all devices is built (`api/one_colour`, 2026-12-25), with the commands each page has; for live effects a rule for lights that cannot be read back |
 | 6 | Headphone equalizer that works everywhere: eleven Galaxy models, Soundcore, JBL, Jabra, Sennheiser, OPPO own bands | most headphone apps | M per brand; L for our own on Windows and macOS | recordings; or our sound correction, which today is Linux only |
 | 7 | Rapid Trigger, SOCD, DKS on magnetic keyboards | Akko, GG, Synapse, iCUE | M for Akko and MonsGeek; L for the others | Akko and MonsGeek: Rapid Trigger has its sources and can be built; for SOCD and DKS a real keyboard must show what they do. The others: two sources first |
@@ -758,7 +758,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Keys | 27 boards | (g) no list says where the keys are, or only that of a sister | the board's own map read once, and a picture of the keyboard | `docs/research/input/remapping.md` |
 | Keys | Akko 3098B and six more old boards | (e) the firmware drops the command | nothing | the same |
 | Pictures on the screen | MonsGeek, Akko | (e) can leave the screen without firmware | nothing | `input/rongyuan/never.rs` |
-| Any change | Corsair wireless ("Bragi") | (e) refused in hardware mode; software mode takes the buttons away | with no Corsair program running, send `09 01 02 00 2C 01` and note the status: 0 opens brightness and polling rate. Else the owner decides on software mode | `input/corsair/never.rs` |
+| Any change | Corsair wireless ("Bragi"), but the Ironclaw RGB Wireless by its cable | (e) refused in hardware mode; software mode takes the buttons away | with no Corsair program running, send `09 01 02 00 2C 01` and note the status: 0 opens brightness and polling rate. Else the owner decides on software mode | `input/corsair/never.rs` |
 | Lights | Corsair, older cabled mice | (g) every source takes the lights over first | nothing | the same |
 | Battery | Corsair M75, Scimitar SE, Sabre v3 Pro, VANGUARD 96 | (a) OpenLinkHub; each has users who confirm it | whether a user's record counts as the second source: the owner | [input-id-audit.md](input-id-audit.md) |
 | Any change | SteelSeries Aerox 3 and 5 Wireless, Prime Wireless, Prime Mini Wireless | (f) two sources agree on nine changes, nothing reads them | the owner: a "Send" button that shows no state (`docs/research/input/steelseries.md`) | `input/steelseries/models.rs` |

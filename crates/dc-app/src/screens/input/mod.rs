@@ -38,7 +38,7 @@ use crate::view::input::trial::{Open, TrialIntent, TrialRow};
 use crate::view::input::{self, Battery, InputGroup, InputPage, InputRow, KeysRead, Opened, Shown};
 use crate::view::kit::{Choice, Opt};
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::banner::{BannerButton, BannerKind, banner, banner_with_actions};
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
@@ -111,6 +111,7 @@ pub fn show(
         groups.extend(input::trial::trial_groups(device, &trials, closed));
     }
     let put_right = trial::banner(ui, core, Some(device), svgs, pal);
+    let put_right = special(ui, device, svgs, pal).or(put_right);
     let mut go = None;
     let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
     let (sent, write) = ui
@@ -140,6 +141,28 @@ pub fn show(
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
     let confirmed = dc_api::works::confirmed::of_input(device);
     super::check::check_group(ui, id, confirmed, svgs, pal).or(asked)
+}
+
+/// The banner about its special mode. Returns what its button asks for.
+fn special(ui: &mut Ui, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let note = input::visit::special_banner(device)?;
+    let kind = if note.warn {
+        BannerKind::Warn
+    } else {
+        BannerKind::Info
+    };
+    let again = [BannerButton {
+        label: "Try now",
+        kind: BtnKind::Plain,
+        name: None,
+    }];
+    let buttons = if input::visit::can_try_now(device) {
+        &again[..]
+    } else {
+        &[]
+    };
+    let (_, clicked) = banner_with_actions(ui, kind, &note.title, &note.text, buttons, svgs, pal);
+    clicked.map(|_| Intent::TryInputsNow)
 }
 
 /// The tone of the device, by its place in the sidebar, and what else the drawing of its pages needs.

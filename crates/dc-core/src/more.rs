@@ -11,6 +11,8 @@ pub enum More {
     TunedPresses,
     /// What the dial of a keyboard does.
     Dial,
+    /// Which of the DPI stages a mouse uses, counted from 0. Only of one whose stages themselves are not known here.
+    StageInUse,
 }
 
 /// What the values of a setting are.
@@ -37,9 +39,17 @@ const DIAL: &[(&str, &str)] = &[
     ("scroll-sideways", "Scroll sideways"),
 ];
 
+/// The stages of a mouse, by their number.
+const STAGES: &[(&str, &str)] = &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")];
+
 impl More {
     /// Every one of them.
-    pub const ALL: [Self; 3] = [Self::DimOnBattery, Self::TunedPresses, Self::Dial];
+    pub const ALL: [Self; 4] = [
+        Self::DimOnBattery,
+        Self::TunedPresses,
+        Self::Dial,
+        Self::StageInUse,
+    ];
 
     /// What it is called, as a title.
     #[must_use]
@@ -48,6 +58,7 @@ impl More {
             Self::DimOnBattery => "Light gets darker, on the battery",
             Self::TunedPresses => "Key presses made for typing",
             Self::Dial => "What the dial does",
+            Self::StageInUse => "Stage in use",
         }
     }
 
@@ -58,6 +69,7 @@ impl More {
             Self::DimOnBattery => "when the light gets darker on the battery",
             Self::TunedPresses => "key presses made for typing",
             Self::Dial => "what the dial does",
+            Self::StageInUse => "DPI stage in use",
         }
     }
 
@@ -68,6 +80,7 @@ impl More {
             Self::DimOnBattery => "dim-on-battery",
             Self::TunedPresses => "typing-presses",
             Self::Dial => "dial",
+            Self::StageInUse => "stage",
         }
     }
 
@@ -84,6 +97,7 @@ impl More {
             Self::DimOnBattery => "When no key was pressed for this long",
             Self::TunedPresses => "Off: as fast as games need it",
             Self::Dial => "When you turn it or press it",
+            Self::StageInUse => "The stages themselves are set in Corsair's app",
         }
     }
 
@@ -94,6 +108,7 @@ impl More {
             Self::DimOnBattery => MoreForm::Seconds,
             Self::TunedPresses => MoreForm::Switch,
             Self::Dial => MoreForm::OneOf(DIAL),
+            Self::StageInUse => MoreForm::OneOf(STAGES),
         }
     }
 

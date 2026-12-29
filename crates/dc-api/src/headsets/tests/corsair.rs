@@ -149,3 +149,18 @@ fn a_headset_that_stays_there_is_said_so_and_brought_back_before_anything_else()
     rig.again(&format!("{XT}{ON}"));
     assert!(rig.recorded.finished());
 }
+
+#[test]
+fn a_computer_that_just_woke_up_makes_no_visit_and_the_page_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = rig(dir.path(), "");
+    // An hour of the day went by, and no time for this program.
+    rig.clock.advance(3_600_000);
+    let end = rig.set(XT, DIM);
+    assert!(
+        matches!(end, Err(ApiError::Refused { reason }) if reason.contains("woke up")),
+        "{end:?}"
+    );
+    assert_eq!(rig.one().special, SpecialMode::JustWoke);
+    assert!(rig.recorded.finished(), "nothing was sent");
+}

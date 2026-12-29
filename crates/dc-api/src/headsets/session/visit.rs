@@ -13,7 +13,7 @@ use dc_transport::hid::{HidError, serial_number};
 use super::super::special::{self, SpecialMode};
 use super::super::{HeadsetSetting, HeadsetSnapshot};
 use super::{Fault, Session, Talk, fail, observe, out_of_range};
-use crate::corsair_visits::{Ended, NotNow, Notes, Wire, With, is_in_its_own_mode, read, run};
+use crate::corsair_visits::{Ended, NotNow, Notes, Wire, With, read, run, settle};
 use crate::{ApiError, WriteOutcome};
 
 /// The device of the visit that `model` is, if it is one.
@@ -127,48 +127,20 @@ impl Session<'_> {
         Ok(ended)
     }
 
-    /// Whether the headset says that it is in its own mode.
-    fn is_back(&self, device: Device) -> bool {
-        let asked = self.open();
-        asked.is_ok_and(|mut talk| is_in_its_own_mode(&mut talk, device) == Ok(Some(true)))
-    }
-
     /// Sends the way back when it is owed. Afterwards the headset has its own mode, or [`SpecialMode::Owed`].
     pub(in crate::headsets) fn settle_visit(&self, s: &mut HeadsetSnapshot, notes: &Notes) {
         let Some(device) = visited(self.dongle.model) else {
             return;
         };
         let serial = serial_number(&self.dongle.identity);
-        let before = s.special;
-        s.special = match notes.owes(device, serial.as_deref(), self.now()) {
-            _ if !notes.have_a_place() => SpecialMode::NoNote,
-            Err(_) => SpecialMode::NoNote,
-            Ok(false) => match before {
-                SpecialMode::AnotherProgram if !self.is_back(device) => before,
-                SpecialMode::Back => before,
-                SpecialMode::Never
-                | SpecialMode::Before
-                | SpecialMode::AnotherProgram
-                | SpecialMode::Owed
-                | SpecialMode::NoNote
-                | SpecialMode::JustWoke => SpecialMode::Before,
-            },
-            Ok(true) => match self
-                .go(Visit::way_back(device), device, notes)
-                .map(|ended| ended.end)
-            {
-                Ok(End::Back) => SpecialMode::Back,
-                Ok(
-                    End::Confirmed
-                    | End::NotConfirmed
-                    | End::NoAnswer
-                    | End::AnotherProgram
-                    | End::NoNote
-                    | End::Owed,
-                )
-                | Err(_) => SpecialMode::Owed,
-            },
+        let with = With {
+            device,
+            serial: serial.as_deref(),
+            notes,
+            now: self.now(),
+            stop: self.stop,
         };
+        s.special = settle(s.special, with, || self.open().ok());
     }
 
     /// Makes a change in a visit. The value counts only when the headset says it in its own mode.

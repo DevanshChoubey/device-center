@@ -9,6 +9,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Corsair Virtuoso RGB Wireless XT, with its receiver: hear your own voice, switch off when not used, and the brightness of its lights can be changed. The headset takes a change only in a special mode of Corsair's, so Device Center switches that on for a moment, and you hear a short pop. If the headset
   does not come back from it, the page says so and Device Center keeps trying. Also `dcx headset set`. No scene or game changes these. Others changed them on a real one; not checked by us.
+- Corsair Ironclaw RGB Wireless on its own cable: the brightness of its lights and the DPI stage in use can be changed, in the same short visit in Corsair's special mode; its DPI and polling rate are shown. On Linux Device Center does not open it by itself, because no source
+  shows yet what else comes over that connection. Also `dcx input set <mouse> brightness` and `dcx input set <mouse> more stage`. Others changed them on a real one; not checked by us.
 - SteelSeries Arctis GameBuds and GameBuds X: choose what one and two taps on each earbud do, in the app and with `dcx headset set <headset> tap`. Not checked on a real device.
 - SteelSeries Arctis Nova Elite: how loud you hear your own voice through the microphone in the ear cup can be sent. The headset does not say what it has. Not checked on a real device.
 - SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.

@@ -203,6 +203,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::TryInputsNow) => {
+            core.input_devices.try_now();
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::WriteInput(id, setting)) => {
             core.changed_by_hand(id, &dc_api::scenes::Item::Input(setting.clone()));
             core.input_devices.request(id, setting);
