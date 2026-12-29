@@ -82,6 +82,7 @@ pub use macros::{
     MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
+pub use ready::{RapidGoal, ReadyPlan, ReadySet, ReadyState};
 #[cfg(feature = "testing")]
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
@@ -126,6 +127,7 @@ mod more;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
 pub mod picture;
+mod ready;
 mod rule;
 mod screen;
 mod settings;
@@ -1130,6 +1132,8 @@ mod tests_one_entry;
 mod tests_rapoo;
 #[cfg(test)]
 mod tests_razer;
+#[cfg(test)]
+mod tests_ready;
 #[cfg(test)]
 mod tests_scenes;
 #[cfg(test)]

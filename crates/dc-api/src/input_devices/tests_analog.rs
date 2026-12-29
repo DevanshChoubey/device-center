@@ -314,3 +314,19 @@ fn with_another_firmware_its_lights_are_told_nothing() {
     assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
     assert_eq!(keyboard.0.lock().unwrap().asked, 0);
 }
+
+#[test]
+fn a_ready_set_goes_on_and_every_byte_goes_back() {
+    let (keyboard, service, clock, id, _dir) = rig(Some(0x0416));
+    keyboard.0.lock().unwrap().keys[0x1A][5..9].copy_from_slice(&[70, 60, 0, 5]);
+    let before = keyboard.0.lock().unwrap().keys.clone();
+    let _time = super::tests_ready::Ticking::with(&clock);
+    let done = Ok(WriteOutcome::Confirmed);
+    for set in ReadySet::ALL {
+        assert_eq!(service.use_ready_set(id, set).wait(), done, "{set:?}");
+        let state = keys(&service).ready.unwrap();
+        assert!(state.whole && state.missing.is_empty());
+        assert_eq!(service.leave_ready_set(id).wait(), done, "{set:?}");
+        assert!(keyboard.0.lock().unwrap().keys == before, "{set:?}");
+    }
+}

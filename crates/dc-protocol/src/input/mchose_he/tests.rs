@@ -19,7 +19,7 @@ use super::*;
 use crate::headsets::descriptor;
 use crate::input::keys::{
     back_up, change, change_depths, change_job, changed_bottoms, changed_depths, changed_rapid,
-    changed_tops, read, restore,
+    changed_tops, depths_as_before, read, restore,
 };
 use crate::input::{ask, find, guard, opened_only_for_settings};
 
@@ -346,6 +346,29 @@ fn a_depth_goes_out_in_the_piece_that_has_it_and_goes_back() {
     assert_eq!(changed, both);
     confirmed(keyboard.depths(&mut backup, &[A, D], DepthChange::Original));
     assert_eq!(keyboard.table, before);
+}
+
+#[test]
+fn keys_go_back_to_a_later_copy_and_not_to_the_first() {
+    let mut keyboard = Keyboard::new();
+    let mut first = back_up(&keyboard.read()).unwrap();
+    confirmed(keyboard.depths(&mut first, &[A, D, W], to(300)));
+    let between = keyboard.table.clone();
+    let before = back_up(&keyboard.read()).unwrap();
+    confirmed(keyboard.depths(&mut first, &[A, D], to(80)));
+    confirmed(keyboard.depths(&mut first, &[A], DepthChange::Rapid(false)));
+    // Not one of those that go back.
+    confirmed(keyboard.depths(&mut first, &[W], to(120)));
+    let keys: Vec<KeyPosition> = [A, D].map(|u| place(u).into()).to_vec();
+    let model = keyboard.model();
+    let dialog = depths_as_before(model, &mut first, &before, &keys, later()).unwrap();
+    confirmed(keyboard.talk(dialog));
+    for key in [A, D] {
+        let at = Keyboard::at(place(key));
+        assert_eq!(keyboard.table[at.clone()], between[at]);
+    }
+    let w = depth(&keyboard.read(), W).press;
+    assert_eq!(w, PressDepth(120));
 }
 
 #[test]

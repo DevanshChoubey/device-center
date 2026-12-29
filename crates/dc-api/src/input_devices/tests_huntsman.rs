@@ -309,3 +309,37 @@ fn what_it_would_forget_is_stored_on_a_click_and_goes_back() {
     assert_eq!(press(&keyboard), (first.clone(), first, [0; 3]));
     assert!(!keys().kept_here);
 }
+
+#[test]
+fn a_ready_set_goes_on_as_far_as_it_can_and_every_byte_goes_back() {
+    // With no key, and with one that has rapid trigger: only then it can be turned on, and one must keep it.
+    for (product, one_has_it) in [(0x02B0, false), (0x02B0, true), (OLDER, false)] {
+        let (keyboard, service, clock, id, _dir) = rig_with(product);
+        {
+            let mut state = keyboard.0.lock().unwrap();
+            state.bytes = vec![[200, 190]; 256];
+            state.keys[usize::from(D.0)][..4].copy_from_slice(&[0x60, 0x00, 0x90, 0x00]);
+            state.keys[2][4] = u8::from(one_has_it);
+        }
+        let bytes = || {
+            let state = keyboard.0.lock().unwrap();
+            (state.keys.clone(), state.bytes.clone(), state.rest.clone())
+        };
+        let before = bytes();
+        let _time = super::tests_ready::Ticking::with(&clock);
+        let done = Ok(WriteOutcome::Confirmed);
+        let keys = || service.snapshots().remove(0).keys.unwrap();
+        for set in ReadySet::ALL {
+            service.read_keys(id).wait().unwrap();
+            let rapid = keys().ready_plan(set).unwrap().rapid;
+            // Off already is as good as turned off.
+            let can = product != OLDER && one_has_it != (set == ReadySet::NoSlips);
+            assert_eq!(rapid.is_ok(), can);
+            assert_eq!(service.use_ready_set(id, set).wait(), done, "{set:?}");
+            assert!(keys().ready.unwrap().whole);
+            assert_ne!(bytes(), before);
+            assert_eq!(service.leave_ready_set(id).wait(), done, "{set:?}");
+            assert_eq!(bytes(), before, "{set:?}");
+        }
+    }
+}
