@@ -88,6 +88,11 @@ impl Known {
                 only_ours,
                 battery_from_system: self.system_battery,
                 known_lit: false,
+                told_lights: if dc_protocol::input::unread::only_told(interface.model) {
+                    super::ToldLights::NotLooked
+                } else {
+                    super::ToldLights::No
+                },
                 settings: None,
                 keys: None,
                 stores_macros: stores_macros(kind_of(kind), interface.model, slot),

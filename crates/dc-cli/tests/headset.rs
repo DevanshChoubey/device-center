@@ -184,6 +184,19 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_shown_and_not_set() {
         assert_eq!(code, 1);
         assert_eq!(err, format!("It {why}.\n"));
     }
+    // It can be tried, by a person at a terminal only.
+    let (code, out, _) = dcx(&five, &["try", name]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("not confirmed by a second source") && out.contains("start` tries it"),
+        "{out}"
+    );
+    let (code, _, err) = dcx(&five, &["try", name, "start"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("nothing was sent"), "{err}");
+    for step in ["put-back", "leave", "close"] {
+        assert_eq!(dcx(&five, &["try", name, step]).0, 1, "{step}");
+    }
 }
 
 #[test]
@@ -347,6 +360,49 @@ fn send_never_says_that_the_headset_has_it() {
     let (code, _, err) = dcx(NOVA, &["send", NAME, "power-off", "30"]);
     assert_eq!(code, 1);
     assert!(err.contains("status"), "{err}");
+}
+
+// derived-doc: `33` and 24 plus two for each decibel, the sources in the audit.
+#[test]
+fn ten_bands_are_sent_together_and_never_called_what_the_headset_has() {
+    let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
+    let plus = format!("dongle 1038 220e\n{is_on}{is_on}out 00 33 12 1c 18 18 18 18 15 18 1a 30\n");
+    let name = "SteelSeries Arctis 7+";
+    let (_, out, _) = dcx(&plus, &["send", name]);
+    assert!(
+        out.contains("equalizer: ten gains from -12 to 12 dB in steps of 0.5"),
+        "{out}"
+    );
+    let gains = "-3,+2,0,0,0,0,-1.5,0,1,12";
+    let (code, out, err) = dcx(&plus, &["send", name, "equalizer", gains]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_eq!(
+        out,
+        "Sent: -3, +2, 0, 0, 0, 0, -1.5, 0, +1, +12 dB. The headset does not say whether it took it.\n"
+    );
+    // Not ten of them, too loud, between two steps, and no number.
+    let nine = "0,0,0,0,0,0,0,0,0";
+    for wrong in [
+        nine.to_owned(),
+        format!("{nine},12.5"),
+        format!("{nine},0.2"),
+        format!("{nine},loud"),
+        format!("{nine},0,0"),
+    ] {
+        let (code, _, err) = dcx(&plus, &["send", name, "equalizer", &wrong]);
+        assert_eq!(code, 2, "{wrong}");
+        assert!(err.contains("Give ten gains from -12 to 12 dB"), "{err}");
+    }
+    // The sources differ on the first Nova 7.
+    let old = "dongle 1038 2202\nout 00 b0\nin b0 03 02 03 64 64\n";
+    let seven = "SteelSeries Arctis Nova 7 or 7X";
+    let (_, out, _) = dcx(old, &["send", seven]);
+    assert!(!out.contains("equalizer"), "{out}");
+    let (code, _, err) = dcx(old, &["send", seven, "equalizer", gains]);
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "This cannot be sent to this headset.\n")
+    );
 }
 
 // The layout of its answers: `dc-api`, `headsets/tests/latest.rs`.

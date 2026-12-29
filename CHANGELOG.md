@@ -7,6 +7,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
+- "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
+- SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
 - AirPods, and Beats that say where their earbuds are: pause the music on this computer when an earbud comes out, and play it again when it is back, as with Galaxy Buds. The page is "Ear Detection" on the
   page of the device. These earbuds do not say which one is left, and they say where they are only after one was moved: until then nothing is paused. Linux only, like everything of AirPods. Not checked on a real device.
 - Newer Sony headphones and earbuds (protocol v2): the codec in use, touch controls on and off, your own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration, battery care, power
@@ -116,6 +119,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
 - SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
   says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- The same three keyboards: a second press further down, with a job of its own, and a guard against slips ("Protection Mode"): for a moment after a key next to it was pressed, a guarded key must go deeper to count. Offered only when the keyboard answers about them. The first press
+  never goes below the second. Also `dcx input second-press` and `dcx input guard`. Not checked on a real device by us; nobody is known to have tried how much deeper and for how long, and none of it on the Apex Pro and Apex Pro TKL.
 - SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
 - Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
   G733 is recognised. Not checked on a real device by us.
@@ -124,9 +129,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   two MAX ones need access that you give yourself. Not checked on a real device by us.
 - New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
   Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
+- HyperX Cloud Alpha Wireless: voice prompts on or off. Logitech G533: its battery, in words. Not checked on a real device by us.
 
 ### Changed
 
+- SteelSeries Arctis Nova 5: its settings are asked for when it is switched on and after a change, and only its battery and the balance every minute. Asking a real one often made it crackle.
 - Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 - Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
@@ -134,6 +141,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- A click that leads to a button or key of layer 2, such as from a macro, opened its page with layer 1.
 - Linux: the rule for a magnetic Keychron or Lemokey keyboard now says that every program you run can then see how deep each key is pressed, and so what you type; if you built Device Center yourself, you may have seen milder words. Also in `dcx input access`.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.

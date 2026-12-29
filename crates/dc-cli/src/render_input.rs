@@ -6,9 +6,9 @@ use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
     KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeySystems, KeyWrite, LampShows,
     LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, NEVER_FREED, Offer, PressDepth,
-    SleepTimer, WheelMode, colour_word, curve_word, distance_words, effect_word, function_word,
-    key_action_word, key_light_words, lamp_word, lift_word, lock_name, rotation_words,
-    systems_words, wheel_word, zone_word,
+    SecondPress, SleepTimer, WheelMode, colour_word, curve_word, distance_words, effect_word,
+    function_word, key_action_word, key_light_words, lamp_word, lift_word, lock_name,
+    rotation_words, systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -523,7 +523,27 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     });
     let job = depth.and_then(|d| d.job);
     let job = job.and_then(|job| job_word(keys, job));
-    does(offer, map) + &at + &job.map_or_else(String::new, |j| format!(", second job: {j}"))
+    let job = job.map_or_else(String::new, |j| format!(", second job: {j}"));
+    does(offer, map) + &at + &job + &deeper(keys, offer)
+}
+
+/// The second press of a key and its guard, where they are not as the keyboard comes.
+fn deeper(keys: &InputKeys, offer: &KeyOffer) -> String {
+    let key = keys.deeper.as_ref().and_then(|d| d.of(offer.position));
+    let Some(key) = key else {
+        return String::new();
+    };
+    let second = match key.second {
+        SecondPress::Bottom => String::new(),
+        SecondPress::At(depth) => format!(", second press at {} mm", mm(depth)),
+        SecondPress::Other => ", second press at another depth".to_owned(),
+    };
+    let guard = match (key.guarded, key.by) {
+        (false, _) => String::new(),
+        (true, Some(by)) => format!(", guarded, {} mm deeper", mm(by)),
+        (true, None) => ", guarded".to_owned(),
+    };
+    second + &guard
 }
 
 /// The second job of a key; `None` when it has none.
@@ -546,6 +566,27 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
         }
         KeyJob::Other => "one that is only shown".to_owned(),
     })
+}
+
+/// The second jobs its keys can get, where there are some.
+fn second_jobs(keys: &InputKeys) -> Option<String> {
+    let KeyJobs {
+        last_wins,
+        tap_hold,
+        stays,
+        repeats,
+        not_tried: _,
+    } = keys.jobs;
+    let all = [
+        (last_wins, "last-wins"),
+        (tap_hold, "tap-hold"),
+        (stays, "stays"),
+        (repeats, "stays --repeat"),
+    ];
+    let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
+    keys.jobs
+        .any()
+        .then(|| render::value_line("Second jobs", &words.join(", ")))
 }
 
 /// How many keys react otherwise than the keyboard has stored, and how to store it.
@@ -612,22 +653,13 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }
-    if keys.jobs.any() {
-        let KeyJobs {
-            last_wins,
-            tap_hold,
-            stays,
-            repeats,
-            not_tried: _,
-        } = keys.jobs;
-        let all = [
-            (last_wins, "last-wins"),
-            (tap_hold, "tap-hold"),
-            (stays, "stays"),
-            (repeats, "stays --repeat"),
-        ];
-        let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
-        lines.push(render::value_line("Second jobs", &words.join(", ")));
+    lines.extend(second_jobs(keys));
+    if let Some(deeper) = &keys.deeper {
+        let text = format!(
+            "below the first one, or at the bottom; a guard against slips lasts {} ms",
+            deeper.lasts
+        );
+        lines.push(render::value_line("Second press", &text));
     }
     let Some(map) = keys.map.value() else {
         return lines;

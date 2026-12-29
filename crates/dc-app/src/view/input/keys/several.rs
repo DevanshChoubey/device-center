@@ -214,7 +214,8 @@ impl Told<'_> {
     fn takes_depths(&self, offer: &KeyOffer) -> bool {
         let limits = self.keys.limits;
         limits.is_some_and(|l| {
-            let any = DepthChange::To(l.max);
+            // The least one: a key with a second press takes no depth below that.
+            let any = DepthChange::To(l.min);
             self.keys.can_react(offer.position, any).is_ok()
         })
     }

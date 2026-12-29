@@ -182,3 +182,88 @@ fn it_is_sent_once_and_the_answer_says_only_that_it_came() {
     // The answer to something else.
     assert_eq!(run(&[answer(&[0, 0xD2, 0x14])]), Delivered::Silent);
 }
+
+const FIRMWARE: Option<u16> = Some(0x0416);
+
+/// What goes to it, without the number of the reports and the zeros at the end.
+fn told(product: u16, lights: Lights) -> Vec<Vec<u8>> {
+    let all = tell(model(product), FIRMWARE, lights).unwrap();
+    let bytes = |e: Exchange| {
+        assert!(!e.read, "nothing answers this");
+        let whole = e.frame.unwrap().bytes().to_vec();
+        assert_eq!((whole.len(), whole[0]), (65, 0));
+        let end = whole.iter().rposition(|b| *b != 0).unwrap();
+        whole[1..=end].to_vec()
+    };
+    all.into_iter().map(bytes).collect()
+}
+
+// derived-upstream: milescoviello/steelmc c3555bcf, apex-analog/src/commands.rs L31-L32, keys.rs L173-L180: 113 keys, 15 in a report.
+#[test]
+fn one_colour_goes_to_every_key_that_has_a_light() {
+    let colour = Colour {
+        r: 10,
+        g: 20,
+        b: 30,
+    };
+    for product in [0x1610, 0x1614, 0x1640] {
+        let all = told(product, Lights::One(colour));
+        assert_eq!(all.len(), 8);
+        assert_eq!(all[0][..10], [0x3A, 15, 4, 10, 20, 30, 5, 10, 20, 30]);
+        assert_eq!(all[7][..6], [0x3A, 8, 0xE2, 10, 20, 30]);
+        assert_eq!(all[7][30..], [0xFB, 10, 20, 30]);
+        let mut keys: Vec<u8> = Vec::new();
+        for report in &all {
+            let (each, rest) = report[2..].as_chunks::<4>();
+            assert!(rest.is_empty() && each.len() == usize::from(report[1]));
+            assert!(each.iter().all(|k| k[1..] == [10, 20, 30]));
+            keys.extend(each.iter().map(|k| k[0]));
+        }
+        keys.dedup();
+        assert_eq!(keys.len(), 113);
+        assert!(keys.is_sorted() && !keys.contains(&0x65) && !keys.contains(&0x86));
+        assert_eq!(told(product, Lights::Own), [[0x3B]]);
+    }
+    assert!(own_lights_tried(model(0x1640)));
+    assert!(!own_lights_tried(model(0x1610)) && !own_lights_tried(model(0x1614)));
+}
+
+#[test]
+fn nothing_that_stores_or_restarts_goes_out_on_the_way_of_the_lights() {
+    let apex = model(0x1640);
+    for command in 0..=u8::MAX {
+        let mut bytes = vec![0; 65];
+        bytes[1] = command;
+        let passes = Frame::unread(apex, bytes.clone()).is_ok();
+        assert_eq!(passes, command == 0x3B, "{command:02X}");
+        for more in [1, 2] {
+            bytes[2] = more;
+            assert_eq!(Frame::unread(apex, bytes.clone()), Err(Refused));
+        }
+    }
+    // Two colours in a report, a key without a light, and another number of keys are not ours.
+    let whole = tell(apex, FIRMWARE, Lights::One(Colour { r: 1, g: 2, b: 3 })).unwrap();
+    let whole = whole[0].frame.as_ref().unwrap().bytes().to_vec();
+    assert!(Frame::unread(apex, whole.clone()).is_ok());
+    assert_eq!(Frame::new(Family::SteelSeries, whole.clone()), Err(Refused));
+    for at in [2, 3, 7, 8, 63] {
+        let mut other = whole.clone();
+        other[at] ^= 0x40;
+        assert_eq!(Frame::unread(apex, other), Err(Refused), "byte {at}");
+    }
+}
+
+#[test]
+fn only_the_three_keyboards_and_only_the_firmware_that_was_read() {
+    let own = [0x1610, 0x1614, 0x1640];
+    for m in models() {
+        let ours = m.vendor == VENDOR && own.contains(&m.product);
+        assert_eq!(only_told(m), ours, "{}", m.name);
+        assert_eq!(tell(m, FIRMWARE, Lights::Own).is_some(), ours, "{}", m.name);
+    }
+    for firmware in [None, Some(0x0408), Some(0x0417)] {
+        let why = can_be_told(model(0x1614), firmware).unwrap_err();
+        assert!(why.contains("4.16.8"), "{why}");
+        assert!(tell(model(0x1614), firmware, Lights::Own).is_none());
+    }
+}

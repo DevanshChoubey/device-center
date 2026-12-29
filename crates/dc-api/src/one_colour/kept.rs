@@ -6,7 +6,7 @@
 use dc_core::{DeviceId, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::plan::{Change, current, profile};
+use super::plan::{Change, OWN_LIGHTS, current, profile};
 use crate::input_devices::{
     InputField, InputSetting, InputSettings, InputSnapshot, LightEffect, same_device,
 };
@@ -345,6 +345,20 @@ impl Kept {
     pub(super) fn all_before(&self, id: DeviceId) -> Vec<&Before> {
         let own = self.0.iter().filter(|d| d.whose.id == id);
         own.flat_map(|d| &d.lights).map(|l| &l.before).collect()
+    }
+
+    /// Whether the device never says what its lights show, so that only its own can come back.
+    pub(super) fn only_told(&self, id: DeviceId) -> bool {
+        let own = |b: &&Before| b.was() == Some(&OWN_LIGHTS) && b.goes_back();
+        let all = self.all_before(id);
+        !all.is_empty() && all.iter().all(own)
+    }
+
+    /// Gives up what is kept of a device that has its own lights again without being told.
+    pub(super) fn own_again(&self, id: DeviceId) -> Option<Edit> {
+        let device = self.0.iter().find(|d| d.whose.id == id)?;
+        self.only_told(id)
+            .then(|| Edit::back(device.whose.clone(), vec![OWN_LIGHTS]))
     }
 
     /// The settings that have an entry.

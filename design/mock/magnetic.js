@@ -131,5 +131,28 @@ const MAG = (() => {
       "in-keep-wait": ["Waiting", s("wait")],
       "in-keep-done": ["Kept", s("kept")],
       "in-keep-failed": ["Not confirmed", s("failed")] } }; };
-  return { page, more, which, chosen, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc) }) };
+
+  /* ---------- An Apex Pro with firmware 4.16.8: a second press further down, and a guard against slips. Below the key on the page of one key.
+     State: in.second the depth of the second press ("" is the bottom), in.slip on or off, in.slipms the time; in.deeper what waits or failed. ---------- */
+  const APEX = "inapexpro";
+  const deeper = (d, key, one, name, off, h) => { if (d.id !== APEX) return "";
+    const at = fv("in.second", ""), slip = fv("in.slip", "") === "on", ms = fv("in.slipms", "500"), w = fv("in.deeper", ""), lock = off || w.endsWith("-wait");
+    const slide = (t, val, min, max, v, a, b) => `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="${min}" max="${max}" value="${v}" aria-label="${name}, ${t}" aria-valuetext="${val}" ${lock ? "disabled" : ""}><span class="in-ends"><i>${a}</i><i>${b}</i></span></div>`;
+    const wait = (k, t) => w === `${k}-wait` ? fwait(`Waiting for ${d.name} to confirm ${t}…`) : w === `${k}-failed` ? ferr(`${d.name} did not confirm ${t}. It still has what is shown here.`, "in.deeper:") : "";
+    return `<div class="group-title">${name}, pressed further down</div><div class="group">
+        ${fr("A second press starts after", at ? "The original is the very bottom." : "Not changed here. Always deeper than the first press.", `<span class="row-value">${at ? `${at} mm` : "The very bottom"}</span>`)}${slide("second press", at ? `${at} millimetres` : "the very bottom", Math.round(one * 10) + 1, 40, at ? Math.round(at * 10) : 40, `Just after the first, ${(+one + .1).toFixed(1)} mm`, "The very bottom")}${wait("second", `the second press of ${name}`)}
+        ${row({ title: "What the second press does", sub: fv("in.seconddoes", "") || "As it came with the keyboard", link: true, go: "sub:in-map" })}</div>
+      <div class="group-title">Guard against slips</div><div class="group">
+        ${fr(`Guard ${name}`, `For a moment after a key next to it was pressed, ${name} must go deeper to count`, fsw(slip, "in.slip:" + (slip ? "off" : "on"), `Guard ${name}`, { pending: w === "slip-wait", disabled: lock }))}${wait("slip", `the guard of ${name}`)}
+        ${slip ? fr("How much deeper", "", `<span class="row-value">2.0 mm</span>`) + slide("how much deeper", "2.0 millimetres", 1, 40, 20, "0.1 mm", "4.0 mm") : ""}
+        ${fr("For how long", "For every key with a guard. It ends earlier when the first key is let go.", `<span class="row-value">${ms} ms</span>`)}${slide("for how long", `${ms} milliseconds`, 1, 20, ms / 50, "50 ms", "1000 ms")}</div>`; };
+  const deeperScenes = sc => { const s = (f, o) => sc(APEX, { "in.key": "s", ...f }, { sub: "in-depth", ...o });
+    return { "Mice and keyboards: a second press and a guard against slips": {
+      "in-deeper": ["As the keyboard came", s({})],
+      "in-deeper-set": ["Both in use", s({ "in.second": "3.0", "in.seconddoes": "E", "in.slip": "on" })],
+      "in-deeper-wait": ["The second press is waiting", s({ "in.second": "3.0", "in.seconddoes": "E", "in.deeper": "second-wait" })],
+      "in-deeper-failed": ["The guard was not confirmed", s({ "in.deeper": "slip-failed" })],
+      "in-deeper-keys": ["What the second press does", s({ "in.layer": "2", "in.key": "s", [APEX + ".map"]: "s=E" }, { sub: "in-map" })],
+      "in-deeper-unplugged": ["Unplugged", s({ "in.second": "3.0", "in.slip": "on", "in.state": "unplugged" })] } }; };
+  return { page, more, which, chosen, deeper, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc), ...deeperScenes(sc) }) };
 })();

@@ -266,7 +266,7 @@ impl Frame {
     /// [`Refused`] for another model or value, and for every command that is never sent.
     pub fn unread(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = match model.family {
-            Family::SteelSeries => steelseries::unread::command_of(model, &bytes).map(u16::from),
+            Family::SteelSeries => steelseries::unread::command_of(model, &bytes),
             Family::Razer
             | Family::RongYuan
             | Family::Logitech

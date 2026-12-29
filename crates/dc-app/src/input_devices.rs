@@ -12,6 +12,7 @@
 
 mod extras;
 mod macros;
+mod told_lights;
 mod trials;
 mod unread;
 
@@ -24,12 +25,12 @@ use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
     self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
-    KeyPosition, KeyRequest, KeyWrite, Macro, MacroEnd, MacroId, Opened, Sending, SentNote, Trial,
-    TrialView, Trials,
+    KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Sending, SentNote,
+    Trial, TrialView, Trials,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
-use dc_core::{Clock, DeviceId, Reading, WriteState};
+use dc_core::{Clock, DeviceId, Reading, Timestamp, WriteState};
 
 use crate::input_macros::{MacroDesk, MacroState};
 use crate::view::input::extras::ExtraAsk;
@@ -120,6 +121,10 @@ pub trait InputService: Send {
     }
     /// Sends something that nothing can confirm, once.
     fn send_unread(&self, _id: DeviceId, _what: Sending) -> Answer<SentNote> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// Tells a keyboard what its lights show, which it never says itself. The answer is when that went out.
+    fn tell_lights(&self, _id: DeviceId, _lights: Lights) -> Answer<Timestamp> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
     }
     /// Asks for a step of a trial.
@@ -285,6 +290,10 @@ impl InputService for Services {
     fn send_unread(&self, id: DeviceId, what: Sending) -> Answer<SentNote> {
         InputService::send_unread(&self.devices, id, what)
     }
+
+    fn tell_lights(&self, id: DeviceId, lights: Lights) -> Answer<Timestamp> {
+        InputService::tell_lights(&self.devices, id, lights)
+    }
 }
 
 impl InputService for InputDevices {
@@ -322,6 +331,7 @@ impl InputService for InputDevices {
             KeyRequest::Depth(position, change) => self.set_depth(id, position, change),
             KeyRequest::Depths(keys, change) => self.set_depths(id, keys, change),
             KeyRequest::Job(position, change) => self.set_job(id, position, change),
+            KeyRequest::Deeper(position, change) => self.set_deeper(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
             KeyRequest::Keep => self.keep_keys(id),
             // A macro is given with `give_macro`, which reads it back first.
@@ -430,6 +440,11 @@ impl InputService for InputDevices {
         let ticket = InputDevices::send_unread(self, id, what);
         Box::new(move || ticket.poll())
     }
+
+    fn tell_lights(&self, id: DeviceId, lights: Lights) -> Answer<Timestamp> {
+        let ticket = InputDevices::tell_lights(self, id, lights);
+        Box::new(move || ticket.poll())
+    }
 }
 
 /// What a page shows, and so what is read for it.
@@ -500,7 +515,11 @@ fn buttons_of(change: &Change) -> Buttons {
         | Change::Copy(_)
         | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
         Change::Keys(
-            KeyRequest::Depth(..) | KeyRequest::Depths(..) | KeyRequest::Job(..) | KeyRequest::Keep,
+            KeyRequest::Depth(..)
+            | KeyRequest::Depths(..)
+            | KeyRequest::Job(..)
+            | KeyRequest::Deeper(..)
+            | KeyRequest::Keep,
         )
         | Change::Setting(_) => Buttons::None,
     }
@@ -535,6 +554,8 @@ pub struct InputHub {
     macros: MacroDesk,
     trial: trials::TrialDesk,
     unread: unread::UnreadDesk,
+    /// Lights that are only told.
+    told: told_lights::ToldDesk,
     extra: extras::ExtraDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
@@ -828,6 +849,7 @@ impl InputHub {
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
             | KeyRequest::Job(..)
+            | KeyRequest::Deeper(..)
             | KeyRequest::Keep => {
                 self.send(id, Change::Keys(requested));
             }
@@ -1093,6 +1115,7 @@ impl InputHub {
         changed |= self.poll_reads();
         changed |= self.poll_trial();
         changed |= self.poll_unread();
+        changed |= self.poll_told();
         changed |= self.poll_extras() | self.poll_leaving();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {

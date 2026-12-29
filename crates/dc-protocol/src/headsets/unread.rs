@@ -14,6 +14,9 @@
 //! | Nova Elite, Nova Pro Omni | `38 1 l`, 1 to 10; off: `38 0 1` | can be read | with the last change of the others |
 //! | `GameBuds` | `39 l`, 0 to 10 | can be read | the same |
 //!
+//! The 7+ and the Nova 4 also take the ten bands of their equalizer, `33` and a byte for each. **Not the first Nova 7:** its sources differ on how
+//! many steps a decibel has.
+//!
 //! Beside these some take a microphone level, the light of the muted microphone, Bluetooth and more ([`Offers::extras`]).
 //!
 //! A headset for the `PlayStation` (Nova 7P, 7P+) has no sidetone.
@@ -31,9 +34,14 @@ pub enum Unread {
     PowerOff(u8),
     /// One of [`Offers::extras`].
     Extra(Extra, u8),
+    /// The gain of each of its ten bands, the lowest first, in half decibels: from -24 to 24. All of them go out in one report.
+    Bands([i8; 10]),
     /// Keep what it has now, also what another program set.
     Keep,
 }
+
+/// The gain of a band goes this far up and down, in half decibels: 12 dB, as the maker's description of these headsets has it.
+pub const BAND_LIMIT: i8 = 24;
 
 /// What can be sent to a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +52,8 @@ pub struct Offers {
     pub power_off: &'static [u8],
     /// Its further settings that it does not say.
     pub extras: &'static [ExtraOffer],
+    /// The frequency of each band of its equalizer in hertz, the lowest first; empty where the bands cannot be sent.
+    pub bands: &'static [u16],
     /// Whether it can be told to keep them.
     pub keep: bool,
     /// Whether it says its other settings.
@@ -391,6 +401,26 @@ pub static SENT: &[Sent] = &[
             hc!("protocols/steelseries_protocol.hpp#L42"),
         ],
     ),
+    sent(
+        SEVEN_PLUS_ALL,
+        0x33,
+        "equalizer",
+        [
+            hc!("steelseries_arctis_7_plus.hpp#L252-L284"),
+            lam!("base_arctis_7_plus.yaml#L36-L50"),
+        ],
+    ),
+    // Both from the maker's own description of it, which they name: `base_arctis_nova_4_tx` (the second in L3-L7, the first in
+    // `docs/v3-backlog.md` L421).
+    sent(
+        NOVA_FOUR,
+        0x33,
+        "equalizer",
+        [
+            lam!("base_arctis_nova_4.yaml#L76-L91"),
+            asm!("nova_4.yaml#L92-L97"),
+        ],
+    ),
 ];
 
 /// The timers that are offered; every one is a full number of ten minutes, as an Arctis Pro Wireless counts.
@@ -401,6 +431,7 @@ const fn offer(sidetone: &'static [u8], keep: bool) -> Offers {
         sidetone,
         power_off: MINUTES,
         extras: &[],
+        bands: &[],
         keep,
         says_others: false,
     }
@@ -438,12 +469,21 @@ static NOVA_P_OFFERS: Offers = Offers {
     extras: &NOVA_EXTRAS,
     ..offer(&[], false)
 };
-static PLUS_OFFERS: Offers = offer(&[0, 1, 2, 3], true);
-static WITHOUT_SIDETONE: Offers = offer(&[], true);
+/// Arctis-Sound-Manager `cf5ece80`, `hardware_eq.py` L41.
+const BANDS: &[u16] = &[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+static PLUS_OFFERS: Offers = Offers {
+    bands: BANDS,
+    ..offer(&[0, 1, 2, 3], true)
+};
+static WITHOUT_SIDETONE: Offers = Offers {
+    bands: BANDS,
+    ..offer(&[], true)
+};
 /// Of 18 levels. One source has a scale up to 100; nobody was seen to go above 18.
 static OLDER_OFFERS: Offers = offer(&[0, 6, 12, 18], true);
 static FOUR_OFFERS: Offers = Offers {
     extras: &[microphone(7), LIGHT],
+    bands: BANDS,
     ..offer(&[0, 1, 2, 3], true)
 };
 /// Four of its ten levels.
@@ -451,6 +491,7 @@ const TEN_LEVELS: Offers = Offers {
     sidetone: &[0, 3, 6, 10],
     power_off: &[],
     extras: &[],
+    bands: &[],
     keep: true,
     says_others: true,
 };
@@ -518,6 +559,12 @@ pub fn encode(model: &Model, product: u16, what: Unread) -> Result<Frame, Refusa
             let offer = offers.extras.iter().find(|o| o.what == what);
             offer.is_some_and(|o| o.takes(value))
         }
+        Unread::Bands(gains) => {
+            !offers.bands.is_empty()
+                && gains
+                    .iter()
+                    .all(|g| g.unsigned_abs() <= BAND_LIMIT.unsigned_abs())
+        }
         Unread::Keep => offers.keep,
     };
     if let Some(never) = denied(model.family, command) {
@@ -548,6 +595,11 @@ fn report(model: &Model, what: Unread) -> Option<(u32, Vec<u8>)> {
         (Family::NovaSteps | Family::GameBuds, Unread::Sidetone(level)) => (0, 0x39, vec![level]),
         (Family::NovaSteps, Unread::PowerOff(minutes)) => (0, 0xA3, vec![minutes]),
         (Family::NovaSteps | Family::GameBuds, Unread::Keep) => (0, 0x09, vec![]),
+        // Two for each decibel, and 24 is none.
+        (Family::NovaSteps, Unread::Bands(gains)) => {
+            let raw = gains.map(|g| g.saturating_add(BAND_LIMIT).unsigned_abs());
+            (0, 0x33, raw.to_vec())
+        }
         (Family::ArctisOne | Family::ArctisSeven, Unread::Sidetone(0)) => (6, 0x35, vec![]),
         (Family::ArctisOne | Family::ArctisSeven, Unread::Sidetone(level)) => {
             (6, 0x35, vec![1, 0, level])
@@ -562,7 +614,7 @@ fn report(model: &Model, what: Unread) -> Option<(u32, Vec<u8>)> {
         (Family::NovaElite, Unread::Keep) => (1, 0x09, vec![]),
         // It says its timer.
         (Family::NovaElite | Family::GameBuds, Unread::PowerOff(_) | Unread::Extra(..))
-        | (_, Unread::Extra(..))
+        | (_, Unread::Extra(..) | Unread::Bands(_))
         | (
             Family::NovaPercent
             | Family::ArctisPro
@@ -691,6 +743,17 @@ mod tests {
             ),
             (0x2270, Unread::Extra(Extra::LineOut, 2), &[1, 0x43, 2]),
             (0x2270, Unread::Keep, &[1, 0x09]),
+            // The first one is the preset "flat" of the 7+ in HeadsetControl, the second one its limits.
+            (
+                0x220E,
+                Unread::Bands([0; 10]),
+                &[0, 0x33, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24],
+            ),
+            (
+                0x12F2,
+                Unread::Bands([-24, 24, 1, -1, 0, 0, 0, 0, 6, 7]),
+                &[0, 0x33, 0, 48, 25, 23, 24, 24, 24, 24, 30, 31],
+            ),
             (0x230A, Unread::Sidetone(6), &[0, 0x39, 6]),
             (
                 0x2317,
@@ -722,6 +785,14 @@ mod tests {
             (0x2202, Unread::Sidetone(4)),
             (0x12B3, Unread::Sidetone(19)),
             (0x2202, Unread::PowerOff(91)),
+            // The sources differ on the first Nova 7, and an Arctis 7 has no known command.
+            (0x2202, Unread::Bands([0; 10])),
+            (0x220A, Unread::Bands([0; 10])),
+            (0x12AD, Unread::Bands([0; 10])),
+            (0x2244, Unread::Bands([0; 10])),
+            (0x12F2, Unread::Bands([0, 0, 25, 0, 0, 0, 0, 0, 0, 0])),
+            (0x220E, Unread::Bands([0, 0, 0, 0, 0, 0, 0, 0, 0, -25])),
+            (0x220E, Unread::Bands([i8::MIN; 10])),
         ] {
             assert!(bytes(product, what).is_err(), "{product:#x} {what:?}");
         }

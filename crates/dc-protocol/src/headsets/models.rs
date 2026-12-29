@@ -205,6 +205,11 @@ const G733_THIRD_CURVES: Curves = Curves {
     a: [3681, 3734, 3837],
     b: [3681, 3734, 3837],
 };
+/// `HeadsetControl` 17fc34f, `protocols/logitech_calibrations.hpp` L57-L59; `g933-utils` cb79d38, `libg933/src/maps/0A66/discharging.csv`, measured on a real one.
+const G533_CURVES: Curves = Curves {
+    a: [3703, 3770, 3920],
+    b: [3590, 3680, 3768],
+};
 const G535_CURVES: Curves = Curves {
     a: [3686, 3748, 3889],
     b: [3671, 3734, 3859],
@@ -646,6 +651,18 @@ pub static MODELS: &[Model] = &[
             Offer::Change,
         )
     },
+    // Only its battery: `HeadsetControl` and `g933-utils` send different bytes for the sidetone, and the timer is the first one's alone.
+    Model {
+        sidetone: Offer::No(DISAGREE),
+        sidetone_max: 0,
+        ..logitech(
+            &[0x0A66],
+            "G533",
+            G533_CURVES,
+            HIDPP_LONG,
+            Offer::No(ONE_SOURCE),
+        )
+    },
     logitech(
         &[0x0AC4],
         "G535",
@@ -757,14 +774,18 @@ pub static MODELS: &[Model] = &[
         HYPERX_LATER_MINUTES,
     )),
     // Real ones: s0ng1v/Octans issues 51 and 52 (interface 3, FF43:0202, 31 bytes each way).
-    hyperx(
-        &[0x098D],
-        "Cloud Alpha Wireless",
-        Family::CloudAlpha,
-        ((0xFF43, 0x0202), 0x21),
-        Offer::No(ONE_SOURCE),
-        HYPERX_LATER_MINUTES,
-    ),
+    Model {
+        extras: &[super::extras::offer_of(Extra::VoicePrompts, Values::Switch)],
+        ..hyperx(
+            &[0x098D],
+            "Cloud Alpha Wireless",
+            Family::CloudAlpha,
+            ((0xFF43, 0x0202), 0x21),
+            // `05` is the sidetone for HyperHeadset, and the muted microphone for Ungenuity.
+            Offer::No(DISAGREE),
+            HYPERX_LATER_MINUTES,
+        )
+    },
     super::maxwell::PS_DONGLE,
     super::maxwell::XBOX_DONGLE,
     super::maxwell::SECOND_XBOX_DONGLE,

@@ -290,6 +290,14 @@ impl Talk<'_> {
         curve: Curve,
         bands: Bands,
     ) -> Result<(), Fault> {
+        if curve == Curve::Bluetooth && guard::is_five(self.model) {
+            // The session let it through only where a person opened it.
+            if !features.five.opened {
+                return Err(Fault::Missing);
+            }
+            self.send_tried(&bands)?;
+            return self.is_on(features);
+        }
         let named = self.model.family == Family::NovaPercent;
         if named {
             self.nova_send(&Ask::Name(curve))?;

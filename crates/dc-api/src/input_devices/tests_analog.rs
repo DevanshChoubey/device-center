@@ -11,19 +11,27 @@ use super::*;
 const A: KeyPosition = KeyPosition(0x04);
 const CAPS: KeyPosition = KeyPosition(0x39);
 
-/// What a key does and how it reacts when the keyboard gets power: five bytes, then where it is pressed and let go, its mode and its distance.
-fn first(key: u8) -> [u8; 9] {
-    [0x51, key, 0, 0, 0, 50, 46, 0, 2]
+/// What a key does and how it reacts when the keyboard gets power: five bytes, then where it is pressed and let go, its mode and its distance. Then
+/// what its second press does, where that starts and ends, whether it is guarded and by how much.
+fn first(key: u8) -> [u8; 18] {
+    [
+        0x51, key, 0, 0, 0, 50, 46, 0, 2, 0, 0, 0, 0, 0, 255, 255, 0, 20,
+    ]
 }
 
-fn plugged_in() -> Vec<[u8; 9]> {
+fn plugged_in() -> Vec<[u8; 18]> {
     (0..=u8::MAX).map(first).collect()
 }
 
 struct State {
-    keys: Vec<[u8; 9]>,
+    keys: Vec<[u8; 18]>,
+    lasts: [u8; 4],
+    /// Whether it knows the second press and the guard.
+    deeper: bool,
     firmware: Option<u16>,
     asked: usize,
+    /// What its lights were told: a colour for each key, or nothing for its own.
+    lights: std::collections::BTreeMap<u8, [u8; 3]>,
 }
 
 #[derive(Clone)]
@@ -33,7 +41,34 @@ impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         self.asked = self.asked.saturating_add(1);
         let command = frame[1];
+        if command == 0x3A {
+            for key in frame[3..].chunks(4).take(frame[2].into()) {
+                self.lights.insert(key[0], key[1..].try_into().unwrap());
+            }
+            return Vec::new();
+        }
+        if command == 0x3B {
+            self.lights.clear();
+            return Vec::new();
+        }
+        let second = matches!(command & 0x7F, 0x63 | 0x33) && frame[2] == 2;
+        if !self.deeper && (second || matches!(command & 0x7F, 0x35..=0x37)) {
+            return Vec::new();
+        }
+        if command & 0x7F == 0x37 {
+            let mut answer = vec![0];
+            if command & 0x80 == 0 {
+                self.lasts.copy_from_slice(&frame[2..6]);
+            }
+            answer.extend_from_slice(&self.lasts);
+            answer.resize(65, 0);
+            return answer;
+        }
         let (rest, each, at): (_, usize, usize) = match command & 0x7F {
+            0x63 if second => (&frame[3..], 5, 9),
+            0x33 if second => (&frame[3..], 2, 14),
+            0x35 => (&frame[2..], 1, 16),
+            0x36 => (&frame[2..], 1, 17),
             0x63 => (&frame[3..], 5, 0),
             0x31 => (&frame[2..], 2, 5),
             0x32 => (&frame[2..], 1, 7),
@@ -95,8 +130,11 @@ impl InputLink for Link {
 fn rig(firmware: Option<u16>) -> (Keyboard, InputDevices, Clock, DeviceId, tempfile::TempDir) {
     let keyboard = Keyboard(Arc::new(Mutex::new(State {
         keys: plugged_in(),
+        lasts: 500_u32.to_le_bytes(),
+        deeper: true,
         firmware,
         asked: 0,
+        lights: std::collections::BTreeMap::new(),
     })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     talk::QUICK.set(true);
@@ -154,4 +192,125 @@ fn with_another_firmware_nothing_is_sent_and_the_page_says_why() {
         );
         assert_eq!(keyboard.0.lock().unwrap().asked, 0);
     }
+}
+
+#[test]
+fn a_second_press_and_a_guard_are_changed_and_the_copy_has_them() {
+    let (keyboard, service, clock, id, _dir) = rig(Some(0x0416));
+    service.read_keys(id).wait().unwrap();
+    let now = keys(&service);
+    let of = |keys: &InputKeys, key| *keys.deeper.as_ref().unwrap().of(key).unwrap();
+    assert_eq!(of(&now, A).second, SecondPress::Bottom);
+    assert_eq!(now.deeper_before, None, "nothing was changed yet");
+    // The keys as they are on the keyboard are not counted twice.
+    assert!(now.physical().all(|o| !o.name.starts_with("Layer")));
+    let second = |tenths: u16| DeeperChange::Second(Some(PressDepth(tenths * 10)));
+    let refused = |end: Result<WriteOutcome, ApiError>, why: &str| {
+        assert!(
+            matches!(&end, Err(ApiError::Refused { reason }) if reason.contains(why)),
+            "{end:?}"
+        );
+    };
+    // The first press is at 1.9 mm.
+    refused(service.set_deeper(id, A, second(19)).wait(), "further down");
+    let done = Ok(WriteOutcome::Confirmed);
+    for change in [
+        second(30),
+        DeeperChange::Guard(true),
+        DeeperChange::By(PressDepth(150)),
+        DeeperChange::Lasts(250),
+    ] {
+        clock.advance(2_000);
+        assert_eq!(service.set_deeper(id, A, change).wait(), done, "{change:?}");
+    }
+    let now = keys(&service);
+    let a = of(&now, A);
+    assert_eq!(
+        (a.second, a.guarded, a.by),
+        (
+            SecondPress::At(PressDepth(300)),
+            true,
+            Some(PressDepth(150))
+        )
+    );
+    assert_eq!(now.deeper.as_ref().unwrap().lasts, 250);
+    let before = now.deeper_before.as_ref().unwrap();
+    assert_eq!(
+        (before.of(A).unwrap().second, before.lasts),
+        (SecondPress::Bottom, 500)
+    );
+    // The first press, of one key or several, does not go below the second without a word.
+    let deep = DepthChange::To(PressDepth(300));
+    refused(service.set_depth(id, A, deep).wait(), "second press");
+    let both = KeySet::of([A, CAPS]).unwrap();
+    refused(
+        service.set_depths(id, both, deep).wait(),
+        "A: a second press",
+    );
+    assert_eq!(keyboard.0.lock().unwrap().keys[4][5], 50);
+    // What the second press does.
+    clock.advance(2_000);
+    let place = KeyPosition::in_layer(1, 0x04);
+    let esc = KeyChange::Key(KeyStroke::new(0, 0x29).unwrap());
+    assert_eq!(service.set_key(id, place, esc).wait(), done);
+    assert_eq!(keys(&service).changed[0].position, place);
+    clock.advance(2_000);
+    assert_eq!(service.restore_keys(id).wait(), done);
+    let state = keyboard.0.lock().unwrap();
+    assert_eq!(
+        (&state.keys, state.lasts),
+        (&plugged_in(), 500_u32.to_le_bytes())
+    );
+}
+
+#[test]
+fn a_keyboard_that_does_not_know_a_second_press_has_the_rest() {
+    let (keyboard, service, _clock, id, _dir) = rig(Some(0x0416));
+    keyboard.0.lock().unwrap().deeper = false;
+    service.read_keys(id).wait().unwrap();
+    assert_eq!(keys(&service).deeper, None);
+    let end = service.set_deeper(id, A, DeeperChange::Guard(true)).wait();
+    assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
+    let deeper = DepthChange::To(PressDepth(80));
+    assert_eq!(
+        service.set_depth(id, A, deeper).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+}
+
+#[test]
+fn its_lights_are_told_and_it_shows_its_own_again() {
+    let (keyboard, service, _clock, id, _dir) = rig(Some(0x0416));
+    let told = |service: &InputDevices| service.snapshots()[0].told_lights;
+    assert_eq!(told(&service), ToldLights::NotLooked);
+    // It has no settings to show; the firmware is looked at all the same, and nothing is asked for that.
+    let read = service.read_settings(id).wait();
+    assert!(
+        matches!(read, Err(ApiError::NotSupported { .. })),
+        "{read:?}"
+    );
+    assert_eq!(told(&service), ToldLights::Can { own_tried: true });
+    assert_eq!(keyboard.0.lock().unwrap().asked, 0);
+
+    let wanted = Colour { r: 255, g: 0, b: 0 };
+    service.tell_lights(id, Lights::One(wanted)).wait().unwrap();
+    let lights = keyboard.0.lock().unwrap().lights.clone();
+    assert_eq!(lights.len(), 113);
+    assert!(lights.values().all(|c| *c == [255, 0, 0]));
+    assert_eq!(service.snapshots()[0].settings, None, "nothing is claimed");
+    service.tell_lights(id, Lights::Own).wait().unwrap();
+    let state = keyboard.0.lock().unwrap();
+    assert!(state.lights.is_empty());
+    assert_eq!(state.asked, 9, "eight reports for all keys, and one");
+}
+
+#[test]
+fn with_another_firmware_its_lights_are_told_nothing() {
+    let (keyboard, service, _clock, id, _dir) = rig(Some(0x0408));
+    let _ = service.read_settings(id).wait();
+    let told = service.snapshots()[0].told_lights;
+    assert!(matches!(told, ToldLights::Cannot(why) if why.contains("4.16.8")));
+    let end = service.tell_lights(id, Lights::Own).wait();
+    assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
+    assert_eq!(keyboard.0.lock().unwrap().asked, 0);
 }
