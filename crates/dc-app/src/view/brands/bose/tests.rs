@@ -5,8 +5,10 @@
 //! its "Off" turns off. The states every row
 //! shares are the kit's own tests.
 
+use std::collections::BTreeMap;
+
 use dc_api::SettingsSupport;
-use dc_api::bose::Cnc;
+use dc_api::bose::{BoseShortcut, Cnc};
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, PartReading, ReadError, Timestamp};
 
 use super::*;
@@ -70,6 +72,7 @@ fn prompts(battery_announce: Option<bool>) -> VoicePrompts {
         enabled: true,
         language: Language::EnglishUs,
         supported: 0x7F,
+        may_switch: true,
         battery_announce,
     }
 }
@@ -96,6 +99,8 @@ fn nothing() -> BoseReadings {
         sidetone: absent(),
         voice_prompts: absent(),
         auto_power_off: absent(),
+        own: BTreeMap::new(),
+        shortcuts: Vec::new(),
     }
 }
 
@@ -324,7 +329,10 @@ fn the_ultra_earbuds_have_every_group_of_the_mock() {
     );
     assert_eq!(
         groups(&ultra()).1.as_deref(),
-        Some("Every setting shows what the earbuds last confirmed.")
+        Some(
+            "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on \
+             this model yet: sidetone, voice prompts. A change counts only when the earbuds confirm it."
+        )
     );
 }
 
@@ -370,15 +378,15 @@ fn the_qc35_family_has_its_own_rows() {
 }
 
 // provenance: derived-doc: scenes `bose-reads` and `bose-reads-headphones`; docs/bose-id-audit.md
-// "Models" and "Off": the `QuietComfort` Earbuds II are read and never changed, and do not say
-// whether an earbud is in the ear; the `QuietComfort` Headphones (2nd Gen) give battery and firmware.
+// "Models" and "Off": the `QuietComfort` Earbuds II were only read until 2026-12-28; their mode still is, and they do not say
+// whether an earbud is in the ear. The Sport Open Earbuds give battery and firmware.
 #[test]
 fn a_model_with_nothing_to_change_shows_what_it_reports() {
     let mut buds = device(
         "Pier Buds",
         "QuietComfort Earbuds II",
         DeviceClass::Earbuds,
-        SettingsSupport::ReadingsOnly,
+        SettingsSupport::CliOnly,
         BoseReadings {
             in_ear: vec![
                 PartReading {
@@ -408,13 +416,14 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
             ),
         ])
     );
-    assert!(rows(&buds).iter().all(|r| matches!(r, Row::Value(_))));
-    for name in ["Mode", "EQ preset", "Sidetone", "Voice prompts"] {
-        let row = value(&buds, name);
-        assert!(row.value.is_some(), "{name}");
-        assert_eq!(row.sub, None, "{name}: the footnote says why");
-    }
-    assert_eq!(groups(&buds).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+    let mode = value(&buds, "Mode");
+    assert_eq!(
+        (mode.value.as_deref(), mode.sub.as_deref()),
+        (Some("Quiet"), Some(NOT_CONFIRMED_IN_MOCK))
+    );
+    assert!(choice(&buds, "EQ preset").enabled && choice(&buds, "Sidetone").enabled);
+    assert!(switch(&buds, "Voice prompts").write().is_some());
+    assert_ne!(groups(&buds).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
     assert_eq!(
         value(&buds, "Noise cancelling level").sub.as_deref(),
         Some("The mode sets the noise cancelling level on this model."),
@@ -422,6 +431,7 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
     );
     let sentence = "Settings for this model aren't supported yet; what it reports is shown.";
     buds.model = Some("Sport Open Earbuds");
+    buds.settings = SettingsSupport::ReadingsOnly;
     buds.bose = Some(nothing());
     assert_eq!(layout(&buds), owned(&[("Readings", &["Firmware"])]));
     assert_eq!(groups(&buds).1.as_deref(), Some(sentence));
@@ -584,7 +594,7 @@ fn the_nc700_takes_a_level_and_a_switch() {
 }
 
 // provenance: derived-doc: docs/bose-id-audit.md "Models" (402F: level and mode) and "Off" (no
-// source shows its switch, nor a change of the equalizer).
+// source shows its switch). Its equalizer goes by the vendor's app since 2026-12-28.
 #[test]
 fn the_2020_earbuds_take_a_level_and_show_the_switch() {
     let mut s = nc700(true);
@@ -596,14 +606,11 @@ fn the_2020_earbuds_take_a_level_and_show_the_switch() {
     });
     assert!(slider(&s, "Noise cancelling level").enabled);
     let row = value(&s, "Noise cancelling");
-    assert_eq!((row.value.as_deref(), row.sub), (Some("On"), None));
-    let bass = value(&s, "Bass");
-    assert_eq!((bass.value.as_deref(), bass.sub), (Some("0"), None));
     assert_eq!(
-        groups(&s).1.as_deref(),
-        Some(ONLY_SHOWN_IN_MOCK),
-        "said once"
+        (row.value.as_deref(), row.sub.as_deref()),
+        (Some("On"), Some(NOT_CONFIRMED_IN_MOCK))
     );
+    assert!(slider(&s, "Bass").enabled);
     let mode = choice(&s, "Mode");
     assert_eq!(on(&mode), [""; 0]);
     assert_eq!(
@@ -869,53 +876,125 @@ fn an_unknown_code_selects_nothing() {
     );
 }
 
-// provenance: derived-doc: scene `bose`; docs/bose-id-audit.md "Off": no source shows a pair of the
-// Ultra Earbuds accepting a change of their sidetone or voice prompts. Both are still shown, with the
-// reason once per reading.
+// provenance: derived-doc: scene `bose`; docs/bose-id-audit.md "What Bose's app writes": both were only shown until 2026-12-28. The
+// app has the switch of the prompts only where the device says that the user may use it; the language stays.
 #[test]
-fn the_ultra_earbuds_only_show_sidetone_and_voice_prompts() {
+fn the_ultra_earbuds_change_sidetone_and_voice_prompts() {
     let s = ultra();
-    for (name, shown, sub) in [
-        ("Sidetone", "Medium", Some(NOT_CONFIRMED_IN_MOCK)),
-        ("Voice prompts", "On", Some(NOT_CONFIRMED_IN_MOCK)),
-        ("Prompt language", "English (US)", None),
-        ("Announce battery level", "Off", None),
-    ] {
-        let row = value(&s, name);
-        assert_eq!(
-            (row.value.as_deref(), row.sub.as_deref()),
-            (Some(shown), sub),
-            "{name}"
-        );
-    }
+    assert_eq!(
+        choice(&s, "Sidetone").write(3),
+        Some(Setting::Bose(BoseSetting::Sidetone(Sidetone::High)))
+    );
+    assert!(switch(&s, "Voice prompts").write().is_some());
+    let s = with(|r| {
+        let mut fixed = prompts(Some(false));
+        fixed.may_switch = false;
+        r.voice_prompts = live(fixed);
+    });
+    let row = value(&s, "Voice prompts");
+    assert_eq!(
+        (row.value.as_deref(), row.sub.as_deref()),
+        (
+            Some("On"),
+            Some("This model does not let its voice prompts be switched on or off.")
+        )
+    );
+    assert!(choice(&s, "Prompt language").enabled);
 }
 
 // provenance: derived-doc: scene `bose-reads`; docs/bose-id-audit.md "Off". Where most settings are
-// not confirmed the footnote says it once, also on a model that can change one; a lost link has a
-// footnote of its own, and the rows keep the reason.
+// not confirmed the footnote says it once; a lost link has a footnote of its own, and the rows keep the
+// reason. No model has most of its settings so since 2026-12-28, so the page is made by hand.
 #[test]
 fn the_reason_most_rows_share_is_said_once() {
-    let mut s = ultra_headphones();
-    s.model = Some("QuietComfort Ultra Earbuds (2nd Gen)");
-    s.class = Some(DeviceClass::Earbuds);
-    assert!(choice(&s, "Mode").enabled);
-    assert_eq!(groups(&s).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
-    let sidetone = value(&s, "Sidetone");
-    assert_eq!(
-        (sidetone.value.as_deref(), sidetone.sub),
-        (Some("Medium"), None)
-    );
-    assert!(
-        value(&s, "Noise cancelling level").sub.is_some(),
-        "a reason of its own stays"
-    );
+    let mut buds = ultra();
+    buds.model = Some("QuietComfort Earbuds II");
+    let (rows, _) = groups(&buds);
+    let sub = |page: &Page| {
+        let Page::Groups { groups, .. } = page else {
+            panic!("groups")
+        };
+        let mut rows = groups.iter().flat_map(|g| &g.rows);
+        rows.find_map(|r| match r {
+            Row::Value(v) if v.title == "Mode" => Some(v.sub.clone()),
+            Row::Value(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::ModeStrip(_)
+            | Row::Reason(_) => None,
+        })
+        .unwrap()
+    };
+    let reason = Some(NOT_CONFIRMED_IN_MOCK.to_owned());
+    let mut page = Page::Groups {
+        groups: rows,
+        footnote: Some("The link is lost.".to_owned()),
+    };
+    say_once(&mut page);
+    assert_eq!(sub(&page), reason);
+    if let Page::Groups { footnote, .. } = &mut page {
+        *footnote = Some(ONLY_SHOWN_IN_MOCK.to_owned());
+    }
+    say_once(&mut page);
+    assert_eq!(sub(&page), None);
+}
 
-    let gone = lost(s);
-    assert_ne!(groups(&gone).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+// provenance: derived-doc: scenes `bose-nc700` and `bose-own`; what is offered is the device's own list
+// (docs/bose-id-audit.md, "What the device answers for"), the words are dc-api's.
+#[test]
+fn what_the_device_answered_for_has_a_row_and_nothing_else_does() {
     assert!(
-        value(&gone, "Sidetone")
-            .sub
-            .is_some_and(|sub| sub.starts_with(NOT_CONFIRMED_IN_MOCK))
+        !layout(&ultra())
+            .iter()
+            .any(|(title, _)| title == "Controls")
+    );
+    let s = with(|r| {
+        for (own, on) in [
+            (Own::AutoVolume, true),
+            (Own::TouchControls, true),
+            (Own::Wearing, true),
+            // Said by "Auto pause" already.
+            (Own::WearPause, true),
+            (Own::FlipToOff, false),
+        ] {
+            r.own.insert(own, live(on));
+        }
+        r.shortcuts = [(4, vec![1, 14]), (3, vec![1])]
+            .map(|(button, offered)| BoseShortcut {
+                button,
+                press: 9,
+                offered,
+                action: live(1),
+            })
+            .to_vec();
+    });
+    let page = layout(&s);
+    let of = |title: &str| &page.iter().find(|(t, _)| t == title).unwrap().1;
+    assert_eq!(
+        *of("Controls"),
+        ["Touch controls", "Left shortcut", "Right shortcut"]
+    );
+    assert_eq!(of("Sound").last().unwrap(), "Adaptive volume");
+    assert_eq!(*of("Power"), ["Turn off when upside down"]);
+    assert!(!of("Wearing").contains(&"Pause when taken off".to_owned()));
+    assert_eq!(
+        switch(&s, "Touch controls").write(),
+        Some(Setting::Bose(BoseSetting::Own(Own::TouchControls, false)))
+    );
+    let left = choice(&s, "Left shortcut");
+    assert_eq!(left.sub.as_deref(), Some("Press and hold"));
+    assert_eq!(
+        left.write(1),
+        Some(Setting::Bose(BoseSetting::Shortcut(4, 14)))
+    );
+    // One thing to choose is nothing to choose.
+    let right = value(&s, "Right shortcut");
+    assert_eq!(right.value.as_deref(), Some("Voice assistant"));
+    let note = groups(&s).1.unwrap();
+    assert!(
+        note.contains("adaptive volume") && note.contains("what the button does"),
+        "{note}"
     );
 }
 

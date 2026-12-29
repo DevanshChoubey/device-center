@@ -333,6 +333,7 @@ impl InputService for InputDevices {
             KeyRequest::Job(position, change) => self.set_job(id, position, change),
             KeyRequest::Deeper(position, change) => self.set_deeper(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
+            KeyRequest::Keep => self.keep_keys(id),
             // A macro is given with `give_macro`, which reads it back first.
             KeyRequest::Macro(_) => {
                 return Box::new(|| Some(Err(ApiError::InvalidValue { what: "key" })));
@@ -517,7 +518,8 @@ fn buttons_of(change: &Change) -> Buttons {
             KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
             | KeyRequest::Job(..)
-            | KeyRequest::Deeper(..),
+            | KeyRequest::Deeper(..)
+            | KeyRequest::Keep,
         )
         | Change::Setting(_) => Buttons::None,
     }
@@ -847,7 +849,8 @@ impl InputHub {
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
             | KeyRequest::Job(..)
-            | KeyRequest::Deeper(..) => {
+            | KeyRequest::Deeper(..)
+            | KeyRequest::Keep => {
                 self.send(id, Change::Keys(requested));
             }
             KeyRequest::PutAllBack => self.putting_back = Some(id),

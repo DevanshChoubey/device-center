@@ -1,6 +1,9 @@
 //! What `dcx` prints for the readings of Huawei and Honor earbuds.
 
-use dc_api::huawei::{CancellingLevel, EqPreset, HuaweiReadings, HuaweiSetting, NoiseMode};
+use dc_api::huawei::{
+    AwarenessTime, CancellingLevel, EqPreset, HoldAction, HoldModes, HonorReadings, HuaweiReadings,
+    HuaweiSetting, NoiseMode, Side, TapAction,
+};
 use dc_core::{Freshness, Part};
 
 use crate::render::{reading, switch, unrecognised, write_state};
@@ -42,7 +45,45 @@ pub(crate) fn lines(h: &HuaweiReadings) -> Vec<(String, String)> {
             reading(&h.eq_preset, |w| write_state(w, |v| preset(*v))),
         ),
     ]);
+    lines.extend(honor(&h.honor));
     lines
+}
+
+/// The lines only some Honor earbuds have; none for the others, whose readings are all missing.
+fn honor(r: &HonorReadings) -> Vec<(String, String)> {
+    if matches!(r.hold, dc_core::Reading::Unsupported { .. })
+        && matches!(r.ai_awareness, dc_core::Reading::Unsupported { .. })
+    {
+        return Vec::new();
+    }
+    [
+        (
+            "AI awareness",
+            reading(&r.ai_awareness, |w| write_state(w, |v| switch(*v))),
+        ),
+        (
+            "AI awareness goes back after",
+            reading(&r.awareness_time, |w| write_state(w, |v| time(*v))),
+        ),
+        (
+            "Double tap, left",
+            reading(&r.double_tap_left, |w| write_state(w, |v| tap(*v))),
+        ),
+        (
+            "Double tap, right",
+            reading(&r.double_tap_right, |w| write_state(w, |v| tap(*v))),
+        ),
+        (
+            "Press and hold",
+            reading(&r.hold, |w| write_state(w, |v| hold(*v))),
+        ),
+        (
+            "Press and hold steps through",
+            reading(&r.hold_modes, |w| write_state(w, |v| hold_modes(*v))),
+        ),
+    ]
+    .map(|(label, text)| (label.to_owned(), text))
+    .to_vec()
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -58,6 +99,16 @@ pub(crate) fn confirmed_value(
         HuaweiSetting::WearDetection(_) => crate::confirmed(&h.wear_detection, |v| switch(*v)),
         HuaweiSetting::LowLatency(_) => crate::confirmed(&h.low_latency, |v| switch(*v)),
         HuaweiSetting::Equalizer(_) => crate::confirmed(&h.eq_preset, |v| preset(*v)),
+        HuaweiSetting::AiAwareness(_) => crate::confirmed(&h.honor.ai_awareness, |v| switch(*v)),
+        HuaweiSetting::AwarenessTime(_) => crate::confirmed(&h.honor.awareness_time, |v| time(*v)),
+        HuaweiSetting::DoubleTap(Side::Left, _) => {
+            crate::confirmed(&h.honor.double_tap_left, |v| tap(*v))
+        }
+        HuaweiSetting::DoubleTap(Side::Right, _) => {
+            crate::confirmed(&h.honor.double_tap_right, |v| tap(*v))
+        }
+        HuaweiSetting::Hold(_) => crate::confirmed(&h.honor.hold, |v| hold(*v)),
+        HuaweiSetting::HoldModes(_) => crate::confirmed(&h.honor.hold_modes, |v| hold_modes(*v)),
     }
 }
 
@@ -72,10 +123,50 @@ const fn mode(v: NoiseMode) -> &'static str {
 fn level(v: CancellingLevel) -> String {
     match v {
         CancellingLevel::Dynamic => "Dynamic".to_owned(),
+        CancellingLevel::Intelligent => "Intelligent".to_owned(),
+        CancellingLevel::Moderate => "Moderate".to_owned(),
         CancellingLevel::Cozy => "Cozy".to_owned(),
         CancellingLevel::General => "General".to_owned(),
         CancellingLevel::Ultra => "Ultra".to_owned(),
         CancellingLevel::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn time(v: AwarenessTime) -> String {
+    match v {
+        AwarenessTime::Seconds5 => "5 seconds".to_owned(),
+        AwarenessTime::Seconds10 => "10 seconds".to_owned(),
+        AwarenessTime::Seconds30 => "30 seconds".to_owned(),
+        AwarenessTime::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn tap(v: TapAction) -> String {
+    match v {
+        TapAction::PlayPause => "Play or pause".to_owned(),
+        TapAction::Next => "Next track".to_owned(),
+        TapAction::Previous => "Previous track".to_owned(),
+        TapAction::Assistant => "Voice assistant".to_owned(),
+        TapAction::Nothing => "Nothing".to_owned(),
+        TapAction::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn hold(v: HoldAction) -> String {
+    match v {
+        HoldAction::NoiseControl => "Noise control".to_owned(),
+        HoldAction::Nothing => "Nothing".to_owned(),
+        HoldAction::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn hold_modes(v: HoldModes) -> String {
+    match v {
+        HoldModes::All => "Noise cancelling, awareness and off".to_owned(),
+        HoldModes::CancellingAwareness => "Noise cancelling and awareness".to_owned(),
+        HoldModes::CancellingOff => "Noise cancelling and off".to_owned(),
+        HoldModes::OffAwareness => "Awareness and off".to_owned(),
+        HoldModes::Unknown(raw) => unrecognised(raw),
     }
 }
 

@@ -20,8 +20,8 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll, KeysPage,
-    Picked, Picks, RapidWay, Target, depth_mark,
+    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll, KeepRow,
+    KeysPage, Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -123,6 +123,11 @@ impl Page<'_> {
         }
         let deeper = view.deeper.as_ref();
         let deeper = deeper.and_then(|deeper| self.deeper(ui, deeper, svgs));
+        if let Some(keep) = &view.keep
+            && self.keep_row(ui, keep, svgs)
+        {
+            write = Some(KeyRequest::Keep);
+        }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
         write
@@ -131,6 +136,26 @@ impl Page<'_> {
             .or(deeper)
             .or(back)
             .or(asked)
+    }
+
+    /// "When it is unplugged"; whether "Keep it" was clicked.
+    fn keep_row(&self, ui: &mut Ui, keep: &KeepRow, svgs: &mut Svgs) -> bool {
+        let pal = self.pal;
+        let mut asked = false;
+        group_title(ui, "When it is unplugged", pal);
+        group(ui, pal, |ui| {
+            let spec = plain(keep.title, Some(&keep.sub), None);
+            row_with(ui, svgs, &spec, pal, |ui| {
+                if let Some(can) = keep.button {
+                    asked = btn(ui, "Keep it", BtnKind::Plain, true, can, pal).clicked();
+                }
+            });
+            write_line::<KeyRequest>(ui, &keep.line, None, pal);
+        });
+        if let Some(note) = &keep.note {
+            footnote_of(ui, note, pal);
+        }
+        asked
     }
 
     /// The row of choices above the keyboard; what a click opens.

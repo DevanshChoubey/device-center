@@ -80,6 +80,8 @@ fn a_model_on_low_energy_needs_no_service_and_keeps_its_fast_pair() {
     for (name, brand, batteries) in [
         ("QCY H3 Pro", Brand::Qcy, 1),
         ("QCY MeloBuds N30", Brand::Qcy, 3),
+        ("QCY MeloBuds Pro", Brand::Qcy, 3),
+        ("QCY C1", Brand::Qcy, 1),
         ("TOZO AeroSound6 Pro", Brand::Tozo, 2),
         ("TOZO H20", Brand::Tozo, 1),
     ] {
@@ -97,8 +99,8 @@ fn a_model_on_low_energy_needs_no_service_and_keeps_its_fast_pair() {
         kind("SOUNDPEATS H3", &[SPP_UUID, GFPS_UUID]),
         Kind::Earbuds(_, None)
     ));
-    // QCY with another chip, and TOZO with another protocol
-    for name in ["QCY MeloBuds Pro", "TOZO-NC7"] {
+    // a QCY name of two kinds of chip, and TOZO with another protocol
+    for name in ["QCY T13", "TOZO-NC7"] {
         assert_eq!(kind(name, &[SPP_UUID]), Kind::NotRecognised, "{name}");
     }
 }

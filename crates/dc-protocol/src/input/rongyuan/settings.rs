@@ -173,6 +173,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             field: InputField::Light(LightZone::Keys),
             limits: Limits::Light {
                 speeds,
+                timed: Vec::new(),
                 effects,
                 colours: may.lights.colours.is_some(),
             },
@@ -276,6 +277,14 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::More(_)
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => false,
@@ -336,6 +345,14 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::More(_)
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst => None,
@@ -412,6 +429,13 @@ fn write_sleep(timer: SleepTimer, seconds: u16, now: &[u8]) -> Result<Option<Vec
     }
 }
 
+fn write_swap(on: bool, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    let old = wire::options(now).ok_or(())?;
+    let [system, layer, slip, steady, _] = old;
+    let new = [system, layer, slip, steady, u8::from(on)];
+    unless(new == old, wire::set_options(new))
+}
+
 /// The same for all but the light at the sides.
 fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let light = || wire::raw_light(now).ok_or(());
@@ -433,12 +457,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
             };
             return unless(now.get(at) == Some(ms), change);
         }
-        InputSetting::ArrowSwap(on) if board.may.options => {
-            let old = wire::options(now).ok_or(())?;
-            let [system, layer, slip, steady, _] = old;
-            let new = [system, layer, slip, steady, u8::from(*on)];
-            return unless(new == old, wire::set_options(new));
-        }
+        InputSetting::ArrowSwap(on) if board.may.options => return write_swap(*on, now),
         InputSetting::Light(LightZone::Keys, wanted) => {
             let old = light()?;
             (old, parse::with_light(board, old, *wanted).ok_or(())?)
@@ -482,6 +501,14 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_) => return Err(()),

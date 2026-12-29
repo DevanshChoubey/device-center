@@ -30,7 +30,7 @@ pub(super) const NO_NC_FUNCTION: &str = "the device lists no noise-control funct
 /// The v2 list does not name the touch sensor setting (`ASSIGNABLE_SETTING`, 0xF3). Our
 /// deviation: upstream reads it on the model flag alone (:1442).
 pub(crate) const NO_TOUCH_FUNCTION: &str = v2::NO_TOUCH;
-/// The v2 list names only the limited touch sensor setting (0xFE), which is not ported.
+/// The v2 list names only the limited touch sensor setting (0xFE), and the device has not said which functions it offers.
 pub(crate) const LIMITED_TOUCH: &str = v2::LIMITED_TOUCH;
 /// The v2 list does not name the noise control cycle (0x69). Our deviation: upstream reads it
 /// whenever the model has the speak-to-chat configuration (:1448).
@@ -142,6 +142,7 @@ fn nothing_listed(s: &mut DeviceSnapshot, model: &ModelEntry) {
     s.paired_hosts = unsupported_because(NOTHING_LISTED);
     s.touch_functions = unsupported_because(NOTHING_LISTED);
     s.nc_cycle = unsupported_because(NOTHING_LISTED);
+    s.listed.clear();
 }
 
 impl Session {
@@ -159,7 +160,7 @@ impl Session {
     /// touch settings, the link is v2 and (once the list is known) the device listed it. On v2 it
     /// must list automatic power off too.
     pub(super) fn setting_on(&self, want: Want) -> bool {
-        if !has_setting(self.model, want) {
+        if !self.has_setting(want) {
             return false;
         }
         let context = match self.protocol {
@@ -169,7 +170,9 @@ impl Session {
             Protocol::V2 { ref context } => context.as_ref(),
         };
         match want {
-            Want::TouchFunctions => context.is_none_or(|c| c.touch == TouchListing::Listed),
+            Want::TouchFunctions => {
+                context.is_none_or(|c| c.touch == TouchListing::Listed || c.touch_choices.is_some())
+            }
             Want::NcCycle => context.is_none_or(|c| c.nc_cycle),
             Want::Dsee => context.is_none_or(|c| c.has_dsee(&self.model.caps)),
             Want::AutoPowerOff => context.is_none_or(|c| c.power_off != PowerOffListing::NotListed),
@@ -188,7 +191,11 @@ impl Session {
             | Want::SpeakToChatConfig
             | Want::PauseWhenTakenOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => true,
+            | Want::PairedHosts
+            | Want::Listed(_)
+            | Want::TouchChoices
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => true,
         }
     }
 
@@ -259,6 +266,7 @@ impl Session {
             Protocol::V2 { .. } => {
                 self.protocol.learn(ids, &self.model.caps);
                 self.mark_unlisted();
+                self.publish_listed();
                 self.offer_modes();
             }
         }

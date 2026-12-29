@@ -12,7 +12,9 @@
 
 use super::frame::{HEAD, Piece, TAIL, crc, take};
 use super::messages::{
-    BATTERY, BATTERY_REPORT, EAR_EVENT, EARS, EQ, EQ_SET, INFO, LATENCY, NOISE, NOISE_SET, WEAR,
+    AI_AWARENESS, AI_AWARENESS_REPORT, AI_AWARENESS_SET, AWARENESS_TIME, AWARENESS_TIME_REPORT,
+    AWARENESS_TIME_SET, BATTERY, BATTERY_REPORT, DOUBLE_TAP, DOUBLE_TAP_SET, EAR_EVENT, EARS, EQ,
+    EQ_SET, HOLD, HOLD_MODES, HOLD_MODES_SET, HOLD_SET, INFO, LATENCY, NOISE, NOISE_SET, WEAR,
     WEAR_SET,
 };
 use crate::sony::scrub::Scrubbed;
@@ -32,8 +34,28 @@ fn passes(command: u16, tag: u8, value: &[u8]) -> bool {
         INFO => matches!(tag, 0x07 | 0x0A | 0x0F | 0x11),
         // The preset in use, those offered and the default one; `08` holds the user's own.
         EQ => matches!(tag, 1..=4 | 0x7F) && value.len() <= MAX_FIELDS,
-        BATTERY | BATTERY_REPORT | NOISE | NOISE_SET | EARS | EAR_EVENT | WEAR | WEAR_SET
-        | LATENCY => value.len() <= SHORT,
+        BATTERY
+        | BATTERY_REPORT
+        | NOISE
+        | NOISE_SET
+        | EARS
+        | EAR_EVENT
+        | WEAR
+        | WEAR_SET
+        | LATENCY
+        | AI_AWARENESS
+        | AI_AWARENESS_REPORT
+        | AI_AWARENESS_SET
+        | AWARENESS_TIME
+        | AWARENESS_TIME_REPORT
+        | AWARENESS_TIME_SET
+        | DOUBLE_TAP_SET
+        | HOLD_SET
+        | HOLD_MODES_SET => value.len() <= SHORT,
+        // The two earbuds, then the bytes they offer.
+        DOUBLE_TAP | HOLD | HOLD_MODES => {
+            matches!(tag, 1 | 2 | 4) && value.len() == 1 || tag == 3 && value.len() <= MAX_FIELDS
+        }
         EQ_SET => matches!(tag, 1 | 0x7F) && value.len() <= SHORT,
         _ => false,
     }
@@ -150,7 +172,10 @@ mod tests {
             "5A 00 14 00 01 08 01 01 64 02 03 64 64 59 03 03 00 00 00 04 02 14 0A A5 88 \
              5A 00 07 00 2B 2A 01 02 03 00 40 62 5A 00 09 00 2B 25 01 01 00 02 01 00 DA 6A \
              5A 00 06 00 2B 6C 02 01 01 FD 41 5A 00 09 00 2B 49 7F 04 00 01 86 A0 B3 C6 \
-             5A 00 14 00 2B 4A 01 01 01 02 01 01 03 04 01 02 03 09 04 01 01 08 00 74 2D",
+             5A 00 14 00 2B 4A 01 01 01 02 01 01 03 04 01 02 03 09 04 01 01 08 00 74 2D \
+             5A 00 10 00 01 20 01 01 01 02 01 01 03 05 01 02 07 00 FF 4B C5 \
+             5A 00 16 00 2B 17 01 01 0A 02 01 0A 03 0B 00 01 02 03 04 05 06 07 08 09 0A A4 90 \
+             5A 00 06 00 2B 6A 01 01 01 83 88 5A 00 09 00 2B 16 01 01 0A 02 01 FF 2D 3E",
         );
         let out = HuaweiScrubber::new().push(&known);
         assert_eq!((out.bytes, out.masked, out.unmasked), (known, 0, 0));
@@ -178,6 +203,7 @@ mod tests {
             Message::Info {
                 firmware: Some("5.0".to_owned()),
                 model: Some("BTFT0013-000141".to_owned()),
+                code: None,
             }
         );
     }

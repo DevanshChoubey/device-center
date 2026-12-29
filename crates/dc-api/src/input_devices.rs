@@ -28,21 +28,21 @@ use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
-use access::why_no_access;
+pub(crate) use access::why_no_access;
 pub use access::{
     KEYS_NOT_KNOWN, MAY_CARRY_A_KEYBOARD, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS,
-    NO_ACCESS_SHORT, SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER,
-    THROUGH_HELPER_BESIDE_A_KEYBOARD, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS, ask_for_access,
-    says_no_access,
+    NO_ACCESS_SHORT, NOT_SHOWN_NO_ACCESS, SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS,
+    THROUGH_HELPER, THROUGH_HELPER_BESIDE_A_KEYBOARD, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
+    ask_for_access, says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
 pub(crate) use backups::keys_in_copies;
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LiftOff, Light,
-    LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, Offer, Unstored,
-    WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LampShows, LiftOff,
+    Light, LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, MOST_ROTATION,
+    NEVER_FREED, Offer, SensitivityCurve, Unstored, WheelMode,
 };
 pub use dc_core::input_keys::{
     ComputerKey, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
@@ -51,6 +51,7 @@ pub use dc_core::input_keys::{
     RapidDistances, RapidMove, RapidMoves, SecondPress,
 };
 pub use dc_core::macros::Macro;
+pub use dc_core::more::{More, MoreForm};
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
@@ -72,16 +73,18 @@ pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
 pub use told_lights::{Lights, ToldLights};
 pub use trials::{
-    ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
-    trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
+    ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialValue, TrialView, TrialWords,
+    Trials, trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways,
+    trial_words,
 };
 pub use unread::{
     Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
     unread_title, unread_value,
 };
 pub use words::{
-    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, lit_word,
-    lock_name, lock_word, systems_words, timer_word, unknown_distances, wheel_word, zone_word,
+    colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,
+    lift_word, lit_word, lock_name, lock_word, rotation_words, systems_words, timer_word,
+    unknown_distances, wheel_word, zone_word,
 };
 
 mod access;

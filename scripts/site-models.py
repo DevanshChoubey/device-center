@@ -188,7 +188,7 @@ NAMES = {
     "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
     "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
     "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
-    "QCY": ("earbuds/models/qcy.rs", r'\bqcy\("([^"]+)"', ("QCY",)),
+    "QCY": ("earbuds/models/qcy.rs earbuds/models/qcy_items.rs", r'\b(?:qcy\(|items\(&\[)"([^"]+)"', ("QCY",)),
     "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
@@ -280,7 +280,7 @@ def headsets(names, text, systems, where):
 
 def names_in_code(root, brand):
     path, form, _ = NAMES[brand]
-    text = read(root, f"{PROTOCOL}/{path}").split("#[cfg(test)]")[0]
+    text = "\n".join(read(root, f"{PROTOCOL}/{one}") for one in path.split()).split("#[cfg(test)]")[0]
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
     found = list(dict.fromkeys(re.findall(form, text))) + KNOWN_TOO.get(brand, [])
     if len(found) < 3:

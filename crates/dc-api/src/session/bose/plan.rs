@@ -12,10 +12,12 @@ use dc_protocol::bose::messages::{
     encode_request,
 };
 use dc_protocol::bose::models::BoseModel;
+use dc_protocol::bose::own::Own;
 
 use crate::ApiError;
-use crate::bose_offer::{change_off, language_listed};
+use crate::bose_offer::{change_off, language_listed, prompt_switch_off};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
+use crate::session::bose::values::NOT_READ_YET;
 use crate::session::reading::{fail, reopen, waiting_since};
 
 /// Why a setting the device has no reading for cannot be written.
@@ -36,6 +38,8 @@ const AUTO_PAUSE: &str = "auto pause";
 const AUTO_TRANSPARENCY: &str = "auto transparency";
 const VOICE_PROMPTS: &str = "voice prompts";
 const AUTO_POWER_OFF: &str = "auto power off";
+const SETTING: &str = "this setting";
+const SHORTCUT: &str = "shortcut";
 
 /// What the device must report for a write to count.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +56,9 @@ pub(super) enum Target {
     AutoTransparency(bool),
     VoicePrompts(VoicePrompts),
     AutoPowerOff(u8),
+    Own(Own, bool),
+    /// The button and its action.
+    Shortcut(u8, u8),
 }
 
 /// A write that can be sent: its requests in order, and what must be reported.
@@ -254,6 +261,12 @@ pub(super) fn plan_write(
         } => {
             lacks(model, has.voice_prompts, VOICE_PROMPTS)?;
             let kept = *usable(&current.voice_prompts, VOICE_PROMPTS)?.shown();
+            if let Some(on) = enabled
+                && on != kept.enabled
+                && let Some(reason) = prompt_switch_off(model, &kept)
+            {
+                return Err(ApiError::NotSupported { reason });
+            }
             let language = language.unwrap_or(kept.language);
             if !language_listed(language, kept.supported) {
                 return Err(ApiError::InvalidValue {
@@ -275,6 +288,7 @@ pub(super) fn plan_write(
                 language,
                 supported: kept.supported,
                 battery_announce: announce,
+                may_switch: kept.may_switch,
             };
             (
                 vec![Request::SetVoicePrompts {
@@ -293,12 +307,60 @@ pub(super) fn plan_write(
                 Target::AutoPowerOff(minutes),
             )
         }
+        BoseSetting::Own(own, on) => own_write(own, on, current)?,
+        BoseSetting::Shortcut(button, action) => shortcut_write(button, action, current)?,
     };
     // The model's table and ranges are the protocol's to judge; the frames are not kept.
     for request in &requests {
         encode_request(request, model).map_err(|error| refusal(&error, model.name))?;
     }
     Ok(Plan { requests, target })
+}
+
+/// A setting the device never told of.
+const NOT_THERE: ApiError = ApiError::NotSupported {
+    reason: "this device does not have this setting",
+};
+
+/// One message sets every switch of the function, so each of them must have a current value.
+fn own_write(
+    own: Own,
+    on: bool,
+    current: &BoseReadings,
+) -> Result<(Vec<Request>, Target), ApiError> {
+    if !current.own.contains_key(&own) {
+        return Err(NOT_THERE);
+    }
+    let mut kept = 0;
+    for (other, reading) in &current.own {
+        if other.function() == own.function() && *usable(reading, SETTING)?.shown() {
+            kept |= other.bit();
+        }
+    }
+    let request = Request::SetOwn { own, on, kept };
+    Ok((vec![request], Target::Own(own, on)))
+}
+
+fn shortcut_write(
+    button: u8,
+    action: u8,
+    current: &BoseReadings,
+) -> Result<(Vec<Request>, Target), ApiError> {
+    let told = current.shortcuts.iter().find(|s| s.button == button);
+    let shortcut = told.ok_or(NOT_THERE)?;
+    usable(&shortcut.action, SHORTCUT)?;
+    // Only what the device itself lists.
+    if !shortcut.offered.contains(&action) {
+        return Err(ApiError::InvalidValue {
+            what: "what the button does",
+        });
+    }
+    let request = Request::SetShortcut {
+        button,
+        press: shortcut.press,
+        action,
+    };
+    Ok((vec![request], Target::Shortcut(button, action)))
 }
 
 /// The reading a target writes, with the value a report must show to confirm it.
@@ -359,6 +421,27 @@ impl<T: Clone + PartialEq> Slot for Slotted<'_, T> {
     }
 }
 
+/// A button that is not in the readings: `plan_write` refuses it, so nothing waits on it.
+struct Gone;
+
+impl Slot for Gone {
+    fn start(&mut self, _: Timestamp) -> Result<(), ApiError> {
+        Err(NOT_THERE)
+    }
+
+    fn is_confirmed(&self) -> bool {
+        false
+    }
+
+    fn waiting_since(&self) -> Option<Timestamp> {
+        None
+    }
+
+    fn reopen(&mut self, _: Timestamp) {}
+
+    fn fail(&mut self) {}
+}
+
 fn slotted<'a, T: Clone + PartialEq + 'a>(
     reading: &'a mut Reading<WriteState<T>>,
     want: T,
@@ -386,5 +469,15 @@ pub(super) fn slot<'a>(b: &'a mut BoseReadings, target: &Target) -> Box<dyn Slot
         Target::AutoTransparency(v) => slotted(&mut b.auto_transparency, *v, AUTO_TRANSPARENCY),
         Target::VoicePrompts(v) => slotted(&mut b.voice_prompts, *v, VOICE_PROMPTS),
         Target::AutoPowerOff(v) => slotted(&mut b.auto_power_off, *v, AUTO_POWER_OFF),
+        Target::Own(own, v) => {
+            let reading = b.own.entry(*own).or_insert(NOT_READ_YET);
+            slotted(reading, *v, SETTING)
+        }
+        Target::Shortcut(button, action) => {
+            match b.shortcuts.iter_mut().find(|s| s.button == *button) {
+                Some(shortcut) => slotted(&mut shortcut.action, *action, SHORTCUT),
+                None => Box::new(Gone),
+            }
+        }
     }
 }

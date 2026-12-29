@@ -192,7 +192,15 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     (Protocol::Motorola, What::SpatialAudio) => vec![*byte, 0],
                     // An answer begins otherwise than a question there; `tests.rs` has a real one.
                     // A question cannot carry a value on the other three; `le_tests.rs` has the answers.
-                    (Protocol::Baseus | Protocol::Haylou | Protocol::Qcy | Protocol::QcyNew, _) => {
+                    (
+                        Protocol::Baseus
+                        | Protocol::Haylou
+                        | Protocol::Qcy
+                        | Protocol::QcyNew
+                        | Protocol::QcyItems
+                        | Protocol::QcyItemsOld,
+                        _,
+                    ) => {
                         continue;
                     }
                     (

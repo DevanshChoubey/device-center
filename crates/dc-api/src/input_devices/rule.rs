@@ -2,14 +2,15 @@
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
 //! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
-//! magnetic keyboard of Wooting, MCHOSE, Razer or `SteelSeries` can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
+//! magnetic keyboard of Wooting, MCHOSE, Razer, `SteelSeries`, Keychron or Lemokey can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
+//! Of one Razer keyboard no source shows what else its interface sends.
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
 
 use std::path::Path;
 
-use dc_protocol::input::{Family, rule_comes_along, tells_how_deep};
+use dc_protocol::input::{Family, interface_not_shown, rule_comes_along, tells_how_deep};
 use dc_transport::input::Interface;
 
 use super::{InputSnapshot, InputState};
@@ -86,7 +87,8 @@ impl AccessRule {
     /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
     #[must_use]
     pub fn shows_what_is_typed(&self) -> bool {
-        dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
+        dc_protocol::input::via::tells_how_deep((self.vendor, self.product))
+            || dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
     }
 
     /// What the rule costs: the first sentence, and the rest.
@@ -129,7 +131,7 @@ impl AccessRule {
 }
 
 /// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and the magnetic ones of which every program can ask how
-/// deep their keys are. For any other the rule would give access for nothing, or one of ours covers it.
+/// deep their keys are, or of which no source shows what else comes there. For any other the rule would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
     match interface.model.family {
         Family::Via => dc_protocol::input::via::is_listed(interface.ids),
@@ -169,6 +171,8 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
     let alone = |place| layout.collections == [place];
     let named = match interface.model.family {
         Family::MchoseHe => alone((0x01, 0x00)),
+        // Of one that no source describes, what Linux shows must be the settings alone.
+        Family::Razer if interface_not_shown(interface.model) => alone(interface.model.usage),
         Family::Razer => alone((0x0C, 0x01)),
         Family::Via
         | Family::Wooting
@@ -324,6 +328,17 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
         }
         assert_eq!(of(&razer(0x02A6, &[(0x0C, 1)]), false, false), None);
+        // One whose interface no source describes: only when Linux shows the settings alone there.
+        let plain = rule(of(&razer(0x02F0, &[(1, 0)]), false, false));
+        assert!(!plain.shows_what_is_typed() && plain.price() != wooting.price());
+        for all in [
+            &[(1, 0), (1, 6)],
+            &[(1, 0), (0x0C, 1)],
+            &[(1, 0), (1, 0x80)],
+        ] {
+            let typed = of(&razer(0x02F0, all), false, false);
+            assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        }
         // An Apex Pro has a place of its own for its settings; one that a rule comes along for has none to copy.
         let apex = |product, collections| Interface {
             model: dc_protocol::input::find(0x1038, product).unwrap(),
@@ -344,6 +359,19 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             false,
         ));
         assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
+    }
+
+    // `A9 30` asks a magnetic keyboard of Keychron or Lemokey how deep a key is: any program with the rule can. A Q1 HE, a K2 HE and a P1 HE; and one with
+    // ordinary switches.
+    #[test]
+    fn a_magnetic_keyboard_with_via_has_that_price_too() {
+        let of = |ids| rule(of(&keyboard(ids, Some(with(1, &[RAW]))), false, false));
+        for ids in [(0x3434, 0x0B10), (0x3434, 0x0E20), (0x362D, 0x0610)] {
+            let magnetic = of(ids);
+            assert!(magnetic.shows_what_is_typed(), "{ids:04X?}");
+            assert!(magnetic.price().0.ends_with("so what you type."));
+        }
+        assert!(!of(LISTED).shows_what_is_typed());
     }
 
     #[test]

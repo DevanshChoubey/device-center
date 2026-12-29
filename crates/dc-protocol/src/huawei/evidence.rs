@@ -132,7 +132,32 @@ macro_rules! ai_life {
     };
 }
 
-use Feature::{CancellingLevel, Equalizer, LowLatency, NoiseControl, WearDetection};
+/// HONOR AI Space, read by `PairFree`, and each used on a real pair by the owner of its report.
+macro_rules! ai_space {
+    ($what:expr, $id:expr, $place:literal, $line:literal) => {
+        Agreed {
+            model: "HONOR Earbuds 3 Pro",
+            what: $what,
+            command: $id,
+            basis: Basis::Official {
+                app: "HONOR AI Space 10.63.11.300, audioassistantplugin",
+                place: $place,
+                read_in: Source::Command {
+                    name: $place,
+                    id: $id,
+                    url: concat!(
+                        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+                        $line
+                    ),
+                    date: "2026-12-29",
+                },
+            },
+            tried: true,
+        }
+    };
+}
+
+use Feature::{AwarenessTime, CancellingLevel, Equalizer, LowLatency, NoiseControl, WearDetection};
 use What::{Batteries, Has};
 
 /// Everything that rests on such sources.
@@ -595,6 +620,19 @@ pub static AGREED: &[Agreed] = &[
         "HONOR Magic Earbuds",
         "product ZB04 (Walrus): battery",
         "docs/huawei/MODELS.md#L10"
+    ),
+    // Its other features have frames of their own (`models`).
+    ai_space!(
+        Has(WearDetection),
+        0x2B10,
+        "mbbconnect: wear detection, 2B 11 and 2B 10; used by the owner of data/honor/reports/IRO-T10_6.0.0.178_issue513.txt",
+        "docs/honor/PROTOCOL.md#L40"
+    ),
+    ai_space!(
+        Has(AwarenessTime),
+        0x2B64,
+        "mbbconnect: the time of AI awareness, 2B 63 and 2B 64, 5, 10 or 30 seconds; used by the owner of the same report",
+        "docs/honor/PROTOCOL.md#L41"
     ),
 ];
 

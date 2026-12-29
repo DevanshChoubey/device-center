@@ -29,14 +29,15 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
 
-use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
-use dc_protocol::jbl::frame::{Frame, frames};
+use dc_core::{Clock, DeviceClass, Freshness, LinkState, Part, ReadError, Reading};
+use dc_protocol::jbl::four;
+use dc_protocol::jbl::frame::frames;
 use dc_protocol::jbl::guard::{Refusal, encode};
 use dc_protocol::jbl::messages::{
-    ACK, Batteries, Info, Message, Request, STATUS, Unit, Unreadable, VoiceAware, VoiceLevel,
-    decode,
+    Batteries, Info, Level, Message, Request, STATUS, Unit, Unreadable, VoiceAware, VoiceLevel,
+    decode_all,
 };
-use dc_protocol::jbl::models::JblModel;
+use dc_protocol::jbl::models::{Dialect, JblModel};
 use dc_transport::Link;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
@@ -98,6 +99,7 @@ pub(crate) async fn run_jbl(
         asked: None,
         reads: VecDeque::new(),
         write: None,
+        battery_in_info: false,
         voice: VoiceLevel::Low,
     };
     session.run().instrument(span).await
@@ -150,6 +152,8 @@ struct Session {
     /// What is still to be asked.
     reads: VecDeque<Request>,
     write: Option<Write>,
+    /// The device information has the battery.
+    battery_in_info: bool,
     /// The level of `VoiceAware` the device reported last: it goes along when it is turned off.
     voice: VoiceLevel,
 }
@@ -197,6 +201,9 @@ impl Session {
                 not_read_yet(&mut j.voice_aware);
                 not_read_yet(&mut j.balance);
                 not_read_yet(&mut j.power_off);
+                not_read_yet(&mut j.adaptive_noise_cancelling);
+                not_read_yet(&mut j.auto_compensation);
+                not_read_yet(&mut j.auto_play);
             }
         });
     }
@@ -204,15 +211,29 @@ impl Session {
     /// Waits until the device information shows whose link this is. Nothing else is sent, and no
     /// other frame is read.
     async fn identify(&mut self) -> Result<(), Stop> {
-        let mut asked = false;
-        let mut due = after(Instant::now(), PUSH_WAIT);
+        // What is sent while it does not say so, each after this long.
+        let mut steps = match self.model.dialect {
+            // The newest devices say nothing of it by themselves. The question comes first: only a device that leaves it unanswered
+            // is told what kind of host this is, before it is shown to be ours.
+            Dialect::Four => vec![
+                (PACE, Request::Info),
+                (PUSH_WAIT, Request::Hello),
+                (PACE, Request::Info),
+            ],
+            Dialect::Direct | Dialect::Feature => vec![(PUSH_WAIT, Request::Info)],
+        }
+        .into_iter();
+        let mut next = steps.next();
+        let wait = |next: Option<(Duration, Request)>| {
+            after(Instant::now(), next.map_or(ANSWER_WAIT, |(wait, _)| wait))
+        };
+        let mut due = wait(next);
         loop {
             tokio::select! {
                 bytes = self.rx.recv() => {
                     let bytes = bytes.ok_or(Stop::LinkLost)?;
-                    for frame in frames(&bytes) {
-                        debug!(command = frame.command, "frame");
-                        if let Message::Info(Ok(info)) = decode(&frame) {
+                    for message in self.said(&bytes) {
+                        if let Message::Info(Ok(info)) = message {
                             return self.identified(info);
                         }
                     }
@@ -229,29 +250,63 @@ impl Session {
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = sleep_until(due) => {
-                    if asked {
+                    let Some((_, request)) = next else {
                         return Err(Stop::NotThisDevice(NO_IDENTITY));
-                    }
-                    asked = true;
-                    self.send(Request::Info).await?;
-                    due = after(Instant::now(), ANSWER_WAIT);
+                    };
+                    self.send(request).await?;
+                    next = steps.next();
+                    due = wait(next);
                 }
             }
         }
     }
 
     fn identified(&mut self, info: Info) -> Result<(), Stop> {
-        if info.address != self.address {
+        // No source says which way round the newest frames have the address.
+        let turned =
+            self.model.dialect == Dialect::Four && info.address.iter().rev().eq(&self.address);
+        if info.address != self.address && !turned {
             return Err(Stop::NotThisDevice(OTHER_DEVICE));
         }
-        if info.product_id != self.model.product_id {
+        if !self.model.has_id(info.product_id) {
             debug!(product_id = info.product_id, "another product id");
             return Err(Stop::NotThisDevice(OTHER_PRODUCT));
         }
         self.initialised = true;
-        self.firmware(info);
-        self.ask_all();
+        self.info(info);
+        self.ask_all(false);
         Ok(())
+    }
+
+    /// Everything a notification says that this app reads.
+    fn said(&self, bytes: &[u8]) -> Vec<Message> {
+        match self.model.dialect {
+            Dialect::Four => four::messages(self.model, bytes),
+            Dialect::Direct | Dialect::Feature => frames(bytes)
+                .iter()
+                .flat_map(|frame| {
+                    // Only the command is logged: other frames carry the name or the address.
+                    debug!(command = frame.command, "frame");
+                    decode_all(frame)
+                })
+                .collect(),
+        }
+    }
+
+    /// The firmware, and the battery of the headphones that have it there.
+    fn info(&mut self, info: Info) {
+        self.firmware(info);
+        if self.model.class == DeviceClass::Headphones
+            && let Some(unit) = info.battery
+            && matches!(unit.level, Level::Percent(_))
+        {
+            self.battery_in_info = true;
+            self.batteries(Ok(Batteries {
+                left: unit,
+                right: unit,
+                case: unit,
+            }));
+        }
     }
 
     fn firmware(&self, info: Info) {
@@ -265,12 +320,14 @@ impl Session {
         });
     }
 
-    /// Queues every request the model answers, but none that is queued already.
-    fn ask_all(&mut self) {
+    /// Queues every request the model answers, but none that is queued already. `again`: the device information was read before, and its
+    /// battery may have changed.
+    fn ask_all(&mut self, again: bool) {
         let model = self.model;
         for (has, request) in [
+            (self.battery_in_info && again, Request::Info),
             (true, Request::Battery),
-            (true, Request::NoiseMode),
+            (model.noise_control, Request::NoiseMode),
             (model.anc_level, Request::AncLevel),
             (model.equalizer, Request::Equalizer),
             (model.spatial, Request::Spatial),
@@ -279,6 +336,9 @@ impl Session {
             (model.voice_aware, Request::VoiceAware),
             (model.balance, Request::Balance),
             (model.power_off, Request::Status),
+            (model.adaptive, Request::Adaptive),
+            (model.compensation, Request::Compensation),
+            (model.auto_play, Request::AutoPlay),
         ] {
             if has && !self.reads.contains(&request) {
                 self.reads.push_back(request);
@@ -294,7 +354,7 @@ impl Session {
                 bytes = self.rx.recv() => self.receive(&bytes.ok_or(Stop::LinkLost)?),
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
-                    Some(SessionCommand::Refresh) => self.ask_all(),
+                    Some(SessionCommand::Refresh) => self.ask_all(true),
                     Some(SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
@@ -407,7 +467,7 @@ impl Session {
     /// What `request` asked for becomes `shown`, unless a value was reported on this link.
     fn no_answer(&self, request: Request, shown: &Reading<Infallible>) {
         self.state.send_modify(|s| {
-            if request == Request::Battery {
+            if request == Request::Battery || request == Request::Info {
                 for part in &mut s.battery {
                     unanswered(&mut part.reading, shown);
                 }
@@ -423,8 +483,15 @@ impl Session {
                     Request::VoiceAware => unanswered(&mut j.voice_aware, shown),
                     Request::Balance => unanswered(&mut j.balance, shown),
                     Request::Status => unanswered(&mut j.power_off, shown),
+                    Request::Adaptive => unanswered(&mut j.adaptive_noise_cancelling, shown),
+                    Request::Compensation => unanswered(&mut j.auto_compensation, shown),
+                    Request::AutoPlay => unanswered(&mut j.auto_play, shown),
                     Request::Info
                     | Request::Battery
+                    | Request::Hello
+                    | Request::SetAdaptive(_)
+                    | Request::SetCompensation(_)
+                    | Request::SetAutoPlay(_)
                     | Request::SetNoiseMode(_)
                     | Request::SetAncLevel(_)
                     | Request::SetEqualizer(_)
@@ -440,16 +507,17 @@ impl Session {
     }
 
     fn receive(&mut self, bytes: &[u8]) {
-        for frame in frames(bytes) {
-            // Only the command is logged: other frames carry the name or the address.
-            debug!(command = frame.command, "frame");
-            self.frame(&frame);
+        for message in self.said(bytes) {
+            self.message(&message);
         }
     }
 
-    fn frame(&mut self, frame: &Frame) {
-        match decode(frame) {
-            Message::Info(Ok(info)) => self.firmware(info),
+    fn message(&mut self, message: &Message) {
+        match *message {
+            Message::Info(Ok(info)) => {
+                self.answered(Request::Info);
+                self.info(info);
+            }
             Message::Battery(batteries) => {
                 self.answered(Request::Battery);
                 self.batteries(batteries);
@@ -479,9 +547,19 @@ impl Session {
             }
             Message::Balance(v) => self.report(Request::Balance, v.map(JblSetting::Balance)),
             Message::PowerOff(v) => self.report(Request::Status, v.map(JblSetting::PowerOff)),
+            Message::Adaptive(v) => {
+                self.report(
+                    Request::Adaptive,
+                    v.map(JblSetting::AdaptiveNoiseCancelling),
+                );
+            }
+            Message::Compensation(v) => {
+                self.report(Request::Compensation, v.map(JblSetting::AutoCompensation));
+            }
+            Message::AutoPlay(v) => self.report(Request::AutoPlay, v.map(JblSetting::AutoPlay)),
+            Message::NoiseAnswer => self.noise_answered(),
             Message::Refused(command) => self.refused(command),
-            // `00`, the command acknowledged, a status whose values are not known.
-            Message::Other(ACK) => self.acknowledged(frame.payload.first().copied()),
+            Message::Acknowledged(command) => self.acknowledged(command),
             // A status without the automatic power off: it is there, and does not say it.
             Message::Other(STATUS) => {
                 self.answered(Request::Status);
@@ -498,15 +576,23 @@ impl Session {
         }
     }
 
-    fn acknowledged(&mut self, command: Option<u8>) {
+    /// One answer has both of these: neither is asked for after it, and one that was not in it is not reported.
+    fn noise_answered(&mut self) {
+        for request in [Request::Adaptive, Request::Compensation] {
+            if self.model_has(request) {
+                self.answered(request);
+                self.reads.retain(|r| *r != request);
+                self.no_answer(request, &Reading::Error(ReadError::NotReported));
+            }
+        }
+    }
+
+    /// The status that comes with it has values nobody knows.
+    fn acknowledged(&mut self, command: u8) {
         if let Some(write) = self.write.as_mut()
             && write.sent.is_some()
             && write.read_back.is_some()
-            && command
-                == Some(command_of(
-                    self.model,
-                    set_request(write.setting, self.voice),
-                ))
+            && command == command_of(self.model, set_request(write.setting, self.voice))
         {
             write.read_back = Some(Instant::now());
         }
@@ -632,8 +718,15 @@ impl Session {
             Request::VoiceAware => j.voice_aware = no_value(shown),
             Request::Balance => j.balance = no_value(shown),
             Request::Status => j.power_off = no_value(shown),
+            Request::Adaptive => j.adaptive_noise_cancelling = no_value(shown),
+            Request::Compensation => j.auto_compensation = no_value(shown),
+            Request::AutoPlay => j.auto_play = no_value(shown),
             Request::Info
             | Request::Battery
+            | Request::Hello
+            | Request::SetAdaptive(_)
+            | Request::SetCompensation(_)
+            | Request::SetAutoPlay(_)
             | Request::SetNoiseMode(_)
             | Request::SetAncLevel(_)
             | Request::SetEqualizer(_)

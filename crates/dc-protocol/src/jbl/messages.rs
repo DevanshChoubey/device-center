@@ -32,6 +32,14 @@ pub const STATUS_REQUEST: u8 = 0x21;
 pub const STATUS: u8 = 0x22;
 /// Set the automatic power off.
 pub const POWER_OFF: u8 = 0x33;
+/// Features by number, on the newer earbuds. The value has the number, two bytes high first, and its length before it.
+pub const FEATURE: u8 = 0x06;
+/// The automatic power off, as a feature.
+pub(super) const FEATURE_POWER_OFF: u8 = 0x0B;
+/// Spatial sound, as a feature.
+pub(super) const FEATURE_SPATIAL: u8 = 0x0C;
+/// Playing and pausing by wearing.
+pub const AUTO_PLAY: u8 = 0x35;
 /// Voice prompts and their language.
 pub const VOICE_PROMPTS: u8 = 0x93;
 /// `VoiceAware`: how much of your own voice you hear in a call.
@@ -40,6 +48,11 @@ pub const VOICE_AWARE: u8 = 0x98;
 pub const BALANCE: u8 = 0xA8;
 /// The device refuses a command: `EE`, the command, a code.
 pub const REFUSED: u8 = 0xEE;
+
+/// Adaptive noise cancelling, in the answer about noise cancelling.
+pub(super) const ADAPTIVE: u8 = 0x01;
+/// Automatic compensation, in the answer about noise cancelling.
+pub(super) const COMPENSATION: u8 = 0x08;
 
 /// The noise cancelling levels a model with [`super::models::JblModel::anc_level`] has.
 pub const ANC_LEVELS: std::ops::RangeInclusive<u8> = 1..=7;
@@ -191,6 +204,14 @@ pub enum Request {
     Balance,
     /// Ask for the whole status, for the automatic power off in it.
     Status,
+    /// Say what kind of host this is, which the newest devices are told first.
+    Hello,
+    /// Ask whether noise cancelling adapts by itself.
+    Adaptive,
+    /// Ask whether noise cancelling makes up for how the device sits.
+    Compensation,
+    /// Ask whether wearing plays and pauses.
+    AutoPlay,
     /// Change the noise control mode.
     SetNoiseMode(NoiseMode),
     /// Change the noise cancelling level.
@@ -209,6 +230,12 @@ pub enum Request {
     SetBalance(i8),
     /// Change the automatic power off.
     SetPowerOff(PowerOff),
+    /// Change whether noise cancelling adapts by itself.
+    SetAdaptive(bool),
+    /// Change whether noise cancelling makes up for how the device sits.
+    SetCompensation(bool),
+    /// Change whether wearing plays and pauses.
+    SetAutoPlay(bool),
 }
 
 /// The level of `VoiceAware`. The device keeps it while `VoiceAware` is off.
@@ -302,7 +329,7 @@ pub struct Unit {
 }
 
 impl Unit {
-    fn new(level: u8, charging: u8) -> Self {
+    pub(super) fn new(level: u8, charging: u8) -> Self {
         Self {
             level: match level {
                 1..=100 => Level::Percent(level),
@@ -338,6 +365,8 @@ pub struct Info {
     pub address: [u8; 6],
     /// The firmware version, `a.b.c`.
     pub firmware: [u8; 3],
+    /// The battery of headphones: the maker's app reads it here. A Live 770NC says `FF` and answers the question instead.
+    pub battery: Option<Unit>,
 }
 
 /// The address is left out (rule D7).
@@ -400,10 +429,43 @@ pub enum Message {
     Balance(Result<i8, Unreadable>),
     /// The automatic power off.
     PowerOff(Result<PowerOff, Unreadable>),
+    /// Whether noise cancelling adapts by itself.
+    Adaptive(Result<bool, Unreadable>),
+    /// Whether noise cancelling makes up for how the device sits.
+    Compensation(Result<bool, Unreadable>),
+    /// Whether wearing plays and pauses.
+    AutoPlay(Result<bool, Unreadable>),
+    /// The answer about noise cancelling ends: what was not in it, the device does not say.
+    NoiseAnswer,
+    /// The device acknowledges this command, which does not say that it did it.
+    Acknowledged(u8),
     /// The device refuses this command.
     Refused(u8),
     /// Anything else, by its command byte.
     Other(u8),
+}
+
+/// Everything `frame` says: the answer about noise cancelling has more than one setting in it.
+#[must_use]
+pub fn decode_all(frame: &Frame) -> Vec<Message> {
+    let (NOISE, [0x22, pairs @ ..]) = (frame.command, frame.payload.as_slice()) else {
+        return vec![decode(frame)];
+    };
+    let switch = |id: u8, what| {
+        pairs.as_chunks::<2>().0.iter().find_map(|pair| match pair {
+            [found, on] if *found == id => Some(flag(&[*on], what, what)),
+            _ => None,
+        })
+    };
+    [
+        anc_level(pairs).map(Message::AncLevel),
+        switch(ADAPTIVE, "adaptive noise cancelling").map(Message::Adaptive),
+        switch(COMPENSATION, "automatic compensation").map(Message::Compensation),
+    ]
+    .into_iter()
+    .flatten()
+    .chain([Message::NoiseAnswer])
+    .collect()
 }
 
 /// What `frame` says.
@@ -436,9 +498,40 @@ pub fn decode(frame: &Frame) -> Message {
         (STATUS, [0x30, rest @ ..]) => {
             power_off(rest).map_or(Message::Other(STATUS), Message::PowerOff)
         }
+        (STATUS, [0x38, rest @ ..]) => Message::AutoPlay(flag(
+            rest,
+            "auto play and pause",
+            "auto play and pause length",
+        )),
+        (FEATURE, [0x02, rest @ ..]) => feature(rest).unwrap_or(Message::Other(FEATURE)),
+        (ACK, [command, ..]) => Message::Acknowledged(*command),
         (REFUSED, [command, ..]) => Message::Refused(*command),
         (command, _) => Message::Other(command),
     }
+}
+
+/// The first feature this app reads: its number (high byte first), its length, its value.
+fn feature(mut p: &[u8]) -> Option<Message> {
+    while let [high, low, length, rest @ ..] = p {
+        let (value, rest) = rest.split_at_checked(usize::from(*length))?;
+        match (*high, *low, value) {
+            (0, FEATURE_POWER_OFF, [on, low, high]) => {
+                return minutes(*on, u16::from_le_bytes([*low, *high])).map(Message::PowerOff);
+            }
+            (0, FEATURE_SPATIAL, [on, kind]) => {
+                return Some(Message::Spatial(match (on, kind) {
+                    (0, _) => Ok(SpatialSound::Off),
+                    (1, 1) => Ok(SpatialSound::Movie),
+                    (1, 2) => Ok(SpatialSound::Music),
+                    (1, 3) => Ok(SpatialSound::Game),
+                    (1, kind) => Err(Unreadable::byte("spatial sound kind", *kind)),
+                    (on, _) => Err(Unreadable::byte("spatial sound", *on)),
+                }));
+            }
+            _ => p = rest,
+        }
+    }
+    None
 }
 
 /// Name (16 bytes), product id (2, low byte first), colour, battery, address (6, last byte first),
@@ -450,7 +543,7 @@ fn info(p: &[u8]) -> Result<Info, Unreadable> {
             id_low,
             id_high,
             _,
-            _,
+            battery,
             a5,
             a4,
             a3,
@@ -469,6 +562,7 @@ fn info(p: &[u8]) -> Result<Info, Unreadable> {
             product_id: u16::from_le_bytes([*id_low, *id_high]),
             address: [*a0, *a1, *a2, *a3, *a4, *a5],
             firmware: [*f0, *f1, *f2],
+            battery: Some(Unit::new(battery & 0x7F, battery >> 7)),
         })
     };
     read().ok_or(Unreadable::length("device information length", p))
@@ -580,13 +674,17 @@ fn power_off(p: &[u8]) -> Option<Result<PowerOff, Unreadable>> {
     let [on, low, high] = p.get(9..12)? else {
         return None;
     };
-    let minutes = u16::from_le_bytes([*low, *high]);
+    minutes(*on, u16::from_le_bytes([*low, *high]))
+}
+
+/// Whether it is on, and the minutes.
+fn minutes(on: u8, minutes: u16) -> Option<Result<PowerOff, Unreadable>> {
     match (on, minutes) {
         (_, u16::MAX) => None,
         (0, _) => Some(Ok(PowerOff::Never)),
         (1, 0) => Some(Err(Unreadable::byte("automatic power off minutes", 0))),
         (1, minutes) => Some(Ok(PowerOff::After(minutes))),
-        (other, _) => Some(Err(Unreadable::byte("automatic power off", *other))),
+        (other, _) => Some(Err(Unreadable::byte("automatic power off", other))),
     }
 }
 
@@ -635,6 +733,8 @@ mod tests {
                 product_id: 0x20CE,
                 address: [0; 6],
                 firmware: [4, 9, 0],
+                // `FF`: these headphones do not have it here.
+                battery: Some(Unit::new(0x7F, 1)),
             }))
         );
         let flex = "aa 12 1d 4a 42 4c 20 54 75 6e 65 20 46 6c 65 78 20 32 00 0e 21 00 64 \
@@ -645,6 +745,7 @@ mod tests {
                 product_id: 0x210E,
                 address: [2, 0, 0, 0, 0, 1],
                 firmware: [3, 5, 0],
+                battery: Some(unit(100, Some(false))),
             }))
         );
         assert!(matches!(read("aa 12 02 4a 42"), Message::Info(Err(_))));
@@ -788,7 +889,48 @@ mod tests {
         assert_eq!(read("aa ee 02 91 01"), Message::Refused(NOISE));
         assert_eq!(read("aa 91 01 11"), Message::Other(NOISE));
         assert_eq!(read("aa a2 02 01 ff"), Message::Other(EQUALIZER));
-        assert_eq!(read("aa 00 02 15 00"), Message::Other(ACK));
+        assert_eq!(read("aa 00 02 15 00"), Message::Acknowledged(0x15));
+    }
+
+    // provenance: observed (a real Tune Flex 2, OpenHeadphones dfb48e8 src/protocol/jbl.rs:396): adaptive on, the level 6, and two
+    // pairs this app does not read. The features are synthetic, in the layout of earshot jbl.md L326 (2da98aa).
+    #[test]
+    fn the_answer_about_noise_cancelling_has_several_settings() {
+        let all = |s: &str| decode_all(&frames(&hex(s)).remove(0));
+        assert_eq!(
+            all("aa 91 09 22 01 01 04 06 05 01 a1 06"),
+            [
+                Message::AncLevel(Ok(6)),
+                Message::Adaptive(Ok(true)),
+                Message::NoiseAnswer
+            ]
+        );
+        assert_eq!(
+            all("aa 91 05 22 01 02 08 00"),
+            [
+                Message::Adaptive(Err(Unreadable::byte("adaptive noise cancelling", 2))),
+                Message::Compensation(Ok(false)),
+                Message::NoiseAnswer
+            ]
+        );
+        for (frame, message) in [
+            (
+                "aa 06 07 00 02 00 0b 03 01 1e 00",
+                Message::PowerOff(Ok(PowerOff::After(30))),
+            ),
+            // the name comes first, and is passed over
+            (
+                "aa 06 09 00 02 00 01 01 41 00 0c 02 01",
+                Message::Other(FEATURE),
+            ),
+            (
+                "aa 06 0a 00 02 00 01 01 41 00 0c 02 01 01",
+                Message::Spatial(Ok(SpatialSound::Movie)),
+            ),
+            ("aa 22 02 38 01", Message::AutoPlay(Ok(true))),
+        ] {
+            assert_eq!(read(frame), message, "{frame}");
+        }
     }
 
     // rule D7
@@ -800,6 +942,7 @@ mod tests {
                 product_id: 0x20CE,
                 address: [0xAB; 6],
                 firmware: [1, 2, 3],
+                battery: None,
             }
         );
         assert!(!text.contains("171") && !text.contains("address"), "{text}");

@@ -115,7 +115,7 @@ const TRY = (() => {
     return was.slice(0, at) + hnote("This headset never says what it is set to.") + hrows(HROWS) + was.slice(at, end) + HEND; };
 
   /* ---------- Try it on earbuds and headphones: the same pages, with their own words ---------- */
-  const BUDS = "hwse", LOUD = "jabra75", bgo = go;
+  const BUDS = "hwse", LOUD = "sc-p40i", bgo = go;
   const bhead = `<div class="home-head chk-head"><h1>Try it: equalizer</h1></div>`;
   const BREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: HUAWEI FreeBuds SE 2\nFirmware: 5.0.0.110\nSetting: equalizer\nNot certain: only one project shows how to choose the presets\n\nBefore: default\nSent: 2B 49: 01 01 09\nAnswered: voices\nThe person said: yes, after 11 s\nPut back: no, it was kept`;
   const bstart = loud => `${loud ? bhead.replace("equalizer", "noise control") : bhead}<p class="chk-lead">You can find out on your own earbuds whether Device Center can set this. No harm from it is known on these earbuds or ones like them.</p>

@@ -50,7 +50,7 @@ fn a_model_of_the_table_is_recognised_by_its_name_and_keeps_its_fast_pair_servic
 // Every other JBL model has another protocol, or none we have evidence for: it stays what it was.
 #[test]
 fn every_other_jbl_device_keeps_fast_pair_and_a_brand_service_wins_over_the_name() {
-    for name in ["JBL Live Buds 3", "JBL Tune 780NC", "JBL Tour Pro 3", "JBL"] {
+    for name in ["JBL Live Buds 3", "JBL Tune 770NC", "JBL Tour Pro 3", "JBL"] {
         assert_eq!(kind(name, &[GFPS_UUID]), Kind::Gfps(GFPS_UUID), "{name}");
         assert_eq!(kind(name, &[]), Kind::NotRecognised, "{name}");
     }
@@ -65,6 +65,9 @@ fn the_listing_names_the_model_and_what_can_be_done() {
         ("JBL Wave Buds 2", 3, SettingsSupport::CliOnly),
         ("JBL TUNE BUDS", 3, SettingsSupport::CliOnly),
         ("JBL Tune Buds 2", 3, SettingsSupport::CliOnly),
+        ("JBL Tune 780NC", 1, SettingsSupport::CliOnly),
+        ("JBL Tune 520BT", 1, SettingsSupport::CliOnly),
+        ("JBL Wave Flex 3", 3, SettingsSupport::CliOnly),
     ] {
         let s = kind(name, &[]).snapshot(id, None, None);
         assert_eq!((s.model, s.brand), (Some(name), Some(Brand::Jbl)));

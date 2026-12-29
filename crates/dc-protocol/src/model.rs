@@ -172,6 +172,15 @@ pub enum TouchFunction {
     Volume,
     /// Playback (`PLAYBACK_CONTROL`, 0x20; upstream key `pb`).
     Playback,
+    /// The next and the previous track (`TRACK_CONTROL`, 0x21; mos9527 alone, from Sony's app).
+    Tracks,
+    /// Quick Access (`QUICK_ACCESS`, 0x36; mos9527 alone, from Sony's app).
+    QuickAccess,
+    /// The listening mode and Quick Access (`LISTENING_MODE_QUICK_ACCESS`, 0x46; mos9527 alone, from Sony's app; a real
+    /// `LinkBuds` Clip reports it).
+    ListeningModeQuickAccess,
+    /// Noise control and the listening mode (`AMBIENT_SOUND_CONTROL_LISTENING_MODE`, 0x47; mos9527 alone, from Sony's app).
+    NoiseControlListeningMode,
     /// Nothing (`NO_FUNCTION`, 0xFF; upstream key `na`).
     Nothing,
     /// A byte this table does not name, kept as read (rule A9).
@@ -186,6 +195,10 @@ impl TouchFunction {
             0x35 => Self::NoiseControlQuickAccess,
             0x10 => Self::Volume,
             0x20 => Self::Playback,
+            0x21 => Self::Tracks,
+            0x36 => Self::QuickAccess,
+            0x46 => Self::ListeningModeQuickAccess,
+            0x47 => Self::NoiseControlListeningMode,
             0xFF => Self::Nothing,
             other => Self::Unknown(other),
         }
@@ -198,6 +211,10 @@ impl TouchFunction {
             Self::NoiseControlQuickAccess => Some(0x35),
             Self::Volume => Some(0x10),
             Self::Playback => Some(0x20),
+            Self::Tracks => Some(0x21),
+            Self::QuickAccess => Some(0x36),
+            Self::ListeningModeQuickAccess => Some(0x46),
+            Self::NoiseControlListeningMode => Some(0x47),
             Self::Nothing => Some(0xFF),
             Self::Unknown(_) => None,
         }
@@ -563,13 +580,14 @@ mod tests {
     // observed: plus LinkBuds Clip, which upstream does not have (mos9527 tests/WF-LC900-2.0.3, 6d6296ad)
     // plus WH-1000XM4C, which upstream does not have (duckysilicon/BudsLink 61fb995)
     // plus WH-CH520, which upstream does not have (ridhomujizat/halo-sony-mac 620d3bf)
+    // plus LinkBuds Open, which upstream does not have (mos9527 docs/device-support/WF-L910.md, 04fedec)
     #[test]
-    fn table_has_26_unique_names() {
+    fn table_has_27_unique_names() {
         let mut names: Vec<&str> = SONY_MODELS.iter().map(|m| m.name).collect();
-        assert_eq!(names.len(), 26);
+        assert_eq!(names.len(), 27);
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 26);
+        assert_eq!(names.len(), 27);
     }
 
     // derived-upstream: cfg/LinkBuds.js pattern /^LinkBuds$/, cfg/LinkBudsS.js pattern /.*LinkBuds S.*/, cfg/LinkBudsFit.js pattern /.*LinkBuds Fit.*/, c7d169b
@@ -590,6 +608,7 @@ mod tests {
         assert_eq!(by_name("LinkBuds Fit"), "LinkBuds Fit");
         // observed: mos9527 docs/device-support/WF-LC900.md L5, 6d6296ad (the name it reports).
         assert_eq!(by_name("LinkBuds Clip"), "LinkBuds Clip");
+        assert_eq!(by_name("LinkBuds Open"), "LinkBuds Open");
         assert_eq!(by_name("Studio LinkBuds S"), "LinkBuds S");
         // /^LinkBuds$/ is anchored, so a longer name without a sibling suffix matches nothing.
         let r = match_device(&DeviceFacts {
@@ -616,7 +635,7 @@ mod tests {
         // More since 2026-12-25; the sources of each are in `sony::v2::opened_tests`.
         assert_eq!(
             names(|c| c.ten_band_writes),
-            ["WF-1000XM6", "WH-1000XM4C", "WH-1000XM6"]
+            ["WF-1000XM6", "WH-1000XM4C", "WH-1000XM6", "LinkBuds Clip"]
         );
         assert_eq!(
             names(|c| c.adaptive_ambient_writes),
@@ -624,11 +643,17 @@ mod tests {
         );
         assert_eq!(
             names(|c| !c.ten_band_preset_types.is_empty()),
-            ["WF-1000XM6", "WH-1000XM6"]
+            ["WF-1000XM6", "WH-1000XM6", "LinkBuds Clip"]
         );
-        assert_eq!(names(|c| c.dual_single_writes), ["WH-1000XM4C"]);
+        assert_eq!(
+            names(|c| c.dual_single_writes),
+            ["WH-1000XM4C", "WH-XB910N"]
+        );
         assert_eq!(names(|c| c.pause_read_only), ["WH-1000XM4C"]);
-        assert_eq!(names(|c| c.by_list), ["WH-1000XM4C", "WH-CH520"]);
+        assert_eq!(
+            names(|c| c.by_list),
+            ["WH-1000XM4C", "WH-CH520", "LinkBuds Open"]
+        );
         assert_eq!(
             names(|c| c.voice_guidance),
             [
@@ -642,10 +667,12 @@ mod tests {
                 "WF-C700N",
                 "WH-1000XM5",
                 "WH-CH720N",
-                "WI-C100"
+                "WI-C100",
+                "LinkBuds Clip",
+                "LinkBuds Open"
             ]
         );
-        assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);
+        assert_eq!(names(|c| c.read_only), [""; 0]);
     }
 
     // provenance: observed, the name and modalias BlueZ gives for a real WH-1000XM4C, which offers
@@ -668,8 +695,8 @@ mod tests {
         assert_eq!(named("Studio Cans", "usb:v054Cp1020d0112"), "WH-1000XM4C");
         assert_eq!(named("WH-1000XM4C", "bluetooth:v0000p0000"), "WH-1000XM4C");
         assert_eq!(named("WH-1000XM4", "usb:v054Cp0D58d0C00"), "WH-1000XM4");
-        // One source knows its settings, so none is changed.
-        assert!(model("LinkBuds Clip").caps.read_only);
+        // Only read until 2026-12-28.
+        assert!(!model("LinkBuds Clip").caps.read_only);
         assert!(!model("WH-1000XM4").caps.read_only);
     }
 
@@ -743,7 +770,7 @@ mod tests {
         const FULL: Dual = Some((true, true, true));
         const IND: Dual = Some((true, false, false));
         // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
-        let table: [(&str, bool, bool, Dual); 26] = [
+        let table: [(&str, bool, bool, Dual); 27] = [
             ("LinkBuds", true, false, FULL),     // LinkBuds.js
             ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
             ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
@@ -774,6 +801,8 @@ mod tests {
             // observed: not upstream; mos9527 tests/WF-LC900-2.0.3, 6d6296ad (its support list has
             // neither setting; it lists the paired hosts and which one plays)
             ("LinkBuds Clip", false, false, IND),
+            // not upstream; mos9527 docs/device-support/WF-L910.md, 04fedec: speak-to-chat works; "Connect to 2 Devices" in part
+            ("LinkBuds Open", true, false, IND),
         ];
         assert_eq!(table.len(), SONY_MODELS.len());
         for (name, cfg, by_time, dual) in table {

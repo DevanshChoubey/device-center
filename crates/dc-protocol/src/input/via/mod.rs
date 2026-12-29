@@ -77,6 +77,13 @@ pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> bool {
     descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
 }
 
+/// Whether any program that may open the keyboard with these ids can ask it how deep each key is (`A9 30`), and so see what is typed: the magnetic ones
+/// of Keychron and Lemokey (`keychron.txt`). It is never asked from here.
+#[must_use]
+pub fn tells_how_deep(ids: (u16, u16)) -> bool {
+    he::is(ids)
+}
+
 /// Whether the rows and columns of the keyboard with these ids are known: without them its keys are not.
 #[must_use]
 pub fn is_listed(ids: (u16, u16)) -> bool {

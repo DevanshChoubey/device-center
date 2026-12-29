@@ -3,6 +3,7 @@
 pub mod firmware;
 pub mod frame;
 pub mod guard;
+pub mod listed;
 pub mod models;
 pub mod rests_on;
 pub mod scrub;

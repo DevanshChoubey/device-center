@@ -263,6 +263,7 @@ mod tests {
                 service: None,
                 notify: Uuid128([1; 16]),
                 write: Uuid128([2; 16]),
+                asides: &[],
                 discover: true,
             }),
             Err(TransportError::Unsupported {

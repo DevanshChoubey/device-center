@@ -3,7 +3,7 @@
 # model: Jabra Elite 8 Active
 # address: 02:00:00:00:00:01
 # name: Jabra Elite 8 Active
-# note: the times and sequence numbers are ours; in-ear detection on, no pause and less wind noise are the layouts of L255-L277 and L346 there
+# note: the settings after ef are the scan of a real one at L407 there; the times and sequence numbers are ours; in-ear detection on, no pause and less wind noise are the layouts of L255-L277 and L346 there
 0 out 04 09 01 46 02 11
 10 in 09 04 01 c8 02 11 47 2e
 10 out 04 09 02 8a 0d 4c 00 00 02 96
@@ -28,3 +28,25 @@
 86 in 09 04 0a c8 13 8e 00 00
 86 out 04 09 0b 47 13 ef 00
 89 in 09 04 0b c8 13 ef 00 01
+89 out 04 09 0c 46 13 76
+90 in 09 04 0c c7 13 76 01
+90 out 04 09 0d 46 13 f0
+91 in 09 04 0d c7 13 f0 00
+91 out 04 09 0e 46 13 bf
+92 in 09 04 0e ca 13 bf 03 00 01 02
+92 out 04 09 0f 46 13 7c
+93 in 09 04 0f c8 13 7c 00 00
+93 out 04 09 10 46 13 15
+94 in 09 04 10 c7 13 15 00
+94 out 04 09 11 46 13 f1
+95 in 09 04 11 c7 13 f1 01
+95 out 04 09 12 46 13 91
+96 in 09 04 12 c8 13 91 01 00
+96 out 04 09 13 46 13 8f
+97 in 09 04 13 c8 13 8f 00 00
+97 out 04 09 14 46 13 1e
+98 in 09 04 14 c7 13 1e 00
+98 out 04 09 15 46 13 90
+99 in 09 04 15 c7 13 90 06
+99 out 04 09 16 46 13 3a
+100 in 09 04 16 c7 13 3a 01

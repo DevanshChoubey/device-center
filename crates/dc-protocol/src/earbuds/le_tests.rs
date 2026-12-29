@@ -418,6 +418,8 @@ fn a_name_over_bluetooth_is_the_model() {
         ("QCY H3 Pro", "QCY H3 Pro"),
         ("QCY T13 ANC2", "QCY T13 ANC2"),
         ("QCY MeloBuds N65", "QCY MeloBuds N65"),
+        ("QCY MeloBuds Pro", "QCY MeloBuds Pro"),
+        ("QCY-T18", "QCY T18"),
     ] {
         let facts = DeviceFacts {
             name: Some(name),
@@ -426,10 +428,11 @@ fn a_name_over_bluetooth_is_the_model() {
         };
         assert_eq!(detect(&facts).unwrap().name, model);
     }
-    // another chip, or a name that is not whole
+    // a name that two kinds of chip have, or that is not whole
     for name in [
-        "QCY MeloBuds Pro",
-        "QCY MeloBuds N70",
+        "QCY T13",
+        "QCY T8",
+        "QCY Crossky Link2",
         "QCY",
         "TOZO",
         "H3",
@@ -477,5 +480,202 @@ fn a_frame_in_pieces_is_one_frame() {
         let got: Vec<Frame> = decoder.push(&[*last]);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].command, command);
+    }
+}
+
+// observed by others: PairFree 67877f47, data/qcy/reports/MeloBudsPro_4D4A_2.0.6.txt and T18_4A11_1.0.98.txt (what real ones
+// have on each characteristic and in each item). The link's own form of a characteristic is ours (`address::Aside`).
+#[test]
+fn qcy_models_with_other_chips_have_values_on_characteristics_of_their_own() {
+    let pro = model("QCY MeloBuds Pro");
+    assert_eq!(pro.protocol, Protocol::QcyItems);
+    assert_eq!(ask(pro, &Ask::read(0x0008), 0).unwrap(), [8, 0]);
+    assert_eq!(ask(pro, &Ask::read(0x0007), 0).unwrap(), [7, 0]);
+    let version = |of: &str| Heard::Firmware {
+        code: None,
+        version: of.to_owned(),
+    };
+    assert_eq!(says(pro, "0706 020006020006"), [version("2.0.6")]);
+    assert_eq!(
+        says(pro, "0803 5f5f00"),
+        [
+            full(Part::Left, 95, Some(false)),
+            full(Part::Right, 95, Some(false)),
+            empty(Part::Case)
+        ]
+    );
+    assert_eq!(
+        says(pro, "ff05 1703020000 ff03 090102"),
+        [
+            Heard::Setting(What::Noise, 0),
+            Heard::Setting(What::GameMode, 2)
+        ]
+    );
+    let keys = says(
+        pro,
+        "0d14 0106 0205 0301 0401 0502 0603 0700 0800 0000 0000",
+    );
+    assert_eq!(
+        keys[..2],
+        [
+            Heard::Setting(key(Side::Left, Press::Single), 6),
+            Heard::Setting(key(Side::Right, Press::Single), 5)
+        ]
+    );
+    assert_eq!(keys.len(), 6);
+    let t18 = model("QCY-T18");
+    assert_eq!(
+        says(t18, "0714 010062 010062 c5ec 0600 38514343333035300000"),
+        [version("1.0.98")]
+    );
+    assert_eq!(
+        says(t18, "0803 3264ff"),
+        [
+            full(Part::Left, 50, Some(false)),
+            full(Part::Right, 100, Some(false)),
+            empty(Part::Case)
+        ]
+    );
+    // Some have text there.
+    assert_eq!(says(t18, "0705 312e322e33"), [version("1.2.3")]);
+    // Something nobody read is no version, and a cut message is none yet.
+    assert_eq!(says(t18, "0706 000000000000"), []);
+    assert_eq!(says(t18, "0803 32"), []);
+}
+
+// observed by others: GiorgioRafael/OpenQCY-Desktop ee7e849, docs/protocol-research.md L60-L82: questions, answers and changes of a
+// real MeloBuds N70 (firmware 3.0.13). Two devices and the gesture are derived-upstream: PairFree 67877f47 docs/qcy/PROTOCOL.md.
+#[test]
+fn a_qcy_n70_asks_answers_and_changes_as_recorded() {
+    let n70 = model("QCY MeloBuds N70");
+    for (what, question, answer, value) in [
+        (What::Noise, "ff03fe0117", "ff051703010302", 1),
+        (What::GameMode, "ff03fe0109", "ff03090102", 2),
+        (What::TwoDevices, "ff03fe0124", "ff03240101", 1),
+        (What::WindNoise, "ff03fe012a", "ff032a0101", 1),
+    ] {
+        let q = super::question(n70.protocol, what).unwrap();
+        assert_eq!(ask(n70, &q, 9).unwrap(), hex(question));
+        assert_eq!(says(n70, answer), [Heard::Setting(what, value)], "{what:?}");
+    }
+    let noise = |choice, last: Option<&[u8]>| set(n70, What::Noise, choice, last);
+    assert_eq!(noise(Choice::Adaptive, None), hex("ff051703010500"));
+    assert_eq!(noise(Choice::Wind, None), hex("ff051703010400"));
+    assert_eq!(noise(Choice::NoiseCancelling, None), hex("ff051703010102"));
+    // The scene and strength that the earbuds told stay.
+    assert_eq!(
+        noise(Choice::NoiseCancelling, Some(&[1, 3, 2])),
+        hex("ff051703010302")
+    );
+    let two = set(n70, What::TwoDevices, Choice::Off, None);
+    assert_eq!(two, hex("ff03240102"));
+    // One gesture alone: writing the whole table did nothing on a real T18.
+    let hold = set(
+        n70,
+        key(Side::Right, Press::Hold),
+        Choice::NoiseControl,
+        None,
+    );
+    assert_eq!(hold, hex("0d020a0b"));
+}
+
+// observed by others: Samakz777/qcy-pc 90c67ed, qcypc/protocol.py L84-L115 and docs/PROCESSO-QCY-PC.md section 7: a real HT05
+// (firmware 5.0.3) took each of these values and told it back. `ff030c0163` is also in PairFree 67877f47 data/qcy/test_vectors.json.
+#[test]
+fn a_qcy_ht05_has_one_byte_for_noise_control() {
+    let ht05 = model("QCY TWS HT05");
+    assert_eq!(ht05.protocol, Protocol::QcyItemsOld);
+    let q = super::question(ht05.protocol, What::Noise).unwrap();
+    assert_eq!(ask(ht05, &q, 0).unwrap(), hex("ff03fe010c"));
+    let noise = |choice, last: Option<&[u8]>| set(ht05, What::Noise, choice, last);
+    for (byte, choice) in [
+        (0x02, Choice::Off),
+        (0x41, Choice::NoiseCancelling),
+        (0x63, Choice::NoiseCancelling),
+        (0xA4, Choice::Transparency),
+    ] {
+        let [Heard::Setting(What::Noise, told)] = says(ht05, &format!("ff030c01{byte:02x}"))[..]
+        else {
+            panic!("{byte:02x}");
+        };
+        assert_eq!(ht05.offer(What::Noise).unwrap().choice(told), choice);
+        // Back to what it was, with its strength.
+        assert_eq!(
+            noise(choice, Some(&[byte])),
+            hex(&format!("ff030c01{byte:02x}"))
+        );
+    }
+    assert_eq!(noise(Choice::NoiseCancelling, None), hex("ff030c0163"));
+    assert_eq!(
+        noise(Choice::Transparency, Some(&[0x63])),
+        hex("ff030c01a4")
+    );
+    // The panel of this model does not list wind, and the byte is not known here.
+    for unknown in ["71", "77", "00"] {
+        let [Heard::Setting(What::Noise, told)] = says(ht05, &format!("ff030c01{unknown}"))[..]
+        else {
+            panic!("{unknown}");
+        };
+        let choice = ht05.offer(What::Noise).unwrap().choice(told);
+        assert_eq!(choice, Choice::Unknown(told), "{unknown}");
+    }
+    // Each mode's strength is kept for itself.
+    let frame = |byte| Frame {
+        command: 0xFE0C,
+        payload: vec![byte],
+    };
+    let replaces = |new, old| super::replaces(ht05.protocol, &frame(new), &frame(old));
+    assert!(replaces(0x41, 0x63) && replaces(0xA0, 0xA6));
+    assert!(!replaces(0x02, 0x63) && !replaces(0xA4, 0x41));
+}
+
+// QCY's items mean the same however they travel, so what is never sent is the same.
+#[test]
+fn what_is_never_sent_to_qcy_holds_for_every_chip() {
+    use super::guard::NEVER_SENT;
+    for name in ["QCY MeloBuds N70", "QCY TWS HT05"] {
+        let m = model(name);
+        for never in NEVER_SENT.iter().filter(|n| n.protocol == Protocol::QcyNew) {
+            let q = Ask::read(never.command);
+            assert_eq!(ask(m, &q, 0), Err(Refused::NotOnModel), "{never:?}");
+            let sent = commands::COMMANDS
+                .iter()
+                .filter(|c| c.protocol == m.protocol);
+            assert!(sent.clone().all(|c| c.write != never.command), "{never:?}");
+        }
+        // Nothing but the gestures is written to a characteristic of its own.
+        for own in [0x0007, 0x0008, 0x000B] {
+            assert_eq!(super::frame::assemble(m.protocol, own, &[1], 0), None);
+        }
+    }
+}
+
+#[test]
+fn a_qcy_name_that_two_kinds_of_chip_share_is_the_one_or_none() {
+    let mut names = std::collections::HashSet::new();
+    for m in models::all().filter(|m| m.maker == models::Maker::Qcy) {
+        for name in m.names {
+            assert!(names.insert(name.to_ascii_lowercase()), "{name}");
+        }
+    }
+    assert_eq!(model_by_name("QCY Crossky Link2"), None);
+    let Reach::LowEnergy(le) = reach(Protocol::QcyItems) else {
+        panic!("not on low energy");
+    };
+    assert_eq!(le.asides.len(), 3);
+}
+
+// rule D7
+#[test]
+fn a_recording_of_qcy_items_keeps_the_numbers_and_masks_the_rest() {
+    let known = hex("0803 5f5f00 0706 020006020006 ff03fe0117 ff05 1703010500 0d02 0a0b");
+    let out = EarbudsScrubber::new(Protocol::QcyItems).push(&known);
+    assert_eq!((out.bytes, out.masked, out.unmasked), (known, 0, 0));
+    // the name of the earbuds, and the paired phones
+    for private in ["ff06 1804 4a6f6861", "ff08 4d06 010201aabbcc"] {
+        let raw = hex(private);
+        let out = EarbudsScrubber::new(Protocol::QcyItems).push(&raw);
+        assert_eq!((out.bytes.len(), out.masked), (raw.len(), 1), "{private}");
+        assert!(out.bytes[4..].iter().all(|b| *b == 0), "{private}");
     }
 }

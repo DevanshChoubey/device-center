@@ -163,7 +163,17 @@ impl TouchGroup {
     /// What "Other" is, where the group says "Other".
     pub fn note(&self) -> Option<&'static str> {
         let says_other = |side: &TouchSide| match &side.body {
-            TouchBody::Options { .. } | TouchBody::Missing(_) => true,
+            TouchBody::Options {
+                options,
+                value_line,
+                ..
+            } => {
+                value_line.is_some()
+                    || options.iter().any(|o| {
+                        matches!(o.action, TouchAction::OtherLeft | TouchAction::OtherRight)
+                    })
+            }
+            TouchBody::Missing(_) => true,
             TouchBody::Shown(value) => value.starts_with("Other"),
         };
         self.sides.iter().any(says_other).then_some(TOUCH_NOTE)
@@ -324,7 +334,7 @@ impl ControlsPage {
 
 /// Every reading "not read yet", for a snapshot that has no Galaxy readings: the page is then all
 /// rows with a reason and none with a value.
-fn unread() -> GalaxyReadings {
+pub(super) fn unread() -> GalaxyReadings {
     fn no<T>() -> Reading<T> {
         Reading::Error(ReadError::NotReadYet)
     }
@@ -345,6 +355,7 @@ fn unread() -> GalaxyReadings {
         outside_double_tap: no(),
         ambient_custom: no(),
         low_latency: no(),
+        more: dc_api::GalaxyMore::default(),
         find: dc_api::FindSound::Quiet,
     }
 }

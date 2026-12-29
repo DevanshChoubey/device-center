@@ -124,6 +124,7 @@ pub(crate) fn edifier_profile(model: &EdifierModel) -> LinkProfile {
             service: None,
             notify: NOTIFY,
             write: WRITE,
+            asides: &[],
             discover: true,
         },
         ControlLink::Serial => LinkProfile::Rfcomm {

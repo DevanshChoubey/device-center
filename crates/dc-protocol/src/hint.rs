@@ -73,7 +73,7 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 }
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
-/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
+/// contains "galaxy" or "samsung" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
 /// then the Nothing and CMF table, then the vivo and iQOO table, then the Huawei and Honor one, then
 /// the Jabra one, then those of [`crate::earbuds`].
 #[must_use]
@@ -83,7 +83,8 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     }
     // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
     // Sony match for a Galaxy name).
-    if name.to_lowercase().contains("galaxy")
+    let lower = name.to_lowercase();
+    if (lower.contains("galaxy") || lower.contains("samsung"))
         && let Some(id) = model_for_name(name)
     {
         return GALAXY_MODELS

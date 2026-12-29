@@ -69,6 +69,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the module 678 (1532:02A6) of Synapse, and the handlers of class 02 in the firmware",
     },
     Official {
+        starts: "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md",
+        app: "Razer Synapse 4 and the firmware 1.06.00 of the Huntsman V2 Analog",
+        place: "the image of the maker's updater, 0x08007000 to 0x0801D043, whose profiles have the depths at +0x8E4, and the handler of a key press",
+    },
+    Official {
         starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/",
         app: "the firmware that Keychron published for its keyboards with magnetic keys",
         place: "analog_matrix_rx, and the function it calls for each command",
@@ -162,6 +167,11 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md",
         app: "Edifier's app 8.5.6",
         place: "the class and the address in classes4.dex that it names for each command",
+    },
+    Official {
+        starts: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/android/protocol/src/main/kotlin/io/github/omegadestroyer/pairfree/protocol/edifier/EdifierModeTables.kt",
+        app: "Edifier Connect 8.5.8",
+        place: "ProtocolConfigurations.getANC, one case for each groupIndex",
     },
     Official {
         starts: "https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md",

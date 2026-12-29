@@ -31,6 +31,7 @@ use rig::{Rig, Screen, ThemeMode, painted_screen};
 const RIGHT: &str = "galaxy_mock_ear_right_derived.txt";
 const LEFT: &str = "galaxy_mock_ear_left_derived.txt";
 const BOTH: &str = "galaxy_mock_ear_both_derived.txt";
+const PODS: &str = "airpods_pro_2_ear_derived.txt";
 
 /// The rig on the Ear Detection page at 14:28:01 (both earbuds in), over a fake desktop that has
 /// said players can be paused. The probe the app sent is taken.
@@ -416,6 +417,55 @@ fn the_device_page_has_the_ear_detection_row_that_opens_the_page() {
     assert!(rig.switch_on(PAUSE_TITLE));
 }
 
+// derived-doc: design/mock/brands/airpods.js scenes airpods-pause, -pause-out, -pause-both. AirPods
+// do not say which earbud is which, so neither does the page.
+#[test]
+fn airpods_pause_when_one_comes_out_and_resume_once_both_are_back() {
+    let (mut rig, remote) = on_page(PODS, ThemeMode::Dark);
+    assert_eq!(line(&rig).as_deref(), Some(BOTH_IN));
+    let request = earbud_out(&mut rig, &remote);
+    rig.desktop_says(&remote, paused(request, vec![token(1)], 0));
+    assert_eq!(
+        line(&rig).as_deref(),
+        Some("One earbud is out. Music was paused at 14:28.")
+    );
+    assert_eq!(
+        notices(&remote.commands()),
+        [music_paused("One earbud of AirPods Pro came out.")]
+    );
+    rig.at("14:28:04");
+    assert_eq!(
+        line(&rig).as_deref(),
+        Some("Both earbuds are out. Music was paused at 14:28.")
+    );
+    assert_eq!(players(&remote.commands()), []);
+    rig.at("14:28:06");
+    assert!(matches!(
+        &players(&remote.commands())[..],
+        [PlayerCommand::Resume { players, .. }] if players == &[token(1)]
+    ));
+    assert_eq!(line(&rig).as_deref(), Some(BOTH_IN));
+}
+
+// Rule A1: the earbuds report only a change, so until then nothing is known and nothing paused.
+#[test]
+fn airpods_that_reported_nothing_yet_say_so() {
+    let mut rig = Rig::new(
+        "airpods_pro_2_init_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig.scroll(500.0);
+    assert_eq!(
+        rig.description_of("Ear Detection").as_deref(),
+        Some("Pause when an earbud comes out")
+    );
+    rig.click("Ear Detection");
+    assert_eq!(line(&rig).as_deref(), Some(UNKNOWN));
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -439,6 +489,14 @@ mod snapshots {
     #[test]
     fn out_paused() {
         pair("ear_out", RIGHT, |rig, remote| {
+            let request = earbud_out(rig, remote);
+            rig.desktop_says(remote, paused(request, vec![token(1)], 0));
+        });
+    }
+
+    #[test]
+    fn one_of_airpods_out() {
+        pair("ear_out_airpods", PODS, |rig, remote| {
             let request = earbud_out(rig, remote);
             rig.desktop_says(remote, paused(request, vec![token(1)], 0));
         });

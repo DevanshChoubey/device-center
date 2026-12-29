@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Desk Cans
 # note: the values, the battery, the firmware and the times are synthetic, not observed; they are the ones of design/mock/brands/bose.js, scene bose-nc700. The level counts down from the most cancelling, so step 4 is our level 6
+# answers: the questions 01 08 to 01 22 and 01 09 are answered with error 4, as a QC35 refuses what it has not (bose/captures/qc35_3.0.3.txt); the others are derived-doc, earshot 2da98aa docs/bmap-from-bose-app-13.3.4.md L141-L158, with values of ours
 0 out 09 02 02 05 01 00 00 02 27
 20 in 09 02 03 04 00 00 02 27
 21 out 00 05 01 00
@@ -22,3 +23,17 @@
 167 in 01 0b 03 03 01 02 0f
 168 out 01 04 01 00
 188 in 01 04 03 01 b4
+189 out 01 08 01 00
+190 in 01 08 04 01 04
+190 out 01 0e 01 00
+191 in 01 0e 03 01 01
+191 out 01 10 01 00
+192 in 01 10 04 01 04
+192 out 01 16 01 00
+193 in 01 16 04 01 04
+193 out 01 20 01 00
+194 in 01 20 04 01 04
+194 out 01 22 01 00
+195 in 01 22 04 01 04
+195 out 01 09 01 00
+196 in 01 09 03 0b 80 05 03 00 01 20 88 00 00 00 80

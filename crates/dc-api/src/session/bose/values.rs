@@ -23,10 +23,11 @@ use dc_core::{
 };
 use dc_protocol::bose::messages::{BatteryRecord, BudId, ChargeState, Message, function as f};
 use dc_protocol::bose::models::{BoseModel, BoseModelId};
+use dc_protocol::bose::own::{FUNCTIONS, Shortcut};
 use tracing::debug;
 
 use crate::DeviceSnapshot;
-use crate::bose_snapshot::{BoseReadings, Has, audio_mode};
+use crate::bose_snapshot::{BoseReadings, BoseShortcut, Has, audio_mode};
 use crate::session::reading::{observe, time_out, update};
 
 /// Why a GET the device answered with an ERROR frame has no reading.
@@ -50,6 +51,9 @@ pub(crate) enum Field {
     AutoTransparency,
     VoicePrompts,
     AutoPowerOff,
+    /// The switches of one function.
+    Own(u16),
+    Shortcut,
 }
 
 /// The reading a function answers, if it is one of those.
@@ -70,6 +74,8 @@ pub(crate) fn field_of(function: u16) -> Option<Field> {
         f::AUTO_TRANSPARENCY => Field::AutoTransparency,
         f::VOICE_PROMPTS => Field::VoicePrompts,
         f::AUTO_POWER_OFF => Field::AutoPowerOff,
+        f::BUTTONS => Field::Shortcut,
+        _ if FUNCTIONS.contains(&function) => Field::Own(function),
         _ => return None,
     })
 }
@@ -93,6 +99,9 @@ pub(crate) fn function_of(message: &Message) -> u16 {
         Message::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
         Message::VoicePrompts(_) => f::VOICE_PROMPTS,
         Message::AutoPowerOff(_) => f::AUTO_POWER_OFF,
+        Message::Shortcut(_) => f::BUTTONS,
+        // Never empty; 0 is no function.
+        Message::Own(all) => all.first().map_or(0, |(own, _)| own.function()),
         Message::Notifications(_) => f::NOTIFICATIONS,
         Message::DeviceError { function, .. }
         | Message::Ignored { function, .. }
@@ -139,6 +148,18 @@ pub(crate) fn visit_field(s: &mut DeviceSnapshot, field: Field, v: &mut impl Vis
         Field::AutoTransparency => with(s, |b| v.write(&mut b.auto_transparency)),
         Field::VoicePrompts => with(s, |b| v.write(&mut b.voice_prompts)),
         Field::AutoPowerOff => with(s, |b| v.write(&mut b.auto_power_off)),
+        Field::Own(function) => with(s, |b| {
+            for (own, reading) in &mut b.own {
+                if own.function() == function {
+                    v.write(reading);
+                }
+            }
+        }),
+        Field::Shortcut => with(s, |b| {
+            for shortcut in &mut b.shortcuts {
+                v.write(&mut shortcut.action);
+            }
+        }),
     }
 }
 
@@ -149,7 +170,7 @@ fn with(s: &mut DeviceSnapshot, f: impl FnOnce(&mut BoseReadings)) {
 }
 
 /// Every field, in a fixed order.
-const FIELDS: [Field; 15] = [
+const FIELDS: [Field; 16] = [
     Field::Firmware,
     Field::Battery,
     Field::InEar,
@@ -165,11 +186,13 @@ const FIELDS: [Field; 15] = [
     Field::AutoTransparency,
     Field::VoicePrompts,
     Field::AutoPowerOff,
+    Field::Shortcut,
 ];
 
 /// Runs `v` over every reading of `s` the session owns.
 pub(crate) fn visit(s: &mut DeviceSnapshot, v: &mut impl Visitor) {
-    for field in FIELDS {
+    let own = FUNCTIONS.into_iter().map(Field::Own);
+    for field in FIELDS.into_iter().chain(own) {
         visit_field(s, field, v);
     }
 }
@@ -428,11 +451,55 @@ pub(crate) fn apply(
         | Message::AutoTransparency(_)
         | Message::VoicePrompts(_)
         | Message::AutoPowerOff(_) => apply_setting(s, model, message, freshness),
+        Message::Own(all) => with(s, |b| {
+            for (own, on) in all {
+                let reading = b.own.entry(*own).or_insert(NOT_READ_YET);
+                observe(reading, *on, freshness);
+            }
+        }),
+        Message::Shortcut(told) => with(s, |b| apply_shortcut(b, told, freshness)),
         // Logged by the session; they carry no reading.
         Message::Notifications(_)
         | Message::DeviceError { .. }
         | Message::Ignored { .. }
         | Message::Unknown { .. } => {}
+    }
+}
+
+/// What a setting has before its first value.
+pub(super) const NOT_READ_YET: Reading<WriteState<bool>> = Reading::Error(ReadError::NotReadYet);
+
+fn apply_shortcut(b: &mut BoseReadings, told: &Shortcut, freshness: Freshness) {
+    let known = b.shortcuts.iter().position(|s| s.button == told.button);
+    let at = known.unwrap_or(b.shortcuts.len());
+    if known.is_none() {
+        b.shortcuts.push(BoseShortcut {
+            button: told.button,
+            press: told.press,
+            offered: Vec::new(),
+            action: Reading::Error(ReadError::NotReadYet),
+        });
+    }
+    if let Some(shortcut) = b.shortcuts.get_mut(at) {
+        shortcut.press = told.press;
+        shortcut.offered.clone_from(&told.offered);
+        observe(&mut shortcut.action, told.action, freshness);
+    }
+}
+
+fn in_ear(b: &mut BoseReadings, left: bool, right: bool, freshness: Freshness) {
+    for part in &mut b.in_ear {
+        let value = match part.part {
+            // On the Sport Earbuds the left bit never changed, so a clear one is no news.
+            Part::Left if !left => {
+                part.reading = Reading::Error(ReadError::NotReported);
+                continue;
+            }
+            Part::Left => true,
+            Part::Right => right,
+            Part::Single | Part::Case => continue,
+        };
+        part.reading = Reading::Value { value, freshness };
     }
 }
 
@@ -445,23 +512,7 @@ fn apply_setting(
 ) {
     let has = Has::of(model);
     match message {
-        Message::InEar { left, right } => with(s, |b| {
-            for part in &mut b.in_ear {
-                part.reading = match part.part {
-                    // On the Sport Earbuds the left bit never changed, so a clear one is no news.
-                    Part::Left if !*left => Reading::Error(ReadError::NotReported),
-                    Part::Left => Reading::Value {
-                        value: true,
-                        freshness,
-                    },
-                    Part::Right => Reading::Value {
-                        value: *right,
-                        freshness,
-                    },
-                    Part::Single | Part::Case => continue,
-                };
-            }
-        }),
+        Message::InEar { left, right } => with(s, |b| in_ear(b, *left, *right, freshness)),
         Message::Eq(bands) if has.eq => {
             // "Live" would promise that a later change is pushed too.
             let freshness = match freshness {
@@ -523,6 +574,8 @@ fn apply_setting(
         | Message::Battery(_)
         | Message::Charging(_)
         | Message::Notifications(_)
+        | Message::Shortcut(_)
+        | Message::Own(_)
         | Message::DeviceError { .. }
         | Message::Ignored { .. }
         | Message::Unknown { .. } => {}

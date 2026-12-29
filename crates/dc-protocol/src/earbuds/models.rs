@@ -12,13 +12,14 @@ mod moondrop;
 mod motorola;
 mod onemore;
 mod qcy;
+mod qcy_items;
 mod soundpeats;
 mod technics;
 mod tozo;
 
 use super::words::{Choice, Key, Press, Side, What};
 use super::{Offer, Protocol};
-use crate::address::AddressClaim;
+use crate::address::{AddressClaim, Aside};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// Whose name is on the box.
@@ -120,6 +121,7 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(baseus::BASEUS)
         .chain(haylou::HAYLOU)
         .chain(qcy::QCY)
+        .chain(qcy_items::QCY_ITEMS)
         .chain(tozo::TOZO)
 }
 
@@ -156,6 +158,8 @@ pub struct LowEnergy {
     pub notify: Uuid128,
     /// What is written to.
     pub write: Uuid128,
+    /// Characteristics with a value of their own, in the same service.
+    pub asides: &'static [Aside],
 }
 
 const QCY: Reach = Reach::LowEnergy(LowEnergy {
@@ -163,6 +167,15 @@ const QCY: Reach = Reach::LowEnergy(LowEnergy {
     service: Some(Uuid128::from_short(0xA002)),
     notify: Uuid128::from_short(0x0002),
     write: Uuid128::from_short(0x0001),
+    asides: &[],
+});
+/// The other chips. The maker of one of them has the same two numbers in its own service for updates, so the service counts.
+const QCY_ITEMS: Reach = Reach::LowEnergy(LowEnergy {
+    claim: AddressClaim::Qcy,
+    service: Some(Uuid128::from_short(0xA001)),
+    notify: Uuid128::from_short(0x1002),
+    write: Uuid128::from_short(0x1001),
+    asides: &super::qcy::ASIDES,
 });
 /// The service differs from model to model; the numbers of the two do not.
 const TOZO: Reach = Reach::LowEnergy(LowEnergy {
@@ -170,6 +183,7 @@ const TOZO: Reach = Reach::LowEnergy(LowEnergy {
     service: None,
     notify: Uuid128::from_short(0xB612),
     write: Uuid128::from_short(0xB611),
+    asides: &[],
 });
 
 /// How the earbuds of `protocol` are reached.
@@ -186,6 +200,7 @@ pub const fn reach(protocol: Protocol) -> Reach {
         Protocol::Technics => Reach::Serial(AIROHA_UUID),
         Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
         Protocol::Qcy | Protocol::QcyNew => QCY,
+        Protocol::QcyItems | Protocol::QcyItemsOld => QCY_ITEMS,
         Protocol::Tozo => TOZO,
     }
 }

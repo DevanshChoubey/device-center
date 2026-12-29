@@ -122,7 +122,8 @@ use dc_core::{
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
 use dc_protocol::sony::v1::{
-    ListeningMode, Message, MessageError, NcAsmSetting, Request, SpeakToChatConfig, asm_type_for,
+    ListeningMode, Message, MessageError, NcAsmSetting, PairedHostRaw, Request, SpeakToChatConfig,
+    asm_type_for,
 };
 use dc_transport::Link;
 use tokio::sync::mpsc::error::TryRecvError;
@@ -130,9 +131,11 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod listed;
 mod probe;
 mod protocol;
 mod reads;
+mod touch;
 mod values;
 mod write;
 
@@ -453,7 +456,12 @@ fn has_setting(model: &ModelEntry, want: Want) -> bool {
         | Want::Firmware
         | Want::Battery(_)
         | Want::Listening
-        | Want::Equalizer => false,
+        | Want::Equalizer
+        // The device's list says which it has (`listed`).
+        | Want::Listed(_)
+        | Want::TouchChoices
+        | Want::GeneralName(_)
+        | Want::ListedAvailable(_) => false,
     }
 }
 
@@ -468,7 +476,11 @@ fn setting_request(want: Want) -> Option<Request> {
         Want::VoiceNotifications => Some(Request::VoiceNotifications),
         Want::PairedHosts => Some(Request::PairedHosts),
         Want::TouchFunctions => Some(Request::TouchFunctions),
+        Want::TouchChoices => Some(Request::TouchChoices),
         Want::NcCycle => Some(Request::NcCycle),
+        Want::Listed(setting) => Some(Request::Listed(setting)),
+        Want::GeneralName(slot) => Some(Request::GeneralName(slot)),
+        Want::ListedAvailable(setting) => Some(Request::ListedAvailable(setting)),
         Want::Protocol
         | Want::Support
         | Want::Support2
@@ -509,6 +521,7 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
     not_read_yet(&mut s.paired_hosts);
     not_read_yet(&mut s.touch_functions);
     not_read_yet(&mut s.nc_cycle);
+    s.listed.values_mut().for_each(not_read_yet);
 }
 
 fn not_read_yet<T>(reading: &mut Reading<T>) {
@@ -608,6 +621,8 @@ struct Session {
     /// link (protocol v1 writes it in the same command). Set together with that reading, so it is
     /// used only while the reading holds a value; `None` when not reported.
     speak_to_chat_focus: Option<bool>,
+    /// What the device last answered when asked whether it would take a way of listening.
+    available: Option<bool>,
     /// The level of the last report on this link that showed Ambient; `None` before one. Some
     /// devices report level 0 outside Ambient, so switching back needs it.
     ambient_level_seen: Option<u8>,
@@ -644,6 +659,7 @@ impl Session {
             watchdog: Watchdog::new(Instant::now(), now),
             speak_to_chat_focus: None,
             ambient_level_seen: None,
+            available: None,
         }
     }
 
@@ -687,6 +703,7 @@ impl Session {
                 s.equalizer = equalizer_unsupported;
             }
             start_ten_bands(s, model, v1);
+            s.touch_choices = None;
             let caps = &model.caps;
             gate(
                 &mut s.speak_to_chat,
@@ -820,7 +837,9 @@ impl Session {
             return self.read_all(Vec::new(), wanted).await;
         }
         self.read_state(wanted).await?;
-        self.read_settings().await
+        self.read_settings().await?;
+        self.read_listed().await?;
+        self.read_touch_choices().await
     }
 
     /// Sends `request` and waits 5 s for its reply, up to three times.
@@ -933,7 +952,12 @@ impl Session {
             };
         }
         match want {
-            Want::Protocol | Want::Support | Want::Support2 => {}
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::TouchChoices
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => {}
             Want::Firmware => self.state.send_modify(|s| off(&mut s.firmware, reason)),
             Want::Battery(kind) => {
                 for part in parts_of(kind) {
@@ -981,6 +1005,11 @@ impl Session {
                     .send_modify(|s| off(&mut s.touch_functions, reason));
             }
             Want::NcCycle => self.state.send_modify(|s| off(&mut s.nc_cycle, reason)),
+            Want::Listed(setting) => self.state.send_modify(|s| {
+                if let Some(reading) = s.listed.get_mut(&setting) {
+                    off(reading, reason);
+                }
+            }),
         }
     }
 
@@ -1192,7 +1221,10 @@ impl Session {
             self.offer_modes();
         }
         match self.protocol.decode(kind, payload) {
-            Ok(message) => self.apply(message),
+            Ok(message) => {
+                self.protocol.note_listed(&message, payload);
+                self.apply(message);
+            }
             Err(error) => self.apply_error(kind, payload, &error),
         }
     }
@@ -1269,11 +1301,39 @@ impl Session {
                     &mut s.touch_functions
                 });
             }
+            Message::TouchChoices(choices) => self.learn_touch_choices(choices),
             Message::NcCycle { cycle, pushed } => {
                 self.apply_setting(Want::NcCycle, cycle, pushed, now, |s| &mut s.nc_cycle);
             }
+            message @ (Message::Listed { .. }
+            | Message::GeneralNamed { .. }
+            | Message::ListedAvailable { .. }) => self.apply_listed(&message, now),
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
+    }
+
+    fn apply_hosts(&mut self, hosts: Vec<PairedHostRaw>, pushed: bool, now: Timestamp) {
+        debug!(count = hosts.len(), pushed, "paired hosts");
+        if has_setting(self.model, Want::PairedHosts) {
+            let hosts: Vec<PairedHost> = hosts
+                .into_iter()
+                .map(|host| PairedHost {
+                    name: host.name,
+                    connected: host.connected,
+                    playing: host.playing,
+                })
+                .collect();
+            let freshness = freshness(pushed, now);
+            self.state.send_modify(|s| {
+                s.paired_hosts = Reading::Value {
+                    value: hosts,
+                    freshness,
+                };
+            });
+        } else {
+            debug!("paired-host report from a model without them ignored");
+        }
+        self.replies.report(Want::PairedHosts, pushed);
     }
 
     /// A report of one of the settings read after the state.
@@ -1325,29 +1385,7 @@ impl Session {
             },
             // The hosts hold addresses and names: the address is dropped here, and nothing but
             // the count is logged.
-            Message::PairedHosts { hosts, pushed } => {
-                debug!(count = hosts.len(), pushed, "paired hosts");
-                if has_setting(self.model, Want::PairedHosts) {
-                    let hosts: Vec<PairedHost> = hosts
-                        .into_iter()
-                        .map(|host| PairedHost {
-                            name: host.name,
-                            connected: host.connected,
-                            playing: host.playing,
-                        })
-                        .collect();
-                    let freshness = freshness(pushed, now);
-                    self.state.send_modify(|s| {
-                        s.paired_hosts = Reading::Value {
-                            value: hosts,
-                            freshness,
-                        };
-                    });
-                } else {
-                    debug!("paired-host report from a model without them ignored");
-                }
-                self.replies.report(Want::PairedHosts, pushed);
-            }
+            Message::PairedHosts { hosts, pushed } => self.apply_hosts(hosts, pushed, now),
             Message::ProtocolInfo { .. }
             | Message::Firmware(_)
             | Message::SupportFunctions(_)
@@ -1357,7 +1395,11 @@ impl Session {
             | Message::Equalizer { .. }
             | Message::TenBandEqualizer { .. }
             | Message::TouchFunctions { .. }
+            | Message::TouchChoices(_)
             | Message::NcCycle { .. }
+            | Message::Listed { .. }
+            | Message::GeneralNamed { .. }
+            | Message::ListedAvailable { .. }
             | Message::Unknown { .. } => {}
         }
     }
@@ -1483,7 +1525,11 @@ impl Session {
             Want::PairedHosts => s.paired_hosts = Reading::Error(error.clone()),
             Want::TouchFunctions => s.touch_functions = Reading::Error(error.clone()),
             Want::NcCycle => s.nc_cycle = Reading::Error(error.clone()),
-            Want::Protocol
+            Want::Listed(setting) => listed::unread(s, setting, error),
+            Want::GeneralName(_)
+            | Want::TouchChoices
+            | Want::ListedAvailable(_)
+            | Want::Protocol
             | Want::Support
             | Want::Support2
             | Want::Firmware
@@ -1521,7 +1567,12 @@ impl Session {
                 self.fail_setting(want, pushed, reading_error, |s| &mut s.touch_functions);
             }
             Want::NcCycle => self.fail_setting(want, pushed, reading_error, |s| &mut s.nc_cycle),
-            Want::Protocol
+            Want::Listed(setting) => self.listed_undecodable(setting, &reading_error, pushed),
+            // An answer that cannot be read is no list: the model table stays.
+            Want::TouchChoices => self.replies.bump(want),
+            Want::GeneralName(_)
+            | Want::ListedAvailable(_)
+            | Want::Protocol
             | Want::Support
             | Want::Support2
             | Want::Firmware
@@ -1703,7 +1754,11 @@ impl Session {
             | Want::VoiceNotifications
             | Want::PairedHosts
             | Want::TouchFunctions
-            | Want::NcCycle => setting_request(want),
+            | Want::NcCycle
+            | Want::Listed(_)
+            | Want::TouchChoices
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => setting_request(want),
         };
         if let Some(reason) = request.and_then(|r| self.guard_off(&r)) {
             self.mark_off(want, reason);
@@ -1733,7 +1788,11 @@ impl Session {
             | Want::VoiceNotifications
             | Want::PairedHosts
             | Want::TouchFunctions
-            | Want::NcCycle => self.setting_unread(want, error),
+            | Want::NcCycle
+            | Want::Listed(_)
+            | Want::TouchChoices
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => self.setting_unread(want, error),
         }
     }
 
@@ -1792,6 +1851,9 @@ impl Session {
             update(&mut s.voice_notifications, time_out);
             update(&mut s.touch_functions, time_out);
             update(&mut s.nc_cycle, time_out);
+            for reading in s.listed.values_mut() {
+                update(reading, time_out);
+            }
             make_all_stale(s, now);
         });
         if let Some(write) = self.write.take() {

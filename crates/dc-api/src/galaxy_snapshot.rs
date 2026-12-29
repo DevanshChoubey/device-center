@@ -6,11 +6,16 @@
 //! `Unsupported`, and every Galaxy-only reading of any other device is absent
 //! ([`DeviceSnapshot::galaxy`] is `None`).
 
+use std::collections::BTreeMap;
+
 use dc_core::{Freshness, Part, PartReading, ReadError, Reading, WriteState};
-use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel};
+use dc_protocol::galaxy::messages::{Beside, Kept, gestures_known, has_curve};
+use dc_protocol::galaxy::models::GalaxyModel;
 
 pub use dc_protocol::galaxy::messages::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, WearState,
+    AmbientCustom, CURVE_BANDS as GALAXY_CURVE_BANDS, CURVE_HZ as GALAXY_CURVE_HZ,
+    CURVE_LIMIT as GALAXY_CURVE_LIMIT, ConversationTimeout, CycleSet, GalaxyCurve, GalaxyEq,
+    GalaxySwitch, NoiseControl, NoiseCycle, WearState,
 };
 pub use dc_protocol::galaxy::models::TouchAction;
 
@@ -68,11 +73,91 @@ pub struct GalaxyReadings {
     /// Low latency (Samsung's "Gaming mode") on or off: the switch the earbuds keep. It does not
     /// say what the delay is.
     pub low_latency: Reading<WriteState<bool>>,
+    /// The settings of the newer models that only Samsung's own apps show.
+    #[serde(default)]
+    pub more: GalaxyMore,
     /// The find-my-earbuds sound this app started. Not a reading: the earbuds report no ringing
     /// state, so it only says what was sent and whether they said they stopped. Kept when the link
     /// ends, as they may go on ringing.
     #[serde(default)]
     pub find: FindSound,
+}
+
+/// The settings of the newer models that only Samsung's own apps show. A model without one has no entry for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GalaxyMore {
+    /// The on/off settings the model has.
+    pub switches: BTreeMap<GalaxySwitch, Reading<WriteState<bool>>>,
+    /// The own equalizer curve, on a model that has one. The earbuds use it while the preset is [`GalaxyEq::Custom`].
+    pub curve: Option<Reading<WriteState<GalaxyCurve>>>,
+    /// Bytes of the last status that go back unchanged with a setting of the same message.
+    #[serde(skip)]
+    pub(crate) kept: Kept,
+}
+
+impl GalaxyMore {
+    fn for_model(model: &GalaxyModel, why: Why<'_>) -> Self {
+        Self {
+            switches: GalaxySwitch::ALL
+                .into_iter()
+                .filter(|s| s.on_model(model.id))
+                .map(|s| (s, fill(why)))
+                .collect(),
+            curve: has_curve(model.id).then(|| fill(why)),
+            kept: Kept::default(),
+        }
+    }
+}
+
+/// The key of a switch in `dcx --json`, and with dashes in `dcx`.
+#[must_use]
+pub const fn galaxy_switch_key(switch: GalaxySwitch) -> &'static str {
+    match switch {
+        GalaxySwitch::PauseMedia => "pause_when_taken_out",
+        GalaxySwitch::CallsInEar => "calls_when_worn",
+        GalaxySwitch::ClearCalls => "clearer_calls",
+        GalaxySwitch::Siren => "siren_detection",
+        GalaxySwitch::AdaptiveVolume => "adaptive_volume",
+        GalaxySwitch::SoundFit => "fit_sound_to_ear",
+        GalaxySwitch::VoiceBoost => "voice_boost",
+        GalaxySwitch::EvenVolume => "even_volume",
+        GalaxySwitch::ConversationBoost => "conversation_boost",
+        GalaxySwitch::SingleTap => "single_tap",
+        GalaxySwitch::DoubleTap => "double_tap",
+        GalaxySwitch::TripleTap => "triple_tap",
+        GalaxySwitch::TouchHold => "touch_and_hold_gesture",
+        GalaxySwitch::DoubleTapCalls => "double_tap_in_calls",
+        GalaxySwitch::TouchHoldCalls => "touch_and_hold_in_calls",
+        GalaxySwitch::Swipe => "swipe",
+    }
+}
+
+/// A setting as the earbuds last said it is on this link; `None` when that is not known.
+fn current<T: Copy>(reading: &Reading<WriteState<T>>) -> Option<T> {
+    match reading {
+        Reading::Value { value, freshness } => match freshness {
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => Some(*value.shown()),
+            Freshness::Stale { .. } => None,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+impl GalaxyReadings {
+    /// What the earbuds last reported about the settings that travel together in one message.
+    pub(crate) fn beside(&self) -> Beside {
+        let first = Beside::new(
+            current(&self.touch_lock).map(|locked| !locked),
+            current(&self.ambient_custom),
+            self.more.kept,
+        );
+        self.more
+            .switches
+            .iter()
+            .fold(first, |all, (switch, reading)| {
+                all.with(*switch, current(reading))
+            })
+    }
 }
 
 /// Why a start of find my earbuds is refused while an earbud is in an ear.
@@ -178,6 +263,11 @@ pub enum GalaxySetting {
     AmbientCustom(AmbientCustom),
     /// Turn low latency (Samsung's "Gaming mode") on or off.
     LowLatency(bool),
+    /// Turn a setting of [`GalaxyMore::switches`] on or off. Beside it goes what the earbuds last reported, where one message
+    /// carries several settings; the write is refused if that is not known.
+    Switch(GalaxySwitch, bool),
+    /// Set the own equalizer curve, and with it the preset [`GalaxyEq::Custom`], as Samsung's own app does.
+    Curve(GalaxyCurve),
     /// Find my earbuds: make both earbuds beep, or stop it. It has no reading, and nothing is sent
     /// again. A start is a sensitive action (rule A4): [`crate::DeviceManager::set`] refuses it
     /// ([`crate::oppo::FIND_NEEDS_CONFIRMATION`]) and only [`crate::DeviceManager::find_earbuds`]
@@ -222,17 +312,17 @@ fn gated<T>(has: bool, model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
     if has { fill(why) } else { unsupported(model) }
 }
 
-/// Whether a session can read and write the touch lock of this model. The advanced touch lock
-/// (pinch models) has no wire form yet: `decode` of 0x90 and `Request::SetTouchLock` answer
-/// `MessageError::NotPorted` for it.
-pub(crate) fn touch_lock_ported(caps: &GalaxyCaps) -> bool {
-    !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch)
+/// Whether a session can read the touch lock of this model: the plain one, or the one with a switch for each gesture where its
+/// message is known.
+pub(crate) fn touch_lock_ported(model: &GalaxyModel) -> bool {
+    let caps = &model.caps;
+    !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch) || gestures_known(model.id)
 }
 
 /// The touch lock reading: `Unsupported` as "not supported yet" when the model has the advanced touch
 /// lock (the feature exists, only its wire form is missing), else `fill`.
 fn touch_lock<T>(model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
-    if touch_lock_ported(&model.caps) {
+    if touch_lock_ported(model) {
         fill(why)
     } else {
         Reading::Unsupported {
@@ -316,6 +406,7 @@ impl GalaxyReadings {
             outside_double_tap: gated(has.outside_double_tap, model, why),
             ambient_custom: gated(has.ambient_custom, model, why),
             low_latency: gated(has.low_latency, model, why),
+            more: GalaxyMore::for_model(model, why),
             find: FindSound::Quiet,
         }
     }

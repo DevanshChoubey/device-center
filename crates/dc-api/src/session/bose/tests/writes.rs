@@ -339,6 +339,7 @@ async fn voice_prompts_write_keeps_given_parts() {
                 enabled: false,
                 language: Language::EnglishUs,
                 supported: 0x7f,
+                may_switch: false,
                 battery_announce: Some(false)
             },
             snapshot_at(1020)
@@ -423,7 +424,7 @@ async fn refusals_send_nothing() {
     // one of these changes
     for setting in [
         BoseSetting::Multipoint(false),
-        BoseSetting::Sidetone(Sidetone::High),
+        // The fixture's earbuds say that the user may not switch their prompts (bit 7 is clear).
         BoseSetting::VoicePrompts {
             enabled: Some(false),
             language: None,
@@ -1237,8 +1238,42 @@ async fn the_second_quietcomfort_headphones_take_a_mode() {
     h.at(1000).await;
     let rx = h.set(bose(BoseSetting::AudioMode(1))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
-    // Its equalizer has one source, so nothing is sent.
-    let rx = h.set(bose(BoseSetting::Eq([Some(1), None, None]))).await;
+    // Not on this model, so nothing is sent.
+    let rx = h.set(bose(BoseSetting::Multipoint(true))).await;
     assert!(outcome(rx).await.is_err());
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// provenance: derived-doc, the layouts of the vendor's app 13.3.4 (earshot 2da98aa `docs/bmap-from-bose-app-13.3.4.md` L135, L143),
+// read 2026-12-28; that a STATUS with the new value answers is what every captured model does.
+#[tokio::test(start_paused = true)]
+async fn the_ultra_earbuds_take_what_the_app_writes_once_they_answered() {
+    let prompts = QCUE
+        .lines()
+        .find(|l| l.contains(" in 01 03 03 "))
+        .unwrap()
+        .to_owned();
+    // The same report with the bit that lets the user switch the prompts.
+    let first = prompts.split(' ').nth(6).unwrap();
+    let raw = u8::from_str_radix(first, 16).unwrap() | 0x80;
+    let may = prompts.replacen(&format!("03 07 {first}"), &format!("03 07 {raw:02x}"), 1);
+    assert_ne!(may, prompts);
+    let text = with(
+        &QCUE.replace(&prompts, &may),
+        "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 03 01 01 0f\n",
+    );
+    let (h, s) = qcue_init(&text).await;
+    let kept = *s
+        .bose
+        .as_ref()
+        .unwrap()
+        .voice_prompts
+        .value()
+        .unwrap()
+        .shown();
+    assert!(kept.may_switch);
+    h.at(1000).await;
+    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

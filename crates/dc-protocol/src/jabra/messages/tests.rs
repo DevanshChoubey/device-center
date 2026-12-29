@@ -199,14 +199,17 @@ fn equalizer_curves_of_four_models() {
             Value::Equalizer(want)
         );
     }
-    // ours: another centre in the first band, an overall gain, and a cut curve
+    // ours: another centre in the first band, and an overall gain, are curves this app does not write; a cut one is none
     for payload in [
         "7d 05 00 00 1e 00 b5 00 00 06 c2 18 02 ee 00 b4 06 76 18 0b b8 00 00 06 29 18 2e e0 00 \
          00 06 3d 28 59 10 00 00 08 28",
         "7d 05 00 01 1e 00 b4 00 00 06 c2 18 02 ee 00 b4 06 76 18 0b b8 00 00 06 29 18 2e e0 00 \
          00 06 3d 28 59 10 00 00 08 28",
-        "7d 05 00 00 1e 00 b4 00 00 06 c2",
+        "7d 01 00 00 1e 00 b4 00 00 06 c2",
     ] {
+        assert_eq!(read(Request::Equalizer, 0x13, payload), Value::OtherCurve);
+    }
+    for payload in ["7d 05 00 00 1e 00 b4 00 00 06 c2", "7d 00 00 00"] {
         assert!(matches!(
             read(Request::Equalizer, 0x13, payload),
             Value::Malformed(_)

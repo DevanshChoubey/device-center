@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Harbour Cans
 # note: the values, the battery, the firmware and the times are synthetic, not observed; they are the ones of design/mock/brands/bose.js, scene bose-ultra-headphones. Our init asks for what docs/bose-id-audit.md lists
+# answers: the questions 01 08 to 01 22 and 01 09 are answered with error 4, as a QC35 refuses what it has not (bose/captures/qc35_3.0.3.txt)
 0 out 09 02 02 05 01 80 00 02 27
 20 in 09 02 03 04 80 00 02 27
 21 out 00 05 01 00
@@ -32,3 +33,19 @@
 272 in 01 03 03 07 21 00 00 00 7f 01 00
 273 out 01 04 01 00
 293 in 01 04 03 03 3c 00 00
+294 out 01 08 01 00
+295 in 01 08 04 01 04
+295 out 01 0e 01 00
+296 in 01 0e 04 01 04
+296 out 01 10 01 00
+297 in 01 10 04 01 04
+297 out 01 14 01 00
+298 in 01 14 04 01 04
+298 out 01 16 01 00
+299 in 01 16 04 01 04
+299 out 01 20 01 00
+300 in 01 20 04 01 04
+300 out 01 22 01 00
+301 in 01 22 04 01 04
+301 out 01 09 01 00
+302 in 01 09 04 01 04

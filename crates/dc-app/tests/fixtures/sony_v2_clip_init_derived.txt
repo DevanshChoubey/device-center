@@ -5,7 +5,7 @@
 # address: 02:00:00:00:00:01
 # name: LinkBuds Clip
 # derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_xm6.py
-# note: the stream of sony_v2_wf_xm6_init_derived.txt less the exchanges this model has not (noise control, pause, auto power off, speak-to-chat), cut and renumbered with the functions of crates/dc-api/tests/fixtures/refit.py; T1 list 29 22 57; the values are synthetic inputs, not observed
+# note: the stream of sony_v2_wf_xm6_init_derived.txt less the exchanges this model has not (noise control, pause, auto power off, speak-to-chat), cut and renumbered with the functions of crates/dc-api/tests/fixtures/refit.py; T1 list 29 22 50, the equalizer of type 00 as a real one lists it (mos9527 docs/device-support/WF-LC900.md); the values are synthetic inputs, not observed
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
@@ -16,7 +16,7 @@
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c
 40 out 3e 01 00 00 00 00 00 01 3c
 50 in 3e 01 01 00 00 00 00 02 3c
-60 in 3e 0c 00 00 00 00 09 07 00 03 29 00 22 00 57 00 c1 3c
+60 in 3e 0c 00 00 00 00 09 07 00 03 29 00 22 00 50 00 ba 3c
 60 out 3e 01 01 00 00 00 00 02 3c
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c
 70 in 3e 01 00 00 00 00 00 01 3c
@@ -28,11 +28,11 @@
 100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c
 100 out 3e 01 01 00 00 00 00 02 3c
 110 in 3e 01 00 00 00 00 00 01 3c
-110 out 3e 0c 00 00 00 00 02 56 04 68 3c
+110 out 3e 0c 00 00 00 00 02 56 00 64 3c
 120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c
 120 out 3e 01 00 00 00 00 00 01 3c
 130 in 3e 01 01 00 00 00 00 02 3c
-140 in 3e 0c 00 00 00 00 0e 57 04 a0 0a 0a 09 07 06 06 05 06 08 09 07 68 3c
+140 in 3e 0c 00 00 00 00 0e 57 00 a0 0a 0a 09 07 06 06 05 06 08 09 07 64 3c
 140 out 3e 01 01 00 00 00 00 02 3c
 170 out 3e 0c 01 00 00 00 02 e6 01 f6 3c
 190 in 3e 01 00 00 00 00 00 01 3c

@@ -58,6 +58,21 @@ pub(crate) enum JblChange {
         /// Never, or after how many minutes.
         time: Time,
     },
+    /// Noise cancelling that adapts by itself.
+    AdaptiveNoiseCancelling {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Noise cancelling that makes up for how the device sits.
+    AutoCompensation {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Pause when it is taken off, and play again when it is put on.
+    PauseWhenTakenOff {
+        /// On or off.
+        state: OnOff,
+    },
 }
 
 /// A value of `VoiceAware`.
@@ -175,6 +190,13 @@ impl JblChange {
                 Time::Hour => PowerOff::After(60),
                 Time::TwoHours => PowerOff::After(120),
             }),
+            Self::AdaptiveNoiseCancelling { state } => {
+                JblSetting::AdaptiveNoiseCancelling(matches!(state, OnOff::On))
+            }
+            Self::AutoCompensation { state } => {
+                JblSetting::AutoCompensation(matches!(state, OnOff::On))
+            }
+            Self::PauseWhenTakenOff { state } => JblSetting::AutoPlay(matches!(state, OnOff::On)),
         })
     }
 }

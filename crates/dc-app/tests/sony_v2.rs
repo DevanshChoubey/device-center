@@ -230,18 +230,75 @@ fn the_xm4c_changes_what_two_sources_have() {
 const XM4C: &str = "sony_v2_xm4c_init_derived.txt";
 const CLIP: &str = "sony_v2_clip_init_derived.txt";
 
-// Scene `sonyv2-readonly`: a model that is only read has its values, no control and no notice.
+// The LinkBuds Clip was only read until 2026-12-28 (scene `sonyv2-clip`). It has no noise control.
 #[test]
-fn a_model_that_is_only_read_shows_its_values() {
+fn the_linkbuds_clip_has_its_controls() {
     let rig = xm6_page(CLIP, ThemeMode::Dark);
     assert!(!rig.has(dc_app::view::device::NO_SETTINGS_YET), "no notice");
-    assert!(rig.has("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"));
-    assert!(rig.has(
-        "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."
-    ));
-    assert_eq!(rig.sliders().len(), 0);
-    assert!(rig.drawn_switches().is_empty(), "no switch");
+    assert_eq!(rig.sliders().len(), 10);
+    assert!(!rig.disabled("Preset: Heavy"));
+    assert!(rig.has("Preset: Custom. No option is selected."));
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(titles, ["DSEE"]);
     assert!(!rig.has("Noise Cancelling"), "no strip");
+}
+
+const OWN: &str = "sony_v2_own_derived.txt";
+const OWN_REFUSED: &str = "sony_v2_own_refused_derived.txt";
+const CLIP_OWN: &str = "sony_v2_clip_own_derived.txt";
+
+// Scene `sonyv2-own`: the groups of what the device lists itself, with its answers (gen_sony_listed.py).
+#[test]
+fn what_the_device_lists_itself_is_on_its_page() {
+    let rig = xm6_page(OWN, ThemeMode::Dark);
+    for title in ["Music", "Ways of listening", "Touch and gestures", "Calls"] {
+        assert!(rig.has(title), "{title}");
+    }
+    assert!(rig.has("LDAC"));
+    assert!(!rig.switch_on("Background music"));
+    assert_eq!(rig.selected("Room: Medium"), Some(true));
+    assert!(rig.switch_on("Touch controls"));
+    assert_eq!(rig.selected("Tap sensitivity: Low"), Some(true));
+    assert!(!rig.switch_on("Hear your own voice in calls"));
+    assert!(!rig.switch_on("Battery care"));
+}
+
+// Scene `sonyv2-own-refused`. The device says that it would not take it now: nothing is changed, and the row says why.
+#[test]
+fn a_way_of_listening_the_device_refuses_stays_off_and_says_why() {
+    let mut rig = xm6_page(OWN_REFUSED, ThemeMode::Dark);
+    refuse_cinema(&mut rig);
+    assert!(!rig.switch_on("Cinema"));
+    let why = "The headphones say that this is not available now.";
+    let shown = rig.painted_texts();
+    assert!(shown.iter().any(|(text, ..)| text.starts_with(why)));
+    // `E8` would be the change
+    let changed = |sent: &Vec<u8>| sent.get(7) == Some(&0xE8);
+    assert!(!rig.written_chunks().iter().any(changed));
+}
+
+fn refuse_cinema(rig: &mut Rig) {
+    rig.click_switch("Cinema");
+    rig.advance_ms(100);
+}
+
+// The LinkBuds Clip with the settings a real one lists (mos9527, WF-LC900 on firmware 2.0.3).
+#[test]
+fn the_linkbuds_clip_has_what_it_lists() {
+    let rig = xm6_page(CLIP_OWN, ThemeMode::Dark);
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(
+        titles,
+        [
+            "DSEE",
+            "Adaptive volume",
+            "Background music",
+            "Voice boost",
+            "Less sound for others"
+        ]
+    );
+    assert_eq!(rig.selected("Room: Large"), Some(true));
+    assert!(!rig.has("Cinema"));
 }
 
 #[cfg(feature = "snapshots")]
@@ -274,6 +331,21 @@ mod snapshots {
     #[test]
     fn sonyv2_xm6_buds() {
         pair("sonyv2_xm6_buds", WF_XM6, |_| {});
+    }
+
+    #[test]
+    fn sonyv2_own() {
+        pair("sonyv2_own", OWN, |_| {});
+    }
+
+    #[test]
+    fn sonyv2_own_refused() {
+        pair("sonyv2_own_refused", OWN_REFUSED, refuse_cinema);
+    }
+
+    #[test]
+    fn sonyv2_clip() {
+        pair("sonyv2_clip", CLIP_OWN, |_| {});
     }
 
     #[test]

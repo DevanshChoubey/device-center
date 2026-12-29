@@ -250,7 +250,19 @@ RECORDED = {
     'Galaxy Buds4 Pro': (
         '040d4659010111000000ff220100670167010700049a00020410000000001102000000000000000000000000000000000101000000ff01010000000c0001',
         b'R640XXU0AZB1'),
+    # SM-R630, revision 4: PairFree 67877f4 data/samsung/reports/SM-R630_R630XXU0AZG2.txt.
+    'Galaxy Buds3 Pro': (
+        '04085f00000110000000ff22020054015401030004bb000304100001010011020001000000000100000000000001010000000001000001010100000100',
+        b'R630XXU0AZG2'),
 }
+# The models with an own equalizer curve, which is asked for once (crates/dc-protocol/src/galaxy/messages/more.rs).
+OWN_CURVE = ('Galaxy Buds3 Pro', 'Galaxy Buds4 Pro')
+
+
+def curves(own):
+    """The reply to 0x69: six curves of nine bands, the own one last (shu-vro/openbuds db6d2ca,
+    re/vendors/samsung/PROTOCOL.md L174; PairFree 67877f4 docs/samsung/PROTOCOL.md L339-L340)."""
+    return frame(0x69, [6, 9] + [0] * 45 + [g & 0xFF for g in own])
 
 
 def ext61_of(model, s):
@@ -263,6 +275,8 @@ def ext61_of(model, s):
     b[8] = s.get('latency', 0)
     b[9] = s['eq']
     b[12] = s['mode']
+    if 'siren' in s:
+        b[53] = s['siren']  # Buds3 Pro only (openbuds L153)
     return frame(0x61, b)
 
 
@@ -274,6 +288,10 @@ def session_of(model, s, status=True):
         out += [(40, 'in', ext61_of(model, s)), (41, 'out', REQ_MANAGER_INFO)]
         if model == 'Galaxy Buds2 Pro':
             out += [(41, 'out', REQ_ALL_DATA)]
+        if model in OWN_CURVE:
+            out += [(41, 'out', frame(0x69, []))]
+        if 'curve' in s:
+            out += [(60, 'in', curves(s['curve']))]
     out += [(900, 'in', push60(s)), (920, 'in', push68(with_(s, fw=RECORDED[model][1]))), (940, 'in', push77(s))]
     if status:
         out += [(960, 'in', ext61_of(model, s))]
@@ -398,6 +416,19 @@ def fixtures():
            session_of(buds2, b, status=False))
     add_of(buds3, 'buds3fe', 'a model whose Adaptive is not confirmed', b)
     add_of(buds3, 'buds3fe_adaptive', 'a model whose Adaptive is not confirmed, set to it elsewhere', adaptive)
+    buds3pro = 'Galaxy Buds3 Pro'
+    own = with_(b, eq=6, curve=[4, 3, 1, 0, 0, 0, 1, 2, -3], siren=1)
+    add_of(buds3pro, 'buds3pro', 'the settings only its own app shows; sirens are listened for', with_(b, siren=1))
+    add_of(buds3pro, 'buds3pro_curve', 'the own equalizer curve is chosen', own)
+    # The bands first, then the choice of the curve, then what the earbuds have (openbuds L193-L194).
+    changed = [9] + [g & 0xFF for g in [10, 3, 1, 0, 0, 0, 1, 2, -3]]
+    add_of(buds3pro, 'write_curve', 'the lowest band is dragged to its end and the earbuds say so', own,
+           session_of(buds3pro, own) + [(1000, 'out', frame(0x89, changed)), (1000, 'out', frame(0x86, [6])),
+                                        (1000, 'out', frame(0x69, [])), (1001, 'out', REQ_STATUS),
+                                        (1040, 'in', curves([10, 3, 1, 0, 0, 0, 1, 2, -3]))])
+    add_of(buds3pro, 'write_siren', 'siren detection is turned off after a yes', with_(b, siren=1),
+           session_of(buds3pro, with_(b, siren=1)) + [(1000, 'out', frame(0xDE, [0])), (1001, 'out', REQ_STATUS),
+                                                      (1040, 'in', frame(0x42, [0xDE, 0]))])
     for field, model, mid, payload in [
         ('adaptive', buds4, 0x78, [3]),
         ('eq', buds2, 0x86, [1]),

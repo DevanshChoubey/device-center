@@ -2,7 +2,7 @@
 
 use super::super::evidence::{AGREED, What};
 use super::super::frame::tests::hex;
-use super::super::messages::{CancellingLevel, EqPreset};
+use super::super::messages::{AwarenessTime, EqPreset, HoldAction, HoldModes, TapAction};
 use super::super::models::{HONOR_WEAR, HUAWEI_MODELS, model_by_name};
 use super::*;
 
@@ -23,12 +23,39 @@ fn every_request() -> Vec<Request> {
         Request::WearDetection,
         Request::LowLatency,
         Request::Equalizer,
+        Request::AiAwareness,
+        Request::AwarenessTime,
+        Request::DoubleTap,
+        Request::Hold,
+        Request::HoldModes,
     ];
     for on in [false, true] {
-        out.extend([Request::SetWearDetection(on), Request::SetLowLatency(on)]);
+        out.extend([
+            Request::SetWearDetection(on),
+            Request::SetLowLatency(on),
+            Request::SetAiAwareness(on),
+        ]);
     }
+    out.extend(
+        [
+            CancellingLevel::Dynamic,
+            CancellingLevel::Intelligent,
+            CancellingLevel::Cozy,
+            CancellingLevel::General,
+            CancellingLevel::Moderate,
+            CancellingLevel::Ultra,
+        ]
+        .map(Request::SetLevel),
+    );
     for level in 0..=255u8 {
-        out.push(Request::SetLevel(CancellingLevel::from_byte(level)));
+        out.extend([
+            Request::SetLevel(CancellingLevel::Unknown(level)),
+            Request::SetAwarenessTime(AwarenessTime::from_byte(level)),
+            Request::SetDoubleTap(Side::Left, TapAction::from_byte(level)),
+            Request::SetDoubleTap(Side::Right, TapAction::from_byte(level)),
+            Request::SetHold(HoldAction::from_byte(level)),
+            Request::SetHoldModes(HoldModes::from_byte(level)),
+        ]);
         for mode in [
             NoiseMode::Off,
             NoiseMode::NoiseCancelling,
@@ -67,16 +94,37 @@ fn every_sent_command_has_two_sources_that_agree() {
     }
 }
 
-// Honor has its own list, and one setting. A longer list needs its own evidence.
+// Honor has its own list. A longer list needs its own evidence.
 #[test]
-fn honor_earbuds_take_one_change() {
+fn honor_earbuds_take_these_changes() {
     let changes: Vec<u16> = SENT_HONOR
         .iter()
         .filter(|s| s.changes)
         .map(|s| s.command)
         .collect();
-    assert_eq!(changes, [NOISE_SET]);
-    for command in [LATENCY, EQ, EQ_SET, WEAR_SET] {
+    assert_eq!(
+        changes,
+        [
+            NOISE_SET,
+            WEAR_SET,
+            AI_AWARENESS_SET,
+            AWARENESS_TIME_SET,
+            DOUBLE_TAP_SET,
+            HOLD_SET,
+            HOLD_MODES_SET
+        ]
+    );
+    // What only the Earbuds 3 Pro were seen with goes to no other Honor earbuds.
+    for name in ["HONOR CHOICE Earbuds X5 Pro", "HONOR Earbuds 4"] {
+        for request in every_request() {
+            let Ok(bytes) = encode(model(name), request) else {
+                continue;
+            };
+            let command = u16::from_be_bytes([bytes[4], bytes[5]]);
+            assert!([INFO, BATTERY, NOISE, NOISE_SET, WEAR].contains(&command));
+        }
+    }
+    for command in [LATENCY, EQ, EQ_SET] {
         assert!(!SENT_HONOR.iter().any(|s| s.command == command));
     }
 }
@@ -691,6 +739,21 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
             Request::SetLowLatency(false),
             "5A0006002B6C010100B430",
         ),
+        (
+            "HONOR Earbuds 3 Pro",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HONOR Earbuds 3 Pro",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HONOR Earbuds 3 Pro",
+            Request::SetAwarenessTime(AwarenessTime::Seconds5),
+            "5A0006002B640101056156",
+        ),
     ] {
         let sent = encode(model(name), request).unwrap();
         assert_eq!(sent, unspaced(bytes), "{name} {request:?}");
@@ -803,5 +866,68 @@ fn the_models_of_the_old_app_are_asked_as_it_asks() {
         let sent = encode(model(name), Request::Battery).unwrap();
         assert_eq!(sent[..8], hex("5a 00 05 00 01 08 01 00"), "{name}");
         assert_eq!(sent.len(), 10);
+    }
+}
+
+// provenance: observed by others: OpenFreebuds d362277 test_honor_3_pro.py (HONOR Earbuds 3 Pro,
+// firmware 6.0.0.178, Honor's own app). The wear change is the FreeBuds 5's captured frame, whose
+// layout the same project writes for this model; the time is derived-doc: PairFree 67877f4
+// docs/honor/PROTOCOL.md L41, built here.
+#[test]
+fn the_earbuds_3_pro_are_told_what_their_app_tells_them() {
+    let m = model("HONOR Earbuds 3 Pro");
+    let (off, nc, aware) = (
+        NoiseMode::Off,
+        NoiseMode::NoiseCancelling,
+        NoiseMode::Awareness,
+    );
+    for (request, bytes) in [
+        (noise(off, Some(2)), "5a0007002b0401020002f26f"),
+        (noise(aware, Some(2)), "5a0007002b0401020202940d"),
+        (noise(nc, Some(2)), "5a0007002b0401020102c15e"),
+        (noise(nc, None), "5a0007002b0401020103d17f"),
+        (
+            level(CancellingLevel::Intelligent),
+            "5a0007002b0401020103d17f",
+        ),
+        (level(CancellingLevel::Moderate), "5a0007002b0401020101f13d"),
+        (Request::AiAwareness, "5a0005002b68010031b3"),
+        (Request::SetAiAwareness(true), "5a0006002b690101011854"),
+        (Request::DoubleTap, "5a000700012001000200e897"),
+        (
+            Request::SetDoubleTap(Side::Right, TapAction::Next),
+            "5a000600011f0201025a91",
+        ),
+        (Request::Hold, "5a0007002b170100020030a7"),
+        (
+            Request::SetHold(HoldAction::NoiseControl),
+            "5a0009002b1601010a0201ff2d3e",
+        ),
+        (Request::HoldModes, "5a0007002b1901000200ff0f"),
+        (
+            Request::SetHoldModes(HoldModes::CancellingAwareness),
+            "5a0009002b18010103020103c252",
+        ),
+        (Request::SetWearDetection(true), "5a0006002b10010101a956"),
+    ] {
+        assert_eq!(encode(m, request), Ok(unspaced(bytes)), "{request:?}");
+    }
+    // Asked for everything, or the model code would not come.
+    assert_eq!(
+        encode(m, Request::Info),
+        encode(model("HUAWEI FreeBuds 5"), Request::Info)
+    );
+    let sent = encode(m, Request::SetAwarenessTime(AwarenessTime::Seconds30)).unwrap();
+    assert_eq!(sent[..9], hex("5a 00 06 00 2b 64 01 01 1e"));
+    for refused in [
+        Request::SetAwarenessTime(AwarenessTime::Unknown(7)),
+        Request::SetDoubleTap(Side::Left, TapAction::Unknown(11)),
+        Request::SetHold(HoldAction::Unknown(0)),
+        Request::SetHoldModes(HoldModes::Unknown(5)),
+        level(CancellingLevel::General),
+        Request::SetLowLatency(true),
+        Request::Equalizer,
+    ] {
+        assert!(encode(m, refused).is_err(), "{refused:?}");
     }
 }

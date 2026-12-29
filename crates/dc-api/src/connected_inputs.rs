@@ -18,7 +18,7 @@ pub use dc_transport::input::Way;
 
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::input_devices::{
-    InputSnapshot, InputState, NO_ACCESS, TELLS_NO_ACCESS, VIA_NO_ACCESS, kind_of, plugged_id,
+    InputSnapshot, InputState, NO_ACCESS, VIA_NO_ACCESS, kind_of, plugged_id, why_no_access,
 };
 use crate::peripherals::{Kind, Peripheral, Source};
 use crate::{ApiError, Repaint};
@@ -102,8 +102,8 @@ struct Device {
     receiver: Option<DeviceId>,
     slot: Option<u8>,
     family: Option<Family>,
-    /// No rule for it comes along, because it tells every program how deep its keys are.
-    tells: bool,
+    /// Why no rule for it comes along: it tells every program how deep its keys are, or no source shows its interface.
+    no_rule: Option<&'static str>,
     batteries: Vec<SystemEntryIds>,
 }
 
@@ -114,7 +114,10 @@ impl Device {
             receiver: listed.receiver.map(|r| plugged_id(key, &r)),
             slot: listed.slot,
             family: listed.model.map(|m| m.family),
-            tells: listed.model.is_some_and(|m| !rule_comes_along(m)),
+            no_rule: listed
+                .model
+                .filter(|m| !rule_comes_along(m))
+                .map(why_no_access),
             batteries: batteries.map(|e| system_entry_ids(key, e)).collect(),
             entry: ConnectedInput {
                 id: plugged_id(key, &listed.identity),
@@ -155,10 +158,10 @@ impl Device {
         let ours: Vec<&InputSnapshot> = inputs.iter().filter(|i| self.is(i)).collect();
         device.control = match self.family {
             _ if ours.iter().any(|i| i.state == InputState::NoAccess) => {
-                Control::NoAccess(match self.family {
-                    _ if self.tells => TELLS_NO_ACCESS,
-                    Some(Family::Via) => VIA_NO_ACCESS,
-                    Some(
+                Control::NoAccess(match (self.no_rule, self.family) {
+                    (Some(why), _) => why,
+                    (None, Some(Family::Via)) => VIA_NO_ACCESS,
+                    (None, Some(
                         Family::Razer
                         | Family::RongYuan
                         | Family::Logitech
@@ -170,8 +173,8 @@ impl Device {
                         | Family::Wooting
                         | Family::MchoseHe,
                     )
-                    | None => NO_ACCESS,
-                    Some(Family::Atk | Family::Mchose | Family::Asus | Family::Rapoo | Family::Ninjutso | Family::Aula) => {
+                    | None) => NO_ACCESS,
+                    (None, Some(Family::Atk | Family::Mchose | Family::Asus | Family::Rapoo | Family::Ninjutso | Family::Aula)) => {
                         let left = ours.iter().find_map(|i| i.left_alone());
                         left.unwrap_or(NO_ACCESS)
                     }

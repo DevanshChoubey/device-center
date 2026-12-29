@@ -8,7 +8,7 @@ use dc_api::{DeviceSnapshot, GalaxyReadings, NoiseControl, Silence};
 use dc_core::{Freshness, LinkState, Part, ReadError, Reading};
 
 use super::{
-    Cell, FIELDS, Field, GalaxyStatus, Phase, cell_enum, field_name, out_of_range, phase, status,
+    Cell, Field, GalaxyStatus, Phase, cell_enum, field_name, fields, out_of_range, phase, status,
     status_copy, value_label,
 };
 use crate::route::Route;
@@ -255,6 +255,8 @@ fn field_freshness(g: &GalaxyReadings, f: Field) -> Option<Freshness> {
         Field::Cycle => freshness_of(&g.noise_cycle),
         Field::Custom => freshness_of(&g.ambient_custom),
         Field::LowLatency => freshness_of(&g.low_latency),
+        Field::Switch(switch) => g.more.switches.get(&switch).and_then(freshness_of),
+        Field::Curve => g.more.curve.as_ref().and_then(freshness_of),
         Field::Find => None,
     }
 }
@@ -268,7 +270,7 @@ pub(in crate::view) fn changes(s: &DeviceSnapshot) -> Attention {
     let Some(g) = s.galaxy.as_ref().filter(|_| link_is_connected(s)) else {
         return out;
     };
-    for f in FIELDS {
+    for f in fields() {
         let Some((phase, shown)) = phase(g, f) else {
             continue;
         };

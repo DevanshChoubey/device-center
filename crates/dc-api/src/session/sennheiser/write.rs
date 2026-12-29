@@ -25,7 +25,7 @@ use tracing::debug;
 
 use super::{Fit, Session};
 use crate::sennheiser::{
-    FAMILY_LABEL, SennheiserReadings, SennheiserSetting, can_change, feature,
+    FAMILY_LABEL, LEVEL_STEPS, SennheiserReadings, SennheiserSetting, can_change, feature,
     noise_cancelling_covered, sound_mode_kept,
 };
 use crate::session::reading::{observe, time_out, update};
@@ -88,13 +88,18 @@ const fn change(setting: SennheiserSetting, feature: Feature) -> Request {
                 | Feature::Sidetone
                 | Feature::SoundMode
                 | Feature::Equalizer
-                | Feature::PairedDevices => Dial::NoiseControl,
+                | Feature::PairedDevices
+                | Feature::Prompts
+                | Feature::TapSensitivity
+                | Feature::Codec => Dial::NoiseControl,
             };
             Request::SetDial(dial, level)
         }
         SennheiserSetting::AutoPowerOff(after) => Request::SetPowerOff(after),
         SennheiserSetting::Sidetone(level) => Request::SetSidetone(level),
         SennheiserSetting::SoundMode(mode) => Request::SetSoundMode(mode),
+        SennheiserSetting::Prompts(prompts) => Request::SetPrompts(prompts),
+        SennheiserSetting::TapSensitivity(tap) => Request::SetTapSensitivity(tap),
         SennheiserSetting::EqualizerBand { band, gain } => Request::SetBand { band, gain },
     }
 }
@@ -111,6 +116,9 @@ const fn read_back(feature: Feature) -> Request {
         Feature::SoundMode => Request::SoundMode,
         Feature::Equalizer => Request::Equalizer,
         Feature::PairedDevices => Request::PairedCount,
+        Feature::Prompts => Request::Prompts,
+        Feature::TapSensitivity => Request::TapSensitivity,
+        Feature::Codec => Request::Codec,
     }
 }
 
@@ -151,6 +159,8 @@ fn moved(model: &SennheiserModel, setting: SennheiserSetting) -> Vec<Request> {
         | SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
         | SennheiserSetting::SoundMode(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::EqualizerBand { .. } => Vec::new(),
     };
     features
@@ -172,6 +182,8 @@ fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) 
         SennheiserSetting::AutoPowerOff(after) => start(&mut h.auto_power_off, after, now),
         SennheiserSetting::Sidetone(level) => start(&mut h.sidetone, level, now),
         SennheiserSetting::SoundMode(mode) => start(&mut h.sound_mode, mode, now),
+        SennheiserSetting::Prompts(prompts) => start(&mut h.voice_prompts, prompts, now),
+        SennheiserSetting::TapSensitivity(tap) => start(&mut h.tap_sensitivity, tap, now),
         SennheiserSetting::EqualizerBand { band, gain } => {
             let gains = current(&h.equalizer).map(|w| w.shown().clone());
             gains
@@ -198,8 +210,10 @@ fn end(h: &mut SennheiserReadings, feature: Feature) {
         Feature::SoundMode => update(&mut h.sound_mode, time_out),
         Feature::Equalizer => update(&mut h.equalizer, time_out),
         Feature::AntiWind => update(&mut h.anti_wind, time_out),
-        // It is only read.
-        Feature::PairedDevices => {}
+        Feature::Prompts => update(&mut h.voice_prompts, time_out),
+        Feature::TapSensitivity => update(&mut h.tap_sensitivity, time_out),
+        // They are only read.
+        Feature::PairedDevices | Feature::Codec => {}
     }
 }
 
@@ -365,6 +379,7 @@ impl Session {
             match command {
                 0x1206 => self.unrecognised("the device refused to say its model"),
                 0x1401 => self.unanswered(Request::Paired(0)),
+                0x1000 => self.older_equalizer(),
                 _ => {
                     let request = self.model.and_then(|m| {
                         Self::reads(m)
@@ -527,6 +542,8 @@ const fn called(setting: SennheiserSetting) -> &'static str {
         SennheiserSetting::AutoPowerOff(_) => "auto power off",
         SennheiserSetting::Sidetone(_) => "sidetone",
         SennheiserSetting::SoundMode(_) => "sound mode",
+        SennheiserSetting::Prompts(_) => "voice prompts",
+        SennheiserSetting::TapSensitivity(_) => "tap sensitivity",
         SennheiserSetting::EqualizerBand { .. } => "equalizer",
     }
 }
@@ -540,9 +557,14 @@ fn in_range(setting: SennheiserSetting, model: Option<&SennheiserModel>) -> Resu
                 what: "sidetone level",
             })
         }
-        SennheiserSetting::TransparencyLevel(101..) => Err(ApiError::InvalidValue {
-            what: "transparency level",
-        }),
+        SennheiserSetting::TransparencyLevel(level)
+            if level > 100
+                || model.is_some_and(|m| m.level_steps() && !LEVEL_STEPS.contains(&level)) =>
+        {
+            Err(ApiError::InvalidValue {
+                what: "transparency level",
+            })
+        }
         SennheiserSetting::EqualizerBand { band, gain }
             if usize::from(band) >= bands || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
         {
@@ -558,6 +580,8 @@ fn in_range(setting: SennheiserSetting, model: Option<&SennheiserModel>) -> Resu
         | SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
         | SennheiserSetting::SoundMode(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::EqualizerBand { .. } => Ok(()),
     }
 }
@@ -575,6 +599,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

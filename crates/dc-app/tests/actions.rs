@@ -11,7 +11,7 @@
 
 mod rig;
 
-use dc_api::actions::{ActionKey, Does, Library, Private};
+use dc_api::actions::{ActionKey, ClickButton, Does, Library, PointerWork, Private};
 use dc_api::desktop::fake::Remote;
 use dc_api::desktop::service::{Command, Event};
 use dc_api::desktop::shortcuts::{Bound, ShortcutError, ShortcutEvent, ShortcutRequest, Style};
@@ -733,3 +733,38 @@ fn of_two_mice_that_are_alike_the_one_that_is_away_is_called_another_one() {
 
 #[path = "actions/walk.rs"]
 mod walk;
+
+/// The gate is one for every kind of action, so this one does what a test can see and no computer notices: it tells that its scene is gone.
+#[test]
+fn a_press_does_nothing_for_an_action_that_is_off_as_every_one_from_a_file_is() {
+    let mut incoming = Library::default();
+    let twice = PointerWork::Click(ClickButton::Left, 2);
+    for (name, does) in [
+        ("Mouse", Does::Mouse(twice)),
+        ("Scene", Does::Scene("No such scene".to_owned())),
+    ] {
+        incoming.keep(None, name, does).unwrap();
+    }
+    let mut library = Library::default();
+    library.take_in(&incoming, &|_| true).unwrap();
+    for (name, on) in [("Mouse", "f16"), ("Scene", "f17")] {
+        assert!(library.give_key(name, key(on)));
+        let action = library.get(name).unwrap();
+        assert!(!action.on && action.unread, "{name}");
+    }
+    let mut scene = Scene::with(library);
+    let press = |scene: &mut Scene, on: &str| {
+        let event = Event::Shortcuts(ShortcutEvent::ActionPressed(key(on)));
+        scene.rig.desktop_says(&scene.remote, event);
+        scene.rig.advance_ms(100);
+        let commands = scene.remote.commands();
+        let told = commands.iter().any(|c| matches!(c, Command::Notify(_)));
+        told || scene.rig.core().actions.done().is_some()
+    };
+    assert!(!press(&mut scene, "f16") && !press(&mut scene, "f17"));
+    // Once the person has turned it on, the same press is heard.
+    let mut library = scene.rig.core().actions.library().clone();
+    library.get_mut("Scene").unwrap().switch(true);
+    let mut scene = Scene::with(library);
+    assert!(press(&mut scene, "f17"));
+}

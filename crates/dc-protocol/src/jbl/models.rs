@@ -37,11 +37,19 @@ pub struct JblModel {
     pub name: &'static str,
     /// The product id the device reports.
     pub product_id: u16,
+    /// The ids of its versions for other countries.
+    pub other_ids: &'static [u16],
+    /// Its other Bluetooth names: the same model, sold under another name.
+    pub other_names: &'static [&'static str],
+    /// How it is spoken to.
+    pub dialect: Dialect,
     /// The kind of device.
     pub class: DeviceClass,
     /// The battery parts.
     pub parts: &'static [Part],
-    /// The noise control modes that may be set. Every model reports its mode.
+    /// Whether it has noise control at all.
+    pub noise_control: bool,
+    /// The noise control modes that may be set.
     pub noise_modes: &'static [NoiseMode],
     /// Whether noise control is switched off by the request that sets a mode, with none of them on.
     /// The other models have a request of its own for off.
@@ -62,8 +70,25 @@ pub struct JblModel {
     pub balance: bool,
     /// Whether the automatic power off is read and set.
     pub power_off: bool,
+    /// Whether adaptive noise cancelling is read and switched.
+    pub adaptive: bool,
+    /// Whether the automatic compensation of noise cancelling is read and switched.
+    pub compensation: bool,
+    /// Whether playing and pausing by wearing is read and switched.
+    pub auto_play: bool,
     /// The changes offered that nobody is known to have tried on the model, for a sentence.
     pub untried: Option<&'static str>,
+}
+
+/// How a model is spoken to. The maker's app has a class for each (`docs/jbl-id-audit.md`, "Dialects").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// Its classes `u3.bes`: a command for each setting.
+    Direct,
+    /// Its classes `u3.protocol3`: the same, but some settings are features with a number (`06`).
+    Feature,
+    /// Its classes `u3.protocol4`: other frames ([`super::four`]).
+    Four,
 }
 
 const BUDS: &[Part] = &[Part::Left, Part::Right, Part::Case];
@@ -74,17 +99,58 @@ const ALL_MODES: &[NoiseMode] = &[
     NoiseMode::Off,
 ];
 
+/// The modes of a model without noise cancelling.
+const WITHOUT_CANCELLING: &[NoiseMode] =
+    &[NoiseMode::AmbientAware, NoiseMode::TalkThru, NoiseMode::Off];
+/// The modes of a model the maker's app offers nothing but noise cancelling on.
+const CANCELLING_ONLY: &[NoiseMode] = &[NoiseMode::NoiseCancelling, NoiseMode::Off];
+
+/// The middle of the balance in the newest frames.
+pub(super) const BALANCE_MIDDLE: u8 = 50;
+
+/// Earbuds with none of the settings.
+const EARBUDS: JblModel = JblModel {
+    name: "",
+    product_id: 0,
+    other_ids: &[],
+    other_names: &[],
+    dialect: Dialect::Direct,
+    class: DeviceClass::Earbuds,
+    parts: BUDS,
+    noise_control: false,
+    noise_modes: &[],
+    off_in_pairs: false,
+    anc_level: false,
+    equalizer: false,
+    spatial: false,
+    low_volume_eq: false,
+    voice_prompts: false,
+    voice_aware: false,
+    balance: false,
+    power_off: false,
+    adaptive: false,
+    compensation: false,
+    auto_play: false,
+    untried: Some("a change"),
+};
+
+/// Headphones with none of the settings.
+const HEADPHONES: JblModel = JblModel {
+    class: DeviceClass::Headphones,
+    parts: &[Part::Single],
+    ..EARBUDS
+};
+
 /// Every model, with its evidence.
 pub static JBL_MODELS: &[JblModel] = &[
-    // A capture of the maker's app and two owners' programs (jblcli, jbl-ctl).
+    // A capture of the maker's app and two owners' programs (jblcli, jbl-ctl). The Chinese one (`20CF`) has the same class and the same cards
+    // in the maker's app.
     JblModel {
         name: "JBL Live 770NC",
         product_id: 0x20CE,
-        class: DeviceClass::Headphones,
-        parts: &[Part::Single],
+        other_ids: &[0x20CF],
+        noise_control: true,
         noise_modes: ALL_MODES,
-        off_in_pairs: false,
-        anc_level: false,
         equalizer: true,
         spatial: true,
         low_volume_eq: true,
@@ -92,25 +158,29 @@ pub static JBL_MODELS: &[JblModel] = &[
         voice_aware: true,
         balance: true,
         power_off: true,
-        untried: None,
+        auto_play: true,
+        untried: Some("the automatic play and pause"),
+        ..HEADPHONES
     },
     // Two owners' programs (jbl-tune-flex-ctrl, OpenHeadphones) with frames of their earbuds.
     JblModel {
         name: "JBL Tune Flex 2",
         product_id: 0x210E,
-        class: DeviceClass::Earbuds,
-        parts: BUDS,
+        dialect: Dialect::Feature,
+        noise_control: true,
         noise_modes: ALL_MODES,
-        off_in_pairs: false,
         anc_level: true,
         equalizer: true,
-        spatial: false,
-        low_volume_eq: false,
+        spatial: true,
         voice_prompts: true,
-        voice_aware: false,
         balance: true,
-        power_off: false,
-        untried: Some("the voice prompts and the balance"),
+        power_off: true,
+        adaptive: true,
+        compensation: true,
+        untried: Some(
+            "the voice prompts, the balance, spatial sound, the automatic power off, adaptive noise cancelling and automatic compensation",
+        ),
+        ..EARBUDS
     },
     // One owner's program with frames of the earbuds (AhmadRun/jbl-control), another owner's
     // capture (ncr/omarchy-headphones) and PairFree's reading of the maker's app. Both owners switch
@@ -118,56 +188,699 @@ pub static JBL_MODELS: &[JblModel] = &[
     JblModel {
         name: "JBL Wave Buds 2",
         product_id: 0x2100,
-        class: DeviceClass::Earbuds,
-        parts: BUDS,
+        dialect: Dialect::Feature,
+        noise_control: true,
         noise_modes: ALL_MODES,
         off_in_pairs: true,
-        anc_level: false,
-        equalizer: false,
-        spatial: false,
-        low_volume_eq: false,
         voice_prompts: true,
-        voice_aware: false,
         balance: true,
-        power_off: false,
-        untried: Some("the balance"),
+        power_off: true,
+        untried: Some("the balance and the automatic power off"),
+        ..EARBUDS
     },
     // One device report (PairFree `data/jbl/reports`) for what is read; the changes are the maker's app's ([`BASES`]).
     JblModel {
         name: "JBL TUNE BUDS",
         product_id: 0x20B9,
-        class: DeviceClass::Earbuds,
-        parts: BUDS,
+        other_ids: &[0x20BA],
+        noise_control: true,
         noise_modes: ALL_MODES,
-        off_in_pairs: false,
-        anc_level: false,
-        equalizer: false,
-        spatial: false,
-        low_volume_eq: false,
         voice_prompts: true,
-        voice_aware: false,
         balance: true,
-        power_off: false,
-        untried: Some("a change"),
+        ..EARBUDS
     },
     // The maker's app ([`BASES`]). An owner changed the modes, the equalizer and the balance (gijogadds/JBL-Headphones
     // `docs/model-compatibility.md:118`, 797cb5a), and Gadgetbridge has the model (a96c488).
     JblModel {
         name: "JBL Tune Buds 2",
         product_id: 0x210C,
-        class: DeviceClass::Earbuds,
-        parts: BUDS,
+        dialect: Dialect::Feature,
+        noise_control: true,
         noise_modes: ALL_MODES,
-        off_in_pairs: false,
         anc_level: true,
         equalizer: true,
-        spatial: false,
-        low_volume_eq: false,
+        spatial: true,
         voice_prompts: true,
-        voice_aware: false,
+        voice_aware: true,
         balance: true,
-        power_off: false,
-        untried: Some("the noise cancelling level and the voice prompts"),
+        power_off: true,
+        adaptive: true,
+        compensation: true,
+        untried: Some(
+            "the noise cancelling level, the voice prompts, VoiceAware, spatial sound, the automatic power off, adaptive noise cancelling and \
+             automatic compensation",
+        ),
+        ..EARBUDS
+    },
+    // The rest are the maker's app's alone ([`BASES`], and [`super::bases::MORE`]), but the Tune 780NC: its owner made every change of it from a
+    // computer and read it back (NeoHBz/JBLProtocol4 `notes/stage5-findings.md` L71-L109, e7a5a50).
+    JblModel {
+        name: "JBL TUNE130NC TWS",
+        product_id: 0x2049,
+        other_ids: &[0x204A],
+        other_names: &["JBL TUNE ANC"],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TUNE230NC TWS",
+        product_id: 0x204B,
+        other_ids: &[0x204C],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TUNE235NC TWS",
+        product_id: 0x20E5,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL RFL FLOW PRO",
+        product_id: 0x202D,
+        other_ids: &[0x202E],
+        other_names: &["JBL REFLECT FLOW PRO"],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        auto_play: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL ENDURANCE RACE TWS",
+        product_id: 0x204D,
+        other_ids: &[0x204E],
+        dialect: Dialect::Direct,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        balance: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL LIVE PRO 2 TWS",
+        product_id: 0x2058,
+        other_ids: &[0x2059],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Endurance Peak 3",
+        product_id: 0x2083,
+        other_ids: &[0x2084, 0x212A, 0x212B],
+        other_names: &["JBL Endurance Peak 3 TWS"],
+        dialect: Dialect::Direct,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TUNE FLEX",
+        product_id: 0x207F,
+        other_ids: &[0x2080],
+        other_names: &["JBL TUNE330NC TWS"],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL WAVE FLEX",
+        product_id: 0x2092,
+        other_names: &["JBL VIBE FLEX"],
+        dialect: Dialect::Direct,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL WAVE BUDS",
+        product_id: 0x2090,
+        other_names: &["JBL VIBE BUDS"],
+        dialect: Dialect::Direct,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL WAVE BEAM",
+        product_id: 0x2091,
+        other_names: &["JBL VIBE BEAM"],
+        dialect: Dialect::Direct,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL LIVE FLEX",
+        product_id: 0x2099,
+        other_ids: &[0x209A],
+        dialect: Dialect::Direct,
+        noise_modes: CANCELLING_ONLY,
+        noise_control: true,
+        spatial: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TOUR PRO 2",
+        product_id: 0x2093,
+        other_ids: &[0x2094, 0x20E8],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune 245NC TWS",
+        product_id: 0x211E,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TUNE BEAM",
+        product_id: 0x20BB,
+        other_ids: &[0x20BC],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Soundgear Sense",
+        product_id: 0x20C4,
+        dialect: Dialect::Direct,
+        equalizer: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Live Beam 3",
+        product_id: 0x20EF,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        adaptive: true,
+        compensation: true,
+        equalizer: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Live Flex 3",
+        product_id: 0x20F0,
+        dialect: Dialect::Direct,
+        noise_modes: CANCELLING_ONLY,
+        noise_control: true,
+        adaptive: true,
+        compensation: true,
+        equalizer: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Wave Flex 2",
+        product_id: 0x20FF,
+        dialect: Dialect::Feature,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Vibe Flex 2",
+        product_id: 0x2103,
+        dialect: Dialect::Feature,
+        noise_modes: WITHOUT_CANCELLING,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Vibe Buds 2",
+        product_id: 0x2104,
+        dialect: Dialect::Feature,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune Beam 2",
+        product_id: 0x210D,
+        dialect: Dialect::Feature,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        anc_level: true,
+        adaptive: true,
+        compensation: true,
+        equalizer: true,
+        spatial: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune 255NC",
+        product_id: 0x2164,
+        dialect: Dialect::Feature,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        anc_level: true,
+        adaptive: true,
+        compensation: true,
+        equalizer: true,
+        spatial: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL TOUR ONE M2",
+        product_id: 0x2085,
+        other_ids: &[0x2086],
+        other_names: &["JBL TOUR ONE 2", "JBL TOUR ONE MKII"],
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        spatial: true,
+        low_volume_eq: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 520BT",
+        product_id: 0x20B3,
+        other_ids: &[0x20F7],
+        dialect: Dialect::Direct,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 525BT",
+        product_id: 0x20E7,
+        dialect: Dialect::Direct,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 527BT",
+        product_id: 0x2122,
+        dialect: Dialect::Direct,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 720BT",
+        product_id: 0x20B4,
+        dialect: Dialect::Direct,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Live 670NC",
+        product_id: 0x20CC,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        equalizer: true,
+        spatial: true,
+        low_volume_eq: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Live 675NC",
+        product_id: 0x20CD,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        equalizer: true,
+        spatial: true,
+        low_volume_eq: true,
+        auto_play: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Live 775NC",
+        product_id: 0x2124,
+        dialect: Dialect::Direct,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        equalizer: true,
+        spatial: true,
+        low_volume_eq: true,
+        auto_play: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 780NC",
+        product_id: 0x215F,
+        dialect: Dialect::Four,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        untried: None,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 680NC",
+        product_id: 0x215E,
+        dialect: Dialect::Four,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 785NC",
+        product_id: 0x21A4,
+        dialect: Dialect::Four,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tour One M3",
+        product_id: 0x2101,
+        dialect: Dialect::Four,
+        noise_modes: ALL_MODES,
+        noise_control: true,
+        adaptive: true,
+        compensation: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Live 680NC",
+        product_id: 0x2160,
+        dialect: Dialect::Four,
+        noise_control: true,
+        adaptive: true,
+        compensation: true,
+        spatial: true,
+        voice_aware: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Live 780NC",
+        product_id: 0x2161,
+        dialect: Dialect::Four,
+        noise_control: true,
+        adaptive: true,
+        compensation: true,
+        spatial: true,
+        voice_aware: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 530BT",
+        product_id: 0x2162,
+        other_ids: &[0x2189],
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 730BT",
+        product_id: 0x2163,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 535BT",
+        product_id: 0x2194,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 735BT",
+        product_id: 0x2195,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 520BT2",
+        product_id: 0x2188,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 135BT",
+        product_id: 0x2135,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Tune 235BT",
+        product_id: 0x2136,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Endurance Run 3 Wireless",
+        product_id: 0x214F,
+        dialect: Dialect::Four,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Endurance Pace",
+        product_id: 0x2150,
+        dialect: Dialect::Four,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..HEADPHONES
+    },
+    JblModel {
+        name: "JBL Endurance Peak 4",
+        product_id: 0x2151,
+        dialect: Dialect::Four,
+        spatial: true,
+        voice_aware: true,
+        balance: true,
+        voice_prompts: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Endurance Zone",
+        product_id: 0x2134,
+        dialect: Dialect::Four,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Sense Lite",
+        product_id: 0x2133,
+        dialect: Dialect::Four,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Sense Pro",
+        product_id: 0x2153,
+        dialect: Dialect::Four,
+        spatial: true,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Soundgear Clips",
+        product_id: 0x2152,
+        dialect: Dialect::Four,
+        balance: true,
+        voice_prompts: true,
+        power_off: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune Flex 3",
+        product_id: 0x21B6,
+        dialect: Dialect::Four,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune Buds 3",
+        product_id: 0x21B7,
+        dialect: Dialect::Four,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Tune Beam 3",
+        product_id: 0x21B8,
+        other_ids: &[0x21B9],
+        dialect: Dialect::Four,
+        noise_control: true,
+        spatial: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Wave Flex 3",
+        product_id: 0x21AD,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Wave Buds 3",
+        product_id: 0x21AB,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Wave Beam 3",
+        product_id: 0x21AC,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Vibe Flex 3",
+        product_id: 0x21B2,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Vibe Buds 3",
+        product_id: 0x21B3,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
+    },
+    JblModel {
+        name: "JBL Vibe Beam 3",
+        product_id: 0x21B4,
+        dialect: Dialect::Four,
+        noise_control: true,
+        voice_aware: true,
+        ..EARBUDS
     },
 ];
 
@@ -310,14 +1023,46 @@ pub static BASES: &[SettingBasis] = &[
 pub fn match_jbl(facts: &DeviceFacts<'_>) -> Option<&'static JblModel> {
     let name = facts.name?;
     let name = name.strip_suffix(PEER_NAME_SUFFIX).unwrap_or(name);
-    JBL_MODELS.iter().find(|m| m.name == name)
+    JBL_MODELS
+        .iter()
+        .find(|m| m.name == name || m.other_names.contains(&name))
 }
 
 impl JblModel {
+    /// What the control link's address adds to the name. The Tune 780NC advertises the name as it is
+    /// (NeoHBz/JBLProtocol4 `notes/stage5-findings.md` L11, e7a5a50).
+    #[must_use]
+    pub const fn peer_suffix(&self) -> &'static str {
+        match self.dialect {
+            Dialect::Direct | Dialect::Feature => PEER_NAME_SUFFIX,
+            Dialect::Four => "",
+        }
+    }
+
+    /// Whether a device that reports this product id is of this model.
+    #[must_use]
+    pub fn has_id(&self, product_id: u16) -> bool {
+        self.product_id == product_id || self.other_ids.contains(&product_id)
+    }
+
     /// Whether any setting of this model may be changed.
     #[must_use]
     pub fn has_settings(&self) -> bool {
         !self.noise_modes.is_empty()
+            || [
+                self.anc_level,
+                self.equalizer,
+                self.spatial,
+                self.low_volume_eq,
+                self.voice_prompts,
+                self.voice_aware,
+                self.balance,
+                self.power_off,
+                self.adaptive,
+                self.compensation,
+                self.auto_play,
+            ]
+            .contains(&true)
     }
 }
 
@@ -357,18 +1102,20 @@ mod tests {
         for model in JBL_MODELS {
             assert_eq!(named(model.name), Some(model.name));
             assert_eq!(named(&format!("{}-LE", model.name)), Some(model.name));
+            for other in model.other_names {
+                assert_eq!(named(other), Some(model.name));
+            }
         }
         for other in [
             "JBL Live 770NC-LE-LE",
             "JBL Live 770NC-le",
             "JBL Live 770NC LE",
-            "JBL Tune 780NC-LE",
+            "JBL Tune 770NC-LE",
             "-LE",
             "JBL Live 770",
             "JBL Tune Flex",
             "JBL TUNE BUDS 2",
-            "JBL Tune Buds 3",
-            "JBL Tune 780NC",
+            "JBL Tune 770NC",
             "JBL Live Buds 3",
             "JBL",
             "",
@@ -381,7 +1128,9 @@ mod tests {
     fn names_and_product_ids_are_unique() {
         for (i, a) in JBL_MODELS.iter().enumerate() {
             for b in &JBL_MODELS[..i] {
-                assert!(a.name != b.name && a.product_id != b.product_id);
+                assert!(a.name != b.name && !b.has_id(a.product_id));
+                assert!(!a.other_ids.iter().any(|id| b.has_id(*id)));
+                assert!(!a.other_names.contains(&b.name) && !b.other_names.contains(&a.name));
             }
         }
     }

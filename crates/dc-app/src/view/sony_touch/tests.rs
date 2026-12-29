@@ -304,7 +304,7 @@ fn an_unrecognised_function_selects_nothing_and_locks_the_other_earbud() {
     let mut s = walk();
     s.touch_functions = live(fns(
         TouchFunction::NoiseControl,
-        TouchFunction::Unknown(0x47),
+        TouchFunction::Unknown(0x45),
     ));
     let p = page_of(&s);
     let t = touch(&p);
@@ -317,7 +317,7 @@ fn an_unrecognised_function_selects_nothing_and_locks_the_other_earbud() {
     assert!(!t.sides[0].enabled);
     assert_eq!(
         t.sides[1].unrecognised.as_deref(),
-        Some("Right earbud: unrecognised value (0x47). No option is selected.")
+        Some("Right earbud: unrecognised value (0x45). No option is selected.")
     );
     assert_eq!(on(&t.sides[1].chips), [] as [&str; 0]);
     assert!(t.sides[1].enabled, "picking a function for it still works");
@@ -330,7 +330,7 @@ fn an_unrecognised_function_selects_nothing_and_locks_the_other_earbud() {
     );
     assert_eq!(t.write(Side::Left, 1), None);
 
-    s.touch_functions = live(fns(TouchFunction::Unknown(0x47), TouchFunction::Playback));
+    s.touch_functions = live(fns(TouchFunction::Unknown(0x45), TouchFunction::Playback));
     let p = page_of(&s);
     assert_eq!(
         touch(&p).sides[1].lock.as_deref(),
@@ -485,7 +485,7 @@ fn the_more_rows_line_names_both_functions_in_lower_case() {
     let mut s = walk();
     s.touch_functions = live(fns(
         TouchFunction::NoiseControl,
-        TouchFunction::Unknown(0x47),
+        TouchFunction::Unknown(0x45),
     ));
     assert_eq!(
         row_sub(&s, &now()).as_deref(),

@@ -12,8 +12,8 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
-    SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
-    lock_name, systems_words,
+    SleepTimer, WheelMode, colour_word, curve_word, function_word, key_action_word,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_words, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -145,6 +145,17 @@ fn gains(all: impl IntoIterator<Item = i8>) -> String {
     all.into_iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
+/// Decibels, from a gain in tenths.
+fn tenths(gain: i8) -> String {
+    let sign = match gain {
+        ..0 => "-",
+        0 => "",
+        1.. => "+",
+    };
+    let all = gain.unsigned_abs();
+    format!("{sign}{}.{}", all / 10, all % 10)
+}
+
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
@@ -193,6 +204,11 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::SpeakToChatConfig(v) => of("Speak-to-chat details", said(v)),
         Setting::TouchFunctions(v) => of("Touch controls", said(v)),
         Setting::NcCycle(v) => of("Noise control button", said(v)),
+        Setting::Listed(setting, value) => of(
+            crate::sony::listed_title(*setting),
+            crate::sony::listed_word(*setting, *value)
+                .map_or_else(|| value.to_string(), ToOwned::to_owned),
+        ),
         Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
         Setting::Nothing(s) => nothing(*s),
@@ -225,14 +241,29 @@ fn bluetooth(setting: &Setting) -> Words {
         },
         Setting::Earbuds(s) => of(earbuds(s.what), s.choice.label()),
         Setting::Jbl(s) => jbl(*s),
-        Setting::Huawei(s) => match s {
-            HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),
-            HuaweiSetting::CancellingLevel(l) => of(LEVEL, said(l)),
-            HuaweiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
-            HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(p)),
-            HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(*on)),
-        },
+        Setting::Huawei(s) => huawei(*s),
         Setting::Jabra(s) => jabra(*s),
+    }
+}
+
+fn huawei(setting: HuaweiSetting) -> Words {
+    match setting {
+        HuaweiSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        HuaweiSetting::CancellingLevel(l) => of(LEVEL, said(&l)),
+        HuaweiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(on)),
+        HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(on)),
+        HuaweiSetting::AiAwareness(on) => of("AI awareness", on_off(on)),
+        HuaweiSetting::AwarenessTime(time) => of("Goes back after", said(&time)),
+        HuaweiSetting::DoubleTap(side, tap) => of(
+            match side {
+                crate::huawei::Side::Left => "Double tap, left",
+                crate::huawei::Side::Right => "Double tap, right",
+            },
+            said(&tap),
+        ),
+        HuaweiSetting::Hold(action) => of("Press and hold", said(&action)),
+        HuaweiSetting::HoldModes(modes) => of("Noise modes to step through", said(&modes)),
     }
 }
 
@@ -250,6 +281,9 @@ fn jbl(setting: JblSetting) -> Words {
         JblSetting::PowerOff(PowerOff::After(m)) => {
             of("Automatic power off", minutes_words(m.into()))
         }
+        JblSetting::AdaptiveNoiseCancelling(on) => of("Adaptive noise cancelling", on_off(on)),
+        JblSetting::AutoCompensation(on) => of("Automatic compensation", on_off(on)),
+        JblSetting::AutoPlay(on) => of("Pause when taken off", on_off(on)),
     }
 }
 
@@ -258,9 +292,19 @@ fn jabra(setting: JabraSetting) -> Words {
         JabraSetting::NoiseMode(m) => of(NOISE, said(&m)),
         JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
         JabraSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        JabraSetting::Curve(gains) => {
+            let words = gains.map(|g| crate::jabra::gain_words(g.into()));
+            of(EQUALIZER, words.join(", "))
+        }
         JabraSetting::Switch(JabraSwitch::InEarDetection, on) => of("In-ear detection", on_off(on)),
         JabraSetting::Switch(JabraSwitch::AutoPause, on) => of("Pause when taken out", on_off(on)),
         JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(on)),
+        JabraSetting::Extra(extra, place) => of(
+            crate::jabra::extra_title(extra),
+            crate::jabra::extra_choices(extra)
+                .get(usize::from(place))
+                .map_or_else(|| place.to_string(), |word| (*word).to_owned()),
+        ),
     }
 }
 
@@ -284,6 +328,8 @@ fn galaxy(setting: GalaxySetting) -> Words {
         | GalaxySetting::Sidetone(_)
         | GalaxySetting::OneEarbud(_)
         | GalaxySetting::AmbientCustom(_)
+        | GalaxySetting::Switch(..)
+        | GalaxySetting::Curve(_)
         | GalaxySetting::Find(_) => other(),
     }
 }
@@ -387,7 +433,9 @@ fn bose(setting: BoseSetting) -> Words {
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => other(),
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => other(),
     }
 }
 
@@ -453,17 +501,24 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         SennheiserSetting::Switch(Switch::Transparency, on) => of(TRANSPARENCY, on_off(on)),
         SennheiserSetting::Switch(Switch::BassBoost, on) => of("Bass boost", on_off(on)),
         SennheiserSetting::TransparencyLevel(l) => of("Transparency level", l.to_string()),
-        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), gains([gain])),
+        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), tenths(gain)),
         SennheiserSetting::Switch(
             Switch::PauseInTransparency
             | Switch::OnHead
             | Switch::SmartPause
             | Switch::AutoAnswer
-            | Switch::ComfortCall,
+            | Switch::ComfortCall
+            | Switch::Touch
+            | Switch::BatteryProtection
+            | Switch::LowLatency
+            | Switch::Immersive
+            | Switch::HeadTracking,
             _,
         )
         | SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }
@@ -497,13 +552,17 @@ fn light(l: Light) -> String {
         LightEffect::Spectrum => "All colours",
         LightEffect::Wave => "Wave",
         LightEffect::Reactive => "When pressed",
+        LightEffect::BreathingTwo => "Breathing, two colours",
+        LightEffect::BreathingRandom => "Breathing, all colours",
+        LightEffect::WaveBack => "Wave, the other way",
+        LightEffect::Starlight => "Stars",
+        LightEffect::Ripple => "Ring when pressed",
         LightEffect::Other | LightEffect::Unknown(_) => "Its own",
     };
-    let colour = l
-        .colour
-        .filter(|_| l.effect != LightEffect::Off)
-        .map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
-    format!("{effect}{}", colour.unwrap_or_default())
+    let colours = [l.colour, l.second].into_iter().flatten();
+    let colours = colours.filter(|_| l.effect != LightEffect::Off);
+    let colours = colours.map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
+    format!("{effect}{}", colours.collect::<String>())
 }
 
 fn seconds(after: u16) -> String {
@@ -516,6 +575,23 @@ fn seconds(after: u16) -> String {
 
 fn stage_words(stage: u8) -> String {
     format!("Stage {}", u32::from(stage).saturating_add(1))
+}
+
+const fn timer_title(timer: SleepTimer) -> &'static str {
+    match timer {
+        SleepTimer::LightsReceiver => "Lights off, by receiver",
+        SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
+        SleepTimer::DeepReceiver => "Sleeps, by receiver",
+        SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
+    }
+}
+
+const fn lit_title(state: LitWhile) -> &'static str {
+    match state {
+        LitWhile::HandsAway => "Light stays on, hands away",
+        LitWhile::HandsNear => "Light stays on, hands near",
+        LitWhile::Charging => "Light stays on, on the cable",
+    }
 }
 
 fn input(setting: &InputSetting) -> Words {
@@ -534,18 +610,26 @@ fn input(setting: &InputSetting) -> Words {
         }
         InputSetting::PollingRate(hz) => of("Polling rate", format!("{hz} Hz")),
         InputSetting::SleepAfter(s) => of("Sleeps", seconds(*s)),
-        InputSetting::Sleep(timer, s) => {
-            let title = match timer {
-                SleepTimer::LightsReceiver => "Lights off, by receiver",
-                SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
-                SleepTimer::DeepReceiver => "Sleeps, by receiver",
-                SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::Sleep(timer, s) => of(timer_title(*timer), seconds(*s)),
         InputSetting::Debounce(ms) => of("Debounce", format!("{ms} ms")),
         InputSetting::Wheel(WheelMode::Steps) => of("Wheel", "In steps".to_owned()),
         InputSetting::Wheel(WheelMode::Free) => of("Wheel", "Free".to_owned()),
+        InputSetting::Wheel(WheelMode::FineSteps) => of("Wheel", "In fine steps".to_owned()),
+        InputSetting::Rotation(degrees) => of("Rotation of the sensor", rotation_words(*degrees)),
+        InputSetting::DynamicSensitivity(on) => of("Dynamic sensitivity", on_off(*on)),
+        InputSetting::SensitivityCurve(curve) => {
+            of("Curve of dynamic sensitivity", plain(curve_word(*curve)))
+        }
+        InputSetting::ReceiverLamp(shows) => of("Lamp of the receiver", plain(lamp_word(*shows))),
+        InputSetting::ReceiverLamps(all) => of(
+            "Lamps of the receiver",
+            plain(&all.map(lamp_word).join(", ")),
+        ),
+        InputSetting::ScreenBrightness(percent) => {
+            of("Brightness of the screen", format!("{percent}%"))
+        }
+        InputSetting::More(more, v) => (more.title().to_owned(), more.value_name(*v)),
+        InputSetting::CrownSmooth(on) => of("Crown turns smoothly", on_off(*on)),
         InputSetting::WheelAcceleration(on) => of("Wheel acceleration", on_off(*on)),
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
@@ -573,14 +657,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
         InputSetting::KeyOff(key, on) => (format!("Switch off {}", lock_name(*key)), on_off(*on)),
         InputSetting::KeySystem(systems) => of("Keys are for", systems_words(*systems)),
-        InputSetting::LitFor(state, s) => {
-            let title = match state {
-                LitWhile::HandsAway => "Light stays on, hands away",
-                LitWhile::HandsNear => "Light stays on, hands near",
-                LitWhile::Charging => "Light stays on, on the cable",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::LitFor(state, s) => of(lit_title(*state), seconds(*s)),
         InputSetting::Haptics(percent) => of("Vibration", format!("{percent}%")),
         InputSetting::RapidAllTheWay(on) => of("Rapid trigger all the way", on_off(*on)),
         InputSetting::Profile(n) => of(

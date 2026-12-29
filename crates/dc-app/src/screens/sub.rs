@@ -89,6 +89,7 @@ pub fn show(
         let drawn = match page {
             SubPage::OppoTouch => crate::view::oppo::touch::has_page(device),
             SubPage::About => crate::view::oppo::has_page(device),
+            SubPage::GalaxyEar => crate::view::galaxy::ear::reports_wear(device),
             // This computer's, whatever the app knows of the device's settings.
             SubPage::SoundCorrection | SubPage::TryIt => true,
             SubPage::Sound
@@ -98,7 +99,6 @@ pub fn show(
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls
-            | SubPage::GalaxyEar
             | SubPage::Microphone
             | SubPage::SonyTouch
             | SubPage::SoundPresets
@@ -148,8 +148,11 @@ pub fn show(
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
-            | SubPage::GalaxyControls
-            | SubPage::GalaxyEar => None,
+            | SubPage::GalaxyControls => None,
+            // AirPods that say where their earbuds are (a Galaxy one's is `galaxy_sub`'s).
+            SubPage::GalaxyEar => {
+                crate::screens::galaxy_sub::ear::show(ui, core, device, svgs, pal)
+            }
             SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
             SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
             SubPage::SoundCorrection => crate::screens::soundfix::show(ui, core, device, svgs, pal),

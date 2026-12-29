@@ -275,6 +275,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetCapsNote(on)) => {
+            core.set_caps_note(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetDarkWithScreen(on)) => {
+            core.set_dark_with_screen(on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetTrayMark(on)) => {
             core.set_tray_mark(on);
             ui.ctx().request_repaint();
@@ -576,8 +586,9 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::GalaxyNoise
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
-        | SubPage::GalaxyControls
-        | SubPage::GalaxyEar => !is_galaxy(device),
+        | SubPage::GalaxyControls => !is_galaxy(device),
+        // AirPods that say where their earbuds are have it too.
+        SubPage::GalaxyEar => !is_galaxy(device) && !crate::view::galaxy::ear::reports_wear(device),
         SubPage::Sound | SubPage::Controls | SubPage::Battery => {
             is_galaxy(device) || crate::view::brands::has_page(device)
         }
@@ -893,9 +904,12 @@ fn sub_screen(
         SubPage::GalaxyNoise
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
-        | SubPage::GalaxyControls
-        | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About | SubPage::Microphone | SubPage::Connection | SubPage::SoundCorrection
+        | SubPage::GalaxyControls => galaxy_sub::show(ui, core, device, page, svgs, pal),
+        SubPage::GalaxyEar
+        | SubPage::About
+        | SubPage::Microphone
+        | SubPage::Connection
+        | SubPage::SoundCorrection
             if is_galaxy(device) =>
         {
             galaxy_sub::show(ui, core, device, page, svgs, pal)
@@ -903,6 +917,7 @@ fn sub_screen(
         SubPage::Sound
         | SubPage::Controls
         | SubPage::Battery
+        | SubPage::GalaxyEar
         | SubPage::About
         | SubPage::Microphone
         | SubPage::Connection

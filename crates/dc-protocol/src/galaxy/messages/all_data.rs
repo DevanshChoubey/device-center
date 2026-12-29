@@ -40,7 +40,8 @@ pub(super) fn build_prefix(model: GalaxyModelId) -> Option<&'static str> {
         | GalaxyModelId::Buds3Pro
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => None,
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::T1 => None,
     }
 }
 

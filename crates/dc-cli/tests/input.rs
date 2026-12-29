@@ -108,6 +108,7 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
             Limits::Light {
                 effects: vec![LightEffect::Off, LightEffect::Static],
                 speeds: 0,
+                timed: Vec::new(),
                 colours: true,
             },
         ),
@@ -143,6 +144,7 @@ fn reads() -> String {
             g: 128,
             b: 0,
         }),
+        second: None,
         speed: None,
     };
     let values = [
@@ -534,6 +536,7 @@ fn lamp(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> Value {
     let light = Light {
         effect,
         colour,
+        second: None,
         speed: None,
     };
     (
@@ -547,6 +550,7 @@ fn lit(values: &[Value]) -> String {
     let limits = Limits::Light {
         effects: vec![LightEffect::Off, LightEffect::Static, LightEffect::Spectrum],
         speeds: 0,
+        timed: Vec::new(),
         colours: true,
     };
     let offers = LIGHTS.map(|zone| Offer {

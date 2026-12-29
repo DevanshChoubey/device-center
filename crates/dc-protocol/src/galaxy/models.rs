@@ -37,10 +37,12 @@ pub enum GalaxyModelId {
     Buds4,
     /// Galaxy Buds4 Pro (13).
     Buds4Pro,
+    /// Samsung T1 (SM-R545). Not in `BudsLink`: from Samsung's own app alone, as `PairFree` read it.
+    T1,
 }
 
 impl GalaxyModelId {
-    /// The upstream numeric model id (1 to 13).
+    /// The upstream numeric model id (1 to 13), or 0 for a model `BudsLink` does not have.
     #[must_use]
     pub const fn upstream_id(self) -> u8 {
         match self {
@@ -57,6 +59,8 @@ impl GalaxyModelId {
             Self::BudsCore => 11,
             Self::Buds4 => 12,
             Self::Buds4Pro => 13,
+            // `BudsLink` has no number for it.
+            Self::T1 => 0,
         }
     }
 }
@@ -268,12 +272,22 @@ const STANDARD_TOUCH: TouchTable = TouchTable(&[
     (6, TouchAction::OtherRight),
 ]);
 
-/// The Buds3 Pro: only the two options every source agrees on. Samsung's own plugin has 3 interpreter, 4 mindfulness and 5
+/// The Buds3 models: only the two options every source agrees on. Samsung's own plugin has 3 interpreter, 4 mindfulness and 5
 /// Spotify (shu-vro/openbuds 80cc97a, `re/vendors/samsung/PROTOCOL.md`, "Touch & hold action"); `BudsLink`,
-/// `GalaxyBudsClient` and Pinna have 3 volume and 4 Spotify. The others read back as [`TouchAction::Unknown`].
-const BUDS3_PRO_TOUCH: TouchTable = TouchTable(&[
+/// `GalaxyBudsClient` and Pinna have 3 volume and 4 Spotify. The others read back as [`TouchAction::Unknown`]. The Buds3 and
+/// Buds3 FE take the same message as the Buds3 Pro (`messages/more.rs`), so their 3 and up are not named either.
+const BUDS3_TOUCH: TouchTable = TouchTable(&[
     (1, TouchAction::VoiceAssistant),
     (2, TouchAction::NoiseControl),
+]);
+
+/// The Buds4 family in Samsung's own app: 1 Bixby, 2 noise control, 6 volume (Omega-Destroyer/PairFree 67877f4,
+/// `docs/samsung/PROTOCOL.md` L317-L319). 3, the digital assistant, and 5, anything else, are actions of the phone and read
+/// back as [`TouchAction::Unknown`]. `BudsLink` and `GalaxyBudsClient` have 3 as the volume.
+const BUDS4_TOUCH: TouchTable = TouchTable(&[
+    (1, TouchAction::VoiceAssistant),
+    (2, TouchAction::NoiseControl),
+    (6, TouchAction::Volume),
 ]);
 
 /// Touch options of models whose numbering has actions we do not name yet. Only the options that
@@ -307,7 +321,7 @@ const LIVE_TOUCH: TouchTable = TouchTable(&[
 ]);
 
 /// Number of Galaxy models in [`GALAXY_MODELS`].
-const GALAXY_MODEL_COUNT: usize = 13;
+const GALAXY_MODEL_COUNT: usize = 14;
 
 /// All supported Galaxy models, the Buds Pro first, then in upstream id order.
 pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
@@ -489,7 +503,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: STANDARD_TOUCH,
+        touch: BUDS3_TOUCH,
     },
     // derived-upstream: deviceConfigs/GalaxyBuds3Pro.js, c7d169b
     GalaxyModel {
@@ -524,7 +538,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: BUDS3_PRO_TOUCH,
+        touch: BUDS3_TOUCH,
     },
     // derived-upstream: deviceConfigs/GalaxyBuds3Fe.js (ambientCustomize is commented out upstream), c7d169b
     GalaxyModel {
@@ -556,7 +570,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: STANDARD_TOUCH,
+        touch: BUDS3_TOUCH,
     },
     // derived-upstream: deviceConfigs/GalaxyBudsCore.js, c7d169b
     GalaxyModel {
@@ -608,7 +622,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: STANDARD_TOUCH,
+        touch: BUDS4_TOUCH,
     },
     // derived-upstream: deviceConfigs/GalaxyBuds4Pro.js, c7d169b
     GalaxyModel {
@@ -642,7 +656,36 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             low_latency: true,
             ..GalaxyCaps::NONE
         },
-        touch: STANDARD_TOUCH,
+        touch: BUDS4_TOUCH,
+    },
+    // derived-doc: Omega-Destroyer/PairFree 67877f47ebce79ce2893799384f36ee48eb0e36e, `data/samsung/devices.json` L1001-L1048 (the
+    // feature list of Samsung's app, `budsunitemgr` 9.0.10, for the T1) and `docs/samsung/PROTOCOL.md` L271-L308 (the state of the
+    // Buds4 family, which it has too). The highest ambient level is in the
+    // model's own entry (L1044). The app shows no noise control card for it (L1047), and the number of noise cancelling levels is given
+    // nowhere: 4 is only the highest value read as a level here, and neither is changed (`send_gate.rs`).
+    GalaxyModel {
+        id: GalaxyModelId::T1,
+        name: "Samsung T1",
+        layout: Layout::Later,
+        caps: GalaxyCaps {
+            charging_state: true,
+            case_battery: true,
+            ambient_sound: true,
+            ambient_sound_volume: true,
+            ambient_sidetone: true,
+            noise_cancellation: true,
+            noise_control: true,
+            noise_reduction_adjustments: true,
+            noise_touch_and_hold_new_version: true,
+            stereo_pan: true,
+            advanced_touch_lock: true,
+            advanced_touch_lock_for_calls: true,
+            fmg_ring_while_wearing: true,
+            ambient_volume_max: 4,
+            noise_reduction_levels: 4,
+            ..GalaxyCaps::NONE
+        },
+        touch: BUDS4_TOUCH,
     },
 ];
 
@@ -697,7 +740,10 @@ pub(super) fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
 pub(crate) fn model_for_name(name: &str) -> Option<GalaxyModelId> {
     let lower = name.to_lowercase();
     let has = |part: &str| lower.contains(part);
-    if has("buds4 pro") {
+    // The two names Samsung's app matches (PairFree 67877f4, `docs/samsung/PROTOCOL.md` L282-L284). "T1" alone is other brands' too.
+    if has("galaxy t1") || has("samsung t1") {
+        Some(GalaxyModelId::T1)
+    } else if has("buds4 pro") {
         Some(GalaxyModelId::Buds4Pro)
     } else if has("buds3 pro") {
         Some(GalaxyModelId::Buds3Pro)
@@ -786,6 +832,17 @@ mod tests {
         let both = detect(&[GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID], name).unwrap();
         assert_eq!(both.profile, SPP_UUID);
         assert!(detect(&[GALAXY_NEW_SPP_UUID], name).is_none());
+    }
+
+    // derived-doc: PairFree 67877f4, docs/samsung/PROTOCOL.md L282-L285: the two names, and the service of the Buds2 and later.
+    #[test]
+    fn the_t1_is_found_by_its_name() {
+        let uuids = [GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID];
+        for name in ["Samsung T1", "Galaxy T1 (A1B2)"] {
+            let m = detect(&uuids, Some(name)).unwrap();
+            assert_eq!(m.model.id, GalaxyModelId::T1, "{name}");
+        }
+        assert!(detect(&uuids, Some("Tour T1")).is_none());
     }
 
     const PREFIX: &str = "d908aab5-7a90-4cbe-8641-86a553db";
@@ -1198,7 +1255,9 @@ mod tests {
     // derived-upstream: ROWS above, one deviceConfigs/<file>.js per row, c7d169b
     #[test]
     fn every_model_matches_upstream_caps() {
-        assert_eq!(GALAXY_MODELS.len(), ROWS.len());
+        // `BudsLink` does not have the T1.
+        let theirs = GALAXY_MODELS.iter().filter(|m| m.id.upstream_id() != 0);
+        assert_eq!(theirs.count(), ROWS.len());
         for (id, file, flags, vmax, levels, cust) in ROWS {
             let c = &model(id).caps;
             assert_eq!(set_flags(c), flags, "{file}");

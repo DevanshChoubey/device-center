@@ -102,6 +102,18 @@ const fn doc_read(
     }
 }
 
+/// A v2 Command 1 row of a setting the device lists itself: Sony's app, as mos9527 reads it. `BudsLink` has none of them.
+const fn own(name: &'static str, url: &'static str, id: [u8; 2]) -> SentCommand {
+    doc_read(
+        "2026-12-28",
+        "none",
+        name,
+        url,
+        "Sony | Sound Connect for iOS: tooling/ida/generated/v2_t1.json has the class of the message",
+        id,
+    )
+}
+
 /// The same row on Command 2.
 const fn on_command2(row: SentCommand) -> SentCommand {
     SentCommand { kind: C2, ..row }
@@ -845,6 +857,218 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "NcAsmSetParamNcAmbToggle (type 0x30, Function 0x01-0x04)",
         "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L6114",
         "mos9527 ProtocolV2T1.hpp L448, L890-896, struct L6114; HeadphonesV2.cpp L465-468 sends it; BudsLink sonySocketV2.js L762-786",
+    ),
+    // The settings a device lists itself (`super::super::listed`).
+    own(
+        "CommonGetStatus / AUDIO_CODEC",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3327",
+        [0x12, 0x02],
+    ),
+    own(
+        "PowerGetParam / POWER_SAVE_MODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L7004",
+        [0x26, 0x06],
+    ),
+    own(
+        "PowerGetParam / CARING_CHARGE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L7004",
+        [0x26, 0x0C],
+    ),
+    own(
+        "PowerSetParamSettingOnOff / POWER_SAVE_MODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L7823",
+        [0x28, 0x06],
+    ),
+    own(
+        "PowerSetParamSettingOnOff / CARING_CHARGE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L7823",
+        [0x28, 0x0C],
+    ),
+    own(
+        "GsGetCapability / GENERAL_SETTING1",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4359",
+        [0xD0, 0xD1],
+    ),
+    own(
+        "GsGetCapability / GENERAL_SETTING2",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4359",
+        [0xD0, 0xD2],
+    ),
+    own(
+        "GsGetCapability / GENERAL_SETTING3",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4359",
+        [0xD0, 0xD3],
+    ),
+    own(
+        "GsGetCapability / GENERAL_SETTING4",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4359",
+        [0xD0, 0xD4],
+    ),
+    own(
+        "GsGetParam / GENERAL_SETTING1",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4374",
+        [0xD6, 0xD1],
+    ),
+    own(
+        "GsGetParam / GENERAL_SETTING2",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4374",
+        [0xD6, 0xD2],
+    ),
+    own(
+        "GsGetParam / GENERAL_SETTING3",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4374",
+        [0xD6, 0xD3],
+    ),
+    own(
+        "GsGetParam / GENERAL_SETTING4",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4374",
+        [0xD6, 0xD4],
+    ),
+    own(
+        "GsSetParamBoolean / GENERAL_SETTING1",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4577",
+        [0xD8, 0xD1],
+    ),
+    own(
+        "GsSetParamBoolean / GENERAL_SETTING2",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4577",
+        [0xD8, 0xD2],
+    ),
+    own(
+        "GsSetParamBoolean / GENERAL_SETTING3",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4577",
+        [0xD8, 0xD3],
+    ),
+    own(
+        "GsSetParamBoolean / GENERAL_SETTING4",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L4577",
+        [0xD8, 0xD4],
+    ),
+    own(
+        "AudioGetStatus / BGM_MODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2424",
+        [0xE2, 0x03],
+    ),
+    own(
+        "AudioGetParam / BGM_MODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2411",
+        [0xE6, 0x03],
+    ),
+    own(
+        "AudioSetParamBGMMode / BGM_MODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3155",
+        [0xE8, 0x03],
+    ),
+    own(
+        "AudioGetStatus / UPMIX_CINEMA",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2424",
+        [0xE2, 0x04],
+    ),
+    own(
+        "AudioGetParam / UPMIX_CINEMA",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2411",
+        [0xE6, 0x04],
+    ),
+    own(
+        "AudioSetParamUpmixCinema / UPMIX_CINEMA",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3246",
+        [0xE8, 0x04],
+    ),
+    own(
+        "AudioGetStatus / VOICE_CONTENTS",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2424",
+        [0xE2, 0x06],
+    ),
+    own(
+        "AudioGetParam / VOICE_CONTENTS",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2411",
+        [0xE6, 0x06],
+    ),
+    own(
+        "AudioSetParamVoiceContents / VOICE_CONTENTS",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3291",
+        [0xE8, 0x06],
+    ),
+    own(
+        "AudioGetStatus / SOUND_LEAKAGE_REDUCTION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2424",
+        [0xE2, 0x07],
+    ),
+    own(
+        "AudioGetParam / SOUND_LEAKAGE_REDUCTION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2411",
+        [0xE6, 0x07],
+    ),
+    own(
+        "AudioSetParamSoundLeakageReduction / SOUND_LEAKAGE_REDUCTION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3231",
+        [0xE8, 0x07],
+    ),
+    own(
+        "AudioGetStatus / BGM_MODE_AND_ERRORCODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2424",
+        [0xE2, 0x09],
+    ),
+    own(
+        "AudioGetParam / BGM_MODE_AND_ERRORCODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L2411",
+        [0xE6, 0x09],
+    ),
+    own(
+        "AudioSetParamBGMMode / BGM_MODE_AND_ERRORCODE",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3155",
+        [0xE8, 0x09],
+    ),
+    own(
+        "SystemGetParam / VIBRATOR",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8787",
+        [0xF6, 0x00],
+    ),
+    own(
+        "SystemSetParamCommon / VIBRATOR",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813",
+        [0xF8, 0x00],
+    ),
+    own(
+        "SystemGetParam / AUTO_VOLUME",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8787",
+        [0xF6, 0x0A],
+    ),
+    own(
+        "SystemSetParamCommon / AUTO_VOLUME",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813",
+        [0xF8, 0x0A],
+    ),
+    own(
+        "SystemGetParam / HEAD_GESTURE_ON_OFF",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8787",
+        [0xF6, 0x0F],
+    ),
+    own(
+        "SystemSetParamCommon / HEAD_GESTURE_ON_OFF",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813",
+        [0xF8, 0x0F],
+    ),
+    // Which functions the touch sensors can have, and the form with a limitation (`v2::touch_choices`).
+    own(
+        "SystemGetCapability / ASSIGNABLE_SETTINGS",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8761",
+        [0xF0, 0x03],
+    ),
+    own(
+        "SystemGetCapability / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8761",
+        [0xF0, 0x0E],
+    ),
+    own(
+        "SystemGetParam / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8787",
+        [0xF6, 0x0E],
+    ),
+    own(
+        "SystemSetParamAssignableSettingsWithLimit / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9783",
+        [0xF8, 0x0E],
     ),
 ];
 

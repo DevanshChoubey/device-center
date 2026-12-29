@@ -17,6 +17,7 @@ fn light(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> InputS
         Light {
             effect,
             colour,
+            second: None,
             speed,
         },
     )

@@ -4,7 +4,7 @@
 
 use dc_api::bose::{
     AnrMode, AudioMode, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone, SpatialMode,
-    VoicePrompts, bose_change_off,
+    VoicePrompts, bose_action, bose_button, bose_change_off, bose_own_shown, bose_own_title,
 };
 use dc_core::{Freshness, Part, PartReading, Reading, WriteState};
 
@@ -59,6 +59,14 @@ pub(crate) fn lines(b: &BoseReadings, model: Option<&str>) -> Vec<(String, Strin
         "Auto power off",
         setting(&b.auto_power_off, |v| auto_power_off(*v)),
     );
+    for own in bose_own_shown(b) {
+        let text = b.own.get(&own).and_then(|r| setting(r, |v| switch(*v)));
+        add(bose_own_title(own), text);
+    }
+    for shortcut in &b.shortcuts {
+        let text = setting(&shortcut.action, |a| action(*a));
+        add(bose_button(shortcut.button), text);
+    }
     lines
 }
 
@@ -95,7 +103,19 @@ pub(crate) fn confirmed_value(
         BoseSetting::AutoTransparency(_) => confirmed(&b.auto_transparency, |v| switch(*v)),
         BoseSetting::VoicePrompts { .. } => confirmed(&b.voice_prompts, |v| voice_prompts(*v)),
         BoseSetting::AutoPowerOff(_) => confirmed(&b.auto_power_off, |v| auto_power_off(*v)),
+        BoseSetting::Own(own, _) => match b.own.get(&own) {
+            Some(r) => confirmed(r, |v| switch(*v)),
+            None => Err("not reported".to_owned()),
+        },
+        BoseSetting::Shortcut(button, _) => match b.shortcuts.iter().find(|s| s.button == button) {
+            Some(s) => confirmed(&s.action, |a| action(*a)),
+            None => Err("not reported".to_owned()),
+        },
     }
+}
+
+fn action(raw: u8) -> String {
+    bose_action(raw).map_or_else(|| unrecognised(raw), ToOwned::to_owned)
 }
 
 fn anr(m: AnrMode) -> String {

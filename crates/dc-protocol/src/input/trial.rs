@@ -27,10 +27,41 @@ pub enum Trial {
     LogoLight,
     /// The stored profile that a Naga V2 Pro uses.
     Profile,
+    /// The stored profile that a Razer keyboard uses.
+    KeyboardProfile,
+    /// One value of a Razer mouse or keyboard.
+    Value(Value),
     /// Two keys of a keyboard with a chip of `RongYuan`, of which the last one that is pressed wins.
     LastWins,
     /// A key of such a keyboard that types something else when it is only tapped.
     TapHold,
+}
+
+/// A value that can be tried. Each has a command of its own that holds nothing else, and one that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Value {
+    /// How the wheel turns, on a mouse whose wheel has three ways.
+    WheelModes,
+    /// What the lamp of the receiver shows.
+    ReceiverLamp,
+    /// After how long the light of a keyboard gets darker on its battery.
+    DimOnBattery,
+    /// How a keyboard tells two presses apart.
+    TunedPresses,
+    /// What the dial of a keyboard does.
+    Dial,
+}
+
+impl Value {
+    /// Every one of them.
+    pub const ALL: [Self; 5] = [
+        Self::WheelModes,
+        Self::ReceiverLamp,
+        Self::DimOnBattery,
+        Self::TunedPresses,
+        Self::Dial,
+    ];
 }
 
 /// An entry of the list.
@@ -42,6 +73,8 @@ pub struct Tried {
     pub family: Family,
     /// The command that changes it, as in [`super::guard::Sent::command`].
     pub command: u16,
+    /// The question for it, where that is on this list alone, too.
+    pub question: Option<u16>,
     /// Where it is from: one ordinary source, or those that disagree.
     pub sources: &'static [Proof],
     /// Why it is not certain, for the person who tries it.
@@ -63,6 +96,12 @@ pub static TRIED: &[&Tried] = &[
     &LOGO_BRIGHTNESS,
     &LOGO_LIGHT,
     &PROFILE,
+    &KEYBOARD_PROFILE,
+    &razer::trial::values::WHEEL_MODES,
+    &razer::trial::values::RECEIVER_LAMP,
+    &razer::trial::values::DIM_ON_BATTERY,
+    &razer::trial::values::TUNED_PRESSES,
+    &razer::trial::values::DIAL,
     &LAST_WINS,
     &TAP_HOLD,
 ];
@@ -71,6 +110,7 @@ static LIGHT_COLOUR: Tried = Tried {
     trial: Trial::LightColour,
     family: Family::RongYuan,
     command: 0x07,
+    question: None,
     // The driver of a 4211 has 7. The firmware and the maker's app, as sharkfin reads them, have 8 for 4211 and differ from
     // each other for 2268 (its `led-flags.json` and `led-flags.vendor.json`; what the byte is, is in the link). For every other model without a colour here only the maker's app says which.
     sources: &[
@@ -89,6 +129,7 @@ static SIDE_LIGHT: Tried = Tried {
     trial: Trial::SideLight,
     family: Family::RongYuan,
     command: 0x08,
+    question: None,
     // All three go back to the maker's app; none says that somebody saw the light follow.
     sources: &[
         told(
@@ -112,6 +153,7 @@ static LOGO_BRIGHTNESS: Tried = Tried {
     trial: Trial::LogoBrightness,
     family: Family::Razer,
     command: 0x0F04,
+    question: None,
     sources: &[seen(MACRAZER)],
     unsure: LOGO_UNSURE,
 };
@@ -120,6 +162,7 @@ static LOGO_LIGHT: Tried = Tried {
     trial: Trial::LogoLight,
     family: Family::Razer,
     command: 0x0F02,
+    question: None,
     sources: &[seen(MACRAZER)],
     unsure: LOGO_UNSURE,
 };
@@ -128,10 +171,28 @@ static PROFILE: Tried = Tried {
     trial: Trial::Profile,
     family: Family::Razer,
     command: 0x0504,
+    question: None,
     sources: &[seen(
         "https://github.com/Bmwascher/razer-naga-companion/blob/7e7f69d857504d02e02ed9c1be2a9b2b0348304f/src/NagaBatteryTray/Hid/RazerProtocol.cs#L319-L325",
     )],
     unsure: "Only one program has chosen another stored profile on this model. It works on other mice of this maker.",
+};
+
+static KEYBOARD_PROFILE: Tried = Tried {
+    trial: Trial::KeyboardProfile,
+    family: Family::Razer,
+    command: 0x0504,
+    question: None,
+    // Seen on a real BlackWidow V3 Pro; that the others have several is from the generated list.
+    sources: &[
+        seen(
+            "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L397-L412",
+        ),
+        told(
+            "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/crates/rzproto/src/catalog/gen/keyboards.rs",
+        ),
+    ],
+    unsure: "Other keyboards of this maker were seen to change to another stored profile this way. Nobody is known to have done it on this model.",
 };
 
 const JOBS_UNSURE: &str = "The maker's program sets this in the same way on all keyboards of this kind. Whether this model has it is not known.";
@@ -151,6 +212,7 @@ static LAST_WINS: Tried = Tried {
     trial: Trial::LastWins,
     family: Family::RongYuan,
     command: 0x65,
+    question: None,
     sources: JOBS,
     unsure: JOBS_UNSURE,
 };
@@ -159,6 +221,7 @@ static TAP_HOLD: Tried = Tried {
     trial: Trial::TapHold,
     family: Family::RongYuan,
     command: 0x65,
+    question: None,
     sources: JOBS,
     unsure: JOBS_UNSURE,
 };
@@ -173,7 +236,9 @@ pub fn always_goes_back(trial: Trial) -> bool {
         | Trial::SideLight
         | Trial::LogoBrightness
         | Trial::LogoLight
-        | Trial::Profile => false,
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => false,
     }
 }
 
@@ -186,6 +251,8 @@ pub fn tried(trial: Trial) -> &'static Tried {
         Trial::LogoBrightness => &LOGO_BRIGHTNESS,
         Trial::LogoLight => &LOGO_LIGHT,
         Trial::Profile => &PROFILE,
+        Trial::KeyboardProfile => &KEYBOARD_PROFILE,
+        Trial::Value(value) => razer::trial::values::tried(value),
         Trial::LastWins => &LAST_WINS,
         Trial::TapHold => &TAP_HOLD,
     }
@@ -228,9 +295,11 @@ impl Before {
         match self.trial {
             Trial::LightColour | Trial::LastWins | Trial::TapHold => None,
             Trial::SideLight => rongyuan::settings::trial::brightness(&self.old),
-            Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
-                razer::trial::setting(self.trial, &self.old)
-            }
+            Trial::LogoBrightness
+            | Trial::LogoLight
+            | Trial::Profile
+            | Trial::KeyboardProfile
+            | Trial::Value(_) => razer::trial::setting(self.trial, &self.old),
         }
     }
 
@@ -254,6 +323,8 @@ impl Before {
                 | Trial::LogoBrightness
                 | Trial::LogoLight
                 | Trial::Profile
+                | Trial::KeyboardProfile
+                | Trial::Value(_)
                 | Trial::LastWins
                 | Trial::TapHold => 0,
             },
@@ -269,7 +340,11 @@ pub fn version(trial: Trial, firmware: u16) -> String {
         Trial::LightColour | Trial::SideLight | Trial::LastWins | Trial::TapHold => {
             format!("{major:X}.{minor:02X}")
         }
-        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => format!("{major}.{minor}"),
+        Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => format!("{major}.{minor}"),
     }
 }
 
@@ -283,6 +358,8 @@ pub fn ways(trial: Trial) -> &'static [u8] {
         | Trial::LogoBrightness
         | Trial::LogoLight
         | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_)
         | Trial::LastWins
         | Trial::TapHold => &[1],
     }
@@ -320,7 +397,8 @@ impl Permit {
     /// Whether it allows `bytes` with `command` for a device of `family`.
     pub(super) fn allows(&self, family: Family, command: u16, bytes: &[u8]) -> bool {
         let entry = tried(self.trial);
-        entry.family == family && entry.command == command && self.bytes == bytes
+        let listed = entry.command == command || entry.question == Some(command);
+        entry.family == family && listed && self.bytes == bytes
     }
 }
 
@@ -382,9 +460,11 @@ pub fn look(model: &'static Model, slot: u8, trial: Trial) -> Option<Box<dyn Tal
         Trial::LightColour | Trial::SideLight => {
             rongyuan::settings::trial::look(model, slot, trial)
         }
-        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
-            razer::trial::look(model, trial)
-        }
+        Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => razer::trial::look(model, trial),
         Trial::LastWins | Trial::TapHold => rongyuan::keymap::trial::look(model, slot, trial),
     }
 }
@@ -404,9 +484,11 @@ pub fn send(model: &'static Model, slot: u8, before: &Before, what: Send) -> Opt
         Trial::LightColour | Trial::SideLight => {
             rongyuan::settings::trial::send(model, slot, before, what)
         }
-        Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
-            razer::trial::send(model, before, what)
-        }
+        Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => razer::trial::send(model, before, what),
         Trial::LastWins | Trial::TapHold => {
             rongyuan::keymap::trial::send(model, slot, before, what)
         }

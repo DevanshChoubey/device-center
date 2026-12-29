@@ -382,6 +382,7 @@ fn the_file_never_grows_beyond_what_is_read() {
         let light = Light {
             effect: STATIC,
             colour: Some(RED),
+            second: None,
             speed: None,
         };
         (lamp, InputSetting::Light(zone, light))
@@ -481,6 +482,7 @@ fn lights_that_are_left_alone_are_named() {
     let off = Light {
         effect: LightEffect::Spectrum,
         colour: None,
+        second: None,
         speed: None,
     };
     let own = vec![

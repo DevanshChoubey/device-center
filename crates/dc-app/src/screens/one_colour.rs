@@ -207,6 +207,7 @@ fn picker(
         let swatches = Picker {
             tone: pal.accent,
             pal,
+            title: "Colour",
             now: match wish {
                 Some(Wish::Colour(colour)) => Some(colour),
                 Some(Wish::Off) | None => None,

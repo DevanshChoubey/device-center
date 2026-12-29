@@ -539,7 +539,8 @@ fn cells_name_their_reason() {
             | GalaxyEq::Soft
             | GalaxyEq::Dynamic
             | GalaxyEq::Clear
-            | GalaxyEq::TrebleBoost => None,
+            | GalaxyEq::TrebleBoost
+            | GalaxyEq::Custom => None,
         }),
         Cell::Unrecognised(9)
     );

@@ -1,4 +1,5 @@
-//! The Ear Detection page of a Galaxy device (design/mock/index.html `pageFEar`, New features 3,
+//! The Ear Detection page of a Galaxy device, and of `AirPods` and Beats that say where their
+//! earbuds are (design/mock/brands/airpods.js `airpods-pause`) (design/mock/index.html `pageFEar`, New features 3,
 //! approved 2026-12-05; the left, both and nothing-playing lines approved by the coordinator
 //! 2026-12-05). Pure: what the earbuds report now, what the last pause did, and the app's two
 //! switches.
@@ -7,6 +8,7 @@
 //! wear readings only: a stale or unknown one says nothing (rule A1). "Music was paused at" is the
 //! time the player confirmed it paused; "came out at" is when the earbud was read out.
 
+use dc_api::airpods::Placement;
 use dc_api::{DeviceSnapshot, WearState};
 use dc_core::{Freshness, LinkState, Part, Reading, Timestamp};
 use jiff::tz::TimeZone;
@@ -30,6 +32,10 @@ pub const NOT_ON_THIS_SYSTEM: &str = "This system does not let apps pause other 
 pub const NOT_CONNECTED: &str = "Not connected";
 /// Both earbuds read as in the ears.
 pub const BOTH_IN: &str = "Both earbuds are in your ears.";
+/// Both earbuds read as out of the ears.
+const BOTH_OUT: &str = "Both earbuds are out.";
+/// One earbud is out, of a pair that does not say which is which.
+pub const ONE_OUT: &str = "One earbud is out.";
 /// `ear-unknown`: no current reading says where an earbud is.
 pub const UNKNOWN: &str =
     "The earbuds have not said whether they are worn. Nothing is paused until they do.";
@@ -114,19 +120,65 @@ fn worn(reading: &Reading<WearState>) -> Worn {
     }
 }
 
+fn placed(place: Placement) -> Worn {
+    match place {
+        Placement::InEar => Worn::In,
+        Placement::OutOfEar | Placement::InCase => Worn::Out,
+        Placement::NotConnected => Worn::Unknown,
+    }
+}
+
+/// Where the earbuds of a device that does not say which is which are; both unknown without a
+/// current reading.
+fn unnamed(device: &DeviceSnapshot) -> Option<[Worn; 2]> {
+    let reading = &device.airpods.as_ref()?.ear_detection;
+    let Reading::Value { value, freshness } = reading else {
+        return Some([Worn::Unknown; 2]);
+    };
+    Some(match freshness {
+        Freshness::Live { .. } | Freshness::Snapshot { .. } => value.map(placed),
+        Freshness::Stale { .. } => [Worn::Unknown; 2],
+    })
+}
+
 /// Whether the model reports wear at all: some earbud's reading is not `Unsupported`.
 pub fn reports_wear(device: &DeviceSnapshot) -> bool {
-    device.galaxy.as_ref().is_some_and(|g| {
-        g.wear
-            .iter()
-            .any(|w| !matches!(w.reading, Reading::Unsupported { .. }))
-    })
+    let counted = device
+        .airpods
+        .as_ref()
+        .is_some_and(|a| !matches!(a.ear_detection, Reading::Unsupported { .. }));
+    counted
+        || device.galaxy.as_ref().is_some_and(|g| {
+            g.wear
+                .iter()
+                .any(|w| !matches!(w.reading, Reading::Unsupported { .. }))
+        })
+}
+
+/// The line of the earbuds out, and whether all of them are known to be in the ears.
+fn where_now(device: &DeviceSnapshot) -> (Option<&'static str>, bool) {
+    if let Some(places) = unnamed(device) {
+        let all_in = places == [Worn::In; 2];
+        return match places.iter().filter(|p| **p == Worn::Out).count() {
+            0 => (None, all_in),
+            1 => (Some(ONE_OUT), false),
+            2.. => (Some(BOTH_OUT), false),
+        };
+    }
+    let wear = device.galaxy.as_ref().map_or_default(|g| g.wear.as_slice());
+    let is_out = |part: Part| {
+        wear.iter()
+            .any(|w| w.part == part && worn(&w.reading) == Worn::Out)
+    };
+    let (left, right) = (is_out(Part::Left), is_out(Part::Right));
+    let all_in = !wear.is_empty() && wear.iter().all(|w| worn(&w.reading) == Worn::In);
+    ((left || right).then(|| out_line(left, right)), all_in)
 }
 
 /// The line naming the earbuds out: right, left or both.
 fn out_line(left: bool, right: bool) -> &'static str {
     match (left, right) {
-        (true, true) => "Both earbuds are out.",
+        (true, true) => BOTH_OUT,
         (true, false) => "Left earbud is out.",
         (false, true | false) => "Right earbud is out.",
     }
@@ -159,16 +211,10 @@ pub fn ear_page(
         ));
     }
     let live = matches!(device.link, LinkState::Connected { .. });
-    let wear = device.galaxy.as_ref().map_or_default(|g| g.wear.as_slice());
-    let is = |part: Part, state: Worn| {
-        wear.iter()
-            .any(|w| w.part == part && worn(&w.reading) == state)
-    };
-    let (left_out, right_out) = (is(Part::Left, Worn::Out), is(Part::Right, Worn::Out));
+    let (out, all_in) = where_now(device);
     let now = if !live {
         NOT_CONNECTED.to_owned()
-    } else if left_out || right_out {
-        let out = out_line(left_out, right_out);
+    } else if let Some(out) = out {
         match outcome {
             Some(Outcome::Paused { at }) => {
                 format!("{out} Music was paused at {}.", clock_time(at, tz))
@@ -177,7 +223,7 @@ pub fn ear_page(
                 out.to_owned()
             }
         }
-    } else if !wear.is_empty() && wear.iter().all(|w| worn(&w.reading) == Worn::In) {
+    } else if all_in {
         BOTH_IN.to_owned()
     } else {
         UNKNOWN.to_owned()

@@ -29,6 +29,7 @@ use crate::theme::size::{
 };
 use crate::theme::text::{self, ROW_VALUE, SLIDER_LABEL, TextSpec};
 use crate::theme::tokens::Palette;
+use crate::view::galaxy::more::Place;
 use crate::view::galaxy::sound::{
     BALANCE_MAX, Balance, Equalizer, GAMES_GROUP, LOW_LATENCY_NOTE, LowLatency, balance, eq_note,
     eq_read_only_line, equalizer, low_latency, retry_balance,
@@ -167,6 +168,9 @@ pub fn show(
         Some(&eq_note(device)),
     );
 
+    // The own curve is right under the presets, and the other new groups with it.
+    let more = super::more(ui, core, device, Place::Sound, svgs, pal);
+
     let mut released = None;
     let bal_line = write_line(device, g, refusal(Field::Bal), &[Field::Bal]);
     let retry = grp_gated(
@@ -190,7 +194,9 @@ pub fn show(
         let asked = games(ui, svgs, &m, &now, pal);
         picked = picked.or(asked);
     }
-    picked.map(|s| Intent::Write(device.id, Setting::Galaxy(s)))
+    picked
+        .map(|s| Intent::Write(device.id, Setting::Galaxy(s)))
+        .or(more)
 }
 
 /// The balance group's row: the slider (with the line saying when a stale value is from), or "\u{2014}"

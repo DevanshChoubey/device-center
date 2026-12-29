@@ -314,3 +314,28 @@ fn a_change_that_the_keyboard_ignores_is_said() {
     }
     assert!(DeeperKeys::LASTS.contains(&500));
 }
+
+// Written by Device Center itself as it was at e22d3cd4, before a copy had the second press, from the synthetic keyboard of these tests. What the file says
+// is not what is tested: only that such a file on a person's disk still loads, and helps.
+#[test]
+fn a_copy_from_before_the_second_press_loads_and_gets_it_from_the_next_reading() {
+    let file = include_str!("copy_before_second_press.json");
+    let mut old: KeyBackup = serde_json::from_str(file).unwrap();
+    assert_eq!(
+        serde_json::to_string(&old).unwrap(),
+        file,
+        "nothing is lost"
+    );
+    assert_eq!(deeper_before(&old), None);
+    let mut board = Board::new();
+    let now = board.read(0x1640);
+    assert!(old.lacks(&now) && old.complete(&now, &[]));
+    assert!(!old.complete(&now, &[]), "it has all now");
+    // How far down a second press must start depends on the first one, and that of the copy stays its own.
+    let (had, has) = (deeper_before(&old).unwrap(), deeper(&now).unwrap());
+    let what = |d: &KeyDeeper| (d.position, d.second, d.guarded, d.by);
+    assert!(had.keys.iter().map(what).eq(has.keys.iter().map(what)));
+    assert_eq!(had.lasts, has.lasts);
+    let text = serde_json::to_string(&old).unwrap();
+    assert_eq!(serde_json::from_str::<KeyBackup>(&text).unwrap(), old);
+}

@@ -10,6 +10,7 @@ use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 use super::Intent;
 use super::check::{CheckIntent, check_row};
 use crate::core::AppCore;
+use crate::core::dark::Stand;
 use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
 use crate::prefs::Appearance;
@@ -73,6 +74,35 @@ pub const ALERTS_SUB: &str = "At 20%, 10% and 5%";
 pub const ALERTS_NONE: &str = "This desktop has no notification service.";
 /// Its line on a system with no backend yet (`alerts-os`).
 pub const ALERTS_OS: &str = "Device Center cannot show notifications on this system yet.";
+/// The group of the next two (design/mock/key-notes.js, approved 2026-12-29 by the coordinator, under the owner's delegation).
+pub const KEYS: &str = "Keyboards and lights";
+/// The row of the note about Caps Lock.
+pub const CAPS: &str = "Say when Caps Lock goes on or off";
+/// Its line.
+pub const CAPS_SUB: &str = "A short note at the bottom of the screen. Only the state of Caps Lock is looked at, never what you type.";
+/// Its line on Linux, where the app has no window while it is in the tray.
+pub const CAPS_SUB_LINUX: &str = "A short note at the bottom of the screen, while this window is open. Only the state of Caps Lock is looked at, never what you type.";
+/// Its line where the desktop has no such windows.
+pub const CAPS_NOT_HERE: &str = "This desktop does not let an app show such a note.";
+/// Its line on Windows.
+pub const CAPS_NOT_SAID: &str = "Windows says it only to a program that listens to what you type, and Device Center never does.";
+/// The row of the lights.
+pub const DARK: &str = "Lights go off with the screen";
+/// Its line where the system does not say it.
+pub const DARK_NOT_HERE: &str = "This desktop does not say when the screen goes off.";
+/// What such a row shows in the place of a switch.
+pub const NOT_HERE: &str = "Not here";
+
+/// The line under [`DARK`]: how many devices it is for.
+#[must_use]
+pub fn dark_sub((can, lit): (usize, usize)) -> String {
+    let how = "They come back when the screen does. Only on devices that do not store it";
+    match lit {
+        0 => format!("{how}: none is here now."),
+        _ => format!("{how}: {can} of {lit} now."),
+    }
+}
+
 /// What a row with no switch shows at the right.
 const DASH: &str = "\u{2014}";
 
@@ -149,6 +179,9 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     if let Some(actions) = super::actions::settings_group(ui, svgs, pal) {
         intent = Some(actions);
     }
+    if let Some(keys) = keys_and_lights(ui, core, svgs, pal) {
+        intent = Some(keys);
+    }
     if let Some(update) = updates(ui, core, svgs, pal) {
         intent = Some(update);
     }
@@ -167,6 +200,50 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         row(ui, svgs, &spec, pal);
         // design/mock/check.js: in the place of the "Diagnostics log" row, which opened nothing.
         intent = check_row(ui, CheckIntent::Choose, svgs, pal).or(intent.take());
+    });
+    intent
+}
+
+/// The group "Keyboards and lights" (`kn-*`).
+fn keys_and_lights(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let caps = if cfg!(target_os = "linux") {
+        CAPS_SUB_LINUX
+    } else {
+        CAPS_SUB
+    };
+    let caps_not = if cfg!(windows) {
+        CAPS_NOT_SAID
+    } else {
+        CAPS_NOT_HERE
+    };
+    let dark = dark_sub(core.dark_count());
+    let rows = [
+        (CAPS, caps, caps_not, core.caps_note()),
+        (DARK, dark.as_str(), DARK_NOT_HERE, core.dark_lights()),
+    ];
+    let mut intent = None;
+    group_title(ui, KEYS, pal);
+    group(ui, pal, |ui| {
+        for (title, sub, not_here, stands) in rows {
+            match stands {
+                Stand::NotHere => {
+                    let spec = RowSpec {
+                        value: Some(NOT_HERE),
+                        ..plain(title, Some(not_here))
+                    };
+                    row(ui, svgs, &spec, pal);
+                }
+                Stand::Switch(on) => {
+                    if switch_row(ui, svgs, (title, sub), (on, false), pal) {
+                        intent = Some(if title == CAPS {
+                            Intent::SetCapsNote(!on)
+                        } else {
+                            Intent::SetDarkWithScreen(!on)
+                        });
+                    }
+                }
+            }
+        }
     });
     intent
 }

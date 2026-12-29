@@ -482,10 +482,15 @@ The page (`stouch`) has two groups, and a model shows only the groups it has.
   - footnote on earbuds: "What a touch sensor set to Noise control steps through.";
   - footnote on headphones: "What the noise control button steps through."
 
+Since 2026-12-29 the chips are the functions the device itself lists for each side, as in Sony's app (`stouch-own`, approved 2026-12-29 by the coordinator, under the owner's delegation); the model's list is
+only for a device that does not answer. New names: "Next and previous track", "Quick Access", "Listening mode and Quick Access" and
+"Noise control and listening mode". Voice assistants are not offered. A device with the limited form shows chips too once it has listed
+its functions; `stouch-limited` stays for one that has not.
+
 The earbuds confirm each change (rule A5): `stouch-wait` reads "Waiting for {name} to confirm…" and the other chips are off while it waits. `stouch-failed` reads "{name} did not confirm the change. The left earbud is still on Noise control." with "Try again", and the same with "Still {modes}." for the cycle.
 
 One message sets both earbuds, so `stouch-unrec` covers a function byte the table does not list:
-- under the unrecognised side, "Right earbud: unrecognised value (0x47). No option is selected." (Galaxy's words);
+- under the unrecognised side, "Right earbud: unrecognised value (0x45). No option is selected." (Galaxy's words);
 - the other side's chips are off, with "Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.";
 - picking a function for the unrecognised side still works.
 
@@ -502,7 +507,7 @@ Linux, Windows and macOS are the same: the device confirms, and the operating sy
 
 **Sony touch controls: what the mock leaves open (ruled 2026-12-06 while building the screens, G124).** The mock has one state for both groups; the app has two readings, so each group is built from its own and the cases below follow the approved copy:
 - The More row's line follows the Touch sensor reading; on a model without it (the WH-1000XM5) it names the cycle as its chip reads ("Noise cancelling, Ambient sound"), or that group's line.
-- A left earbud with an unrecognised function mirrors `stouch-unrec`: "Left earbud: unrecognised value (0x47). No option is selected." under it, and the right earbud's chips are off with the lock line naming the right earbud. With both unrecognised, both are off and each has both lines.
+- A left earbud with an unrecognised function mirrors `stouch-unrec`: "Left earbud: unrecognised value (0x45). No option is selected." under it, and the right earbud's chips are off with the lock line naming the right earbud. With both unrecognised, both are off and each has both lines.
 - A function the earbud reports that its model's list does not have is still what it reported: its chip is added after the model's, on, so nothing is guessed away.
 - A cycle byte the table does not name: no chip on, and "Modes in the cycle: unrecognised value (0x07). No option is selected."
 - On a link that is up over values from an earlier one (`stouch-earlier`) the chips show those values under the banner and are off: one message sets both earbuds, so a change needs both current.
@@ -832,6 +837,10 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
+**Pause when an earbud comes out (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
+Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
+left: "One earbud is out.", and the notification "One earbud of {name} came out.". Everything else is the approved page.
+
 The reason for noise control that is not read was corrected 2026-12-22 and approved that day by the coordinator, under the owner's
 delegation.
 
@@ -890,11 +899,20 @@ Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. Th
 one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
 "Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
 are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+Changed 2026-12-28: the LinkBuds Clip takes changes (`sonyv2-clip`), so no model is left with the scenes above; the app still has the state.
 
 **Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
+
+**What the device lists itself** (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation; so is `sonyv2-clip`). Scenes `sonyv2-own`, `sonyv2-own-wait`, `sonyv2-own-refused`, with the kit's rows only. New groups: "Music" (the codec as a value, "Adaptive volume"),
+"Ways of listening" (background music and its room, cinema, voice boost, less leakage; at most one is on, and the note under the card says so), "Touch and gestures" and "Calls"; "Battery" also has
+"Battery care" and "Power saving". A group is there only when the device lists something of it. A setting that nobody is known to have tried on the model is named in the line under the page.
+
+**Bose, what the device answers for** (2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `bose-own`, `bose-own-wait`, and new rows in `bose-nc700`, `bose` and `bose-qc2`; kit rows only. A new group "Controls" has "Touch controls" and one choice for each button
+("Shortcut", "Left shortcut", "Right shortcut", "Action button") with the way it is pressed under it and only what the device lists as options. The other switches join the groups that were there. No model is left with the scene
+`bose-reads`; the app still has the state.
 
 ## Edifier and Cambridge Audio settings (G138, G139)
 
@@ -903,6 +921,8 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier NeoBuds Pro 3** (`edifier-adaptive`; 2026-12-29): the six chips of `edifier-six` with "Adaptive" in place of "Light" ("Adaptive noise cancelling" in a sentence), and the usual line that nobody is known to have
+  tried it. Nothing else is new. Approved 2026-12-29 by the coordinator, under the owner's delegation.
 - **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
   the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
   value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
@@ -981,10 +1001,11 @@ available right now; the buds may have to be worn".
 
 **More settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).** The settings dc-api
 reads on a Pixel Buds Pro, Pro 2 and 2a:
+- **Equalizer:** the bands move in steps of 0.5 dB, as in Google's app (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation, as is `pixel-2a`).
 - **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
   which is only shown on every model.
 - **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures.
-- **Press-and-hold modes** (G147, approved 2026-12-22 by the coordinator, under the owner's delegation): on a Pro 2 a group of its own with a switch for each
+- **Press-and-hold modes** (G147, approved 2026-12-22 by the coordinator, under the owner's delegation): on a Pro 2 and a 2a a group of its own with a switch for each
   mode, as the buds take the change there. The buds need two modes: the last two that are on cannot be turned off, and say why. On the
   other models, and without a value, it stays one row under Controls that only shows them. Scenes: `pixel`, `pixel-modes-two`,
   `-wait`, `-failed`. New copy: "Noise control off" (a switch named "Off" that is on would say two things); "At least two modes must
@@ -992,11 +1013,11 @@ reads on a Pixel Buds Pro, Pro 2 and 2a:
   offers Adaptive only while it is in use." (the buds do not report their modes, so the app knows Adaptive from this list or from the
   mode in use).
 - **Connection:** Multipoint, with the Nothing page's lines.
-- A setting that is never changed on a model is a value with dc-api's reason. Where most settings are only shown for lack of proof (a
-  2a), the page's footnote says it once and those rows have no line; with old values or no link the rows keep it. On a model the app cannot tell, one line under "Other
+- A setting that is never changed on a model is a value with dc-api's reason. A 2a has every control of a Pro 2
+  since 2026-12-29, with the usual footnote about changes that nobody is known to have tried. On a model the app cannot tell, one line under "Other
   settings" says why the rest is not read.
 
-Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-shown` (a 2a), `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
+Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-2a`, `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
 `-balance-wait`. New copy: the row titles above; "Press and hold, left"; "Press and hold, right"; "Middle"; "30 to the left";
 "Voice assistant"; "The same sound in both earbuds"; "Pauses and lets sound in when you speak"; "When an earbud goes back in the
 case"; "Nod or shake your head to answer"; "This
@@ -1054,8 +1075,8 @@ Plain words (2026-12-21, asked for by the coordinator): a setting that is only s
 Center only shows it." Where most rows have that reason, the footnote says it once, "Device Center only shows the settings without a
 control on this model. Change them in the Bose app.", and the rows are bare values (scene `bose-reads`). Values from earlier and a lost
 link keep their own footnote, and the rows then keep the reason. Voice prompts that the headphones never confirm say "The
-headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts are
-values on the QuietComfort Ultra Earbuds (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
+headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts were
+values on the QuietComfort Ultra Earbuds until 2026-12-28 (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
 
 ## Sennheiser settings (2026-12-21, gap G137)
 
@@ -1071,7 +1092,13 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 | A model without settings | "Settings are not confirmed on the {model} yet, so Device Center only shows its battery."; "Change them in the Sennheiser app." |
 | Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
 
-The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.
+The list of phones and computers uses the words of the approved Connection page.
+
+Added 2026-12-29, on the same kinds of rows (scenes `senn-sport` and `senn-5`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Sound mode" (as on the Momentum 5 since 2026-12-26), "Immersive audio" ("Sound comes
+from around you"), "Head tracking" ("Immersive audio stays in its place when you turn your head"), "Low latency" ("Less delay between picture and sound"),
+"Codec" (shown), "Voice prompts" (Off, Tones, Voice and tones; "What you hear when something changes"), "Touch controls" ("Off, taps do nothing"), "Tap sensitivity"
+(High, Medium, Low; "High takes a light tap"), "Battery protection" ("The battery charges more slowly and not to the full, so that it lasts longer"), and
+"Transparency level" as Low, Medium, High on the models with three steps. A sound mode this app does not set is "A mode of the Sennheiser app".
 
 ## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
 
@@ -1088,7 +1115,7 @@ left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode"
 "Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
 For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
 switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
-Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (not in the approval yet), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
+Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (approved 2026-12-29 by the coordinator, under the owner's delegation), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
 coordinator, under the owner's delegation.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
@@ -1144,6 +1171,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
   only read.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
+- **2026-12-29**, 60 more models on the same rows (scenes `jbl-three`, `jbl-new`, `jbl-plain`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Adaptive noise cancelling", "Automatic compensation" ("Makes up for how they sit"), "Pause when taken off" ("Playback
+  goes on when you put them on again"). A strip has only the modes of the model. A mode that can only be read is a line above settings that can be changed, without the footnote of a model that only shows.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
@@ -1164,6 +1193,14 @@ detection" with "The earbuds pause the music when you take one out"; "Left earbu
 which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
 detection, read only). The names of modes, levels and presets are Huawei's own.
 
+**HONOR Earbuds 3 Pro** (approved 2026-12-29 by the coordinator, under the owner's delegation, with the pictures `huawei_honor_3`). Scenes `huawei-honor-3` (and `-off`, `-wait`,
+`-failed`, `-unrec`). New on the page, all of kinds that other pages have: "AI awareness" with "The earbuds go to awareness while you speak"; "Goes back after" with "5 seconds", "10 seconds" and "30 seconds", greyed with
+"Available while AI awareness is on." while it is off; the group "Gestures" with "Double tap, left", "Double tap, right" ("Play or pause", "Next track", "Previous track", "Voice assistant", "Nothing"; only what the earbuds
+list), "Press and hold" ("Noise control", "Nothing") and "Noise modes to step through" ("Noise cancelling, awareness and off", "Noise cancelling and awareness", "Noise cancelling and off", "Awareness and off": always at
+least two). The levels are Honor's words, "Intelligent", "Cozy", "Moderate", "Ultra", on this model alone. While noise cancelling is off and the earbuds have not said their level since connecting, the level says "Available
+while noise cancelling is on. These earbuds have not said their level since they connected, so a change of the mode sets it to Intelligent." A value this app does not know is shown as that and is not replaced; the other
+earbud can still be changed. The strengths of the CHOICE X5 Pro and X5s Pro stay closed: the sources disagree.
+
 ## Add device: no line about dcx (2026-12-21)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
@@ -1175,6 +1212,25 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+**The other models** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra-7`, `jabra-old`, `jabra-old-wait`, `jabra-curve`, `jabra-headset`, `jabra-headset-failed`, with the kit's choices and switches: each model has the rows that the maker's
+app has for it. Older models have "HearThrough" or "Noise control" as a choice under "Noise control", as they do not have the newer modes. Headphones have their own words ("Wear detection", "Pause when taken off", "Mute by
+taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone, and `jabra-name` is an Elite 5.
+
+**Own equalizer of the Elite 8 Active** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
+the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a
+centre above what people hear.
+
+**More settings of the Elite 8 Active** (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
+"Calls" (own voice, sound, adaptive volume, answer, mute, reminder) and, in "Controls", when the earbuds turn off and what they say.
+
+## Newer Galaxy settings (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+`brands/galaxy-more.js`, scenes `galaxy-more-sound`, `-band-wait`, `-siren`, `-ear`, `-ambient`, `-gestures`, `-gesture-failed`, with switches and sliders of the kit. One demo device stands for one Galaxy page; the
+groups come under the approved groups of that page, and a model has only the rows its own app has. "Your own curve" comes right under the presets, and only while "Custom", the seventh button of the preset strip, is
+chosen; the other groups of the Sound page are under it and above "Balance". On models that are pinched the gestures say "pinch", on the others "tap" and "touch". On the Buds3 Pro and Buds4 Pro the custom ambient
+sound has no "Tone" and its note names the conversation boost. Turning "Listen for sirens" off opens the dialog of "Connect to two devices" (Bose) with the title "Stop listening for sirens on <name>?", the facts
+Device, Model, Part "Both earbuds", Effect "Sirens do not bring ambient sound", and "Turn Off".
 
 ## Gaming headsets with a USB dongle (approved 2026-12-22 by the coordinator, under the owner's delegation, G152)
 
@@ -1490,6 +1546,10 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
   On a Razer keyboard with a second layer (approved 2026-12-28 by the coordinator, under the owner's delegation) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
+- **Rotation, dynamic sensitivity, lamps of the receiver (2026-12-28).** For the few mice that have them: a slider from -44 to 44 degrees, "Not turned" at 0; a switch and a choice of three; one choice for each lamp, under the
+  polling rate. A wheel with three modes has "In fine steps" as a third choice. A Craft has a switch "Crown turns smoothly", a keyboard with a small screen a slider for it. All are the rows that are there. Scene `pop-viper-page`.
+- **More effects of the keys (2026-12-28).** "Breathing, two colours" has a second row of colours, "Second colour"; the first change to it takes the colour that is on and blue. "Breathing, all colours", "Wave, other way", "Stars" and "Ring when
+  pressed" are chips like the others. A keyboard can have a speed for some of its effects only: the slider is there for those. Scenes `in-lights-two`, `in-lights-stars`.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
 - **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
 - **Put every original back** names what else goes back with the buttons.
@@ -1969,7 +2029,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
 | Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
-| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **approved 2026-12-29 by the coordinator, under the owner's delegation**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. | `one-mute*` |
+| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **approved 2026-12-29 by the coordinator, under the owner's delegation**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. On a model whose way back nobody is known to have tried, one more sentence says so (`one-mute-new`); one that is unplugged at Put back is left out, because it has its own lights again without power (`one-mute-gone`). Both sentences approved 2026-12-29 by the coordinator, under the owner's delegation. | `one-mute*` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.
@@ -1996,7 +2056,7 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | The old value could not be put back | `try-stuck` |
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
-| Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Jabra Elite 7 Active) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
+| Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Soundcore P40i; until 2026-12-29 the Jabra Elite 7 Active, which needs no trial any more) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
 | Try it on a gaming headset (**approved 2026-12-29 by the coordinator, under the owner's delegation**): the equalizer that an Arctis Nova 5 uses over Bluetooth. The same pages with its words. The trial takes the lowest three bands down by 6 dB, never below -10, and nothing up; when none of them can go down, it says so and sends nothing. The person listens to a phone, because this equalizer is not used for the computer. After a yes the value rows are sliders, and "Close it again" is below them | `try-headset*` |
 | Send, ten bands (**approved 2026-12-29 by the coordinator, under the owner's delegation**): a headset that never tells its equalizer (drawn: Arctis Nova 4). One button sends the ten together; nothing is sent while a slider moves. They start at 0 dB, and the row says that this is not what the headset has. The other rows are those of the approved page | `send-bands*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
@@ -2149,7 +2209,7 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
 
-**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
+**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** (Built 2026-12-29.) A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
 button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
@@ -2170,3 +2230,19 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+`key-notes.js`, states `kn-*`, group "Keys and lights"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
+
+- **Settings, "Keyboards and lights"**, two switches, both off at first (`kn-off`, `kn-on`). "Say when Caps Lock goes on or off": a small note at the bottom of the screen for a moment (`kn-caps`, `kn-nocaps`). Only the state of
+  Caps Lock is looked at, never a key. "Lights go off with the screen": only on devices that are known not to store it, and the line says how many of them there are. The old value is on the disk first, as for a game.
+- Where the desktop does not allow it, the row says so and has no switch (`kn-nonote`, `kn-noscreen`).
+- **A fifth kind of action, "Use the mouse"** (built 2026-12-29): a click, turning the wheel, or a move of the pointer. It is safe in the same way as "Press keys": the same limits, "Stop", off when it comes from a file.
+  Where a Linux desktop has a leave of its own for it, the group "Typing" has a second row, "Allow using the mouse" (`ac-type-mouse`), only while an action uses the mouse.
+- **Built 2026-12-29.** Two lines came with it (`kn-linux`, `kn-windows`). On Linux the app has no window while it is in the tray, so the note is shown only while the window is open, and on Wayland not at all: a window there cannot be put in a place and takes the focus. Windows
+  tells a program whether Caps Lock is on only from the keys it hears itself, so the row says "Not here". A light whose keyboard slept when the screen came on comes back when the keyboard does.
+- **Conditions of the yes.** Caps Lock: only the state of the lamp is read, on Linux that of the LED and never an input device; no udev rule and no new permission in the packages. Where only listening to keys would tell it, the row says "Not here".
+  The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
+  goes to the computer only: what the left and right button of a device do is never written.
+- **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.

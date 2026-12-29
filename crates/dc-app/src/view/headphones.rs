@@ -582,7 +582,12 @@ pub fn about_more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
         page: SubPage::About,
         sub: Some(about_sub(snapshot)),
     };
-    touch.into_iter().chain([about]).collect()
+    // AirPods that say where their earbuds are (design/mock/brands/airpods.js `airpods-pause`).
+    let ear = crate::view::galaxy::ear::reports_wear(snapshot).then(|| MoreRow {
+        page: SubPage::GalaxyEar,
+        sub: Some(crate::view::galaxy::ear::ROW_SUB.to_owned()),
+    });
+    touch.into_iter().chain(ear).chain([about]).collect()
 }
 
 /// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
