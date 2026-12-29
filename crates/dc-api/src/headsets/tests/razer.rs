@@ -200,6 +200,42 @@ fn sidetone_gets_its_level_before_it_is_switched_on() {
     assert!(rig.recorded.finished());
 }
 
+// Razer's app offers 10 at most, the headset can have 15.
+#[test]
+fn a_sidetone_above_that_of_razers_app_is_shown_and_not_offered() {
+    let loud = Script::at(0).there().sidetone(1, 13);
+    let loud = loud.says(0x80, 0x2C, 15).says(0x80, 0x13, 7);
+    let loud = loud.says(0x80, 0x27, 0).says(0, 0x66, 1);
+    let rig = Rig::new(&loud.on(V2));
+    let s = rig.one();
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(13), 0));
+    assert_eq!(s.sidetone_max, 10);
+    // Nor is it put in a scene, which could not set it again.
+    let found = |s: &HeadsetSnapshot| {
+        let mut places = crate::scenes::places(&[], std::slice::from_ref(s), &[]);
+        places.remove(0).found.len()
+    };
+    assert_eq!(found(&s), 4);
+    let mut usual = s.clone();
+    usual.sidetone = read(WriteState::Confirmed(10), 0);
+    assert_eq!(found(&usual), 5);
+    // Nothing was sent for it, and 11 is not taken.
+    assert!(rig.recorded.finished());
+    for level in [11, 13, 15] {
+        assert!(matches!(
+            rig.set(V2, HeadsetSetting::Sidetone(level)),
+            Err(ApiError::InvalidValue { .. })
+        ));
+    }
+    let change = Script::at(0).there().says(0x80, 0x18, 1);
+    let change = change.takes(0x80, 0x99, 10).sidetone(1, 10);
+    assert_eq!(
+        rig.set(&change.on(V2), HeadsetSetting::Sidetone(10)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
 // Rule A5: only what is read afterwards counts, whether or not the change itself was answered.
 #[test]
 fn a_change_counts_when_it_is_read_again() {
@@ -430,4 +466,14 @@ fn a_v3_pro_keeps_the_level_when_the_mode_changes() {
         Ok(WriteOutcome::Confirmed)
     );
     assert!(rig.recorded.finished());
+    // Nobody is known to have tried its function key: it is only shown.
+    let place = crate::scenes::places(&[], &[rig.one()], &[]).remove(0);
+    let titles: Vec<&str> = place.found.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles.len(), 6, "{titles:?}");
+    assert!(!titles.contains(&"Function key"), "{titles:?}");
+    let refused = rig.set(pro, HeadsetSetting::Extra(Extra::FunctionKey, 1));
+    assert!(
+        matches!(refused, Err(ApiError::Refused { reason }) if reason.contains("only shown")),
+        "{refused:?}"
+    );
 }

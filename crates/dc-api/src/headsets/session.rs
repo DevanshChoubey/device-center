@@ -6,6 +6,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::logitech::Zone;
+use dc_protocol::headsets::guard::only_shown;
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
@@ -1137,10 +1138,10 @@ impl Session<'_> {
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
             HeadsetSetting::Extra(what, value) => match model.extra(what) {
-                Some(_) if dc_protocol::headsets::guard::nova::is_only_shown(model, what) => {
-                    (Offer::No(super::ONLY_SHOWN), false, what.title())
-                }
-                Some(offer) => (Offer::Change, offer.takes(value), what.title()),
+                Some(offer) => match only_shown(model, what) {
+                    Some(why) => (Offer::No(why), false, what.title()),
+                    None => (Offer::Change, offer.takes(value), what.title()),
+                },
                 None => (Offer::No(super::NO_EXTRA), false, what.title()),
             },
             HeadsetSetting::Equalizer(number) => {

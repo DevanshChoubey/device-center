@@ -80,7 +80,7 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
 - **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band may then be lost when the headset is switched off, unless another change is confirmed after it, and the app and `dcx` say so. Sidetone and timer
   of a Nova 7 are stored only after they were read back; before, `09` came first.
 - **One project that saw it on a real headset is enough for a question, not for a change** (`Basis::Seen`). A test refuses it, except for what 0.1.31 and older already had: the settings of the BlackShark V2 HyperSpeed (bbesli) and the Barracuda X Chroma (tochtlani),
-  each written and read back on a real one, and the function key of the BlackShark V3 Pro and V3 (openrazer pull request 2794). Those are for the owner; what the projects say of their origin is under "Razer".
+  each written and read back on a real one, and the function key of the BlackShark V3 (openrazer pull request 2794). Those are for the owner; what the projects say of their origin is under "Razer".
 - **What the headset stores.** The equalizer of a Nova 7 and Nova Pro Wireless is stored (`09`) once, 10 seconds after the last change or when the app closes. The Nova 5 and 3 get no `09`: only one source has it. The Arctis 9 forgets its settings when
   its transmitter loses power. A slider sends one value, when it is let go.
 - **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.
@@ -244,14 +244,14 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 | battery | `21` | all; a V3 Pro is asked with one `00` | percent; `FF` no headset (0568) or not known yet |
 | charging | `2A` | all | 0 no |
 | equalizer preset | `13` | 0565, 0574, 0568 | 7 game, 8 music, 9 movie, `FF` custom; 0 flat on the 0565 |
-| sidetone on, level | `18`, `19` | 0565, 0574; only `19` on a V3 and V3 Pro | 0 or 1; 0 to 15 |
+| sidetone on, level | `18`, `19` | 0565, 0574; only `19` on a V3 and V3 Pro | 0 or 1; 0 to 15, on the 0565 offered to 10 |
 | block Bluetooth calls | `27` | 0565, 0574 | 0 or 1 |
 | power-off timer | `2C` | all but 0568 | 0, 15, 30, 45, 60 minutes |
 | light of the receiver | `66`, asked of the receiver | 0565 | 0 nothing, 1 connection, 2 battery, 3 warnings |
 | noise control | `12` | 0577 | mode 0, 1 or `50` (ambient), level 1 to 4; one block |
 | balance of game and chat | `5C` | 0577 | 0 game, 10 even, 20 chat |
 | game sound during a call | `5D` | 0577, 057A | 0 mixed, 1 lower, 2 muted |
-| function key | `6A` | 0577, 057A | 0 game and chat, 1 sidetone, 2 footsteps, 3 Bluetooth volume |
+| function key | `6A` | 057A; on a 0577 only read | 0 game and chat, 1 sidetone, 2 footsteps, 3 Bluetooth volume |
 
 - **One number does different things on different models** (`66` is the voice prompts of a V3), so each has a list of its own (`guard/razer.rs`, `LISTS`).
 - **A V3 and a V3 Pro are asked once,** and for the battery at most once a minute, also when the link comes and goes or the dongle is opened again. A setting that says `FF` was read before the link was up and is not known (OR `razer_blackshark_v3_prime_caches`, which reads each setting without a value). Asking for the battery every two seconds broke the radio link of a real one and restarted the headset (OR L1749-L1752, L1857-L1870). So the dongle stays open and is only listened to; it is asked at the start, when the headset
@@ -264,8 +264,10 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
     "live reverse-engineering of the firmware" and of trying the registers of a real one, and thanks others for "initial captures" without saying which command they show.
   - Barracuda X Chroma: SY `PROTOCOL.md` L3 says only that everything was checked on a real one. What it says it took from the code of Synapse 4 (`README.md` L49, `PROTOCOL.md` L104) are the mice, keyboards and laptops, not this headset.
   - Function key: OR `driver/razerkraken_driver.h` L65 puts it under "SET commands (verified from pcap captures)", but its own line (L90) says that the four values were found by trying them on a real V3, and `docs/v3_pro_protocol.md` lists no recording of it. For the V3 Pro nobody says that
-    it was tried.
-  - The same README of justik13 (L144) says that Synapse offers sidetone up to 10 on the HyperSpeed and the headset takes 15. We offer 15, as SL does. Left as it was released; for the owner.
+    it was tried, and a command that works on a sister model says nothing about this one: since 2026-12-29 it is only shown there (coordinator).
+  - The same README of justik13 (L144) says that Synapse offers sidetone up to 10 on the HyperSpeed and the headset takes 15. Since 2026-12-29 we offer 10 there, too, and the guard refuses more: we go no further than
+    the maker for something that sounds in the ear (coordinator). A headset that has 11 to 15 is shown with that number and not changed by itself. **For the Barracuda X Chroma no source names Synapse's limit**: SY (`PROTOCOL.md` L45, `README.md` L27) has 0 to 15 and does not say
+    whether that is Synapse's; the maker's limit is not known, and 15 stays as released.
 - **Never sent:** `9E` (it asks and writes) and `DF` (low latency: it restarts the radio link).
 - **Left out:** the bands of the equalizer; the coloured light of a Barracuda X Chroma and a Kraken V4 Pro; sidetone and balance of a Kraken V4 Pro and the balance of a V3 (nothing reads them, or the change is not proven); microphone presets (the names
   differ); the presets of a V3 (five frames for one change); voice prompts of a V3.
@@ -417,7 +419,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Sony INZONE H9 II | 054C:0FA8 | read, % | **change**, 0 to 10 | **change**, never or 5 to 180 minutes | **change** | IS: every change |
 | Sony INZONE Buds | 054C:0EC2 | read, %, left, right and case | **change**, 0 to 10 | **change**, never or 15 minutes | **change** | OI: every change |
 | Sony INZONE H5 | 054C:0EBF | read, % | not offered: one source | not offered: no source | – | HaloBattery: its battery |
-| Razer BlackShark V2 HyperSpeed | 1532:0565 | read, % | **change**, 0 to 15 | **change**, never or 15 to 60 minutes | – | SL: every change |
+| Razer BlackShark V2 HyperSpeed | 1532:0565 | read, % | **change**, 0 to 10 | **change**, never or 15 to 60 minutes | – | SL: every change |
 | Razer Barracuda X Chroma | 1532:0574 | read, % | **change**, 0 to 15 | **change**, the same | – | SY: every change |
 | Razer Kraken V4 Pro | 1532:0568 | read, % | not offered: cannot be read back | not offered: no source | – | KD: battery and presets |
 | Razer BlackShark V3 Pro, V3 | 1532:0577, 057A | read once, then told, % | **change**, 0 to 15 | **change**, the same | **change** (V3 Pro) | OR: both; 30 minutes written and read on a V3 |

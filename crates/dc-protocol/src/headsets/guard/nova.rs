@@ -309,8 +309,7 @@ fn is_three(model: &Model) -> bool {
 
 /// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. One project alone says how to change it, and a
 /// change needs an official source or two that are separate (H2).
-#[must_use]
-pub fn is_only_shown(model: &Model, what: Extra) -> bool {
+pub(super) fn is_only_shown(model: &Model, what: Extra) -> bool {
     matches!(what, Extra::BluetoothBand(_)) && in_halves(model)
 }
 

@@ -36,6 +36,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
+- Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
+- Razer BlackShark V3 Pro: what the function key does is only shown. We offered to change it because it works on a BlackShark V3, but nobody is known to have tried it on the V3 Pro. On the V3 it can still be changed.
 
 ## 0.1.31
 

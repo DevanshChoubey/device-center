@@ -825,6 +825,8 @@ fn sidetone(s: &HeadsetSnapshot) -> String {
         render::write_state(w, |v| match (v, max) {
             (0, _) => "off".to_owned(),
             (_, 1) => "on".to_owned(),
+            // Another program can set more than is offered.
+            (v, max) if *v > max => v.to_string(),
             (v, max) => format!("{v} of {max}"),
         })
     })

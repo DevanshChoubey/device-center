@@ -1548,7 +1548,7 @@ fn a_razer_headset_has_the_rows_of_its_mock() {
         "headset-razer",
         &rig,
         &[
-            "6 of 15",
+            "6 of 10",
             "Block Bluetooth calls",
             "Light on the dongle",
             "Shows",
@@ -1557,6 +1557,11 @@ fn a_razer_headset_has_the_rows_of_its_mock() {
     );
     assert_eq!(rig.selected("Equalizer: Game"), Some(true));
     assert_eq!(rig.selected("Shows: Connection"), Some(true));
+    // Another program set more than Razer's app offers: that number is shown as it is.
+    let mut loud = blackshark();
+    loud.sidetone = read(WriteState::Confirmed(13));
+    let shown = painted(&tall(loud, ThemeMode::Dark));
+    assert!(shown.iter().any(|t| t == "13"), "{shown:?}");
 }
 
 // It has presets, so it is no "battery only" page, and it says why the other two are not there.
@@ -1712,7 +1717,7 @@ fn v3_pro() -> HeadsetSnapshot {
     let mut s = charged(model("1532 0577"), percent(70), false);
     s.sidetone = read(WriteState::Confirmed(4));
     s.power_off = read(WriteState::Confirmed(30));
-    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 0]) {
+    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 1]) {
         extra.reading = read(WriteState::Confirmed(value));
     }
     s
@@ -1728,11 +1733,14 @@ fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
         "3 of 4",
         "Game sound during a call",
         "Function key",
+        "Sidetone",
+        "It is only shown on this headset, because nobody is known to have changed it on this model.",
         "asking often breaks its radio link",
     ] {
         assert!(shown.contains(text), "{text}: {shown}");
     }
     assert!(!shown.contains("once a minute"), "{shown}");
+    assert!(!rig.has("Function key: Sidetone"));
     let mut off = v3_pro();
     off.extras[0].reading = read(WriteState::Confirmed(0));
     let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");

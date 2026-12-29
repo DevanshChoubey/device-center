@@ -649,6 +649,7 @@ fn rests_on() -> Vec<(&'static str, u16, bool, crate::wire::Basis)> {
             let name = match product {
                 0x0565 => "BlackShark V2 HyperSpeed",
                 0x0574 => "Barracuda X Chroma",
+                0x057A => "BlackShark V3",
                 _ => "razer",
             };
             all.push((name, u16::from(s.id), !s.values.is_empty(), s.basis));
@@ -678,8 +679,8 @@ fn a_change_never_rests_on_one_run_alone() {
             vec![0x13, 0x18, 0x19, 0x27, 0x2C, 0x66],
         ),
         ("Barracuda X Chroma", vec![0x13, 0x18, 0x19, 0x27, 0x2C]),
-        // What the function key of a BlackShark V3 Pro and a V3 does.
-        ("razer", vec![0x6A, 0x6A]),
+        // What the function key does.
+        ("BlackShark V3", vec![0x6A]),
     ];
     let mut found = released.clone().map(|(name, _)| (name, Vec::new()));
     for (name, id, changes, basis) in rests_on() {

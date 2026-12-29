@@ -174,7 +174,7 @@ KIT.brand({
     { id: "hsv2hs", name: "Razer BlackShark V2 HyperSpeed", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
       parts: HEADSET.one(68, { charging: false }),
       page: () => ({ note: HEADSET.untried, groups: [
-        { title: "Microphone", rows: [HEADSET.own(6, 15)] },
+        { title: "Microphone", rows: [HEADSET.own(6, 10)] },
         { title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", sub: "The sound presets kept in the headset", value: "7", options: [["0", "Flat"], ["7", "Game"], ["8", "Music"], ["9", "Movie"], ["255", "Custom"]] }] },
         { title: "Calls", rows: [{ type: "switch", key: "dnd", title: "Block Bluetooth calls", sub: "Calls on your phone do not interrupt the game", value: "off" }] },
         { title: "Light on the dongle", rows: [{ type: "choice", key: "light", title: "Shows", value: "1", options: [["0", "Nothing"], ["1", "Connection"], ["2", "Battery"], ["3", "Warnings"]] }] },
@@ -187,7 +187,7 @@ KIT.brand({
         { title: "Microphone", rows: [HEADSET.own(4, 15)] },
         { title: "Game and chat", rows: [HEADSET.mix(10, 20, 1)] },
         { title: "Calls", rows: [{ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "1", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }] },
-        { title: "Buttons", rows: [{ type: "choice", key: "fnkey", title: "Function key", value: "0", options: [["0", "Game and chat"], ["1", "Sidetone"], ["2", "Footsteps"], ["3", "Bluetooth volume"]] }] },
+        { title: "Buttons", rows: [{ type: "value", title: "Function key", value: "Sidetone", sub: "It is only shown on this headset, because nobody is known to have changed it on this model." }] },
         { title: "Power", rows: [HEADSET.timer("30", ["0", "15", "30", "45", "60"])] }] }) },
     { id: "hsv3x", name: "Razer BlackShark V3 X", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
       parts: HEADSET.one(92, { charging: false }),

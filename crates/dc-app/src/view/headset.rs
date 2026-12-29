@@ -927,9 +927,7 @@ impl Rows<'_> {
 
     /// The rows of those of `all` that the headset has.
     fn extras(&self, all: &[Extra]) -> Vec<Row<HeadsetSetting>> {
-        all.iter()
-            .filter_map(|what| self.only_shown(*what).or_else(|| self.extra(*what)))
-            .collect()
+        all.iter().filter_map(|what| self.extra(*what)).collect()
     }
 
     /// The value of a setting that cannot be changed here.
@@ -937,9 +935,14 @@ impl Rows<'_> {
         let mut all = self.s.extras.iter();
         let e = all.find(|e| e.offer.what == what && e.only_shown.is_some())?;
         let value = *e.reading.value()?.shown();
+        // The reason is under the equalizer, and in the row of anything else.
+        let (title, sub) = match what.band() {
+            Some(n) => (band_title(n, e.hertz), None),
+            None => (extra_title(what).to_owned(), e.only_shown.map(sentence)),
+        };
         Some(Row::Value(Value {
-            title: band_title(what.band()?, e.hertz),
-            sub: None,
+            title,
+            sub,
             value: Some(e.offer.words(value)),
         }))
     }
@@ -1031,6 +1034,11 @@ impl Rows<'_> {
 
     /// A further setting, if the headset has it.
     fn extra(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
+        self.only_shown(what).or_else(|| self.changed_here(what))
+    }
+
+    /// One that can be changed, or that was not read.
+    fn changed_here(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
         let ExtraReading {
             offer,
             reading,
@@ -1380,6 +1388,8 @@ fn sidetone_words(max: u8, value: u8) -> String {
     match sidetone_names(max).and_then(|names| names.get(usize::from(value))) {
         Some(name) => (*name).to_owned(),
         None if value == 0 => "Off".to_owned(),
+        // Another program can set more than is offered.
+        None if value > max => value.to_string(),
         None => format!("{value} of {max}"),
     }
 }

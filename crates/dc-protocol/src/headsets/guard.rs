@@ -1463,6 +1463,20 @@ pub enum Refusal {
     Value(u32),
 }
 
+/// Why a setting is read on `model` and not changed; `None` for one that is changed, or that it does not have.
+#[must_use]
+pub fn only_shown(model: &Model, what: super::models::Extra) -> Option<&'static str> {
+    if nova::is_only_shown(model, what) {
+        Some("it is only shown on this headset, because one source alone says how it is changed")
+    } else if what == super::models::Extra::FunctionKey && razer::is_key_only_shown(model) {
+        Some(
+            "it is only shown on this headset, because nobody is known to have changed it on this model",
+        )
+    } else {
+        None
+    }
+}
+
 const NO_QUESTION: &str = "this headset has no such question";
 
 /// The report of a request, if this model may be sent it. `feature` is the HID++ feature the request
