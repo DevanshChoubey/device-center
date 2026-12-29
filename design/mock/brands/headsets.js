@@ -44,7 +44,8 @@ words: v => +v === max / 2 ? "Even" : `${+v < max / 2 ? "Game" : "Chat"} +${Math
     noise: () => ({ type: "modes", key: "noise", title: "Noise control", value: "nc", options: [["off", "off", "Off"], ["nc", "nc", "Noise cancelling"], ["ambient", "transparency", "Ambient sound"]] }),
     level: f => ({ type: "slider", key: "ambient", title: "Ambient sound level", value: 10, min: 1, max: 20, words: v => `${v} of 20`, locked: f("noise") === "ambient" ? "" : "Only while ambient sound is on" }),
     voices: f => ({ type: "switch", key: "voices", title: "Focus on voices", sub: "Lets voices through more than other sounds", value: "off", locked: f("noise") === "ambient" ? "" : "Only while ambient sound is on" }),
-    prompts: () => ({ type: "switch", key: "prompts", title: "Voice prompts", value: "on" }) }
+    prompts: () => ({ type: "switch", key: "prompts", title: "Voice prompts", value: "on" }),
+    language: () => ({ type: "choice", key: "language", title: "Language", value: "0", options: [["0", "English"], ["1", "Japanese"], ["2", "Chinese"]] }) }
 };
 KIT.brand({
   group: "Gaming headsets with a USB dongle",
@@ -147,7 +148,7 @@ KIT.brand({
         { title: "When it is switched on", rows: [
           { type: "choice", key: "startnoise", title: "Noise control", value: "3", options: [["0", "Off"], ["1", "Noise cancelling"], ["2", "Ambient sound"], ["3", "As it was"]] },
           { type: "choice", key: "startbt", title: "Bluetooth", value: "2", options: [["0", "Off"], ["1", "On"], ["2", "As it was"]] }] },
-        { title: "Voice prompts", rows: [HEADSET.inzone.prompts()] },
+        { title: "Voice prompts", rows: [HEADSET.inzone.prompts(), HEADSET.inzone.language()] },
         { title: "Power", rows: [HEADSET.timer("30", HEADSET.inzone.timer)] }] }) },
     { id: "hsinbuds", name: "Sony INZONE Buds", model: "Earbuds with a USB dongle", brand: "Sony", cls: "earbuds", dongle: true, tone: "#7a6ff0",
       parts: [{ key: "l", label: "Left", pct: 82 }, { key: "r", label: "Right", pct: 79 }, { key: "c", label: "Case", pct: 55 }],
@@ -155,7 +156,7 @@ KIT.brand({
         { title: "Noise control", rows: [HEADSET.inzone.noise(), HEADSET.inzone.level(f), HEADSET.inzone.voices(f)] },
         { title: "Microphone", rows: [HEADSET.own(3, 10)] },
         { title: "Game and chat", rows: [HEADSET.mix(50, 100, 10)] },
-        { title: "Voice prompts", rows: [HEADSET.inzone.prompts()] },
+        { title: "Voice prompts", rows: [HEADSET.inzone.prompts(), HEADSET.inzone.language()] },
         { title: "Power", rows: [HEADSET.timer("15", ["0", "15"])] }] }) },
     { id: "hsh5", name: "Sony INZONE H5", model: "Headset with a USB dongle", brand: "Sony", cls: "headphones", dongle: true, tone: "#7a6ff0",
       parts: HEADSET.one(61, { charging: true }),
@@ -184,7 +185,8 @@ KIT.brand({
       parts: HEADSET.one(92, { charging: false }),
       page: () => ({ note: HEADSET.untried, groups: [
         { title: "Microphone", rows: [HEADSET.own(5, 15), { type: "switch", key: "filter", title: "Noise filter", sub: "Keeps sounds around you out of your microphone", value: "on" }] },
-        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] }] }) },
+        { title: "Power", rows: [HEADSET.timer("60", ["30", "45", "60"]), { type: "switch", key: "saving", title: "Power saving", value: "off" }] },
+        { title: "Equalizer in the headset", note: HEADSET.once, rows: HEADSET.bands("eq", [1, -3, 0, 0, 0, 0, 0, 0, 0, 6], 6, "", ["31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"], 1) }] }) },
     { id: "hsbarx", name: "Razer Barracuda X (2022)", model: "Headset with a USB dongle", brand: "Razer", cls: "headphones", dongle: true, tone: "#44c553",
       parts: HEADSET.one(73, { charging: false }),
       page: () => ({ note: HEADSET.untried.replace("It is read once a minute.", "It is read every five minutes and when you open this page."), groups: [
