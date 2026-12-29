@@ -17,6 +17,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   down or lying still, and keeping the noise cancelling level. Only what the device itself lists is offered. Also as `dcx set <device> bose shortcut` and `bose other`. Not checked on a real device.
 - Bose QuietComfort Earbuds II, QuietComfort Ultra Earbuds (both generations), QuietComfort Earbuds (2020), Sport Earbuds, Ultra Open Earbuds and QuietComfort Headphones (2nd Gen): more can be changed, such as the equalizer, sidetone, auto pause, auto
   answer and voice prompts, once the device has answered for it. The app says what nobody is known to have tried. Not checked on a real device.
+- Sennheiser Momentum 4 and 5: sound mode, voice prompts, touch controls on and off, and the codec in use; on the Momentum 5 also immersive audio, head tracking and battery protection. Others
+  changed these on real ones; not checked by us.
+- Sennheiser Accentum, Accentum Plus, Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: sound mode, voice prompts, touch controls (not the Sport), low latency, battery protection, tap sensitivity
+  and the steps of the transparency level, each where the maker's app has it. The equalizer and bass boost of the Accentum, the Accentum True Wireless and the Momentum Sport, when their firmware answers for it. The
+  app says that nobody is known to have tried these. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 

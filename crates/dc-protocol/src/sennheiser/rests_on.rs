@@ -7,10 +7,10 @@
 //!
 //! One official source is enough (`docs/engineering-rules.md`, H2). A setting that a real device of the model was seen to take has
 //! its sources at its list in [`super::models`] instead. Not here, although the files have them: the transparency switch of
-//! the Accentum Plus (its dial does the same), the equalizers that depend on the firmware, and the touch lock, which a real
-//! Momentum Sport does otherwise.
+//! the Accentum Plus (its dial does the same), the touch lock of the Momentum Sport, which a real one
+//! does otherwise, aptX Lossless, the compatibility and the eco mode, which change the link itself.
 
-use super::messages::Switch;
+use super::messages::{Dial, Switch};
 use super::models::Feature;
 use crate::wire::{Basis, Source};
 
@@ -51,6 +51,31 @@ macro_rules! official {
     };
 }
 
+/// The same of Smart Control 4.9.3: `$line` is where `hellzyeahh/earshot`'s notes (MIT) have it.
+macro_rules! noted {
+    ($model:literal, $file:literal, $feature:expr, $command:literal, $property:literal, $line:literal) => {
+        Rests {
+            model: $model,
+            feature: $feature,
+            command: $command,
+            on: Basis::Official {
+                app: "Sennheiser Smart Control 4.9.3",
+                place: concat!($file, ", ", $property),
+                read_in: Source::Command {
+                    name: $property,
+                    id: $command,
+                    url: concat!(
+                        "https://github.com/hellzyeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/",
+                        "docs/research/research_notes/Top%20brand%20headset%20protocols/sennheiser.md#L",
+                        $line
+                    ),
+                    date: "2026-12-29",
+                },
+            },
+        }
+    };
+}
+
 const NOISE: Feature = Feature::NoiseCancelling;
 const TRANSPARENCY: Feature = Feature::Switch(Switch::Transparency);
 const PAUSE: Feature = Feature::Switch(Switch::PauseInTransparency);
@@ -60,6 +85,15 @@ const ANSWER: Feature = Feature::Switch(Switch::AutoAnswer);
 const COMFORT: Feature = Feature::Switch(Switch::ComfortCall);
 const POWER_OFF: Feature = Feature::PowerOff;
 const SIDETONE: Feature = Feature::Sidetone;
+const LEVEL: Feature = Feature::TransparencyLevel(Dial::Transparency);
+const SOUND: Feature = Feature::SoundMode;
+const PROMPTS: Feature = Feature::Prompts;
+const TAP: Feature = Feature::TapSensitivity;
+const EQUALIZER: Feature = Feature::Equalizer;
+const BASS: Feature = Feature::Switch(Switch::BassBoost);
+const TOUCH: Feature = Feature::Switch(Switch::Touch);
+const LATENCY: Feature = Feature::Switch(Switch::LowLatency);
+const PROTECTION: Feature = Feature::Switch(Switch::BatteryProtection);
 
 /// The rows.
 #[rustfmt::skip]
@@ -98,6 +132,40 @@ pub const RESTS_ON: &[Rests] = &[
     official!("MSPORT1", "msport1.json", ANSWER, 0x080A, "Setting_AutoCall", "803"),
     official!("MSPORT1", "msport1.json", SIDETONE, 0x0805, "SidetoneState", "809"),
     official!("MSPORT1", "msport1.json", POWER_OFF, 0x0600, "Config_SetTimer", "818"),
+    noted!("ACAEBT", "ac1.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("ACAEBT", "ac1.json", EQUALIZER, 0x1001, "user-eq-2, SET slider", "456"),
+    noted!("ACAEBT", "ac1.json", BASS, 0x1008, "user-eq-2, SET sub-mode", "458"),
+    noted!("ACAEBT", "ac1.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("ACAEBT", "ac1.json", TOUCH, 0x1606, "Touch controls off", "398"),
+    noted!("ACAEBT", "ac1.json", LATENCY, 0x0817, "Low-latency mode", "393"),
+    noted!("ACPAEBT", "acp1.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("ACPAEBT", "acp1.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("ACPAEBT", "acp1.json", TOUCH, 0x1606, "Touch controls off", "398"),
+    noted!("ATW1", "atw1.json", LEVEL, 0x1802, "Transparent hearing level (TW)", "377"),
+    noted!("ATW1", "atw1.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("ATW1", "atw1.json", EQUALIZER, 0x1001, "user-eq-2, SET slider", "456"),
+    noted!("ATW1", "atw1.json", BASS, 0x1008, "user-eq-2, SET sub-mode", "458"),
+    noted!("ATW1", "atw1.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("ATW1", "atw1.json", TOUCH, 0x1606, "Touch controls off", "398"),
+    noted!("ATW1", "atw1.json", LATENCY, 0x0817, "Low-latency mode", "393"),
+    noted!("ATW1", "atw1.json", PROTECTION, 0x060A, "Battery protection", "397"),
+    noted!("MTW3", "tw3.json", LEVEL, 0x1802, "Transparent hearing level (TW)", "377"),
+    noted!("MTW3", "tw3.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("MTW3", "tw3.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("MTW3", "tw3.json", TOUCH, 0x1606, "Touch controls off", "398"),
+    noted!("MTW3", "tw3.json", LATENCY, 0x0817, "Low-latency mode", "393"),
+    noted!("MTW4", "tw4.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("MTW4", "tw4.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("MTW4", "tw4.json", TOUCH, 0x1606, "Touch controls off", "398"),
+    noted!("MTW4", "tw4.json", LATENCY, 0x0817, "Low-latency mode", "393"),
+    noted!("MTW4", "tw4.json", PROTECTION, 0x060A, "Battery protection", "397"),
+    noted!("MSPORT1", "msport1.json", LEVEL, 0x1802, "Transparent hearing level (TW)", "377"),
+    noted!("MSPORT1", "msport1.json", SOUND, 0x0803, "Sound mode", "390"),
+    noted!("MSPORT1", "msport1.json", EQUALIZER, 0x1001, "user-eq-2, SET slider", "456"),
+    noted!("MSPORT1", "msport1.json", BASS, 0x1008, "user-eq-2, SET sub-mode", "458"),
+    noted!("MSPORT1", "msport1.json", PROMPTS, 0x0801, "Prompt mode", "388"),
+    noted!("MSPORT1", "msport1.json", PROTECTION, 0x060A, "Battery protection", "397"),
+    noted!("MSPORT1", "msport1.json", TAP, 0x2600, "Tap sensitivity", "400"),
 ];
 
 #[cfg(test)]

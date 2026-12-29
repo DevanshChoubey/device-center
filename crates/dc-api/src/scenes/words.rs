@@ -143,6 +143,17 @@ fn gains(all: impl IntoIterator<Item = i8>) -> String {
     all.into_iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
+/// Decibels, from a gain in tenths.
+fn tenths(gain: i8) -> String {
+    let sign = match gain {
+        ..0 => "-",
+        0 => "",
+        1.. => "+",
+    };
+    let all = gain.unsigned_abs();
+    format!("{sign}{}.{}", all / 10, all % 10)
+}
+
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
@@ -436,17 +447,24 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         SennheiserSetting::Switch(Switch::Transparency, on) => of(TRANSPARENCY, on_off(on)),
         SennheiserSetting::Switch(Switch::BassBoost, on) => of("Bass boost", on_off(on)),
         SennheiserSetting::TransparencyLevel(l) => of("Transparency level", l.to_string()),
-        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), gains([gain])),
+        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), tenths(gain)),
         SennheiserSetting::Switch(
             Switch::PauseInTransparency
             | Switch::OnHead
             | Switch::SmartPause
             | Switch::AutoAnswer
-            | Switch::ComfortCall,
+            | Switch::ComfortCall
+            | Switch::Touch
+            | Switch::BatteryProtection
+            | Switch::LowLatency
+            | Switch::Immersive
+            | Switch::HeadTracking,
             _,
         )
         | SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }

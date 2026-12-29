@@ -19,6 +19,9 @@ pub const SENNHEISER_UUID: Uuid128 = Uuid128([
     0xa2, 0x12, 0x9f, 0xf3, 0x08, 0x1b, 0x4c, 0x45, 0x8a, 0xfe, 0x46, 0x9d, 0x9c, 0x48, 0x42, 0xec,
 ]);
 
+/// The transparency levels of a model with [`SennheiserModel::level_steps`]: low, middle and high.
+pub const LEVEL_STEPS: [u8; 3] = [1, 50, 100];
+
 /// How a model reports its batteries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Body {
@@ -51,6 +54,12 @@ pub enum Feature {
     Equalizer,
     /// The phones and computers the device is paired with.
     PairedDevices,
+    /// What the device says and plays by itself.
+    Prompts,
+    /// How light a tap may be.
+    TapSensitivity,
+    /// The codec in use.
+    Codec,
 }
 
 impl Feature {
@@ -68,6 +77,9 @@ impl Feature {
             Self::SoundMode => "sound mode",
             Self::Equalizer => "equalizer",
             Self::PairedDevices => "list of paired devices",
+            Self::Prompts => "voice prompts",
+            Self::TapSensitivity => "tap sensitivity",
+            Self::Codec => "codec",
         }
     }
 }
@@ -125,6 +137,22 @@ impl SennheiserModel {
             && self.reads(Feature::Switch(Switch::Transparency))
     }
 
+    /// Whether its equalizer is there only on newer firmware, so that it is asked how it is built first (`1000`), and
+    /// nothing of the equalizer is read or changed without an answer this app knows. The older one has the same
+    /// numbers for other things (earshot 2da98aa `sennheiser.md` L451, L472-L480: from 3.16.4 on the Accentum and the Momentum
+    /// Sport, 5.0.26 on the Accentum True Wireless).
+    #[must_use]
+    pub fn asks_for_equalizer(&self) -> bool {
+        ["ACAEBT", "ATW1", "MSPORT1"].contains(&self.id)
+    }
+
+    /// Whether its transparency level has the three steps of [`LEVEL_STEPS`] alone: the maker's app sets no other (earshot
+    /// 2da98aa `sennheiser.md` L377). A real Momentum True Wireless 4 took every level.
+    #[must_use]
+    pub fn level_steps(&self) -> bool {
+        ["ATW1", "MTW3", "MSPORT1"].contains(&self.id)
+    }
+
     /// Whether a source names the middle of its noise level "neutral", neither noise cancelling nor
     /// transparency: the Momentum 5 (Asfax03L/momentum-5-control docs/COMPATIBILITE.en.md L32 at
     /// ec29ea8) and the Accentum Plus (Mefgner README.md L205). No source does for the Momentum 4 or
@@ -139,54 +167,13 @@ impl SennheiserModel {
     #[must_use]
     pub fn not_tried(&self) -> &'static [&'static str] {
         match self.id {
-            "M4AEBT" => &["sidetone"],
-            "ACAEBT" => &[
-                "on-head detection",
-                "auto answer",
-                "comfort call",
-                "sidetone",
-                "auto power off",
-            ],
-            "ACPAEBT" => &[
-                "pause in transparency",
-                "equalizer",
-                "on-head detection",
-                "smart pause",
-                "auto answer",
-                "comfort call",
-                "sidetone",
-                "auto power off",
-            ],
-            "ATW1" => &[
-                "noise cancelling",
-                "transparency",
-                "pause in transparency",
-                "smart pause",
-                "auto answer",
-                "sidetone",
-                "auto power off",
-            ],
-            "MTW3" => &[
-                "noise cancelling",
-                "transparency",
-                "pause in transparency",
-                "smart pause",
-                "auto answer",
-                "auto power off",
-            ],
-            "MTW4" => &[
-                "pause in transparency",
-                "smart pause",
-                "auto answer",
-                "sidetone",
-            ],
-            "MSPORT1" => &[
-                "pause in transparency",
-                "smart pause",
-                "auto answer",
-                "sidetone",
-                "auto power off",
-            ],
+            "M4AEBT" => NOT_TRIED_M4,
+            "ACAEBT" => NOT_TRIED_ACCENTUM,
+            "ACPAEBT" => NOT_TRIED_ACCENTUM_PLUS,
+            "ATW1" => NOT_TRIED_ACCENTUM_TW,
+            "MTW3" => NOT_TRIED_TW3,
+            "MTW4" => NOT_TRIED_TW4,
+            "MSPORT1" => NOT_TRIED_SPORT,
             _ => &[],
         }
     }
@@ -204,10 +191,97 @@ impl SennheiserModel {
             | Feature::Sidetone
             | Feature::SoundMode
             | Feature::Equalizer
-            | Feature::PairedDevices => None,
+            | Feature::PairedDevices
+            | Feature::Prompts
+            | Feature::TapSensitivity
+            | Feature::Codec => None,
         })
     }
 }
+
+// See `SennheiserModel::not_tried`.
+const NOT_TRIED_M4: &[&str] = &["sidetone"];
+const NOT_TRIED_ACCENTUM: &[&str] = &[
+    "on-head detection",
+    "auto answer",
+    "comfort call",
+    "sidetone",
+    "auto power off",
+    "sound mode",
+    "equalizer",
+    "bass boost",
+    "voice prompts",
+    "touch controls",
+    "low latency",
+];
+const NOT_TRIED_ACCENTUM_PLUS: &[&str] = &[
+    "pause in transparency",
+    "equalizer",
+    "on-head detection",
+    "smart pause",
+    "auto answer",
+    "comfort call",
+    "sidetone",
+    "auto power off",
+    "sound mode",
+    "voice prompts",
+    "touch controls",
+];
+const NOT_TRIED_ACCENTUM_TW: &[&str] = &[
+    "noise cancelling",
+    "transparency",
+    "pause in transparency",
+    "smart pause",
+    "auto answer",
+    "sidetone",
+    "auto power off",
+    "transparency level",
+    "sound mode",
+    "equalizer",
+    "bass boost",
+    "voice prompts",
+    "touch controls",
+    "low latency",
+    "battery protection",
+];
+const NOT_TRIED_TW3: &[&str] = &[
+    "noise cancelling",
+    "transparency",
+    "pause in transparency",
+    "smart pause",
+    "auto answer",
+    "auto power off",
+    "transparency level",
+    "sound mode",
+    "voice prompts",
+    "touch controls",
+    "low latency",
+];
+const NOT_TRIED_TW4: &[&str] = &[
+    "pause in transparency",
+    "smart pause",
+    "auto answer",
+    "sidetone",
+    "sound mode",
+    "voice prompts",
+    "touch controls",
+    "low latency",
+    "battery protection",
+];
+const NOT_TRIED_SPORT: &[&str] = &[
+    "pause in transparency",
+    "smart pause",
+    "auto answer",
+    "sidetone",
+    "auto power off",
+    "transparency level",
+    "sound mode",
+    "equalizer",
+    "bass boost",
+    "voice prompts",
+    "battery protection",
+    "tap sensitivity",
+];
 
 const fn switch(switch: Switch) -> Feature {
     Feature::Switch(switch)
@@ -229,6 +303,9 @@ const MOMENTUM_4: &[Feature] = &[
     Feature::PowerOff,
     Feature::Sidetone,
     Feature::Equalizer,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
 ];
 /// Read 2026-12-25 for the equalizer, eight bands, on two real ones (`guard::setting_allowed`); the curve is known from the
 /// reports, because every capture of `1003` holds zeros. Read 2026-12-26: sidetone, 0 to 4, on two real ones
@@ -251,6 +328,11 @@ const MOMENTUM_5: &[Feature] = &[
     Feature::Sidetone,
     Feature::SoundMode,
     Feature::Equalizer,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::BatteryProtection),
+    switch(Switch::Immersive),
+    switch(Switch::HeadTracking),
 ];
 /// No source shows the transparency switch on the HDB 630. Its equalizer, read 2026-12-25: jeffsmith82/sennheiser-controls
 /// 6a16264 `core/src/gaia.rs` L312-L350 (a capture of the vendor's app and its own writes, with a report after each) and
@@ -281,6 +363,29 @@ const ACCENTUM: &[Feature] = &[
     switch(Switch::ComfortCall),
     Feature::PowerOff,
     Feature::Sidetone,
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+];
+const ACCENTUM_READ: &[Feature] = &[
+    Feature::NoiseCancelling,
+    switch(Switch::Transparency),
+    switch(Switch::PauseInTransparency),
+    switch(Switch::OnHead),
+    switch(Switch::AutoAnswer),
+    switch(Switch::ComfortCall),
+    Feature::PowerOff,
+    Feature::Sidetone,
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    Feature::Codec,
 ];
 /// The last two, read 2026-12-25: Cat-Ling/accentum-plus-linux ef78125 `accentum_plus/transport.py` L618-L621,
 /// `tests/test_protocol.py` L58-L71 (answers of a real one: `00 03 84`, and a curve that is not flat) and the vendor's file for the model
@@ -299,6 +404,27 @@ const ACCENTUM_PLUS: &[Feature] = &[
     switch(Switch::AutoAnswer),
     switch(Switch::ComfortCall),
     Feature::Equalizer,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+];
+const ACCENTUM_PLUS_READ: &[Feature] = &[
+    Feature::NoiseCancelling,
+    Feature::Adaptive,
+    Feature::TransparencyLevel(Dial::NoiseControl),
+    switch(Switch::BassBoost),
+    Feature::PowerOff,
+    Feature::Sidetone,
+    switch(Switch::PauseInTransparency),
+    switch(Switch::OnHead),
+    switch(Switch::SmartPause),
+    switch(Switch::AutoAnswer),
+    switch(Switch::ComfortCall),
+    Feature::Equalizer,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    Feature::Codec,
 ];
 /// Read 2026-12-25: fagostini/Budkeeper 11046fc `docs/SPEC.md` L138, L155, L268-L269 (a real one, 3.18.51: read back and
 /// listened to) and the vendor's file for the model (PairFree, as above, `devices.json` L798-L812).
@@ -311,8 +437,14 @@ const MOMENTUM_SPORT: &[Feature] = &[
     switch(Switch::AutoAnswer),
     Feature::PowerOff,
     Feature::Sidetone,
+    Feature::TransparencyLevel(Dial::Transparency),
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::BatteryProtection),
+    Feature::TapSensitivity,
 ];
-/// Both sources set the level to 1, 50 or 100 only, and this app has a dial, so it is only shown.
 const MOMENTUM_SPORT_READ: &[Feature] = &[
     Feature::NoiseCancelling,
     Feature::AntiWind,
@@ -323,6 +455,13 @@ const MOMENTUM_SPORT_READ: &[Feature] = &[
     switch(Switch::AutoAnswer),
     Feature::PowerOff,
     Feature::Sidetone,
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::BatteryProtection),
+    Feature::TapSensitivity,
+    Feature::Codec,
 ];
 const MOMENTUM_TW4: &[Feature] = &[
     Feature::NoiseCancelling,
@@ -338,6 +477,11 @@ const MOMENTUM_TW4: &[Feature] = &[
     // Read 2026-12-25: gabors0/smartcontrol-linux 786b396 `docs/PROTOCOL.md` L31-L32, L64 (a real one: the change, and the report with
     // every band) and the vendor's file for the model from firmware 5.0.0 (PairFree 629c134 `devices.json` L1087).
     Feature::Equalizer,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    switch(Switch::BatteryProtection),
 ];
 const MOMENTUM_4_READ: &[Feature] = &[
     Feature::NoiseCancelling,
@@ -355,6 +499,10 @@ const MOMENTUM_4_READ: &[Feature] = &[
     Feature::Sidetone,
     Feature::Equalizer,
     Feature::PairedDevices,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    Feature::Codec,
 ];
 const MOMENTUM_5_READ: &[Feature] = &[
     Feature::NoiseCancelling,
@@ -373,6 +521,12 @@ const MOMENTUM_5_READ: &[Feature] = &[
     Feature::SoundMode,
     Feature::Equalizer,
     Feature::PairedDevices,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::BatteryProtection),
+    switch(Switch::Immersive),
+    switch(Switch::HeadTracking),
+    Feature::Codec,
 ];
 const HDB_630_READ: &[Feature] = &[
     Feature::NoiseCancelling,
@@ -403,6 +557,12 @@ const MOMENTUM_TW4_READ: &[Feature] = &[
     switch(Switch::SmartPause),
     switch(Switch::AutoAnswer),
     Feature::Equalizer,
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    switch(Switch::BatteryProtection),
+    Feature::Codec,
 ];
 
 /// From the maker's file for the model alone, as every setting without a source at the lists here: `rests_on::RESTS_ON`.
@@ -414,6 +574,32 @@ const ACCENTUM_TW: &[Feature] = &[
     switch(Switch::AutoAnswer),
     Feature::PowerOff,
     Feature::Sidetone,
+    Feature::TransparencyLevel(Dial::Transparency),
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    switch(Switch::BatteryProtection),
+];
+const ACCENTUM_TW_READ: &[Feature] = &[
+    Feature::NoiseCancelling,
+    switch(Switch::Transparency),
+    switch(Switch::PauseInTransparency),
+    switch(Switch::SmartPause),
+    switch(Switch::AutoAnswer),
+    Feature::PowerOff,
+    Feature::Sidetone,
+    Feature::TransparencyLevel(Dial::Transparency),
+    Feature::SoundMode,
+    Feature::Equalizer,
+    switch(Switch::BassBoost),
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    switch(Switch::BatteryProtection),
+    Feature::Codec,
 ];
 /// The same; its file has no sidetone.
 const MOMENTUM_TW3: &[Feature] = &[
@@ -423,6 +609,25 @@ const MOMENTUM_TW3: &[Feature] = &[
     switch(Switch::SmartPause),
     switch(Switch::AutoAnswer),
     Feature::PowerOff,
+    Feature::TransparencyLevel(Dial::Transparency),
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+];
+const MOMENTUM_TW3_READ: &[Feature] = &[
+    Feature::NoiseCancelling,
+    switch(Switch::Transparency),
+    switch(Switch::PauseInTransparency),
+    switch(Switch::SmartPause),
+    switch(Switch::AutoAnswer),
+    Feature::PowerOff,
+    Feature::TransparencyLevel(Dial::Transparency),
+    Feature::SoundMode,
+    Feature::Prompts,
+    switch(Switch::Touch),
+    switch(Switch::LowLatency),
+    Feature::Codec,
 ];
 
 /// Every model this app knows. A model with nothing readable only reports its batteries.
@@ -444,11 +649,11 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         id: "ACAEBT",
         body: Body::Headband,
         noise_control: false,
-        readable: ACCENTUM,
+        readable: ACCENTUM_READ,
         changeable: ACCENTUM,
         anti_wind_auto: false,
-        eq_bands: 0,
-        eq_by_report: false,
+        eq_bands: 5,
+        eq_by_report: true,
         sidetone_max: 2,
     },
     SennheiserModel {
@@ -456,7 +661,7 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         id: "ACPAEBT",
         body: Body::Headband,
         noise_control: false,
-        readable: ACCENTUM_PLUS,
+        readable: ACCENTUM_PLUS_READ,
         changeable: ACCENTUM_PLUS,
         anti_wind_auto: false,
         eq_bands: 5,
@@ -468,11 +673,11 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         id: "ATW1",
         body: Body::Earbuds,
         noise_control: false,
-        readable: ACCENTUM_TW,
+        readable: ACCENTUM_TW_READ,
         changeable: ACCENTUM_TW,
         anti_wind_auto: false,
-        eq_bands: 0,
-        eq_by_report: false,
+        eq_bands: 5,
+        eq_by_report: true,
         sidetone_max: 2,
     },
     SennheiserModel {
@@ -480,7 +685,7 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         id: "MTW3",
         body: Body::Earbuds,
         noise_control: false,
-        readable: MOMENTUM_TW3,
+        readable: MOMENTUM_TW3_READ,
         changeable: MOMENTUM_TW3,
         anti_wind_auto: false,
         eq_bands: 0,
@@ -531,8 +736,8 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         readable: MOMENTUM_SPORT_READ,
         changeable: MOMENTUM_SPORT,
         anti_wind_auto: false,
-        eq_bands: 0,
-        eq_by_report: false,
+        eq_bands: 5,
+        eq_by_report: true,
         sidetone_max: 2,
     },
 ];
@@ -689,12 +894,18 @@ mod tests {
     fn settings_without_evidence_stay_off() {
         let model = |id: &str| SENNHEISER_MODELS.iter().find(|m| m.id == id).unwrap();
         for id in ["ATW1", "MTW3"] {
-            assert!(!model(id).reads(Feature::AntiWind) && !model(id).reads(Feature::Equalizer));
+            assert!(!model(id).reads(Feature::AntiWind));
         }
         let sound = SENNHEISER_MODELS
             .iter()
             .filter(|m| m.reads(Feature::SoundMode));
-        assert_eq!(sound.map(|m| m.id).collect::<Vec<_>>(), ["M5AEBT"]);
+        // All but the HDB 630, which no reading of the maker's app has (`rests_on`, 2026-12-29).
+        assert_eq!(
+            sound.map(|m| m.id).collect::<Vec<_>>(),
+            [
+                "M4AEBT", "ACAEBT", "ACPAEBT", "ATW1", "MTW3", "MTW4", "M5AEBT", "MSPORT1"
+            ]
+        );
         let bands: Vec<_> = SENNHEISER_MODELS
             .iter()
             .filter(|m| m.reads(Feature::Equalizer))
@@ -704,14 +915,33 @@ mod tests {
             bands,
             [
                 ("M4AEBT", 5, false),
+                ("ACAEBT", 5, true),
                 ("ACPAEBT", 5, false),
+                ("ATW1", 5, true),
                 ("MTW4", 5, true),
                 ("M5AEBT", 8, true),
                 ("HDBT", 5, true),
+                ("MSPORT1", 5, true),
             ]
         );
+        // The three opened on 2026-12-29 answer `1000` first; the Momentum True Wireless 3 has only the older equalizer.
+        let asks = SENNHEISER_MODELS.iter().filter(|m| m.asks_for_equalizer());
+        assert_eq!(
+            asks.map(|m| m.id).collect::<Vec<_>>(),
+            ["ACAEBT", "ATW1", "MSPORT1"]
+        );
+        // A real Momentum Sport locks its touch controls otherwise than the maker's app says.
+        let touch = Feature::Switch(Switch::Touch);
+        assert!(!model("MSPORT1").reads(touch) && !model("HDBT").reads(touch));
+        // The maker's app hides low latency there, and one owner's program never sends it.
+        let latency = Feature::Switch(Switch::LowLatency);
+        for id in ["M4AEBT", "M5AEBT", "ACPAEBT", "MSPORT1"] {
+            assert!(!model(id).reads(latency), "{id}");
+        }
         let sport = model("MSPORT1");
-        assert!(!sport.changes(Feature::TransparencyLevel(Dial::Transparency)));
+        assert!(
+            sport.changes(Feature::TransparencyLevel(Dial::Transparency)) && sport.level_steps()
+        );
         assert!(!sport.reads(Feature::Adaptive) && !sport.anti_wind_auto);
         assert!(!model("HDBT").reads(Feature::Switch(Switch::Transparency)));
         let on_head = Feature::Switch(Switch::OnHead);

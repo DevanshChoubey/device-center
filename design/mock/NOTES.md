@@ -1084,7 +1084,13 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 | A model without settings | "Settings are not confirmed on the {model} yet, so Device Center only shows its battery."; "Change them in the Sennheiser app." |
 | Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
 
-The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.
+The list of phones and computers uses the words of the approved Connection page.
+
+Added 2026-12-29, on the same kinds of rows (scenes `senn-sport` and `senn-5`): "Sound mode" (as on the Momentum 5 since 2026-12-26), "Immersive audio" ("Sound comes
+from around you"), "Head tracking" ("Immersive audio stays in its place when you turn your head"), "Low latency" ("Less delay between picture and sound"),
+"Codec" (shown), "Voice prompts" (Off, Tones, Voice and tones; "What you hear when something changes"), "Touch controls" ("Off, taps do nothing"), "Tap sensitivity"
+(High, Medium, Low; "High takes a light tap"), "Battery protection" ("The battery charges more slowly and not to the full, so that it lasts longer"), and
+"Transparency level" as Low, Medium, High on the models with three steps. A sound mode this app does not set is "A mode of the Sennheiser app".
 
 ## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
 

@@ -469,7 +469,23 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         sound_mode,
         equalizer,
         paired_devices,
+        touch_controls,
+        battery_protection,
+        low_latency,
+        immersive_audio,
+        head_tracking,
+        voice_prompts,
+        tap_sensitivity,
+        codec,
     } = r;
+    one(touch_controls, reason);
+    one(battery_protection, reason);
+    one(low_latency, reason);
+    one(immersive_audio, reason);
+    one(head_tracking, reason);
+    one(voice_prompts, reason);
+    one(tap_sensitivity, reason);
+    one(codec, reason);
     one(noise_cancelling, reason);
     one(adaptive, reason);
     one(anti_wind, reason);

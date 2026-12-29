@@ -342,7 +342,10 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&h.sidetone)
         || waiting(&h.sound_mode)
         || waiting(&h.equalizer)
-        || waiting(&h.paired_devices))
+        || waiting(&h.paired_devices)
+        || waiting(&h.voice_prompts)
+        || waiting(&h.tap_sensitivity)
+        || waiting(&h.codec))
 }
 
 /// Whether a connected Jabra device has reported every setting its model has on this link (a
@@ -484,6 +487,8 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.auto_power_off)
             || pending(&h.sidetone)
             || pending(&h.sound_mode)
+            || pending(&h.voice_prompts)
+            || pending(&h.tap_sensitivity)
             || pending(&h.equalizer)
     })
 }
@@ -801,6 +806,14 @@ mod tests {
             sound_mode: no(),
             equalizer: no(),
             paired_devices: no(),
+            touch_controls: no(),
+            battery_protection: no(),
+            low_latency: no(),
+            immersive_audio: no(),
+            head_tracking: no(),
+            voice_prompts: no(),
+            tap_sensitivity: no(),
+            codec: Reading::Error(ReadError::NotConnected),
         };
         s.sennheiser = Some(readings.clone());
         assert!(!write_pending(&s));

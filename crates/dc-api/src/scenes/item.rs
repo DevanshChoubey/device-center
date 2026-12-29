@@ -468,10 +468,17 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
             | Switch::OnHead
             | Switch::SmartPause
             | Switch::AutoAnswer
-            | Switch::ComfortCall => false,
+            | Switch::ComfortCall
+            | Switch::Touch
+            | Switch::BatteryProtection
+            | Switch::LowLatency
+            | Switch::Immersive
+            | Switch::HeadTracking => false,
         },
         SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::SoundMode(_) => false,
     }
 }

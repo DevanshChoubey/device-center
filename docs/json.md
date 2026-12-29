@@ -558,14 +558,20 @@ object, its fields are listed. A setting the model does not have is `unsupported
 
 | Name | Value |
 | --- | --- |
-| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
+| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (the True Wireless models, the Momentum Sport and the Accentum Wireless; left out on the others) |
 | `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
 | `anti_wind` | `off`, `max`, `auto` |
 | `transparency`, `pause_in_transparency` | On or off |
 | `transparency_level` | 0 to 100 |
 | `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
 | `auto_power_off` | `off`, or `{"after_minutes": n}` |
-| `equalizer` | The gain of each of the five bands, lowest first, in tenths of a decibel (Momentum 4 Wireless only) |
+| `sidetone` | 0 (off) to 4 |
+| `sound_mode` | `off`, `equalizer`, `speech-clarity`, `personal` (a mode of the maker's app) |
+| `equalizer` | The gain of each of the five bands (eight on the Momentum 5), lowest first, in tenths of a decibel |
+| `touch_controls`, `battery_protection`, `low_latency`, `immersive_audio`, `head_tracking` | On or off |
+| `voice_prompts` | `off`, `tones`, `voice` |
+| `tap_sensitivity` | `high`, `medium`, `low` |
+| `codec_in_use` | The name of the codec when it was asked, such as `aptX HD`; `None` while no sound is sent |
 
 What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
 

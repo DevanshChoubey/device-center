@@ -4,6 +4,7 @@
 //! derived-doc: docs/sennheiser-id-audit.md, "Models", which names a source per model.
 
 use dc_api::SettingsSupport;
+use dc_api::sennheiser::Codec;
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Timestamp, WriteState};
 
 use super::*;
@@ -59,6 +60,14 @@ fn none(why: &ReadError) -> SennheiserReadings {
         sound_mode: e(why),
         equalizer: e(why),
         paired_devices: e(why),
+        touch_controls: e(why),
+        battery_protection: e(why),
+        low_latency: e(why),
+        immersive_audio: e(why),
+        head_tracking: e(why),
+        voice_prompts: e(why),
+        tap_sensitivity: e(why),
+        codec: e(why),
     }
 }
 
@@ -78,7 +87,7 @@ fn all() -> SennheiserReadings {
         bass_boost: live(false),
         auto_power_off: live(PowerOff::Minutes15),
         sidetone: live(1),
-        sound_mode: no(),
+        sound_mode: live(SoundMode::Equalizer),
         equalizer: live(vec![20, 0, -5, 0, 15]),
         paired_devices: value(vec![
             SennheiserHost {
@@ -90,6 +99,14 @@ fn all() -> SennheiserReadings {
                 connected: false,
             },
         ]),
+        touch_controls: live(true),
+        battery_protection: no(),
+        low_latency: no(),
+        immersive_audio: no(),
+        head_tracking: no(),
+        voice_prompts: live(Prompts::Voice),
+        tap_sensitivity: no(),
+        codec: value(Codec::AptXHd),
     }
 }
 
@@ -243,12 +260,14 @@ fn a_momentum_4_has_every_setting() {
             (
                 "Sound",
                 vec![
+                    "Sound mode",
                     "Bass boost",
                     "Equalizer band 1 (lowest)",
                     "Equalizer band 2",
                     "Equalizer band 3",
                     "Equalizer band 4",
                     "Equalizer band 5 (highest)",
+                    "Codec",
                 ]
             ),
             (
@@ -259,6 +278,8 @@ fn a_momentum_4_has_every_setting() {
                     "Auto answer",
                     "Comfort call",
                     "Sidetone",
+                    "Voice prompts",
+                    "Touch controls",
                     "Auto power off",
                 ]
             ),
@@ -273,7 +294,8 @@ fn a_momentum_4_has_every_setting() {
     );
     assert_eq!(g[1].note.as_deref(), Some(EQ_NOTE));
     assert_eq!(g[3].note.as_deref(), Some(NOTE));
-    for r in g.iter().take(3).flat_map(|g| &g.rows) {
+    let set = |r: &&Row| title(r) != "Codec";
+    for r in g.iter().take(3).flat_map(|g| &g.rows).filter(set) {
         assert!(usable(r), "{}", title(r));
     }
 }
@@ -420,6 +442,8 @@ fn a_true_wireless_4_shows_what_it_cannot_change() {
     h.comfort_call = no();
     h.equalizer = no();
     h.paired_devices = no();
+    h.low_latency = live(false);
+    h.battery_protection = live(true);
     let (g, note) = groups(&device("Momentum True Wireless 4", h));
     let names: Vec<&str> = g.iter().flat_map(|g| titles(&g.rows)).collect();
     assert_eq!(
@@ -430,18 +454,25 @@ fn a_true_wireless_4_shows_what_it_cannot_change() {
             "Transparency",
             "Transparency level",
             "Anti-wind",
+            "Sound mode",
             "Bass boost",
+            "Low latency",
+            "Codec",
             "In-ear detection",
             "Smart pause",
             "Auto answer",
             "Sidetone",
+            "Voice prompts",
+            "Touch controls",
             "Auto power off",
+            "Battery protection",
         ]
     );
     assert_eq!(
         note,
         "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: \
-         pause in transparency, smart pause, auto answer, sidetone. A change counts only when the earbuds confirm it."
+         pause in transparency, smart pause, auto answer, sidetone, sound mode, voice prompts, touch controls, \
+         low latency, battery protection. A change counts only when the earbuds confirm it."
     );
     let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
     assert_eq!(
@@ -537,6 +568,61 @@ fn a_sound_mode_is_chosen_or_kept() {
             .as_deref()
             .is_some_and(|s| s.contains("Sennheiser app first"))
     );
+}
+
+// `senn-sport`. provenance: derived-doc, the maker's app as `dc_protocol::sennheiser::rests_on` names it: three steps of the
+// level, and three of the taps.
+#[test]
+fn a_momentum_sport_has_steps_for_its_level_and_taps() {
+    let mut h = all();
+    h.transparency_level = live(50);
+    h.tap_sensitivity = live(TapSensitivity::Medium);
+    let page = rows(&device("Momentum Sport", h.clone()));
+    let level = choice(&page, "Transparency level");
+    assert_eq!(labels(level), ["Low", "Medium", "High"]);
+    assert!(level.options[1].on && level.enabled);
+    assert_eq!(
+        level.write(2),
+        Some(set(SennheiserSetting::TransparencyLevel(100)))
+    );
+    let taps = choice(&page, "Tap sensitivity");
+    assert_eq!(labels(taps), ["High", "Medium", "Low"]);
+    assert_eq!(
+        taps.write(0),
+        Some(set(SennheiserSetting::TapSensitivity(TapSensitivity::High)))
+    );
+    // A level that is no step is not called one.
+    h.transparency_level = live(30);
+    let page = rows(&device("Momentum Sport", h));
+    let level = choice(&page, "Transparency level");
+    assert!(level.options.iter().all(|o| !o.on));
+}
+
+// `senn-5`: immersive audio, head tracking and battery protection, and no codec while nothing plays.
+#[test]
+fn a_momentum_5_has_immersive_audio() {
+    let mut h = all();
+    h.immersive_audio = live(true);
+    h.head_tracking = live(false);
+    h.battery_protection = live(true);
+    h.codec = value(Codec::None);
+    let page = rows(&device("Momentum 5 Wireless", h));
+    for (name, which, on) in [
+        ("Immersive audio", Switch::Immersive, true),
+        ("Head tracking", Switch::HeadTracking, false),
+        ("Battery protection", Switch::BatteryProtection, true),
+        ("Touch controls", Switch::Touch, true),
+    ] {
+        let row = switch_row(&page, name);
+        assert_eq!((row.on, row.enabled), (on, true), "{name}");
+        assert_eq!(
+            row.write(),
+            Some(set(SennheiserSetting::Switch(which, !on)))
+        );
+    }
+    assert_eq!(shown(&page, "Codec").0.as_deref(), Some("None"));
+    let prompts = choice(&page, "Voice prompts");
+    assert_eq!(labels(prompts), ["Off", "Tones", "Voice and tones"]);
 }
 
 // `senn-none`. No model is left without settings (the two here had none until 2026-12-26), so each is drawn as if it had.

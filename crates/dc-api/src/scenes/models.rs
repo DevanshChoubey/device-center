@@ -28,7 +28,7 @@ use crate::input_devices::{
 };
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
-use crate::sennheiser::SennheiserSetting;
+use crate::sennheiser::{EQ_LIMIT, SennheiserSetting};
 use crate::soundcore::{EQ_RANGE_DB, SoundcoreSetting};
 use crate::{GalaxySetting, Setting};
 
@@ -149,7 +149,9 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Oppo(OppoSetting::BassLevel(l)) => within(&[*l], 10),
         Setting::Sennheiser(SennheiserSetting::TransparencyLevel(l)) => *l <= 100,
         Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain }) => {
-            *band < 5 && within(&[*gain], 6)
+            let bands = SENNHEISER_MODELS.iter().map(|m| m.eq_bands).max();
+            bands.is_some_and(|n| usize::from(*band) < n)
+                && within(&[*gain], EQ_LIMIT.unsigned_abs())
         }
         // The others are named values; a type refuses a name it does not have.
         Setting::EqPreset(_)

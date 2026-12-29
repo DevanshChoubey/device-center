@@ -331,11 +331,13 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
-| Equalizer and presets [SE3] | high | partly: bands on five models, no presets; `protocol/sennheiser/messages.rs` | device | the Accentum and Momentum Sport: one source for a form we can confirm |
+| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 has an older form |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
-| Touch controls (not verified) | medium | no; `api/sennheiser.rs` | device | not built |
+| Touch controls on and off | medium | yes, but the HDB 630 and the Momentum Sport; `protocol/sennheiser/rests_on.rs` | device | choosing what a tap does: which taps a model takes is not in a source we could read |
+| Voice prompts, sound mode, low latency, battery protection, tap sensitivity, codec | low | yes, by model; `protocol/sennheiser/rests_on.rs` | device | |
+| Immersive audio, head tracking | medium | yes, Momentum 5; `protocol/sennheiser/models.rs` | device | room effect not built |
 | Auto answer, smart pause, power-off time, comfort call, sidetone [SE1: auto answer] | low | yes, by model; `api/sennheiser.rs` | device | |
 
 ### Soundcore
@@ -569,8 +571,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Any change; for the others all but the noise mode | Jabra Elite 7 Active; Elite Active 75t, Evolve2 55 | (a) one source names the model | the usual recording | the same |
 | Anything | Jabra, 27 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
 | Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
-| Equalizer | Sennheiser Momentum Sport | (f) read back only with `1002`, which changes older firmware | a real one that sends `1082` after a change | `sennheiser/models.rs` |
-| Equalizer, bass boost | Sennheiser Accentum | (b) an older form of the equalizer; the maker's file has no bass boost | the usual recording | the same |
 | The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |
 | Any change | Soundcore P40i, P31i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |

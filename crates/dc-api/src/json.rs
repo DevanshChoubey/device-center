@@ -296,6 +296,8 @@ words! {
     Level {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
+    crate::sennheiser::Prompts { Off: "off", Tones: "tones", Voice: "voice" };
+    crate::sennheiser::TapSensitivity { High: "high", Medium: "medium", Low: "low" };
     crate::sennheiser::NoiseMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
     };
@@ -1014,6 +1016,14 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
         reading(&h.sidetone, |w| written(w, |v| json!(v))),
     );
     r.setting("sound_mode", &h.sound_mode);
+    r.setting("touch_controls", &h.touch_controls);
+    r.setting("battery_protection", &h.battery_protection);
+    r.setting("low_latency", &h.low_latency);
+    r.setting("immersive_audio", &h.immersive_audio);
+    r.setting("head_tracking", &h.head_tracking);
+    r.setting("voice_prompts", &h.voice_prompts);
+    r.setting("tap_sensitivity", &h.tap_sensitivity);
+    r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(
         "equalizer",
@@ -1029,6 +1039,12 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("game_mode", &v.game_mode);
     r.setting("wear_detection", &v.wear_detection);
     r.value("wear", &v.places);
+}
+
+impl Json for crate::sennheiser::Codec {
+    fn json(&self) -> Value {
+        json!(self.name())
+    }
 }
 
 impl Json for crate::vivo::Places {
