@@ -1,5 +1,5 @@
 //! A picture on the small screen of a keyboard, for a while: 128 by 40 dots, each on or off. Only some Apex keyboards of `SteelSeries` on their cable
-//! ([`super::steelseries::screen`]).
+//! (`steelseries/screen.rs`).
 //!
 //! Nothing is stored, and no question tells what the screen shows, so a picture is only ever "sent" (rule H2, "Send"). Two of these keyboards say
 //! that they gave their own screen back.
