@@ -216,7 +216,7 @@ macro_rules! file {
     };
 }
 
-/// The two Momentum True Wireless and the Accentum True Wireless, without the lock.
+/// The Momentum True Wireless 3: without the lock.
 const TRUE_WIRELESS: &[(TapAction, &[Tap])] = &[
     (TapAction::PlayPause, TAPS),
     (TapAction::Next, TAPS),
