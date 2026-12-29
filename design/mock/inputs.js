@@ -439,5 +439,5 @@ const INP = (() => {
   Object.assign(scenes, UNB.scenes(sc), MAG.scenes(sc, F6), ACC.scenes(sc));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
-  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
+  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes, kit: () => ({ board, rowsOf, partsOf }) };
 })();

@@ -2135,6 +2135,30 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
+## A picture on the keyboard's screen (proposed 2026-12-29, not approved yet)
+
+`ready.js`, group "Mice and keyboards: a picture on the screen", scenes `scr-*`. For the Apex keyboards with a screen that Device Center knows by cable: 1640, 1610 and 1614 (`61`, back with `69`), 1628 and 1642 (`1F 81`, back with `1F 82`).
+
+- **Nothing is stored.** The command that stores a picture (`38 83`) is not used. The stored picture stays and comes back.
+- **"Send" page:** the keyboard never says what its screen shows, so the page says "Sent at", never "Shown". Giving the screen back is confirmed on the 1628, whose answer is known; on the others the page says that it is not told.
+- **A time limit, 10 minutes at first:** such a screen can keep a mark of a picture that stays for hours (steelmc, `apex-oled/README.md`). It is also given back when Device Center is closed. After a crash the page says that a picture may still be there.
+- **The picture** is read on this computer, made to fit in black and white, and shown as it will look. Its file is not kept.
+
+## Ready sets for games (proposed 2026-12-29, not approved yet)
+
+`ready.js`, group "Mice and keyboards: ready sets for games", scenes `rdy-*`. A page of its own, reached from the page about depth, only where Device Center can change depth.
+
+| Set | What it changes | Why (our own reasoning; nobody measured it) |
+|---|---|---|
+| Quick steps | W A S D: 0.8 mm; rapid trigger, 0.3 mm down and up | early, but not at a resting finger; you stop when you begin to let go |
+| On the beat | D F J K: 1.0 mm; rapid trigger, 0.5 mm down and up | all four alike, and ready again without letting go all the way |
+| No slips | every key but Fn: 2.6 mm; rapid trigger off | a key that is only touched does nothing |
+
+- **Named as ours, not the maker's,** on the list and under each set. No set uses "Last key wins", which some games forbid.
+- **Shown first:** the drawing has the depth that each key will have, and the rows what it has now. Nothing is sent before "Use it".
+- **"Put back what was there before"** gives every key what it had before the set, not the original of the keyboard, also after single keys were changed since. It is saved on this computer before the first change. A second set on top of the first keeps the first saved values.
+- **Left out by name:** rapid trigger where Device Center cannot change it. A number that a keyboard does not have goes to the next deeper one it has, and the page shows that one. "Not for every key" as on the page of several keys.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
