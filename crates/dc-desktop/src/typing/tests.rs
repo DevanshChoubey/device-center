@@ -310,3 +310,46 @@ fn the_pointer_has_a_leave_of_its_own() {
     // The most of it is far from the longest that an action may take.
     assert!(AFTER_CLICK.saturating_mul(MOST_TIMES.into()) < LONGEST);
 }
+
+/// A clock that breaks at its first rest, which is while a key or button is down.
+struct Breaks;
+
+impl Clock for Breaks {
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    #[expect(clippy::panic, reason = "what the test is about")]
+    fn sleep(&self, _: Duration) {
+        panic!("made up");
+    }
+}
+
+#[test]
+fn a_crash_in_the_middle_lets_the_button_and_the_key_go() {
+    for (job, last) in [(clicks(2), "-Click(Left)"), (text("ab"), "-a")] {
+        let mut hands = Fake::default();
+        let plays = std::panic::AssertUnwindSafe(|| {
+            play_by(&Breaks, &mut hands, &job, &Stop::default(), &quiet)
+        });
+        assert!(std::panic::catch_unwind(plays).is_err());
+        assert_eq!(hands.log.len(), 2);
+        assert_eq!(hands.log[1], last);
+    }
+}
+
+#[test]
+fn a_stop_in_the_middle_of_a_click_lets_the_button_go() {
+    for n in 1..=3 {
+        let stop = Stop::default();
+        // Asked while the button is down.
+        let mut hands = Fake {
+            stop_after: Some((n, stop.clone())),
+            ..Fake::default()
+        };
+        let played = play(&mut hands, &clicks(20), &stop, &quiet);
+        assert_eq!(played, Ok(Played { done: n, of: 20 }));
+        let count = |sign| hands.log.iter().filter(|l| l.starts_with(sign)).count();
+        assert_eq!((count('+'), count('-')), (n, n));
+    }
+}

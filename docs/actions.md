@@ -63,8 +63,8 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
 
 ## The mouse
 
-"Use the mouse" (approved 2026-12-29) goes through the same player as keys (`dc-desktop/src/typing.rs`): it waits until Shift, Ctrl, Alt and the logo key are let go, every button is let go also after "Stop"
-or a failure, and only one action is done at a time. At most 20 clicks or steps of the wheel, and 2,000 each way for a move (`dc-core/src/pointer.rs`). It is about this computer only: what the
+"Use the mouse" (approved 2026-12-29) goes through the same player as keys (`dc-desktop/src/typing.rs`): it waits until Shift, Ctrl, Alt and the logo key are let go, every button is let go also after "Stop",
+a failure, the end of the app or a crash of the thread that plays (`Pressed`), and only one action is done at a time. A button is down for 10 ms; only a program that the system kills in just that moment can leave it so. At most 20 clicks or steps of the wheel, and 2,000 each way for a move (`dc-core/src/pointer.rs`). It is about this computer only: what the
 buttons of a device do is never written by it. A file with such an action has version 2, so that an older Device Center says that it is too new.
 
 - **Wayland:** its own leave, with its own token (`pointer-leave`), asked only when an action uses the mouse. It is asked together with the keyboard, because only that says whether Ctrl is held. Not tried on a desktop.

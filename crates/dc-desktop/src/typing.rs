@@ -302,13 +302,8 @@ fn play_by<H: Hands>(
             if at.saturating_sub(began) >= HARD_END {
                 return Err(TypeError::Hung(played));
             }
-            let down = hands.down(stroke);
-            if down.is_ok() {
-                // A stop waits these few milliseconds: the key goes up in any case.
-                clock.sleep(DOWN);
-            }
-            let up = hands.up(stroke);
-            down.and(up)?;
+            // A stop waits these few milliseconds: the key goes up in any case.
+            Pressed::press(hands, stroke, clock)?;
             played.done = played.done.saturating_add(1);
             if !rest(clock, *wait, stop) {
                 return Ok(played);
@@ -322,6 +317,44 @@ fn play_by<H: Hands>(
         }
     }
     Ok(played)
+}
+
+/// A key or button that is down. It goes up when this ends, also when the thread breaks in between.
+struct Pressed<'a, H: Hands> {
+    hands: &'a mut H,
+    stroke: &'a H::Stroke,
+    down: bool,
+}
+
+impl<'a, H: Hands> Pressed<'a, H> {
+    /// Presses `stroke`, and lets it go after a moment.
+    fn press(hands: &'a mut H, stroke: &'a H::Stroke, clock: &dyn Clock) -> Result<(), TypeError> {
+        // Before it is pressed: what the system did with one that failed is not known.
+        let mut pressed = Self {
+            hands,
+            stroke,
+            down: true,
+        };
+        let down = pressed.hands.down(stroke);
+        if down.is_ok() {
+            clock.sleep(DOWN);
+        }
+        down.and(pressed.let_go())
+    }
+
+    fn let_go(&mut self) -> Result<(), TypeError> {
+        self.down = false;
+        self.hands.up(self.stroke)
+    }
+}
+
+impl<H: Hands> Drop for Pressed<'_, H> {
+    fn drop(&mut self) {
+        if self.down {
+            // The thread breaks: nobody is there to hear how this went.
+            let _up = self.let_go();
+        }
+    }
 }
 
 /// Waits until the person holds nothing that would change the keys. Whether to go on.
