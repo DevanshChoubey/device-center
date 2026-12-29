@@ -845,3 +845,31 @@ async fn a_qcy_characteristic_that_does_not_answer_is_no_value() {
     assert!(e.set(tap, Choice::Next).await.is_err());
     e.check();
 }
+
+/// A gesture that the earbuds refuse, or whose characteristic does not answer, is not confirmed: only the table read back counts,
+/// and the old action stays.
+#[tokio::test(start_paused = true)]
+async fn a_qcy_gesture_that_is_refused_is_not_confirmed() {
+    let old = "in 0d 14 01 06 02 05 03 01 04 01 05 02 06 03 07 00 08 00 00 00 00 00";
+    for answer in [Some(old), None] {
+        let mut lines = vec![(200, "out 0d 02 01 01")];
+        for at in [1200, 4200, 7200] {
+            lines.push((at, "out 0d 00"));
+            lines.extend(answer.map(|line| (at + 10, line)));
+        }
+        let e = connect("QCY MeloBuds Pro", &after(MELOBUDS_PRO, &lines)).await;
+        let tap = What::Key(Key {
+            side: Side::Left,
+            press: Press::Single,
+        });
+        assert_eq!(e.set(tap, Choice::PlayPause).await, NOT_CONFIRMED);
+        assert_eq!(
+            e.value(tap),
+            Some(WriteState::NotConfirmed {
+                requested: Choice::PlayPause,
+                last_confirmed: Choice::VolumeDown,
+            })
+        );
+        e.check();
+    }
+}

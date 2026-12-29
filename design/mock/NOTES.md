@@ -904,7 +904,7 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
 - **Edifier NeoBuds Pro 3** (`edifier-adaptive`; 2026-12-29): the six chips of `edifier-six` with "Adaptive" in place of "Light" ("Adaptive noise cancelling" in a sentence), and the usual line that nobody is known to have
-  tried it. Nothing else is new. Shown to the coordinator with the next push.
+  tried it. Nothing else is new. Approved 2026-12-29 by the coordinator, under the owner's delegation.
 - **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
   the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
   value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
@@ -1166,7 +1166,7 @@ detection" with "The earbuds pause the music when you take one out"; "Left earbu
 which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
 detection, read only). The names of modes, levels and presets are Huawei's own.
 
-**HONOR Earbuds 3 Pro** (approved 2026-12-29 by the coordinator, under the owner's delegation, on a description; the pictures are to be looked at before the merge). Scenes `huawei-honor-3` (and `-off`, `-wait`,
+**HONOR Earbuds 3 Pro** (approved 2026-12-29 by the coordinator, under the owner's delegation, with the pictures `huawei_honor_3`). Scenes `huawei-honor-3` (and `-off`, `-wait`,
 `-failed`, `-unrec`). New on the page, all of kinds that other pages have: "AI awareness" with "The earbuds go to awareness while you speak"; "Goes back after" with "5 seconds", "10 seconds" and "30 seconds", greyed with
 "Available while AI awareness is on." while it is off; the group "Gestures" with "Double tap, left", "Double tap, right" ("Play or pause", "Next track", "Previous track", "Voice assistant", "Nothing"; only what the earbuds
 list), "Press and hold" ("Noise control", "Nothing") and "Noise modes to step through" ("Noise cancelling, awareness and off", "Noise cancelling and awareness", "Noise cancelling and off", "Awareness and off": always at

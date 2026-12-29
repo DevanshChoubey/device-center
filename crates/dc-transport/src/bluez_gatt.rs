@@ -37,7 +37,7 @@ use std::time::Duration;
 use bluer::gatt::WriteOp;
 use bluer::gatt::remote::{Characteristic, CharacteristicWriteRequest};
 use bluer::{Adapter, AdapterEvent, Address, Device, DiscoveryFilter, DiscoveryTransport, Uuid};
-use dc_protocol::address::{AddressClaim, Aside, AsideAsk};
+use dc_protocol::address::{AddressClaim, Aside, AsideAsk, Route, route};
 use dc_protocol::model::Uuid128;
 use futures_util::stream::{self, SelectAll, StreamExt};
 use tokio::sync::mpsc;
@@ -189,6 +189,7 @@ pub(crate) async fn open(
         Written {
             write: found.write,
             op_type,
+            listed: target.asides,
             asides: found.asides,
         },
         from_host,
@@ -414,25 +415,32 @@ async fn subscribe(asides: &[(Aside, Characteristic)]) -> SelectAll<Told> {
 struct Written {
     write: Characteristic,
     op_type: WriteOp,
+    /// All that the model can have.
+    listed: &'static [Aside],
+    /// Those of them that the device has.
     asides: Vec<(Aside, Characteristic)>,
 }
 
 impl Written {
-    /// Sends `chunk`: to a characteristic of its own when it is for one, else to the link's. The answer of a read comes back.
+    /// Sends `chunk` where [`route`] says. What is for a characteristic that the device does not have is dropped. The answer of
+    /// a read comes back.
     ///
     /// # Errors
     /// The link's characteristic did not take it.
     async fn send(&self, chunk: &[u8]) -> bluer::Result<Option<Vec<u8>>> {
-        let own = self
-            .asides
-            .iter()
-            .find_map(|(aside, c)| Some((aside, c, aside.asked(chunk)?)));
-        let Some((aside, c, ask)) = own else {
-            let request = CharacteristicWriteRequest {
-                op_type: self.op_type,
-                ..CharacteristicWriteRequest::default()
-            };
-            return self.write.write_ext(chunk, &request).await.map(|()| None);
+        let (aside, ask) = match route(self.listed, chunk) {
+            Route::Aside(aside, ask) => (aside, ask),
+            Route::Nowhere => return Ok(None),
+            Route::Link => {
+                let request = CharacteristicWriteRequest {
+                    op_type: self.op_type,
+                    ..CharacteristicWriteRequest::default()
+                };
+                return self.write.write_ext(chunk, &request).await.map(|()| None);
+            }
+        };
+        let Some((_, c)) = self.asides.iter().find(|(have, _)| *have == aside) else {
+            return Ok(None);
         };
         // A device that refuses or does not answer leaves the question open; the session says so.
         let value = timeout(ASIDE_LIMIT, async {

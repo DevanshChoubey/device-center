@@ -72,6 +72,29 @@ pub enum AsideAsk<'a> {
     Write(&'a [u8]),
 }
 
+/// Where a chunk that is to be sent goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route<'a> {
+    /// To this characteristic of its own. A device that does not have it gets nothing.
+    Aside(Aside, AsideAsk<'a>),
+    /// To the link's own characteristic.
+    Link,
+    /// Nowhere: it begins like one for an [`Aside`], and its length does not fit.
+    Nowhere,
+}
+
+/// Where `chunk` goes on a link whose model can have `asides`, whether the device has them or not.
+#[must_use]
+pub fn route<'a>(asides: &[Aside], chunk: &'a [u8]) -> Route<'a> {
+    let tag = chunk.first();
+    match asides.iter().find(|a| Some(&a.tag) == tag) {
+        None => Route::Link,
+        Some(aside) => aside
+            .asked(chunk)
+            .map_or(Route::Nowhere, |ask| Route::Aside(*aside, ask)),
+    }
+}
+
 impl Aside {
     /// What the link carries when this characteristic tells `value`; `None` for a value that is too long.
     #[must_use]
@@ -176,6 +199,40 @@ mod tests {
         assert_eq!(battery.asked(&[8, 2, 1, 7]), Some(AsideAsk::Write(&[1, 7])));
         for other in [&[0xFF, 3, 0xFE, 1, 9][..], &[8, 2, 1], &[8], &[], &[9, 0]] {
             assert_eq!(battery.asked(other), None, "{other:?}");
+        }
+    }
+
+    // Which of them the device really has does not matter here: what is meant for one must never reach the link's own
+    // characteristic, where the same bytes would be another message.
+    #[test]
+    fn a_chunk_for_a_characteristic_of_its_own_goes_there_or_nowhere() {
+        let aside = |tag| Aside {
+            uuid: Uuid128([tag; 16]),
+            tag,
+        };
+        let asides = [aside(7), aside(8), aside(0x0D)];
+        assert_eq!(
+            route(&asides, &[8, 0]),
+            Route::Aside(asides[1], AsideAsk::Read)
+        );
+        assert_eq!(
+            route(&asides, &[0x0D, 2, 1, 7]),
+            Route::Aside(asides[2], AsideAsk::Write(&[1, 7]))
+        );
+        for wrong in [
+            &[8][..],
+            &[8, 1],
+            &[0x0D, 2, 1],
+            &[0x0D, 2, 1, 7, 9],
+            &[7, 0, 0],
+        ] {
+            assert_eq!(route(&asides, wrong), Route::Nowhere, "{wrong:?}");
+        }
+        for item in [&[0xFF, 3, 0xFE, 1, 9][..], &[0xFF, 8], &[]] {
+            assert_eq!(route(&asides, item), Route::Link, "{item:?}");
+        }
+        for plain in [&[8, 0][..], &[7], &[0x0D, 2, 1, 7], &[0x0D, 9]] {
+            assert_eq!(route(&[], plain), Route::Link, "{plain:?}");
         }
     }
 }
