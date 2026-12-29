@@ -26,6 +26,13 @@ const CUT_OFF: &str = "A change of several keys was cut off, so what the keyboar
                        again, or put the originals back.";
 
 impl InputSnapshot {
+    /// One of the USB modes of the wired Wooting 60HE+. The firmware and current
+    /// jobs still determine whether a By depth change is available.
+    #[must_use]
+    pub fn is_wired_60he_plus(&self) -> bool {
+        self.by_cable && super::keys::wired_60he_plus(self.ids)
+    }
+
     pub(crate) fn is_wired_ironclaw(&self) -> bool {
         let (vendor, product) = self.ids;
         self.by_cable
@@ -214,8 +221,13 @@ impl InputSnapshot {
     #[must_use]
     pub fn jobs_not_tried(&self) -> Option<String> {
         let jobs = self.keys.as_ref()?.jobs;
-        (jobs.any() && jobs.not_tried)
-            .then(|| self.told("how second jobs of a key work on this model yet"))
+        (jobs.any() && jobs.not_tried).then(|| {
+            if jobs.by_depth.is_some() && self.is_wired_60he_plus() {
+                self.told("how second jobs of a key work on this model with Device Center yet")
+            } else {
+                self.told("how second jobs of a key work on this model yet")
+            }
+        })
     }
 
     /// The same for pairs of keys that count by letter.

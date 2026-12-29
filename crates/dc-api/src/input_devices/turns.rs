@@ -129,6 +129,15 @@ impl Shared {
         match self.turn_within(patience, TALKS) {
             Err(error)
                 if error == refused(NO_LOCK)
+                    && model.family == Family::Wooting
+                    && super::keys::wired_60he_plus((model.vendor, model.product)) =>
+            {
+                Err(refused(
+                    "Device Center could not lock input-devices.lock to read the keyboard safely",
+                ))
+            }
+            Err(error)
+                if error == refused(NO_LOCK)
                     && !dc_protocol::input::corsair::ironclaw::is_wired(model) =>
             {
                 Ok(Some(self.takes(None)))

@@ -28,6 +28,8 @@ const MAX_BYTES: u64 = 256 * 1024;
 const MAX_FILES: usize = 256;
 /// Beside what a copy has itself: when it was made, in milliseconds since 1970.
 const MADE: &str = "made";
+/// A check on the original and the last confirmed job list of this keyboard and profile.
+const JOBS: &str = "wooting_jobs";
 
 /// Why a copy could not be read or written. The reason is in the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,7 @@ impl From<std::io::Error> for Failure {
 pub(super) struct Kept {
     pub(super) backup: KeyBackup,
     pub(super) made: Option<Timestamp>,
+    pub(super) wooting_jobs: Option<[u8; 32]>,
 }
 
 /// The id and the profile in the name of a file.
@@ -86,10 +89,17 @@ impl Backups {
         let file: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| Failure::Unreadable)?;
         let made = file.get(MADE).and_then(serde_json::Value::as_i64);
+        // An illegible check is a damaged copy, never a legacy copy.
+        let wooting_jobs = file
+            .get(JOBS)
+            .map(serde::Deserialize::deserialize)
+            .transpose()
+            .map_err(|_| Failure::Unreadable)?;
         let backup: KeyBackup = serde_json::from_value(file).map_err(|_| Failure::Unreadable)?;
         if backup.profile() == profile {
             Ok(Some(Kept {
                 backup,
+                wooting_jobs,
                 made: made.map(Timestamp::from_millis),
             }))
         } else {
@@ -141,7 +151,14 @@ impl Backups {
             .filter(|other| backup.takes_keys_of(&other.backup))
             .map(|other| other.made)
             .next()?;
-        let kept = self.keep_first(id, Kept { backup, made });
+        let kept = self.keep_first(
+            id,
+            Kept {
+                backup,
+                made,
+                wooting_jobs: None,
+            },
+        );
         kept.inspect_err(|failure| tracing::warn!(?failure, "a copy of the keys was not made"))
             .ok()
     }
@@ -188,6 +205,12 @@ impl Backups {
         let mut file = serde_json::to_value(&kept.backup).map_err(failed)?;
         if let (Some(made), Some(file)) = (kept.made, file.as_object_mut()) {
             file.insert(MADE.to_owned(), made.as_millis().into());
+        }
+        if let (Some(check), Some(file)) = (kept.wooting_jobs, file.as_object_mut()) {
+            file.insert(
+                JOBS.to_owned(),
+                serde_json::to_value(check).map_err(failed)?,
+            );
         }
         let bytes = serde_json::to_vec(&file).map_err(failed)?;
         let written = create(&temp).and_then(|mut file| {

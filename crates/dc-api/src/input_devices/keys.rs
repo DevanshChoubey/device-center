@@ -34,6 +34,13 @@ use super::{
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
 
+mod wooting;
+
+/// The three USB modes of the same wired Wooting 60HE+ (`dc-protocol`, `input/wooting/deep.rs`).
+pub(super) fn wired_60he_plus(ids: (u16, u16)) -> bool {
+    matches!(ids, (0x31E3, 0x1320..=0x1322))
+}
+
 const NO_KEYS: &str = "Device Center does not know the keys of this model, or not by this way of \
                        connecting it";
 const NO_FOLDER: &str =
@@ -385,6 +392,24 @@ pub enum KeyRequest {
     Keep,
 }
 
+impl KeyRequest {
+    fn makes_copy(self) -> bool {
+        match self {
+            Self::One(_, KeyChange::Original)
+            | Self::Depth(_, DepthChange::Original)
+            | Self::Depths(_, DepthChange::Original)
+            | Self::PutAllBack => false,
+            Self::One(..)
+            | Self::Depth(..)
+            | Self::Depths(..)
+            | Self::Job(..)
+            | Self::Deeper(..)
+            | Self::Macro(_)
+            | Self::Keep => true,
+        }
+    }
+}
+
 /// A change of the keys that the device has not confirmed. [`InputKeys::map`] is still what it last said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyWrite {
@@ -417,6 +442,8 @@ pub enum KeyWrite {
 pub(super) struct KeysRead {
     profile: u8,
     at: Instant,
+    /// A complete profile to compare before replacing a Wooting job list.
+    wooting: Option<Arc<KeyReading>>,
 }
 
 impl InputKeys {
@@ -1385,7 +1412,15 @@ impl Desk<'_> {
                         break;
                     }
                     changes = changes.saturating_add(usize::from(changes_something(&next)));
-                    let stop = if in_a_round { &NEVER } else { self.stop() };
+                    // A Wooting round starts in next(): keep even the first store pause and
+                    // its check for unsolicited live keystrokes if shutdown races the send.
+                    let stop = if in_a_round
+                        || known.interface.model.family == Family::Wooting && dialog.is_in_a_round()
+                    {
+                        &NEVER
+                    } else {
+                        self.stop()
+                    };
                     match exchange(&mut *link, &next, stop) {
                         Ok(Some(report)) => hear(report, |r| dialog.answer(r)),
                         Ok(None) => {}
@@ -1515,7 +1550,16 @@ impl Desk<'_> {
             snapshot.free_our_buttons();
         }
         let at = Instant::now();
-        known.keys_read.insert(slot, KeysRead { profile, at });
+        let wooting =
+            (known.interface.model.family == Family::Wooting).then(|| Arc::new(reading.clone()));
+        known.keys_read.insert(
+            slot,
+            KeysRead {
+                profile,
+                at,
+                wooting,
+            },
+        );
     }
 
     /// The device could not be asked for its keys: what it said before is not current any more.
@@ -1622,6 +1666,7 @@ impl Desk<'_> {
         backup.mark_unknown(&own);
         let new = Kept {
             backup,
+            wooting_jobs: None,
             made: Some(self.clock.now()),
         };
         let first = backups.keep_first(id, new).map_err(not_kept)?;
@@ -1668,19 +1713,6 @@ impl Desk<'_> {
         backups: &Backups,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
-        let make = match requested {
-            KeyRequest::One(_, KeyChange::Original)
-            | KeyRequest::Depth(_, DepthChange::Original)
-            | KeyRequest::Depths(_, DepthChange::Original)
-            | KeyRequest::PutAllBack => false,
-            KeyRequest::One(..)
-            | KeyRequest::Depth(..)
-            | KeyRequest::Depths(..)
-            | KeyRequest::Job(..)
-            | KeyRequest::Deeper(..)
-            | KeyRequest::Macro(_)
-            | KeyRequest::Keep => true,
-        };
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
         }
@@ -1692,7 +1724,8 @@ impl Desk<'_> {
         {
             return end;
         }
-        let mut kept = self.backup(known, slot, id, backups, make)?;
+        let shown = wooting::shown(known, slot, requested)?;
+        let mut kept = self.backup(known, slot, id, backups, requested.makes_copy())?;
         let was_cut_off = kept.backup.is_cut_off();
         let (model, now) = (known.interface.model, self.clock.now());
         let dialog = match requested {
@@ -1717,10 +1750,25 @@ impl Desk<'_> {
             // Only what was read back goes on a button (`macros.rs`).
             KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
         };
-        let dialog = dialog.map_err(not_changed)?;
+        let mut dialog = dialog.map_err(not_changed)?;
+        let check = wooting::Check::prepare(
+            self,
+            known,
+            (slot, id),
+            requested,
+            shown.as_deref(),
+            &kept,
+            dialog.as_mut(),
+        )?;
         // It has the time of this change now, which must outlive this program.
         backups.update(id, &kept).map_err(not_kept)?;
         let end = self.run_keys(known, slot, (requested, dialog), backups, note);
+        if let Some(check) = check
+            && end == Ok(WriteOutcome::Confirmed)
+            && note.sent.is_some_and(|count| count > 0)
+        {
+            check.confirmed(self, known, slot, backups)?;
+        }
         if note.sent == Some(0) && !was_cut_off {
             round_ended(id, kept.backup.profile(), backups);
         }
@@ -1758,10 +1806,13 @@ impl Desk<'_> {
                 .is_some_and(|k| !k.changed_settings.is_empty())
         };
         let had = requested == KeyRequest::PutAllBack && others(known);
-        // The keyboard was read after the report that stores.
+        // A Wooting mismatch is observed before reloading RAM. Preserve the interrupted
+        // round until the keyboard also acknowledges the reload.
         if let KeyOutcome::Read(reading)
         | KeyOutcome::Confirmed(reading)
         | KeyOutcome::Differs(reading, _) = &heard.outcome
+            && !(known.interface.model.family == Family::Wooting
+                && matches!(heard.outcome, KeyOutcome::Differs(..)))
             && let Some(id) = known.snapshots.get(&slot).map(|s| s.peripheral.id)
         {
             round_ended(id, reading.map.profile, backups);
@@ -1807,6 +1858,7 @@ impl Desk<'_> {
             // What cannot go back because nobody knows it is no failure: the page says so. Everything else must be back.
             KeyOutcome::Differs(reading, places)
                 if requested == KeyRequest::PutAllBack
+                    && known.interface.model.family != Family::Wooting
                     && known.is_all_back(slot, reading, places, backups) =>
             {
                 self.keys_are(known, slot, reading, Some(backups), true);
@@ -1831,8 +1883,10 @@ impl Desk<'_> {
             }
             KeyOutcome::Refused(why) => {
                 ended(known, None);
-                if *why == NotChanged::OtherProfile {
-                    // What is shown is of a profile that is not in use any more.
+                if *why == NotChanged::OtherProfile
+                    || known.interface.model.family == Family::Wooting
+                {
+                    // A different profile or job list may now be in use.
                     known.keys_are_old(slot, self.clock.now());
                 }
                 Err(not_changed(*why))

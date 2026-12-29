@@ -469,6 +469,7 @@ fn a_first_copy_never_takes_the_place_of_another() {
     let other = backups::Kept {
         backup: other,
         made: None,
+        wooting_jobs: None,
     };
     let kept = backups.keep_first(r.id, other.clone()).unwrap();
     assert_ne!(kept, other);
