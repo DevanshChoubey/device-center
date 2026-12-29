@@ -2187,6 +2187,21 @@ Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the c
 - **"Dead zone at the top"** has a group of its own above the other one, "At the top", once the person has said yes (`in-depth-ends-top`): one key at a time, 0 to 1.0 mm, with rapid trigger and without.
 - **"Put the original back"** and "Put every original back" include all of them.
 
+## Ready sets for games (proposed 2026-12-29, not approved yet)
+
+`ready.js`, group "Mice and keyboards: ready sets for games", scenes `rdy-*`. A page of its own, reached from the page about depth, only where Device Center can change depth.
+
+| Set | What it changes | Why (our own reasoning; nobody measured it) |
+|---|---|---|
+| Quick steps | W A S D: 0.8 mm; rapid trigger, 0.3 mm down and up | early, but not at a resting finger; you stop when you begin to let go |
+| On the beat | D F J K: 1.0 mm; rapid trigger, 0.5 mm down and up | all four alike, and ready again without letting go all the way |
+| No slips | every key but Fn: 2.6 mm; rapid trigger off | a key that is only touched does nothing |
+
+- **Named as ours, not the maker's,** on the list and under each set. No set uses "Last key wins", which some games forbid.
+- **Shown first:** the drawing has the depth that each key will have, and the rows what it has now. Nothing is sent before "Use it".
+- **"Put back what was there before"** gives every key what it had before the set, not the original of the keyboard, also after single keys were changed since. It is saved on this computer before the first change. A second set on top of the first keeps the first saved values.
+- **Left out by name:** rapid trigger where Device Center cannot change it. A number that a keyboard does not have goes to the next deeper one it has, and the page shows that one. "Not for every key" as on the page of several keys.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.

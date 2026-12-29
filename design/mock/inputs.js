@@ -515,5 +515,5 @@ const INP = (() => {
       ["in-screen-" + state, ["Keyboard screen · " + state, sc(state === "ready" ? "inapexpro" : "inapex", { "in.screen": state })]]));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
-  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
+  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes, kit: () => ({ board, rowsOf, partsOf }) };
 })();
