@@ -64,6 +64,17 @@ const TRY = (() => {
       <p class="footnote">The old value is kept on this computer until the device says that it has it again. It was: ${T.old}.</p>`,
     other: () => start(false).replace("On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. Which of the two this model uses is not known for certain.", "The first number did not work. Now the other one is sent.")
   };
+  /* The number that says where a key counts as let go: one key, F, which the trial itself does not use. The same pages with these words. */
+  const LET = [["Try it: colour of the light", "Try it: number for letting go"], [T.old, "2.8 mm for F"],
+    ["No harm from it is known on this keyboard or one like it.", "Use the mouse for the buttons here."],
+    ["On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. Which of the two this model uses is not known for certain.", "The number says where a key counts as let go on its way up. The sources disagree on whether it counts from the top or from the bottom."],
+    ["All keys are to shine in one colour: blue, or red if they are blue already.", "F gets 1.0 mm. No other key changes. The key may repeat or stay pressed until the old value is back."],
+    ["You have 30 seconds. Without a yes", "You have 30 seconds, and need no key for it. Without a yes"],
+    ["Do all keys shine in one colour, blue or red, without changing?", "Did F go on typing until it was nearly all the way up?"],
+    ["The device says that it has the new value. Only you can see whether it does what it should.", "Open a place where you can type. Hold F all the way down until it repeats, then let it up slowly. If F stays pressed, choose No with the mouse, or wait."],
+    ["You can now choose a colour on the page of this keyboard.", "The number counts from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+  for (const k of ["start", "sending", "ask", "back", "no", "late", "yes", "stuck"]) pages["let" + k] = () => LET.reduce((s, [a, b]) => s.replaceAll(a, b), pages[k]()).replace(/<div class="group-title">Report[\s\S]*$/, "").replace(/<button class="btn[^"]*" data-fx="try:[^"]*">(Try the other number|Save report|Copy report)<\/button>/g, "").replaceAll('data-fx="try:sending:ask:', 'data-fx="try:letsending:letask:').replaceAll('data-fx="try:back:no:', 'data-fx="try:letback:letno:').replaceAll('data-fx="try::', 'data-fx="try::let');
+
   /* A trial that was cut off: on Home and on the page of the device, until it is settled. */
   const crash = () => ({
     crash: note("warn", `<b>A trial on MonsGeek M1 V5 TMR was not finished.</b> The colour of the light may still have the value that was tried. Put the old value back? <span class="try-acts">${go("crashback:row:", "Put it back", "small primary")}${go("row", "Leave it as it is", "small")}</span>`),
@@ -180,7 +191,7 @@ const TRY = (() => {
   const scenes = {
     "Try it": {
       "try-row": ["The row on the page of the keyboard", sc(KEYS, { try: "row", [KEYS + ".light.keys"]: "breathing/none/2" })], "try-start": ["Before it starts", t("start")], "try-none": ["No old value: nothing is tried", t("none")], "try-sending": ["Sending and asking", t("sending")],
-      "try-ask": ["Did it work?", t("ask")], "try-back": ["Putting it back", t("back")], "try-no": ["No: the old value is back", t("no")], "try-late": ["No answer in 30 seconds", t("late")], "try-other": ["The other number", t("other")],
+      "try-ask": ["Did it work?", t("ask")], "try-let": ["Letting go of a key: before it starts", t("letstart")], "try-let-ask": ["Letting go of a key: did it work?", t("letask")], "try-let-yes": ["Letting go of a key: yes", t("letyes")], "try-let-stuck": ["Letting go of a key: the old value is not back", t("letstuck")], "try-back": ["Putting it back", t("back")], "try-no": ["No: the old value is back", t("no")], "try-late": ["No answer in 30 seconds", t("late")], "try-other": ["The other number", t("other")],
       "try-nottaken": ["The keyboard did not take it", t("nottaken")], "try-stuck": ["The old value is not back yet", t("stuck")], "try-yes": ["Yes: open on this keyboard", t("yes")], "try-saved": ["The report is saved", t("saved")],
       "try-open": ["The setting is open", sc(KEYS, { try: "open", [KEYS + ".light.keys"]: "static/2f6bff/2" })], "try-closed": ["Closed again", sc(KEYS, { try: "close" })],
       "try-crash": ["After a crash: Home", sc(KEYS, { try: "crash" }, { view: "home" })], "try-crash-page": ["After a crash: the page of the keyboard", sc(KEYS, { try: "crash" })],
