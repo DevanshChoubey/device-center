@@ -82,9 +82,8 @@
         page: () => ({ groups: [
           { title: "Noise control", rows: [strip({ options: JBL_MODES, words: v => JBL_MODE[v] || v })] },
           { title: "Sound", rows: [sw("spatial", "Spatial audio", "off"), sw("voice", "VoiceAware", "off", "You hear your own voice in a call")] },
-          { title: "Controls", rows: [sw("ear", "In-ear detection", "on")] },
           { title: "Device", rows: [pick("prompts", "Voice prompts", "Voice", ["Voice", "Tones"]), pick("off", "Automatic power off", "After 30 min", ["Never", "After 30 min", "After 60 min", "After 120 min"])] }],
-          note: note("noise control, spatial audio, VoiceAware, voice prompts, in-ear detection, automatic power off") }) },
+          note: note("noise control, spatial audio, VoiceAware, voice prompts, automatic power off") }) },
       { id: "jbltune", name: "Alley Phones", model: "JBL Tune 770NC", brand: "JBL", cls: "headphones", tone: "#e0702f", parts: [{ key: "one", label: "Headphones", pct: 60 }], about: { firmware: "v2.3.0" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [strip({ value: "ambient", options: JBL_MODES, words: v => JBL_MODE[v] || v })] },

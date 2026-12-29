@@ -5,7 +5,8 @@
 //! others, in `data/jbl/reports`: a real Live Buds 3 (AB1577S), Tour Pro 3 (AB1585) and Wave Beam 2 (AB1562E) answered these questions, and
 //! the Wave Beam 2 took noise control in the form of its chip and dropped the link on that of the others.
 //!
-//! So the chip comes before anything else, and the model id before any setting. Two kinds of commands say only in their payload what they
+//! The question for the chip is the first of `AirohaConnector` and `AirohaDeviceConnector`, for every model whose class is one of `u3.airoha` or
+//! `LeaAhBaseControl`: the document names all eleven of ours (L771-L778, L833-L837). So the chip comes before anything else, and the model id before any setting. Two kinds of commands say only in their payload what they
 //! are about, the chip's list of settings and its stored keys; here each of those has a number of its own above [`OURS`].
 
 use dc_core::Part;
@@ -34,7 +35,6 @@ pub(super) const NOISE: u16 = 0x0901;
 const PROMPTS: u16 = 0xC009;
 const VOICE_AWARE: u16 = 0xC007;
 const AUTO_OFF: u16 = 0xC001;
-const WORN: u16 = 0xC002;
 pub(super) const SPATIAL: u16 = 0x0013;
 
 const KEY_CHIP: [u8; 2] = [0x02, 0x10];
@@ -98,7 +98,7 @@ pub(super) fn off_the_wire(command: u16, payload: &[u8]) -> Option<Frame> {
 pub(super) fn chip_name(data: &[u8]) -> Option<String> {
     let name = text(data)?;
     let fits = name.len() <= 40 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    (fits && (name.starts_with("AB1") || name.starts_with("MT2"))).then_some(name)
+    (fits && (name.starts_with("AB") || name.starts_with("MT"))).then_some(name)
 }
 
 /// The four digits of a product id at `at`.
@@ -184,11 +184,8 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
     let body = frame.payload.as_slice();
     match frame.command {
         CHIP => {
-            return chip_name(body)
-                .and_then(|name| form(&name))
-                .map(Heard::Form)
-                .into_iter()
-                .collect();
+            let name = chip_name(body);
+            return name.map(|n| Heard::Form(form(&n))).into_iter().collect();
         }
         MODEL => return model_id(body, 20).map(Heard::Model).into_iter().collect(),
         // A status, two bytes and a length before it.
@@ -223,7 +220,6 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
         (FIRMWARE, body) => return version(body).map(Heard::Version).into_iter().collect(),
         (PROMPTS, [language, ..]) => Heard::Setting(What::Prompts, *language),
         (VOICE_AWARE, [on, ..]) => Heard::Setting(What::VoiceAware, *on),
-        (WORN, [on, ..]) => Heard::Setting(What::InEar, *on),
         (SPATIAL, [on, _]) => Heard::Setting(What::SpatialAudio, *on),
         (AUTO_OFF, [0, 0, _, _, ..]) => Heard::Setting(What::AutoOff, 0),
         (AUTO_OFF, [1, 0, low, high, ..]) => {
@@ -329,7 +325,7 @@ pub(super) fn fits(protocol: Protocol, what: What, payload: &[u8]) -> bool {
         | (What::Noise, Protocol::JblAb1562, [0, 0x0B, 1] | [0, 0x0A, _, _, 1])
         | (What::AutoOff, _, [_, _, _, _])
         | (What::SpatialAudio, _, [_, _])
-        | (What::Prompts | What::VoiceAware | What::InEar, _, [_]) => true,
+        | (What::Prompts | What::VoiceAware, _, [_]) => true,
         (_, _, _) => false,
     }
 }

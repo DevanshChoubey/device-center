@@ -48,6 +48,9 @@ const FORGET: Duration = Duration::from_secs(30);
 const OTHER_MODEL: &str = "the earbuds report another model than their name says, so device-center reads only their batteries; if \
      you renamed them, give them their model name back";
 
+/// Why no setting is read from a device with another chip than its model is known to have, or with one whose commands nobody knows.
+const OTHER_CHIP: &str = "the device has a chip device-center does not know for this model, so it asks for nothing more and changes nothing";
+
 /// Drives one device over `link` until the link closes or [`SessionCommand::Close`] arrives (or every command sender is
 /// dropped). On return every value is stale.
 pub(crate) async fn run_earbuds(
@@ -428,15 +431,24 @@ impl Session {
         }
     }
 
-    /// The chip is known, which decides how the model is talked to. Nothing but the question for it was sent before.
-    fn in_form(&mut self, protocol: Protocol) {
-        let model = in_form(self.model, protocol);
-        if self.stage == Stage::Opening && model.protocol != self.model.protocol {
+    /// The chip is known, which decides how the model is talked to. Nothing but the question for it was sent before. The model and the chip
+    /// decide together: with another chip than the model's nothing else is asked for.
+    fn in_form(&mut self, protocol: Option<Protocol>) {
+        if self.stage != Stage::Opening || protocol == Some(self.model.protocol) {
+            return;
+        }
+        if let Some(model) = protocol.and_then(|p| in_form(self.model, p)) {
             self.model = model;
             for ask in opening(model) {
                 self.ask(ask);
             }
+            return;
         }
+        info!("no known chip of the model");
+        self.stage = Stage::OtherModel;
+        let model = self.model;
+        self.state
+            .send_modify(|s| settings_unsupported(s, model, OTHER_CHIP));
     }
 
     /// The earbuds told the code of a model.

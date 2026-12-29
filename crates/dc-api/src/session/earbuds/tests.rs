@@ -1148,10 +1148,8 @@ async fn a_jbl_with_airohas_chip_tells_it_first_and_takes_a_change() {
         (110, says(0x2C83, "00 07 00 00")),
         (110, ask(0x2C83, "09 00")),
         (120, says(0x2C83, "00 09 00 00")),
-        (120, ask(0x2C83, "02 00")),
-        (130, says(0x2C83, "00 02 00 01")),
-        (130, ask(0x2C83, "01 00")),
-        (140, says(0x2C83, "00 01 00 00 00 08 07 00 00 b0 04")),
+        (120, ask(0x2C83, "01 00")),
+        (130, says(0x2C83, "00 01 00 00 00 08 07 00 00 b0 04")),
         // the form of the later chips: no mode with off
         (200, ask(0x0E06, "00 0b")),
         (205, says(0x0E06, "00 0b")),
@@ -1193,12 +1191,22 @@ async fn a_jbl_of_another_model_or_chip_is_left_alone() {
     assert!(e.set(What::Noise, Choice::Off).await.is_err());
     e.check();
 
-    let mut lines = live_buds_3("20F1");
-    lines.truncate(1);
-    lines.push((10, race(0x5B, 0x0A00, &chip_key("AB1999"))));
-    let e = connect(LIVE_BUDS_3, &lines).await;
-    sleep(Duration::from_secs(5)).await;
-    assert_eq!(e.reading(What::Noise), Reading::Error(ReadError::NoReply));
-    assert!(e.set(What::Noise, Choice::Off).await.is_err());
-    e.check();
+    // A chip nobody knows; and on a Wave Beam 2, which has an AB1562E, the chip of others, whose noise control made a real one drop its link.
+    for (name, chip) in [
+        (LIVE_BUDS_3, "AB1999"),
+        (LIVE_BUDS_3, "AB1562E"),
+        ("JBL Wave Beam 2", "AB1585_Earbuds"),
+    ] {
+        let mut lines = live_buds_3("20F1");
+        lines.truncate(1);
+        lines.push((10, race(0x5B, 0x0A00, &chip_key(chip))));
+        let e = connect(name, &lines).await;
+        sleep(Duration::from_secs(5)).await;
+        assert!(matches!(
+            e.reading(What::Noise),
+            Reading::Unsupported { .. }
+        ));
+        assert!(e.set(What::Noise, Choice::Off).await.is_err());
+        e.check();
+    }
 }

@@ -152,7 +152,6 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::JblAb158, What::Noise, 0x0901, 0x0E06, 4),
     command(Protocol::JblAb158, What::Prompts, 0xC009, 0xC109, 1),
     command(Protocol::JblAb158, What::VoiceAware, 0xC007, 0xC107, 1),
-    command(Protocol::JblAb158, What::InEar, 0xC002, 0xC102, 1),
     command(Protocol::JblAb158, What::AutoOff, 0xC001, 0xC101, 4),
     command(Protocol::JblAb158, What::SpatialAudio, 0x0013, 0x0012, 2),
 ];
@@ -306,7 +305,7 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
         ),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => (
             "JBL Headphones 5.37.10 for Android",
-            "com.airoha.adapter.harman (AirohaDeviceStatusControl, AirohaAB1562DeviceStatusControl and its MmiStage classes) and RacePacket",
+            "AirohaConnector (which asks for the chip first), com.airoha.adapter.harman (AirohaDeviceStatusControl, AirohaAB1562DeviceStatusControl and its MmiStage classes) and RacePacket",
             pairfree!("docs/jbl/PROTOCOL.md"),
         ),
         Protocol::Soundpeats => (

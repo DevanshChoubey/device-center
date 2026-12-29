@@ -651,13 +651,17 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 - **Link:** a serial channel of the chip maker's, service `00000000-0000-0000-0099-AABBCCDDEEFF`, on Linux, Windows and macOS. A device that does not list it stays a Fast Pair device: an owner's Tune 770NC did not (PairFree issue 247).
 - **Frames:** `05 type length(2) command(2) payload`, the low byte first, as Technics.
 - **Order:** the name of the chip first (`0A00`, key 1002), then the product id in the place where that chip has it (key 1003 or F500; `1C09` on the AB1562), which must be the model's. Before both are known no setting is asked for, and with a chip that
-  nobody knows none ever.
+  nobody knows none ever. The question for the chip is the first of the app's own connector for every model with a class of `u3.airoha` or `LeaAhBaseControl`; PairFree names all eleven of these (L771-L778, L833-L837).
+- **Model and chip decide together.** Real ones have an AB1577S (Live Buds 3), an AB1585 (Tour Pro 3) and an AB1562E (Wave Beam 2): with another chip nothing is asked for and nothing changed. For the other eight neither the maker's list nor a report names
+  the chip; the app asks each device and uses the form of the chip it finds, and so do we.
+- **Harm seen, never sent:** noise control in the form of the later chips to a Wave Beam 2. No form of that model has it, and a test names it.
 - **Sent:** firmware 1C07, which earbud leads 0CD4, batteries 0CD6, case 000B; noise control 0901 (read) and 0E06, in the form of the chip; the chip's settings 2C83 (read) and 2C82: 9 voice prompts, 7 VoiceAware, and on the Live Buds 3 and Tour
-  Pro 3 2 in-ear detection and 1 automatic power off; spatial sound 0013 and 0012 on the Live Buds 3.
+  Pro 3 1 automatic power off; spatial sound 0013 and 0012 on the Live Buds 3.
 - **Closed:**
   - *Touch controls and the equalizer*: they are written to the keys that the chip stores (0A01, 0A0A), and passed on to the other earbud with 0D01. The same commands reach every other key of the chip. PairFree's list for these models has them under what it never sends by itself.
   - *Smart Audio & Video* (1101): the command is that of the keys, which also turns the device off and resets it.
   - *Adaptive noise cancelling* (0E17): the answer to a change looks like the answer to the question.
+  - *In-ear detection* (setting 2): the Live Buds 3 and Tour Pro 3 answer for it, but their files have no card of it.
   - *SafeSound, the sound limiter, Personi-Fi*: hearing. *Hi-Res, LE Audio*: they drop the link. *Finding the earbuds*: a sound in the ear.
 - **Not built yet:** balance and the levels of noise cancelling and Ambient Aware (sliders, which this page does not have).
 - **Left out:** the Quantum models (a dongle, and settings of their own), Club Pro+, Reflect Mini NC and Live Free NC+ (no file says what they have).
@@ -669,8 +673,8 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | JBL Tune 770NC | one | noise control, VoiceAware, voice prompts |
 | JBL Tune 775NC | one | noise control, VoiceAware, voice prompts |
 | JBL Tune 777NC | one | noise control, VoiceAware, voice prompts |
-| JBL Live Buds 3 | left, right, case | noise control, spatial audio, VoiceAware, voice prompts, in-ear detection, automatic power off |
-| JBL Tour Pro 3 | left, right, case | noise control, VoiceAware, voice prompts, in-ear detection, automatic power off |
+| JBL Live Buds 3 | left, right, case | noise control, spatial audio, VoiceAware, voice prompts, automatic power off |
+| JBL Tour Pro 3 | left, right, case | noise control, VoiceAware, voice prompts, automatic power off |
 | JBL Endurance Race 2 | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL Wave Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL Vibe Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |

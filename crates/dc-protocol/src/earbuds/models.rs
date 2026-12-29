@@ -156,20 +156,19 @@ pub fn model_by_name(name: &str) -> Option<&'static Model> {
 #[must_use]
 pub fn at_first(model: &'static Model) -> &'static Model {
     if model.maker == Maker::Jbl {
-        jbl::in_form(model, Protocol::JblChip)
+        jbl::in_form(model, Protocol::JblChip).unwrap_or(model)
     } else {
         model
     }
 }
 
-/// `model` with the commands of `protocol`, which its chip told; itself, if it has no such form.
+/// `model` with the commands of `protocol`, which its chip told. `None` when the maker's app, or a real one, does not have this model with such a chip:
+/// the two decide together.
 #[must_use]
-pub fn in_form(model: &'static Model, protocol: Protocol) -> &'static Model {
-    if model.maker == Maker::Jbl {
-        jbl::in_form(model, protocol)
-    } else {
-        model
-    }
+pub fn in_form(model: &'static Model, protocol: Protocol) -> Option<&'static Model> {
+    (model.maker == Maker::Jbl)
+        .then(|| jbl::in_form(model, protocol))
+        .flatten()
 }
 
 /// How a maker's earbuds are reached.

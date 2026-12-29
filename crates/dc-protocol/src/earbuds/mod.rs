@@ -170,8 +170,8 @@ pub enum Heard {
         /// 1 to 100, or `None` when it is not known.
         level: Option<u8>,
     },
-    /// The chip, which decides the commands: the model goes on in this form.
-    Form(Protocol),
+    /// The chip, which decides the commands: the model goes on in this form. `None` for a chip whose commands are not known.
+    Form(Option<Protocol>),
     /// The byte a setting has.
     Setting(What, u8),
     /// The question was understood and refused.

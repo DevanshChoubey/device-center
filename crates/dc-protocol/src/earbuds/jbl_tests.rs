@@ -17,7 +17,7 @@ use super::{Ask, Cell, Choice, Heard, Protocol, Side, What, batteries, heard, op
 const FORMS: [Protocol; 3] = [Protocol::JblAb155, Protocol::JblAb1562, Protocol::JblAb158];
 
 fn model(name: &str, protocol: Protocol) -> &'static Model {
-    in_form(model_by_name(name).unwrap(), protocol)
+    in_form(model_by_name(name).unwrap(), protocol).unwrap()
 }
 
 fn buds() -> &'static Model {
@@ -84,10 +84,17 @@ fn nothing_but_the_chip_is_asked_for_at_first() {
     ] {
         let len = u8::try_from(chip.len()).unwrap();
         let told = hex(&[&[len, 0], chip.as_bytes()].concat());
-        assert_eq!(says(first, 0x0A00, &told), [Heard::Form(form)], "{chip}");
+        assert_eq!(
+            says(first, 0x0A00, &told),
+            [Heard::Form(Some(form))],
+            "{chip}"
+        );
     }
     // A chip that nobody knows, and no answer about it.
-    assert_eq!(says(first, 0x0A00, "06 00 41 42 31 35 39 39"), []);
+    assert_eq!(
+        says(first, 0x0A00, "06 00 41 42 31 35 39 39"),
+        [Heard::Form(None)]
+    );
     assert_eq!(says(first, 0x0A00, "00 00"), []);
 }
 
@@ -125,7 +132,12 @@ fn the_questions_are_the_apps() {
 #[test]
 fn a_change_has_the_form_of_the_chip() {
     let to = |form, choice| {
-        let m = model("JBL Wave Beam 2", form);
+        let name = if form == Protocol::JblAb1562 {
+            "JBL Wave Beam 2"
+        } else {
+            "JBL Vibe Beam 2"
+        };
+        let m = model(name, form);
         hex(&change(m, What::Noise, choice, None, 0).unwrap())
     };
     for (form, choice, bytes) in [
@@ -166,10 +178,6 @@ fn a_change_has_the_form_of_the_chip() {
     assert_eq!(
         to(What::AutoOff, Choice::Never, None),
         Err(Refused::NotReadYet)
-    );
-    assert_eq!(
-        to(What::InEar, Choice::On, None).unwrap(),
-        "055a0500822c020001"
     );
     assert_eq!(
         to(What::Prompts, Choice::Tones, None).unwrap(),
@@ -229,7 +237,6 @@ fn real_earbuds_answers_read_as_their_owners_saw_them() {
             "00 07 00 00",
             vec![Heard::Setting(What::VoiceAware, 0)],
         ),
-        (0x2C83, "00 02 00 01", vec![Heard::Setting(What::InEar, 1)]),
         (
             0x2C83,
             "00 01 00 00 00 08 07 00 00 b0 04",
@@ -299,20 +306,18 @@ fn the_oldest_chip_has_other_numbers_for_the_outside_sound() {
     assert_eq!(odd, [Heard::Setting(What::Noise, 255)]);
 }
 
-/// Each setting is read and changed in the form of every chip that its model may have.
+/// Each setting is read and changed in the form of every chip that its model may have; the forms that are there are named here one by one.
 #[test]
-fn every_form_has_the_commands_of_what_it_offers() {
-    for m in all().filter(|m| m.maker == Maker::Jbl) {
+fn a_model_and_its_chip_decide_together() {
+    let mut pairs = Vec::new();
+    for listed in all().filter(|m| m.maker == Maker::Jbl) {
         for form in FORMS {
-            let m = in_form(m, form);
+            let Some(m) = in_form(listed, form) else {
+                continue;
+            };
             assert_eq!(m.protocol, form, "{}", m.name);
+            pairs.push((m.name, form));
             for offer in m.offers() {
-                let later = matches!(offer.what, What::InEar | What::AutoOff | What::SpatialAudio);
-                // Those three are on the later chips alone, and nobody has seen the two models that have them with another.
-                if later && form != Protocol::JblAb158 {
-                    assert!(question(form, offer.what).is_none());
-                    continue;
-                }
                 let read = question(form, offer.what).unwrap();
                 assert!(ask(m, &read, 0).is_ok());
                 for (choice, _) in offer.values {
@@ -326,6 +331,41 @@ fn every_form_has_the_commands_of_what_it_offers() {
             }
         }
     }
+    let of = |name| -> Vec<Protocol> {
+        let mine = pairs.iter().filter(|(n, _)| *n == name);
+        mine.map(|(_, form)| *form).collect()
+    };
+    // Real ones said which chip they have.
+    assert_eq!(of("JBL Live Buds 3"), [Protocol::JblAb158]);
+    assert_eq!(of("JBL Tour Pro 3"), [Protocol::JblAb158]);
+    assert_eq!(of("JBL Wave Beam 2"), [Protocol::JblAb1562]);
+    // For the others neither the maker's list nor a report names the chip: its app asks each device, and takes any of the three.
+    assert_eq!(pairs.len(), 3 + 8 * 3);
+}
+
+/// Harm that was seen: noise cancelling in the form of the later chips made a real Wave Beam 2 drop its link (PairFree 67877f47
+/// `docs/jbl/PROTOCOL.md` L869-L871 and `data/jbl/reports/20FE_Wave_Beam_2_0.23.1.txt`). No value of it can be built for that model in any way.
+#[test]
+fn a_wave_beam_2_never_gets_the_form_of_the_later_chips() {
+    let listed = model_by_name("JBL Wave Beam 2").unwrap();
+    assert_eq!(listed.protocol, Protocol::JblAb1562);
+    assert!(in_form(listed, Protocol::JblAb158).is_none());
+    assert!(in_form(listed, Protocol::JblAb155).is_none());
+    let harmful = [
+        "055a0600060e000a0100",
+        "055a0600060e000a0904",
+        "055a0600060e000a0a04",
+        "055a0400060e000b",
+    ];
+    for start in [listed, at_first(listed)] {
+        for (choice, _) in listed.offer(What::Noise).unwrap().values {
+            let bytes = change(start, What::Noise, *choice, Some(&[0; 9]), 0);
+            assert!(
+                !bytes.is_ok_and(|b| harmful.contains(&hex(&b).as_str())),
+                "{choice:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -335,7 +375,8 @@ fn what_jbl_never_sends_is_refused_in_every_form() {
         .filter(|n| n.protocol == Protocol::JblChip)
     {
         for form in FORMS.into_iter().chain([Protocol::JblChip]) {
-            let refused = ask(in_form(buds(), form), &Ask::read(never.command), 0);
+            let tune = model("JBL Tune 770NC", form);
+            let refused = ask(tune, &Ask::read(never.command), 0);
             assert!(refused.is_err(), "{:04X}", never.command);
         }
     }
