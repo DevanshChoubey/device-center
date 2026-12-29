@@ -573,9 +573,12 @@ fn earbuds_that_say_their_bands_have_those() {
     let these: Vec<&Slider> = sound
         .rows
         .iter()
-        .filter_map(|row| match row {
-            Row::Slider(slider) => Some(slider),
-            _ => None,
+        .filter_map(|row| {
+            if let Row::Slider(slider) = row {
+                Some(slider)
+            } else {
+                None
+            }
         })
         .collect();
     let titles: Vec<_> = these.iter().map(|s| s.title.as_str()).collect();
@@ -588,7 +591,7 @@ fn earbuds_that_say_their_bands_have_those() {
     assert!(!format!("{sound:?}").contains("turns the equalizer on"));
     // The others keep their gains: 33 % of 6 dB, not of the bands of the other models.
     assert_eq!(
-        these[4].targets.last().cloned(),
+        these[4].targets.last().copied(),
         Some(set(JabraSetting::Curve([-72, -118, 0, 118, 600])))
     );
 }

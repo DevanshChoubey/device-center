@@ -22,7 +22,7 @@ pub struct Bands {
 
 impl Bands {
     /// The bands with these centres and highest gains (decibels). `None` when they are no equalizer we can offer: the centres
-    /// rise, and every gain is known and not beyond [`MOST`].
+    /// rise, and every gain is 1 to 12.
     #[must_use]
     pub fn new(hertz: [u16; COUNT], highest: [u8; COUNT]) -> Option<Self> {
         let rises = hertz.first() != Some(&0) && hertz.is_sorted_by(|low, high| low < high);
