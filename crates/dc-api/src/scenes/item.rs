@@ -366,6 +366,8 @@ fn galaxy(setting: GalaxySetting) -> bool {
         | GalaxySetting::OneEarbud(_)
         | GalaxySetting::OutsideDoubleTap(_)
         | GalaxySetting::AmbientCustom(_)
+        | GalaxySetting::Switch(..)
+        | GalaxySetting::Curve(_)
         | GalaxySetting::Find(_) => false,
     }
 }

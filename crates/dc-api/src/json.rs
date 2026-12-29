@@ -336,7 +336,7 @@ words! {
     ConversationTimeout { Seconds5: "5-s", Seconds10: "10-s", Seconds15: "15-s" } Unknown;
     GalaxyEq {
         Off: "off", BassBoost: "bass-boost", Soft: "soft", Dynamic: "dynamic", Clear: "clear",
-        TrebleBoost: "treble-boost",
+        TrebleBoost: "treble-boost", Custom: "own-curve",
     } Unknown;
     TouchAction {
         VoiceAssistant: "voice-assistant", NoiseControl: "noise-control", Volume: "volume",
@@ -921,6 +921,12 @@ fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
     r.setting("double_tap_volume", &g.outside_double_tap);
     r.setting("ambient_customization", &g.ambient_custom);
     r.setting("low_latency", &g.low_latency);
+    for (switch, reading) in &g.more.switches {
+        r.setting(crate::galaxy_snapshot::galaxy_switch_key(*switch), reading);
+    }
+    if let Some(curve) = &g.more.curve {
+        r.setting("equalizer_curve", curve);
+    }
 }
 
 fn pixel(r: &mut Readings, p: &PixelReadings) {
@@ -1184,6 +1190,12 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
     }
     if !matches!(n.paired_devices, Reading::Unsupported { .. }) {
         r.value("paired_devices", &n.paired_devices);
+    }
+}
+
+impl Json for crate::GalaxyCurve {
+    fn json(&self) -> Value {
+        json!(self.0)
     }
 }
 

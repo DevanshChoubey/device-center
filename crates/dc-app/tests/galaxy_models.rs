@@ -142,20 +142,28 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     assert!(on_buds3_pro.detect.enabled);
 }
 
-// Real ones of these take six bytes, or nobody showed that they take our four (docs/galaxy-id-audit.md, 0x82).
+// Four bytes on the Buds Pro; six on the Buds2 Pro, Buds Core and Buds3 Pro, whose form is known since 2026-12-29; nobody showed the
+// form of the other two (docs/galaxy-id-audit.md, 0x82).
 #[test]
-fn custom_ambient_sound_is_changed_on_the_buds_pro_alone_and_the_others_say_why() {
+fn custom_ambient_sound_is_changed_where_its_form_is_known_and_the_others_say_why() {
     let rig = base();
     let writes = Writes::new();
     let pro = ambient::page(rig.device(), &writes).expect("a Galaxy device");
     assert!(pro.custom.switch.enabled);
-    for model in [
-        "Galaxy Buds2",
-        "Galaxy Buds2 Pro",
-        "Galaxy Buds FE",
-        "Galaxy Buds Core",
-        "Galaxy Buds3 Pro",
+    for (model, volume, sliders) in [
+        ("Galaxy Buds2 Pro", 2, 3),
+        ("Galaxy Buds Core", 2, 3),
+        // no tone: Samsung's app has the conversation boost in its place
+        ("Galaxy Buds3 Pro", 4, 2),
     ] {
+        let page = ambient::page(&of_model(&rig, model), &writes).expect("a Galaxy device");
+        assert!(page.custom.switch.enabled, "{model}");
+        assert_eq!(page.custom.sliders.len(), sliders, "{model}");
+        let top: Vec<u8> = page.custom.sliders.iter().map(|s| s.max).collect();
+        assert_eq!(top.first(), Some(&volume), "{model}");
+        assert!(page.custom.sliders.iter().all(|s| s.enabled), "{model}");
+    }
+    for model in ["Galaxy Buds2", "Galaxy Buds FE"] {
         let page = ambient::page(&of_model(&rig, model), &writes).expect("a Galaxy device");
         let custom = page.custom;
         assert_eq!(custom.shown, pro.custom.shown, "{model}: still shown");
@@ -216,26 +224,40 @@ fn touch_options_are_the_ones_the_model_lists() {
     );
 }
 
-// A control with no option in it was drawn as an empty sliver.
+// A control with no option in it was drawn as an empty sliver. Every model takes some option since 2026-12-29, so the device here is
+// one this build has no table for.
 #[test]
 fn touch_and_hold_with_no_option_the_model_takes_is_its_value() {
-    let mut rig = Rig::new(
-        "galaxy_mock_buds4pro_derived.txt",
-        ReplayOptions::default(),
-        ThemeMode::Dark,
-    );
-    rig.at("14:28:02");
-    let g = rig.device().galaxy.as_ref().expect("galaxy readings");
-    assert_eq!(
-        g.touch_and_hold.value().map(|t| t.shown().left),
-        Some(dc_api::TouchAction::NoiseControl)
-    );
-    let p = controls::page(rig.device(), &Writes::new());
+    let rig = base();
+    let unknown = of_model(&rig, "Galaxy Buds of another year");
+    let p = controls::page(&unknown, &Writes::new());
     for side in &p.touch.sides {
         assert_eq!(side.body, TouchBody::Shown("Noise control".to_owned()));
     }
     assert_eq!(p.touch.note(), None, "nothing on the page says Other");
     assert!(matches!(p.touch.line, WriteLine::NotOffered(_)));
+}
+
+// derived-doc: PairFree 67877f4, docs/samsung/PROTOCOL.md L317-L319: 1 Bixby, 2 noise control, 6 volume on the Buds4 family; openbuds
+// db6d2ca, re/vendors/samsung/PROTOCOL.md L204: only 1 and 2 are named the same way for the Buds3 Pro.
+#[test]
+fn the_newest_models_offer_what_their_own_app_names() {
+    let rig = base();
+    for (model, want) in [
+        (
+            "Galaxy Buds4 Pro",
+            &["Assistant", "Noise control", "Volume"][..],
+        ),
+        ("Galaxy Buds3 Pro", &["Assistant", "Noise control"][..]),
+        ("Galaxy Buds3 FE", &["Assistant", "Noise control"][..]),
+    ] {
+        let p = controls::page(&of_model(&rig, model), &Writes::new());
+        let TouchBody::Options { options, .. } = &p.touch.sides[0].body else {
+            panic!("{model}: options");
+        };
+        let labels: Vec<_> = options.iter().map(|o| o.label).collect();
+        assert_eq!(labels, want, "{model}");
+    }
 }
 
 #[test]

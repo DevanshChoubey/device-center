@@ -513,12 +513,14 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `ambient_level`, `noise_cancelling_level` | Number |
 | `noise_control_cycle` | `left` and `right`, each with `off`, `ambient`, `noise_cancelling` on or off |
 | `conversation_timeout` | `5-s`, `10-s`, `15-s` |
-| `equalizer` | `off`, `bass-boost`, `soft`, `dynamic`, `clear`, `treble-boost` |
+| `equalizer` | `off`, `bass-boost`, `soft`, `dynamic`, `clear`, `treble-boost`, and `own-curve` since 2026-12-29 |
+| `equalizer_curve` | List of nine steps, -10 to 10, for 63 Hz to 16 kHz. Only on a model with an own curve. Added 2026-12-29 |
 | `stereo_balance` | 0 to 32 |
 | `touch_and_hold` | `left` and `right`: `voice-assistant`, `noise-control`, `volume`, `spotify`, `other` |
 | `ambient_customization` | `enabled`, `left`, `right`, `tone` |
 | `detect_conversations`, `touch_lock`, `sidetone`, `noise_control_with_one_earbud`, `double_tap_volume` | On or off |
 | `low_latency` | On or off: the switch the earbuds keep (Samsung's "Gaming mode"), not a measured delay. Added 2026-12-21. Not on the first Galaxy Buds |
+| `pause_when_taken_out`, `calls_when_worn`, `clearer_calls`, `siren_detection`, `adaptive_volume`, `fit_sound_to_ear`, `voice_boost`, `even_volume`, `conversation_boost`, `single_tap`, `double_tap`, `triple_tap`, `touch_and_hold_gesture`, `double_tap_in_calls`, `touch_and_hold_in_calls`, `swipe` | On or off. Only the ones the model has. Added 2026-12-29 |
 
 ### Google Pixel Buds
 

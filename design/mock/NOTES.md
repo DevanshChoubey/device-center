@@ -1197,6 +1197,14 @@ centre above what people hear.
 **More settings of the Elite 8 Active** (2026-12-28). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
 "Calls" (own voice, sound, adaptive volume, answer, mute, reminder) and, in "Controls", when the earbuds turn off and what they say.
 
+## Newer Galaxy settings (2026-12-29)
+
+`brands/galaxy-more.js`, scenes `galaxy-more-sound`, `-band-wait`, `-siren`, `-ear`, `-ambient`, `-gestures`, `-gesture-failed`, with switches and sliders of the kit. One demo device stands for one Galaxy page; the
+groups come under the approved groups of that page, and a model has only the rows its own app has. "Your own curve" comes right under the presets, and only while "Custom", the seventh button of the preset strip, is
+chosen; the other groups of the Sound page are under it and above "Balance". On models that are pinched the gestures say "pinch", on the others "tap" and "touch". On the Buds3 Pro and Buds4 Pro the custom ambient
+sound has no "Tone" and its note names the conversation boost. Turning "Listen for sirens" off opens the dialog of "Connect to two devices" (Bose) with the title "Stop listening for sirens on <name>?", the facts
+Device, Model, Part "Both earbuds", Effect "Sirens do not bring ambient sound", and "Turn Off".
+
 ## Gaming headsets with a USB dongle (approved 2026-12-22 by the coordinator, under the owner's delegation, G152)
 
 `brands/headsets.js`, scenes `headset`…`headset-hyperx-unsaid`, group "Gaming headsets with a USB dongle". Seven headsets show every

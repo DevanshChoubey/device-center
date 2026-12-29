@@ -6,7 +6,7 @@
 //! The wire guard: which message ids this app may send, and which it must never send.
 //!
 //! The lists are checked in production, not only in tests: [`super::messages::Request::frame`]
-//! refuses an id that is not in [`SENT_IDS`] or [`OTHER_SENT_IDS`], and [`super::frame::encode`] refuses an id in
+//! refuses an id that is not in [`SENT_IDS`], [`OTHER_SENT_IDS`] or [`OFFICIAL_SENT_IDS`], and [`super::frame::encode`] refuses an id in
 //! [`NEVER_SENT_IDS`]. In v0.1.3 an id taken from BudsLink for the equalizer (0x56) was Samsung's
 //! RF test command and renamed and disconnected real earbuds.
 
@@ -200,6 +200,23 @@ pub const OTHER_SENT_IDS: [OtherSentId; 3] = [
     },
 ];
 
+/// Message ids we send because Samsung's own app sends them or a real pair was seen to take them (the owner's rule of 2026-12-25). The id
+/// alone lets no model through: `messages/more.rs` `BASES` has the models, each with its place in the app that covers it.
+pub const OFFICIAL_SENT_IDS: [(u8, &str); 9] = [
+    // seen on a real Buds2 Pro (`BudsSwitch`), not only in the app
+    (0x48, "clearer calls, 1 or 0"),
+    (0x69, "ask for the equalizer curves, no payload"),
+    (0x6A, "voice boost and even volume, 1 or 0 each"),
+    (0x6C, "pause when an earbud is taken out, 1 or 0"),
+    (0x6E, "calls in the earbuds when worn, 0 on and 1 off"),
+    (0x89, "the own equalizer curve, nine gains of -10 to 10"),
+    (0xD9, "adaptive volume, 1 or 0"),
+    // 2 and 4 drive a measurement with sounds in the ear on the Buds3 Pro (openbuds L195): never sent, and no model of it is
+    // in `BASES`.
+    (0xDA, "sound fitted to the ear, 1 or 0"),
+    (0xDE, "siren detection, 1 or 0"),
+];
+
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
 /// ringing earbuds that are worn, and similar. Values and names are copied exactly.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
@@ -302,5 +319,7 @@ pub fn never_sent(id: u8) -> Option<&'static str> {
 /// Whether `id` is one we deliberately send.
 #[must_use]
 pub fn is_sent(id: u8) -> bool {
-    SENT_IDS.iter().any(|sent| sent.id == id) || OTHER_SENT_IDS.iter().any(|sent| sent.id == id)
+    SENT_IDS.iter().any(|sent| sent.id == id)
+        || OTHER_SENT_IDS.iter().any(|sent| sent.id == id)
+        || OFFICIAL_SENT_IDS.iter().any(|(sent, _)| *sent == id)
 }

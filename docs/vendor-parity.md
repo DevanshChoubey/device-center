@@ -255,10 +255,11 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, Ambient, Adaptive [SA1] | high | yes; Adaptive on Buds3 Pro, Buds4, Buds4 Pro; `protocol/galaxy/messages/noise.rs` | device | one model tried |
-| Equalizer [SA4] | high | yes, presets, on every model but two; `protocol/galaxy/messages/send_gate.rs` | device | one source for the Buds3 FE; the own curve is not built |
-| Touch controls [SA4] | medium | partly: not on Buds3, Buds3 FE, Buds4, Buds4 Pro; `protocol/galaxy/messages/send_gate.rs` | device | the sources disagree |
+| Equalizer [SA4] | high | yes, presets, on every model but two, and an own curve; `protocol/galaxy/messages/send_gate.rs`, `more.rs` | device | one source for the Buds3 FE; the own curve on the Buds3 Pro, Buds4, Buds4 Pro and T1, on no real one yet |
+| Touch controls [SA4] | medium | yes: touch and hold on every model, each gesture on all but the Buds3 and Buds3 FE; `protocol/galaxy/messages/more.rs` | device | no reading of the app for those two |
 | Voice Detect [SA1] | medium | yes where the model has it, not on the Buds3 FE; `api/galaxy_snapshot.rs` | device | hardly tried |
-| Siren Detect, Adaptive Equalizer [SA1] | medium | no; `api/galaxy_snapshot.rs` | device | not built |
+| Siren Detect, Adaptive Equalizer [SA1] | medium | siren yes, on the models that have it; adaptive equalizer as "fit the sound to your ears" on the Buds4 family; `protocol/galaxy/messages/more.rs` | device | on no real one yet; the Buds3 Pro's plays sounds in the ear |
+| Pause when taken out, calls when worn, voice boost, even volume, adaptive volume, conversation boost, clearer calls | medium | yes, each where the model's own app has it; `protocol/galaxy/messages/more.rs` | device | mostly on no real one yet |
 | 360 Audio [SA6] | medium | no; `api/galaxy_snapshot.rs` | phone | needs the phone's part |
 | Fit test [SA2] | low | no | device and app | not built |
 | Ring the earbuds; map [SA3] | low | partly: ring on five models; `api/session/galaxy/find.rs` | device; map: cloud | the start that is known also rings earbuds in the ear |
@@ -534,14 +535,14 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 |---|---|---|---|---|
 | Equalizer presets | Galaxy Buds3 FE | (a) GalaxyBudsClient | `86` with the values 0 to 5, each answered by `42 86` and the value; byte 9 of the next long status shows the last one | `galaxy/messages/send_gate.rs` |
 | Equalizer | Galaxy Buds (2019) | (a) two bytes, with Dolby variants; whether the two projects that have them are independent is not known | the usual recording, with Dolby on and off | the same |
-| Own equalizer curve | Galaxy, all | (b) `89` with nine bands: the custom preset is 6 in Samsung's app and on real ones, 7 in GalaxyBudsClient; not built | Samsung's app saving one curve, and the long status after it | `galaxy/guard.rs` |
+| Own equalizer curve | Galaxy Buds3, Buds3 FE | (b) the choice of it is 6 in Samsung's app for the sister models and 7 in GalaxyBudsClient | Samsung's app saving one curve, and the long status after it | `galaxy/messages/more.rs` |
 | The modes touch and hold goes through | Galaxy Buds3 FE; the Buds3 has two modes, so there is nothing to choose | (a) GalaxyBudsClient | in Samsung's app: left ambient and off, right noise cancelling and ambient; the `79` it sends and the long status after it (`59` or `36`) | `galaxy/messages/send_gate.rs` |
-| Touch and hold | Galaxy Buds3, Buds3 FE, Buds4, Buds4 Pro | (b) two bytes or four, other numbers; on the Buds3 Pro, where it is open, Samsung's app has "interpreter" for our "volume" | the usual recording (`92`) | the same |
+| Each touch gesture | Galaxy Buds3, Buds3 FE | (a) programs that follow GalaxyBudsClient: seven bytes | one gesture turned off in Samsung's app: `90` and byte 10 after it | `galaxy/messages/more.rs` |
 | Noise cancelling level | Galaxy Buds FE, Core, Buds3 FE | (b) | the usual recording: `83` with each step | the same |
 | Ambient level | Galaxy Buds Live, Buds3, Buds3 FE, Buds4 | (b) on the highest step | move the slider in Samsung's app through every step: `84` and its answers | the same |
 | Adaptive | Galaxy Buds3, Buds3 FE | (b) | choose Adaptive in Samsung's app, if it is there: `78 03` and `42 78 03` | the same |
 | Ambient mode | Galaxy Buds3 | (b); an owner says that it does nothing | the same with `78` for ambient | the same |
-| Voice Detect (Buds3 FE); one earbud (Buds2, Buds3); sidetone (Buds3); own ambient sound (all but the Buds Pro); double tap for volume (Buds FE, Buds4 Pro) | Galaxy | (b); one earbud on the Buds2: (f), a real one changes and never answers; double tap on the Buds4 Pro: (e), the firmware has no such command | the usual recording for each | the same |
+| Voice Detect (Buds3 FE); one earbud (Buds2, Buds3); sidetone (Buds3); own ambient sound (Buds2, Buds3, Buds FE, Buds3 FE, Buds4); double tap for volume (Buds FE, Buds4 Pro) | Galaxy | (b); one earbud on the Buds2: (f), a real one changes and never answers; double tap on the Buds4 Pro: (e), the firmware has no such command | the usual recording for each | the same |
 | Double tap for volume | Galaxy Buds4 | (b); one source found no such command in the firmware | `95`, byte 32 of the next long status, and the volume really changing on a double tap | the same |
 | Low latency | Galaxy Buds4, Buds4 Pro | (a) GalaxyBudsClient | `85` with 1 and 0, and the switch in the next status | the same |
 | Ringing the earbuds | Galaxy Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | (e) the start two sources agree on also rings in the ear | what `A0` does while an earbud is worn, and that "worn" is reported at once | `galaxy/guard.rs` |

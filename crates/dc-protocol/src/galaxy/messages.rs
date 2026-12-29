@@ -23,9 +23,14 @@ use super::models::{GalaxyCaps, GalaxyModel};
 mod all_data;
 mod find;
 mod layouts;
+mod more;
 mod values;
 
 pub use find::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
+pub use more::{
+    BASES, Beside, CURVE_BANDS, CURVE_HZ, CURVE_LIMIT, Change, GalaxyCurve, GalaxySwitch, Kept,
+    Switches, ambient_has_tone, basis, curve_first, gestures_known, has_curve, more_not_tried,
+};
 pub use values::{
     AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
     TouchAndHold, Wear, WearState,
@@ -72,6 +77,18 @@ mod id {
     /// link. Sent only to the models [`send_gate::equalizer`](super::send_gate::equalizer) lists.
     pub(super) const EQUALIZER: u8 = 0x86;
     pub(super) const FIRMWARE: u8 = 0x68;
+    /// Sound fitted to the ear (`more.rs`), as the others below.
+    pub(super) const SOUND_FIT: u8 = 0xDA;
+    pub(super) const ADAPTIVE_VOLUME: u8 = 0xD9;
+    pub(super) const SIREN: u8 = 0xDE;
+    pub(super) const VOICE: u8 = 0x6A;
+    pub(super) const CLEAR_CALLS: u8 = 0x48;
+    pub(super) const PAUSE_MEDIA: u8 = 0x6C;
+    pub(super) const CALLS_IN_EAR: u8 = 0x6E;
+    /// Set the own equalizer curve.
+    pub(super) const CURVE: u8 = 0x89;
+    /// Ask for the equalizer curves, and the reply.
+    pub(super) const CURVES: u8 = 0x69;
 }
 
 /// Largest stereo balance value (`configureWindow.js:306-315`, range `[0, 32]`).
@@ -133,6 +150,12 @@ pub enum MessageError {
         what: &'static str,
         /// Why, as a sentence fragment.
         reason: &'static str,
+    },
+    /// The message carries more than this setting, and the earbuds have not reported the rest of it.
+    #[error("{what} is not known yet, so nothing is sent")]
+    NotRead {
+        /// What was not reported.
+        what: &'static str,
     },
     /// The request encodes an id that is not on the list of ids we send (see [`super::guard`]).
     #[error("message {id:#04x} is not one this app sends")]
@@ -241,6 +264,10 @@ pub struct ExtendedStatus {
     pub low_latency: Field<bool>,
     /// Which parts are charging. Not on the Pro (no byte).
     pub charging: Field<Charging>,
+    /// The on/off settings only Samsung's own apps show (`messages/more.rs`).
+    pub switches: Switches,
+    /// The bytes sent back unchanged beside a setting of the same message.
+    pub kept: Kept,
 }
 
 /// A battery and wear push (0x60, `_parseStatusUpdate`, `:507-524`).
@@ -286,6 +313,8 @@ pub enum Message {
     /// The firmware version in the reply to [`Request::AllData`] (0x26). Nothing else of the reply
     /// is kept: it also carries both earbuds' Bluetooth addresses.
     FirmwareRead(String),
+    /// The own equalizer curve, from the reply to [`Request::Curves`] (0x69). The presets' curves in it are not kept.
+    Curve(GalaxyCurve),
     /// The earbuds stopped beeping (0xA1). `GalaxyBudsClient` ends its search when it gets this
     /// (`SppMessageReceiver.cs:79-80`, 9896f5e).
     FindStopped,
@@ -438,6 +467,9 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
             },
         },
         id::FIND_STOP => Message::FindStopped,
+        id::CURVES if has_curve(model.id) => {
+            Message::Curve(GalaxyCurve::from_reply(&frame.payload)?)
+        }
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
             value: frame.payload.get(1..).unwrap_or_default().to_vec(),
@@ -496,6 +528,13 @@ pub enum Request {
     /// start is sensitive (rule A4) and only for the models in `messages/find.rs`; a stop goes to
     /// every model.
     Find(bool),
+    /// Set the own equalizer curve (0x89), on the models that have one.
+    SetCurve(GalaxyCurve),
+    /// Ask for the equalizer curves (0x69).
+    Curves,
+    /// A change with what the earbuds reported beside it, for a message that carries several settings. Built by
+    /// [`Request::beside`].
+    SetBeside(Change, Beside),
 }
 
 /// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
@@ -601,6 +640,9 @@ impl Request {
             }
             Request::SetEq(eq) => {
                 send_gate::equalizer(model.id)?;
+                if *eq == GalaxyEq::Custom {
+                    needs(has_curve(model.id), "own equalizer curve")?;
+                }
                 (id::EQUALIZER, vec![eq.wire()?])
             }
             Request::SetTouchLock(lock) => {
@@ -653,6 +695,12 @@ impl Request {
             Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
             Request::SetLowLatency(on) => low_latency_payload(model, disputes, *on)?,
             Request::Find(start) => (find::id(model.id, *start)?, Vec::new()),
+            Request::SetCurve(curve) => (id::CURVE, more::curve(model, *curve)?),
+            Request::Curves => {
+                needs(has_curve(model.id), "own equalizer curve")?;
+                (id::CURVES, Vec::new())
+            }
+            Request::SetBeside(change, beside) => more::frame(model, *change, beside)?,
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
@@ -691,7 +739,9 @@ impl Request {
             | Request::SetOneEarbud(_)
             | Request::SetOutsideDoubleTap(_)
             | Request::SetAmbientCustom(_)
-            | Request::SetLowLatency(_) => self.frame(model).is_ok_and(|sent| {
+            | Request::SetLowLatency(_)
+            | Request::SetCurve(_)
+            | Request::SetBeside(..) => self.frame(model).is_ok_and(|sent| {
                 sent.id == id
                     && sent.id != id::SET_AMBIENT_MODE
                     && !sent.payload.is_empty()
@@ -700,6 +750,7 @@ impl Request {
             Request::ExtendedStatus
             | Request::ManagerInfo
             | Request::AllData
+            | Request::Curves
             | Request::SetStereoBalance(_)
             // No source says what an acknowledgement of these holds, or that one comes.
             | Request::Find(_) => false,

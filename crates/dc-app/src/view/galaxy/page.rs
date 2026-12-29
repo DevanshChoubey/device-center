@@ -600,6 +600,8 @@ fn level_retry(g: &GalaxyReadings, field: Option<Field>) -> Option<GalaxySetting
         | Field::Cycle
         | Field::Custom
         | Field::LowLatency
+        | Field::Switch(_)
+        | Field::Curve
         | Field::Find => None,
     }
 }
@@ -645,6 +647,8 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, now: &Now
             | Field::Cycle
             | Field::Custom
             | Field::LowLatency
+            | Field::Switch(_)
+            | Field::Curve
             | Field::Find,
         )
         | None => false,
@@ -741,7 +745,8 @@ fn sound_words(g: &GalaxyReadings) -> (String, String) {
         | GalaxyEq::Soft
         | GalaxyEq::Dynamic
         | GalaxyEq::Clear
-        | GalaxyEq::TrebleBoost => None,
+        | GalaxyEq::TrebleBoost
+        | GalaxyEq::Custom => None,
     }) {
         Cell::Value(e) => value_label(&GalaxySetting::Eq(e)),
         Cell::Unrecognised(n) => unrecognised(n),
@@ -957,6 +962,7 @@ fn oldest_poll(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<Timestamp> {
             read_at(&g.ambient_custom),
             read_at(&g.low_latency),
         ])
+        .chain(g.more.switches.values().map(read_at))
         .flatten()
         .min()
 }

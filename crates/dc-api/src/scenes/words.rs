@@ -311,6 +311,8 @@ fn galaxy(setting: GalaxySetting) -> Words {
         | GalaxySetting::Sidetone(_)
         | GalaxySetting::OneEarbud(_)
         | GalaxySetting::AmbientCustom(_)
+        | GalaxySetting::Switch(..)
+        | GalaxySetting::Curve(_)
         | GalaxySetting::Find(_) => other(),
     }
 }

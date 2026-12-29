@@ -196,6 +196,13 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             low_latency: true,
             ..none
         },
+        // Samsung's own app is the only source, and its list of the model decides (`models.rs`). It does not say whether a side has
+        // its own cycle, and the two-byte touch and hold is not this family's.
+        GalaxyModelId::T1 => Disputes {
+            cycle_layout: true,
+            touch: true,
+            ..none
+        },
         GalaxyModelId::Buds4Pro => Disputes {
             // The noise cancelling level has no flag since 2026-12-21: BudsLink's 0 to 4 is what a
             // real Buds4 Pro acknowledges (galaxy/captures/buds4_pro_anc_level.txt).
@@ -239,17 +246,18 @@ pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
         | GalaxyModelId::BudsFe
         | GalaxyModelId::Buds3
         | GalaxyModelId::Buds3Fe
-        | GalaxyModelId::BudsCore => false,
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::T1 => false,
     }
 }
 
-/// What the equalizer preset rests on for the three models where nobody is known to have tried it: the number 0x86, one
+/// What the equalizer preset rests on for the four models where nobody is known to have tried it: the number 0x86, one
 /// byte, 0 off, 1 bass boost, 2 soft, 3 dynamic, 4 clear, 5 treble boost. Each line opened again on 2026-12-25.
 ///
-/// No public reading of Samsung's app gives this command with its values for one of these three, so each has two
+/// No public reading of Samsung's app gives this command with its values for one of the first three, so each has two
 /// projects. That the projects of the Buds Live and Buds+ worked without each other is **not proven**
 /// (`docs/galaxy-id-audit.md`, "0x86"). None of them is `BudsLink`, whose number for it, 0x56, is Samsung's RF test command.
-pub(super) const EQUALIZER_BASIS: [(GalaxyModelId, Basis); 3] = [
+pub(super) const EQUALIZER_BASIS: [(GalaxyModelId, Basis); 4] = [
     // Written for this model alone (`requests.py` L23-L24; the six values `device.py` L11-L17, the acknowledgement it
     // waits for L122-L131), and Gadgetbridge's one byte (L436-L437) with the list of this model's page
     // (`devicesettings_galaxy_buds_pro.xml` L120-L123, `arrays.xml` L3267-L3274).
@@ -285,6 +293,18 @@ pub(super) const EQUALIZER_BASIS: [(GalaxyModelId, Basis); 3] = [
                 "https://github.com/timschneeb/GalaxyBudsClient/blob/b5906c4f0346f74a0c8ba65056c89c5225ae1d62/GalaxyBudsClient/Message/SppMessageEnums.cs#L164",
             ),
         ]),
+    ),
+    // The T1: Samsung's own app, which covers it with the Buds4 family (PairFree L271-L285).
+    (
+        GalaxyModelId::T1,
+        Basis::Official {
+            app: "Samsung's Galaxy Buds app (`budsunitemgr` 9.0.10)",
+            place: "the equalizer of the Buds4 family and the T1: Balanced 0, then the five presets",
+            read_in: equalizer_at(
+                "134, the equalizer",
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/samsung/PROTOCOL.md#L330",
+            ),
+        },
     ),
 ];
 
@@ -430,7 +450,10 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         | GalaxyModelId::Buds3
         | GalaxyModelId::BudsFe => Ok(()),
         // Nobody is known to have tried these. Sent for as long as the model has an entry with its sources.
-        GalaxyModelId::BudsPro | GalaxyModelId::BudsLive | GalaxyModelId::BudsPlus => {
+        GalaxyModelId::BudsPro
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::T1 => {
             if EQUALIZER_BASIS.iter().any(|(model, _)| *model == id) {
                 Ok(())
             } else {
@@ -461,6 +484,14 @@ pub fn not_tried(id: GalaxyModelId) -> &'static [&'static str] {
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
         | GalaxyModelId::Buds4Pro => &[],
+        GalaxyModelId::T1 => &[
+            "noise control",
+            "noise cancelling level",
+            "ambient level",
+            "equalizer",
+            "stereo balance",
+            "sidetone",
+        ],
         GalaxyModelId::BudsFe => &["low latency"],
     }
 }
@@ -600,7 +631,8 @@ pub(super) fn touch_option(model: &GalaxyModel, raw: u8) -> Result<u8, MessageEr
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => 1,
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::T1 => 1,
     };
     if (lowest..=6).contains(&raw) {
         Ok(raw)

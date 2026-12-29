@@ -897,6 +897,7 @@ window.siteModels = [
 ["Samsung","Galaxy Buds On","name"],
 ["Samsung","Galaxy Buds Pro","tried","","Every feature the app had on 2026-12-07, but not \"find my earbuds\"."],
 ["Samsung","Galaxy Buds+","change"],
+["Samsung","T1","change"],
 ["Sennheiser","Accentum Plus Wireless","change"],
 ["Sennheiser","Accentum True Wireless","change"],
 ["Sennheiser","Accentum Wireless","change"],

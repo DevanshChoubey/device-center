@@ -190,6 +190,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        more,
         find: _,
     } = r;
     parts(wear, reason);
@@ -208,6 +209,12 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
     one(outside_double_tap, reason);
     one(ambient_custom, reason);
     one(low_latency, reason);
+    for reading in more.switches.values_mut() {
+        one(reading, reason);
+    }
+    if let Some(curve) = more.curve.as_mut() {
+        one(curve, reason);
+    }
 }
 
 fn pixel_readings(r: &mut PixelReadings, reason: &str) {

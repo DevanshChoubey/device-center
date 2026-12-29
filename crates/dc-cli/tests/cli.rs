@@ -3173,12 +3173,15 @@ fn edifier_headphones_with_a_known_name_show_what_they_have() {
 // cancelling and adaptive (Buds4Pro/ExtendedStatusUpdateTests.cs:160-191).
 const GALAXY_BUDS4_PRO_STATUS: &str = "fd 41 10 61 04 0d 46 59 01 01 11 00 00 00 ff 22 01 00 67 01 67 01 07 00 04 9a 00 02 04 10 00 00 00 00 11 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 00 ff 01 01 00 00 00 0c 00 01 38 25 dd";
 
+/// The question for the own equalizer curve, which this model has (0x69, no payload).
+const GALAXY_OUT_CURVES: &str = "fd 03 00 69 8f fd dd";
+
 fn buds4_pro_init() -> String {
     format!(
         "# provenance: derived-doc\n# model: Galaxy Buds4 Pro\n\
          # address: 02:00:00:00:00:02\n# name: Pocket Four\n\
          0 out {GALAXY_OUT_STATUS}\n40 in {GALAXY_BUDS4_PRO_STATUS}\n\
-         41 out {GALAXY_OUT_MANAGER_INFO}\n"
+         41 out {GALAXY_OUT_MANAGER_INFO}\n41 out {GALAXY_OUT_CURVES}\n"
     )
 }
 

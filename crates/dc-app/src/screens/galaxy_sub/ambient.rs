@@ -18,8 +18,9 @@ use crate::theme::size::{
 use crate::theme::text::{ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::ambient::{
-    CALLS_GROUP, CUSTOM_GROUP, FOOTNOTE, SLIDER_MAX, SliderRow, page, with_knob, with_switch,
+    CALLS_GROUP, CUSTOM_GROUP, SliderRow, page, with_knob, with_switch,
 };
+use crate::view::galaxy::more::Place;
 use crate::view::time::Now;
 use crate::widgets::galley;
 use crate::widgets::row::{RowSpec, row};
@@ -67,7 +68,7 @@ fn slider_row(ui: &mut Ui, svgs: &mut Svgs, m: &SliderRow, pal: &Palette) -> Opt
         return None;
     };
     let width = ui.available_width();
-    let text = format!("{value} of {SLIDER_MAX}");
+    let text = format!("{value} of {}", m.max);
     let value_galley = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let (label_w, track_w) = columns(width - 2.0 * SLIDER_ROW_PAD_X, value_galley.size().x);
     let label = galley(ui, m.label, SLIDER_LABEL, pal.text_2a, label_w);
@@ -110,7 +111,7 @@ fn slider_row(ui: &mut Ui, svgs: &mut Svgs, m: &SliderRow, pal: &Palette) -> Opt
             .layout(Layout::left_to_right(Align::Center)),
     );
     let shown = i8::try_from(value).unwrap_or(0);
-    let max = i8::try_from(SLIDER_MAX).unwrap_or(4);
+    let max = i8::try_from(m.max).unwrap_or(4);
     match range(&mut track, shown, 0, max, false, m.enabled, pal) {
         RangeOutcome::Released(v) if v != shown => u8::try_from(v).ok(),
         RangeOutcome::Released(_) | RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
@@ -152,7 +153,7 @@ pub fn show(
                 }
             },
             (&custom.line.line, custom.line.retry_enabled),
-            Some(FOOTNOTE),
+            Some(custom.note),
         );
         if retry
             && custom.line.retry_enabled
@@ -180,5 +181,5 @@ pub fn show(
             intent = Some(write(*setting));
         }
     });
-    intent
+    intent.or(super::more(ui, core, device, Place::Ambient, svgs, pal))
 }

@@ -25,7 +25,7 @@ async fn headphones() -> (DeviceManager, DeviceSnapshot) {
 #[tokio::test(start_paused = true)]
 async fn only_a_yes_turns_it_off() {
     let (_m, s) = headphones().await;
-    let effect = effect(&s, Setting::Bose(BoseSetting::Multipoint(false))).unwrap();
+    let effect = asked(&s, Setting::Bose(BoseSetting::Multipoint(false))).unwrap();
     for (answer, sent) in [
         (Ok("y".to_owned()), true),
         (Ok("YES".to_owned()), true),
@@ -57,6 +57,6 @@ async fn turning_it_on_is_not_asked() {
         BoseSetting::Multipoint(true),
         BoseSetting::AutoAnswer(false),
     ] {
-        assert_eq!(effect(&s, Setting::Bose(setting)), None);
+        assert_eq!(asked(&s, Setting::Bose(setting)), None);
     }
 }

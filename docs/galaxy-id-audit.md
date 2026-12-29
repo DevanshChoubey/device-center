@@ -103,7 +103,7 @@ says what it changes. Checked 2026-12-18; not verified on hardware.
 The audit is enforced in code, not only in this table: `dc-protocol` `galaxy/guard.rs` holds
 `SENT_IDS` (the ids above marked "send") and `NEVER_SENT_IDS` (derived-doc, GalaxyBudsClient
 `SppMessageEnums.cs` and `HiddenCmds.cs`, commit da9da27, 2026-12-01). `Request::frame` refuses an
-id that is not in `SENT_IDS` or `OTHER_SENT_IDS` (0x26, below) and `frame::encode` refuses an id in `NEVER_SENT_IDS`.
+id that is not in `SENT_IDS`, `OTHER_SENT_IDS` (0x26, below) or `OFFICIAL_SENT_IDS` ("Settings of the newer models") and `frame::encode` refuses an id in `NEVER_SENT_IDS`.
 
 ## Second sources are data (added with the Sony guard)
 
@@ -255,7 +255,7 @@ real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
   `re/vendors/samsung/PROTOCOL.md` L183-184) and a real one (linziyou0601/galaxy-buds-mac-control f1ec18f, `README.md` L71).
   GalaxyBudsClient's table has 2 steps and none; the two with evidence of their own count.
 
-**0x82 (custom ambient sound) is only shown since 2026-12-25,** but on the Buds Pro. We send four bytes: on, left, right, tone.
+**0x82 (custom ambient sound) was only shown since 2026-12-25,** but on the Buds Pro; since 2026-12-29 four more models take it in six bytes ("Settings of the newer models"). We send four bytes: on, left, right, tone.
 
 - Buds2 Pro: a real one takes six, the last two kept as they were (BudsSwitch 4e6f679, `docs/PROTOCOL.md` L128, L144-146).
 - Buds3 Pro: six in Samsung's plugin, and the fourth is the conversation boost, not the tone (openbuds 80cc97a, `PROTOCOL.md` L185).
@@ -427,14 +427,52 @@ One official source is enough now (`docs/engineering-rules.md`, H2).
   (`9c74af4`, `BudsModel.swift` L64), tried on a real one, sends `00 00 on`. We sent `on`. It is still shown. One recording of `6F` settles it.
 - **Buds3 Pro, touch and hold: two options left.** Every source has 1 for the voice assistant and 2 for noise control. From 3 on they differ:
   Samsung's plugin has interpreter, mindfulness and Spotify, the others volume and Spotify. Those are neither offered nor named; one in use is shown as
-  its number.
+  its number. The same holds for the Buds3 and Buds3 FE since 2026-12-29.
+
+## Settings of the newer models (added 2026-12-29)
+
+`crates/dc-protocol/src/galaxy/messages/more.rs`, `BASES`: every model and message with its source; a test fails without one. The ids are `guard::OFFICIAL_SENT_IDS`. Sources, facts only:
+
+- **PF**: Omega-Destroyer/PairFree `67877f4` (GPL-3.0), its reading of Samsung's own apps, `docs/samsung/PROTOCOL.md` sections 12 and 13 and `data/samsung/devices.json` (`samsung_app`).
+- **OB**: shu-vro/openbuds `db6d2ca` (GPL-3.0), its reading of Samsung's Buds3 Pro app, `re/vendors/samsung/PROTOCOL.md`.
+- Real pairs: MacBuds `f0df28a` (Buds2), BudsSwitch `4e6f679` (Buds2 Pro), buds-studio `a0ef0a2` (Buds Core, beside the app of that model), Pinna `9c74af4` (Buds3 Pro, over Bluetooth LE).
+
+| Message | Setting | State byte | Models | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| `6C` 1 or 0 | the earbuds pause when one is taken out | 46 | Buds3 *, Buds3 Pro *, Buds4 Pro * | PF L342, L462; OB L209 |
+| `6E` 0 on, 1 off | calls in the earbuds when worn | 34, 0 is on | Buds FE *, Buds Core, Buds2 Pro, Buds3 Pro *, Buds3 FE *, Buds4 *, Buds4 Pro * | PF L448 and the lists; OB L208; buds-studio L485; BudsSwitch L134 |
+| `48` 1 or 0 | clearer calls | 44 | Buds2 Pro | BudsSwitch L135 |
+| `DE` 1 or 0 | siren detection; turning it off asks first | 53 on the Buds3 Pro, else 52 | Buds3 Pro *, Buds4 Pro *, T1 * | OB L192; PF L343, L463 |
+| `D9` 1 or 0 | adaptive volume | 50 | Buds3 Pro *, T1 * | OB L196; PF L343 |
+| `DA` 1 or 0 | sound fitted to the ear | 49, any value but 0 is on | Buds4 *, Buds4 Pro * | PF L352 |
+| `6A`, two bytes | voice boost, even volume | 57, 58; on the Buds3 Pro 58, 59 from revision 3 | Buds3 Pro *, Buds4 *, Buds4 Pro * | OB L154, L197; PF L353 |
+| `82`, six bytes | custom ambient sound | 29 to 31, 36, 37, 40 | Buds3 Pro *, Buds4 Pro * (the fourth byte is the conversation boost); Buds2 Pro, Buds Core (it is the tone, and bytes 36 and 37 go back as they are) | OB L185; PF L313; BudsSwitch L128, L142-145; buds-studio L488 |
+| `90` | touch at all, single, double, triple, hold, double and hold in calls; then swipe and two bytes more on the newest | 10, a bit for each | seven bytes: Buds2, Buds2 Pro, Buds Core, Buds FE *; ten: Buds3 Pro, Buds4 *, Buds4 Pro *, T1 * | MacBuds L411, L526; BudsSwitch L129; buds-studio L492; OB L203; PF L315 |
+| `92`, four bytes | touch and hold, then the assistant of each side | 11; the assistant in 57 (Buds3), 59, or 60 (Buds3 Pro from revision 4) | Buds3 *, Buds3 Pro *, Buds3 FE *, Buds4 *, Buds4 Pro *, T1 * | OB L204; PF L317, L450 |
+| `89` nine gains, `86 06`, `69` to read | own equalizer curve | the preset in 9 (6) | Buds3 Pro *, Buds4 *, Buds4 Pro *, T1 * | OB L174, L193-194; PF L330, L339 |
+
+\* nobody is known to have tried it on a real one of the model, and the app and `dcx` say so.
+
+- **What travels together goes back as it was.** `6A`, `82`, `90` and `92` carry several settings. The bytes beside the change are what the earbuds last reported on this link; if one was not
+  reported, nothing is sent.
+- **The Buds3 Pro's touch lock is only shown.** A real one ignored `90` with a 0 in front (Pinna `docs/PROTOCOL.md` L75-81, over Bluetooth LE). The gestures are turned off one by one.
+- **The curve.** The bands go out before the choice of the curve on the Buds3 Pro and after it on the Buds4 family, as each app does. What a step is in dB is in no source, so the app does not say
+  decibels. The curve is asked for after the first status; one that was never reported is not written. The earbuds forget it when they turn off, and nothing is sent again by itself.
+- **Charging** is byte 43 on the Buds3, Buds3 Pro, Buds3 FE, Buds Core and Buds4 as well (PF L295, L412, L441, L443, L456; OB L142). BudsLink reads 42, which is head tracking.
+- **Samsung T1** (SM-R545) is a new model from PF alone: `devices.json` L1001-L1048 and the Buds4 family's state. Its noise cycle is closed: the list does not say whether each side has one.
+- **Closed:** `6E` on the Buds2 (a real one takes it and never says so, so a change would always read "not confirmed"); `82` on the Buds2 and Buds FE and `90` on the Buds3 and Buds3 FE (no
+  source of the app, and the programs that have them follow GalaxyBudsClient); the own curve on the Buds3 and Buds3 FE (6 or 7 for the choice; no trial, because these earbuds do not say their
+  firmware to us, and a yes would outlive an update); the pause on the Buds3 FE (its app has no such switch, PF L445-449).
+- **Not built, and only the owner can open it:** neck stretch reminder (`C9`, a health function), loud noise reduction and the noise monitor (`49`, hearing protection), the hearing test and Adapt Sound
+  (`67`, `CC`), the fit test (`9D`, a sound in the ear), extra loud ambient sound (`96`, a raised limit), seamless connection (`AF`, which chooses devices), the power-off timer of the H1 (`6B`).
+- **Samsung H1** (SM-U700) is not in the table. It is a headset with one battery, and the pages of Galaxy Buds are drawn for a left and a right earbud.
 
 ## 0x86 `EQUALIZER` (added 2026-12-21)
 
 0x56 is still never sent. The equalizer write is 0x86 (134) with one byte: 0 off, 1 bass boost, 2 soft,
 3 dynamic, 4 clear, 5 treble boost. It goes only to the models `send_gate::equalizer` lists; on every
 other model `Request::SetEq` is `MessageError::Disabled` and nothing is sent. The nine-band custom curve
-(137) and the custom preset are not sent to any model.
+(137) and the custom preset go to the models of "Settings of the newer models" since 2026-12-29.
 
 GalaxyBudsClient (commit 9896f5eac3bee0a45e4e29f1fceb265dce0935f7) gives the id
 (`SppMessageEnums.cs:164`) and the payload (`Encoder/SetEqualizerEncoder.cs:17-36`) for every model.

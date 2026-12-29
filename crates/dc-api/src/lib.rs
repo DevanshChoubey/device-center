@@ -156,10 +156,13 @@ pub use error::{ApiError, GALAXY_EQ_OFF, SERVICE_GONE};
 pub use events::DeviceEvent;
 pub use find_sound::{FindAnswers, FindSound};
 pub use galaxy_gate::{
-    GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
-    galaxy_reports_charging,
+    GalaxyFeature, GalaxyRefusal, galaxy_ambient_tone, galaxy_asks_first, galaxy_can_set,
+    galaxy_can_set_feature, galaxy_noise_modes, galaxy_pinches, galaxy_reports_charging,
 };
-pub use galaxy_snapshot::{FindWear, GALAXY_FIND_WEAR_NOT_KNOWN, GALAXY_FIND_WORN};
+pub use galaxy_snapshot::{
+    FindWear, GALAXY_CURVE_BANDS, GALAXY_CURVE_HZ, GALAXY_CURVE_LIMIT, GALAXY_FIND_WEAR_NOT_KNOWN,
+    GALAXY_FIND_WORN, GalaxyCurve, GalaxyMore, GalaxySwitch, galaxy_switch_key,
+};
 pub use gfps_gate::gfps_can_set;
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;

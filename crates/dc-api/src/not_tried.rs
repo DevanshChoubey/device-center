@@ -17,6 +17,13 @@ fn settings(s: &DeviceSnapshot) -> Vec<String> {
     if crate::touch::touch_not_tried(s) {
         all.push("touch controls".to_owned());
     }
+    if s.galaxy.is_some() {
+        let model = galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| Some(m.name) == s.model);
+        let more = model.map_or_else(Vec::new, |m| galaxy::messages::more_not_tried(m.id));
+        all.extend(more.into_iter().map(ToOwned::to_owned));
+    }
     all.extend(bose_not_tried(s).map(ToOwned::to_owned));
     all.extend(crate::bose_own::not_tried(s));
     all
@@ -122,6 +129,23 @@ mod tests {
         assert_eq!(unknown.settings_not_tried(), None, "no model");
     }
 
+    // `galaxy::messages::BASES`: what only an app was read for. The gestures were changed on a real Buds3 Pro.
+    #[test]
+    fn the_settings_of_the_newer_galaxy_models_are_named_too() {
+        let model = galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| m.name == "Galaxy Buds3 Pro")
+            .unwrap();
+        let mut s = of(model.name, DeviceClass::Earbuds);
+        let unread = dc_core::ReadError::NotReadYet;
+        crate::galaxy_snapshot::galaxy_unreadable(&mut s, model, &unread);
+        let named = settings(&s);
+        for name in ["siren detection", "own equalizer curve"] {
+            assert!(named.iter().any(|n| n == name), "{named:?}");
+        }
+        assert!(!named.iter().any(|n| n == "touch gestures"), "{named:?}");
+    }
+
     #[test]
     fn a_galaxy_setting_named_there_can_be_changed() {
         for model in &galaxy::models::GALAXY_MODELS {
@@ -131,6 +155,11 @@ mod tests {
                     "equalizer" => GalaxyFeature::Eq,
                     "low latency" => GalaxyFeature::LowLatency,
                     "noise control cycle" => GalaxyFeature::NoiseCycle,
+                    "noise control" => GalaxyFeature::NoiseControl,
+                    "noise cancelling level" => GalaxyFeature::AncLevel,
+                    "ambient level" => GalaxyFeature::AmbientLevel,
+                    "stereo balance" => GalaxyFeature::StereoBalance,
+                    "sidetone" => GalaxyFeature::Sidetone,
                     other => panic!("no feature for {other}"),
                 };
                 assert_eq!(

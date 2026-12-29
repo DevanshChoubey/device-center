@@ -192,7 +192,8 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom)
-        || waiting(&g.low_latency))
+        || waiting(&g.low_latency)
+        || g.more.switches.values().any(waiting))
 }
 
 /// Whether every Pixel Buds reading has this link's answer (a device without them has none to
@@ -588,6 +589,8 @@ fn galaxy_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
             || pending(&g.low_latency)
+            || g.more.switches.values().any(pending)
+            || g.more.curve.as_ref().is_some_and(pending)
     })
 }
 

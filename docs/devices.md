@@ -220,15 +220,16 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, ambient sound on or off, firmware; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, noise cancelling on or off, stereo balance, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 10), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 11), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case and charging, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Samsung T1 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; known from Samsung's own app only; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds On | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no Samsung command is sent, and it is read over Fast Pair if it offers that |
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
@@ -487,7 +488,7 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   Buds4), the noise cancelling level (Buds FE, Buds Core, Buds3 FE), voice
   detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone (Buds3), double tap
   for volume (Buds FE, Buds4, Buds4 Pro; the Buds4 took it up to 0.1.17), custom ambient sound
-  (all but the Buds Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the
+  (Buds2, Buds FE, Buds3, Buds3 FE, Buds4), the
   ambient mode (Buds3) and the adaptive mode (Buds3, Buds3 FE). The exact list is
   `send_gate.rs` in dc-protocol.
 - **Ambient level:** Buds2 and Buds2 Pro 0 to 2; Buds3 Pro 0 to 4, and its noise cancelling level too. Real ones accepted these in other projects.
@@ -514,14 +515,15 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   tried on any earbuds, the Buds Pro included.
 - **A sound that may still play** is stopped before the app or `dcx` disconnects or forgets the device, and when the app
   quits, on Galaxy and OPPO-family earbuds alike. One request is sent; it cannot reach earbuds that are out of range.
-- The touch lock is not supported on the Buds2, Buds2 Pro, Buds FE, Buds Core, Buds3, Buds3 Pro, Buds3 FE,
-  Buds4 and Buds4 Pro, which pack several settings into it.
+- **Touch gestures** (tap or pinch once, twice, three times, hold, the two in calls, swipe) are turned on and off one by one on the Buds2, Buds2 Pro, Buds FE, Buds Core, Buds3 Pro, Buds4,
+  Buds4 Pro and T1, and the touch lock with them, but on the Buds3 Pro, which ignored it. The Buds3 and Buds3 FE show neither.
+- **Settings only Samsung's own app has**, each on the models it lists (`docs/galaxy-id-audit.md`, "Settings of the newer models"): the pause by the earbuds, calls when worn, clearer calls, siren
+  detection (turning it off asks first), adaptive volume, sound fitted to the ear, voice boost, even volume, conversation boost, and an own equalizer curve of nine bands on the Buds3 Pro, Buds4, Buds4 Pro
+  and T1. In the app on the Galaxy pages, and as `dcx set <device> galaxy-setting` and `galaxy-curve`. The app and `dcx` name those that nobody is known to have tried.
 - On the original Buds and Buds+ the ambient switch is confirmed by the earbuds' own update or the
   next status, not by an acknowledgement; the Buds Live accepts its acknowledgement too.
-- Charging is read from the status on the Buds2 (from status revision 10), Buds2 Pro (from 11), Buds FE and Buds4
-  Pro. On the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4 the sources disagree on its place in the status, so it is read only
-  from the battery message the earbuds send on their own, and is unknown until then. The Buds, Buds+,
-  Buds Live and Buds Pro have no charging flag. It is never carried over from an older message or
+- Charging is read from the status on the Buds2 (from status revision 10), Buds2 Pro (from 11) and every later model, and from the battery message the
+  earbuds send on their own. The Buds, Buds+, Buds Live and Buds Pro have no charging flag. It is never carried over from an older message or
   guessed.
 - A change counts only when the earbuds confirm it; one the protocol layer does not carry is refused with
   "not supported" and nothing is sent.
