@@ -23,8 +23,8 @@ const FILE: &str = "input-devices.lock";
 /// How long the other one is waited for: only a moment. It can be busy for half a minute, and this thread has other devices.
 const PATIENCE: Duration = Duration::from_millis(300);
 /// The same for a keyboard, which can be read for some seconds: the other one is nearly always done by then.
-const LONG_PATIENCE: Duration = Duration::from_secs(10);
-const AGAIN: Duration = Duration::from_millis(50);
+pub(super) const LONG_PATIENCE: Duration = Duration::from_secs(10);
+pub(super) const AGAIN: Duration = Duration::from_millis(50);
 
 /// Why nothing is done with macros while the other one has its turn.
 pub(super) const OTHER: &str =
@@ -134,6 +134,17 @@ impl Shared {
                 Ok(Some(self.takes(None)))
             }
             turn => turn.map(Some),
+        }
+    }
+
+    /// A nonblocking attempt to finish an outstanding write. Even while stopping,
+    /// a busy turn is distinct from a file that cannot be locked at all.
+    pub(super) fn cleanup_turn(&self) -> Result<Option<Turn>, ApiError> {
+        let file = self.lock_file()?.ok_or_else(|| refused(NO_LOCK))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(self.takes(Some(file)))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(_)) => Err(refused(NO_LOCK)),
         }
     }
 

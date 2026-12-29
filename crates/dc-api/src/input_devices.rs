@@ -2,8 +2,8 @@
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
 //! time to time. Its settings are read only when somebody asks for them ([`InputDevices::read_settings`]), and
-//! changed one at a time ([`InputDevices::set`]). A device is open only while it is asked. What is typed or
-//! moved is never read. On Linux, Windows and
+//! changed one at a time ([`InputDevices::set`]). A device is open only while it is asked or while a temporary
+//! [`ScreenPreview`] needs its original connection for cleanup. What is typed or moved is never read. On Linux, Windows and
 //! macOS: elsewhere [`InputDevices::start`] says that it is not supported.
 //!
 //! macOS wants the "Input Monitoring" permission before a program may open anything that is also a mouse or a
@@ -81,6 +81,9 @@ pub use macros::{
 #[cfg(feature = "testing")]
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
+pub use screen::{
+    SCREEN_SECONDS, SCREEN_TRANSFER_FAILED, ScreenPreview, has_screen, screen_may_need_release,
+};
 pub use told_lights::{Lights, ToldLights};
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialValue, TrialView, TrialWords,
@@ -117,7 +120,9 @@ mod made_up;
 mod more;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
+pub mod picture;
 mod rule;
+mod screen;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
@@ -255,6 +260,8 @@ enum Order {
     Open(bool),
     /// Another device is followed, or none.
     Follow,
+    /// Wake the worker after a preview was cancelled. Never counted as a pending request.
+    WakeScreen,
     ReadSettings {
         id: DeviceId,
         done: Completer<()>,
@@ -348,7 +355,7 @@ struct Shared {
 /// The mice and keyboards of this computer. Dropping it stops the thread and closes every device.
 pub struct InputDevices {
     shared: Arc<Shared>,
-    orders: Option<SyncSender<Order>>,
+    orders: Option<Arc<SyncSender<Order>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -510,6 +517,7 @@ impl InputDevices {
             changes: BTreeMap::new(),
             follow: None,
             trial: None,
+            screens: BTreeMap::new(),
             turn: None,
         };
         #[cfg(any(test, feature = "testing"))]
@@ -528,7 +536,7 @@ impl InputDevices {
             .map_err(|e| ApiError::Startup(e.to_string()))?;
         Ok(Self {
             shared,
-            orders: Some(orders),
+            orders: Some(Arc::new(orders)),
             thread: Some(thread),
         })
     }
@@ -643,7 +651,11 @@ impl InputDevices {
         };
         match order {
             // A full queue has a look at every device in it already.
-            Order::Listed(_) | Order::Refresh | Order::Open(_) | Order::Follow => {}
+            Order::Listed(_)
+            | Order::Refresh
+            | Order::Open(_)
+            | Order::Follow
+            | Order::WakeScreen => {}
             Order::ReadSettings { done, .. }
             | Order::ReadKeys { done, .. }
             | Order::ReadMacros { done, .. }
@@ -676,7 +688,7 @@ impl Drop for InputDevices {
         self.orders = None;
         if let Some(thread) = self.thread.take() {
             // Not longer than `SLICE` and one report; with a trial, until its old value is back; with a change of several keys, until
-            // the report that stores it, a second or two.
+            // the report that stores it, a second or two. A screen release may wait up to ten seconds for another client.
             let _ = thread.join();
         }
     }
@@ -737,6 +749,16 @@ struct Behind {
     entries: Vec<SystemEntryIds>,
 }
 
+impl Known {
+    fn unplug(&mut self, shared: &Shared, clock: &Clock) {
+        self.plugged = false;
+        shared.forget_sent(self);
+        shared.forget_extras(self);
+        self.leave(&InputState::Unplugged, clock);
+        shared.publish(self);
+    }
+}
+
 struct Worker {
     bus: Box<dyn InputBus>,
     key: [u8; 32],
@@ -751,6 +773,7 @@ struct Worker {
     follow: Option<Follow>,
     /// The trial that waits for the person.
     trial: Option<trials::Going>,
+    screens: BTreeMap<DeviceId, screen::Running>,
     /// The turn that the order that is done now holds, for a device that needs one (`turns.rs`).
     turn: Option<turns::Turn>,
 }
@@ -759,6 +782,7 @@ impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
             self.corsair_wake.get_mut().observe();
+            self.end_screens(false);
             self.end_late_trial();
             self.rescan();
             self.ask_due(false);
@@ -773,13 +797,17 @@ impl Worker {
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
-                    return self.end_trial();
+                    return self.finish();
                 }
+                self.end_screens(false);
                 self.end_late_trial();
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
                 let left = self.trial_left().map_or(left, |trial| trial.min(left));
                 let wait = self.look_in().map_or(left, |look| look.min(left));
+                let screen = self.screen_left().filter(|t| *t < wait);
+                let wait = screen.unwrap_or(wait);
                 match inbox.recv_timeout(wait) {
+                    Ok(Order::WakeScreen) => {}
                     Ok(order) => {
                         self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
                         let look_again = self.serve(order);
@@ -788,6 +816,7 @@ impl Worker {
                             break;
                         }
                     }
+                    Err(RecvTimeoutError::Timeout) if screen.is_some() => {}
                     // The batteries come before a look at the open page.
                     Err(RecvTimeoutError::Timeout) if wait == left => break,
                     Err(RecvTimeoutError::Timeout) => {
@@ -797,10 +826,15 @@ impl Worker {
                             break;
                         }
                     }
-                    Err(RecvTimeoutError::Disconnected) => return self.end_trial(),
+                    Err(RecvTimeoutError::Disconnected) => return self.finish(),
                 }
             }
         }
+    }
+
+    fn finish(&mut self) {
+        self.end_screens(true);
+        self.end_trial();
     }
 
     /// Does one order. Whether to look at what is plugged in and at the batteries now.
@@ -813,6 +847,9 @@ impl Worker {
             }
             Order::Open(open) => {
                 if self.open != open {
+                    if !open {
+                        self.end_screens(true);
+                    }
                     self.open = open;
                     self.rescan();
                     self.ask_due(true);
@@ -820,6 +857,7 @@ impl Worker {
                 return true;
             }
             Order::Follow => self.follow_page(),
+            Order::WakeScreen => {}
             Order::ReadSettings { id, done } => {
                 let read = self.read_settings(id);
                 if read.is_ok() {
@@ -893,11 +931,7 @@ impl Worker {
         let mut changed = Vec::new();
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
-                known.plugged = false;
-                self.shared.forget_sent(known);
-                self.shared.forget_extras(known);
-                known.leave(&InputState::Unplugged, &self.clock);
-                self.shared.publish(known);
+                known.unplug(&self.shared, &self.clock);
                 changed.push(known.interface.model);
             }
         }
@@ -1088,6 +1122,8 @@ mod tests_rapoo;
 mod tests_razer;
 #[cfg(test)]
 mod tests_scenes;
+#[cfg(test)]
+mod tests_screen;
 #[cfg(test)]
 mod tests_settings;
 #[cfg(test)]
