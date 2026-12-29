@@ -167,12 +167,25 @@ async fn delayed_previous_read_after_new_read_cannot_confirm_write() {
 async fn timeout_quarantines_late_replies_until_explicit_refresh() {
     use super::LATE_REPLY_QUARANTINE;
     use std::time::Duration;
+    async fn next(h: &mut Harness) -> Vec<u8> {
+        tokio::time::timeout(Duration::from_secs(2), h.outbound.recv())
+            .await
+            .expect("request should arrive")
+            .expect("session should remain open")
+    }
     let mut h = harness("Melomania X100");
     h.ready(7, [1, 17]).await;
     let result = h.set(CambridgeSetting::AmbientMode(3)).await;
-    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x000f);
-    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x0010);
-    assert_eq!(result.await.unwrap().unwrap(), WriteOutcome::NotConfirmed);
+    assert_eq!(id(&next(&mut h).await), 0x000f);
+    assert_eq!(id(&next(&mut h).await), 0x0010);
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), result)
+            .await
+            .expect("write should finish")
+            .unwrap()
+            .unwrap(),
+        WriteOutcome::NotConfirmed
+    );
 
     // The late answer cannot make a new change safe, even if its value matches.
     h.inbound.send(reply(0x0010, &[3])).await.unwrap();
@@ -186,7 +199,7 @@ async fn timeout_quarantines_late_replies_until_explicit_refresh() {
     );
     h.commands.send(SessionCommand::Refresh).await.unwrap();
     for _ in 0..6 {
-        let packet = h.outbound.recv().await.unwrap();
+        let packet = next(&mut h).await;
         let command = id(&packet);
         assert_ne!(command, 0x0010);
         let value: &[u8] = match command {
@@ -197,6 +210,7 @@ async fn timeout_quarantines_late_replies_until_explicit_refresh() {
             _ => &[0],
         };
         h.inbound.send(reply(command, value)).await.unwrap();
+        tokio::task::yield_now().await;
     }
     tokio::time::advance(
         LATE_REPLY_QUARANTINE
@@ -219,7 +233,7 @@ async fn timeout_quarantines_late_replies_until_explicit_refresh() {
 
     h.commands.send(SessionCommand::Refresh).await.unwrap();
     for _ in 0..7 {
-        let packet = h.outbound.recv().await.unwrap();
+        let packet = next(&mut h).await;
         let command = id(&packet);
         let value: &[u8] = match command {
             0x0002 => &[1, 17],
@@ -229,13 +243,21 @@ async fn timeout_quarantines_late_replies_until_explicit_refresh() {
             _ => &[0],
         };
         h.inbound.send(reply(command, value)).await.unwrap();
+        tokio::task::yield_now().await;
     }
     tokio::task::yield_now().await;
     let result = h.set(CambridgeSetting::AmbientMode(1)).await;
-    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x000f);
+    assert_eq!(id(&next(&mut h).await), 0x000f);
     for _ in 0..2 {
-        assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x0010);
+        assert_eq!(id(&next(&mut h).await), 0x0010);
         h.inbound.send(reply(0x0010, &[1])).await.unwrap();
     }
-    assert_eq!(result.await.unwrap().unwrap(), WriteOutcome::Confirmed);
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), result)
+            .await
+            .expect("write should finish")
+            .unwrap()
+            .unwrap(),
+        WriteOutcome::Confirmed
+    );
 }
