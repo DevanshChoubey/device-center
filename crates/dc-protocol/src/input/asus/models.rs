@@ -255,6 +255,11 @@ impl Item {
             | InputField::OnboardProfiles
             | InputField::ArrowSwap
             | InputField::Layers
+            | InputField::KeyOff(_)
+            | InputField::KeySystem
+            | InputField::LitFor(_)
+            | InputField::Haptics
+            | InputField::RapidAllTheWay
             | InputField::LayoutOptions => return None,
         })
     }

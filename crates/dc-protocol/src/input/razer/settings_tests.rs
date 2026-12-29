@@ -112,6 +112,7 @@ impl Mouse {
         says.insert((wire::HIGH_POLLING, 0, 0), vec![0, 8]);
         says.insert((wire::SLEEP, 0, 0), vec![0x01, 0x2C]);
         says.insert((wire::SLEEPS, 0, 0), vec![0, 1]);
+        says.insert((wire::RAPID_ALL, 0, 0), vec![0, 0]);
         for profile in 0..=5 {
             let mut put = |id, led, a: Vec<u8>| says.insert((id, profile, led), a);
             put(wire::DPI, 0, vec![profile, 0x06, 0x40, 0x06, 0x40]);
@@ -1122,4 +1123,38 @@ fn the_stage_of_a_wheel_is_written_in_profile_1_alone() {
     let field = InputField::WheelStage;
     let offer = said.offers.iter().find(|o| o.field == field).unwrap();
     assert!(offer.read_only.is_some());
+}
+
+// derived-doc: janeblower/easyrazer 695830eb, docs/en/devices/huntsman-v3-analog/protocol.md L76 (the module of Synapse 4 for the Huntsman V3 Pro,
+// 678, and firmware 1.03.00: the profile and on or off), and Couiz/rztray 6518c4db, docs/protocol.md L508 (the same, size 2).
+#[test]
+fn rapid_trigger_all_the_way_is_asked_and_changed_for_now_alone() {
+    let field = InputField::RapidAllTheWay;
+    let ask = wire::ask(Polling::Classic, field, 3).unwrap();
+    assert_eq!(ask, Command::new(0x02A0, 2, vec![0]));
+    let on = InputSetting::RapidAllTheWay(true);
+    let sent = vec![Command::new(0x0220, 2, vec![0, 1])];
+    assert_eq!(set_on(&on, 1), Some(sent));
+    assert_eq!(heard(field, &[0, 1]), Ok(on.clone()));
+    assert!(heard(field, &[0, 2]).is_err());
+    // A stored profile is not asked or written.
+    for profile in 1..=6 {
+        refused(0x02A0, 2, &[profile]);
+        refused(0x0220, 2, &[profile, 1]);
+    }
+    refused(0x0220, 2, &[0, 2]);
+    refused(0x0220, 3, &[0, 1, 1]);
+    for product in [
+        0x02A6, 0x02A7, 0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6,
+    ] {
+        let mut keyboard = Mouse::new(Mood::Well, 2);
+        let said = read_from(product, &mut keyboard);
+        assert!(said.not_tried.contains(&field), "{product:#x}");
+        let (value, offer) = set(product, &on, &mut keyboard);
+        assert_eq!(value, Ok(on.clone()));
+        assert!(offer.read_only.is_none() && !offer.kept);
+    }
+    // One that has no analog keys.
+    let said = read_from(0x026C, &mut Mouse::new(Mood::Well, 1));
+    assert!(said.offers.iter().all(|o| o.field != field));
 }

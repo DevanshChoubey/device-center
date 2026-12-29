@@ -236,6 +236,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Profile
         | InputField::OnboardProfiles
         // It can change how often the mouse reports.
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::Wheel
         | InputField::SmartReel
@@ -246,6 +247,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
+        | InputField::LitFor(_)
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::StraightLines
@@ -253,8 +255,10 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::RippleControl
         | InputField::ArrowSwap
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions
         | InputField::Debounce
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
@@ -263,6 +267,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::KeysLit
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::WheelAcceleration => false,
     }
@@ -294,6 +299,11 @@ fn name_of(field: InputField) -> Text {
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",
         InputField::FnKeysFirst => "mode of the F keys",
+        InputField::KeyOff(_) => "keys that are switched off",
+        InputField::KeySystem => "system the keys are for",
+        InputField::LitFor(_) => "time the light stays on",
+        InputField::Haptics => "vibration",
+        InputField::RapidAllTheWay => "rapid trigger all the way",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::ArrowSwap => "arrow swap",
@@ -353,6 +363,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::PollingRate(_)
+        | InputSetting::LitFor(..)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::StraightLines(_)
@@ -361,20 +372,24 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::Brightness(..) => NOT_NOW,

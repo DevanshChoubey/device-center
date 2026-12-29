@@ -175,6 +175,80 @@ pub enum SleepTimer {
     DeepBluetooth,
 }
 
+/// A key that a program can switch off in an office keyboard: it then does nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LockKey {
+    /// Caps Lock.
+    CapsLock,
+    /// Num Lock.
+    NumLock,
+    /// Scroll Lock.
+    ScrollLock,
+    /// Insert.
+    Insert,
+    /// The Windows key.
+    Windows,
+}
+
+impl LockKey {
+    /// Every one of them, in the order the keyboards count them.
+    pub const ALL: [Self; 5] = [
+        Self::CapsLock,
+        Self::NumLock,
+        Self::ScrollLock,
+        Self::Insert,
+        Self::Windows,
+    ];
+}
+
+/// When the light of an office keyboard goes off by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LitWhile {
+    /// The hands are away from it.
+    HandsAway,
+    /// The hands are near it, and type nothing.
+    HandsNear,
+    /// It is on its cable.
+    Charging,
+}
+
+impl LitWhile {
+    /// Every one of them, in the order the keyboards count them.
+    pub const ALL: [Self; 3] = [Self::HandsAway, Self::HandsNear, Self::Charging];
+}
+
+/// The systems that one way of the keys of a keyboard is for, one bit each. A keyboard can have the same for several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct KeySystems(pub u16);
+
+impl KeySystems {
+    /// Each system with its bit and its name.
+    pub const NAMES: [(u16, &str); 9] = [
+        (0x0100, "Windows"),
+        (0x2000, "macOS"),
+        (0x0400, "Linux"),
+        (0x4000, "iOS"),
+        (0x1000, "Android"),
+        (0x0800, "ChromeOS"),
+        (0x8000, "webOS"),
+        (0x0001, "Tizen"),
+        (0x0200, "Windows Embedded"),
+    ];
+
+    /// The names of all of them. A bit without a name is left out.
+    pub fn names(self) -> impl Iterator<Item = &'static str> {
+        let has = move |(bit, _): &(u16, &str)| self.0 & bit != 0;
+        Self::NAMES.into_iter().filter(has).map(|(_, name)| name)
+    }
+
+    /// Whether each of its bits has a name, and there is one.
+    #[must_use]
+    pub fn is_known(self) -> bool {
+        let all = Self::NAMES.iter().fold(0, |all, (bit, _)| all | bit);
+        self.0 != 0 && self.0 & !all == 0
+    }
+}
+
 /// The light of one zone. A part its effect does not use, or the device does not report, is `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Light {
@@ -254,6 +328,16 @@ pub enum InputField {
     PointerSpeed,
     /// Whether F1 to F12 are those keys, or what is printed beside it on them. The other one needs Fn.
     FnKeysFirst,
+    /// Whether this key does nothing.
+    KeyOff(LockKey),
+    /// Which computer system the keys are for: what some of them type depends on it.
+    KeySystem,
+    /// How many seconds the light of an office keyboard stays on.
+    LitFor(LitWhile),
+    /// How strongly the mouse shakes, in percent of the most it can; 0 is not at all.
+    Haptics,
+    /// Whether a key with rapid trigger goes on with it until it is let go all the way.
+    RapidAllTheWay,
     /// The profile stored on the device that is used, from 0.
     Profile,
     /// Whether the profiles stored on the device decide, or the computer.
@@ -325,6 +409,16 @@ pub enum InputSetting {
     PointerSpeed(u16),
     /// [`InputField::FnKeysFirst`].
     FnKeysFirst(bool),
+    /// [`InputField::KeyOff`].
+    KeyOff(LockKey, bool),
+    /// [`InputField::KeySystem`].
+    KeySystem(KeySystems),
+    /// [`InputField::LitFor`].
+    LitFor(LitWhile, u16),
+    /// [`InputField::Haptics`].
+    Haptics(u8),
+    /// [`InputField::RapidAllTheWay`].
+    RapidAllTheWay(bool),
     /// [`InputField::Profile`].
     Profile(u8),
     /// [`InputField::OnboardProfiles`].
@@ -456,6 +550,11 @@ impl InputSetting {
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
             Self::PointerSpeed(_) => InputField::PointerSpeed,
             Self::FnKeysFirst(_) => InputField::FnKeysFirst,
+            Self::KeyOff(key, _) => InputField::KeyOff(*key),
+            Self::KeySystem(_) => InputField::KeySystem,
+            Self::LitFor(state, _) => InputField::LitFor(*state),
+            Self::Haptics(_) => InputField::Haptics,
+            Self::RapidAllTheWay(_) => InputField::RapidAllTheWay,
             Self::Profile(_) => InputField::Profile,
             Self::OnboardProfiles(_) => InputField::OnboardProfiles,
             Self::ArrowSwap(_) => InputField::ArrowSwap,
@@ -505,14 +604,17 @@ impl Offer {
             InputSetting::DpiStages(s) => self.resolutions(&s.stages, s.active),
             InputSetting::PollingRate(v)
             | InputSetting::PointerSpeed(v)
+            | InputSetting::LitFor(_, v)
             | InputSetting::SleepAfter(v)
-            | InputSetting::Sleep(_, v) => self.number(*v),
+            | InputSetting::Sleep(_, v)
+            | InputSetting::KeySystem(KeySystems(v)) => self.number(*v),
             InputSetting::Debounce(v)
             | InputSetting::DpiShift(v)
             | InputSetting::DpiStart(v)
             | InputSetting::WheelRelease(v)
             | InputSetting::WheelForce(v)
             | InputSetting::WheelStage(v)
+            | InputSetting::Haptics(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
             InputSetting::Wheel(_)
@@ -524,7 +626,9 @@ impl Offer {
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::KeysLit(_)
+            | InputSetting::KeyOff(..)
             | InputSetting::PerformanceMode(_)
+            | InputSetting::RapidAllTheWay(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
@@ -684,5 +788,18 @@ mod tests {
         assert!(light.takes(&of(LightEffect::Static, None)));
         assert!(!light.takes(&of(LightEffect::Wave, None)));
         assert!(!light.takes(&of(LightEffect::Static, Some(1))));
+    }
+
+    #[test]
+    fn a_set_of_systems_has_names_or_is_not_known() {
+        let mixed = KeySystems(0x0500);
+        assert_eq!(mixed.names().collect::<Vec<_>>(), ["Windows", "Linux"]);
+        assert!(mixed.is_known() && KeySystems(0xFF01).is_known());
+        for unknown in [0, 0x0002, 0x0102] {
+            assert!(!KeySystems(unknown).is_known(), "{unknown:#x}");
+        }
+        let one = offer(InputField::KeySystem, Limits::Choices(vec![0x0500, 0x2000]));
+        assert!(one.takes(&InputSetting::KeySystem(mixed)));
+        assert!(!one.takes(&InputSetting::KeySystem(KeySystems(0x0100))));
     }
 }

@@ -543,14 +543,18 @@ impl KeyBackup {
     }
 
     /// Whether it is from before something was kept that `reading` has: how each key reacts, how far it moves for rapid trigger, or
-    /// what belongs to its second job.
+    /// what belongs to its second job. Of a Razer keyboard: what its keys do while Fn is held.
     #[must_use]
     pub fn lacks(&self, reading: &KeyReading) -> bool {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let lacks =
             |d: &RawDepth| d.mode.is_none() || d.steps.is_none() || (jobs && d.job.is_none());
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
-        self.depths.iter().any(lacks) || (none && family(self.layout) == Family::Via)
+        let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
+        let razer = family(self.layout) == Family::Razer;
+        (razer && !layer().is_empty())
+            || self.depths.iter().any(lacks)
+            || (none && family(self.layout) == Family::Via)
     }
 
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
@@ -560,6 +564,16 @@ impl KeyBackup {
     pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
+        }
+        if family(self.layout) == Family::Razer {
+            let same = |o: &&&Self| o.layout == self.layout && o.profile == self.profile;
+            let others = others.iter().filter(same);
+            let others: Vec<&[RawKey]> = others.map(|o| &*o.keys).collect();
+            let new = buttons::second_layer(self.layout, &self.keys, &reading.raw, &others);
+            if !new.is_empty() {
+                self.keys.extend(&new);
+                return true;
+            }
         }
         if family(self.layout) == Family::Via && self.depths.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.

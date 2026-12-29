@@ -3,8 +3,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, LiftOff, Light,
-    LightEffect, LightZone, NEVER_FREED, SleepTimer, WheelMode, field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems, LiftOff,
+    Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, SleepTimer, WheelMode,
+    field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -167,6 +168,37 @@ pub(crate) enum InputChange {
         /// On or off.
         state: Switch,
     },
+    /// Whether a key of an office keyboard does nothing.
+    KeyOff {
+        /// Which one.
+        key: LockArg,
+        /// `on`: it does nothing.
+        state: Switch,
+    },
+    /// Which computer system the keys of an office keyboard are for. What some of them type depends on it.
+    KeySystem {
+        /// Its name: windows, macos, linux, ios, android, chromeos.
+        system: String,
+    },
+    /// How long the light of an office keyboard stays on.
+    LitFor {
+        /// While what.
+        #[arg(id = "while", value_name = "WHILE")]
+        state: LitArg,
+        /// Seconds, or minutes with an m: 30 or 5m.
+        #[arg(value_parser = seconds)]
+        time: u16,
+    },
+    /// How strongly the mouse shakes.
+    Haptics {
+        /// Percent of the most it can; 0 is not at all.
+        percent: u8,
+    },
+    /// Whether a key with rapid trigger goes on with it until it is let go all the way.
+    RapidAllTheWay {
+        /// On or off.
+        state: Switch,
+    },
     /// The profile on the device that is used.
     Profile {
         /// Its number, from 1.
@@ -203,6 +235,54 @@ pub(crate) enum Switch {
     On,
     /// Off.
     Off,
+}
+
+/// A key that can be switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LockArg {
+    /// Caps Lock.
+    CapsLock,
+    /// Num Lock.
+    NumLock,
+    /// Scroll Lock.
+    ScrollLock,
+    /// Insert.
+    Insert,
+    /// The Windows key.
+    Windows,
+}
+
+impl LockArg {
+    const fn key(self) -> LockKey {
+        match self {
+            Self::CapsLock => LockKey::CapsLock,
+            Self::NumLock => LockKey::NumLock,
+            Self::ScrollLock => LockKey::ScrollLock,
+            Self::Insert => LockKey::Insert,
+            Self::Windows => LockKey::Windows,
+        }
+    }
+}
+
+/// When the light of a keyboard goes off by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LitArg {
+    /// The hands are away from it.
+    HandsAway,
+    /// The hands are near it and type nothing.
+    HandsNear,
+    /// It is on its cable.
+    Charging,
+}
+
+impl LitArg {
+    const fn state(self) -> LitWhile {
+        match self {
+            Self::HandsAway => LitWhile::HandsAway,
+            Self::HandsNear => LitWhile::HandsNear,
+            Self::Charging => LitWhile::Charging,
+        }
+    }
 }
 
 /// A sleep timer.
@@ -366,6 +446,18 @@ pub(crate) fn colour(text: &str) -> Result<Colour, String> {
     Ok(Colour { r, g, b })
 }
 
+/// The way of the keys for the system with this name, of those that the device has. Without any, its own answer says that.
+fn key_system(name: &str, has: &InputSettings) -> Result<KeySystems, String> {
+    let offer = has.offers.iter().find(|o| o.field == InputField::KeySystem);
+    let Some(Limits::Choices(all)) = offer.map(|o| &o.limits) else {
+        return Ok(KeySystems(0));
+    };
+    let mut ways = all.iter().map(|v| KeySystems(*v));
+    let is = |system: &str| system.eq_ignore_ascii_case(name);
+    ways.find(|w| w.names().any(is))
+        .ok_or_else(|| "give the name of a system that it has, such as windows".to_owned())
+}
+
 /// What people count from 1, as the device counts it.
 fn index(number: u8, what: &str) -> Result<u8, String> {
     number
@@ -395,6 +487,7 @@ fn zone(
         | InputField::DpiStart
         | InputField::LiftOff
         | InputField::PollingRate
+        | InputField::LitFor(_)
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::StraightLines
@@ -403,20 +496,24 @@ fn zone(
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions
         | InputField::Debounce
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::Profile => None,
     });
@@ -475,6 +572,11 @@ impl InputChange {
             }
             Self::PointerSpeed { percent } => InputSetting::PointerSpeed(*percent),
             Self::FnKeysFirst { state } => InputSetting::FnKeysFirst(*state == Switch::On),
+            Self::KeyOff { key, state } => InputSetting::KeyOff(key.key(), *state == Switch::On),
+            Self::KeySystem { system } => InputSetting::KeySystem(key_system(system, has)?),
+            Self::LitFor { state, time } => InputSetting::LitFor(state.state(), *time),
+            Self::Haptics { percent } => InputSetting::Haptics(*percent),
+            Self::RapidAllTheWay { state } => InputSetting::RapidAllTheWay(*state == Switch::On),
             Self::Profile { number } => InputSetting::Profile(index(*number, "profile")?),
             Self::Light {
                 effect,
@@ -537,7 +639,7 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
 mod tests {
     use std::collections::BTreeMap;
 
-    use dc_api::input_devices::{LightTraits, Limits, Offer, effect_word, timer_word, wheel_word};
+    use dc_api::input_devices::{LightTraits, Offer, effect_word, timer_word, wheel_word};
     use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
@@ -659,10 +761,9 @@ mod tests {
         assert!(error.unwrap_err().contains("--colour"));
     }
 
-    #[test]
-    fn the_stage_in_use_must_be_one_of_them() {
-        let none = InputSettings {
-            offers: Vec::new(),
+    fn having(offers: Vec<Offer>) -> InputSettings {
+        InputSettings {
+            offers,
             values: BTreeMap::new(),
             profile_lights: BTreeMap::new(),
             not_tried: Vec::new(),
@@ -671,7 +772,31 @@ mod tests {
             unstored_tried: Vec::new(),
             light_traits: LightTraits::default(),
             left_out: None,
+        }
+    }
+
+    #[test]
+    fn a_system_is_named_and_the_keyboard_says_what_goes_with_it() {
+        let offer = Offer {
+            field: InputField::KeySystem,
+            limits: Limits::Choices(vec![0x0500, 0x6000]),
+            read_only: None,
+            kept: true,
         };
+        let has = having(vec![offer]);
+        let asked = |name: &str| {
+            let system = name.to_owned();
+            InputChange::KeySystem { system }.setting(&has)
+        };
+        let both = InputSetting::KeySystem(KeySystems(0x0500));
+        assert_eq!(asked("linux"), Ok(both.clone()));
+        assert_eq!(asked("Windows"), Ok(both));
+        assert!(asked("android").is_err() && asked("").is_err());
+    }
+
+    #[test]
+    fn the_stage_in_use_must_be_one_of_them() {
+        let none = having(Vec::new());
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {
             assert!(active_stage(asked, 2, &none).is_err());

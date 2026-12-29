@@ -435,6 +435,11 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
         | InputSetting::OnboardProfiles(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Layers(_)
+        | InputSetting::KeyOff(..)
+        | InputSetting::KeySystem(_)
+        | InputSetting::LitFor(..)
+        | InputSetting::Haptics(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::LayoutOptions(_) => None,
     }
 }

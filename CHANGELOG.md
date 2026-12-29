@@ -7,6 +7,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
+- Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
+  has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.
+- Logitech MX Master 4: how strongly it shakes, or not at all. Not checked on a real device by us.
+- Razer Huntsman V3 Pro family: rapid trigger all the way, until the keyboard is unplugged. Not checked on a real device.
+- Keys and buttons of Razer devices and of Logitech mice can do more: screen brighter and darker, browser, mail and calculator. On Razer mice and keyboards with several profiles also the next and the previous profile, on Razer keyboards also
+  that the computer sleeps or wakes up. More steps for "DPI while held". Not checked on a real device.
+- Razer BlackWidow V4 Pro 75% and Huntsman V2: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
+- The same in `dcx input`.
 - ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
   straight lines, sleep, lights and the profile in use. The colour of a stage and the low battery warning stay as they are. The lift-off distance is left out: the command that sets it also calibrates the sensor. Where the sources disagree a setting is left out; which mouse has what is in
   [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. The Omni receiver has no rule there, because it can carry a

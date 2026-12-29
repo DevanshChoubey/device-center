@@ -56,6 +56,7 @@ impl Part {
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
+            | InputField::LitFor(_)
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::StraightLines
@@ -63,20 +64,24 @@ impl Part {
             | InputField::RippleControl
             | InputField::ArrowSwap
             | InputField::Layers
+            | InputField::KeySystem
             | InputField::LayoutOptions
             | InputField::Debounce
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::WheelStage
             | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
             | InputField::Profile
             | InputField::OnboardProfiles => None,
