@@ -94,6 +94,23 @@ pub struct InputGroup {
 #[must_use]
 pub fn page(
     s: &InputSnapshot,
+    read: (ReadEnd<'_>, KeysRead<'_>),
+    ask: Ask<'_>,
+    now: &Now,
+) -> InputPage {
+    let mut page = settings_page(s, read, ask, now);
+    if s.state != InputState::NoAccess
+        && let InputPage::Groups { groups, .. } = &mut page
+        && let Some(screen) = super::screen::group(s)
+    {
+        let keys = groups.iter().position(|g| g.title == "Keys");
+        groups.insert(keys.unwrap_or(groups.len()), screen);
+    }
+    page
+}
+
+fn settings_page(
+    s: &InputSnapshot,
     (read, keys_read): (ReadEnd<'_>, KeysRead<'_>),
     ask: Ask<'_>,
     now: &Now,

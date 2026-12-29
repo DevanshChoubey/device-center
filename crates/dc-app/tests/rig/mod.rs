@@ -905,6 +905,24 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Drops a file on the window.
+    pub fn drop_file(&mut self, path: &std::path::Path) {
+        #[derive(Debug)]
+        struct Dropped(std::path::PathBuf);
+        impl egui::DroppedFile for Dropped {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                std::fs::read(&self.0).map_err(|e| e.to_string())
+            }
+        }
+        let file = std::sync::Arc::new(Dropped(path.to_owned()));
+        self.harness.input_mut().dropped_files.push(file);
+        self.harness.step();
+    }
+
     /// Minimises the window, or brings it back, and draws a frame.
     pub fn minimise(&mut self, minimised: bool) {
         let input = self.harness.input_mut();

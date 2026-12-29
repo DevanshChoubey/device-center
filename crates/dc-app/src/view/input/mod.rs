@@ -11,6 +11,7 @@ pub mod macros;
 mod names;
 mod page;
 mod rows;
+pub mod screen;
 #[cfg(test)]
 mod tests;
 pub mod trial;
@@ -181,6 +182,7 @@ impl Shown {
             battery_from_system: own.is_some(),
             known_lit: false,
             special: SpecialMode::Never,
+            screen: None,
             told_lights: dc_api::input_devices::ToldLights::No,
             keys: None,
             stores_macros: false,

@@ -87,11 +87,19 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             };
             Bar::Under { to, name }
         }
+        // Its title stands on the page.
+        Route::Input(id, InputSub::Screen) => {
+            core.name_of(id).map_or(Bar::Empty, |name| Bar::Both {
+                to: Route::Device(id),
+                name,
+            })
+        }
         Route::Input(id, page) => core.input_devices.get(id).map_or(Bar::Empty, |s| {
             let title = match page {
                 InputSub::Depth => "Key depth",
                 InputSub::Access => input::access::ACCESS,
                 InputSub::Jobs => input::JOBS_ROW,
+                InputSub::Screen => crate::view::input::screen::SCREEN,
                 InputSub::Try(_) => crate::view::input::trial::TRY,
                 InputSub::Knobs => crate::view::input::extras::KNOBS,
                 InputSub::Keys if input::part(s) == "button" => "Buttons",

@@ -13,6 +13,7 @@
 mod choosing;
 mod extras;
 mod macros;
+mod screens;
 mod told_lights;
 mod trials;
 mod unread;
@@ -26,8 +27,8 @@ use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
     self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
-    KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Sending, SentNote,
-    Trial, TrialView, Trials,
+    KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Picture, Sending,
+    SentNote, Trial, TrialView, Trials,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
@@ -130,6 +131,14 @@ pub trait InputService: Send {
     fn tell_lights(&self, _id: DeviceId, _lights: Lights) -> Answer<Timestamp> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
     }
+    /// Shows a picture on the screen of a keyboard for so many minutes. The answer is when that went out.
+    fn show_picture(&self, _id: DeviceId, _picture: Picture, _minutes: u16) -> Answer<Timestamp> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// Gives a keyboard its own screen back.
+    fn give_screen_back(&self, _id: DeviceId) -> Answer<Timestamp> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
     /// Asks for a step of a trial.
     fn ask_trial(&self, _asked: TrialAsk) -> Answer<()> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
@@ -183,6 +192,14 @@ impl Services {
 }
 
 impl InputService for Services {
+    fn show_picture(&self, id: DeviceId, picture: Picture, minutes: u16) -> Answer<Timestamp> {
+        InputService::show_picture(&self.devices, id, picture, minutes)
+    }
+
+    fn give_screen_back(&self, id: DeviceId) -> Answer<Timestamp> {
+        InputService::give_screen_back(&self.devices, id)
+    }
+
     fn look_again(&self) {
         self.devices.refresh();
     }
@@ -304,6 +321,16 @@ impl InputService for Services {
 }
 
 impl InputService for InputDevices {
+    fn show_picture(&self, id: DeviceId, picture: Picture, minutes: u16) -> Answer<Timestamp> {
+        let ticket = InputDevices::show_picture(self, id, picture, minutes);
+        Box::new(move || ticket.poll())
+    }
+
+    fn give_screen_back(&self, id: DeviceId) -> Answer<Timestamp> {
+        let ticket = InputDevices::give_screen_back(self, id);
+        Box::new(move || ticket.poll())
+    }
+
     fn look_again(&self) {
         self.refresh();
     }
@@ -565,6 +592,8 @@ pub struct InputHub {
     macros: MacroDesk,
     trial: trials::TrialDesk,
     unread: unread::UnreadDesk,
+    /// Pictures on the screens of keyboards.
+    screens: screens::ScreenDesk,
     /// Lights that are only told.
     told: told_lights::ToldDesk,
     extra: extras::ExtraDesk,
@@ -1049,6 +1078,7 @@ impl InputHub {
             |r: &Reading<WriteState<_>>| matches!(r.value(), Some(WriteState::Pending { .. }));
         !self.asked.is_empty()
             || !self.choosing.is_empty()
+            || self.screen_waits()
             || self.macros.asked.is_some()
             || self
                 .list
@@ -1136,6 +1166,7 @@ impl InputHub {
         changed |= self.poll_trial();
         changed |= self.poll_unread();
         changed |= self.poll_told();
+        changed |= self.poll_screens();
         changed |= self.poll_extras() | self.poll_leaving();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {

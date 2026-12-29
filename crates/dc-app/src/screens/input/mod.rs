@@ -16,6 +16,7 @@ pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+pub mod screen;
 pub mod trial;
 pub(crate) mod unread;
 
@@ -426,7 +427,8 @@ impl Page<'_> {
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {
                     let icon = match page {
-                        InputSub::Depth | InputSub::Jobs => Icon::Depth,
+                        InputSub::Depth | InputSub::Jobs => Some(Icon::Depth),
+                        InputSub::Screen => None,
                         InputSub::Keys
                         | InputSub::Macros
                         | InputSub::Macro(_)
@@ -434,10 +436,10 @@ impl Page<'_> {
                         | InputSub::Knobs
                         | InputSub::OwnKeys
                         | InputSub::Access
-                        | InputSub::Try(_) => Icon::Hand,
+                        | InputSub::Try(_) => Some(Icon::Hand),
                     };
                     let spec = RowSpec {
-                        icon: Some((icon, self.tone)),
+                        icon: icon.map(|icon| (icon, self.tone)),
                         chevron: true,
                         ..plain(title, Some(sub), None)
                     };

@@ -64,6 +64,8 @@ pub enum InputSub {
     OwnKeys,
     /// The rule that lets Device Center open a keyboard on Linux.
     Access,
+    /// A picture on the small screen of a keyboard.
+    Screen,
     /// Trying what the sources leave open.
     Try(Trial),
 }

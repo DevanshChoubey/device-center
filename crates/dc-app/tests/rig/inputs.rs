@@ -16,8 +16,8 @@ use dc_api::input_devices::{
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite,
     LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId,
-    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
-    RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, Picture,
+    PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -433,6 +433,9 @@ pub struct State {
     pub can_keep: bool,
     pub sent: Vec<Sending>,
     pub send_ends: Option<Result<SentNote, ApiError>>,
+    /// For how many minutes a picture was to be shown, and `None` for each screen that was given back.
+    pub screens: Vec<Option<u16>>,
+    pub screen_ends: Option<Result<Timestamp, ApiError>>,
     pub trial: Option<TrialView>,
     pub trial_asks: Vec<TrialAsk>,
     pub trial_ends: Option<Result<(), ApiError>>,
@@ -577,6 +580,18 @@ impl InputService for Fake {
         self.0.lock().unwrap().sent.push(what);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().send_ends.clone())
+    }
+
+    fn show_picture(&self, _id: DeviceId, _: Picture, minutes: u16) -> Answer<Timestamp> {
+        self.0.lock().unwrap().screens.push(Some(minutes));
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().screen_ends.clone())
+    }
+
+    fn give_screen_back(&self, _id: DeviceId) -> Answer<Timestamp> {
+        self.0.lock().unwrap().screens.push(None);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().screen_ends.clone())
     }
 
     fn trial(&self) -> Option<TrialView> {

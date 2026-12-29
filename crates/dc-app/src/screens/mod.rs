@@ -140,6 +140,8 @@ pub enum Intent {
     SendHeadset(DeviceId, crate::headsets::SendIntent),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
+    /// A step on the page about the screen of a keyboard.
+    Screen(DeviceId, crate::view::input::screen::ScreenIntent),
     /// Look at every mouse and keyboard again now: one that is owed the way back from its special mode is sent it.
     TryInputsNow,
     /// Change one of the settings of a kind of their own of a keyboard, or put its original back.
