@@ -4,18 +4,19 @@
 //! same for every place, row by row; the keys that do several things by depth; the pairs of keys; a name; a checksum that the firmware
 //! does not use.
 
+use dc_core::by_depth::DepthJobs;
 use dc_core::input_keys::{
     Counts, DepthLimits, KeyDepth, KeyJob, KeyJobs, KeyPosition, PairWays, PressDepth,
 };
 
+use super::several::{SEVERAL, Several};
 use super::{COLS, MOST, PROFILES, ROWS, boards};
 use crate::input::keys::{KeyReading, RawDepth, RawJob};
 use crate::input::rongyuan::keymap;
 
 /// How many bytes one key has.
 pub(super) const SLOT: usize = 4;
-/// How many a key has that does several things, and a pair.
-const SEVERAL: usize = 19;
+/// How many a pair has.
 const PAIR: usize = 3;
 /// The name and the checksum.
 const END: usize = 32;
@@ -26,6 +27,8 @@ const RAPID: u8 = 2;
 /// The bits of a second job, and what stands there for none and for a press that stays.
 const NO_JOB: u16 = 0;
 const STAYS: u16 = 5;
+/// The lower four of them for a key that does several things by depth; the upper eight say which of them it is.
+const SEVERAL_JOB: u16 = 3;
 /// Which of two keys counts while both are held (`action_socd.h` L17-L26 there). In every one but the first only one of them ever does, and
 /// when it is let go the other one counts (`action_socd.c`); in the first both do once both are all the way down.
 const DEEPER_OR_BOTH: u8 = 1;
@@ -84,6 +87,20 @@ impl Slot {
         let job = if on { STAYS } else { NO_JOB };
         let job = u8::try_from(job).unwrap_or(0) << 4;
         Self([first, second, third & 0x0F | job, 0])
+    }
+
+    /// Which of the things by depth it does.
+    pub(super) fn several(self) -> Option<u8> {
+        let job = self.job();
+        let is = job & 0x0F == SEVERAL_JOB;
+        u8::try_from(job >> 4).ok().filter(|_| is)
+    }
+
+    /// The same key with that job, at this place of those by depth.
+    pub(super) fn doing(self, place: u8) -> Self {
+        let [first, second, third, _] = self.0;
+        let job = u8::try_from(SEVERAL_JOB).unwrap_or(0) << 4;
+        Self([first, second, third & 0x0F | job, place])
     }
 
     /// Whether the firmware takes how it reacts, for one key or for `all`.
@@ -153,7 +170,11 @@ pub(super) fn kind(job: KeyJob, from_first: bool) -> Option<u8> {
     let counts = match job {
         KeyJob::LastWins { .. } => return Some(LAST_WINS),
         KeyJob::OneOf { counts, .. } => counts,
-        KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => {
+        KeyJob::None
+        | KeyJob::TapHold { .. }
+        | KeyJob::Stays { .. }
+        | KeyJob::ByDepth(_)
+        | KeyJob::Other => {
             return None;
         }
     };
@@ -193,10 +214,13 @@ impl Head {
         usize::from(self.rows).saturating_mul(usize::from(self.cols))
     }
 
+    fn several_at(self) -> usize {
+        self.places().saturating_add(1).saturating_mul(SLOT)
+    }
+
     fn pairs_at(self) -> usize {
         let several = usize::from(self.several).saturating_mul(SEVERAL);
-        let keys = self.places().saturating_add(1).saturating_mul(SLOT);
-        keys.saturating_add(several)
+        self.several_at().saturating_add(several)
     }
 
     fn is_sound(self) -> bool {
@@ -317,6 +341,53 @@ impl Profile {
         self.put(self.head.pairs_at().saturating_add(before), pair);
     }
 
+    /// The bytes at this place of those by depth.
+    pub(super) fn several(&self, number: u8) -> Option<Several> {
+        let before = usize::from(number).saturating_mul(SEVERAL);
+        let at = self.head.several_at().saturating_add(before);
+        let bytes = self.bytes.get(at..).filter(|_| number < self.head.several);
+        bytes?.first_chunk().copied().map(Several)
+    }
+
+    pub(super) fn set_several(&mut self, number: u8, several: Several) {
+        let before = usize::from(number).saturating_mul(SEVERAL);
+        self.put(self.head.several_at().saturating_add(before), several.0);
+    }
+
+    /// What the key at `place` does by depth, in bytes, and at which place of those; `None` for one that does nothing like that.
+    pub(super) fn several_of(&self, place: u8) -> Option<(u8, Several)> {
+        let number = self.key(place).several()?;
+        Some((number, self.several(number)?))
+    }
+
+    /// A place of those by depth that no key uses.
+    pub(super) fn free_several(&self) -> Option<u8> {
+        let used: Vec<u8> = self
+            .places()
+            .filter_map(|p| self.key(p).several())
+            .collect();
+        (0..self.head.several).find(|number| !used.contains(number))
+    }
+
+    /// How many are free.
+    pub(super) fn is_the_only_one(&self, place: u8, number: u8) -> bool {
+        let mut others = self.places().filter(|p| *p != place);
+        !others.any(|p| self.key(p).several() == Some(number))
+    }
+
+    /// The second job of a key, as it is shown.
+    pub(super) fn job(&self, place: u8) -> KeyJob {
+        let depth = self.depth(place);
+        let several = self
+            .several_of(place)
+            .filter(|_| self.pairs_with(place).is_empty());
+        let job = several.and_then(|(_, several)| several.job());
+        job.map_or_else(
+            || keymap::jobs::any(&depth).unwrap_or(KeyJob::Other),
+            KeyJob::ByDepth,
+        )
+    }
+
     pub(super) fn place(&self, (row, col): (u8, u8)) -> Option<u8> {
         let inside = row < self.head.rows && col < self.head.cols;
         inside.then_some(row.checked_mul(self.head.cols)?.checked_add(col)?)
@@ -383,6 +454,7 @@ impl Profile {
                     KeyJob::None
                     | KeyJob::TapHold { .. }
                     | KeyJob::Stays { .. }
+                    | KeyJob::ByDepth(_)
                     | KeyJob::Other => by_depth,
                 })
         };
@@ -415,6 +487,7 @@ impl Profile {
             self.key(*p) == now.key(*p)
                 && self.reacts(*p) == now.reacts(*p)
                 && self.pairs_with(*p) == now.pairs_with(*p)
+                && self.several_of(*p) == now.several_of(*p)
         };
         let places = self.places().filter(|p| !same(p));
         Some(places.map(|p| KeyPosition(p.into())).collect())
@@ -432,7 +505,7 @@ impl Profile {
             rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
             moves: keymap::moves(d),
             ends: None,
-            job: keymap::jobs::any(d),
+            job: Some(self.job(d.position)),
         });
         reading.depths = shown.collect();
         reading.limits = limits(ids);
@@ -441,6 +514,10 @@ impl Profile {
         let can = reading.limits.is_some();
         reading.jobs = KeyJobs {
             by_letter: None,
+            by_depth: reading.limits.map(|limits| DepthJobs {
+                points: Some(limits),
+                up_first_only_after_second: true,
+            }),
             last_wins: can,
             one_of: can.then_some(PairWays::Known),
             tap_hold: false,
@@ -487,4 +564,15 @@ pub(in crate::input) fn is_whole(
 /// How the keys react by the bytes of a copy; `None` without them.
 pub(in crate::input) fn depths_of(copy: &[u8]) -> Option<Vec<RawDepth>> {
     Some(Profile::stored(copy)?.all_depths())
+}
+
+/// The keys whose second job is not as in the copy, each with the one of then.
+pub(in crate::input) fn changed_jobs(copy: &[u8], now: &[u8]) -> Vec<(KeyPosition, KeyJob)> {
+    let Some((then, now)) = Profile::stored(copy).zip(Profile::stored(now)) else {
+        return Vec::new();
+    };
+    let differs = then.places().filter(|p| then.job(*p) != now.job(*p));
+    differs
+        .map(|p| (KeyPosition(p.into()), then.job(p)))
+        .collect()
 }

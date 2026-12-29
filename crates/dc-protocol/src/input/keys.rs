@@ -1815,6 +1815,9 @@ pub fn changed_jobs(
     if via::ids(backup.layout).is_some_and(letters::is) {
         return Ok(letters::changed(&backup.stored, current));
     }
+    if via::ids(backup.layout).is_some_and(he::is) {
+        return Ok(he::changed_jobs(&backup.stored, &current.stored));
+    }
     let was = |then: &RawDepth| {
         let mut now = current.raw_depths.iter();
         let now = now.find(|now| now.position == then.position)?;

@@ -123,6 +123,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
     if are_known(id, firmware) {
         return KeyJobs {
             by_letter: None,
+            by_depth: None,
             last_wins: true,
             one_of: None,
             tap_hold: true,
@@ -141,6 +142,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
         |trial| trying == Some(trial) || opened.iter().filter(ours).any(|o| o.trial == trial);
     KeyJobs {
         by_letter: None,
+        by_depth: None,
         last_wins: open(Trial::LastWins),
         one_of: None,
         tap_hold: open(Trial::TapHold),
@@ -190,6 +192,7 @@ pub(in crate::input) fn job(depth: &RawDepth) -> Option<KeyJob> {
         | KeyJob::LastWins { .. }
         | KeyJob::TapHold { .. }
         | KeyJob::Stays { .. }
+        | KeyJob::ByDepth(_)
         | KeyJob::Other => job,
     })
 }
@@ -259,7 +262,9 @@ impl Second {
                 }
             }
             JobChange::Use(KeyJob::Stays { repeats }) => Self::Stays { repeats },
-            JobChange::Use(KeyJob::None | KeyJob::OneOf { .. } | KeyJob::Other) => {
+            JobChange::Use(
+                KeyJob::None | KeyJob::OneOf { .. } | KeyJob::ByDepth(_) | KeyJob::Other,
+            ) => {
                 return Err(NotChanged::NotPossible);
             }
         })

@@ -134,6 +134,63 @@ fn paint_chip(
     response
 }
 
+/// Draws a chip that fills `rect`, with its label in the middle (`.chip` with `flex: 1; justify-content: center`). `opacity` is that of one
+/// that can be clicked, and `says` is what a screen reader hears.
+pub(crate) fn chip_in(
+    ui: &Ui,
+    rect: Rect,
+    (spec, says): (&ChipSpec<'_>, &str),
+    opacity: f32,
+    tone: Color32,
+    pal: &Palette,
+) -> Response {
+    let opacity = if spec.enabled {
+        opacity
+    } else {
+        opacity * DISABLED_OPACITY
+    };
+    let id = ui.id().with(("dc-chip-in", says));
+    let sense = if spec.enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(rect, id, sense);
+    super::focus::register(&response, rect.height() / 2.0);
+    response
+        .widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, spec.enabled, spec.on, says));
+    let (fill, border, ink) = if spec.on {
+        let fill = mix(tone, CHIP_ON_FILL_PERCENT, Mix::Transparent);
+        (fill, tone, pal.text)
+    } else {
+        (Color32::TRANSPARENT, pal.line, pal.text_2a)
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        radius(CHIP_HEIGHT),
+        faded(fill, opacity),
+        Stroke::new(1.0, faded(border, opacity)),
+        StrokeKind::Inside,
+    );
+    let ink = faded(ink, opacity);
+    let text = galley(ui, spec.label, CHIP, ink, f32::INFINITY);
+    let check = spec
+        .on
+        .then(|| galley(ui, CHECK, CHIP_CHECK, ink, f32::INFINITY));
+    let before = check.as_ref().map_or(0.0, |c| c.size().x + CHIP_CHECK_GAP);
+    let middle = rect.center();
+    let x = middle.x - f32::midpoint(before, text.size().x);
+    if let Some(check) = check {
+        painter.galley(pos2(x, middle.y - check.size().y / 2.0), check, ink);
+    }
+    painter.galley(pos2(x + before, middle.y - text.size().y / 2.0), text, ink);
+    if spec.enabled {
+        response.clone().on_hover_cursor(CursorIcon::PointingHand);
+    }
+    response
+}
+
 /// Draws one chip where the next thing of `ui` goes.
 pub(crate) fn chip_here(
     ui: &mut Ui,

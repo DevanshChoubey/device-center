@@ -175,6 +175,7 @@ impl Kind {
             KeyJob::Stays { repeats: true }
             | KeyJob::None
             | KeyJob::TapHold { .. }
+            | KeyJob::ByDepth(_)
             | KeyJob::Other => None,
         }
     }

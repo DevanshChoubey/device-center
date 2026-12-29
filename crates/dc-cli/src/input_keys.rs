@@ -4,9 +4,9 @@ use std::io::Write as _;
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, Counts, DeeperChange, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange,
-    KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy,
-    PressDepth, RapidDistances,
+    self, ByDepth, Counts, DeeperChange, DepthChange, DepthKey, DepthPoints, InputDevices,
+    InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition,
+    KeySet, KeyStroke, OlderCopy, PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -120,6 +120,21 @@ pub(crate) enum JobCommand {
         #[arg(long)]
         repeat: bool,
     },
+    /// Up to four things by how deep the key is; also called DKS: where `dcx input keys <device>` lists "by-depth". It goes past a first and a second point on the
+    /// way down, and past the second and the first one on the way up. No key may stay pressed: what is pressed must be let go also when the
+    /// key only goes past the first point.
+    ByDepth {
+        /// Where the first point is, in millimetres, in steps of 0.1.
+        #[arg(value_parser = distance_of)]
+        first: PressDepth,
+        /// Where the second one is, further down.
+        #[arg(value_parser = distance_of)]
+        second: PressDepth,
+        /// Up to four keys, each with what happens to it at the first point down, the second down, the second up and the first up: `nothing`,
+        /// `tap`, `press` or `let-go`. Such as `w=press,nothing,nothing,let-go` and `shift=nothing,press,let-go,let-go`.
+        #[arg(required = true, num_args = 1..=4, value_parser = typed_of)]
+        typed: Vec<DepthKey>,
+    },
     /// Take its second job off. Of two keys of which the last wins, both lose it.
     Off,
 }
@@ -146,6 +161,12 @@ impl From<Wins> for Counts {
             Wins::Neither => Self::Neither,
         }
     }
+}
+
+fn typed_of(text: &str) -> Result<DepthKey, String> {
+    let wrong =
+        "write it as `w=press,nothing,nothing,let-go`: a key, and what happens at the four points";
+    input_devices::depth_key_of(text).ok_or_else(|| wrong.to_owned())
 }
 
 fn tap_of(text: &str) -> Result<KeyStroke, String> {
@@ -192,6 +213,21 @@ pub(crate) fn job(
             })
         }
         JobCommand::Stays { repeat } => JobChange::Use(KeyJob::Stays { repeats: *repeat }),
+        JobCommand::ByDepth {
+            first,
+            second,
+            typed,
+        } => {
+            let mut keys = [None; 4];
+            for (place, typed) in keys.iter_mut().zip(typed) {
+                *place = Some(*typed);
+            }
+            let points = Some(DepthPoints {
+                first: *first,
+                second: *second,
+            });
+            JobChange::Use(KeyJob::ByDepth(ByDepth { points, keys }))
+        }
         JobCommand::Off => JobChange::Off,
     };
     let outcome = devices.set_job(device.peripheral.id, key, change).wait();

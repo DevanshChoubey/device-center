@@ -20,12 +20,14 @@ use crate::input::keys::{KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChange
 
 mod change;
 mod profile;
+mod several;
 
 use change::Asked;
 use change::plan;
 pub(in crate::input) use change::{Change, add_to};
 use profile::{Head, Profile, Slot};
-pub(in crate::input) use profile::{depths_of, is_whole};
+pub(in crate::input) use profile::{changed_jobs, depths_of, is_whole};
+use several::Several;
 
 /// The version that is spoken.
 const VERSION: u8 = 4;
@@ -38,6 +40,9 @@ const COLS: u8 = 24;
 const MOST: u8 = 39;
 /// The most profiles, and pairs of keys, a keyboard is believed to have.
 const PROFILES: u8 = 8;
+
+/// The most keys that can do several things by depth.
+const SEVERALS: u8 = 20;
 
 /// What a key gets for the pair at a place of the profile: rows, columns, and which of the two wins.
 type Pair = [u8; 3];
@@ -54,6 +59,8 @@ pub(super) enum Hall {
     Set(u8, Option<(u8, u8)>, Slot),
     /// Whether a press of a key stays until the next one.
     Stays(u8, (u8, u8), bool),
+    /// What a key does by depth, at this place of those that have such a thing.
+    Several(u8, (u8, u8), u8, Several),
     /// The pair at this place.
     Pair(u8, u8, Pair),
     /// Stores the whole profile.
@@ -72,7 +79,7 @@ impl Hall {
                 return vec![0xA9, 0x12, profile, low, high, count];
             }
             Self::Set(..) => 0x14,
-            Self::Stays(..) => 0x15,
+            Self::Stays(..) | Self::Several(..) => 0x15,
             Self::Pair(..) => 0x16,
             Self::Store(_) => 0x1F,
         };
@@ -99,6 +106,11 @@ impl Hall {
             Self::Stays(profile, (row, col), on) => {
                 vec![profile, if on { 3 } else { 0 }, row, col]
             }
+            Self::Several(profile, (row, col), place, several) => {
+                let mut rest = vec![profile, 1, row, col, place];
+                rest.extend(several.message());
+                rest
+            }
             Self::Pair(profile, place, pair) => {
                 let ((row, col), (other_row, other_col)) = profile::keys_of(pair);
                 vec![profile, row, col, other_row, other_col, place, pair[2]]
@@ -110,7 +122,11 @@ impl Hall {
     pub(super) fn changes(self) -> bool {
         match self {
             Self::Version | Self::Profiles | Self::Bytes(..) => false,
-            Self::Set(..) | Self::Stays(..) | Self::Pair(..) | Self::Store(_) => true,
+            Self::Set(..)
+            | Self::Stays(..)
+            | Self::Several(..)
+            | Self::Pair(..)
+            | Self::Store(_) => true,
         }
     }
 
@@ -145,6 +161,12 @@ impl Hall {
                 profile
                     .filter(|_| slot.can_be_set(at.is_none()))
                     .map(|p| Self::Set(p, at, slot))
+            }
+            0x15 if second == 1 => {
+                let several = Several::of_message(args.get(5..)?.first_chunk()?)?;
+                // Also not to put one back: a key would stay pressed.
+                let fits = several.can_be_written() && fifth < SEVERALS;
+                fits.then_some(Self::Several(profile?, key(third, fourth)?, fifth, several))
             }
             0x15 => Some(Self::Stays(profile?, key(third, fourth)?, second == 3)),
             0x16 => {

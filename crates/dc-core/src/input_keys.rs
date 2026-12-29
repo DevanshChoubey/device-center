@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::by_depth::{ByDepth, DepthJobs};
 use crate::layers::{KeyLayers, LayerKey};
 
 /// The place of a key or button: the number its device gives it. A keyboard whose layers can all be changed counts
@@ -521,6 +522,8 @@ pub enum KeyJob {
         /// It is pressed again and again while it is on, and not held.
         repeats: bool,
     },
+    /// Up to four things by how deep it is. Also called DKS.
+    ByDepth(ByDepth),
     /// Something that can be shown and not chosen here.
     Other,
 }
@@ -534,7 +537,11 @@ impl KeyJob {
     pub fn partner(self) -> Option<KeyPosition> {
         match self {
             Self::LastWins { with } | Self::OneOf { with, .. } => Some(with),
-            Self::None | Self::TapHold { .. } | Self::Stays { .. } | Self::Other => None,
+            Self::None
+            | Self::TapHold { .. }
+            | Self::Stays { .. }
+            | Self::ByDepth(_)
+            | Self::Other => None,
         }
     }
 }
@@ -600,6 +607,9 @@ pub struct KeyJobs {
     pub by_letter: Option<PairRoom>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
+    /// A key can do several things by how deep it is; `None` where it cannot, or that is not known.
+    #[serde(default)]
+    pub by_depth: Option<DepthJobs>,
     /// A press stays until the next one.
     pub stays: bool,
     /// A key that stays is let go, too, when it was held longer. The others keep it down however long it was held.
@@ -614,7 +624,7 @@ impl KeyJobs {
     /// Whether there is one at all.
     #[must_use]
     pub fn any(self) -> bool {
-        self.last_wins || self.tap_hold || self.stays
+        self.last_wins || self.tap_hold || self.stays || self.by_depth.is_some()
     }
 }
 

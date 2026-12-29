@@ -229,3 +229,60 @@ fn a_depth_between_its_steps_is_refused() {
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
     assert!(err.contains("steps of 0.1 mm"), "{err}");
 }
+
+/// 0.8 and 3.0 mm, and 0.1 mm above them on the way up; W pressed at the first point down and let go at the first one up, the left Shift pressed at
+/// the second one down and let go at the second one up.
+const RUN: [u8; 20] = [
+    8, 7, 30, 29, 0x1A, 0, 0xE1, 0, 0, 0, 0, 0, 0x12, 0, 0, 0x12, 0, 0, 0, 0,
+];
+
+#[test]
+fn a_key_does_several_things_by_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = Keyboard::new();
+    let mut then = was.clone().with(W, (3_u32 << 20).to_le_bytes());
+    let at = 4 * (PLACES + 1);
+    // Six bits for each depth.
+    then.profile[at..at + 3].copy_from_slice(&[0xC8, 0xE1, 0x75]);
+    then.profile[at + 3..at + 19].copy_from_slice(&RUN[4..]);
+    let sets = asks(&[&[0xA9, 0x15, 0, 1, 1, 1, 0][..], &RUN].concat(), &[]);
+    let recording = was.read().repeat(3) + &sets + &then.how_keys_react() + &stores();
+    let job = [
+        "job",
+        NAME,
+        "w",
+        "by-depth",
+        "0.8",
+        "3",
+        "w=press,nothing,nothing,let-go",
+        "shift=nothing,press,let-go,nothing",
+    ];
+    let (code, out, err) = dcx(dir.path(), &recording, &job);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+
+    let (code, out, err) = dcx(dir.path(), &then.read(), &["keys", NAME]);
+    assert_eq!(code, 0, "{err}");
+    let w = "w: press at the first point down, let go at the first point up";
+    assert!(out.contains(w), "{out}");
+    let (_, out, _) = dcx(dir.path(), &then.read(), &["keys", NAME, "--json"]);
+    let all: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let all = all.to_string();
+    assert!(all.contains(r#""kind":"by-depth""#), "{all}");
+    assert!(all.contains(r#""points":[80,300]"#), "{all}");
+}
+
+#[test]
+fn what_could_stay_pressed_by_depth_is_not_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let recording = Keyboard::new().read().repeat(2);
+    let ask = |typed| {
+        let job = ["job", NAME, "w", "by-depth", "0.8", "3", typed];
+        dcx(dir.path(), &recording, &job)
+    };
+    // Pressed only a little, it never comes to the second point.
+    let (code, out, err) = ask("w=press,nothing,let-go,nothing");
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("could stay pressed"), "{err}");
+    let (code, _, err) = ask("w=press,hold,nothing,let-go");
+    assert_eq!(code, 2, "{err}");
+}

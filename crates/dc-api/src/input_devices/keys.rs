@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
+use dc_core::by_depth::ByDepth;
 use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::Family;
@@ -19,6 +20,7 @@ use dc_transport::input::HidError;
 
 use super::backups::{Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
+use super::deep_words::no_depth;
 use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
@@ -969,6 +971,7 @@ impl InputKeys {
             KeyJob::TapHold { .. } => self.jobs.tap_hold,
             KeyJob::Stays { repeats: false } => self.jobs.stays,
             KeyJob::Stays { repeats: true } => self.jobs.repeats,
+            KeyJob::ByDepth(_) => self.jobs.by_depth.is_some(),
             KeyJob::None | KeyJob::Other => false,
         };
         if !known {
@@ -981,6 +984,9 @@ impl InputKeys {
             let back = self.jobs.by_letter.is_some() || partner(with) == Some(position);
             self.jobs.one_of.is_some() && partner(position) == Some(with) && back
         });
+        if let KeyJob::ByDepth(job) = job {
+            return self.can_act_by_depth(has, &job);
+        }
         if !same && has != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
         }
@@ -1001,6 +1007,18 @@ impl InputKeys {
             return Err(ApiError::InvalidValue { what: "time" });
         }
         Ok(())
+    }
+
+    /// The same for a job by depth: it can come in place of another one by depth.
+    fn can_act_by_depth(&self, has: Option<KeyJob>, job: &ByDepth) -> Result<(), ApiError> {
+        if !matches!(has, Some(KeyJob::None | KeyJob::ByDepth(_))) {
+            return Err(refused(HAS_JOB));
+        }
+        job.can_be().map_err(|why| refused(no_depth(why)))?;
+        let can = self.jobs.by_depth.ok_or(refused(NO_JOBS))?;
+        can.fits(job.points)
+            .then_some(())
+            .ok_or(ApiError::InvalidValue { what: "depth" })
     }
 
     /// Whether `change` of its second press or its guard can be asked for on the key at `position`, by what the keyboard said when it was read.

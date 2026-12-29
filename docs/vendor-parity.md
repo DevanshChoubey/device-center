@@ -163,7 +163,8 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
 | Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
-| DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| DKS ("By depth"): two points, up to four keys | medium | yes, but for the action "press again", and for points of the way up of their own: such a key is shown as "other" and left alone; `protocol/input/via/he/several.rs` | device | never tried by us |
+| Game controller | low to medium | no: shown as "other" and left alone | device | not built |
 | Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
 
 ### MonsGeek and Akko driver

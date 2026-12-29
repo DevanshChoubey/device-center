@@ -38,6 +38,9 @@ pub use access::{
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
 pub(crate) use backups::keys_in_copies;
+pub use dc_core::by_depth::{
+    ByDepth, DepthDoes, DepthJobs, DepthKey, DepthPoints, Moment, NoDepth, Stuck,
+};
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LampShows, LiftOff,
@@ -54,6 +57,7 @@ pub use dc_core::input_keys::{
 pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
 pub use dc_core::more::{More, MoreForm};
+pub use deep_words::{by_depth_words, depth_does_word, depth_key_of, depth_key_word, is_single};
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
@@ -92,6 +96,7 @@ pub use words::{
 mod access;
 mod backups;
 mod check;
+mod deep_words;
 mod extra_words;
 mod extras;
 mod json;

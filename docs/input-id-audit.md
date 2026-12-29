@@ -2616,11 +2616,14 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
 | `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
+| `A9 15` profile, 1, row, column, place, four depths, four key codes, four times two actions | what a key does by depth (DKS), in one of 20 places (`profile.c` L221-L257, `okmc_config_t` in `analog_matrix_type.h` L95-L118; Launcher in the same order: `src/keychron/index.ts` L313-L332). Actions: 0 nothing, 1 let go, 2 press, 6 tap (`action_okmc.c` L21-L27); 7, press again, is only shown | `A9 12` |
 | `A9 16` profile, two keys, place, kind | a pair, by which of the two counts while both are held: 2 the deeper one, 3 the last one pressed, 4 the first key, 5 the second, 6 none (`action_socd.h` L17-L26). When one is let go the other one counts (`action_socd.c`). Kind 1, the deeper one until both are all the way down and then both, is only shown | `A9 12` |
 | `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
 
 - **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
-- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, pairs of kind 1, the name of the
+- **By depth.** On the way up a point counts 0.1 mm above the one on the way down, the least there is. The firmware lets everything go once the key is up, and does what is set for "up, first" only when the key was past the second point (`action_okmc.c`
+  L149-L218). A job that could leave a key pressed on any way is refused all the same (`dc_core::by_depth`, tested for all 256 combinations against a simulation), at encode too. A key whose points for up are elsewhere, or that presses again, is only shown.
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. The game controller, pairs of kind 1, the name of the
   profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.

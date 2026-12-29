@@ -77,6 +77,7 @@ impl Change {
             ) => {}
             JobChange::Use(
                 KeyJob::None
+                | KeyJob::ByDepth(_)
                 | KeyJob::Other
                 | KeyJob::TapHold { .. }
                 | KeyJob::Stays { repeats: true },

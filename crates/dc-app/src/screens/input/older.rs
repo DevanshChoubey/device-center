@@ -80,7 +80,7 @@ impl Page<'_> {
             tone: self.tone,
             wrap: true,
         };
-        in_cats(ui, 12.0, |ui| {
+        in_cats(ui, (0.0, 12.0), |ui| {
             seg_galaxy(ui, labels, on, true, look, self.pal)
         })
     }
@@ -98,7 +98,7 @@ impl Page<'_> {
         on: Option<usize>,
         enabled: bool,
     ) -> Option<usize> {
-        self.chips_at(ui, 12.0, labels, on, enabled)
+        self.chips_from(ui, (0.0, 12.0), labels, on, enabled)
     }
 
     /// The same directly below its row (`padding-top:0`).
@@ -109,13 +109,14 @@ impl Page<'_> {
         on: usize,
         enabled: bool,
     ) -> Option<usize> {
-        self.chips_at(ui, 0.0, labels, Some(on), enabled)
+        self.chips_from(ui, (0.0, 0.0), labels, Some(on), enabled)
     }
 
-    fn chips_at(
+    /// The same with a space of its own at the left and over it.
+    pub(super) fn chips_from(
         &self,
         ui: &mut Ui,
-        top: f32,
+        space: (f32, f32),
         labels: &[&str],
         on: Option<usize>,
         enabled: bool,
@@ -131,14 +132,14 @@ impl Page<'_> {
                 dot: None,
             })
             .collect();
-        in_cats(ui, top, |ui| chips_left(ui, &all, self.tone, self.pal))
+        in_cats(ui, space, |ui| chips_left(ui, &all, self.tone, self.pal))
     }
 }
 
-fn in_cats<R>(ui: &mut Ui, top: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+fn in_cats<R>(ui: &mut Ui, (left, top): (f32, f32), add: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
-    let top_left = ui.cursor().min + vec2(ROW_PAD_X, top);
-    let room = vec2(width - 2.0 * ROW_PAD_X, f32::INFINITY);
+    let top_left = ui.cursor().min + vec2(ROW_PAD_X + left, top);
+    let room = vec2(width - 2.0 * ROW_PAD_X - left, f32::INFINITY);
     let mut inner = ui.new_child(
         UiBuilder::new()
             .max_rect(Rect::from_min_size(top_left, room))
