@@ -18,7 +18,7 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 /// What to do with all keys of a device.
 #[derive(Debug, Subcommand)]
 pub(crate) enum KeysCommand {
-    /// Put every key of the profile in use, and how far it is pressed, back as it was before the first change.
+    /// Restore each key's original settings, including which follow the profile. To restore a separate profile default use depth with all and original.
     Restore {
         /// First say that this older copy counts, as `use-copy` does.
         #[arg(long, value_name = "COPY")]
@@ -459,6 +459,38 @@ pub(crate) fn distances(press: PressDepth, release: PressDepth) -> DepthChange {
     DepthChange::Distances(RapidDistances { press, release })
 }
 
+/// Only the literal `all` selects the separate profile default. Never change a group of overrides by accident.
+fn profile_default(
+    devices: &InputDevices,
+    device: InputSnapshot,
+    has: &InputKeys,
+    depth: DepthChange,
+    json: bool,
+) -> Result<u8, Failure> {
+    if !matches!(depth, DepthChange::To(_) | DepthChange::Original) {
+        return Err(Failure::new(
+            USAGE,
+            "Only the profile depth can be changed with all. Name the magnetic keys to change.",
+        ));
+    }
+    let all = has
+        .profile_depth_keys()
+        .ok_or_else(|| Failure::new(1, "The profile default is unavailable."))?;
+    let outcome = devices.set_depths(device.peripheral.id, all, depth).wait();
+    let outcome = outcome.map_err(|e| match (&e, depth, has.profile_depth) {
+        (ApiError::InvalidValue { .. }, DepthChange::To(_), Some((_, limits))) => Failure::new(
+            USAGE,
+            format!("The profile default accepts {}.", depth_limits(limits)),
+        ),
+        _ => failed(&e),
+    })?;
+    let code = tell(devices, device, outcome, json)?;
+    if !json && code == 0 {
+        say("Profile default read back. Reselect the profile to apply it to live keys.")?;
+    }
+    Ok(code)
+}
+
 /// `dcx input key` and `dcx input depth`.
 pub(crate) fn change(
     devices: &InputDevices,
@@ -477,30 +509,23 @@ pub(crate) fn change(
             devices.set_deeper(id, key, change).wait()
         }
         Asked::Depth(depth) => {
-            if has.profile_depth.is_some() {
-                let all = has
-                    .profile_depth_keys()
-                    .filter(|_| key.trim().eq_ignore_ascii_case("all"))
-                    .ok_or_else(|| Failure::new(USAGE, "Use all to change the profile default."))?;
-                let outcome = devices.set_depths(id, all, depth).wait();
-                let outcome = outcome.map_err(|e| match (&e, depth, has.profile_depth) {
-                    (ApiError::InvalidValue { .. }, DepthChange::To(_), Some((_, limits))) => {
-                        Failure::new(
-                            USAGE,
-                            format!("The profile default accepts {}.", depth_limits(limits)),
-                        )
-                    }
-                    _ => failed(&e),
-                })?;
-                let code = tell(devices, device, outcome, json)?;
-                if !json && code == 0 {
-                    say(
-                        "Profile default read back. Reselect the profile to apply it to live keys.",
-                    )?;
+            if has.uses_profile_defaults() {
+                let fresh = now(devices, device.clone());
+                if let Some(text) = fresh.depth_page_not_tried() {
+                    writeln!(std::io::stderr().lock(), "{text}")?;
                 }
-                return Ok(code);
+                if key.trim().eq_ignore_ascii_case("all") {
+                    return profile_default(devices, device, &has, depth, json);
+                }
             }
             let (keys, left) = keys_of(&has, key, depth)?;
+            // Never turn a list of names (even a complete list) into a profile write.
+            if has.uses_profile_defaults()
+                && (has.profile_depth_keys() == Some(keys)
+                    || keys.iter().any(|k| has.inherited(k).is_none()))
+            {
+                return Err(Failure::new(USAGE, "Name only editable magnetic keys."));
+            }
             if keys.is_empty() {
                 return Err(Failure::new(1, "No key of this device can take that."));
             }
@@ -528,7 +553,11 @@ pub(crate) fn change(
         }
         _ => failed(&e),
     })?;
-    tell(devices, device, outcome, json)
+    let code = tell(devices, device, outcome, json)?;
+    if code == 0 && !json && has.uses_profile_defaults() && matches!(asked, Asked::Depth(_)) {
+        say("Individual key settings read back from the profile.")?;
+    }
+    Ok(code)
 }
 
 /// Says how a change ended.
