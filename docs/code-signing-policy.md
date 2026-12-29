@@ -38,7 +38,10 @@ requested by the user or the person installing or operating it.
 What you type is never read. Some keyboards with magnetic keys (Wooting, MCHOSE) tell every program that has them open how
 deep each key is, while the maker's program asks for that. device-center never asks for it, and opens such a keyboard only while
 you look at its keys or change them. If such an answer comes, it stops at once, does not look at it, keeps and logs nothing
-of it, and asks you to close the other program.
+of it, and asks you to close the other program. The ROG Omni receiver of ASUS can carry a keyboard beside the mouse, on the
+interface with the settings of the mouse. On Linux only the helper program opens it. On Windows and macOS the app does, and every
+report but those with the numbers 1 and 3 is overwritten and dropped, by its number alone, before anything looks at it; nothing of
+it is kept or logged.
 
 device-center talks to the Bluetooth devices you paired and to the operating system on this
 computer. It has no account, no cloud service and no telemetry. Its only use of the network is the

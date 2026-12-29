@@ -410,6 +410,12 @@ pub fn read(model: &'static Model, slot: u8, ours: &[MacroCopy]) -> Option<Box<d
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => None,
     }
@@ -649,6 +655,12 @@ fn dialog(
         | Family::Via
         | Family::Atk
         | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Wooting
         | Family::MchoseHe => return Err(NotChanged::Model),
     })

@@ -936,7 +936,10 @@ impl Talk {
     fn listens(&self) -> bool {
         match self.model.channel {
             Channel::Interrupt { .. } | Channel::Commands { .. } => true,
-            Channel::Feature(_) | Channel::Both { .. } | Channel::Numbered(_) => false,
+            Channel::Feature(_)
+            | Channel::Both { .. }
+            | Channel::Numbered(_)
+            | Channel::Fetched { .. } => false,
         }
     }
 
@@ -1085,6 +1088,7 @@ impl Dialog for Talk {
             not_tried: not_tried(self.model, &self.all),
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

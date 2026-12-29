@@ -1,11 +1,11 @@
 //! What the bytes of a mouse mean, and the bytes of a change.
 
 use super::{
-    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP, AT_RATE,
-    AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Ask, BTreeMap, Colour, Dpi, DpiStages, Identity,
-    InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits, Model, Offer, Part,
-    Plug, STAGES, Sensor, V2, ceiling, check, dpi, identities, is_based, is_tried, pair, protocol,
-    sums, unpair,
+    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION, AT_PULSAR_SLEEP,
+    AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Ask, BTreeMap,
+    Colour, Dpi, DpiStages, Identity, InputField, InputSetting, LiftOff, Light, LightEffect,
+    LightZone, Limits, Model, Offer, Part, Plug, STAGES, Sensor, Series, V2, ceiling, check, dpi,
+    identities, is_based, is_tried, pair, protocol, series, sums, unpair,
 };
 
 /// The rates, each with its code in the first and in the second protocol.
@@ -20,6 +20,9 @@ pub(super) const RATES: [(u16, u8, u8); 7] = [
 ];
 pub(super) const SLEEPS: [u16; 8] = [30, 60, 120, 180, 300, 600, 1200, 1800];
 pub(super) const DEBOUNCES: [u16; 7] = [0, 1, 2, 4, 8, 15, 20];
+/// And of the mice of Lamzu and Pulsar, which take up to 15, and every ten seconds from 10 to 600.
+pub(super) const SERIES_DEBOUNCES: [u16; 7] = [0, 1, 2, 4, 8, 10, 15];
+pub(super) const SERIES_SLEEPS: [u16; 7] = [10, 30, 60, 120, 180, 300, 600];
 /// The brightness of the light in the app: low, medium and high, as the byte and in percent.
 pub(super) const BRIGHTNESS: [(u8, u8); 3] = [(0x10, 6), (0x80, 50), (0xFF, 100)];
 /// How fast it breathes, from slow to fast.
@@ -40,13 +43,15 @@ pub(super) enum Item {
     Sleep,
     Debounce,
     Straight,
+    Motion,
+    Ripple,
     /// What the light does, and how fast.
     Light,
     Brightness,
 }
 
 /// What is offered, in the order it is shown, and what it rests on.
-pub(super) const ITEMS: [(InputField, Item, Part); 9] = [
+pub(super) const ITEMS: [(InputField, Item, Part); 11] = [
     (InputField::DpiStages, Item::Stages, Part::Stages),
     (InputField::StageColours, Item::Colours, Part::Colours),
     (InputField::PollingRate, Item::Rate, Part::Rate),
@@ -54,6 +59,8 @@ pub(super) const ITEMS: [(InputField, Item, Part); 9] = [
     (InputField::SleepAfter, Item::Sleep, Part::Sleep),
     (InputField::Debounce, Item::Debounce, Part::Debounce),
     (InputField::StraightLines, Item::Straight, Part::Straight),
+    (InputField::MotionSync, Item::Motion, Part::Motion),
+    (InputField::RippleControl, Item::Ripple, Part::Ripple),
     (InputField::Light(LIGHT), Item::Light, Part::Light),
     (InputField::Brightness(LIGHT), Item::Brightness, Part::Light),
 ];
@@ -68,6 +75,8 @@ pub(super) enum Value {
     Sleep(u16),
     Debounce(u8),
     Straight(bool),
+    Motion(bool),
+    Ripple(bool),
     Light(Light),
     /// In percent.
     Brightness(u8),
@@ -85,6 +94,8 @@ impl Value {
             (Item::Sleep, InputSetting::SleepAfter(v)) => Some(Self::Sleep(*v)),
             (Item::Debounce, InputSetting::Debounce(v)) => Some(Self::Debounce(*v)),
             (Item::Straight, InputSetting::StraightLines(v)) => Some(Self::Straight(*v)),
+            (Item::Motion, InputSetting::MotionSync(v)) => Some(Self::Motion(*v)),
+            (Item::Ripple, InputSetting::RippleControl(v)) => Some(Self::Ripple(*v)),
             (Item::Light, InputSetting::Light(_, v)) => Some(Self::Light(*v)),
             (Item::Brightness, InputSetting::Brightness(_, v)) => Some(Self::Brightness(*v)),
             _ => None,
@@ -100,6 +111,8 @@ impl Value {
             Self::Sleep(v) => InputSetting::SleepAfter(v),
             Self::Debounce(v) => InputSetting::Debounce(v),
             Self::Straight(v) => InputSetting::StraightLines(v),
+            Self::Motion(v) => InputSetting::MotionSync(v),
+            Self::Ripple(v) => InputSetting::RippleControl(v),
             Self::Light(v) => InputSetting::Light(LIGHT, v),
             Self::Brightness(v) => InputSetting::Brightness(LIGHT, v),
         }
@@ -160,9 +173,12 @@ fn has_scale(sensor: Sensor) -> bool {
 pub(super) fn heights(sensor: Sensor, second: bool) -> &'static [(LiftOff, u8)] {
     match sensor {
         Sensor::P3950 if !second => &[(LiftOff::Low, 3), (LiftOff::Medium, 1), (LiftOff::High, 2)],
-        Sensor::P3395 | Sensor::Se | Sensor::Core26k | Sensor::P3311 | Sensor::P3315 => {
-            &[(LiftOff::Low, 1), (LiftOff::High, 2)]
-        }
+        Sensor::P3395
+        | Sensor::Om76
+        | Sensor::Se
+        | Sensor::Core26k
+        | Sensor::P3311
+        | Sensor::P3315 => &[(LiftOff::Low, 1), (LiftOff::High, 2)],
         Sensor::Ultra | Sensor::P3955 => &SCALE,
         Sensor::P3395Ultra | Sensor::P3950 | Sensor::Unknown => &[],
     }
@@ -171,6 +187,16 @@ pub(super) fn heights(sensor: Sensor, second: bool) -> &'static [(LiftOff, u8)] 
 impl<'a> View<'a> {
     pub(super) fn second(self) -> bool {
         protocol(self.model) == V2
+    }
+
+    /// Of which of the other makers' series it is.
+    pub(super) fn series(self) -> Option<Series> {
+        series::of(self.model)
+    }
+
+    /// Which list says what its settings rest on.
+    fn bases(self) -> u8 {
+        self.series().map_or(protocol(self.model), Series::bases)
     }
 
     pub(super) fn sensor(self) -> Sensor {
@@ -193,7 +219,15 @@ impl<'a> View<'a> {
             let code = unpair(self.at(AT_RATE), 0);
             RATES.iter().find(|r| Some(r.1) == code)
         };
-        rate.map(|r| r.0)
+        let hz = rate?.0;
+        // The mouse keeps the rate it had behind its receiver, and by its cable runs at the highest one there is: so the
+        // maker's program shows it, too (`OpenMouse` `ef29e64d`, `docs/lamzu-maya-testing.md`, "Polling rate on the cable").
+        let cable = self.series().is_some() && self.model.plug == Plug::Cable;
+        Some(if cable {
+            hz.min(ceiling(self.model))
+        } else {
+            hz
+        })
     }
 
     pub(super) fn debounce(self) -> Option<u8> {
@@ -224,7 +258,14 @@ impl<'a> View<'a> {
             let both = self.config(9).zip(self.config(10));
             both.map(|(low, high)| u16::from_le_bytes([low, high]))
         } else {
-            unpair(self.at(AT_DEBOUNCE), 4).map(|tens| u16::from(tens) * 10)
+            // A Pulsar mouse has 6 there whatever its program shows, and the time in the other place (`pulsar-mouse-linux`
+            // `7c7198d4`, `nordic.py`, `ADDR_AUTOSLEEP`, by recordings of that program).
+            let tens = if self.series() == Some(Series::Pulsar) {
+                unpair(self.at(AT_SENSOR_SLEEP), 2)
+            } else {
+                unpair(self.at(AT_DEBOUNCE), 4)
+            };
+            tens.map(|tens| u16::from(tens) * 10)
         };
         seconds.filter(|s| *s > 0)
     }
@@ -236,6 +277,12 @@ impl<'a> View<'a> {
             unpair(self.at(AT_DEBOUNCE), 6)
         };
         on.filter(|v| *v <= 1).map(|v| v == 1)
+    }
+
+    /// A switch that only the mice of Lamzu and Pulsar show.
+    fn switch(self, row: &[u8], at: usize) -> Option<bool> {
+        self.series()?;
+        unpair(row, at).filter(|v| *v <= 1).map(|v| v == 1)
     }
 
     pub(super) fn lift_off(self) -> Option<LiftOff> {
@@ -374,14 +421,18 @@ impl<'a> View<'a> {
             | Item::Sleep
             | Item::Debounce
             | Item::Straight
+            | Item::Motion
+            | Item::Ripple
             | Item::Light
             | Item::Brightness => part,
         }
     }
 
-    /// Whether stages can be added and removed: for the second protocol that was seen on the R1 NK alone.
+    /// Whether stages can be added and removed: for the second protocol that was seen on the R1 NK alone; and for the mice of
+    /// other makers [`Series::takes_stage`].
     pub(super) fn counts(self) -> bool {
-        !self.second() || (self.identity.cid, self.identity.mid) == (2, 8)
+        let first = !self.second() && self.series().is_none_or(Series::takes_stage);
+        first || (self.identity.cid, self.identity.mid) == (2, 8)
     }
 
     /// The light that shows the stage: its effect, its brightness in percent and its speed.
@@ -437,6 +488,8 @@ impl<'a> View<'a> {
             Item::Sleep => self.sleep().map(Value::Sleep),
             Item::Debounce => self.debounce().map(Value::Debounce),
             Item::Straight => self.straight().map(Value::Straight),
+            Item::Motion => self.switch(self.at(AT_DEBOUNCE), 2).map(Value::Motion),
+            Item::Ripple => self.switch(self.at(AT_RIPPLE), 0).map(Value::Ripple),
             Item::Light => self.light().map(|l| Value::Light(l.0)),
             Item::Brightness => self.light().map(|l| Value::Brightness(l.1)),
         }
@@ -461,7 +514,9 @@ impl<'a> View<'a> {
                 Limits::Choices(all.collect())
             }
             Value::Sleep(now) if self.has_radio_sleep() => with(&RADIO_SLEEPS, now),
+            Value::Sleep(now) if self.series().is_some() => with(&SERIES_SLEEPS, now),
             Value::Sleep(now) => with(&SLEEPS, now),
+            Value::Debounce(now) if self.series().is_some() => with(&SERIES_DEBOUNCES, now.into()),
             Value::Debounce(now) => {
                 let no_zero = self.identity.lacks(self.model, identities::NO_ZERO);
                 with(DEBOUNCES.get(usize::from(no_zero)..)?, now.into())
@@ -487,7 +542,9 @@ impl<'a> View<'a> {
             Value::Brightness(_) => {
                 Limits::Choices(BRIGHTNESS.iter().map(|b| b.1.into()).collect())
             }
-            Value::Straight(_) | Value::Colours(_) => Limits::Fixed,
+            Value::Straight(_) | Value::Motion(_) | Value::Ripple(_) | Value::Colours(_) => {
+                Limits::Fixed
+            }
         })
     }
 
@@ -495,7 +552,7 @@ impl<'a> View<'a> {
         let offer = |(field, item, part): &(InputField, Item, Part)| {
             let limits = self.limits(*item)?;
             let part = self.rests_on(*item, *part);
-            is_based(protocol(self.model), part).then(|| Offer {
+            is_based(self.bases(), part).then(|| Offer {
                 field: *field,
                 limits,
                 read_only: None,
@@ -538,6 +595,8 @@ impl<'a> View<'a> {
             Value::Rate(hz) => one(AT_RATE, RATES.iter().find(|r| r.0 == *hz)?.1),
             Value::Debounce(ms) => one(AT_DEBOUNCE, *ms),
             Value::Straight(on) => one(AT_STRAIGHT, u8::from(*on)),
+            Value::Motion(on) => one(AT_MOTION, u8::from(*on)),
+            Value::Ripple(on) => one(AT_RIPPLE, u8::from(*on)),
             Value::LiftOff(height) => {
                 let mut heights = heights(self.sensor(), false).iter();
                 one(AT_LIFT, heights.find(|h| h.0 == *height)?.1)
@@ -548,6 +607,14 @@ impl<'a> View<'a> {
             }
             Value::Sleep(seconds) => {
                 let tens = u8::try_from(seconds / 10).ok()?;
+                match self.series() {
+                    Some(Series::Pulsar) => return Some(vec![one(AT_PULSAR_SLEEP, tens)]),
+                    // What stands in the other place there is of a mode of its own.
+                    Some(Series::Atlantis | Series::M933) => {
+                        return Some(vec![one(AT_SLEEP, tens)]);
+                    }
+                    None => {}
+                }
                 let mut writes = vec![one(AT_SLEEP, tens)];
                 // Where the sensor has a time of its own, the app gives it the same one; how it samples stays.
                 let own = self.at(AT_SENSOR_SLEEP);
@@ -652,7 +719,11 @@ impl<'a> View<'a> {
                 }
             }
             // No mouse of this protocol was seen to have one.
-            Value::Light(_) | Value::Brightness(_) | Value::Colours(_) => return None,
+            Value::Motion(_)
+            | Value::Ripple(_)
+            | Value::Light(_)
+            | Value::Brightness(_)
+            | Value::Colours(_) => return None,
         }])
     }
 

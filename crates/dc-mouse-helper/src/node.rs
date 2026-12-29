@@ -92,6 +92,8 @@ fn is_the_listed_one(mouse: Mouse, d: &Descriptor) -> bool {
         Channel::Interrupt { reports, .. } => reports.iter().all(|r| has(&d.outputs, *r)),
         Channel::Numbered(reports) => reports.iter().all(|r| has(&d.features, *r)),
         Channel::Feature(length) => has(&d.features, (0, length)),
+        // The answer is an input report of the same number and length.
+        Channel::Fetched { report, .. } => has(&d.outputs, report) && has(&d.inputs, report),
         Channel::Both { .. } | Channel::Commands { .. } => false,
     };
     d.collections
@@ -176,6 +178,10 @@ impl Node for Hidraw {
 
     fn get_feature(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
         dc_transport_linux::get_feature(&self.0, report).map_err(|e| refusal(&e))
+    }
+
+    fn get_input(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+        dc_transport_linux::get_input(&self.0, report).map_err(|e| refusal(&e))
     }
 
     fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {

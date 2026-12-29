@@ -1635,10 +1635,10 @@ found: an interface with a keyboard on it is never taken, whatever its number. T
 
 - **Who may start it:** the person who sits at the computer, without a password. Nobody over the network, in the background or while another person uses the computer.
 - **What happens to keys:** keys that the mouse's own buttons press can reach this program while it asks the mouse or changes it. It looks at the number of a report
-  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
+  and nothing else, overwrites every one that is not the one with the settings (number 8, of an MCHOSE mouse `4D`, of the Omni receiver of ASUS 1 and 3), and never passes on, stores, counts or logs it. Of that number only the answer to the question just sent goes to
   the app. With a mouse that speaks in feature reports it asks for no input report at all. The app itself never opens the interface, so no such key reaches it. After a change the program closes the interface at once and reads nothing.
 - **What is sent:** only what the guard of this family takes (`SENT`, `NEVER_SENT`), with a number and length that this very mouse takes; the guard is in the program too, so asking it directly does
-  not get around it. The makers this program serves are a table in `makers.rs`, with two entries: ATK (with VXE and VGN) and MCHOSE ("MCHOSE" below).
+  not get around it. The makers this program serves are a table in `makers.rs`, with six entries: ATK (with VXE, VGN, the first mice of Lamzu and Pulsar, and a Redragon), MCHOSE, Rapoo, Ninjutso, AULA and the Omni receiver of ASUS (each below, under its name).
 - **Which calls:** `write` and `read` of `hidraw`, and for feature reports `HIDIOCSFEATURE` and `HIDIOCGFEATURE` from `dc-transport-linux`. That crate has these two calls and nothing else, and brings only `rustix`, which
   the program has anyway. Which kind it is, the list of models says, not the one who asks.
 - **What it is asked:** blocks of fixed length over a pipe; the first byte is the version, and another one is refused. The two USB ids and the name of the USB port, which is compared and never part of a path; then one report at a time. No
@@ -1663,7 +1663,7 @@ at the computer and answered; it was refused for a session that is not in use, f
 
 #### Why each receiver is a mouse's own
 
-The helper opens no receiver that a keyboard could use too. `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
+The helper opens no receiver that a keyboard could use too, but for the Omni receiver of ASUS, whose keyboard has a report number of its own ("ASUS ROG and TUF"). `RECEIVERS` in `atk/products.rs` has the reason of each, and a test fails without one. Named by ATK HUB 3.2.27
 (atkctl `Sources/ATKKit/Catalog.swift`), all of vendor 373B: `111A` "Wireless mouse 8k dongle", `1155` "Wireless mouse 8k dongle-L1", `11DC` "NK mouse 8K NANO dongle", `1216` "NK mouse NANO dongle", `124F` "Wireless mouse 8k dongle-L0", `1290` "Wireless mouse 8k dongle-M1", `1291` "Wireless mouse 8k NANO dongle-M1", `12CD` "Wireless mouse 8k NANO dongle-M1", `12D1` "Wireless mouse -8K TOWER dongle", `12EA` "Wireless mouse 8k dongle-G", `12F5` "Wireless mouse 8k dongle-M1", `1302` "Wireless mouse 8k dongle-O", `1315` "Wireless mouse 8k NANO dongle-M1", `1332` "Wireless mouse 8k dongle-G", `133E` "Wireless mouse 8k NANO dongle-A1", `133F` "Wireless mouse -1k dongle", `1346` "Wireless mouse 8k dongle-M1", `1347` "Wireless mouse 8k NANO dongle-M1", `1348` "Wireless mouse 8k NANO dongle-M1", `134B` "Wireless mouse 8k dongle". The others:
 
 | Receiver | Why |
@@ -1951,6 +1951,405 @@ up to two seconds (O).
 Reset (`11 0B`, `0105`, page 0 `C0`, page 1 `0D`), the profile switches, game mode, macros, names, the button commands above, and anything on FF0B, which is for the
 firmware. Mice whose firmware is being replaced (`2023:F012`, `F016`, `F018`, `F021`, `F023`, `F025`) are not in the list of models.
 
+## ASUS ROG and TUF
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of ASUS. The code is in `crates/dc-protocol/src/input/asus/`: ids and what each mouse has in
+`models.rs`, the commands and the never-sent list with a link beside each in `mod.rs`, what may follow a command in `report.rs`.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| R | [dvalfrid/rigstats 0cc3106d](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), lines 1530-1960: a reading of ASUS Gear Link (gearlink.asus.com), its module for the Harpe Ace Aim Lab Edition (1A94), with the names of its functions; and what its author changed on that mouse | MIT | official, and a real device |
+| S | [phifogg/squire-gear b1062ce2](https://github.com/phifogg/squire-gear/blob/b1062ce2452e43c6ea640c5b8ac5c36c5f3143c2/protocol.json): recordings of a Keris II Origin, of what Armoury Crate sent to it, and a user's report of a Harpe II Ace | MIT | real devices |
+| G | [seerge/g-helper ddece35f](https://github.com/seerge/g-helper/tree/ddece35f5cb3b19b46ad88db1e06d3db036f511f/app/Peripherals/Mouse): all models | GPL-3.0 | ordinary |
+| L | [libratbag f77322f9](https://github.com/libratbag/libratbag/tree/f77322f9c8fa3d6ef27685628a5bed8080954ac9) (`src/asus.c`, `data/devices/asus-*`) and [ratbag-python cd6146e1](https://github.com/kyokenn/ratbag-python/tree/cd6146e17fb4438619b22f53e875a982a279dd31), which rogdrv uses. The driver of both is by one author, so they are **one** source | MIT | ordinary |
+| O | [OpenRGB 04aeccb4](https://github.com/CalcProgrammer1/OpenRGB): interfaces, usage page, lights | GPL-2.0-or-later | ordinary |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/asus-harpe-ace-mini.md): a Harpe Ace Mini by cable and receiver. Its table of other models is taken from G, L and O and is no source | AGPL-3.0 | a real device |
+| 1 | One model each, on a real one: [rogdrv-web ba6b9300](https://github.com/AriseFX/rogdrv-web) (1A72, GPL-3.0), [ChakramXControl fccef07f](https://github.com/RhoninSeiei/ChakramXControl) (1A18, MIT), [keris-control c9584422](https://github.com/Nonempirical/keris-control) (1B16, no licence), [rog-harpe-mac b089491e](https://github.com/SHD-ISAC/rog-harpe-mac) (1A94, MIT), [rog-mouse-battery 0e2874cd](https://github.com/BillyNeverDies/rog-mouse-battery) (197F, MIT), [rog-battery-monitor 533807ed](https://github.com/Darkdragon14/rog-battery-monitor) (1979, MIT), [rog-keris-configurator 738ee84c](https://github.com/awazakh/rog-keris-configurator) (1A68, MIT), [asus-md301-indicator b4cd0843](https://github.com/lukileczo/asus-md301-indicator) (1CD3, MIT) | | real devices; their commands are mostly from G or L |
+
+Facts only were taken; no code.
+
+### How a mouse is recognised
+
+Vendor 0B05, a listed product id, the interface of that model, on it a collection FF01:0001 with an output report of 64 bytes without a number (behind the two receivers of several mice: numbers 1 and 3, 63 bytes), nothing on that
+interface that is not the maker's own, and an answer that repeats the question. An answer `FF AA` is a mouse that sleeps or does not know the question: never a level.
+
+- **The Omni receiver (1ACE)** carries a mouse and a keyboard. It is asked what it has (`A0 00`, report 1), and only then the mouse (report 3), if it is one we know. The keyboard (report 2) is never asked, not even for its battery.
+- **The SpeedNova 8K receiver (1AD0)** comes with the Harpe II Ace and the Harpe II Extreme Edition 20, which count their DPI differently. It does not say which one it has, so only the battery is shown. By cable the Harpe II Ace has its settings.
+- **Not listed:** 189E, which OpenRGB has for two different mice, and every id of a mouse while its firmware is being replaced (such as 1A93).
+
+**Linux:** these mice have a rule, by their cable and by a receiver of their own. The interface numbers no reports (G and L send them without a number, S and `rog-mouse-battery` saw it on Linux), so it has only one input report, the answers. The mouse also says there by itself
+which of its **buttons** is pressed (`12 01`) and that its profile changed. Device Center does not take those for answers and keeps none; another program with access could see them, as it can the mouse itself. The SpeedNova 8K receiver has a rule, too: it comes with
+mice only.
+
+**The Omni receiver has no rule.** Its interface 2 has three collections, all the maker's own (S, `CLAUDE.md` 321, `docs/more-devices.md` 259), and one of them is the keyboard's, report 2. That no key comes there is what S and R saw, and not proven; R says that such a keyboard sends events of
+its own (`70`). A rule would give every program that interface, so the helper program asks it ("Linux: the helper program" above; its entry is in `crates/dc-mouse-helper/src/makers.rs`): reports 1 and 3 only, nothing is sent to the keyboard, and every report with another
+number is overwritten and dropped, unread but for its number. The interface must have nothing but the maker's own pages. After a change the helper reads nothing, so each change is followed by a rest of 0.3 seconds and then read back.
+
+**Windows and macOS:** the app opens the interface itself, and the system hands over every report of it. One whose number is not 1 or 3 is overwritten and dropped before anything looks at it (`crates/dc-transport/src/input/unread.rs`); nothing there writes a log.
+
+### What is offered
+
+"yes": others changed it on a real one of this model. "yes\*": two separate sources agree for this model, and nobody is known to have tried it; the app and `dcx` say so. `r`: its own receiver. `o`: its number behind the Omni receiver.
+
+| Mouse | Ids | Battery | DPI stages | Stage colours | Rate | Debounce | Straight lines | Sleep | Lift-off | Lights | Profile in use |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ROG Keris II Origin | 1C0C, 1C0E o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | yes | yes |
+| ROG Harpe II Ace | 1C69 | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | yes | no |
+| ROG Harpe Ace Aim Lab Edition | 1A92, 1A94 r, 1A94 o | percent | 100 to 36000 by 50 | yes | yes | yes\* | yes | yes\* | no | yes | yes |
+| ROG Harpe Ace Mini | 1B63, 1B65 o | percent | 100 to 42000 by 50 | yes | yes | no | yes | yes | no | no | yes |
+| ROG Keris II Ace | 1B16, 1B18 o, 1B1A o | percent | no | no | yes | no | no | yes | no | yes | no |
+| ROG Gladius III Wireless AimPoint | 1A70, 1A72 r, 1A72 o | percent | 100 to 36000 by 50 | yes | yes | yes | yes | no | no | yes | yes |
+| ROG Keris Wireless AimPoint | 1A66, 1A68 r, 1A68 o, 1A6A o | percent | 100 to 36000 by 50\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Chakram X | 1A18, 1A1A r | percent | 100 to 36000 by 50 | no | yes\* | yes\* | yes\* | no | no | yes | yes |
+| ROG Strix Impact III Wireless | 1AD7 o | percent from 5 [1] | 100 to 36000 by 50\* | no | yes\* | no | yes\* | no | no | no | yes\* |
+| ROG Strix Impact III | 1A88 | none | 100 to 12000 by 50\* | no | yes\* | no | yes\* | no | no | yes\* | yes\* |
+| ROG Spatha X | 1977, 1979 r | percent | 100 to 19000 by 50\* | no | yes\* | no | yes\* | no | no | yes\* | yes\* |
+| TUF Gaming Mini Wireless Hatsune Miku Edition | 1C56, 1C57 r | percent from 5 [1] | 100 to 12000 by 50\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Gladius III | 197B | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius III Wireless | 197D, 197F r | percent | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Keris Wireless | 195E, 1960 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Keris | 195C | none | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Chakram | 18E3, 18E5 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Chakram Core | 1958 | none | 100 to 16000 by 100\* | no | yes\* | no | yes\* | no | no | yes\* | no |
+| ROG Gladius II Core | 18DD | none | 200 to 6200 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius II Origin | 1877 | none | 100 to 12000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Gladius II Origin PNK LTD | 18CD | none | 100 to 12000 by 100\* | no | yes\* | yes\* | yes\* | no | no | no | yes\* |
+| ROG Gladius II | 1845 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Gladius II Wireless | 18A0 r | quarters | 100 to 16000 by 100\* | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| ROG Pugio | 1846 | none | 100 to 7200 by 50\* | no | no | no | no | no | no | yes\* | yes\* |
+| ROG Pugio II | 1906, 1908 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact | 1847 | none | 100 to 5000 by 50\* | no | yes\* | yes\* | no | no | no | yes\* | no |
+| ROG Strix Impact II | 18E1 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact II Electro Punk | 1956 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Impact II Wireless | 1947, 1949 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | yes\* | yes\* |
+| ROG Strix Carry | 18B4 r | quarters | no | no | yes\* | yes\* | yes\* | no | no | no | no |
+| TUF Gaming M3 | 1910 | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| TUF Gaming M3 Gen II | 1A9B | none | no | no | yes\* | yes\* | yes\* | no | no | yes\* | no |
+| TUF Gaming M4 Air | 1A03 | none | no | no | yes\* | no | yes\* | no | no | no | yes\* |
+| ROG Keris II Origin (KJP) | 1D4C, 1D4E o | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ROG Keris Wireless EVA Edition | 1A57, 1A59 r | quarters | no | no | no | no | no | no | no | no | no |
+| ROG Harpe Ace Extreme | 1B67, 1B68 o, 1B69 o | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ROG Gladius III Wireless AimPoint EVA-02 Edition | 1B0A, 1B0C r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TUF Gaming M4 Wireless | 19F4 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TX Gaming Mouse | 1A8D r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| TX Gaming Mouse Mini | 1AF3, 1AF5 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| SmartO Mouse MD200 | 1A24 r | percent from 5 [1] | no | no | no | no | no | no | no | no | no |
+| ProArt Mouse MD301 | 1CD3 r, 1CD5 | percent | no | no | no | no | no | no | no | no | no |
+| ROG SpeedNova 8K receiver | 1AD0 r | percent | no | no | no | no | no | no | no | no | no |
+
+1. Only G says that this mouse counts in percent, and its older sisters count quarters. So 1 to 4 is shown as "not known".
+
+"Quarters": the mouse knows only four steps, and the app shows 25, 50, 75 or 100 %.
+
+Where a cell says "no", one of these is the reason:
+
+- **The sources disagree.** DPI: L counts it in steps of 50 and G in steps of 100, or the other way round, on the Gladius III, Gladius II, Pugio II, Strix Impact II (also Electro Punk and Wireless), TUF M3 and TUF M4 Air. The stage in use is read in
+  two places on the Strix Carry, and counted from 0 or 1 on the TUF M3 Gen II, so their DPI stages are left out. The rate and straight lines of the Pugio are written in different fields. How many profiles there are, or where the one in use is, differs on the
+  Gladius II Origin, Chakram, Chakram Core, TUF Mini, TUF M3 Gen II and Strix Carry. A trial would prove nothing: they disagree on how the value is read, too.
+- **One source.** Sleep: only G has it for most models. The stage in use, except on the first four and the Chakram X: `dcx` and the app say that it is chosen with the button on the mouse (a Keris Wireless refused that command, `dum1pr0/keris-ctl` `11497ce3`). The number of stages, except on the Keris II Origin and Harpe II Ace. Every
+  setting of the last ten.
+- **Lights.** Of the Harpe Ace Mini and Strix Impact III Wireless, whose one light has the number 0, 1 or 3 by source. A Harpe II Ace did not keep it as 1, and did as 0. Of the Gladius II Origin PNK LTD, whose light has two colours. Rainbow, comet and battery colour are shown as "other" and never sent.
+- **Angle tuning, acceleration, motion sync, zone mode:** there is no row for them yet, or one source. Motion sync of the Harpe II Ace has only G.
+
+What a change holds beside the setting goes back as it was read: the colour of a stage, the low battery warning, the kind of battery and the light when it is full with the sleep time, the direction and speed of a light. A changed setting is read back first, and only then stored
+(`50 03`). That command stores everything the mouse has at that moment, also what another program changed and did not store.
+
+**Lift-off is closed on every model**, though R and S changed it on real mice. Its command (`51 35`) is the one that calibrates: ASUS Gear Link's function for it is called `setCalibration` (R, "Where GearLink is safer"), the height goes with the surface and its three
+calibration values, and one byte, the type, separates a new height from the start of a calibration. Calibration is never sent, so this is not either, and the question for it (`12 06`), which nothing else needs, is not asked.
+
+### Never sent
+
+Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
+tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after another and stayed broken, also after a reset and new firmware.
+
+### Not known
+
+Whether the usage 0001 is right on the older models (O and G only say the page), how often a change can be stored, and whether a rate above 1000 Hz works with the booster on a Harpe Ace Aim Lab Edition: it is offered from two sources and was seen on a Keris II Ace.
+
+## Rapoo
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Rapoo. The code is in `crates/dc-protocol/src/input/rapoo/`: ids and what each mouse has in `models.rs`,
+the commands and the never-sent list with two links beside each in `mod.rs`, what may follow a command in `report.rs`; how an answer is fetched is in `input/fetched.rs`.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| H | [hschraep/open-ahub 5b87d097](https://github.com/hschraep/open-ahub/blob/5b87d0975706feaccf63984abdac507d9b177ded/device-models.json): the list of mice in Rapoo's web driver (hub.rapoo.com, `index-Cb1PF5vF.js`) with ids, sensor and driver class; its author has a VT3 | GPL-3.0 | official, and a real device |
+| C | [nico2525nn/rapoo-control cc597229](https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/docs/PROTOCOL.md): `RapooDevice.dll` of A HUB 1.0.19, its list of mice and the class of each; its author has a VT9 Pro 4K | MIT | official, and a real device |
+| 7 | [matheus-wallace/rapoo-vt7max-linux ab911c24](https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md): `libRapooDevice.dylib` of A HUB 1.0.19 and the web driver, tried on a VT7 MAX | MIT | official, and a real device |
+| R | [matheusgomes062/rvt e0454e07](https://github.com/matheusgomes062/rvt/blob/e0454e07ef93cd9252156a12663d8c7f72dd438e/docs/PROTOCOL.md): another VT7 MAX, on Windows, with A HUB recorded | MIT | a real device |
+| 2 | [baoru0908/rapoo-vt2-hid-protocol 132cb3c5](https://github.com/baoru0908/rapoo-vt2-hid-protocol/blob/132cb3c52f3c7a8736b59b6717a1c163a19f7753/docs/protocol.md): a VT2 on macOS, with the web driver recorded | Apache-2.0; data CC0, texts CC BY 4.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/tree/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs): `rapoo-vt2.md`, `rapoo-vt9-pro-testing.md`, `rapoo-mt760.md` and the recordings beside them | AGPL-3.0 | real devices |
+| T | [D3m0nZOnFire/mousectl 8a8ddd77](https://github.com/D3m0nZOnFire/mousectl/blob/8a8ddd7721d46405ed17e84849b92054a2eb4191/docs/PROTOCOLS.md): RapooGameDevDriver 1.6.29, tried on a VT3 Pro HSDM by its receiver | MIT | a real device |
+| 9 | [sahil-tgs/rapoo-vt9-mac ea0946b9](https://github.com/sahil-tgs/rapoo-vt9-mac/blob/ea0946b97ea08df07957f20f56abd637c132c8a3/teardown/TEARDOWN.md): the first VT9 Pro on nRF52 | none | a real device |
+| P | [pedro3z0/rapoo-software-linux e7fce5c7](https://github.com/pedro3z0/rapoo-software-linux/tree/e7fce5c76392592c0bd6437ecfcc782b83d40f2b): the project the brief named. It rests on the web driver and A HUB 1.0.19; its own documents list the form of the answers as still to be confirmed on a device. R took its places from it, so the two count once | MIT | ordinary |
+
+Facts only were taken; no code. The ids and names in H and C agree for every mouse that both have.
+
+### How a mouse is recognised
+
+Vendor 24AE, a listed product id, interface 1 (the MT760: any), on it a collection FF00:000E with the report 6 of 32 bytes, or BA of 31, in and out. Behind a receiver of an nRF54 mouse the mouse then says its own id (`A3`), and what is offered is what that mouse
+has; one we do not know is asked for nothing more. The memory must look like that of such a mouse (rate, stages, resolutions within the sensor's, motion sync, height), or nothing is shown and nothing is written.
+
+**An answer does not say which question it belongs to.** So everything is read twice, the second time backwards, and only what is the same twice counts. It is not sent by the mouse either: it is fetched with `GET_REPORT(Input)`.
+The mice of the first HSDM and 4K line lose about four questions in ten, and an old answer then still lies there: one counts only after the mouse was busy (M, T). A lost question is asked again; a lost **change** is not, and is then reported as not done.
+
+**A change stays:** the mouse stores each one by itself, about 2 to 3 seconds after it was made (R 3.1, seen on a VT7 MAX), so nothing more has to be sent. If the mouse loses its power before that, the change may be gone.
+
+**Linux:** the interface with the settings also has the keys that the buttons press (R, 2, 9), so there is no rule for it, and the helper program asks the mouse. It fetches one report by its number and never reads what the interface sends. **Windows** makes a
+device of every collection, and only FF00:000E is opened. **macOS** hands over the whole interface, so these mice are listed there and not opened. Of the HSDM and 4K mice and the MT760 no source shows whether keys come along; they are treated the same way.
+
+### What is offered
+
+By receiver and by cable. "tried": somebody changed it on a real one and read it back; on every other mouse the app and `dcx` say that nobody is known to have.
+
+| Mice (receiver, cable) | Battery | DPI stages | Rate | Motion sync | Sleep | Lift-off |
+| --- | --- | --- | --- | --- | --- | --- |
+| **PAW3398:** VT0 (1410, 4610), VT1 (1415, 4615), VT2 (1422, 4622), VT3 (1412, 4612), VT3S (1411, 4611), VT6 (1451, 4651), VT7 (1413, 4613), VT9 (1414, 4614) | percent, charging | 50 to 26000 | 125 to 8000 Hz | yes | 2 to 120 minutes | no |
+| **PAW3950:** VT0 Air MAX (14A1, 46A1), VT0 MAX (1420, 4620), VT0 MAX MASTER (144A, 464A), VT1 MAX (1444, 4644), VT1S V2 (146A, 466A), VT2 MAX (1423, 4623), VT2 V2 (1468, 4668), VT2K MAX (14A4, 46A4), VT2S V2 (145D, 465D), VT3 MAX (1417, 4617), VT3 V2 (1462, 4662), VT3S Air MAX (14A2, 46A2), VT3S MAX (1421, 4621), VT3S MAX MASTER (144B, 464B), VT3S V2 (1464, 4664), VT4 V2 (145B, 465B), VT6 MAX (1452, 4652), VT7 MAX (1416, 4616), VT7 V2 (1460, 4660), VT7S V2 (1459, 4659), VT8 V2 (146C, 466C), VT9 MAX (1418, 4618), VT9 V2 (1466, 4666), VT9S V2 (1453, 4653) | percent, charging | 50 to 45000 | 125 to 8000 Hz | yes | 2 to 120 minutes | 0.7 to 1.7 mm |
+| **PAW3955:** VT1S MAX V2 (1B0A, 4B0A), VT2 Air MAX V2 (1B12, 4B12), VT2 MAX Gen 3 (1B17, 4B17), VT2 MAX MASTER V2 (1475, 4675), VT2 MAX V2 (1B09, 4B09), VT2S Air MAX V2 (1B13, 4B13), VT2S MAX MASTER V2 (1476, 4676), VT2S MAX V2 (1B04, 4B04), VT3 Air MAX V2 (1B0C, 4B0C), VT3 MAX Gen 3 (1B18, 4B18), VT3 MAX MASTER V2 (146D, 466D), VT3 MAX V2 (1B06, 4B06), VT3 Pro V2 (14A5, 46A5), VT3S Air MAX V2 (1B0D, 4B0D), VT3S MAX MASTER V2 (146E, 466E), VT3S MAX V2 (1B07, 4B07), VT3S Pro V2 (14A6, 46A6), VT4 Air MAX V2 (1B14, 4B14), VT4 MAX MASTER V2 (1477, 4677), VT4 MAX V2 (1B03, 4B03), VT7 Air MAX V2 (1B0E, 4B0E), VT7 MAX Gen 3 (1B19, 4B19), VT7 MAX MASTER V2 (1470, 4670), VT7 MAX V2 (1B05, 4B05), VT7 Pro V2 (14A7, 46A7), VT7S Air MAX V2 (1B0F, 4B0F), VT7S MAX MASTER V2 (1471, 4671), VT7S MAX V2 (1B02, 4B02), VT7S Pro V2 (14A8, 46A8), VT8 Air MAX V2 (1B15, 4B15), VT8 MAX MASTER V2 (1478, 4678), VT8 MAX V2 (1B0B, 4B0B), VT9 Air MAX V2 (1B10, 4B10), VT9 MAX MASTER V2 (1473, 4673), VT9 MAX V2 (1B08, 4B08), VT9 Pro V2 (14A9, 46A9), VT9S Air MAX V2 (1B11, 4B11), VT9S MAX MASTER V2 (1474, 4674), VT9S MAX V2 (1B01, 4B01), VT9S Pro V2 (14AA, 46AA) | percent, charging | 50 to 60000 | 125 to 8000 Hz | yes | 2 to 120 minutes | 0.7 to 1.7 mm |
+| **First 4K and HSDM line:** VT9 Air HSDM (1200, 4400), VT9 Pro HSDM (1205, 4405), VT1 Pro HSDM (1214, 4414), VT3 Pro HSDM (1215, 4415), VT3 Pro HSDM (1231, 4431), VT0 Pro 4K (1202, 4402), VT0 Mini 4K (1203, 4403), V20 Pro 4K (1207, 4407), V200 Pro 4K (1210, 4410), VT9 Pro 4K (1211, 4411), VT2 Pro 4K (1212, 4412), V30 Pro 4K (1213, 4413) | percent, charging | 50 to 26000 | 125 to 4000 Hz, by receiver only | yes | 2 to 120 minutes | no |
+| **The same with a newer sensor:** VT1 Pro MAX HSDM (1233, 4433), VT1 Air MAX HSDM (1234, 4434), VT3 Pro MAX HSDM (1244, 4444) | percent, charging | 50 to 45000 | 125 to 4000 Hz, by receiver only | yes | 2 to 120 minutes | no |
+| VT9 Pro on nRF52 (185A, 418A) | percent, charging | no | no | no | no | no |
+| MT760 (1870, 4500) | percent | no | no | no | no | no |
+
+Tried: DPI stages, rate, motion sync and sleep on a VT2 (2, M), VT3 (H), VT7 MAX (7, R), VT9 Pro 4K (C) and, by its receiver, a VT3 Pro HSDM 1231 (T); lift-off on the VT7 MAX.
+
+DPI goes in steps of 50, though the newer sensors know finer ones, and the number of stages stays as it is. A mouse on which one stage has a value between two steps does not take changes of its stages here. By the cable a battery of 1 % is shown as "not known": a VT2 said
+that when its receiver was pulled out (2, `docs/battery.md` 5).
+
+### What stays closed
+
+- **Straight lines and ripple control:** one byte, and the sources disagree on whether a set bit means on or off (7, M, T and 9: off; H, P and R: on) and which bit is which (C has them the other way round).
+- **Debounce:** the same number is 4 ms in 7, R and M, 2 ms in 2 and in C for the revision B of the first line, 16 ms in one reading of M, and again 2 ms in C, in steps of a half, for the first line.
+- **Lift-off on the PAW3398:** Rapoo's list counts from 1.0 mm (P, C), a VT2 showed one step less (2). On the first 4K and HSDM line no source settles the scale.
+- **Rate by the cable on the first 4K and HSDM line:** T writes the third byte, C the first and the third.
+- **Settings of the first VT9 Pro (nRF52):** 9 found resolutions in steps of 50, C reads them as they are.
+- **Settings of the MT760:** its memory is laid out differently (M). M changed them on a real one; not built.
+- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, buttons, macros.
+
+Not listed: the revision B of the first line (such as 1227, 4427) except that VT3 Pro, because C gives them other commands and a VT3 Pro of that revision took the first ones (T); the cafe mice (ESM...), VT2 RT, VT7 SE, VT1 SE, VT2 Ultra, the office mice other than the MT760, keyboards,
+and 3040, a receiver that waits for new firmware.
+
+### Never sent
+
+`A0` and `A1` (pairing), `A7` (one source says restart, another says it reads a mode), `A8` (firmware), `AD` (factory reset), `AB` (a greeting of one driver, after which more is allowed), every place outside the ones above: the left and right button, the address of the radio, the names of
+the profiles (an empty name resets a profile, R 5.3), macros. The feature report `2B` of the HSDM mice cuts the mouse off until the cable is pulled (M); no feature report is asked for at all.
+
+### Not known
+
+- Whether `AA` gives the battery on every nRF54 mouse. It did on a VT7 MAX (7); 2 did not find it in the VT2's desktop program and did not try it. A mouse that refuses it is shown without a battery.
+- Whether a change of the rate makes a receiver drop off for a moment, as other makers' do.
+- How long a mouse of the first line needs after a change before it can be read again.
+
+## Lamzu and WLmouse
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of either maker. Both makers' newer mice speak the same protocol. The code is in `crates/dc-protocol/src/input/lamzu/`:
+ids and what each mouse has in `models.rs`, the commands and the never-sent list with two links beside each in `mod.rs`, what may follow a command in `report.rs`. The first Lamzu mice speak another protocol: the next section.
+
+### Sources
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md): Lamzu's web app Aurora 1.0.40, its list of mice and receivers (`device_db.rs`) and its commands; its author changed a Maya X on Windows | MIT | official, and a real device |
+| W | [Creationsss/wl-mouse 946cc06f](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json): the list of mice in WL MOUSE HUB 1.0.47, as it is | AGPL-3.0 | official |
+| H | [ARTJ1/WLMouseHub 3166992d](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md): the commands of that app, tried on a HUAN | none | official, and a real device |
+| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): a Thorn V2 on Linux, every setting written and read back | MIT | a real device |
+| B | [man1akmn/BeastHub b366ffbe](https://github.com/man1akmn/BeastHub/tree/b366ffbe): a Beast Max behind its receiver | MIT | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-inca-testing.md): an Inca 8K behind its receiver, with its answers | AGPL-3.0 | a real device |
+
+Facts only were taken; no code.
+
+### How a mouse is recognised
+
+Vendor 373E, 37B0 or 36A7, a listed product id, interface 2 with the collection FFFF:0000 and its one feature report of 64 bytes without a number, and nothing else on that interface. The answer must repeat the target, the class and the command of the question and say that it is
+ready; an older answer that still lies there is left. A receiver that comes with several mice says the ids of the one it has, and one that we do not know shows its battery and no settings. Its receiver answers for itself while the mouse sleeps, so nothing counts but what the mouse says.
+
+The interface sends no keys. So the app opens it itself on **Linux** (with the rule file), **Windows** and **macOS**. Bootloader ids are not listed.
+
+### What is offered
+
+40 mice by their cable and 41 receivers. On all of them battery and charging, the profile in use (1 to 3), DPI stages in steps of 50 and the stage in use, lift-off at 0.7, 1 and 2 mm (1 and 2 mm on the Beast Mini and Beast X), straight lines, motion sync, ripple control,
+polling rate, sleep and debounce. A change is of the profile in use.
+
+| Mice | Highest DPI |
+| --- | --- |
+| **Lamzu:** Maya X, Maya X V2, Tachi, Tachi Lite, Inca, Maya, Paro, Thorn, Thorn V2, Atlantis OG Champion, Atlantis Mini, and those on the nRF54H20: Maya M, Maya, Maya X, Atlantis Mini, DM198, DM198 OP | 30000 |
+| **Lamzu:** Thorn V2 (54H20, two revisions), Orcus, and those of the LM20 line: Maya X, Maya M, Maya, Orcus V2, LX11, Inca V2, Mini | 50000 |
+| **WLmouse:** HUAN, Beast Miao, Strider, Ying, Sword X, Beast Mini Pro, Beast Max, Beast X Pro, Beast G | 30000 |
+| **WLmouse:** HUAN M, Beast X V2 | 50000 |
+| **WLmouse:** Beast Mini, Beast X | 26000 |
+
+Rate: 125 to 1000 Hz by the cable of most; from 500 to 8000 Hz on the Lamzu receivers of 8000 Hz and the cables of the nRF54H20 and LM20 lines; from 125 to 8000 Hz on the receivers of WLmouse and the cables of the HUAN, HUAN M, Beast G and Beast X V2.
+
+Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+
+### What stays closed
+
+- **A resolution for each direction:** the maker's app writes the stages again after it. A mouse that has it on takes no change of its stages here.
+- **No row in the app, or nobody tried it:** angle of the sensor, glass mode, frame rate, high-speed mode, light of the receiver, light, distance.
+- **Buttons and macros:** not built yet.
+
+### Never sent
+
+Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, buttons, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
+
+### Not known
+
+- Whether the receivers of 1000 Hz of the Lamzu Maya X, Tachi, Inca, Maya, Paro, Thorn and Atlantis Mini behave as those of 8000 Hz, which were the ones seen.
+- After another profile is chosen, a Maya X is away for up to a second or so (L): the app waits, and says that it is not certain when that is not enough.
+
+## First Lamzu mice, and Pulsar
+
+The Atlantis generation of Lamzu and the first wireless mice of Pulsar have ids under the shared vendor 3554 and speak the first protocol of ATK ("Compx"), so their code is in `crates/dc-protocol/src/input/atk/`, with what is their own in `series.rs`. Added 2026-12-28; **nothing here was tried by us**.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-atlantis-testing.md): `lamzu-atlantis-testing.md` (an Atlantis Mini by its cable beside Lamzu's own program, an OG V2 by both), `lamzu-maya-testing.md`, `lamzu-thorn-testing.md`, `pulsar-x2h-mini-testing.md`, and `captures/lamzu-maya` | AGPL-3.0 | official (what the maker's program showed; its `Config.ini`), and real devices |
+| L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md), section 14: the same protocol in Lamzu's web app | MIT | official |
+| C | [LeadSun/lamzu-cfg 51c08791](https://github.com/LeadSun/lamzu-cfg/blob/51c087919f731d55ef593b8006030b8aecc97676/src/atlantis.rs): an Atlantis Mini Pro and a Thorn on Linux | Apache-2.0 or MIT | a real device |
+| P | [packerlschupfer/pulsar-mouse-linux 7c7198d4](https://github.com/packerlschupfer/pulsar-mouse-linux/blob/7c7198d4b419eddbb7fef17ce00a9910d9a4998a/src/pulsar_mouse/drivers/nordic.py): `Cfg.ini` of Pulsar Fusion 1.3.3, recordings of that program, and owners' reports | MIT | official, and real devices |
+| G | [Royza/Pulsar-X2A-Gnome-Ext 43530a78](https://github.com/Royza/Pulsar-X2A-Gnome-Ext/tree/43530a78bbc97c572977a5e21b74474d1cd9253a): an X2A Custom by its cable and its 1K receiver, on Linux | MIT | a real device |
+
+**Ids:** Lamzu F50F (cable), F50D (1K receiver, only in the maker's table and in one battery program), F510 (4K receiver). Pulsar F507 (cable), F508 (1K receiver), F509 (4K receiver).
+
+**Which mouse it is,** it says in the answer to the question that opens every conversation of the maker's own program (`01`): Lamzu 11 and Atlantis OG V2, Atlantis Mini, Thorn, Maya, Paro or Atlantis Nordic-R'lyeh; Pulsar 6 and one of 21 models (Xlite, Xlite Mini, X2, X2 Mini, both Bruce Lee,
+Xlite V3, V3 Mini, V3 Large and V3 Custom, X2A, X2A Mini, X2V2, X2V2 Mini, X2H, X2H Mini, X2 Custom). One that refuses that question has the name of its series. One that says another maker's number has its battery and no settings.
+
+| | Lamzu | Pulsar |
+| --- | --- | --- |
+| Battery, charging | percent, as the mouse says it | the same |
+| DPI stages | 1 to 8, 100 to 26000 in steps of 50 | the resolutions; how many there are and which one is used only with the button on the mouse, because it keeps another number and does not act on it (M) |
+| Polling rate | 125 to 1000 Hz, with the 4K receiver to 4000 Hz | the same |
+| Lift-off | 1 and 2 mm | 1 and 2 mm |
+| Debounce | 0 to 15 ms | 0 to 15 ms |
+| Straight lines, motion sync, ripple control | yes | yes |
+| Sleep | 10 s to 10 minutes, in place AD | 10 s to 10 minutes, in place B7: in AD stands 6 whatever Fusion shows (P) |
+
+By the cable the memory can still hold the 2000 or 4000 Hz of the receiver, and the mouse runs at 1000 Hz: that is shown, as in the maker's program (M).
+
+Tried by others: on a Lamzu Atlantis Mini all of it, on an OG V2 DPI, rate and lift-off, on a Thorn the rate, on a Maya all but sleep, straight lines and ripple control (M); on a Pulsar X2H Mini all but sleep (M). The X2A Custom of G does not say which of the 21 it is, so it is not counted.
+
+**Linux:** the interface with the settings also has system and media keys, and which others nobody says for every one, so there is no rule for it and the helper program asks. **Windows** opens only the collection FF02:0002. **macOS:** listed, not opened.
+
+**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** buttons, macros, colours,
+light, profiles, performance mode. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+
+## Ninjutso
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Ninjutso. The code is in `crates/dc-protocol/src/input/ninjutso/`.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| R | [Turducken1984/ninjutso-rs 3865bc40](https://github.com/Turducken1984/ninjutso-rs/blob/3865bc40f4ac0689d755853b1dcd099b682d9ea0/README.md): a TEN on Linux behind its receiver, settings written and read back. Its numbers come from M | GPL-3.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/ninjutso/index.ts): the commands of the maker's web app NinjaForce, without the file they are from | AGPL-3.0 | ordinary |
+| C | [Nuitfanee/ClickSync 3a945428](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js): a Sora V3 | GPL-2.0 | ordinary |
+| D | [DrStopor/ninjutso-battery-tray 4c11f581](https://github.com/DrStopor/ninjutso-battery-tray/blob/4c11f581af327afba6bc88c46fdbcfd512a773a7/docs/hid-protocol.md): NinjaForce 1.0.8 (`index-VPYasxOu.js`, `getPrf`, `getRepRate`, `getStage`, `getDpi`), and the answers of a TEN | MIT | official for reading, and a real device |
+| S | [luxiaosaki-alt/SoraV3Battery dd67cfdc](https://github.com/luxiaosaki-alt/SoraV3Battery/blob/dd67cfdc1b68ec40343765e44093b8fb445d20fd/protocol.py): the battery of a Sora V3, and what a receiver says while its mouse sleeps | none | a real device |
+
+**Recognised by** vendor 093A (that of the sensor's maker, which others use, too), product E020 (TEN), EA01 (TEN AIR), E010 (Sora V3), or the receivers EB01 and EB02; interface 2 with the collection FF01:0001 and the feature report 6 of 15 bytes; and an answer that repeats the
+command. A receiver first says whether it reaches its mouse, and then which one it is.
+
+| | TEN | TEN AIR | Sora V3 |
+| --- | --- | --- | --- |
+| Battery, charging | yes | yes | yes |
+| DPI stages: the resolutions, and which is used | 100 to 30000 in steps of 50 (R) | shown (M) | 100 to 26000 in steps of 1: up to there C and M agree |
+| Rate | 1000, 2000, 4000, 8000 Hz (R) | shown (M) | the same as the TEN (C, M) |
+| Lift-off | low, medium, high (R) | shown (M) | no: the middle number is "medium" in M and "low" in C |
+| Motion sync | yes (R) | shown (M) | no: only M has it, and says that some do not answer |
+| Sleep | shown (M) | shown (M) | 1 to 15 minutes (C, M) |
+
+R has its numbers from M, and M does not name the file of the maker's app, so the two are **one** source. What counts for the TEN is that R's author changed DPI, rate, lift-off and motion sync on a real one and read them back; the sleep time is not among them. C is about the Sora V3 and has its numbers from elsewhere,
+so there C and M are two sources; nobody is known to have changed anything on one, and the app and `dcx` say so. The TEN AIR (EA01) is only in the lists of M and R. "Shown": the value is read and cannot be changed. Which setting rests on what is in `ninjutso/models.rs`, and a test fails without it. The number of stages stays as it is.
+
+An answer does not say which stage it is of, so another question comes between two stages. **Linux:** no source lists every collection of the interface, so there is no rule for it and the helper program asks. **Windows** opens only FF01:0001. **macOS:** listed, not opened.
+
+**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
+
+**Not listed, and what is missing:** the **Sora V2** (1915:AE11 to AE16, receivers AE1C, AE8C and AE8A): four projects read its battery with feature report 5 on usage page FFA0, and none says the usage or the interface; one report of "Check my device" would settle it. The **Sora V1** (248A:5B2E, 5B2F):
+one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/ninjutso-sora-v1-testing.md)); its battery can be read, its settings can not.
+
+## Glorious
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of Glorious. Two protocols: `crates/dc-protocol/src/input/glorious/` for the newest mice, and the battery of the older ones in `crates/dc-protocol/src/input/lamzu/`, because
+they answer that question in the same way as the mice of Lamzu.
+
+| | Source | Licence | Kind |
+| --- | --- | --- | --- |
+| V | [Virel0/glorious-linux 821955be](https://github.com/Virel0/glorious-linux/blob/821955bec7d73ec390348aae7fd3c82057083594/src/v3.rs): Glorious CORE 2.1.23 (`ModelV3DeviceHandler`), tried on a Model D 3 and a Model O 3 | GPL-3.0 | official, and real devices |
+| O | [andrewandneil/glorious-model-o3-tools 518282c7](https://github.com/andrewandneil/glorious-model-o3-tools/blob/518282c761e181ecde4e7ff4af2370fd84896c41/o3.py): recordings of Glorious CORE with a Model O 3, tried on Linux, macOS and Windows | MIT | a real device |
+| B | [AwesomeTy18/GloriousBatteryMonitor e508d73f](https://github.com/AwesomeTy18/GloriousBatteryMonitor/tree/e508d73f4e2ff870a65eddc2b76746f1a5c35c95/Mice): the ids of the older ones and their battery | MIT | ordinary |
+| K | [Ryu-CZ/hid-glorious-battery b13c2a2f](https://github.com/Ryu-CZ/hid-glorious-battery/blob/b13c2a2f555e621c13694d6ddf799e173aa3cbd6/README.md): the battery of a Model O Wireless by both ways | GPL-2.0 | a real device |
+| M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/drivers/vendors.ts): the same ids from Glorious CORE, and the answers of a [Series One Pro](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/glorious-series-one-pro.md) and a Model O 2 Pro 4K/8K | AGPL-3.0 | official for the ids, and real devices |
+
+**Model O 3 Wireless** (3794:A312) and **Model D 3 Wireless** (3794:A322) by cable, and their receiver (3794:A300): interface 0, collection FF00:0001, feature report 3 of 63 bytes. Behind the receiver the mouse says its name. Keys come through interface 1 (V, its rule file), so the app opens interface 0
+itself on Linux (with the rule file), Windows and macOS.
+
+| | How |
+| --- | --- |
+| Battery, charging | percent. A Model O 3 has two; the one that is built in is shown, as in Glorious CORE (V), and the other one when that has no state |
+| DPI stages | the resolutions of those that are on, 100 to 26000 in steps of 50. Which one is used changes only with the button on the mouse: what can be sent is the one it begins with, and that cannot be read back (O) |
+| Rate | 125 to 1000 Hz by the cable, to 8000 Hz through the receiver: two settings, and the one of the link in use is shown |
+| Lift-off | 0.7 and 1 mm. V has 2 mm, too, O has not |
+| Motion sync | yes |
+| Sleep | never to 60 minutes |
+
+Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light, buttons. **Never sent:** firmware, serial number, buttons, the stage it begins with.
+
+**Battery only**, by cable and receiver, 258A with interface 2 and the collection FFFF:0000 alone: Model O Wireless (2011, 2022), O- Wireless (2013, 2024), D Wireless (2012, 2023), D- Wireless (2014, 2025), O Pro Wireless (2015, 2027), O 2 Pro (2019, 2033), D 2 Pro (201A, 2034), O 2 Pro 4K/8K (201B, 2035), D 2 Pro
+4K/8K (201C, 2036), Series One Pro (2018, 2031), Series Two Pro (201D, 2039). Their settings can be written and not read, so nothing is changed on them. One project has the ids of the Model O and D the other way round; B, M and K do not.
+
+**Not listed, and what is missing:** the **Model O 2 Wireless** (093A:822D, 822A) and **Model I 2 Wireless** (093A:821D, 821A) can not be asked: their settings are only written, and their battery comes by itself through the interface that has the keys. The **Model I** (22D4:1503): one source, and one write in thirty empties the
+settings until it is sent again. The wired **Model O and D** (258A:0036, 0033) have one block of 520 bytes and no battery; not built.
+
+## Redragon
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**. One mouse is offered, the **M933-ULT**: 3554:FB36 by its cable, 3554:FB35 behind its receiver. It speaks the first protocol of ATK, so its code is in `crates/dc-protocol/src/input/atk/series.rs`.
+
+| Source | Licence | Kind |
+| --- | --- | --- |
+| [ladishash/m933-configurator a9fa26b2](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs): the places in the memory, found by changing one setting at a time in Redragon's app and comparing the memory of a real one (`configurator/dumps`) | MIT | ordinary, with a real device |
+| [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/redragon-m933-ult.md): another one, by both ways; each setting written, read back and put back | AGPL-3.0 | ordinary, with a real device |
+
+Both agree on every place and value used here. Behind its receiver the mouse says 23 and 47 (`01`), and any other mouse there has no settings; by its cable it refuses that question, and its id is its own.
+Offered, all tried by others: battery and charging, the resolutions of its stages (100 to 45000: steps of 10 up to 10000, then 100, then 200), rate (125 to 1000 Hz by cable, to 8000 Hz by receiver), lift-off (1 and 2 mm), debounce, sleep, straight lines, motion sync, ripple control.
+The number of stages and the stage in use stay as they are: the sources have another highest number. The percentage is the mouse's own, which moves in big steps; Redragon's app works out another one from the voltage. Linux, Windows and macOS as with the first Lamzu mice above.
+
+**Not listed, and what is missing**
+
+| Mice | What is known | Why not |
+| --- | --- | --- |
+| Wired M612 (04D9:FC61), M724 (FC7A), M808 (FC5F), M901 (FC5E), M908 (FC4D) | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/redragon-m724-testing.md) read RDCfg and changed DPI, rate and light on each; [dokutan/mouse_m908](https://github.com/dokutan/mouse_m908) has them, too | good enough sources for settings; not built. They have no battery. A session that is opened and not closed hangs the interface until the mouse is plugged in again, so it needs care |
+| M690 PRO (258A:002E, 002F) | one source, three mice | the id of the receiver is also that of other makers |
+| M719 PRO, M913, M991 (25A7) | one source each; the battery is a level from 1 to 10 | no percentage; the id is shared by many makers |
+
+## AULA
+
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
+
+| Source | Licence | Kind |
+| --- | --- | --- |
+| [shDavlatbek/aulaar 564ad4e8](https://github.com/shDavlatbek/aulaar/blob/564ad4e8ac18fd79427c65a040eae4e947f39c29/docs/PROTOCOL.md): AULA HUB (hub.aulacn.com), the module `vision` of its Evision SDK. It is written for a V9 Ultra+; the document does not say which commands were seen on one | GPL-2.0 | official |
+
+| Mice | Ids | Read |
+| --- | --- | --- |
+| V9+, V9 Pro+, V9 Ultra+, V9 Max+ | 320F:22B7 by cable | battery in percent; whether it charges is not known |
+| V9, V9 Pro, V9 Ultra, V9 Max | 320F:22B8 by cable | the same |
+| X9, X9 Pro, X9 Ultra, X9 Max | 320F:22B6 by cable | the same |
+| all of them | receivers 320F:22A0 and 22BA | the same |
+
+Several mice share an id and only a longer conversation says which one it is, so the app names the series. An answer counts only when it repeats the command: a relative of the V9 (WALLHACK, in OpenMouse) does, and of the V9 itself no source shows an answer. If it does not, the app shows no battery.
+The interface also sends keys, so on **Linux** the helper program asks, **Windows** opens only the maker's collection, and on **macOS** they are listed and not opened.
+
+**Settings are not built.** For the V9 and X9 series one official source has them all (DPI, rate, lift-off, motion sync, straight lines, debounce, sleep), in one block of 128 bytes that is written in 3 to 6 pieces between a beginning and an end. **Never sent:** that block, buttons,
+macros, factory reset, pairing.
+
+**Not listed:** the **SC380 Pro** (receiver 258A:0138): [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/aula-sc380-pro.md) read AULA's program and a real one, which is enough for its battery, DPI and
+rate. But its settings come together with keys and its reports have 520 bytes, and the helper program for Linux carries 65: first that has to grow. SC590 Pro (B6A4:4000, 4001: one source), SC680 (it sends its battery unasked, together with keys), SC800, SC830 (one source each, settings only written), Kunlun X5 (one source).
+
 ## VIA (QMK keyboards)
 
 Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
@@ -1996,11 +2395,28 @@ come from the keyboard found (`Interface::ids`, `Interface::name`).
 
 1. The USB id is not in a table above. A listed device is only what its table says.
 2. One interface has the collection FF60:61 and nothing else, with one output report of 32 bytes and no number.
-3. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
+3. It is not one that is known to speak something else (below).
+4. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
 
-Until step 3 nothing else is sent, because other firmware uses the same collection and may use any number for
+Until step 4 nothing else is sent, because other firmware uses the same collection and may use any number for
 something else. A keyboard that answers wrongly or not at all is asked again only when it is plugged in again, when the
 user refreshes, or after a day. It is then a keyboard that can't be controlled yet.
+
+### Keyboards that only look like it
+
+They have the same collection and most of them the same reports, and commands of their own. Not even the version is asked: an ATK keyboard answers it with 9, as one with VIA does. They are listed in `via/lookalikes.rs`, each with its source, and are shown as keyboards that can't be controlled yet. An id in the
+list of the VIA project (`via/boards.txt`, `via/keychron.txt`) is never one of them. Found 2026-12-28; none was tried by us.
+
+| Ids | What | What VIA's numbers are there | Source |
+| --- | --- | --- | --- |
+| all of `373B` | ATK, EDGE, RS, Velota, MADLIONS | `07` and `08` another block of the light, `09` not known, `02 96` and `03 96` the settings | [keyboard-protocol `dc94eed9`](https://github.com/OpenMouse-Project/keyboard-protocol/blob/dc94eed9a0aec7e7164c88b5aec1739f69bbdaf7/docs/atk-support.md), AGPL-3.0: 108 ids, one real MAD68 HE (`105C`) read |
+| `3794:B010`, `B011` | Glorious GMMK Eternal | none; reports of 63 bytes with the number 9, so it was never recognised | the same, `docs/glorious-support.md`, a reading of Glorious CORE |
+| `372E:103E`, `106C` | AULA HERO 68 XS, cable and receiver | none; the number 9, too | the same, `docs/aula-support.md`, a real one |
+| `0C45:FDFD`, `FEFE`, `FEF9` | receivers of the AJAZZ AK820 Pro and AK980, ATTACK SHARK X66, EWEADN X87, GANSS GS3075T, WEIKAV NUT75 | `07` the sleep time, `09` macros, `12` writes the keys of the Fn layer | the same, `src/ajazz/index.ts`; [HaloBattery `ee15d11b`](https://github.com/HeyOkay/HaloBattery/blob/ee15d11bf5a360d84db7ef44b9a38930b18ec0fb/docs/protocols.md), GPL-3.0, real ones |
+| `05AC:024F` | receivers of the AULA F108 Pro and GANSS GS3104T-PRO, under a number of Apple's | the same family | HaloBattery, real ones |
+
+**Not in the list:** four "ATK x QK Hex80" boards of `373B` have QMK firmware and may speak VIA. No source gives their ids, so they are left alone with the rest. The receiver `36B0:3002` carries keyboards that speak VIA (URX Core75) and some that do not (PMO); it does not say which, so it is
+asked for the version, as before. A Red Square receiver (`342D:E411`) has reports with the number 7 and is not recognised.
 
 ### What is not shown as a value
 

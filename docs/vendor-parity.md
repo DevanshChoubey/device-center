@@ -212,6 +212,82 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Lights of the charging dock | low | no | device | the dock is a device of its own |
 | Pairing, firmware, factory reset | low | no; `protocol/input/mchose/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
+### Armoury Crate and Gear Link (ASUS ROG and TUF mice)
+
+By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "ASUS ROG and TUF".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| DPI stages | high | yes on 21 models; `protocol/input/asus/values.rs` | device | on 9 the sources count the steps differently; not tried by us |
+| Choosing the stage in use | medium | on 5 models; `protocol/input/asus/models.rs` | device | one source for the others |
+| Polling rate, straight lines | high | yes on 32 and 30 models; `protocol/input/asus/values.rs` | device | the Pugio: the sources disagree |
+| Debounce | medium | yes on 23 models; `protocol/input/asus/values.rs` | device | the newest have none in ASUS' app |
+| Sleep, with the low battery warning as it was | high | on 5 models; `protocol/input/asus/values.rs` | device | one source for the others |
+| Lift-off | medium | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | the command that sets it also calibrates (`setCalibration` in ASUS Gear Link) |
+| Choosing or calibrating a surface | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | calibration is left out on purpose |
+| Lights: steady, breathing, all colours, reacting, brightness | medium | yes on 28 models; `protocol/input/asus/values.rs` | device | rainbow and comet belong to all zones together and have no row |
+| Profile in use | medium | yes on 22 models; `protocol/input/asus/values.rs` | device | on some the sources disagree how many there are |
+| Buttons and keys on them | high | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | not built yet; two sources and a recording exist |
+| Angle tuning, acceleration, zone mode, motion sync | low | no | device | no row, or one source |
+| Pairing, firmware, factory reset | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### Rapoo web driver and A HUB (Rapoo mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Rapoo".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 89 models; `protocol/input/rapoo/battery.rs` | device | macOS hands the keys of the buttons over with it |
+| DPI stages, and which one is used | high | yes on 87 models, in steps of 50; `protocol/input/rapoo/settings.rs` | device | the number of stages stays; the finer steps of the newer sensors are not offered |
+| Polling rate | high | yes on 87 models, on 15 of them by receiver only; `protocol/input/rapoo/settings.rs` | device | by their cable the sources disagree |
+| Motion sync, sleep | medium | yes on 87 models; `protocol/input/rapoo/settings.rs` | device | not tried by us |
+| Lift-off | medium | yes on 64 models; `protocol/input/rapoo/models.rs` | device | the sources disagree on the PAW3398 |
+| Straight lines, ripple control, debounce | medium | no; `docs/input-id-audit.md` | device | the sources disagree on what the numbers mean |
+| Key scan rate, sensor mode, angle, glass mode, radio | medium | no | device | no row in the app |
+| Buttons, macros, profiles and their names | high | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### Lamzu Aurora, WL MOUSE HUB and Pulsar Fusion (Lamzu, WLmouse and Pulsar mice)
+
+By cable or receiver. The newer mice of Lamzu and all of WLmouse on Linux, Windows and macOS; the first ones of Lamzu and Pulsar on Windows and Linux. Sources: `docs/input-id-audit.md`, "Lamzu and WLmouse" and "First Lamzu mice, and Pulsar".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes; `protocol/input/lamzu/battery.rs`, `protocol/input/atk/battery.rs` | device | of the first ones macOS hands the keys over with it |
+| DPI stages, and which one is used | high | yes; `protocol/input/lamzu/values.rs`, `protocol/input/atk/settings.rs` | device | on Pulsar the stage in use only by the button |
+| Polling rate, lift-off, debounce, sleep | high | yes; the same files | device | not tried by us |
+| Straight lines, motion sync, ripple control | medium | yes; the same files | device | not tried by us |
+| Profile in use | medium | on the newer Lamzu and on WLmouse; `protocol/input/lamzu/values.rs` | device | not built for the first ones |
+| Angle, glass mode, frame rate, performance mode, light of the receiver | low | no | device | no row in the app |
+| Buttons, macros | high | no; `protocol/input/lamzu/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `protocol/input/lamzu/mod.rs`, `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
+
+### NinjaForce and Glorious CORE (Ninjutso and Glorious mice)
+
+By cable or receiver. Ninjutso on Windows and Linux, Glorious on Linux, Windows and macOS. Sources: `docs/input-id-audit.md`, "Ninjutso" and "Glorious".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery, and whether it charges | high | yes on 3 Ninjutso and 13 Glorious models; `protocol/input/ninjutso/battery.rs`, `protocol/input/glorious/battery.rs`, `protocol/input/lamzu/battery.rs` | device | not tried by us |
+| DPI stages | high | yes on the TEN, the Sora V3 and 2 Glorious models; `protocol/input/ninjutso/settings.rs`, `protocol/input/glorious/settings.rs` | device | the number of stages stays; on Glorious the stage in use only by the button |
+| Polling rate | high | yes on the same; the same files | device | the older Glorious mice can not be asked what they have; the settings of the TEN AIR are only shown, from one source |
+| Lift-off, sleep | medium | lift-off on the TEN, sleep on the Sora V3, both on 2 Glorious models; the same files | device | the sources name the heights of the Sora V3 differently; one source for the sleep of the TEN |
+| Motion sync | medium | yes on the TEN and 2 Glorious models; the same files | device | one source for the Sora V3 |
+| Debounce, light, receiver light, angle, system mode | medium | no | device | no row in the app that fits |
+| Buttons, macros | high | no; `NEVER_SENT` in both `mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; `NEVER_SENT` in both `mod.rs` | device, file from cloud | left out on purpose |
+
+### Redragon's app and AULA HUB (Redragon and AULA mice)
+
+By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "Redragon" and "AULA".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Battery | high | on the M933-ULT with charging, on the AULA V9 and X9 series without; `protocol/input/atk/battery.rs`, `protocol/input/aula/mod.rs` | device | the sources know no sign for charging |
+| DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | not built for AULA |
+| Buttons, macros, light | high | no; `NEVER_SENT` in `protocol/input/atk/mod.rs` and `protocol/input/aula/mod.rs` | device | not built yet; the left and right button are never changed |
+| Pairing, firmware, factory reset | low | no; the same lists | device, file from cloud | left out on purpose |
+
 ### VIA
 
 | Function | Daily use | Ours, with proof | Where | What stops us |

@@ -12,12 +12,13 @@ use dc_core::input::{
 };
 
 use super::basis::{Part, is_based, is_tried};
-use super::battery::{first_identity, first_question, second_identity};
+use super::battery::{first_identity, first_question, second_identity, who};
+use super::series::{self, Series};
 use super::talk::{Ask, Heard, Pending, SETTLE, check, pair, sums, unpair};
 use super::{
-    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP, AT_RATE,
-    AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Identity, STAGES, Sensor, V1, V2, V2_PIECE, V2_TABLE,
-    V2_TABLE_LENGTH, ceiling, dpi, identities, protocol,
+    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION, AT_PULSAR_SLEEP,
+    AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Identity, STAGES,
+    Sensor, V1, V2, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, ceiling, dpi, identities, protocol,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Model, Plug};
@@ -119,7 +120,8 @@ impl Talk {
             ];
             let radio = self.view().is_some_and(View::has_radio_sleep);
             let radio = radio.then_some((AT_RADIO_SLEEP, 2));
-            let rows = rows.into_iter().chain(radio);
+            let ripple = series::of(self.model).map(|_| (AT_RIPPLE, 2));
+            let rows = rows.into_iter().chain(radio).chain(ripple);
             rows.map(|(address, length)| Ask::Read { address, length })
                 .collect()
         } else {
@@ -187,7 +189,7 @@ impl Talk {
         match asked {
             Ask::Online | Ask::Link => match value.first() {
                 Some(1) if *asked == Ask::Online => {
-                    self.pending = Some(Pending::new(Ask::Identity));
+                    self.pending = Some(Pending::new(who(self.model)));
                 }
                 Some(1) => {
                     let behind = self.behind();
@@ -196,9 +198,11 @@ impl Talk {
                 Some(0) => self.stop(End::Away(ReadError::NotConnected)),
                 _ => self.stop(End::Away(ReadError::NoReply)),
             },
-            Ask::Identity | Ask::IdentityAt { .. } => {
+            Ask::Identity | Ask::Handshake | Ask::IdentityAt { .. } => {
                 let identity = if *asked == Ask::Identity {
                     first_identity(&value)
+                } else if *asked == Ask::Handshake {
+                    series::identity(&value)
                 } else {
                     second_identity(&value)
                 };
@@ -292,6 +296,11 @@ impl Dialog for Talk {
         match pending.answer(report) {
             Heard::NotYet => self.pending = Some(pending),
             Heard::Value(value) => self.take(pending.ask(), value),
+            // It does not say which mouse of its series it is.
+            Heard::Refused if *pending.ask() == Ask::Handshake => {
+                self.identity = series::of(self.model).map(Series::unnamed);
+                self.begin_round();
+            }
             // It does not have this one: then it is not offered.
             Heard::Refused if self.identity.is_some() => self.go_on(),
             Heard::Refused | Heard::Silence => self.stop(End::Away(ReadError::NoReply)),
@@ -339,6 +348,7 @@ impl Dialog for Talk {
             new_effects: Vec::new(),
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: view.series().is_some_and(|s| !s.takes_stage()),
         }
     }
 
