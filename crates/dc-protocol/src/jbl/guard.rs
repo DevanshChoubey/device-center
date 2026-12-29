@@ -828,18 +828,22 @@ fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
     }
 }
 
-/// Whether every tag of the built frame is on [`TAGS`], and none on [`NEVER_TAGS`].
+/// Whether every tag of the built frame is on [`TAGS`], and none on [`NEVER_TAGS`]; and, where it sets them, whether each is a setting
+/// or what kind of host this is. A product id, an address, a firmware version and a battery are only asked for.
 fn tags_listed(bytes: &[u8]) -> bool {
-    four::asked(bytes).is_some_and(|(_, tags)| {
+    four::asked(bytes).is_some_and(|(command, tags)| {
         !tags.is_empty()
             && tags.iter().all(|tag| {
-                TAGS.iter().any(|t| t.id == *tag) && !NEVER_TAGS.iter().any(|n| n.tag == *tag)
+                TAGS.iter().any(|t| t.id == *tag)
+                    && !NEVER_TAGS.iter().any(|n| n.tag == *tag)
+                    && (command == four::GET
+                        || four::Tag::ALL.iter().any(|t| t.id() == *tag && t.is_set()))
             })
     })
 }
 
 /// Whether the command and sub-command of the built frame are on [`SENT`], and the command is not
-/// on [`NEVER_SENT`].
+/// on [`NEVER_SENT`]. A feature by its number is one of the two this app knows.
 fn listed(bytes: &[u8]) -> bool {
     let built = frames(bytes);
     let [frame] = built.as_slice() else {
@@ -848,7 +852,19 @@ fn listed(bytes: &[u8]) -> bool {
     let sub = frame.payload.first().copied().unwrap_or_default();
     // Asking for the batteries has a payload of `00`, no sub-command.
     let id = u16::from_be_bytes([frame.command, sub]);
-    SENT.iter().any(|s| s.id == id) && !NEVER_SENT.iter().any(|n| n.command == frame.command)
+    SENT.iter().any(|s| s.id == id)
+        && !NEVER_SENT.iter().any(|n| n.command == frame.command)
+        && (frame.command != FEATURE || feature_known(&frame.payload))
+}
+
+/// Ask or set, then the number of one feature: `000B` the automatic power off, `000C` spatial sound.
+fn feature_known(payload: &[u8]) -> bool {
+    matches!(
+        payload,
+        [1, 0, FEATURE_POWER_OFF | FEATURE_SPATIAL]
+            | [0, 0, FEATURE_POWER_OFF, 3, _, _, _]
+            | [0, 0, FEATURE_SPATIAL, 2, _, _]
+    )
 }
 
 #[cfg(test)]
@@ -1214,6 +1230,53 @@ mod tests {
         assert!(!listed(&hex("aa 77 01 01")));
         assert!(!listed(&hex("aa 91 01 11 aa 95 00")));
         assert!(listed(&hex("aa 91 01 11")));
+    }
+
+    // The guard refuses by itself what `encode` would not build either: the bytes are handed to it.
+    #[test]
+    fn the_guard_knows_which_features_and_tags_may_be_set() {
+        for bytes in ["aa 06 03 00 01 00 0b", "aa 06 06 00 00 00 0c 02 01 02"] {
+            assert!(listed(&hex(bytes)), "{bytes}");
+        }
+        for number in 0..=u8::MAX {
+            for other in [0, 1] {
+                let known = other == 0 && matches!(number, 0x0B | 0x0C);
+                let ask = assemble(FEATURE, &[1, other, number]).unwrap();
+                let value: &[u8] = if number == 0x0C {
+                    &[2, 1, 2]
+                } else {
+                    &[3, 1, 30, 0]
+                };
+                let set = assemble(FEATURE, &[&[0, other, number], value].concat()).unwrap();
+                assert_eq!(listed(&ask), known, "ask {other:02X}{number:02X}");
+                assert_eq!(listed(&set), known, "set {other:02X}{number:02X}");
+            }
+        }
+        // a frame without the whole number, or one that asks for several
+        for bytes in [
+            "aa 06 01 00",
+            "aa 06 02 00 00",
+            "aa 06 05 00 01 00 0b 00 01",
+            "aa 06 05 00 00 00 0b 01 01",
+        ] {
+            assert!(!listed(&hex(bytes)), "{bytes}");
+        }
+        for tag in four::Tag::ALL {
+            let id = tag.id().to_le_bytes();
+            let get = [&[0x00, 0xDD, 1, 0, 1, 0, 2, 0][..], &id].concat();
+            let set = [&[0x00, 0xDD, 2, 0, 1, 0, 5, 0][..], &id, &[1, 0, 1]].concat();
+            let only_read = matches!(
+                tag,
+                four::Tag::Product
+                    | four::Tag::Address
+                    | four::Tag::Firmware
+                    | four::Tag::Left
+                    | four::Tag::Right
+                    | four::Tag::Case
+            );
+            assert!(tags_listed(&get) || tag == four::Tag::Host, "{tag:?}");
+            assert_eq!(tags_listed(&set), !only_read, "{tag:?}");
+        }
     }
 
     #[test]

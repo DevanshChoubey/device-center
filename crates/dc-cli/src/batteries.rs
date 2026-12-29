@@ -626,7 +626,8 @@ mod tests {
     fn a_headset_dongle_is_listed_once() {
         let headsets = Headsets::replay(
             "dongle 1038 227e\nentry x 4087-00\nout 00 b0\nin b0 03 50 03 64 3c 00 00 00 00\n\
-             out 00 20\nin 20 07 01 00\nout 00 a0\nin a0 1e 03 00\n",
+             out 00 20\nin 20 07 01 00\nout 00 a0\nin a0 1e 03 00\n\
+                     out 00 32 00\nout 00 32 01\nout 00 32 02\n",
             [0; 32],
             dc_core::Clock::fixed(Timestamp::from_millis(0)),
             Arc::new(|| {}),

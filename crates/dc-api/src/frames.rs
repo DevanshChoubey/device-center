@@ -919,6 +919,8 @@ pub(crate) fn readers(
         EarbudsProtocol::Haylou,
         EarbudsProtocol::Qcy,
         EarbudsProtocol::QcyNew,
+        EarbudsProtocol::QcyItems,
+        EarbudsProtocol::QcyItemsOld,
         EarbudsProtocol::Tozo,
     ]
     .map(|p| TapScrubber::Earbuds(EarbudsScrubber::new(p), p));

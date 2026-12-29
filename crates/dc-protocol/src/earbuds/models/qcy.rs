@@ -3,7 +3,7 @@
 //! derived-upstream: PairFree 67877f47, `data/qcy/devices.json`: the products that QCY's app gets from QCY's server, with the
 //! rows of their control panels. Two products with one name have here what both have.
 //!
-//! Left out on purpose: the products with other chips (their battery is on a characteristic that our link does not carry), and
+//! Left out on purpose: the products with other chips, which are in `super::qcy_items`, and
 //! those of whose name some have another chip; LDAC and, where it is switched with LDAC, two devices (the earbuds restart); the
 //! "sleep mode" that QCY's two apps read the opposite way; noise control of the T13 ANC models and the DT10, which goes with
 //! gains; the gestures of the older models, and every equalizer curve.

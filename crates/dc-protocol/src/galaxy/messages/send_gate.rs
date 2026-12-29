@@ -64,6 +64,8 @@ pub(super) struct Disputes {
     touch: bool,
     /// The touch-and-hold noise cycle (0x79) is a newer layout than the one we encode.
     cycle_layout: bool,
+    /// Every mode of the mode byte (0x78): the maker's app does not offer them on the model.
+    noise_modes: bool,
     /// The ambient sound mode of the mode byte (0x78).
     ambient_mode: bool,
     /// The adaptive mode of the mode byte (0x78).
@@ -197,8 +199,12 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ..none
         },
         // Samsung's own app is the only source, and its list of the model decides (`models.rs`). It does not say whether a side has
-        // its own cycle, and the two-byte touch and hold is not this family's.
+        // its own cycle, and the two-byte touch and hold is not this family's. It shows no noise control card for this model
+        // (PairFree 67877f4, `data/samsung/devices.json` L1047), and nobody gives the number of its noise cancelling levels
+        // (L1028 names the setting alone): both are only shown. The highest ambient level is in the model's own entry (L1044).
         GalaxyModelId::T1 => Disputes {
+            noise_modes: true,
+            anc_level: true,
             cycle_layout: true,
             touch: true,
             ..none
@@ -484,14 +490,7 @@ pub fn not_tried(id: GalaxyModelId) -> &'static [&'static str] {
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
         | GalaxyModelId::Buds4Pro => &[],
-        GalaxyModelId::T1 => &[
-            "noise control",
-            "noise cancelling level",
-            "ambient level",
-            "equalizer",
-            "stereo balance",
-            "sidetone",
-        ],
+        GalaxyModelId::T1 => &["ambient level", "equalizer", "stereo balance", "sidetone"],
         GalaxyModelId::BudsFe => &["low latency"],
     }
 }
@@ -597,6 +596,10 @@ impl Disputes {
 
     /// A mode of the mode byte (0x78) the sources disagree on for this model.
     pub(super) fn noise_mode(self, mode: NoiseControl) -> Result<(), MessageError> {
+        refuse(
+            self.noise_modes,
+            "noise control of this model: Samsung's own app does not offer it",
+        )?;
         match mode {
             NoiseControl::Ambient => refuse(
                 self.ambient_mode,

@@ -336,8 +336,12 @@ of the answer. No recording of a real answer is public: our tests have it built 
 
 ### WH-XB910N, noise control, 2026-12-29
 
-A real one lists `6A` and took `68 16 01 on mode 02 voice level` for noise cancelling, ambient sound and off, and reported each back (DaanHessen/sonyctl `2c24bf3`, `docs/protocol.md` L63-L112). The
-same bytes are the message class of Sony's app (mos9527 `04fedec` `ProtocolV2T1.hpp` L6066). Open since then. sonyctl also reads `46 01` there; its answer has four bytes, so the voice messages stay closed.
+The source of the change is Sony's app: its message class `NcAsmSetParamModeNcDualSingleModeSwitchAsmSeamless` (mos9527 `04fedec` `ProtocolV2T1.hpp` L6066), `68 16 01 on mode 02 voice level`, for a device that lists function `6A`.
+A real one lists `6A`, took these bytes for noise cancelling, ambient sound and off, and reported each back (DaanHessen/sonyctl `2c24bf3`, `docs/protocol.md` L63-L112). sonyctl also reads `46 01` there; its answer has four
+bytes, so the voice messages stay closed.
+
+The changes of the LinkBuds Clip and LinkBuds Open rest on the app's message classes in the same way (`rests_on.rs`: equalizer L10691, DSEE L3276, voice messages `ProtocolV2T2.hpp` L4650), and on real ones as proof that they work. No
+change rests on a real one alone (a test).
 
 ### Looked at and left closed, 2026-12-29
 

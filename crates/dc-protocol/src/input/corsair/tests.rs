@@ -57,6 +57,12 @@ fn the_device_is_named_by_what_it_says_and_not_by_its_receiver() {
     // A keyboard behind a receiver a mouse came with.
     let (found, _) = play(0x1BA6, &[value(0x1B6E), value(550), value(550)]);
     assert_eq!(found.kind, Kind::Keyboard);
+    // HeyOkay/HaloBattery ee15d11b, `docs/protocols.md` L612 (derived-upstream).
+    let (found, _) = play(0x2B00, &[value(0x2B22), value(650), value(650)]);
+    assert_eq!(
+        found.name.as_deref(),
+        Some("Corsair Scimitar Elite Wireless SE")
+    );
     let (found, _) = play(0x1BA6, &[value(0x9999), value(550), value(550)]);
     assert_eq!(found.name.as_deref(), Some("Corsair wireless device"));
 }

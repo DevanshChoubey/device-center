@@ -77,6 +77,50 @@ pub fn pro_battery(bytes: &[u8]) -> Option<Result<BatteryReport, Invalid>> {
     )
 }
 
+/// How many bytes of the settings of an Arctis Pro Wireless mean something.
+pub const PRO_SETTINGS: usize = 20;
+
+/// Whether this is the answer to `12` of an Arctis Pro Wireless: its settings. It does not name its question, so every byte must be one that
+/// the setting there can have. The answers about battery and connection are too short in that (Linux-Arctis-Manager 1ccd4e4,
+/// `base_arctis_pro_wireless.yaml` L139-L160).
+#[must_use]
+pub fn is_pro_settings(bytes: &[u8]) -> bool {
+    let Some(
+        [
+            sidetone,
+            limiter,
+            off,
+            preset,
+            light,
+            _,
+            brightness,
+            _,
+            _,
+            _,
+            _,
+            dark,
+            saver,
+            start,
+            call,
+            bands @ ..,
+        ],
+    ) = bytes.first_chunk::<PRO_SETTINGS>()
+    else {
+        return false;
+    };
+    *sidetone <= 9
+        && *limiter <= 1
+        && *off <= 12
+        && *preset <= 6
+        && *light <= 10
+        && *brightness <= 10
+        && (3..=60).contains(dark)
+        && *saver <= 2
+        && *start <= 1
+        && *call <= 1
+        && bands.iter().all(|band| *band <= 12)
+}
+
 const fn level_of(charge: Charge) -> BatteryReport {
     BatteryReport::Level {
         charge,
@@ -139,6 +183,30 @@ mod tests {
         assert_eq!(pro_connected(&[2, 2, 0]), Some(Some(false)));
         assert_eq!(pro_connected(&[3, 2, 0]), Some(None));
         assert_eq!(pro_connected(&[4, 0, 0]), None);
+    }
+
+    // observed: Arctis Pro Wireless, firmware, system and date not recorded: Linux-Arctis-Manager 1ccd4e4
+    // daemon/device-configs/arctis_pro_wireless.yaml L21-L22 (`12` was answered with `06 01 0c 00 02 01 0a ...`). The rest is made up in the
+    // layout of `base_arctis_pro_wireless.yaml` L139-L160.
+    #[test]
+    fn the_settings_of_an_arctis_pro_are_told_from_its_other_answers() {
+        let mut said = vec![
+            6, 1, 12, 0, 2, 1, 10, 0, 0, 0, 0, 30, 0, 1, 0, 6, 6, 6, 6, 6,
+        ];
+        said.resize(32, 0);
+        assert!(is_pro_settings(&said));
+        assert_eq!((pro_connected(&said), pro_battery(&said)), (None, None));
+        for (at, wrong) in [(0, 10), (2, 13), (11, 2), (11, 61), (13, 2), (19, 13)] {
+            let mut other = said.clone();
+            other[at] = wrong;
+            assert!(!is_pro_settings(&other), "{at}");
+        }
+        for other in [[4, 2, 0], [2, 2, 0], [4, 0, 0], [0, 0, 0]] {
+            let mut other = other.to_vec();
+            other.resize(32, 0);
+            assert!(!is_pro_settings(&other));
+        }
+        assert!(!is_pro_settings(&said[..19]));
     }
 
     // derived-upstream: torvalds/linux c912c0c hid-steelseries-arctis.c, "sometimes overreports battery".

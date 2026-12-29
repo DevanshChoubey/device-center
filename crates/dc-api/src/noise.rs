@@ -237,7 +237,8 @@ fn edifier(m: Edifier) -> Noise {
         | Edifier::Deep
         | Edifier::Comfort
         | Edifier::Light
-        | Edifier::Broadband => Noise::NoiseCancelling,
+        | Edifier::Broadband
+        | Edifier::Adaptive => Noise::NoiseCancelling,
     }
 }
 

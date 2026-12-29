@@ -41,7 +41,7 @@ second source is OpenHeadphones.
 | JBL Tune Buds 2 | `210C` | batteries, firmware, noise control, its level, equalizer, voice prompts, balance | the four modes, the level, the six presets, voice prompts, balance (official: `jbl_tune_buds_2.json` and `product_feature.json:57-61`, class `u3.protocol3.TuneBuds2Control`) | as the Tune Flex 2 |
 
 Since 2026-12-29 also, from the same files (`jbl/bases.rs`): adaptive noise cancelling and automatic compensation on the Tune Flex 2 and Tune Buds 2, spatial sound and the automatic power
-off as features (`06`) on them, the automatic power off on the Wave Buds 2, VoiceAware on the Tune Buds 2 (`REA.md` L144-L145 names its form), pause when taken off on the Live 770NC,
+off as features (`06`; the guard lets only `000B` and `000C` through, and of the newest frames sets only settings and the kind of host) on them, the automatic power off on the Wave Buds 2, VoiceAware on the Tune Buds 2 (`REA.md` L144-L145 names its form), pause when taken off on the Live 770NC,
 and the Chinese versions of the Live 770NC (`20CF`) and the TUNE BUDS (`20BA`), which have the same class and cards. A real Tune Flex 2 reports adaptive noise
 cancelling next to its level (`22 01 01 04 06 05 01 A1 06`, OpenHeadphones) and says nothing of automatic compensation, so there it is "not reported" and cannot be changed.
 

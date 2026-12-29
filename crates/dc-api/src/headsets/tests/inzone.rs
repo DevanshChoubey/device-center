@@ -85,6 +85,7 @@ impl Script {
             .says(0x43, &[3])
             .says(0x63, &[2])
             .says(0x84, &[1])
+            .says(0x83, &[1])
     }
 
     fn on(self, model: &str) -> String {
@@ -117,6 +118,7 @@ fn an_h9_is_read_in_full() {
         (Extra::StartNoise, 3),
         (Extra::StartBluetooth, 2),
         (Extra::VoicePrompts, 1),
+        (Extra::VoiceLanguage, 1),
     ] {
         assert_eq!(extra(&s, what), &read(WriteState::Confirmed(value), 0));
     }
@@ -261,6 +263,7 @@ fn buds(levels: &[u8]) -> Script {
         .says(0x41, &[1, 10, 0xFF, 0])
         .says(0x22, &[50])
         .says(0x84, &[1])
+        .says(0x83, &[1])
 }
 
 #[test]

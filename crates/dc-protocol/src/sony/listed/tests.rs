@@ -266,3 +266,44 @@ fn every_setting_has_an_official_source() {
         assert_eq!(basis.lacks(id), None, "{setting:?}");
     }
 }
+
+// The names are the device's own; `MULTIPOINT_SETTING` is what a real WF-1000XM5 names its second slot (see above).
+// Which devices are connected is never ours to change, and a name we do not know could mean anything.
+#[test]
+fn a_general_setting_that_is_not_ours_is_neither_asked_nor_changed() {
+    let mut own = ListedSettings::from_support(&[
+        0x10, 0x12, 0x26, 0x2C, 0xD1, 0xD2, 0xD3, 0xD4, 0xE4, 0xE5, 0xE6, 0xE8, 0xE9, 0xEB, 0xF0,
+        0xFA, 0xFF,
+    ]);
+    heard(&mut own, &named(0xD1, 0, "SIDETONE_SETTING", &[]));
+    heard(&mut own, &named(0xD2, 0, "MULTIPOINT_SETTING", &[]));
+    heard(&mut own, &named(0xD3, 0, "A_NEW_SETTING", &[]));
+    // D4 has not been named
+    let context = Context {
+        own,
+        ..Context::default()
+    };
+    let mut ours = 0;
+    for setting in Listed::ALL {
+        let mut requests = vec![Request::Listed(setting), Request::ListedAvailable(setting)];
+        requests.extend((0..=u8::MAX).map(|value| Request::SetListed(setting, value)));
+        for request in requests {
+            let Ok(sent) = v2::payload(&request, &SonyCaps::NONE, &context) else {
+                continue;
+            };
+            match sent.as_slice() {
+                [0xD6 | 0xD8, slot, ..] => {
+                    assert_eq!(
+                        (*slot, setting),
+                        (0xD1, Listed::VoiceInCalls),
+                        "{request:?}"
+                    );
+                    ours += 1;
+                }
+                other => assert!(!matches!(other, [0xD0..=0xDF, ..]), "{request:?}"),
+            }
+        }
+    }
+    // the question, off and on
+    assert_eq!(ours, 3);
+}

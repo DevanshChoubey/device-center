@@ -605,6 +605,8 @@ fn after(fixture: &str, more: &[(u32, &str)]) -> Vec<(u32, String)> {
 
 const S40: &str = include_str!("../../../../dc-app/tests/fixtures/haylou_s40_init_derived.txt");
 const H3_PRO: &str = include_str!("../../../../dc-app/tests/fixtures/qcy_h3_pro_init_derived.txt");
+const MELOBUDS_PRO: &str =
+    include_str!("../../../../dc-app/tests/fixtures/qcy_melobuds_pro_init_derived.txt");
 const AEROSOUND: &str =
     include_str!("../../../../dc-app/tests/fixtures/tozo_aerosound6_pro_init_derived.txt");
 
@@ -726,6 +728,7 @@ async fn the_ones_on_low_energy_that_say_nothing_show_nothing() {
             "out fe dc ba c0 c1 00 05 01 00 00 00 01 ef",
         ),
         ("TOZO NC9", "out 00 01 00 00", "out 00 02 00 00"),
+        ("QCY MeloBuds N70", "out 07 00", "out 08 00"),
     ] {
         let lines = [(0, first.to_owned()), (2000, second.to_owned())];
         let e = connect(name, &lines).await;
@@ -763,4 +766,110 @@ async fn a_qcy_model_keeps_the_strength_that_it_told() {
     assert_eq!(e.set(NOISE, Choice::NoiseCancelling).await, CONFIRMED);
     assert_eq!(e.set(NOISE, Choice::Transparency).await, CONFIRMED);
     e.check();
+}
+
+/// QCY with another chip: the batteries, the firmware and the gestures are on characteristics of their own, and the earbuds
+/// tell a battery by themselves. The scene that the person used last comes back with noise cancelling.
+#[tokio::test(start_paused = true)]
+async fn a_qcy_melobuds_pro_is_read_and_changed() {
+    let left_tap = What::Key(Key {
+        side: Side::Left,
+        press: Press::Single,
+    });
+    let lines = [
+        // on the earbuds: noise cancelling, scene 3; then off
+        (200, "in ff 05 17 03 01 03 02"),
+        (210, "in ff 05 17 03 02 00 00"),
+        (300, "out ff 05 17 03 01 03 02"),
+        (1300, "out ff 03 fe 01 17"),
+        (1310, "in ff 05 17 03 01 03 02"),
+        (1310, "out 0d 02 01 01"),
+        (2310, "out 0d 00"),
+        (
+            2320,
+            "in 0d 14 01 01 02 05 03 01 04 01 05 02 06 03 07 00 08 00 00 00 00 00",
+        ),
+        (3000, "in 08 03 5e 5f a8"),
+    ];
+    let e = connect("QCY MeloBuds Pro", &after(MELOBUDS_PRO, &lines)).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(95)),
+            (Part::Right, Some(95)),
+            (Part::Case, None)
+        ]
+    );
+    assert_eq!(
+        e.state.borrow().firmware.value().map(String::as_str),
+        Some("2.0.6")
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::Off));
+    assert_eq!(e.value(What::GameMode), is(Choice::Off));
+    assert_eq!(e.value(left_tap), is(Choice::VolumeDown));
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.set(NOISE, Choice::NoiseCancelling).await, CONFIRMED);
+    assert_eq!(e.set(left_tap, Choice::PlayPause).await, CONFIRMED);
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(e.levels()[2], (Part::Case, Some(40)));
+    e.check();
+}
+
+/// A characteristic that the earbuds do not have, or that does not answer, leaves its value open and the rest goes on. Only
+/// without a firmware nothing more is asked, as with every model here.
+#[tokio::test(start_paused = true)]
+async fn a_qcy_characteristic_that_does_not_answer_is_no_value() {
+    let lines = [
+        (0, "out 07 00"),
+        (10, "in 07 06 05 00 03 05 00 03"),
+        (10, "out 08 00"),
+        (2010, "out ff 03 fe 01 0c"),
+        (2020, "in ff 03 0c 01 63"),
+        (2020, "out ff 03 fe 01 09"),
+        (2030, "in ff 03 09 01 01"),
+        (2030, "out 0d 00"),
+    ];
+    let lines: Vec<_> = lines.map(|(at, l)| (at, l.to_owned())).to_vec();
+    let e = connect("QCY TWS HT05", &lines).await;
+    sleep(Duration::from_secs(20)).await;
+    assert!(e.levels().iter().all(|(_, level)| level.is_none()));
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::NoiseCancelling));
+    assert_eq!(e.value(What::GameMode), is(Choice::On));
+    let tap = What::Key(Key {
+        side: Side::Right,
+        press: Press::Double,
+    });
+    assert_eq!(e.reading(tap), Reading::Error(ReadError::NoReply));
+    assert!(e.set(tap, Choice::Next).await.is_err());
+    e.check();
+}
+
+/// A gesture that the earbuds refuse, or whose characteristic does not answer, is not confirmed: only the table read back counts,
+/// and the old action stays.
+#[tokio::test(start_paused = true)]
+async fn a_qcy_gesture_that_is_refused_is_not_confirmed() {
+    let old = "in 0d 14 01 06 02 05 03 01 04 01 05 02 06 03 07 00 08 00 00 00 00 00";
+    for answer in [Some(old), None] {
+        let mut lines = vec![(200, "out 0d 02 01 01")];
+        for at in [1200, 4200, 7200] {
+            lines.push((at, "out 0d 00"));
+            lines.extend(answer.map(|line| (at + 10, line)));
+        }
+        let e = connect("QCY MeloBuds Pro", &after(MELOBUDS_PRO, &lines)).await;
+        let tap = What::Key(Key {
+            side: Side::Left,
+            press: Press::Single,
+        });
+        assert_eq!(e.set(tap, Choice::PlayPause).await, NOT_CONFIRMED);
+        assert_eq!(
+            e.value(tap),
+            Some(WriteState::NotConfirmed {
+                requested: Choice::PlayPause,
+                last_confirmed: Choice::VolumeDown,
+            })
+        );
+        e.check();
+    }
 }

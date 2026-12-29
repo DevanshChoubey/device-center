@@ -142,8 +142,8 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     assert!(on_buds3_pro.detect.enabled);
 }
 
-// Four bytes on the Buds Pro; six on the Buds2 Pro, Buds Core and Buds3 Pro, whose form is known since 2026-12-29; nobody showed the
-// form of the other two (docs/galaxy-id-audit.md, 0x82).
+// Four bytes on the Buds Pro; six on the Buds Core and Buds3 Pro, whose form Samsung's own apps show since 2026-12-29; for the other three
+// nothing but one real pair at most does (docs/galaxy-id-audit.md, 0x82).
 #[test]
 fn custom_ambient_sound_is_changed_where_its_form_is_known_and_the_others_say_why() {
     let rig = base();
@@ -151,7 +151,6 @@ fn custom_ambient_sound_is_changed_where_its_form_is_known_and_the_others_say_wh
     let pro = ambient::page(rig.device(), &writes).expect("a Galaxy device");
     assert!(pro.custom.switch.enabled);
     for (model, volume, sliders) in [
-        ("Galaxy Buds2 Pro", 2, 3),
         ("Galaxy Buds Core", 2, 3),
         // no tone: Samsung's app has the conversation boost in its place
         ("Galaxy Buds3 Pro", 4, 2),
@@ -163,7 +162,7 @@ fn custom_ambient_sound_is_changed_where_its_form_is_known_and_the_others_say_wh
         assert_eq!(top.first(), Some(&volume), "{model}");
         assert!(page.custom.sliders.iter().all(|s| s.enabled), "{model}");
     }
-    for model in ["Galaxy Buds2", "Galaxy Buds FE"] {
+    for model in ["Galaxy Buds2", "Galaxy Buds2 Pro", "Galaxy Buds FE"] {
         let page = ambient::page(&of_model(&rig, model), &writes).expect("a Galaxy device");
         let custom = page.custom;
         assert_eq!(custom.shown, pro.custom.shown, "{model}: still shown");

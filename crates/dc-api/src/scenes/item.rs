@@ -9,6 +9,7 @@ use crate::bose::BoseSetting;
 use crate::cambridge::CambridgeSetting;
 use crate::earbuds::What;
 use crate::headsets::HeadsetSetting;
+use crate::huawei::HuaweiSetting;
 use crate::input_devices::{InputField, InputSetting, KeyChange, KeyPosition};
 use crate::nothing::NothingSetting;
 use crate::oppo::{Feature, OppoSetting};
@@ -255,7 +256,7 @@ fn noise_control(setting: &Setting) -> bool {
         Setting::Vivo(s) => matches!(s, crate::vivo::VivoSetting::NoiseControl(_)),
         Setting::Earbuds(s) => s.what == crate::earbuds::What::Noise,
         Setting::Jbl(s) => matches!(s, crate::jbl::JblSetting::NoiseControl(_)),
-        Setting::Huawei(s) => matches!(s, crate::huawei::HuaweiSetting::NoiseControl(_)),
+        Setting::Huawei(s) => matches!(s, HuaweiSetting::NoiseControl(_)),
         Setting::Jabra(s) => matches!(s, crate::jabra::JabraSetting::NoiseMode(_)),
         Setting::Gfps(s) => matches!(s, crate::GfpsSetting::NoiseControl(_)),
         Setting::EqPreset(_)
@@ -298,7 +299,7 @@ fn equalizer(setting: &Setting) -> bool {
         Setting::Vivo(s) => matches!(s, crate::vivo::VivoSetting::Equalizer(_)),
         Setting::Earbuds(s) => s.what == What::Equalizer,
         Setting::Jbl(s) => matches!(s, crate::jbl::JblSetting::Equalizer(_)),
-        Setting::Huawei(s) => matches!(s, crate::huawei::HuaweiSetting::Equalizer(_)),
+        Setting::Huawei(s) => matches!(s, HuaweiSetting::Equalizer(_)),
         Setting::Jabra(s) => matches!(s, crate::jabra::JabraSetting::Equalizer(_)),
         Setting::Listening(_)
         | Setting::SpeakToChat(_)
@@ -349,7 +350,18 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Vivo(s) => !matches!(s, crate::vivo::VivoSetting::WearDetection(_)),
         Setting::Earbuds(s) => scene_setting(s.what),
-        Setting::Huawei(s) => !matches!(s, crate::huawei::HuaweiSetting::WearDetection(_)),
+        Setting::Huawei(s) => match s {
+            HuaweiSetting::NoiseControl(_)
+            | HuaweiSetting::CancellingLevel(_)
+            | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::Equalizer(_) => true,
+            HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::AiAwareness(_)
+            | HuaweiSetting::AwarenessTime(_)
+            | HuaweiSetting::DoubleTap(..)
+            | HuaweiSetting::Hold(_)
+            | HuaweiSetting::HoldModes(_) => false,
+        },
     }
 }
 

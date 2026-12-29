@@ -1,4 +1,4 @@
-//! What the keys of a `SteelSeries` Apex Pro TKL (2023) do, on its cable.
+//! What the keys of a `SteelSeries` Apex Pro TKL (2023) and an Apex Pro TKL Gen 3 do, on the cable.
 //!
 //! Feature reports of 644 bytes without a number. A key is its own number of the USB keyboard page. `B6`, the layer, how
 //! many keys, then six bytes a key with its number first asks what they do; the answer is `B6 00`, the layer, how many,
@@ -36,6 +36,10 @@ pub(super) const SET: u8 = 0x36;
 
 /// Its product id.
 pub(super) const PRODUCT: u16 = 0x1628;
+/// The Apex Pro TKL Gen 3. The maker's description of it includes that of the other (`Ven0m0/steelseriesgg-rs` 15572915,
+/// `.claude/rules/experimental-protocol.md` L39), its firmware has the same commands (`docs/development/firmware-notes.md` L299 and L305 there, and
+/// PashOK7/HallJoy `753f88f8`), and nobody is known to have changed a key.
+pub(super) const GEN_3: u16 = 0x1642;
 const LAYER: u8 = 0;
 /// The profile of a backup: it is asked what its keys do now. It has five, each with its own keys, and one is chosen on
 /// the keyboard; which one is not known, so nothing is written over keys that are not ours (`KeyBackup::is_other`).
@@ -76,7 +80,21 @@ fn can_change(key: u8) -> bool {
 
 /// Whether `model` is this keyboard.
 pub(in crate::input) fn is(model: &Model) -> bool {
-    model.family == Family::SteelSeries && model.product == PRODUCT
+    model.family == Family::SteelSeries && [PRODUCT, GEN_3].contains(&model.product)
+}
+
+/// What the backups of `model`, one of these, are called.
+pub(in crate::input) fn layout(model: &Model) -> Layout {
+    if model.product == GEN_3 {
+        Layout::ApexProTklGen3
+    } else {
+        Layout::ApexProTkl2023
+    }
+}
+
+/// Whether the backups of one of these are called so.
+pub(in crate::input) fn has(layout: Layout) -> bool {
+    [Layout::ApexProTkl2023, Layout::ApexProTklGen3].contains(&layout)
 }
 
 fn report(command: u8, fields: &[[u8; FIELD]]) -> Option<Vec<u8>> {
@@ -232,6 +250,8 @@ enum Step {
 /// Reads the keys, and changes them when that is its job.
 #[derive(Debug)]
 pub struct Keys {
+    /// Which of the two.
+    layout: Layout,
     job: Job,
     /// The copy, when something is to be changed.
     backup: Option<KeyBackup>,
@@ -246,8 +266,9 @@ pub struct Keys {
 }
 
 impl Keys {
-    const fn new(job: Job, backup: Option<KeyBackup>) -> Self {
+    const fn new(layout: Layout, job: Job, backup: Option<KeyBackup>) -> Self {
         Self {
+            layout,
             job,
             backup,
             step: Step::Before,
@@ -259,8 +280,8 @@ impl Keys {
         }
     }
 
-    pub(in crate::input) const fn read() -> Self {
-        Self::new(Job::Read, None)
+    pub(in crate::input) fn read(model: &Model) -> Self {
+        Self::new(layout(model), Job::Read, None)
     }
 
     pub(in crate::input) fn change(
@@ -290,16 +311,20 @@ impl Keys {
             block,
         };
         backup.ask(new);
-        Ok(Self::new(Job::Change { new }, Some(backup.clone())))
+        Ok(Self::new(
+            backup.layout(),
+            Job::Change { new },
+            Some(backup.clone()),
+        ))
     }
 
     pub(in crate::input) fn restore(backup: &KeyBackup) -> Self {
-        Self::new(Job::Restore, Some(backup.clone()))
+        Self::new(backup.layout(), Job::Restore, Some(backup.clone()))
     }
 
-    fn reading(raw: Vec<RawKey>) -> KeyReading {
+    fn reading(&self, raw: Vec<RawKey>) -> KeyReading {
         KeyReading {
-            layout: Some(Layout::ApexProTkl2023),
+            layout: Some(self.layout),
             map: KeyMap {
                 profile: LIVE,
                 keys: raw
@@ -320,7 +345,7 @@ impl Keys {
             depths: Vec::new(),
             limits: None,
             kept: false,
-            not_tried: false,
+            not_tried: self.layout == Layout::ApexProTklGen3,
             functions: Vec::new(),
             media_not_tried: true,
             firmware: None,
@@ -334,6 +359,7 @@ impl Keys {
             fixed: None,
             rapid_needs_one: false,
             farthest_move: None,
+            one_move: false,
             stored: Vec::new(),
             name: String::new(),
         }
@@ -362,7 +388,7 @@ impl Keys {
             return self.end(KeyOutcome::Refused(NotChanged::OtherKeys));
         }
         self.writes = match self.job.clone() {
-            Job::Read => return self.end(KeyOutcome::Read(Self::reading(raw))),
+            Job::Read => return self.end(KeyOutcome::Read(self.reading(raw))),
             Job::Change { new } => {
                 self.asked.clone_from(&raw);
                 put(&mut self.asked, new);
@@ -395,7 +421,7 @@ impl Keys {
         for key in differing(&self.asked, &raw) {
             add(&mut wrong, key.position);
         }
-        let reading = Self::reading(raw);
+        let reading = self.reading(raw);
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
         } else if self.wrote {

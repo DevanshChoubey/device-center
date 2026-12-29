@@ -5,8 +5,10 @@
 //! (only its batteries and firmware are read, or it is known by name only) has no page of settings.
 
 use dc_api::huawei::{
-    CancellingLevel, EqPreset, Feature, HuaweiModel, HuaweiSetting, NoiseMode, model_of,
-    no_way_back, presets, refuses, settable_modes, settings_not_tried,
+    AWARENESS_TIMES, AwarenessTime, CancellingLevel, EqPreset, Feature, HOLD_ACTIONS, HOLD_MODES,
+    HoldAction, HoldModes, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Side, TapAction,
+    model_of, no_way_back, presets, refuses, settable_modes, settings_not_tried, tap_no_way_back,
+    taps,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Part, PartReading};
@@ -17,6 +19,11 @@ use crate::writes::Writes;
 
 /// The line under wearing detection.
 const WEAR_SUB: &str = "The earbuds pause the music when you take one out";
+
+/// The line under AI awareness.
+const AI_AWARENESS_SUB: &str = "The earbuds go to awareness while you speak";
+/// Why the time is off with AI awareness.
+const TIME_OFF: &str = "Available while AI awareness is on.";
 
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
@@ -56,6 +63,9 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         .locked(no_way_back(model, Feature::CancellingLevel, r).map(plain))
         .read_only(refuses(model, Feature::CancellingLevel));
     }
+    if has(Feature::AiAwareness) {
+        ai_awareness(&mut k, model, r);
+    }
 
     k.group("Sound");
     if has(Feature::Equalizer) {
@@ -80,6 +90,11 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         .read_only(refuses(model, Feature::LowLatency));
     }
 
+    k.group("Gestures");
+    if has(Feature::DoubleTap) {
+        gestures(&mut k, model, r);
+    }
+
     k.group("Wearing");
     if has(Feature::WearDetection) {
         k.switch("Wearing detection", &r.wear_detection, |on| {
@@ -99,18 +114,81 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     Some(k.finish())
 }
 
+/// AI awareness, and how long it lasts while it is on.
+fn ai_awareness(k: &mut Kit<'_>, model: &HuaweiModel, r: &HuaweiReadings) {
+    k.switch("AI awareness", &r.honor.ai_awareness, |on| {
+        Setting::Huawei(HuaweiSetting::AiAwareness(on))
+    })
+    .sub(AI_AWARENESS_SUB)
+    .read_only(refuses(model, Feature::AiAwareness));
+    let times: Vec<(String, AwarenessTime)> =
+        AWARENESS_TIMES.iter().map(|t| (time(*t), *t)).collect();
+    let on = r.honor.ai_awareness.value().is_some_and(|on| *on.shown());
+    let held = no_way_back(model, Feature::AwarenessTime, r).map(plain);
+    k.choice(
+        "Goes back after",
+        &r.honor.awareness_time,
+        &times,
+        |t| time(*t),
+        |t| Setting::Huawei(HuaweiSetting::AwarenessTime(t)),
+    )
+    .locked(held.or_else(|| (!on).then(|| TIME_OFF.to_owned())))
+    .read_only(refuses(model, Feature::AwarenessTime));
+}
+
+/// The double tap of each earbud, and press and hold, which both share.
+fn gestures(k: &mut Kit<'_>, model: &HuaweiModel, r: &HuaweiReadings) {
+    let offered: Vec<(String, TapAction)> = taps(r).into_iter().map(|t| (tap(t), t)).collect();
+    for (title, side, reading) in [
+        ("Double tap, left", Side::Left, &r.honor.double_tap_left),
+        ("Double tap, right", Side::Right, &r.honor.double_tap_right),
+    ] {
+        k.choice(
+            title,
+            reading,
+            &offered,
+            |t| tap(*t),
+            |t| Setting::Huawei(HuaweiSetting::DoubleTap(side, t)),
+        )
+        .locked(tap_no_way_back(r, side).map(plain))
+        .read_only(refuses(model, Feature::DoubleTap));
+    }
+    let actions: Vec<(String, HoldAction)> = HOLD_ACTIONS.iter().map(|a| (hold(*a), *a)).collect();
+    k.choice(
+        "Press and hold",
+        &r.honor.hold,
+        &actions,
+        |a| hold(*a),
+        |a| Setting::Huawei(HuaweiSetting::Hold(a)),
+    )
+    .locked(no_way_back(model, Feature::Hold, r).map(plain))
+    .read_only(refuses(model, Feature::Hold));
+    let choices: Vec<(String, HoldModes)> = HOLD_MODES.iter().map(|m| (steps(*m), *m)).collect();
+    k.choice(
+        "Noise modes to step through",
+        &r.honor.hold_modes,
+        &choices,
+        |m| steps(*m),
+        |m| Setting::Huawei(HuaweiSetting::HoldModes(m)),
+    )
+    .locked(no_way_back(model, Feature::HoldModes, r).map(plain))
+    .read_only(refuses(model, Feature::HoldModes));
+}
+
 /// dc-api's words, with the app's name as the app writes it.
 fn plain(reason: &str) -> String {
     reason.replace("device-center", "Device Center")
 }
 
 /// The features with a row of their own on every model that has them.
-const ROWS: [Feature; 5] = [
+const ROWS: [Feature; 7] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::Equalizer,
     Feature::LowLatency,
     Feature::WearDetection,
+    Feature::AiAwareness,
+    Feature::DoubleTap,
 ];
 
 fn segments(model: &HuaweiModel) -> Vec<Segment<NoiseMode>> {
@@ -152,10 +230,50 @@ fn mode(m: NoiseMode) -> &'static str {
 fn level(l: CancellingLevel) -> String {
     match l {
         CancellingLevel::Dynamic => "Dynamic".to_owned(),
+        CancellingLevel::Intelligent => "Intelligent".to_owned(),
+        CancellingLevel::Moderate => "Moderate".to_owned(),
         CancellingLevel::Cozy => "Cozy".to_owned(),
         CancellingLevel::General => "General".to_owned(),
         CancellingLevel::Ultra => "Ultra".to_owned(),
         CancellingLevel::Unknown(raw) => unrecognised(u32::from(raw)),
+    }
+}
+
+fn time(t: AwarenessTime) -> String {
+    match t {
+        AwarenessTime::Seconds5 => "5 seconds".to_owned(),
+        AwarenessTime::Seconds10 => "10 seconds".to_owned(),
+        AwarenessTime::Seconds30 => "30 seconds".to_owned(),
+        AwarenessTime::Unknown(raw) => unrecognised(u32::from(raw)),
+    }
+}
+
+fn tap(t: TapAction) -> String {
+    match t {
+        TapAction::PlayPause => "Play or pause".to_owned(),
+        TapAction::Next => "Next track".to_owned(),
+        TapAction::Previous => "Previous track".to_owned(),
+        TapAction::Assistant => "Voice assistant".to_owned(),
+        TapAction::Nothing => "Nothing".to_owned(),
+        TapAction::Unknown(raw) => unrecognised(u32::from(raw)),
+    }
+}
+
+fn hold(a: HoldAction) -> String {
+    match a {
+        HoldAction::NoiseControl => "Noise control".to_owned(),
+        HoldAction::Nothing => "Nothing".to_owned(),
+        HoldAction::Unknown(raw) => unrecognised(u32::from(raw)),
+    }
+}
+
+fn steps(m: HoldModes) -> String {
+    match m {
+        HoldModes::All => "Noise cancelling, awareness and off".to_owned(),
+        HoldModes::CancellingAwareness => "Noise cancelling and awareness".to_owned(),
+        HoldModes::CancellingOff => "Noise cancelling and off".to_owned(),
+        HoldModes::OffAwareness => "Awareness and off".to_owned(),
+        HoldModes::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
 

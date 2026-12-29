@@ -1,17 +1,23 @@
-//! QCY models with `JieLi`'s chips, on Bluetooth LE.
+//! QCY models on Bluetooth LE.
 //!
 //! derived-upstream: PairFree 67877f47, `docs/qcy/PROTOCOL.md` sections 2 to 6, which read QCY 4.0.7 and QCY Audio 1.2.2 and
 //! name their classes, and its reports of real devices (`data/qcy/reports/`: H3 Pro, T13 ANC2, `MeloBuds` N30 and N65).
 //!
 //! The older models tell the battery and game mode as attributes of the chip maker's; everything else, and everything on the
 //! newer models, is one of QCY's own items inside a custom command.
+//!
+//! The models with other chips have the items by themselves, and the batteries, the firmware and the gestures on
+//! characteristics of their own ([`ASIDES`]). The same in `GiorgioRafael/OpenQCY-Desktop` ee7e849 and `hamidriaz1998/qcy`
+//! bf2ffa8 (each a real `MeloBuds` N70) and `Samakz777/qcy-pc` 90c67ed (a real HT05).
 
 use dc_core::Part;
 
 use super::frame::Frame;
 use super::models::{Body, Model};
 use super::words::{Key, Press, Side, What};
-use super::{Ask, Cell, Heard, Protocol, level};
+use super::{Ask, Cell, Heard, Protocol, level, text};
+use crate::address::Aside;
+use crate::model::Uuid128;
 
 /// Several items, or none, in one message.
 pub(super) const ITEMS: u16 = 0x00FF;
@@ -26,7 +32,25 @@ pub(super) const SET_ATTRIBUTE: u8 = 0xC0;
 /// The firmware of the chip: attribute 5 of the target.
 pub(super) const TARGET_FIRMWARE: u16 = 0x0305;
 
+/// The firmware, the batteries and the gestures of the other chips. The tag is the characteristic's number.
+pub(super) static ASIDES: [Aside; 3] = [aside(VERSION_TAG), aside(BATTERY_TAG), aside(KEYS_TAG)];
+const VERSION_TAG: u8 = 0x07;
+const BATTERY_TAG: u8 = 0x08;
+const KEYS_TAG: u8 = 0x0D;
+/// The gestures' table, as a command.
+pub(super) const KEY_TABLE: u16 = KEYS_TAG as u16;
+
+const fn aside(tag: u8) -> Aside {
+    Aside {
+        uuid: Uuid128::from_short(tag as u16),
+        tag,
+    }
+}
+
 const GAME_ATTRIBUTE: u8 = 0x05;
+const IN_EAR: u8 = 0x06;
+const OLD_NOISE: u8 = 0x0C;
+const SPATIAL: u8 = 0x2D;
 const GAME: u8 = 0x09;
 const NOISE: u8 = 0x17;
 const TWO_DEVICES: u8 = 0x24;
@@ -37,15 +61,28 @@ const BATTERY: u8 = 0x2F;
 const FIRMWARE: u8 = 0x30;
 
 pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
-    if protocol == Protocol::QcyNew {
-        vec![Ask::read(0xFE30), Ask::read(0xFE2F)]
-    } else {
-        vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)]
+    match protocol {
+        Protocol::QcyNew => vec![Ask::read(0xFE30), Ask::read(0xFE2F)],
+        Protocol::QcyItems | Protocol::QcyItemsOld => vec![
+            Ask::read(u16::from(VERSION_TAG)),
+            Ask::read(u16::from(BATTERY_TAG)),
+        ],
+        Protocol::Qcy
+        | Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Motorola
+        | Protocol::Baseus
+        | Protocol::Technics
+        | Protocol::Haylou
+        | Protocol::Tozo => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
     }
 }
 
 /// Noise control has three bytes: mode, scene and value. Here each that a panel starts a mode with has a number of ours.
-const STATES: [[u8; 3]; 7] = [
+const STATES: [[u8; 3]; 8] = [
     [2, 0, 0],
     [1, 1, 2],
     [1, 5, 0],
@@ -53,6 +90,7 @@ const STATES: [[u8; 3]; 7] = [
     [3, 1, 4],
     [1, 0, 0],
     [3, 0, 0],
+    [4, 1, 0],
 ];
 pub(super) const OFF: u8 = 0;
 pub(super) const CANCELLING: u8 = 1;
@@ -61,6 +99,8 @@ pub(super) const AGAINST_WIND: u8 = 3;
 pub(super) const TRANSPARENCY: u8 = 4;
 pub(super) const PLAIN_CANCELLING: u8 = 5;
 pub(super) const PLAIN_TRANSPARENCY: u8 = 6;
+/// The H4's, whose panel counts it as mode 4.
+pub(super) const OTHER_TRANSPARENCY: u8 = 7;
 
 /// The scene and strength to go with a change to `byte`: those of `last`, which the earbuds told, where a panel has them for
 /// that mode, else those that the panel begins with.
@@ -68,13 +108,46 @@ fn state_bytes(byte: u8, last: Option<&[u8]>) -> Option<[u8; 3]> {
     let kept = match (byte, last) {
         (CANCELLING, Some([1, scene @ 1..=3, strength @ 0..=2])) => Some([1, *scene, *strength]),
         (TRANSPARENCY, Some([3, 1, level @ 0..=7])) => Some([3, 1, *level]),
+        (OTHER_TRANSPARENCY, Some([4, 1, level @ 0..=7])) => Some([4, 1, *level]),
         _ => None,
     };
     kept.or_else(|| STATES.get(usize::from(byte)).copied())
 }
 
+/// The one byte of the oldest models, by the first half: 4, 5 and 6 are the scenes with a strength of 1 to 3, `A` is
+/// transparency with a level of 0 to 6.
+fn old_state(byte: u8) -> Option<u8> {
+    match byte {
+        0x02 => Some(OFF),
+        0x41..=0x43 | 0x51..=0x53 | 0x61..=0x63 => Some(CANCELLING),
+        0x71 => Some(AGAINST_WIND),
+        0xA0..=0xA6 => Some(TRANSPARENCY),
+        _ => None,
+    }
+}
+
+/// The byte that goes with a change to `byte`, one of our numbers: the one the earbuds last told of that mode, else the one the
+/// panel begins with.
+pub(super) fn old_change(byte: u8, last: Option<&[u8]>) -> Option<Vec<u8>> {
+    let told = match last {
+        Some([told]) if old_state(*told) == Some(byte) => Some(*told),
+        _ => None,
+    };
+    let begins = match byte {
+        OFF => Some(0x02),
+        CANCELLING => Some(0x63),
+        AGAINST_WIND => Some(0x71),
+        TRANSPARENCY => Some(0xA4),
+        _ => None,
+    };
+    told.or(begins).map(|byte| vec![byte])
+}
+
 /// Whether two states are of one mode, so that the newer takes the place of the older as the one to go back to.
 pub(super) fn same_mode(one: &[u8], other: &[u8]) -> bool {
+    if let ([one], [other]) = (one, other) {
+        return old_state(*one) == old_state(*other);
+    }
     // Adaptive and against wind have no strength; they do not take the place of one that has.
     let mode = |state: &[u8]| match *state {
         [] | [1, 4 | 5, _] => 0,
@@ -110,7 +183,7 @@ fn state(model: &Model, bytes: [u8; 3]) -> Option<u8> {
         [1, 5, _] => &[ADAPTIVE],
         [1, 4, _] => &[AGAINST_WIND],
         [1, 0..=3, _] => &[CANCELLING, PLAIN_CANCELLING],
-        [3 | 4, ..] => &[TRANSPARENCY, PLAIN_TRANSPARENCY],
+        [3 | 4, ..] => &[TRANSPARENCY, PLAIN_TRANSPARENCY, OTHER_TRANSPARENCY],
         _ => &[],
     };
     candidates.iter().copied().find(|b| has(*b))
@@ -134,6 +207,24 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
             [a, b] => vec![firmware(&[a >> 4, a & 0x0F, b >> 4, b & 0x0F])],
             _ => Vec::new(),
         },
+        (0, _) if low == VERSION_TAG => version(body),
+        (0, _) if low == BATTERY_TAG => batteries(model, body),
+        (0, _) if low == KEYS_TAG => item(model, KEYS, body),
+        _ => Vec::new(),
+    }
+}
+
+/// Text on some models; on the others three numbers for the left earbud, then for the right one, and more that nobody explains.
+fn version(body: &[u8]) -> Vec<Heard> {
+    if let Some(version) = text(body).filter(|t| t.contains('.')) {
+        return vec![Heard::Firmware {
+            code: None,
+            version,
+        }];
+    }
+    match body {
+        [0, 0, 0, ..] => Vec::new(),
+        [a, b, c, ..] => vec![firmware(&[*a, *b, *c])],
         _ => Vec::new(),
     }
 }
@@ -163,8 +254,17 @@ fn item(model: &Model, id: u8, value: &[u8]) -> Vec<Heard> {
             let byte = state(model, [*mode, *scene, *strength]).unwrap_or(unknown);
             vec![Heard::Setting(What::Noise, byte)]
         }
+        (OLD_NOISE, [byte]) if model.protocol == Protocol::QcyItemsOld => {
+            let known = old_state(*byte).filter(|ours| {
+                let mut offers = model.offers().filter(|o| o.what == What::Noise);
+                offers.any(|o| o.values.iter().any(|(_, b)| b == ours))
+            });
+            vec![Heard::Setting(What::Noise, known.unwrap_or(byte | 0x80))]
+        }
         // The older models' game mode is the attribute's.
-        (GAME, [_]) if model.protocol == Protocol::QcyNew => switch(What::GameMode),
+        (GAME, [_]) if model.protocol != Protocol::Qcy => switch(What::GameMode),
+        (IN_EAR, [_]) => switch(What::InEar),
+        (SPATIAL, [_]) => switch(What::SpatialAudio),
         (TWO_DEVICES, [_]) => switch(What::TwoDevices),
         (DYNAMIC, [_]) => switch(What::DynamicEq),
         (WIND, [_]) => switch(What::WindNoise),

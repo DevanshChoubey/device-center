@@ -19,7 +19,7 @@ use dc_core::DeviceClass;
 /// The first two bytes of every frame.
 const START: [u8; 2] = [0x00, 0xDD];
 /// Ask for tags; also the answer.
-const GET: u16 = 0x0001;
+pub(super) const GET: u16 = 0x0001;
 /// Set tags; also the acknowledgement, which has the status alone.
 const SET: u16 = 0x0002;
 /// The device says what a tag is now.
@@ -91,6 +91,30 @@ impl Tag {
     #[must_use]
     pub const fn id(self) -> u16 {
         self as u16
+    }
+
+    /// Whether this app may set it: a setting, or what kind of host this is.
+    #[must_use]
+    pub const fn is_set(self) -> bool {
+        match self {
+            Self::Product
+            | Self::Address
+            | Self::Firmware
+            | Self::Left
+            | Self::Right
+            | Self::Case => false,
+            Self::PowerOff
+            | Self::Balance
+            | Self::Cancelling
+            | Self::Ambient
+            | Self::Talk
+            | Self::Adaptive
+            | Self::Compensation
+            | Self::Spatial
+            | Self::Voice
+            | Self::Host
+            | Self::Prompts => true,
+        }
     }
 }
 

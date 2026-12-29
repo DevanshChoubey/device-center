@@ -12,6 +12,7 @@ pub const MINUTES: [u8; 7] = [0, 1, 5, 10, 15, 30, 60];
 /// Where the values are in an answer, with the report number and the command counted.
 const LEVEL: usize = 6;
 const TIMER: usize = 12;
+const LINK: usize = 14;
 const STATE: usize = 15;
 const SIDETONE: usize = 18;
 
@@ -53,7 +54,7 @@ pub fn battery(bytes: &[u8]) -> Option<Result<BatteryReport, Invalid>> {
 /// The minutes until it switches off (`B0`). `None` for another report.
 #[must_use]
 pub fn power_off(bytes: &[u8]) -> Option<Result<u8, Invalid>> {
-    let [0x06, 0xB0, ..] = bytes else {
+    let [0x06 | 0x01, 0xB0, ..] = bytes else {
         return None;
     };
     let number = *bytes.get(TIMER)?;
@@ -80,6 +81,61 @@ pub fn sidetone(bytes: &[u8]) -> Option<Result<u8, Invalid>> {
     } else {
         Err(invalid("sidetone level", level))
     })
+}
+
+/// The connection of an Arctis Nova Elite or Nova Pro Omni (`B0`), which has its battery at the same places: 8 is connected, 1, 2 and 4 are
+/// not (Linux-Arctis-Manager 1ccd4e4, `base_arctis_nova_elite.yaml` L206-L227; a real Omni: `HeadsetControl` 17fc34f,
+/// `steelseries_arctis_nova_pro_omni.hpp` L15-L37). `None` for another report.
+#[must_use]
+pub fn elite_battery(bytes: &[u8]) -> Option<Result<BatteryReport, Invalid>> {
+    let [0x01, 0xB0, ..] = bytes else {
+        return None;
+    };
+    let (level, state) = (*bytes.get(LEVEL)?, *bytes.get(STATE)?);
+    let charging = match (*bytes.get(LINK)?, state) {
+        (1 | 2 | 4, _) => return Some(Ok(BatteryReport::HeadsetOff)),
+        (8, 2) => true,
+        (8, 4 | 8) => false,
+        // 1 is "not connected" in one source and "not known" in the other.
+        _ => return Some(Ok(BatteryReport::NotReported)),
+    };
+    Some(super::percent(level).map(|charge| BatteryReport::Level {
+        charge,
+        charging: Some(charging),
+    }))
+}
+
+/// The batteries of the Arctis `GameBuds`, left and right (`B0`): 3 is connected; an earbud in the case, or away, has no level
+/// (Linux-Arctis-Manager 1ccd4e4, `base_arctis_gamebuds_dongle.yaml` L164-L201; `HeadsetControl` 17fc34f,
+/// `steelseries_arctis_gamebuds.hpp`). Both `HeadsetOff` when neither is connected. `None` for another report.
+#[must_use]
+pub fn buds(bytes: &[u8]) -> Option<[Result<BatteryReport, Invalid>; 2]> {
+    let [0xB0, _, _, left, right, left_level, right_level, ..] = bytes else {
+        return None;
+    };
+    if *left != 3 && *right != 3 {
+        return Some([const { Ok(BatteryReport::HeadsetOff) }; 2]);
+    }
+    let one = |link: u8, level: u8| {
+        if link == 3 {
+            super::percent(level).map(|charge| BatteryReport::Level {
+                charge,
+                charging: None,
+            })
+        } else {
+            Ok(BatteryReport::NotReported)
+        }
+    };
+    Some([one(*left, *left_level), one(*right, *right_level)])
+}
+
+/// The power-off timer of the `GameBuds`, in minutes. `None` for another report.
+#[must_use]
+pub fn buds_power_off(bytes: &[u8]) -> Option<u8> {
+    let [0xB0, ..] = bytes else {
+        return None;
+    };
+    bytes.get(11).copied()
 }
 
 #[cfg(test)]
@@ -120,6 +176,58 @@ mod tests {
         assert!(battery(&wireless(9, 0, 8)).unwrap().is_err());
         assert_eq!(battery(&wireless(8, 0, 8)[..15]), None);
         assert_eq!(battery(&[6, 0x20, 0]), None);
+    }
+
+    // The layout of `wireless_settings` in `base_arctis_nova_elite.yaml` L206-L227; a real Omni says its level at 6 and its state at 15
+    // (HeadsetControl 17fc34f, `steelseries_arctis_nova_pro_omni.hpp` L15-L37). The values are made up.
+    #[test]
+    fn a_nova_elite_says_a_percentage_and_whether_it_is_connected() {
+        let said = |level, link, state| {
+            let mut bytes = wireless(level, 3, state);
+            bytes[0] = 1;
+            bytes[14] = link;
+            bytes
+        };
+        let level = |percent, charging| {
+            Some(Ok(BatteryReport::Level {
+                charge: Charge::Percent(percent),
+                charging: Some(charging),
+            }))
+        };
+        assert_eq!(elite_battery(&said(87, 8, 8)), level(87, false));
+        assert_eq!(elite_battery(&said(87, 8, 2)), level(87, true));
+        for link in [1, 2, 4] {
+            assert_eq!(
+                elite_battery(&said(87, link, 8)),
+                Some(Ok(BatteryReport::HeadsetOff))
+            );
+        }
+        assert_eq!(
+            elite_battery(&said(87, 8, 1)),
+            Some(Ok(BatteryReport::NotReported))
+        );
+        assert!(elite_battery(&said(101, 8, 8)).unwrap().is_err());
+        assert_eq!(power_off(&said(87, 8, 8)), Some(Ok(10)));
+        assert_eq!(elite_battery(&wireless(8, 0, 8)), None);
+    }
+
+    // observed: `GameBuds` X (2317): its answer starts `b0 01 01 03` (Linux-Arctis-Manager 1ccd4e4, `arctis_gamebuds_dongle.yaml` L39-L41).
+    // The rest is made up in the layout of `base_arctis_gamebuds_dongle.yaml` L164-L201.
+    #[test]
+    fn each_of_the_buds_says_its_own_level() {
+        let said = |left, right| [0xB0, 1, 1, left, right, 80, 0, 6, 3, 2, 0, 30, 1, 1];
+        let level = Ok(BatteryReport::Level {
+            charge: Charge::Percent(80),
+            charging: None,
+        });
+        // The one in the case says 0, which is no level.
+        assert_eq!(
+            buds(&said(3, 2)),
+            Some([level, Ok(BatteryReport::NotReported)])
+        );
+        assert_eq!(buds(&said(2, 2)).unwrap()[0], Ok(BatteryReport::HeadsetOff));
+        assert_eq!(buds_power_off(&said(3, 2)), Some(30));
+        assert_eq!(buds(&[0xB0, 1, 1, 3]), None);
     }
 
     #[test]

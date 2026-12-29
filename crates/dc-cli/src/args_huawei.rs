@@ -2,7 +2,10 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::huawei::{CancellingLevel, EqPreset, HuaweiSetting, NoiseMode};
+use dc_api::huawei::{
+    AwarenessTime, CancellingLevel, EqPreset, HoldAction, HoldModes, HuaweiSetting, NoiseMode,
+    Side, TapAction,
+};
 
 use crate::args::OnOff;
 
@@ -34,6 +37,94 @@ pub(crate) enum HuaweiChange {
         /// The preset.
         preset: Preset,
     },
+    /// AI awareness: the earbuds go to awareness while you speak (HONOR Earbuds 3 Pro).
+    AiAwareness {
+        /// On or off.
+        state: OnOff,
+    },
+    /// After how many seconds without speech AI awareness goes back (HONOR Earbuds 3 Pro).
+    AiAwarenessTime {
+        /// The seconds.
+        #[arg(value_enum)]
+        seconds: Seconds,
+    },
+    /// The double tap of one earbud (HONOR Earbuds 3 Pro).
+    DoubleTap {
+        /// The earbud.
+        side: Ear,
+        /// What the double tap does.
+        action: Tap,
+    },
+    /// What press and hold does, on both earbuds alike (HONOR Earbuds 3 Pro).
+    PressAndHold {
+        /// What it does.
+        action: HoldDoes,
+    },
+    /// The noise control modes press and hold steps through (HONOR Earbuds 3 Pro).
+    PressAndHoldModes {
+        /// The modes.
+        modes: Modes,
+    },
+}
+
+/// Seconds until AI awareness goes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Seconds {
+    /// 5 seconds.
+    #[value(name = "5")]
+    Five,
+    /// 10 seconds.
+    #[value(name = "10")]
+    Ten,
+    /// 30 seconds.
+    #[value(name = "30")]
+    Thirty,
+}
+
+/// An earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Ear {
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+}
+
+/// What a double tap does. The earbuds take only those they list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Tap {
+    /// Play or pause.
+    PlayPause,
+    /// The next track.
+    NextTrack,
+    /// The previous track.
+    PreviousTrack,
+    /// The voice assistant.
+    VoiceAssistant,
+    /// Nothing.
+    None,
+}
+
+/// What press and hold does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum HoldDoes {
+    /// Steps through the noise control modes.
+    NoiseControl,
+    /// Nothing.
+    None,
+}
+
+/// The modes press and hold steps through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Modes {
+    /// Noise cancelling, awareness and off.
+    All,
+    /// Noise cancelling and awareness.
+    NoiseCancellingAwareness,
+    /// Noise cancelling and off.
+    NoiseCancellingOff,
+    /// Off and awareness.
+    OffAwareness,
 }
 
 /// A noise control mode.
@@ -52,10 +143,14 @@ pub(crate) enum Mode {
 pub(crate) enum Level {
     /// The earbuds choose.
     Dynamic,
+    /// The earbuds choose (HONOR).
+    Intelligent,
     /// Light.
     Cozy,
     /// Balanced.
     General,
+    /// Balanced (HONOR).
+    Moderate,
     /// Deep.
     Ultra,
 }
@@ -96,6 +191,8 @@ impl HuaweiChange {
                 Level::Dynamic => CancellingLevel::Dynamic,
                 Level::Cozy => CancellingLevel::Cozy,
                 Level::General => CancellingLevel::General,
+                Level::Intelligent => CancellingLevel::Intelligent,
+                Level::Moderate => CancellingLevel::Moderate,
                 Level::Ultra => CancellingLevel::Ultra,
             }),
             Self::WearDetection { state } => HuaweiSetting::WearDetection(state.is_on()),
@@ -110,6 +207,35 @@ impl HuaweiChange {
                 Preset::Game => EqPreset::Game,
                 Preset::Podcast => EqPreset::Podcast,
                 Preset::Adaptive => EqPreset::Adaptive,
+            }),
+            Self::AiAwareness { state } => HuaweiSetting::AiAwareness(state.is_on()),
+            Self::AiAwarenessTime { seconds } => HuaweiSetting::AwarenessTime(match seconds {
+                Seconds::Five => AwarenessTime::Seconds5,
+                Seconds::Ten => AwarenessTime::Seconds10,
+                Seconds::Thirty => AwarenessTime::Seconds30,
+            }),
+            Self::DoubleTap { side, action } => HuaweiSetting::DoubleTap(
+                match side {
+                    Ear::Left => Side::Left,
+                    Ear::Right => Side::Right,
+                },
+                match action {
+                    Tap::PlayPause => TapAction::PlayPause,
+                    Tap::NextTrack => TapAction::Next,
+                    Tap::PreviousTrack => TapAction::Previous,
+                    Tap::VoiceAssistant => TapAction::Assistant,
+                    Tap::None => TapAction::Nothing,
+                },
+            ),
+            Self::PressAndHold { action } => HuaweiSetting::Hold(match action {
+                HoldDoes::NoiseControl => HoldAction::NoiseControl,
+                HoldDoes::None => HoldAction::Nothing,
+            }),
+            Self::PressAndHoldModes { modes } => HuaweiSetting::HoldModes(match modes {
+                Modes::All => HoldModes::All,
+                Modes::NoiseCancellingAwareness => HoldModes::CancellingAwareness,
+                Modes::NoiseCancellingOff => HoldModes::CancellingOff,
+                Modes::OffAwareness => HoldModes::OffAwareness,
             }),
         })
     }

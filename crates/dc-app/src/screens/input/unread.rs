@@ -62,10 +62,14 @@ impl Sends<'_> {
     ) -> Option<T> {
         notice(ui, &page.banner, svgs, self.pal);
         let mut asked = None;
-        for r in &page.rows {
-            group_title(ui, r.group, self.pal);
+        for rows in page.rows.chunk_by(|a, b| a.group == b.group) {
+            for first in rows.iter().take(1) {
+                group_title(ui, first.group, self.pal);
+            }
             group(ui, self.pal, |ui| {
-                asked = self.row(ui, r, svgs).or(asked);
+                for r in rows {
+                    asked = self.row(ui, r, svgs).or(asked);
+                }
             });
         }
         asked
@@ -80,7 +84,12 @@ impl Sends<'_> {
     ) -> Option<T> {
         let id: Id = self.id.with(("send", r.title));
         let chosen: Option<T> = ui.data(|d| d.get_temp(id)).filter(|_| r.waits.is_none());
-        row(ui, svgs, &plain(r.title, Some(r.sub), None), self.pal);
+        row(
+            ui,
+            svgs,
+            &plain(r.title, Some(r.sub).filter(|s| !s.is_empty()), None),
+            self.pal,
+        );
         let specs: Vec<ChipSpec<'_>> = (r.values.iter().enumerate())
             .map(|(at, (label, value))| ChipSpec {
                 label,

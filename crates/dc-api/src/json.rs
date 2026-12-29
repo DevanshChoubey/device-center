@@ -390,7 +390,7 @@ words! {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
         Deep: "noise-cancelling-deep", Comfort: "noise-cancelling-comfort",
         Light: "noise-cancelling-light", Broadband: "noise-cancelling-broadband",
-        Wind: "wind",
+        Adaptive: "noise-cancelling-adaptive", Wind: "wind",
     };
     crate::edifier::SoundMode { Music: "music", Game: "game", Spatial: "spatial" };
     crate::edifier::EqPreset {
@@ -412,7 +412,20 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
     };
     huawei::CancellingLevel {
-        Dynamic: "dynamic", Cozy: "cozy", General: "general", Ultra: "ultra",
+        Dynamic: "dynamic", Intelligent: "intelligent", Cozy: "cozy", General: "general",
+        Moderate: "moderate", Ultra: "ultra",
+    } Unknown;
+    huawei::AwarenessTime {
+        Seconds5: "5-seconds", Seconds10: "10-seconds", Seconds30: "30-seconds",
+    } Unknown;
+    huawei::TapAction {
+        PlayPause: "play-pause", Next: "next-track", Previous: "previous-track",
+        Assistant: "voice-assistant", Nothing: "none",
+    } Unknown;
+    huawei::HoldAction { NoiseControl: "noise-control", Nothing: "none" } Unknown;
+    huawei::HoldModes {
+        CancellingOff: "noise-cancelling-off", All: "all",
+        CancellingAwareness: "noise-cancelling-awareness", OffAwareness: "off-awareness",
     } Unknown;
     huawei::EqPreset {
         Default: "default", Bass: "bass", Treble: "treble", Voice: "voice", Sport: "sport",
@@ -912,6 +925,12 @@ fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
     r.setting("wear_detection", &h.wear_detection);
     r.setting("low_latency", &h.low_latency);
     r.setting("equalizer", &h.eq_preset);
+    r.setting("ai_awareness", &h.honor.ai_awareness);
+    r.setting("ai_awareness_time", &h.honor.awareness_time);
+    r.setting("double_tap_left", &h.honor.double_tap_left);
+    r.setting("double_tap_right", &h.honor.double_tap_right);
+    r.setting("press_and_hold", &h.honor.hold);
+    r.setting("press_and_hold_modes", &h.honor.hold_modes);
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {

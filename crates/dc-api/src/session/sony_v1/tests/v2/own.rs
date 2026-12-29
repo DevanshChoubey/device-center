@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::*;
 use crate::Listed;
 use crate::session::SessionCommand;
+use crate::session::sony_v1::SessionEnd;
 
 type Table = Arc<Mutex<BTreeMap<Vec<u8>, Vec<u8>>>>;
 
@@ -40,6 +41,10 @@ struct Own {
     answers: Table,
     /// Every command they got.
     got: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The state as the device manager keeps it, from one connection to the next.
+    kept: watch::Sender<DeviceSnapshot>,
+    headphones: tokio::task::JoinHandle<()>,
+    session: tokio::task::JoinHandle<SessionEnd>,
 }
 
 fn named(slot: u8, kind: u8, name: &str) -> Vec<u8> {
@@ -53,6 +58,20 @@ fn named(slot: u8, kind: u8, name: &str) -> Vec<u8> {
 
 /// Headphones that list `t1` and give `answers`. A change (`x8`) of a value is kept, unless `stubborn`.
 fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
+    let id = dc_core::DeviceId::from_bytes([1; 16]);
+    let model = model("LinkBuds S");
+    let snapshot = DeviceSnapshot::not_connected(id, None, Some(model.name), Some(model.class));
+    let (state, _) = watch::channel(snapshot);
+    connect(state, t1, answers, stubborn)
+}
+
+/// The same with the `state` of an earlier connection.
+fn connect(
+    state: watch::Sender<DeviceSnapshot>,
+    t1: &[u8],
+    answers: &[(&[u8], Vec<u8>)],
+    stubborn: bool,
+) -> Own {
     let mut table = BTreeMap::from([
         (
             vec![0x00, 0x00],
@@ -74,7 +93,7 @@ fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
     let (to_session, rx) = mpsc::channel(64);
     let (tx, mut from_session) = mpsc::channel::<Vec<u8>>(64);
     let (table, log) = (Arc::clone(&answers), Arc::clone(&got));
-    tokio::spawn(async move {
+    let headphones = tokio::spawn(async move {
         let mut decoder = Decoder::new();
         let mut seq = 0_u8;
         while let Some(bytes) = from_session.recv().await {
@@ -110,18 +129,15 @@ fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
             }
         }
     });
-    let id = dc_core::DeviceId::from_bytes([1; 16]);
-    let model = model("LinkBuds S");
-    let snapshot = DeviceSnapshot::not_connected(id, None, Some(model.name), Some(model.class));
-    let (state, watch) = watch::channel(snapshot);
+    let (kept, watch) = (state.clone(), state.subscribe());
     let (commands, rx_commands) = mpsc::channel(8);
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
         Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
     }));
-    tokio::spawn(run_sony_v2(
+    let session = tokio::spawn(run_sony_v2(
         Link { rx, tx },
-        model,
+        model("LinkBuds S"),
         clock,
         state,
         rx_commands,
@@ -131,6 +147,9 @@ fn start(t1: &[u8], answers: &[(&[u8], Vec<u8>)], stubborn: bool) -> Own {
         commands,
         answers,
         got,
+        kept,
+        headphones,
+        session,
     }
 }
 
@@ -342,4 +361,82 @@ async fn only_one_way_of_listening_is_on_and_turning_off_is_never_asked_first() 
         own.set(Listed::Cinema, 1).await,
         Ok(WriteOutcome::Confirmed)
     );
+}
+
+// The same slot has another name on another firmware, so a name counts for one connection only.
+#[tokio::test(start_paused = true)]
+async fn after_a_reconnect_every_slot_is_named_anew() {
+    const LIST: &[u8] = &[0xD1, 0xD2];
+    let voice = [0xD0, 0xD1, 0x01];
+    let first = start(
+        LIST,
+        &[
+            (&voice, named(0xD1, 0, "SIDETONE_SETTING")),
+            (&[0xD0, 0xD2, 0x01], named(0xD2, 0, "MULTIPOINT_SETTING")),
+            (&[0xD6, 0xD1], vec![0xD7, 0xD1, 0x00, 0x01]),
+        ],
+        false,
+    );
+    first.settle().await;
+    let on = first.set(Listed::VoiceInCalls, 1).await;
+    assert_eq!(on, Ok(WriteOutcome::Confirmed));
+    assert_eq!(first.got()[0], [0xD8, 0xD1, 0x00, 0x00]);
+
+    first.headphones.abort();
+    first.session.await.unwrap();
+    let second = connect(
+        first.kept,
+        LIST,
+        &[
+            (&voice, named(0xD1, 0, "MULTIPOINT_SETTING")),
+            (&[0xD0, 0xD2, 0x01], named(0xD2, 0, "SIDETONE_SETTING")),
+            (&[0xD6, 0xD1], vec![0xD7, 0xD1, 0x00, 0x00]),
+            (&[0xD6, 0xD2], vec![0xD7, 0xD2, 0x00, 0x01]),
+        ],
+        false,
+    );
+    // Asked for at once, before the first name can have come: it waits for the names of this connection.
+    let on = second.set(Listed::VoiceInCalls, 1).await;
+    assert_eq!(on, Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.value(Listed::VoiceInCalls), Some(1));
+    let general: Vec<_> = second
+        .got()
+        .into_iter()
+        .filter(|sent| sent[0] & 0xF0 == 0xD0)
+        .collect();
+    assert_eq!(
+        general,
+        [
+            voice.to_vec(),
+            vec![0xD0, 0xD2, 0x01],
+            vec![0xD6, 0xD2],
+            vec![0xD8, 0xD2, 0x00, 0x00],
+            vec![0xD6, 0xD2],
+        ]
+    );
+}
+
+// The same in a session, for a name the app does not know: no question for its value, and no change of anything beside.
+#[tokio::test(start_paused = true)]
+async fn a_slot_with_a_name_the_app_does_not_know_is_left_alone() {
+    let own = start(
+        &[0xD1, 0xD2, 0xD3],
+        &[
+            (&[0xD0, 0xD1, 0x01], named(0xD1, 0, "MULTIPOINT_SETTING")),
+            (&[0xD0, 0xD2, 0x01], named(0xD2, 0, "A_NEW_SETTING")),
+            (&[0xD6, 0xD1], vec![0xD7, 0xD1, 0x00, 0x00]),
+            (&[0xD6, 0xD2], vec![0xD7, 0xD2, 0x00, 0x00]),
+        ],
+        false,
+    );
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    for setting in Listed::ALL {
+        for value in 0..=2 {
+            let refused = own.set(setting, value).await;
+            assert!(refused.is_err(), "{setting:?} {value} {refused:?}");
+        }
+    }
+    let got = own.got();
+    let ours = |sent: &&Vec<u8>| matches!(sent[0], 0xD6 | 0xD8);
+    assert_eq!(got.iter().find(ours), None);
 }

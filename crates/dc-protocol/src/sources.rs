@@ -84,6 +84,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the command set that it calls glw, and its pages for the travel of the keys and for the trigger",
     },
     Official {
+        starts: "https://github.com/milescoviello/steelmc/blob/c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/",
+        app: "the firmware 4.16.8 of the Apex Pro Gen 3 and the Apex Pro",
+        place: "the handler of each command",
+    },
+    Official {
         starts: "https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/",
         app: "the firmware of the Rival 3 Gen 2",
         place: "its command table, and the function of each command",
@@ -92,6 +97,11 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/steelseries/rival-3-v2.ts",
         app: "SteelSeries GG 121.0.0",
         place: "apps/engine/install/deviceSpecifications/rival-3-v2.lisp",
+    },
+    Official {
+        starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/steelseries/rival-5.ts",
+        app: "SteelSeries GG 121.0.0",
+        place: "rival-5.lisp",
     },
     Official {
         starts: "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/aerox-3-wireless-gen2.ts",
@@ -119,6 +129,31 @@ pub static OFFICIAL: &[Official] = &[
         place: "base_arctis_nova_pro_wireless.device",
     },
     Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_elite.yaml",
+        app: "SteelSeries' own description of the device (nova_pro_omni.yaml L3-L5 and docs/v3-backlog.md L404 there)",
+        place: "base_arctis_nova_elite_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/nova_pro_omni.yaml",
+        app: "SteelSeries' own description of the device (L3-L5 there)",
+        place: "arctis_nova_pro_omni_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_gamebuds_dongle.yaml",
+        app: "SteelSeries' own description of the device (L1-L3 there)",
+        place: "base_arctis_gamebuds_dongle.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_4.yaml",
+        app: "SteelSeries' own description of the device (docs/v3-backlog.md L421 there)",
+        place: "base_arctis_nova_4_tx.device",
+    },
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_pro_wireless.yaml",
+        app: "SteelSeries' own description of the device (L10-L12 there)",
+        place: "arctis-pro-wireless.device",
+    },
+    Official {
         starts: "https://github.com/mevdschee/logirgb/blob/210216ec4097dd56aa88ed3858d6c562789af846/research/drive-download.zip#",
         app: "Logitech's own papers on the features of HID++ 2.0",
         place: "the file named in the link",
@@ -127,6 +162,11 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md",
         app: "Edifier's app 8.5.6",
         place: "the class and the address in classes4.dex that it names for each command",
+    },
+    Official {
+        starts: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/android/protocol/src/main/kotlin/io/github/omegadestroyer/pairfree/protocol/edifier/EdifierModeTables.kt",
+        app: "Edifier Connect 8.5.8",
+        place: "ProtocolConfigurations.getANC, one case for each groupIndex",
     },
     Official {
         starts: "https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md",

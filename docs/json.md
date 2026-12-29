@@ -605,7 +605,7 @@ What a model does not have is `unsupported`. The names of the paired devices are
 
 | Name | Value |
 | --- | --- |
-| `noise_control` | `noise-cancelling`, `ambient`, `off`, or on named models also `noise-cancelling-` with `deep`, `comfort`, `light` or `broadband`, and `wind` (`unsupported` when the mode group is not the one known for the model, or the X5 Pro's when the model is not known) |
+| `noise_control` | `noise-cancelling`, `ambient`, `off`, or on named models also `noise-cancelling-` with `deep`, `comfort`, `light`, `broadband` or `adaptive`, and `wind` (`unsupported` when the mode group is not the one known for the model, or the X5 Pro's when the model is not known) |
 | `sound_mode` | `music`, `game`, `spatial`. Left out on models not known to have it |
 | `equalizer` | `classic`, `pop`, `classical`, `rock`, `dynamic`, `vocal`, `bass`, `treble`, `custom`. Left out on models not known to have it |
 | `ldac` | `off`, `48-khz`, `96-khz`. Left out on models not known to have it |
@@ -666,10 +666,15 @@ A reading the model lacks is `unsupported` with the reason.
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `awareness`, `off` |
-| `noise_cancelling_level` | `dynamic`, `cozy`, `general`, `ultra` (`unsupported` while noise cancelling is not on) |
+| `noise_cancelling_level` | `dynamic`, `cozy`, `general`, `ultra`; on Honor `intelligent`, `cozy`, `moderate`, `ultra` (`unsupported` while noise cancelling is not on) |
 | `in_ear_left`, `in_ear_right` | Whether the earbud is worn, true or false. The earbuds say it only when it changes: an error with `not-reported` until then |
 | `wear_detection`, `low_latency` | On or off |
 | `equalizer` | `default`, `bass`, `treble`, `voice`, `sport`, `movie`, `game`, `podcast`, `adaptive` |
+| `ai_awareness` | On or off. This and what follows: HONOR Earbuds 3 Pro |
+| `ai_awareness_time` | `5-seconds`, `10-seconds`, `30-seconds` |
+| `double_tap_left`, `double_tap_right` | `play-pause`, `next-track`, `previous-track`, `voice-assistant`, `none` |
+| `press_and_hold` | `noise-control`, `none` |
+| `press_and_hold_modes` | `all`, `noise-cancelling-awareness`, `noise-cancelling-off`, `off-awareness` |
 
 ### Jabra
 
