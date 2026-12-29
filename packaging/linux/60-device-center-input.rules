@@ -255,6 +255,7 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="02d7", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="02e3", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="02ea", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="02f0", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0a24", TAG+="uaccess"
 
 # RongYuan

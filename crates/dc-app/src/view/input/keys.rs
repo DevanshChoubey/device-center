@@ -1631,11 +1631,8 @@ impl Told<'_> {
 
     /// Where a change of how the keys react is, and for how long. `does`: what the keyboard does with it.
     pub(super) fn keeps(&self, does: &str) -> String {
-        if self.keys.memory == KeyMemory::Stored {
-            format!(
-                "The keyboard {does} this itself, in the profile in use, also on another computer."
-            )
-        } else if self.keys.to_keep.as_ref().is_some_and(Vec::is_empty) && self.keys.kept_here {
+        let all_kept = self.keys.to_keep.as_ref().is_some_and(Vec::is_empty) && self.keys.kept_here;
+        if self.keys.memory == KeyMemory::Stored || all_kept {
             format!(
                 "The keyboard {does} this itself, in the profile in use, also on another computer."
             )

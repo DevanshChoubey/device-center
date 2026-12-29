@@ -1,5 +1,10 @@
 //! "Keep it in the keyboard" for the Huntsman V3 Pro family, with the synthetic keyboard of [`super::tests`]. No such keyboard was written to.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "small numbers of a made-up keyboard"
+)]
+
 use super::tests::{A, D, Keyboard, MINI, S, W, later};
 use super::*;
 use crate::input::guard::Refused;
@@ -66,7 +71,7 @@ fn the_originals_go_back_to_the_stored_profile_too() {
     let was = Keyboard::new(MINI).rest;
     kept(&mut keyboard, &mut backup);
     let reading = keyboard.read();
-    assert!(!plan(&backup, &reading).unwrap().depths.is_empty());
+    assert_ne!(plan(&backup, &reading).unwrap().depths, []);
     let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
     let outcome = keyboard.talk(dialog);
     assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");

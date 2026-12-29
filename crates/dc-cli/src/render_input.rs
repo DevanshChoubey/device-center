@@ -548,6 +548,19 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     })
 }
 
+/// How many keys react otherwise than the keyboard has stored, and how to store it.
+fn not_kept_line(keys: &InputKeys) -> Option<String> {
+    let not_kept = keys.to_keep.as_ref().filter(|k| !k.is_empty())?;
+    let keys = match not_kept.len() {
+        1 => "1 key reacts".to_owned(),
+        n => format!("{n} keys react"),
+    };
+    let text = format!(
+        "{keys} otherwise than the keyboard has stored. `dcx input keys <device> keep` stores it."
+    );
+    Some(render::value_line("", &text))
+}
+
 /// The lines about the keys: how current they are, then one for each.
 pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     let copy = if keys.has_backup {
@@ -564,16 +577,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     if let Some(why) = keys.other_keys {
         lines.push(render::value_line("", &format!("Not changed: {why}.")));
     }
-    if let Some(not_kept) = keys.to_keep.as_ref().filter(|k| !k.is_empty()) {
-        let keys = match not_kept.len() {
-            1 => "1 key reacts".to_owned(),
-            n => format!("{n} keys react"),
-        };
-        let text = format!(
-            "{keys} otherwise than the keyboard has stored. `dcx input keys <device> keep` stores it."
-        );
-        lines.push(render::value_line("", &text));
-    }
+    lines.extend(not_kept_line(keys));
     for older in &keys.older {
         let made = older.made.map_or_else(
             || "of a day not known".to_owned(),

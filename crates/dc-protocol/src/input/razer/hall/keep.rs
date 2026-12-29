@@ -124,7 +124,7 @@ fn after(mut values: Values, ask: &Ask) -> Values {
         Ask::SetDepths(keys) => put(keys, |key, new| {
             (key.release, key.press) = (new.release, new.press);
         }),
-        Ask::SetRapids(keys) => put(keys, |key, new| key.take_rapid(new)),
+        Ask::SetRapids(keys) => put(keys, Key::take_rapid),
         Ask::SetPair(pair) => values.pair = *pair,
         Ask::Profile
         | Ask::Depths(_)
@@ -140,12 +140,12 @@ impl Magnetic {
     /// What a copy holds: what the keyboard does, and what its stored profile has.
     pub(super) fn to_store(&self, live: &Values) -> Vec<u8> {
         let mut all = live.to_store();
-        all.extend(self.rest.as_ref().map(Values::to_store).unwrap_or_default());
+        all.extend(self.rest.iter().flat_map(Values::to_store));
         all
     }
 
     /// What the stored profile is to have, when it is written at all; once in a conversation.
-    pub(super) fn to_keep(&mut self) -> Option<Result<Values, NotChanged>> {
+    pub(super) fn wanted_at_rest(&mut self) -> Option<Result<Values, NotChanged>> {
         if self.kept_over {
             return None;
         }

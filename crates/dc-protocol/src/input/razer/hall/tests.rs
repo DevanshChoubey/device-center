@@ -87,7 +87,7 @@ impl Keyboard {
         head[STATUS] = 2;
         let count = |each: usize| (usize::from(sent[LENGTH]) - 2) / each;
         let word = |b: &[u8]| u16::from_be_bytes([b[0], b[1]]);
-        let of = if matches!(id, 0x02A1 | 0x0221) { 0 } else { 1 };
+        let of = usize::from(!matches!(id, 0x02A1 | 0x0221));
         let is_live = args[of] == 0;
         if matches!(id, 0x0299 | 0x029A | 0x02A1 | 0x0219 | 0x021A | 0x0221) {
             assert!(is_live || args[of] == self.profile, "another profile");

@@ -357,6 +357,10 @@ enum Step {
 
 /// Reads and changes how the keys react. What they do is read by the conversation that all Razer keyboards have.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one conversation"
+)]
 pub(in crate::input) struct Magnetic {
     hall: &'static Hall,
     job: Job,
@@ -695,7 +699,7 @@ impl Magnetic {
 
     /// Everything is read, and it is all of one profile: what is to be written?
     fn decide(&mut self) {
-        if let Some(wanted) = self.to_keep() {
+        if let Some(wanted) = self.wanted_at_rest() {
             return match wanted {
                 Ok(wanted) => self.start_keeping(&wanted),
                 Err(why) => self.end(KeyOutcome::Refused(why)),
