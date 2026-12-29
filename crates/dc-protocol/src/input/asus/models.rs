@@ -242,7 +242,6 @@ impl Item {
             | InputField::SmartReel
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::WheelRelease
             | InputField::WheelForce

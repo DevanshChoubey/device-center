@@ -1,8 +1,6 @@
 //! The settings of a V3 mouse: two blocks, one with the resolutions.
 
-use dc_core::input::{
-    Dpi, InputField, InputSetting, LiftOff, Limits, Offer, SensorAngle, SensorMode,
-};
+use dc_core::input::{Dpi, InputField, InputSetting, LiftOff, Limits, Offer, SensorMode};
 
 use super::super::v3::{
     DPI, MOST_DEBOUNCE, MOST_SLEEP, RATES, RESOLUTIONS, SET_DPI, SET_SETTINGS, SETTINGS, SETTLE,
@@ -145,9 +143,9 @@ pub(super) fn value(mouse: Mouse, got: &Got, field: InputField) -> Option<InputS
             InputSetting::Debounce(Some(left).filter(|l| *l == right)?)
         }
         InputField::StraightLines => InputSetting::StraightLines(byte(AT_SENSOR)? & STRAIGHT != 0),
-        InputField::SensorAngle => {
+        InputField::Rotation => {
             let angle = byte(AT_ANGLE)?.cast_signed();
-            InputSetting::SensorAngle(SensorAngle(ANGLES.contains(&angle).then_some(angle)?))
+            InputSetting::Rotation(ANGLES.contains(&angle).then_some(angle)?)
         }
         InputField::SensorMode => {
             let bits = byte(AT_SENSOR)? & MODE;
@@ -208,7 +206,7 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
             (AT_SENSOR, sensor & !HEIGHT | index << HEIGHT_AT)
         }
         InputSetting::StraightLines(on) => (AT_SENSOR, switched(sensor, STRAIGHT, *on)),
-        InputSetting::SensorAngle(SensorAngle(degrees)) => (AT_ANGLE, degrees.cast_unsigned()),
+        InputSetting::Rotation(degrees) => (AT_ANGLE, degrees.cast_unsigned()),
         InputSetting::SensorMode(mode) => {
             let bits = u8::try_from(mode.number()).ok()?;
             (AT_SENSOR, sensor & !MODE | bits)

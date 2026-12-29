@@ -419,7 +419,6 @@ impl Has {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart
@@ -476,7 +475,6 @@ impl Has {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart
@@ -537,7 +535,6 @@ impl Has {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
-                | InputField::SensorAngle
                 | InputField::SensorMode
                 | InputField::DpiShift
                 | InputField::DpiStart
@@ -623,7 +620,6 @@ impl Has {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart

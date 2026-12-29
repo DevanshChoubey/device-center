@@ -6,9 +6,9 @@ use dc_api::input_devices::{
     Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
     KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
     KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, MoreKeys,
-    NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorAngle, SensorMode, SleepTimer,
-    WheelMode, angle_word, colour_word, curve_word, distance_words, effect_word, function_word,
-    key_action_word, key_light_words, lamp_word, lift_word, lock_name, rotation_words, sensor_word,
+    NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorMode, SleepTimer, WheelMode,
+    colour_word, curve_word, distance_words, effect_word, function_word, key_action_word,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_of, rotation_words, sensor_word,
     systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
@@ -126,7 +126,6 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::MotionSync => "Motion sync".to_owned(),
         InputField::RippleControl => "Ripple control".to_owned(),
-        InputField::SensorAngle => "Sensor turned by".to_owned(),
         InputField::SensorMode => "Performance mode of the sensor".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
@@ -189,9 +188,7 @@ fn number(field: InputField, v: u16) -> String {
         InputField::More(more) => more.value_word(v),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
-        InputField::SensorAngle => {
-            SensorAngle::of_number(v).map_or_else(|| v.to_string(), angle_word)
-        }
+        InputField::Rotation => rotation_of(v).map_or_else(|| v.to_string(), rotation_words),
         InputField::SensorMode => {
             SensorMode::of_number(v).map_or_else(|| v.to_string(), |m| sensor_word(m).to_owned())
         }
@@ -228,7 +225,6 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
-        | InputField::Rotation
         | InputField::DynamicSensitivity
         | InputField::SensitivityCurve
         | InputField::CrownSmooth
@@ -276,7 +272,6 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::ReceiverLamp(shows) => lamp_word(*shows).to_owned(),
         InputSetting::ReceiverLamps(all) => all.map(lamp_word).join(", "),
         InputSetting::LiftOff(height) => lift_word(*height),
-        InputSetting::SensorAngle(angle) => angle_word(*angle),
         InputSetting::SensorMode(mode) => sensor_word(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
@@ -377,7 +372,6 @@ fn several(field: InputField, fewest: u8, stages: u8) -> String {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
-        | InputField::SensorAngle
         | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles

@@ -2,8 +2,7 @@
 
 use super::{
     Colour, InputField, KeyLight, KeySystems, LampShows, LiftOff, LightEffect, LightZone, LitWhile,
-    LockKey, RapidMove, RapidMoves, SensitivityCurve, SensorAngle, SensorMode, SleepTimer,
-    WheelMode,
+    LockKey, RapidMove, RapidMoves, SensitivityCurve, SensorMode, SleepTimer, WheelMode,
 };
 
 /// The word for a setting. The zone of a light, which sleep timer, which key or which time is not in it.
@@ -16,7 +15,6 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::DpiShift => "dpi-shift",
         InputField::DpiStart => "dpi-start",
         InputField::LiftOff => "lift-off",
-        InputField::SensorAngle => "sensor-angle",
         InputField::SensorMode => "sensor-mode",
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
@@ -159,13 +157,6 @@ pub fn lift_word(height: LiftOff) -> String {
             format!("{whole}.{} mm", tenths.checked_rem(10).unwrap_or(0))
         }
     }
-}
-
-/// How far a sensor is turned: "-5\u{b0}".
-#[must_use]
-pub fn angle_word(SensorAngle(degrees): SensorAngle) -> String {
-    let sign = if degrees > 0 { "+" } else { "" };
-    format!("{sign}{degrees}\u{b0}")
 }
 
 /// The word for how hard a sensor works.

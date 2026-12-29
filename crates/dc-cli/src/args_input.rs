@@ -5,8 +5,7 @@ use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems,
     LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, More,
-    NEVER_FREED, SensitivityCurve, SensorAngle, SensorMode, SleepTimer, WheelMode, field_word,
-    zone_word,
+    NEVER_FREED, SensitivityCurve, SensorMode, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -101,12 +100,6 @@ pub(crate) enum InputChange {
         /// On or off.
         state: Switch,
     },
-    /// How far the sensor of the mouse is turned, for a hand that holds it at an angle.
-    SensorAngle {
-        /// Degrees, from -30 to 30; 0 is straight. No source says to which side a number above 0 turns, so try a small one first.
-        #[arg(allow_negative_numbers = true)]
-        degrees: i8,
-    },
     /// How hard the sensor of the mouse works, by the maker's names. A faster one can use more battery.
     SensorMode {
         /// One of the maker's names.
@@ -129,7 +122,7 @@ pub(crate) enum InputChange {
     },
     /// How far the sensor is turned in the mouse, for a hand that holds it at an angle.
     Rotation {
-        /// Degrees, from -44 to 44; 0 is not turned.
+        /// Degrees, from -44 to 44, on MCHOSE mice from -30 to 30; 0 is not turned. To which side a number above 0 turns no source says of those: try a small one first.
         #[arg(allow_negative_numbers = true)]
         degrees: i8,
     },
@@ -637,7 +630,6 @@ fn zone(
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
-        | InputField::SensorAngle
         | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
@@ -705,7 +697,6 @@ impl InputChange {
             Self::StraightLines { state } => InputSetting::StraightLines(*state == Switch::On),
             Self::MotionSync { state } => InputSetting::MotionSync(*state == Switch::On),
             Self::RippleControl { state } => InputSetting::RippleControl(*state == Switch::On),
-            Self::SensorAngle { degrees } => InputSetting::SensorAngle(SensorAngle(*degrees)),
             Self::SensorMode { mode } => InputSetting::SensorMode(mode.mode()),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {

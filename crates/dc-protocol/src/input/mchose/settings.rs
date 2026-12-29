@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input::{
-    Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer, SensorAngle, SensorMode,
+    Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer, SensorMode, rotation_number,
 };
 
 use super::super::settings::{Dialog, Settings};
@@ -95,9 +95,9 @@ fn heights(all: &[LiftOff]) -> Offer {
 /// The angle and the mode of the sensor: `angle` in degrees, and the mode by its bits, when they are ones that the maker's app has. What it does not
 /// have is said as it was read, and not changed.
 fn sensor(angle: i8, mode: Option<SensorMode>, bits: u8) -> [Offer; 2] {
-    let number = |degrees: i8| SensorAngle(degrees).number();
+    let number = |degrees: i8| rotation_number(degrees);
     let (min, max) = (number(*ANGLES.start()), number(*ANGLES.end()));
-    let mut turned = offer(InputField::SensorAngle, range(min, max, 1));
+    let mut turned = offer(InputField::Rotation, range(min, max, 1));
     if !ANGLES.contains(&angle) {
         turned.read_only = Some(format!("the mouse says {angle}\u{b0}, which {NOT_IN_APP}"));
     }

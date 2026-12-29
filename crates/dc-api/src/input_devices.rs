@@ -42,7 +42,8 @@ pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LampShows, LiftOff,
     Light, LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, MOST_ROTATION,
-    NEVER_FREED, Offer, SensitivityCurve, SensorAngle, SensorMode, Unstored, WheelMode,
+    NEVER_FREED, Offer, SensitivityCurve, SensorMode, Unstored, WheelMode, rotation_number,
+    rotation_of, rotations,
 };
 pub use dc_core::input_keys::{
     ComputerKey, Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
@@ -83,8 +84,8 @@ pub use unread::{
     unread_title, unread_value,
 };
 pub use words::{
-    angle_word, colour_word, curve_word, distance_words, effect_word, field_word, key_light_words,
-    lamp_word, lift_word, lit_word, lock_name, lock_word, rotation_words, sensor_name, sensor_word,
+    colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,
+    lift_word, lit_word, lock_name, lock_word, rotation_words, sensor_name, sensor_word,
     systems_words, timer_word, unknown_distances, wheel_word, zone_word,
 };
 

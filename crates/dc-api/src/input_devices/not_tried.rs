@@ -343,7 +343,6 @@ fn name(field: InputField) -> String {
         InputField::StraightLines => "straight lines",
         InputField::MotionSync => "motion sync",
         InputField::RippleControl => "ripple control",
-        InputField::SensorAngle => "turning the sensor",
         InputField::WheelRelease => "when the wheel turns freely",
         InputField::WheelForce => "wheel force",
         InputField::KeysLit => "switching the light of the keys on and off",

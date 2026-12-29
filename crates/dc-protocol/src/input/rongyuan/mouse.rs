@@ -233,7 +233,6 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::OnboardProfiles(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
-        | InputSetting::SensorAngle(_)
         | InputSetting::SensorMode(_)
         | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_) => return None,
@@ -662,7 +661,6 @@ impl Talk {
             | InputField::OnboardProfiles
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::KeySystem
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),

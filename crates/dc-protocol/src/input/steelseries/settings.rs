@@ -682,7 +682,6 @@ impl Has {
             | InputSetting::StraightLines(_)
             | InputSetting::MotionSync(_)
             | InputSetting::RippleControl(_)
-            | InputSetting::SensorAngle(_)
             | InputSetting::SensorMode(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)

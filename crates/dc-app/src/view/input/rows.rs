@@ -3,8 +3,8 @@
 use super::trial::TrialRow;
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LampShows, LiftOff, Light,
-    LightEffect, LightZone, LitWhile, NEVER_FREED, SensitivityCurve, WheelMode, angle_word,
-    key_light_words, lift_word, lock_name, rotation_words, sensor_name, systems_words,
+    LightEffect, LightZone, LitWhile, NEVER_FREED, SensitivityCurve, WheelMode, key_light_words,
+    lift_word, lock_name, rotation_words, sensor_name, systems_words,
 };
 use dc_core::input::SleepTimer;
 
@@ -480,7 +480,6 @@ pub(super) fn title(field: InputField) -> String {
         InputField::StraightLines => "Straight lines",
         InputField::MotionSync => "Motion sync",
         InputField::RippleControl => "Ripple control",
-        InputField::SensorAngle => "Turn the sensor",
         InputField::WheelRelease => "A fast turn frees the wheel",
         InputField::WheelForce => "Wheel force",
         InputField::PerformanceMode | InputField::SensorMode => "Performance mode",
@@ -589,7 +588,6 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::LiftOff(height @ LiftOff::Height(_)) => lift_word(*height),
         // With a minus of its own, as on the slider.
-        InputSetting::SensorAngle(angle) => angle_word(*angle).replace('-', "\u{2212}"),
         InputSetting::SensorMode(mode) => sensor_name(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_name(*c)).collect();

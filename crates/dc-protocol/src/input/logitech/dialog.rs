@@ -331,7 +331,6 @@ impl Talk {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
-            | InputField::SensorAngle
             | InputField::SensorMode
             | InputField::Layers
             | InputField::LayoutOptions
@@ -1023,7 +1022,6 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
-        | InputSetting::SensorAngle(_)
         | InputSetting::SensorMode(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)

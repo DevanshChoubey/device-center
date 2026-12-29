@@ -252,7 +252,7 @@ fn bit(field: InputField) -> Tried {
         (InputField::StraightLines, STRAIGHT),
         (InputField::MotionSync, SYNC),
         (InputField::RippleControl, RIPPLE),
-        (InputField::SensorAngle, ANGLE),
+        (InputField::Rotation, ANGLE),
         (InputField::SensorMode, MODE),
         (InputField::ScrollReversed, SCROLL),
     ];

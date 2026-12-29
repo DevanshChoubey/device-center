@@ -12,7 +12,7 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
-    SleepTimer, WheelMode, angle_word, colour_word, curve_word, function_word, key_action_word,
+    SleepTimer, WheelMode, colour_word, curve_word, function_word, key_action_word,
     key_light_words, lamp_word, lift_word, lock_name, rotation_words, sensor_name, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
@@ -638,7 +638,6 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
         InputSetting::MotionSync(on) => of("Motion sync", on_off(*on)),
         InputSetting::RippleControl(on) => of("Ripple control", on_off(*on)),
-        InputSetting::SensorAngle(angle) => of("Turn the sensor", angle_word(*angle)),
         InputSetting::SensorMode(mode) => of("Performance mode", sensor_name(*mode).to_owned()),
         InputSetting::WheelRelease(speed) => {
             let value = if *speed == NEVER_FREED {

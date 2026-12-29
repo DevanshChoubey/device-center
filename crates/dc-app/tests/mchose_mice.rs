@@ -12,7 +12,7 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputField, InputSetting, InputSnapshot, LiftOff, Limits, SensorAngle, SensorMode,
+    InputField, InputSetting, InputSnapshot, LiftOff, Limits, SensorMode, rotation_number,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -96,13 +96,13 @@ fn a7_v2() -> InputSnapshot {
 /// An A7 V2 Ultra+ with the two rows of 2026-12-29 (`unb-turn`), turned by this and in this mode.
 fn turned(degrees: i8, mode: SensorMode) -> InputSnapshot {
     let mut s = a7_v2();
-    let (min, max) = (SensorAngle(-30).number(), SensorAngle(30).number());
+    let (min, max) = (rotation_number(-30), rotation_number(30));
     let modes = SensorMode::ALL.map(SensorMode::number).to_vec();
     s.peripheral.name = Some("MCHOSE A7 V2 Ultra+".to_owned());
     let added = settings(&[
         (
-            can(InputField::SensorAngle, Limits::Range { min, max, step: 1 }),
-            InputSetting::SensorAngle(SensorAngle(degrees)),
+            can(InputField::Rotation, Limits::Range { min, max, step: 1 }),
+            InputSetting::Rotation(degrees),
         ),
         (
             can(InputField::SensorMode, Limits::Choices(modes)),
@@ -120,8 +120,8 @@ fn turned(degrees: i8, mode: SensorMode) -> InputSnapshot {
 fn the_sensor_can_be_turned_and_has_three_modes() {
     let (mut rig, fake) = page(turned(-5, SensorMode::Esports));
     let texts = [
-        "Turn the sensor",
-        "\u{2212}5\u{b0}",
+        "Rotation of the sensor",
+        "-5 degrees",
         "Performance mode",
         "How hard the sensor works. The names are the maker's. A faster one can use more battery.",
         "Performance",
@@ -139,12 +139,12 @@ fn the_sensor_can_be_turned_and_has_three_modes() {
     assert_eq!(fake.sets(), [ultra]);
 
     let (mut rig, fake) = page(turned(0, SensorMode::Performance));
-    shows("straight", &rig, &["0\u{b0}"]);
+    shows("straight", &rig, &["Not turned"]);
     // After that of the debounce.
     rig.resize(1140.0, 1500.0, 1.0);
     let slider = rig.sliders()[1].0;
     rig.click_at(slider.right_center() - egui::vec2(10.0, 0.0));
-    let most = InputSetting::SensorAngle(SensorAngle(30));
+    let most = InputSetting::Rotation(30);
     assert_eq!(fake.sets(), [most]);
 }
 

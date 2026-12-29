@@ -205,7 +205,6 @@ fn input(setting: &InputSetting) -> bool {
         // 0 is not a speed (`dc_protocol`'s Logitech module).
         InputSetting::WheelRelease(speed) => *speed != 0,
         InputSetting::WheelForce(percent) => (1..=100).contains(percent),
-        InputSetting::SensorAngle(angle) => (-30..=30).contains(&angle.0),
         InputSetting::WheelStage(stage) => (1..=6).contains(stage),
         // Only what can be chosen: 7 is the highest level of the makers.
         InputSetting::KeyLight(light) => match light {

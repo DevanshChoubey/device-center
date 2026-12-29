@@ -27,7 +27,7 @@ const UNB = (() => {
       zones: { keys: ["static", "ffffff", 0], below: ["static", "2f6bff", 0] }, effects: ["off", "static"], speeds: 0,
       vals: { "bri.keys": "80", "bri.below": "60", map: "-" } }
   };
-  const MODES = [["performance", "Performance"], ["esports", "eSports"], ["ultra", "Ultra"]], degrees = v => +v < 0 ? `−${-v}°` : +v > 0 ? `+${v}°` : "0°";
+  const MODES = [["performance", "Performance"], ["esports", "eSports"], ["ultra", "Ultra"]], degrees = v => +v ? `${v} ${Math.abs(v) === 1 ? "degree" : "degrees"}` : "Not turned";
   const HEIGHT = { low: "Low", medium: "Medium", high: "High" };
   /* Its own group, between the buttons and the wheel. */
   /* Turned sensor and dynamic sensitivity of a few Razer mice, 2026-12-28. */
@@ -43,7 +43,7 @@ const UNB = (() => {
     ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight }),
     ...(x.vals.sync ? kr({ type: "switch", key: "sync", title: "Motion sync", sub: "Reads the sensor in step with the reports to the computer, so the pointer moves more evenly.", value: x.vals.sync }) : []),
     ...(x.vals.ripple ? kr({ type: "switch", key: "ripple", title: "Ripple control", sub: "Smooths small trembling of the pointer at a high DPI. The pointer can follow a little later.", value: x.vals.ripple }) : []),
-    ...(x.vals.turn ? kr({ type: "slider", key: "turn", title: "Turn the sensor", sub: "For a hand that holds the mouse at an angle: turns the way the pointer goes. 0° is straight. No source says to which side + turns, so try a small angle first.", value: x.vals.turn, min: -30, max: 30, words: degrees }) : []),
+    ...(x.vals.turn ? kr({ type: "slider", key: "turn", title: "Rotation of the sensor", sub: "Turns the way the pointer goes, for a hand that holds the mouse at an angle. No source says to which side + turns, so try a small angle first.", value: x.vals.turn, min: -30, max: 30, words: degrees }) : []),
     ...(x.vals.mode ? kr({ type: "choice", key: "mode", title: "Performance mode", sub: "How hard the sensor works. The names are the maker's. A faster one can use more battery.", value: x.vals.mode, options: MODES, words: m => MODES.find(o => o[0] === m)[1] }) : [])
   ]);
   const wheel = (x, kr, fgrp) => !x.vals.stage ? "" : fgrp("Wheel", kr({ type: "choice", key: "stage", title: "Wheel stage", sub: "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.", value: x.vals.stage,

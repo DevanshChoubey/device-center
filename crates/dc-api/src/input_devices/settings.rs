@@ -253,7 +253,6 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
-        | InputField::SensorAngle
         | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::Layers
@@ -300,7 +299,6 @@ fn name_of(field: InputField) -> Text {
         InputField::StraightLines => "straight lines",
         InputField::MotionSync => "motion sync",
         InputField::RippleControl => "ripple control",
-        InputField::SensorAngle => "turning the sensor",
         InputField::WheelRelease => "speed that frees the wheel",
         InputField::WheelForce => "wheel force",
         InputField::PerformanceMode | InputField::SensorMode => "performance mode",
@@ -388,7 +386,6 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
-        | InputSetting::SensorAngle(_)
         | InputSetting::SensorMode(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)

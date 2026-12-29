@@ -1,8 +1,6 @@
 //! The settings of the L7, M7, A7, A7 V2 and K7 families.
 
-use dc_core::input::{
-    Dpi, InputField, InputSetting, LiftOff, Limits, Offer, SensorAngle, SensorMode,
-};
+use dc_core::input::{Dpi, InputField, InputSetting, LiftOff, Limits, Offer, SensorMode};
 
 use super::super::hub::{
     ANGLES, AT_ANGLE, AT_COUNT, AT_DEBOUNCE, AT_LINKS, AT_OWN, AT_SENSOR, AT_SLEEP, AT_X, AT_Y,
@@ -113,9 +111,9 @@ pub(super) fn value(mouse: Mouse, got: &Got, field: InputField) -> Option<InputS
         InputField::StraightLines => InputSetting::StraightLines(byte(AT_SENSOR)? & STRAIGHT != 0),
         InputField::MotionSync => InputSetting::MotionSync(byte(AT_SENSOR)? & SYNC != 0),
         InputField::RippleControl => InputSetting::RippleControl(byte(AT_SENSOR)? & RIPPLE != 0),
-        InputField::SensorAngle => {
+        InputField::Rotation => {
             let angle = byte(AT_ANGLE)?.cast_signed();
-            InputSetting::SensorAngle(SensorAngle(ANGLES.contains(&angle).then_some(angle)?))
+            InputSetting::Rotation(ANGLES.contains(&angle).then_some(angle)?)
         }
         InputField::SensorMode => InputSetting::SensorMode(mode_of(byte(AT_SENSOR)? >> MODE_AT)?),
         _ => return None,
@@ -188,7 +186,7 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
             let data = [height, 0, 0, 0, 0, 0, number];
             return Some(vec![Ask::change(SENSOR, report(SENSOR, &data), SLOW)]);
         }
-        InputSetting::SensorAngle(SensorAngle(degrees)) => {
+        InputSetting::Rotation(degrees) => {
             let data = [height, 0, 0, 0, 0, 0, 0, 1, degrees.cast_unsigned()];
             return Some(vec![Ask::change(SENSOR, report(SENSOR, &data), SLOW)]);
         }

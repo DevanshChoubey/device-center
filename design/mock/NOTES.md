@@ -2286,7 +2286,7 @@ Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboard
 
 Two rows at the end of the group "Movement".
 
-- **Turn the sensor:** a slider from −30° to +30°, 0° is straight. No source says to which side a positive angle turns, and the line says so.
+- **Rotation of the sensor:** the row that some Razer mice have, here from -30 to 30 degrees. No source says to which side a positive angle turns, and the line says so.
 - **Performance mode:** three choices with the maker's names, "Performance", "eSports" and "Ultra". It is another row than the switch "Performance mode" of Logitech's office mice, which has only on and off.
 - The mouse takes about two seconds to say the new value, so "Waiting…" stays longer than for the other rows.
 
