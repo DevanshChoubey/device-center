@@ -563,9 +563,15 @@ Drawn and built together in one pull request; the new rows and copy below were a
   filled). Its status words are "Adaptive". No level row while it is on.
 - **Noise cancelling without levels** (Buds Wireless 3): "Noise cancelling", and no level row.
 - **Presets** Deep bass and Clear bass (Realme, `PRESETS_REALME`).
-- **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
+- **Bass level** (Buds 4 and Buds Wireless 3; since 2026-12-29 every model with one level): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
   -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
-  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
+  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other. Since 2026-12-29 the slider goes from the lowest to the highest level the earbuds
+  report, and it moves only while an EQ preset the app knows is in use: the earbuds keep the bass with the equalizer. A person's own equalizer:
+  "Your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it." Another number: "Device Center does not know which EQ preset is in use, so it only
+  shows the bass." (`oppo-buds4-bass-own`, `oppo-buds4-bass-noeq`).
+- **Three bass levels** (the realme models with them, `oppo-t310`; approved 2026-12-29 by the coordinator, under the owner's delegation): at the end of the sound switches a row "Dynamic bass
+  levels" with "Changing the EQ preset sets these three, too." or why they are off, then "Low tones", "Middle tones" and "High tones", each with its value and slider. Where the app only shows
+  Dynamic bass (`oppo-t500`): "Turn on Dynamic bass in the Realme app to change the levels."
 - **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games" (in Sound where it is the only control, since 2026-12-24), Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
@@ -1142,6 +1148,10 @@ gesture only shown) and **Mill Buds** (Xiaomi Buds 5 Pro, values only). Which mo
 - Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
   without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
   says that, and the reason is under each earbud's card.
+- Since 2026-12-29 (approved by the coordinator, under the owner's delegation): under the strip a switch "Automatic noise cancelling" ("The earbuds set the level by the noise around you") and the row
+  "Noise cancelling level" ("Light", "Balanced", "Deep", or a slider "12 of 20") with "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours." or, while the earbuds set it, "The level can be
+  changed only while automatic noise cancelling is off."; in transparency the value "Transparency type" ("Regular", "Voices", "Surroundings") with "Device Center can't change it yet."; after Sound a group "On calls"
+  with "Auto answer" and the line of the OPPO page. No level row while noise control is off (`xiaomi-5`, `xiaomi-5-transparency`, `xiaomi-5-off`, `xiaomi-auto`, `xiaomi-answer-wait`).
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
 
 ## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)

@@ -459,24 +459,94 @@ fn bass_push_no_status() {
 fn a_bass_band_is_not_the_bass_level() {
     assert_eq!(
         msg(0x0508, &[0xfb, 0x05, 0x00, 0x01]),
-        Err(MessageError::Invalid {
-            command: 0x0508,
-            what: "bass band",
-            raw: 1
+        Ok(Message::BassTone {
+            tone: Tone::Low,
+            level: 0
         })
     );
+    for payload in [
+        [0xfb, 0x05, 0x00, 0x04],
+        [0xfb, 0x05, 0x06, 0x01],
+        [0x05, 0xfb, 0x00, 0x01],
+    ] {
+        assert!(matches!(
+            msg(0x0508, &payload),
+            Err(MessageError::Invalid {
+                what: "bass tone",
+                ..
+            })
+        ));
+    }
+    // An answer to the question for the one level with a band behind it is none.
+    assert!(matches!(
+        msg(0x8124, &[0x00, 0xfb, 0x05, 0x00, 0x01]),
+        Err(MessageError::Invalid {
+            what: "bass band",
+            ..
+        })
+    ));
+}
+
+// derived-doc: TheMridul/LeyMelody 4f88c54, `reference/docs/OPPO-PROTOCOL.md` section 17, the answer of a realme Buds T310 as
+// that document has it: low +3, middle -3, high +2.
+#[test]
+fn the_three_bass_levels() {
+    let reply = [
+        0x00, 0x03, 0xFB, 0x05, 0x03, 0x01, 0xFB, 0x05, 0xFD, 0x02, 0xFB, 0x05, 0x02, 0x03,
+    ];
+    let range = BassRange::new(-5, 5).unwrap();
+    let want = Message::BassTones {
+        range,
+        tones: Tones {
+            low: 3,
+            middle: -3,
+            high: 2,
+        },
+    };
+    assert_eq!(msg(0x812C, &reply), Ok(want));
+    // Cut short, a tone twice, another range for one of them, a level outside, more bytes, another number of levels, a status.
+    let changed = |at: usize, to: u8| {
+        let mut bytes = reply;
+        bytes[at] = to;
+        msg(0x812C, &bytes)
+    };
+    assert_eq!(
+        msg(0x812C, &reply[..10]),
+        Err(MessageError::TooShort { command: 0x812C })
+    );
+    for (at, to) in [(9, 1), (7, 6), (4, 6), (1, 2), (1, 4), (13, 0)] {
+        assert!(changed(at, to).is_err(), "{at}");
+    }
+    let mut more = reply.to_vec();
+    more.push(0);
+    assert!(msg(0x812C, &more).is_err());
+    assert!(matches!(changed(0, 1), Err(MessageError::Status { .. })));
 }
 
 #[test]
 fn set_bass() {
-    assert_eq!(Request::SetBassLevel(2).payload(), [0xfb, 0x05, 0x02]);
-    assert_eq!(Request::SetBassLevel(-3).payload(), [0xfb, 0x05, 0xfd]);
+    let set = |min, max, level, tone| Request::SetBass {
+        range: BassRange::new(min, max).unwrap(),
+        level,
+        tone,
+    };
+    assert_eq!(set(-5, 5, 2, None).payload(), [0xfb, 0x05, 0x02]);
+    assert_eq!(set(-5, 5, -3, None).payload(), [0xfb, 0x05, 0xfd]);
+    assert_eq!(set(-10, 10, -3, None).payload(), [0xf6, 0x0a, 0xfd]);
     assert_eq!(
-        Request::SetBassLevel(2).encode(7).unwrap(),
+        set(-5, 5, 2, None).encode(7).unwrap(),
         [
             0xaa, 0x0a, 0x00, 0x00, 0x1b, 0x04, 0x07, 0x03, 0x00, 0xfb, 0x05, 0x02
         ]
     );
+    // krolyxon/budctl 0f2d3e5, `docs/protocol/realme_t310.md` L467: low 3 with number 05.
+    assert_eq!(
+        set(-5, 5, 3, Some(Tone::Low)).encode(5).unwrap(),
+        [
+            0xaa, 0x0b, 0x00, 0x00, 0x1b, 0x04, 0x05, 0x04, 0x00, 0xfb, 0x05, 0x03, 0x01
+        ]
+    );
+    assert_eq!(Request::BassTones.encode(1).unwrap()[4..6], [0x2c, 0x01]);
 }
 
 #[test]

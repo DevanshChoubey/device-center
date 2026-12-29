@@ -44,6 +44,7 @@ use dc_protocol::oppo::models::{
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::reads::bass_read;
 use super::values::{Target, fail, no_reply, target_of_request};
 use super::{Identity, Session, Stop};
 use crate::REPLY_WAIT;
@@ -332,9 +333,7 @@ impl Session {
         if !model.eq_presets.is_empty() {
             wanted.push((Request::EqPreset, None));
         }
-        if model.bass_level {
-            wanted.push((Request::BassLevel, None));
-        }
+        wanted.extend(bass_read(model).map(|read| (read, None)));
         let (listed, left_out): (Vec<_>, Vec<_>) = wanted
             .into_iter()
             .partition(|(r, _)| self.allows(r.command()));

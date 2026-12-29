@@ -81,7 +81,23 @@ fn buds_air_7_page_has_its_settings() {
     for text in ["Listening mode", "Equalizer", "DSEE", "Speak-to-Chat"] {
         assert!(!rig.has(text), "{text} is on the page");
     }
-    assert_eq!(rig.sliders().len(), 0, "no bass level");
+    assert_eq!(rig.sliders().len(), 3, "low, middle and high tones");
+}
+
+// `oppo-t310`: the three bass levels at the end of the sound rows, on the Air 7 as well.
+#[cfg(feature = "snapshots")]
+#[test]
+fn three_bass_levels_look_as_drawn() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        let mut rig = Rig::new("oppo_air7_init_derived.txt", ReplayOptions::default(), mode);
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        rig.scroll(640.0);
+        assert!(rig.has("Middle tones"));
+        rig.snapshot(&format!("oppo_air7_bass_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
 }
 
 fn nord(fixture: &str) -> Rig {
@@ -119,7 +135,7 @@ fn nord_buds_4_page_has_its_settings() {
         "Controls",
         "In-ear detection",
         "Dual connection",
-        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.",
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: the bass level and dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.",
         "About",
     ] {
         assert!(rig.has(text), "{text}");
@@ -594,8 +610,8 @@ fn a_start_the_session_refuses_says_nothing_was_played() {
 const STOP: &str = "Stop the sound on Trail Buds";
 // provenance: derived-private, PN-OPPO-420 (`0400 01` starts, `0400 00` stops), numbered after the
 // init of the fixture.
-const START_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0b, 0x01, 0, 0x01];
-const STOP_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0c, 0x01, 0, 0x00];
+const START_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0c, 0x01, 0, 0x01];
+const STOP_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0d, 0x01, 0, 0x00];
 
 fn sent(rig: &Rig, frame: [u8; 10]) -> usize {
     let written = rig.written_chunks();

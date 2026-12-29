@@ -19,7 +19,7 @@ use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
 use crate::json::Json;
 use crate::nothing::NothingSetting;
-use crate::oppo::{Feature, OppoSetting};
+use crate::oppo::{Feature, OppoSetting, Tone};
 use crate::pixel::PixelSetting;
 use crate::sennheiser::{SennheiserSetting, Switch};
 use crate::soundcore::{Flag, SoundcoreSetting};
@@ -222,6 +222,9 @@ fn bluetooth(setting: &Setting) -> Words {
             XiaomiSetting::NoiseControl(m) => of(NOISE, said(m)),
             XiaomiSetting::EqPreset(p) => of(EQUALIZER, said(p)),
             XiaomiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
+            XiaomiSetting::Strength(level) => of(LEVEL, said(level)),
+            XiaomiSetting::AutoNoise(on) => of("Automatic noise cancelling", on_off(*on)),
+            XiaomiSetting::AutoAnswer(on) => of("Auto answer", on_off(*on)),
             XiaomiSetting::Gesture { action, .. } => of(TOUCH, said(action)),
         },
         Setting::Sennheiser(s) => sennheiser(*s),
@@ -444,6 +447,7 @@ fn oppo(setting: &OppoSetting) -> Words {
         OppoSetting::NoiseControl(m) => of(NOISE, said(m)),
         OppoSetting::EqPreset(p) => of(EQUALIZER, said(p)),
         OppoSetting::BassLevel(l) => of("Bass level", gains([*l])),
+        OppoSetting::BassTone(tone, l) => of(self::tone(*tone), gains([*l])),
         OppoSetting::Switch(feature, on) => {
             let title = match feature {
                 Feature::GameMode => GAME,
@@ -460,6 +464,15 @@ fn oppo(setting: &OppoSetting) -> Words {
             of(title, on_off(*on))
         }
         OppoSetting::Gesture(..) | OppoSetting::CustomEq(_) | OppoSetting::Find(_) => other(),
+    }
+}
+
+/// The title of one of the three bass levels.
+pub(super) const fn tone(tone: Tone) -> &'static str {
+    match tone {
+        Tone::Low => "Low tones",
+        Tone::Middle => "Middle tones",
+        Tone::High => "High tones",
     }
 }
 

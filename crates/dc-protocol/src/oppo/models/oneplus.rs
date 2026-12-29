@@ -82,7 +82,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_2_NO_VOCALS,
         features: &[GameMode, DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-50; owner line PN-OPPO-73. No noise control.
@@ -101,7 +100,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
             GameMode,
             SpatialAudio,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-51; owner line PN-OPPO-74. Adaptive is left out: its report children are modes no
@@ -121,7 +119,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-52; owner line PN-OPPO-75.
@@ -140,7 +137,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
             GameMode,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-53; owner line PN-OPPO-76. `eqKind` null: no built-in preset row (PN-OPPO-96).
@@ -153,7 +149,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &[],
         features: &[InEarDetection],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-54; owner line PN-OPPO-77.
@@ -166,7 +161,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_2,
         features: &[DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-55; owner line PN-OPPO-78. No noise control.
@@ -179,7 +173,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_2,
         features: &[SpatialAudio, DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-56; owner line PN-OPPO-79.
@@ -192,7 +185,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_2,
         features: &[GameMode, DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-57; owner line PN-OPPO-80. No noise control.
@@ -205,7 +197,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_1,
         features: &[GameMode],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-58; owner line PN-OPPO-81. No noise control.
@@ -218,7 +209,6 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         noise_report: NoiseReport::Value,
         eq_presets: &PRESETS_VOCAL_2_BASS_1,
         features: &[DualConnection, GameMode, SpatialAudio],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
 ];

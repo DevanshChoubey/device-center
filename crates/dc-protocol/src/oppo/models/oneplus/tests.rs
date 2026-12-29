@@ -70,7 +70,7 @@ fn oneplus_rows_are_the_ten_confirmed_models() {
         assert_eq!(all_models().filter(|o| o.product_id == id).count(), 1);
         // No entry has `oneButton` (PN-OPPO-49 to PN-OPPO-58, PN-OPPO-100); the bass level is
         // left out: no owner line names it (PN-OPPO-72 to PN-OPPO-81).
-        assert!(m.left_right_case && !m.bass_level, "{name}");
+        assert!(m.left_right_case, "{name}");
         assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     }
 }

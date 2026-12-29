@@ -5,6 +5,7 @@ use dc_core::{
     Battery, DeviceClass, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp,
     WriteState,
 };
+use dc_protocol::oppo::bass::BassRange;
 use dc_protocol::oppo::frame::Frame;
 use dc_protocol::oppo::gestures::{
     Gesture, GestureAction, GestureEntry, Side, TableValue, value_in,
@@ -64,7 +65,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         Request::CustomEqList => Some(Target::CustomEq),
         Request::Hosts => Some(Target::Hosts),
         Request::EqPreset => Some(Target::Eq),
-        Request::BassLevel => Some(Target::Bass),
+        Request::BassLevel | Request::BassTones => Some(Target::Bass),
         Request::Gestures => Some(Target::Gestures),
         Request::ProductId => Some(Target::Everything),
         Request::Handshake
@@ -73,7 +74,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
         | Request::SetModelEqPreset(..)
-        | Request::SetBassLevel(_)
+        | Request::SetBass { .. }
         | Request::SetGesture { .. }
         | Request::Find(_) => None,
     }
@@ -175,6 +176,7 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
         restart_write(&mut o.noise_control, now);
         restart_write(&mut o.eq_preset, now);
         restart_write(&mut o.bass_level, now);
+        restart_write(&mut o.bass_tones, now);
         for feature in Feature::ALL {
             restart_write(o.switch_mut(feature), now);
         }
@@ -387,6 +389,7 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
         Target::Bass => {
             if let Some(o) = s.oppo.as_mut() {
                 v.write(&mut o.bass_level);
+                v.write(&mut o.bass_tones);
             }
         }
         Target::Gestures => {
@@ -409,6 +412,7 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 v.write(&mut o.noise_control);
                 v.write(&mut o.eq_preset);
                 v.write(&mut o.bass_level);
+                v.write(&mut o.bass_tones);
                 for feature in Feature::ALL {
                     v.write(o.switch_mut(feature));
                 }
@@ -533,6 +537,29 @@ fn preset_said(o: &mut OppoReadings, model: &OppoModel, id: u8, freshness: Fresh
     }
 }
 
+/// Applies the bass the earbuds report, with its range; any other message changes nothing.
+fn bass_said(o: &mut OppoReadings, message: &Message, freshness: Freshness) {
+    if let Message::BassLevel { min, max, current } = message {
+        o.bass_range = BassRange::new(*min, *max);
+        seen(&mut o.bass_level, *current, freshness);
+    } else if let Message::BassTones { range, tones } = message {
+        o.bass_range = Some(*range);
+        seen(&mut o.bass_tones, *tones, freshness);
+    } else if let Message::BassTone { tone, level } = message {
+        // One of the three: the other two are what the earbuds reported on this link. Before they did, it says too little.
+        let known = match &o.bass_tones {
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => return,
+            Reading::Value { value, .. } => *value.shown(),
+        };
+        seen(&mut o.bass_tones, known.with(*tone, *level), freshness);
+    }
+}
+
 /// Applies a decoded message to the readings. `reply` says it answers a request of ours (every
 /// part of the reply it lacks is then `NotReported`); a push touches only what it carries.
 pub(super) fn apply(
@@ -573,9 +600,9 @@ pub(super) fn apply(
                 preset_said(o, model, *id, freshness);
             }
         }
-        Message::BassLevel { current, .. } => {
+        Message::BassLevel { .. } | Message::BassTones { .. } | Message::BassTone { .. } => {
             if let Some(o) = s.oppo.as_mut() {
-                seen(&mut o.bass_level, *current, freshness);
+                bass_said(o, message, freshness);
             }
         }
         Message::GameMode(on) => flag(s, model, Feature::GameMode, *on, freshness),

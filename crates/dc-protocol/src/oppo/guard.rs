@@ -16,13 +16,14 @@
 
 use thiserror::Error;
 
+use super::bass::{BassRange, Tone};
 use super::bitmap::{
-    BUDS_RENDER_3D, Capabilities, FIND, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES, SPATIAL_TYPE,
-    SWITCH_SET,
+    BASS_LEVEL, BUDS_RENDER_3D, Capabilities, FIND, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES,
+    SPATIAL_TYPE, SWITCH_SET,
 };
 use super::frame;
 use super::messages::Request;
-use super::models::{Feature, NoiseMode, OppoModel, all_models};
+use super::models::{BASS, Bass, Feature, NoiseMode, OppoModel, all_models};
 use crate::wire::Source;
 
 mod lists;
@@ -279,6 +280,9 @@ fn makes(what: Opened, model: &OppoModel, request: &Request) -> bool {
 /// app and `dcx` say so.
 #[must_use]
 pub fn untried(model: &OppoModel, request: &Request) -> bool {
+    if let Request::SetBass { .. } = request {
+        return model.bass_untried();
+    }
     listed_by_maker(model, request) || agreed(model, request).is_some_and(TwoSources::untried)
 }
 
@@ -363,7 +367,7 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(command));
     }
     let known = match (command, payload) {
-        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0112 | 0x0122 | 0x0124, [])
+        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0112 | 0x0122 | 0x0124 | 0x012C, [])
         // Find my earbuds: start or stop, both buds; nothing else (no side byte exists).
         | (0x0400, [0x00 | 0x01])
         | (0x010C, [0x01, 0x01])
@@ -377,7 +381,11 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
             all_models().flat_map(|m| m.noise).any(|n| n.set == mode)
         }
         (0x0406, [preset]) => *preset <= 0x03,
-        (0x041B, [0xFB, 0x05, level]) => (-5..=5).contains(&i8::from_le_bytes([*level])),
+        // One level, or one of three: a range that makes sense, a level in it, and a tone of the three.
+        (0x041B, [min, max, level]) => bass_fits(*min, *max, *level),
+        (0x041B, [min, max, level, tone]) => {
+            bass_fits(*min, *max, *level) && Tone::from_wire(*tone).is_some()
+        }
         _ => false,
     };
     if known {
@@ -385,6 +393,12 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     } else {
         Err(Refusal::Payload(command))
     }
+}
+
+/// Whether `min` to `max` is a range earbuds may report and `level` is in it.
+fn bass_fits(min: u8, max: u8, level: u8) -> bool {
+    let signed = |raw| i8::from_ne_bytes([raw]);
+    BassRange::new(signed(min), signed(max)).is_some_and(|range| range.contains(signed(level)))
 }
 
 /// Whether `entries` are `count` gesture entries `<dev> <button> <act> <fn>` that set one gesture of
@@ -474,6 +488,9 @@ pub const SPATIAL_BY_TYPE: &str =
 /// Why 3D audio is not changed where the bitmap says the earbuds do not make the effect.
 pub const PHONE_3D: &str =
     "these earbuds leave 3D audio to the phone, so Device Center only shows it";
+
+/// Why the bass of a model is not changed that has none, or keeps it in the other form.
+pub const NO_BASS: &str = "these earbuds do not have it";
 
 /// Why a change that only the maker's list opens is not made where the earbuds' own list of commands
 /// leaves it out.
@@ -653,6 +670,12 @@ pub fn write_off_on_link(
             Some(_) => None,
         };
     }
+    if let Request::SetBass { .. } = request {
+        // Bit 38 lists the change in both forms. An answer that ends before it says nothing about it: that of a real realme
+        // Buds Air 5 ends at bit 31, and it takes the change (rorcoder999/budtune 3c1c12f).
+        let listed = link.filter(|caps| caps.covers(BASS_LEVEL));
+        return listed.and_then(|caps| (!caps.has_bit(BASS_LEVEL)).then_some(NOT_LISTED));
+    }
     let Some(row) = by_link(model, request) else {
         // The earbuds say what they take: a change nobody has tried goes out only where they list it.
         let said = link.filter(|caps| caps.covers(0) && listed_by_maker(model, request));
@@ -718,13 +741,37 @@ pub fn every_change_off(model: &OppoModel) -> Option<&'static str> {
         .map(|o| o.reason)
 }
 
+/// Why the bass of `model` is not changed in this form (`tone`: one of three levels): a row of `offs` for everything of the
+/// model, no such form, or no maker's list that has it.
+fn bass_off(offs: &[Off], model: &OppoModel, tone: Option<Tone>) -> Option<&'static str> {
+    let every = offs.iter().find(|o| {
+        o.what == Target::Every && (o.models.is_empty() || o.models.contains(&model.product_id))
+    });
+    if let Some(row) = every {
+        return Some(row.reason);
+    }
+    let form = if tone.is_some() {
+        Bass::Tones
+    } else {
+        Bass::Level
+    };
+    let listed = BASS
+        .iter()
+        .any(|row| row.model == model.product_id && row.bass == form);
+    (!listed).then_some(if model.is_unconfirmed() {
+        NOT_CONFIRMED
+    } else {
+        NO_BASS
+    })
+}
+
 /// [`write_off`] over the rows `offs`.
 fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static str> {
     let target = match request {
         Request::SetFeatureSwitch(feature, _) => Some(Target::Switch(*feature)),
         Request::SetEqPreset(_) | Request::SetModelEqPreset(..) => Some(Target::Equalizer),
         Request::SetNoiseControl(_) => Some(Target::NoiseControl),
-        Request::SetBassLevel(_) => None,
+        Request::SetBass { tone, .. } => return bass_off(offs, model, *tone),
         Request::SetGesture { .. } => Some(Target::Gestures),
         Request::Handshake
         | Request::RegisterNotification
@@ -735,6 +782,7 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::FeatureSwitches(_)
         | Request::EqPreset
         | Request::BassLevel
+        | Request::BassTones
         | Request::Gestures
         | Request::CustomEqList
         | Request::Hosts => return None,

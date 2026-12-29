@@ -16,6 +16,7 @@
 use dc_core::Brand;
 
 mod added;
+mod bass;
 mod enco;
 mod named;
 mod not_ported;
@@ -26,6 +27,7 @@ mod speakers;
 mod unconfirmed;
 
 pub use added::ADDED_MODELS;
+pub use bass::{BASS, Bass, BassRow};
 pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 pub use realme::REALME_MODELS;
@@ -300,8 +302,6 @@ pub struct OppoModel {
     /// The feature switches, in `FEATURE_CONFIG_MAP` order; never the hearing profile, which
     /// [`OppoModel::has`] takes from its own list.
     pub features: &'static [Feature],
-    /// The model has the bass level control (`dynamicBassOpo`).
-    pub bass_level: bool,
     /// How the session talks to the model.
     pub session: SessionRules,
 }
@@ -603,7 +603,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             DynamicBass,
             AutoAnswer,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsAir7Pro.js
@@ -626,7 +625,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             DynamicBass,
             AutoAnswer,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsAir8.js: `volumeEnhancer: false`, no `dynamicBass`.
@@ -647,7 +645,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             HighRes,
             AutoAnswer,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsWireless3.js
@@ -660,7 +657,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[GameMode, SpatialAudio, DynamicBass],
-        bass_level: true,
         session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsWireless5ANC.js
@@ -681,7 +677,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             DynamicBass,
             AutoAnswer,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // deviceConfigs/OnePlusBuds4.js
@@ -701,7 +696,6 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             HighRes,
             DynamicBass,
         ],
-        bass_level: true,
         session: SessionRules::Lockstep,
     },
 ];
@@ -730,7 +724,6 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Paced,
     },
     // derived-private: PN-OPPO-27; PN-OPPO-34, confirmed by its owner on Windows.
@@ -743,7 +736,6 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
         noise_report: NoiseReport::Value,
         eq_presets: &PRESETS_BUDS4,
         features: &[InEarDetection, DualConnection, SpatialAudio, DynamicBass],
-        bass_level: false,
         session: SessionRules::Paced,
     },
 ];
@@ -1153,12 +1145,13 @@ mod tests {
     }
 
     // derived-upstream: `dynamicBassOpo: true` in OnePlusBuds4.js:65 and RealmeBudsWireless3.js:37,
-    // c7d169b; no other config sets it.
+    // c7d169b; no other config sets it. The Wireless 5 ANC and Air 7, 7 Pro and 8 have three levels
+    // (realme Link, `bass::tests`).
     #[test]
     fn bass_level_models() {
         let with: Vec<u32> = OPPO_MODELS
             .iter()
-            .filter(|m| m.bass_level)
+            .filter(|m| m.bass() == Some(Bass::Level))
             .map(|m| m.product_id)
             .collect();
         assert_eq!(with, vec![0x20_0005, 0x06_5414]);
@@ -1389,13 +1382,11 @@ mod tests {
     }
 
     // Two buds and a case: neither model has `oneButton` (derived-private: PN-OPPO-26, PN-OPPO-27;
-    // the key for a neckband with one battery, PN-OPPO-41). The bass level (`bassEngine`,
-    // 0x0124 / 0x041B) is left out: no owner confirmation or firmware note covers it on these models.
+    // the key for a neckband with one battery, PN-OPPO-41).
     #[test]
     fn nord_battery_and_bass() {
         for id in [NORD4, NORD4_PRO] {
             assert!(model(id).left_right_case);
-            assert!(!model(id).bass_level);
         }
     }
 }
