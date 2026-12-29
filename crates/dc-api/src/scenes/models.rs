@@ -205,12 +205,14 @@ fn input(setting: &InputSetting) -> bool {
             KeyLight::ByHand(_) | KeyLight::SwitchedOff => false,
         },
         InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
+        InputSetting::KeySystem(systems) => systems.is_known(),
+        InputSetting::LitFor(_, s) => (5..=7200).contains(s),
         InputSetting::StageColours(all) => (1..=16).contains(&all.len()),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
         InputSetting::Profile(n) => *n < 16,
-        InputSetting::Brightness(_, percent) => *percent <= 100,
+        InputSetting::Brightness(_, percent) | InputSetting::Haptics(percent) => *percent <= 100,
         InputSetting::Light(_, Light { effect, speed, .. }) => {
             !matches!(effect, LightEffect::Other | LightEffect::Unknown(_))
                 && speed.is_none_or(|s| s <= 100)
@@ -224,8 +226,10 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::RippleControl(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::ArrowSwap(_) => true,

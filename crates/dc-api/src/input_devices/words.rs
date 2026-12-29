@@ -1,11 +1,11 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
 use super::{
-    Colour, InputField, KeyLight, LiftOff, LightEffect, LightZone, RapidMove, RapidMoves,
-    SleepTimer, WheelMode,
+    Colour, InputField, KeyLight, KeySystems, LiftOff, LightEffect, LightZone, LitWhile, LockKey,
+    RapidMove, RapidMoves, SleepTimer, WheelMode,
 };
 
-/// The word for a setting. The zone of a light, or which sleep timer, is not in it.
+/// The word for a setting. The zone of a light, which sleep timer, which key or which time is not in it.
 #[must_use]
 pub const fn field_word(field: InputField) -> &'static str {
     match field {
@@ -39,6 +39,11 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::ThumbWheelReversed => "thumb-wheel-reversed",
         InputField::PointerSpeed => "pointer-speed",
         InputField::FnKeysFirst => "fn-keys-first",
+        InputField::KeyOff(_) => "key-off",
+        InputField::KeySystem => "key-system",
+        InputField::LitFor(_) => "lit-for",
+        InputField::Haptics => "haptics",
+        InputField::RapidAllTheWay => "rapid-all-the-way",
         InputField::Profile => "profile",
         InputField::Light(_) => "light",
         InputField::Brightness(_) => "brightness",
@@ -84,6 +89,46 @@ pub const fn timer_word(timer: SleepTimer) -> &'static str {
         SleepTimer::DeepReceiver => "deep-receiver",
         SleepTimer::DeepBluetooth => "deep-bluetooth",
     }
+}
+
+/// The word for a key that can be switched off.
+#[must_use]
+pub const fn lock_word(key: LockKey) -> &'static str {
+    match key {
+        LockKey::CapsLock => "caps-lock",
+        LockKey::NumLock => "num-lock",
+        LockKey::ScrollLock => "scroll-lock",
+        LockKey::Insert => "insert",
+        LockKey::Windows => "windows",
+    }
+}
+
+/// What a key that can be switched off is called.
+#[must_use]
+pub const fn lock_name(key: LockKey) -> &'static str {
+    match key {
+        LockKey::CapsLock => "Caps Lock",
+        LockKey::NumLock => "Num Lock",
+        LockKey::ScrollLock => "Scroll Lock",
+        LockKey::Insert => "Insert",
+        LockKey::Windows => "the Windows key",
+    }
+}
+
+/// The word for when the light of a keyboard goes off by itself.
+#[must_use]
+pub const fn lit_word(state: LitWhile) -> &'static str {
+    match state {
+        LitWhile::HandsAway => "hands-away",
+        LitWhile::HandsNear => "hands-near",
+        LitWhile::Charging => "charging",
+    }
+}
+
+/// The systems that the keys are for: "Windows, Linux".
+#[must_use]
+pub fn systems_words(systems: KeySystems) -> String {
+    systems.names().collect::<Vec<_>>().join(", ")
 }
 
 /// How far above the pad a mouse still follows: a word, or a distance such as "1.2 mm".

@@ -3,7 +3,10 @@
 
 use dc_protocol::input::Family;
 
-use super::{InputField, InputSettings, InputSnapshot, LightEffect, LightZone, SleepTimer};
+use super::{
+    InputField, InputSettings, InputSnapshot, LightEffect, LightZone, LitWhile, SleepTimer,
+    lock_name,
+};
 use crate::ApiError;
 use crate::peripherals::Kind;
 
@@ -243,6 +246,13 @@ fn name(field: InputField) -> String {
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
         InputField::PointerSpeed => "pointer speed",
         InputField::FnKeysFirst => "what F1 to F12 do",
+        InputField::KeyOff(key) => return format!("switching off {}", lock_name(key)),
+        InputField::KeySystem => "the system the keys are for",
+        InputField::LitFor(LitWhile::HandsAway) => "how long the light stays on, hands away",
+        InputField::LitFor(LitWhile::HandsNear) => "how long the light stays on, hands near",
+        InputField::LitFor(LitWhile::Charging) => "how long the light stays on, on the cable",
+        InputField::Haptics => "vibration",
+        InputField::RapidAllTheWay => "rapid trigger all the way",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::Light(LightZone::Below) => "light below the keys",

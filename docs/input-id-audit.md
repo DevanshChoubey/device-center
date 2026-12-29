@@ -282,6 +282,7 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
 | 15:80 | 15:00 | wheel stage, Naga V2 Pro alone | profile, stage from 1 | 1 to 6, profile 1 alone | not on this one: RTX, RZX |
+| 02:A0 | 02:20 | rapid trigger all the way, Huntsman V3 with analog keys | profile 0 alone, 0 or 1 | 0, 1 | not on this one: below, "Analog keys" |
 | 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
 | 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
 
@@ -326,6 +327,11 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
   for, and OM says the same of a Viper V3 Pro (da38edb5 `src/razer/codec.ts` L120-L127), against FN's owner. An answer does not say which layer it is about, so nothing is shown for it
   either; the copy made before a change still holds what was read, and that layer never goes back. The Viper V3 Pro was open from 0.1.26 and closed on 2026-12-26, because the two reports disagree; the V2 Pro and the
   Ultimate had only RT's list and their kinship. The V3 Pro SE and the V4 Pro stay open: their owners changed both layers. What opens the others: on a real one, both layers of a button read before and after a change of the second.
+
+- **What a button or key does to the profile and the computer** (since 2026-12-28), in the bytes of `02:0C` and `02:0D`: next and previous profile, going round (`07 01 04`, `07 01 05`), on mice and keyboards that can store several: G `docs/cmd_button-en.md` L221-L236 (a
+  Basilisk V3), [easyrazer 695830eb](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md) L103 (the firmware of a Huntsman V2 Analog), RT L370. Screen brighter and darker, browser, mail and calculator:
+  `0A 02` and the number of the USB list (consumer page), as media keys; easyrazer L106 and RT L372 say that any such number is taken. The computer sleeps or wakes (`09 01 82`, `83`): **keyboards alone** (easyrazer L105, U 46055f5e L310, RT L371). On mice the sources
+  disagree: G has 1, 2 and 4, FN L283 the numbers of the keyboards. The power button (`81`) is not offered: one press can end all work, and the author of easyrazer left it untried on purpose. Double click and turbo stay out (`docs/popular-mice.md`).
 
 ### Profiles
 
@@ -623,9 +629,11 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
 | `02/99`, `02/19` | 0, profile, then for each key its number, where it is let go and where it counts, in 16380ths of a millimetre | `02/99` |
 | `02/9A`, `02/1A` | 0, profile, then for each key its number, on or off, and how far it moves up and down | `02/9A` |
 | `02/A1`, `02/21` | profile, on or off, two keys | `02/A1` |
+| `02/A0`, `02/20` | profile, on or off: rapid trigger goes on until a key is let go all the way, for every key that has it | `02/A0` |
 | `02/8D` with profile 0 | what a key does now; never set on these | |
 
 - **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
+- **Rapid trigger all the way** (2026-12-28): protocol.md L76, and the place of its byte in the firmware (firmware.md L129); RT `protocol.md` L508 has the same two commands. A row on the page of the keyboard, for now alone. Nobody is known to have tried it.
 - **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
   the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.
 - **Where a key is let go** keeps its distance from where it counts: at least 256 units (`minBreak` in Synapse), and at most half of the new depth. Else a key that was let go 0.6 mm above 1.2 mm would be let go at 0 with a depth of
@@ -913,6 +921,12 @@ assumed. No source used here saw these USB ids on a real device.
 [popular-mice.md](popular-mice.md), note 3. What the mouse's own buttons type can arrive there too; nothing of it is kept or shown. No keyboard of this
 kind is listed.
 
+**Two more on interface 1** (2026-12-28): 046D:C092 G102/G203 Lightsync and C332 G502 Proteus Spectrum. The interface is in two projects that do not come from each other: S `descriptors.py` L424 and L429, and
+CalcProgrammer1/OpenRGB 04aeccb4 (GPL-2.0) `LogitechControllerDetect.cpp` L1543 and L1753 (interface 1, page FF00, usage 2, which is the long report of the same collection). The ids are also in R `data/devices/` and P `docs/devices.md` L218 and L226.
+OpenMouse read the memory of a real one of each (`mouse-protocol` ef29e64d, `onboard-profiles.test.ts` L160-L226 and L277-L305): format 4 with 6 buttons and one profile, and format 2 with 11 buttons and three. Our tests change exactly those bytes and put
+them back. Nobody is known to have changed anything on them with these commands, and it is said. **Closed, one source for the interface:** C084, C085, C08C, C083, C08F and C09D (OpenRGB), C07D, C07E, C08E and C093 (S). **Closed, keyboards** (G213, G512, G815, G Pro
+and others): what is typed comes over the same interface (P `direct.rs` L1003-L1016).
+
 046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
 Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
 
@@ -1132,6 +1146,18 @@ Added 2026-12-25 from Logitech's own papers, which are official and enough (`res
 - **Performance mode** (`x8090_modestatus_v1.pdf`, tables 1 to 3): f2 says whether a program can change it (bit 1), f0 gives it (byte 0 bit 0), f1 writes `on 00 01 00`, where the third byte names the one bit that changes. **Only version 1**, which
   a G304 and G305 have (S dumps). Newer mice have version 2 or 3 with other bits in the second byte (OpenMouse da38edb5 `mode-status.ts` L7-L20, the four bytes seen on real ones): those are left alone.
 
+Added 2026-12-28. Code: `logitech/office/more.rs`. The first three from Logitech's own papers in the same archive; S has all four, and its dumps show the answers of real devices:
+
+- **Keys that are switched off** (4521, `x4521_disable_key_v0.pdf`): f0 names the keys that can be (bit 0 Caps Lock, 1 Num Lock, 2 Scroll Lock, 3 Insert, 4 Windows), f1 those that are, f2 writes all of them at once: the others go back as they were. A bit
+  without a name, or a key that is off and not named by f0: not offered. The paper does not say that it is stored, so the page says that a change can be lost when the keyboard is switched off. S dumps: K380, K600, K780, K850, Craft, MX Keys and its sisters, MX Mechanical, POP Keys.
+- **The system the keys are for** (4531, `x4531_multiplatform_v1.pdf`): f0 gives what it can (byte 0 bit 1: a program can choose), how many ways and parts there are, the computer it is with and its way; f1 one part: the way, its number, the systems as bits, the
+  versions; f3 writes the computer and the way. The real number of the computer is sent, not FF, which an MX Keys S ignores in 40A3. Two ways for the same systems, a way without a part or a system without a name: not offered. The paper calls the choice persistent.
+- **How long the light of the keys stays on** (1982 version 3, the three times of the table above): one time changes, the rest of the block goes back as with a change of the level, and only while the mode is automatic or a level: "set with its own keys" cannot be
+  written. 5 seconds to 2 hours; the keyboard's own usual times (f2, bytes 4 to 9) are among the choices.
+- **How strongly an MX Master 4 shakes** (19B0): no paper. OpenMouse (`mouse-protocol` ef29e64d, `src/logitech/haptics.ts` L1-L60) recorded what Options+ sends to a real one and what it answers; S `settings_templates.py` L4369-L4408 has the same functions, and OL
+  6e55f377 `haptic_feedback.rs` L149-L230 reads the same in Options+ 2.8. f1 gives flags (bit 0 it shakes, bit 1 saving battery) and strength; f2 writes both. Bit 1 goes back as it was; S clears it. The strengths are those of Options+: 25, 45, 60, 100. Another
+  bit: not offered. Through its receiver it was changed on a real one; by Bluetooth nobody did. Playing a wave (f4) is not sent.
+
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
 after the device was switched off.
@@ -1210,8 +1236,8 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | Classic Bluetooth (K380, K480 and older) | No channel of its own beside what is typed; a K380 is harmed ([On Bluetooth](#on-bluetooth)) |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
-| Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | Built: automatic and levels (version 3), on and off (versions 1 and 2). Not built: the three times |
+| Other cabled G devices on interface 1 | Mice: one source for the interface. Keyboards: what is typed arrives there too |
+| 0x1982 keyboard backlight | Built: automatic, levels and the three times (version 3), on and off (versions 1 and 2). Not built: the effects |
 | Profile formats 6 and 8 of 0x8100 | No paper of Logitech's on 0x8100 is published, and two sources on the layout were not found |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back. Looked at again on 2026-12-26: `docs/try-it.md`, "What stayed closed" |

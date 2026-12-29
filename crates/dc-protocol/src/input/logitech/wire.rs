@@ -42,6 +42,9 @@ pub(super) const THUMB_WHEEL: u16 = 0x2150;
 pub(super) const ADJUSTABLE_DPI: u16 = 0x2201;
 pub(super) const EXTENDED_DPI: u16 = 0x2202;
 pub(super) const POINTER_SPEED: u16 = 0x2205;
+pub(super) const HAPTICS: u16 = 0x19B0;
+pub(super) const DISABLE_KEYS: u16 = 0x4521;
+pub(super) const MULTI_PLATFORM: u16 = 0x4531;
 pub(super) const FN_KEYS: u16 = 0x40A0;
 pub(super) const FN_KEYS_2: u16 = 0x40A2;
 pub(super) const FN_KEYS_HOSTS: u16 = 0x40A3;
@@ -66,6 +69,9 @@ const LOOKED_UP: &[u16] = &[
     ADJUSTABLE_DPI,
     EXTENDED_DPI,
     POINTER_SPEED,
+    HAPTICS,
+    DISABLE_KEYS,
+    MULTI_PLATFORM,
     FN_KEYS,
     FN_KEYS_2,
     FN_KEYS_HOSTS,
@@ -134,6 +140,15 @@ pub(super) const BACKLIGHT_SAME: u8 = 0xFF;
 /// The computers a device can be paired with, and the number for the one it is with now.
 const HOSTS: std::ops::RangeInclusive<u8> = 0..=3;
 pub(super) const THIS_HOST: u8 = 0xFF;
+/// The highest number of a computer.
+pub(super) const LAST_HOST: u8 = *HOSTS.end();
+/// The bits of the keys that can be switched off: Caps Lock, Num Lock, Scroll Lock, Insert and Windows.
+pub(super) const DISABLED: u8 = 0b1_1111;
+/// The most ways of the keys, and parts of them, that are asked for.
+pub(super) const WAYS: u8 = 16;
+/// The bits of [`HAPTICS`] with a name: it shakes, and it saves the battery with it.
+pub(super) const SHAKES: u8 = 0b11;
+pub(super) const SHAKING: u8 = 1;
 
 /// Light effects whose parameters are built here, by their id.
 pub(super) const OFF: u8 = 0x00;
@@ -225,6 +240,14 @@ const FORCE_SET: u16 = 0xF06C;
 const PERFORMANCE_GET: u16 = 0xF0C0;
 const PERFORMANCE_SET: u16 = 0xF0C1;
 const PERFORMANCE_CAN: u16 = 0xF0C2;
+const DISABLED_CAN: u16 = 0xF0D0;
+const DISABLED_GET: u16 = 0xF0D1;
+const DISABLED_SET: u16 = 0xF0D2;
+const SYSTEM_GET: u16 = 0xF0D3;
+const SYSTEM_PART: u16 = 0xF0D4;
+const SYSTEM_SET: u16 = 0xF0D5;
+const HAPTICS_GET: u16 = 0xF0D6;
+const HAPTICS_SET: u16 = 0xF0D7;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -287,6 +310,15 @@ macro_rules! openlogi {
     ($at:literal) => {
         concat!(
             "https://github.com/AprilNEA/OpenLogi/blob/7e4aa67d828ae9f6e235f3cd90448f5b847ed2ea/crates/openlogi-hidpp/src/feature/",
+            $at
+        )
+    };
+}
+/// What the maker's app sends to a real MX Master 4, and what that answers.
+macro_rules! openmouse {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/",
             $at
         )
     };
@@ -841,6 +873,61 @@ pub static SENT: &[Sent] = &[
         openlogi!("mode_status.rs#L72-L98"),
     ),
     ask(
+        DISABLED_CAN,
+        "which keys can be switched off",
+        dump!("MX%20Keys%20S%20B378.text"),
+        paper!("x4521_disable_key_v0.pdf"),
+    ),
+    ask(
+        DISABLED_GET,
+        "which keys are switched off",
+        dump!("MX%20Keys%20S%20B378.text"),
+        paper!("x4521_disable_key_v0.pdf"),
+    ),
+    official(
+        DISABLED_SET,
+        "switch keys off",
+        Purpose::Change {
+            read_back: DISABLED_GET,
+        },
+        paper!("x4521_disable_key_v0.pdf"),
+        solaar!("settings_templates.py#L1207-L1222"),
+    ),
+    ask(
+        SYSTEM_GET,
+        "the system the keys are for",
+        dump!("MX%20Keys%20S%20B378.text"),
+        paper!("x4531_multiplatform_v1.pdf"),
+    ),
+    ask(
+        SYSTEM_PART,
+        "which systems its keys can be for",
+        dump!("MX%20Keys%20S%20B378.text"),
+        paper!("x4531_multiplatform_v1.pdf"),
+    ),
+    official(
+        SYSTEM_SET,
+        "set the system the keys are for",
+        Purpose::Change {
+            read_back: SYSTEM_GET,
+        },
+        paper!("x4531_multiplatform_v1.pdf"),
+        solaar!("settings_templates.py#L1225-L1290"),
+    ),
+    ask(
+        HAPTICS_GET,
+        "how strongly it shakes",
+        openmouse!("logitech/haptics.ts#L1-L60"),
+        solaar!("settings_templates.py#L4369-L4408"),
+    ),
+    set(
+        HAPTICS_SET,
+        "set how strongly it shakes",
+        HAPTICS_GET,
+        openmouse!("logitech/haptics.ts#L1-L60"),
+        solaar!("settings_templates.py#L4369-L4408"),
+    ),
+    ask(
         LIGHT_INFO,
         "lights",
         dump!("G733%20Gaming%20Headset%200AFE.text#L22-L28"),
@@ -1056,6 +1143,24 @@ fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
             Some(SPEED_SET)
         }
+        _ => office_more(feature, number, params),
+    }
+}
+
+/// The same for what they have besides.
+fn office_more(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
+    let [a, b, c] = params;
+    let none = params == [0; 3];
+    let one = b == 0 && c == 0;
+    match (feature, number) {
+        (DISABLE_KEYS, 0) if none => Some(DISABLED_CAN),
+        (DISABLE_KEYS, 1) if none => Some(DISABLED_GET),
+        (DISABLE_KEYS, 2) if one && a & !DISABLED == 0 => Some(DISABLED_SET),
+        (MULTI_PLATFORM, 0) if none => Some(SYSTEM_GET),
+        (MULTI_PLATFORM, 1) if one && a < WAYS => Some(SYSTEM_PART),
+        (MULTI_PLATFORM, 3) if HOSTS.contains(&a) && b < WAYS && c == 0 => Some(SYSTEM_SET),
+        (HAPTICS, 1) if none => Some(HAPTICS_GET),
+        (HAPTICS, 2) if a & !SHAKES == 0 && b <= 100 && c == 0 => Some(HAPTICS_SET),
         _ => None,
     }
 }

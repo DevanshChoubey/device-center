@@ -3,8 +3,8 @@
 //! The sources of every line: `docs/input-id-audit.md`, "Razer settings".
 
 use dc_core::input::InputField::{
-    self, Brightness, Dpi, DpiStages, Light, PollingRate, SleepAfter, SmartReel, Wheel,
-    WheelAcceleration, WheelStage,
+    self, Brightness, Dpi, DpiStages, Light, PollingRate, RapidAllTheWay, SleepAfter, SmartReel,
+    Wheel, WheelAcceleration, WheelStage,
 };
 use dc_core::input::LightEffect::{self, Breathing, Off, Reactive, Spectrum, Static, Wave};
 use dc_core::input::LightZone::{self, Keys, Logo, Strip, Wheel as WheelLight};
@@ -33,6 +33,8 @@ const NEW_WITH_LIGHTS: &[InputField] = &[
     Brightness(WheelLight),
 ];
 const NEW_KEYS: &[InputField] = &[Light(Keys), Brightness(Keys)];
+/// For the keyboards of `hall.rs`.
+const NEW_KEYS_ANALOG: &[InputField] = &[RapidAllTheWay, Light(Keys), Brightness(Keys)];
 const NEW_KEYS_RATE: &[InputField] = &[PollingRate, Light(Keys), Brightness(Keys)];
 /// What two sources agree on for the mice with the newer polling rate that were added on 2026-12-24.
 const TO_8000: &[u16] = &[125, 500, 1000, 2000, 4000, 8000];
@@ -328,11 +330,11 @@ static KEYBOARDS: &[Has] = &[
     // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
     Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE).effects(ALL_EFFECTS),
     // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2, Huntsman V2 Analog,
-    // Huntsman V3 Pro and its Tenkeyless, Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
-    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
+    // Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
+    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS)
         .effects(ALL_EFFECTS),
-    // The other Huntsman V3 with analog keys, by a reading of the maker's app and firmware, which has the same light for all of them: `hall.rs`.
-    Has::new(&[0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
+    // Huntsman V3 Pro and its Tenkeyless (real ones answered with this id), and the others with analog keys, by a reading of the maker's app and firmware, which has the same light for all of them: `hall.rs`.
+    Has::new(&[0x02A6, 0x02A7, 0x02B0, 0x02CF, 0x02D0, 0x02D8, 0x02E5, 0x02E6], 0x1F, 0).untried(NEW_KEYS_ANALOG).effects(ALL_EFFECTS),
     // And those that two sources describe: BlackWidow Elite, Ornata V2, Huntsman Mini Analog, BlackWidow V4 X, Ornata V3 X.
     Has::new(&[0x0228, 0x025D, 0x0282, 0x0293], 0x1F, 0).untried(NEW_KEYS).effects(ALL_EFFECTS),
     Has::new(&[0x0294], 0x1F, 0).untried(NEW_KEYS),

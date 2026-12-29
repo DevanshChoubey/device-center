@@ -1,7 +1,7 @@
 //! What the seven bytes of a button or key mean, and which of them may be written.
 
 use dc_core::input_keys::{
-    KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
 };
 
 use super::Block;
@@ -11,15 +11,43 @@ use crate::input::keys::HELD_DPI;
 pub(super) const HOLD: Block = [0x0C, 1, 1, 0, 0, 0, 0];
 
 /// What a button of any of these mice can do to the mouse itself (`docs/popular-mice.md`, "Sources").
-pub(super) const FUNCTIONS: [MouseFunction; 7] = [
+pub(super) const FUNCTIONS: [MouseFunction; 10] = [
     MouseFunction::DpiUp,
     MouseFunction::DpiDown,
     MouseFunction::DpiNext,
     MouseFunction::DpiHeld(400),
     MouseFunction::DpiHeld(800),
+    MouseFunction::DpiHeld(1600),
+    MouseFunction::DpiHeld(3200),
+    MouseFunction::DpiHeld(6400),
     MouseFunction::ScrollLeft,
     MouseFunction::ScrollRight,
 ];
+/// The same of a mouse or keyboard that can store several profiles.
+///
+/// Its numbers, 4 and 5 of function 7, are in three places that do not come from each other: geezmolycos/razerqdhid 4363a883
+/// `docs/cmd_button-en.md` L221-L236 (a Basilisk V3), janeblower/easyrazer 695830eb `docs/en/devices/huntsman-v2-analog/protocol.md` L103 (the firmware of
+/// a Huntsman V2 Analog, whose own Fn+Menu is 4) and Couiz/rztray 6518c4db `docs/protocol.md` L370.
+pub(super) const PROFILE_FUNCTIONS: [MouseFunction; 2] =
+    [MouseFunction::ProfileNext, MouseFunction::ProfilePrevious];
+/// What only the keys of a keyboard can do to the computer, with their numbers. The firmware of a Huntsman V2 Analog has both
+/// (easyrazer, the same, L105; its own Fn+Pause sleeps; its author did not press them), justinthevoid/uncoil 46055f5e `docs/PROTOCOL.md` L310
+/// the one for sleep from the log of the maker's app, and rztray, L371, both for keyboards. For mice the sources disagree: razerqdhid
+/// has 1, 2 and 4, freenapse 29577169 `FEATURES.md` L283 the same as for keyboards. The power button, 81, is not offered: one press can
+/// end all work.
+pub(super) const SYSTEM: [(ComputerKey, u8); 2] =
+    [(ComputerKey::Sleep, 0x82), (ComputerKey::Wake, 0x83)];
+
+fn computer(key: ComputerKey) -> Option<Block> {
+    let system = SYSTEM.iter().find(|s| s.0 == key).map(|s| s.1);
+    let of_media = || {
+        let [high, low] = key.usage()?.to_be_bytes();
+        Some([0x0A, 2, high, low, 0, 0, 0])
+    };
+    system
+        .map(|number| [9, 1, number, 0, 0, 0, 0])
+        .or_else(of_media)
+}
 
 /// The bytes that ask for `function`; `None` for one these mice do not have, or that no two sources describe.
 fn function(function: MouseFunction) -> Option<Block> {
@@ -35,9 +63,10 @@ fn function(function: MouseFunction) -> Option<Block> {
         MouseFunction::ScrollLeft => [0x0E, 1, 0x68, 0, 0x14, 0, 0],
         MouseFunction::ScrollRight => [0x0E, 1, 0x69, 0, 0x14, 0, 0],
         MouseFunction::LayerHeld => HOLD,
-        MouseFunction::DpiHeld(_) | MouseFunction::DpiShift | MouseFunction::ProfileNext => {
-            return None;
-        }
+        MouseFunction::ProfileNext => [7, 1, 4, 0, 0, 0, 0],
+        MouseFunction::ProfilePrevious => [7, 1, 5, 0, 0, 0, 0],
+        MouseFunction::Computer(key) => return computer(key),
+        MouseFunction::DpiHeld(_) | MouseFunction::DpiShift => return None,
     })
 }
 
@@ -53,6 +82,12 @@ fn function_of(block: Block) -> Option<MouseFunction> {
         [1, 1, 0x68, 0, 0, 0, 0] | [0x0E, 1 | 3, 0x68, 0, 0x14, 0, 0] => MouseFunction::ScrollLeft,
         [1, 1, 0x69, 0, 0, 0, 0] | [0x0E, 1 | 3, 0x69, 0, 0x14, 0, 0] => MouseFunction::ScrollRight,
         HOLD => MouseFunction::LayerHeld,
+        [7, 1, 4, 0, 0, 0, 0] => MouseFunction::ProfileNext,
+        [7, 1, 5, 0, 0, 0, 0] => MouseFunction::ProfilePrevious,
+        [0x0A, 2, high, low, 0, 0, 0] => {
+            let key = ComputerKey::from_usage(u16::from_be_bytes([high, low]))?;
+            MouseFunction::Computer(key)
+        }
         _ => return None,
     })
 }
@@ -131,8 +166,9 @@ pub(super) fn can_write(block: Block) -> bool {
     match decode(block) {
         KeyAction::Off | KeyAction::Mouse(_) | KeyAction::Key(_) | KeyAction::Media(_) => true,
         KeyAction::Function(_) | KeyAction::Other(_) => match block {
-            // The next resolution, one up, one down; the held layer; the wheel's tilt in its three forms.
+            // The next resolution, one up, one down; the profiles; the held layer; the wheel's tilt in its three forms.
             [6, 1, 1 | 2 | 6, 0, 0, 0, 0]
+            | [7, 1, 4 | 5, 0, 0, 0, 0]
             | [1, 1, 0x68 | 0x69, 0, 0, 0, 0]
             | [0x0C, 1, 1, 0, 0, 0, 0]
             | [0x0E, 1 | 3, 0x68 | 0x69, 0, 0x14, 0, 0] => true,
@@ -142,6 +178,8 @@ pub(super) fn can_write(block: Block) -> bool {
                 let (x, y) = (u16::from_be_bytes([xh, xl]), u16::from_be_bytes([yh, yl]));
                 dpi.contains(&x) && dpi.contains(&y)
             }
+            // A number of the consumer page that has a name here.
+            [0x0A, ..] => function_of(block).is_some(),
             _ => false,
         },
     }
@@ -156,6 +194,14 @@ pub(super) fn decode_key(block: Block) -> KeyAction {
             KeyStroke::new(bit, 0).map_or(unknown, KeyAction::Key)
         }
         [0x11, 1, 1, 0, 0, 0, 0] | HOLD => KeyAction::Other(OtherAction::Layer),
+        [9, ..] => {
+            let key = SYSTEM.iter().find(|s| computer(s.0) == Some(block));
+            key.map_or(KeyAction::Other(OtherAction::Unknown), |(k, _)| {
+                KeyAction::Function(MouseFunction::Computer(*k))
+            })
+        }
+        // A key code of nothing, which the maker's app leaves where Fn and a key do nothing.
+        [2, 2, 0, 0, 0, 0, 0] => KeyAction::Off,
         // A keyboard has no resolution and no wheel of its own to choose them for.
         [6, ..] => KeyAction::Other(OtherAction::Dpi),
         [0x0E, ..] => KeyAction::Other(OtherAction::Repeat),
@@ -166,7 +212,14 @@ pub(super) fn decode_key(block: Block) -> KeyAction {
 /// Whether these bytes may be written to a keyboard: what a person can choose there.
 pub(super) fn can_write_key(block: Block) -> bool {
     match decode_key(block) {
-        KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
+        KeyAction::Off
+        | KeyAction::Key(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(
+            MouseFunction::ProfileNext
+            | MouseFunction::ProfilePrevious
+            | MouseFunction::Computer(_),
+        ) => true,
         KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => false,
     }
 }
