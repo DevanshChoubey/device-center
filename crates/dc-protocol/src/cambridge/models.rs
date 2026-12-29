@@ -30,6 +30,8 @@ const fn qualcomm(n: u8) -> Uuid128 {
 pub enum CambridgeMatch {
     /// A Melomania A100.
     A100,
+    /// A newer Melomania Connect model.
+    Connect(&'static OtherModel),
     /// It has the services, and the system has not reported a name yet.
     NeedsName,
 }
@@ -81,6 +83,38 @@ pub fn other_melomania(name: Option<&str>) -> Option<&'static OtherModel> {
         .find(|m| starts(m.name) || m.also.is_some_and(starts))
 }
 
+/// Optional controls exposed by Melomania Connect's per-model configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectCaps {
+    /// Mono playback.
+    pub mono: bool,
+    /// Sleep mode.
+    pub sleep: bool,
+    /// Loudness (dynamic equalizer).
+    pub loudness: bool,
+    /// Hearing your own voice in calls.
+    pub side_tone: bool,
+}
+
+/// Only the five newer models are eligible for the Connect protocol.
+#[must_use]
+pub fn connect_caps(name: &str) -> Option<ConnectCaps> {
+    let (mono, sleep, loudness, side_tone) = match name {
+        "Melomania A100 SE" => (true, true, true, false),
+        "Melomania M100" | "Melomania T100" => (true, true, false, false),
+        "Melomania P100" => (false, false, false, true),
+        "Melomania P100 SE" => (false, false, true, true),
+        "Melomania X100" => (false, false, false, false),
+        _ => return None,
+    };
+    Some(ConnectCaps {
+        mono,
+        sleep,
+        loudness,
+        side_tone,
+    })
+}
+
 /// Recognises a Melomania A100; `None` for any other device, an A100 SE among them.
 #[must_use]
 pub fn match_cambridge(facts: &DeviceFacts<'_>) -> Option<CambridgeMatch> {
@@ -89,8 +123,13 @@ pub fn match_cambridge(facts: &DeviceFacts<'_>) -> Option<CambridgeMatch> {
     match facts.name {
         _ if !services => None,
         None | Some("") => Some(CambridgeMatch::NeedsName),
-        Some(name) => (name.starts_with(MODEL) && other_melomania(Some(name)).is_none())
-            .then_some(CambridgeMatch::A100),
+        Some(name) => match other_melomania(Some(name)) {
+            Some(model) if connect_caps(model.name).is_some() => {
+                Some(CambridgeMatch::Connect(model))
+            }
+            Some(_) => None,
+            None => name.starts_with(MODEL).then_some(CambridgeMatch::A100),
+        },
     }
 }
 
@@ -128,7 +167,10 @@ mod tests {
         }
         assert_eq!(other_melomania(None), None);
         let uuids = [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat();
-        assert_eq!(recognise(Some("Melomania A100 SE"), &uuids), None);
+        assert!(matches!(
+            recognise(Some("Melomania A100 SE"), &uuids),
+            Some(CambridgeMatch::Connect(_))
+        ));
         assert_eq!(
             recognise(Some("Melomania A100 Seat"), &uuids),
             Some(CambridgeMatch::A100)

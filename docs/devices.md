@@ -175,23 +175,25 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | DIZO | GoPods D | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | DIZO | GoPods | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in the app (G139) and `dcx`; the earbuds never say which noise control mode is on |
-| Headphones/Earbuds | Cambridge Audio | Melomania A100 SE, M100 (T100), P100, P100 SE, X100, 1+, Touch | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no link is opened to them |
+| Earbuds | Cambridge Audio | Melomania A100 SE, M100 (T100), X100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G139) and `dcx`. Noise control, gaming, wear detection and power-off. The A100 SE and M100 also have mono and sleep controls. The A100 SE has dynamic EQ from API 1.14 |
+| Headphones | Cambridge Audio | Melomania P100, P100 SE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G139) and `dcx`. Noise control, gaming, wear detection, power-off and sidetone from API 1.17. The P100 SE has dynamic EQ from API 1.14 |
+| Earbuds | Cambridge Audio | Melomania 1+, Touch | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no link is opened to them |
 | Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and all four gestures changed in the app (G136) and `dcx` |
-| Earbuds | Xiaomi | Redmi Buds 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, automatic noise cancelling and auto answer: nobody that we know of has tried them); its own equalizer curve shown only; the type of transparency shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, automatic noise cancelling and auto answer: nobody that we know of has tried them); its own equalizer curve shown only; transparency type can be changed while transparency is on (untested) |
 | Earbuds | Xiaomi | Redmi Buds 6 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and all four gestures changed in the app (G136) and `dcx` (the gestures: nobody that we know of has tried them) |
-| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, automatic noise cancelling and auto answer: nobody that we know of has tried them); low latency shown only; the type of transparency shown only |
-| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, and "nothing" on the double tap, automatic noise cancelling and auto answer: nobody that we know of has tried them); low latency shown only; the type of transparency shown only |
-| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures and auto answer changed in the app (G136) and `dcx`; the type of transparency shown only |
-| Earbuds | Xiaomi | Redmi Buds 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, the gestures, automatic noise cancelling and auto answer: nobody that we know of has tried them); the type of transparency shown only |
+| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, automatic noise cancelling and auto answer: nobody that we know of has tried them); low latency shown only; transparency type can be changed while transparency is on (untested) |
+| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, and "nothing" on the double tap, automatic noise cancelling and auto answer: nobody that we know of has tried them); low latency shown only; transparency type can be changed while transparency is on (untested) |
+| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures and auto answer changed in the app (G136) and `dcx`; transparency type can be changed while transparency is on (untested) |
+| Earbuds | Xiaomi | Redmi Buds 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (its strength, the gestures, automatic noise cancelling and auto answer: nobody that we know of has tried them); transparency type can be changed while transparency is on (untested) |
 | Earbuds | Xiaomi | Redmi Buds 6 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset and the tap gestures changed in the app (G136) and `dcx` (nobody that we know of has tried them); touch and hold shown only |
-| Earbuds | Xiaomi | Redmi Buds 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, all four gestures and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, auto answer: nobody that we know of has tried them); equalizer preset shown only; the type of transparency shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, all four gestures and auto answer changed in the app (G136) and `dcx` (its strength, touch and hold, auto answer: nobody that we know of has tried them); equalizer preset shown only; transparency type can be changed while transparency is on (untested) |
 | Earbuds | Xiaomi | Redmi Buds 8 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and all four gestures changed in the app (G136) and `dcx`; equalizer preset shown only |
 | Earbuds | Xiaomi | Redmi Buds 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; all four gestures changed in the app (G136) and `dcx`; equalizer preset shown only |
 | Earbuds | Xiaomi | Xiaomi OpenWear, OpenWear Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset and all four gestures changed in the app (G136) and `dcx` |
-| Earbuds | Xiaomi | Redmi Buds 4; Xiaomi Buds 3, 3T Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength (not on the Xiaomi Buds 3), double and triple press, touch and hold, automatic noise cancelling and (Redmi Buds 4) auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them); the type of transparency shown only |
-| Earbuds | Xiaomi | Redmi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, double and triple tap, touch and hold, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them); the type of transparency shown only |
+| Earbuds | Xiaomi | Redmi Buds 4; Xiaomi Buds 3, 3T Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength (not on the Xiaomi Buds 3), double and triple press, touch and hold, automatic noise cancelling and (Redmi Buds 4) auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them); transparency type can be changed while transparency is on (untested) |
+| Earbuds | Xiaomi | Redmi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, equalizer preset, double and triple tap, touch and hold, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them); transparency type can be changed while transparency is on (untested) |
 | Earbuds | Xiaomi | Redmi Buds 4 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware; low latency changed in the app (G136) and `dcx` (nobody that we know of has tried it) |
-| Earbuds | Xiaomi | Xiaomi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, double and triple press, touch and hold and automatic noise cancelling changed in the app (G136) and `dcx` (nobody that we know of has tried them); equalizer preset shown only; the type of transparency shown only |
+| Earbuds | Xiaomi | Xiaomi Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, its strength, double and triple press, touch and hold and automatic noise cancelling changed in the app (G136) and `dcx` (nobody that we know of has tried them); equalizer preset shown only; transparency type can be changed while transparency is on (untested) |
 | Earbuds | Xiaomi | Xiaomi Buds 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control (no transparency), its strength, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them); equalizer preset shown only |
 | Earbuds | Xiaomi | Xiaomi Buds 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control (no transparency), its strength, equalizer preset, all four gestures, automatic noise cancelling and auto answer changed in the app (G136) and `dcx` (nobody that we know of has tried them) |
 | Earbuds | Xiaomi | Redmi Buds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control changed in the app (G136) and `dcx`; gestures shown only |
@@ -246,30 +248,30 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | Liberty 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Life P2 Mini | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
-| Earbuds | Soundcore | Life Note 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life Note 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | A20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | P20i / P25i / R50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Sport X20 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
-| Earbuds | Soundcore | Life Note 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life Note 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Life P3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | AeroClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | C30i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | V20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | C50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Liberty 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
-| Earbuds | Soundcore | Liberty 2 Pro+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Earbuds | Soundcore | Liberty Air 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Earbuds | Soundcore | Life Dot 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Soundcore | Life Dot 2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Earbuds | Soundcore | Life A2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Earbuds | Soundcore | Liberty 2 Pro+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
+| Earbuds | Soundcore | Liberty Air 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Earbuds | Soundcore | Life Dot 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | Life Dot 2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Earbuds | Soundcore | Life A2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
 | Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
-| Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
-| Headphones | Soundcore | Life Q35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Headphones | Soundcore | Life Tune Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Headphones | Soundcore | Life 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Headphones | Soundcore | Life Q35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Headphones | Soundcore | Life Tune Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Headphones | Soundcore | Life 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Headphones | Soundcore | Vortex | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Q20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Headphones | Soundcore | Q11i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
@@ -772,11 +774,11 @@ against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [b
   - Add `<model>_observed.txt` under `crates/dc-api/tests/fixtures/` with `provenance: observed`,
     one replay test, and mark the model ✅ in this table.
 
-Notes on the Soundcore rows (nothing in them has been checked on hardware yet. The layouts are tested against
-published recordings of real devices, one or more for each model that is read):
+Notes on the Soundcore rows (nothing in them has been checked on our hardware. Some layouts are checked against
+published recordings; the ten newly read models use Soundcore's published app parsers and have no published device recording):
 
-- A model is detected from the paired device's UUIDs: the serial port UUID and the model's vendor UUID, never the
-  name. Soundcore wins over Fast Pair when both match.
+- A model is normally detected from the paired device's serial port UUID and model vendor UUID. Life Q30 and Life Tune may also be tried by exact name and are identified only when their state confirms the model. Soundcore wins over Fast Pair when both match.
+- Noise-control changes on Life Tune, Life Q35, Life Tune Pro, Liberty Air 2 Pro, Life Dot 2 NC and Life A2 NC have not been tried on those models. Touch-control writes remain closed. The Liberty Air 2 Pro's 88-byte variant remains unread.
 - **Eight models may never be recognised:** Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC,
   Life A2 NC, Life Tune, Life Q35 and Life Tune Pro. No source shows their vendor UUID, and
   the vendor's app opens the
@@ -811,15 +813,13 @@ published recordings of real devices, one or more for each model that is read):
   are one scale of 1 to 11, so a new mode goes to its end of it (1 transparency, 6 normal, 11 noise cancelling: the places an owner set and read back on firmware
   04.29). Another strength is set in the Soundcore app or by touch. In airplane mode the earbuds report a place that nobody explains: then no mode is shown and
   none is set.
-- **Display only (8):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune and Space 2. `dcx status` shows what they report, and no setting of theirs can be
-  changed, in `dcx` or in the app.
-- **Recognised only (25):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
-  a newer protocol; of the other 24 no recording is published.
+- **Display only (15):** P40i, Life P2 Mini, Life Note 3S, A20i, P20i / P25i / R50i, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i, P31i and Sleep A30. The app and `dcx` show what they report and change nothing.
+- **Recognised only (3):** Liberty 5 Pro, C30i and Vortex. Nothing is sent, so no battery or setting is shown. Liberty 5 Pro uses a newer protocol; no recording of either of the others is published.
 - The app's page for these devices (G131) has the settings `dcx` has, shows the values alone where nothing is changed,
   and gives the reason for what cannot be changed. A model that is only recognised has a notice instead.
 - **Space A40 case battery:** firmware 04.19 and older count it in steps of ten, 05.33 and newer in percent. On the
   firmware between them a low level is not shown, because its scale is not known.
-- A firmware whose status has another length than the recording shows no values and changes nothing; `dcx` says why.
+- A firmware whose status has an unsupported length shows no values and changes nothing; `dcx` says why.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
   state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.

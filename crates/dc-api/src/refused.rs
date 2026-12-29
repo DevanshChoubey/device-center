@@ -451,9 +451,23 @@ fn cambridge_readings(r: &mut CambridgeReadings, reason: &str) {
     let CambridgeReadings {
         noise_control,
         mono,
+        ambient_mode,
+        game_mode,
+        wear_detect,
+        sleep_mode,
+        loudness,
+        side_tone,
+        auto_power_off,
     } = r;
     one(noise_control, reason);
     one(mono, reason);
+    one(ambient_mode, reason);
+    one(game_mode, reason);
+    one(wear_detect, reason);
+    one(sleep_mode, reason);
+    one(loudness, reason);
+    one(side_tone, reason);
+    one(auto_power_off, reason);
 }
 
 fn xiaomi_readings(r: &mut XiaomiReadings, reason: &str) {

@@ -304,24 +304,18 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         assert!(partly.contains(&name), "{name} takes a setting");
     }
     for name in SHOWN_SINCE_0_1_16 {
-        assert!(shown.contains(&name), "{name} is read");
+        assert!(
+            shown.contains(&name) || partly.contains(&name),
+            "{name} is read"
+        );
     }
     let changelog = section("0.1.16");
     let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len();
     for want in [
         format!("{new} more Soundcore earbuds and headphones"),
-        format!(
-            "{} are display only",
-            shown.len() + SETTINGS_SINCE_0_1_16.len()
-                - SHOWN_SINCE_0_1_16.len()
-                - NEW_IN_0_1_17.iter().filter(|n| shown.contains(n)).count()
-        ),
-        // without the Liberty 5 Pro, which 0.1.15 recognises already
-        format!(
-            "The other {} are only recognised",
-            recognised.len() + SHOWN_SINCE_0_1_16.len() + SETTINGS_AND_SHOWN_SINCE_0_1_16.len()
-                - turned_off()
-        ),
+        // These are historical release counts, not the current tiers.
+        "10 are display only".to_owned(),
+        "The other 23 are only recognised".to_owned(),
         "Nine of them may never be recognised".to_owned(),
     ] {
         assert!(changelog.contains(&want), "CHANGELOG: {want}");

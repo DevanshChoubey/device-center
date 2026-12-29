@@ -141,6 +141,8 @@ pub enum ConfigSet {
     LowLatency(bool),
     /// How strong noise cancelling is, while it is the mode in use ([`super::levels`]).
     Strength(u8),
+    /// Type of transparency while transparency is active.
+    TransparencyType(u8),
     /// Automatic noise cancelling on or off.
     AutoNoise(bool),
     /// Auto answer on or off.
@@ -161,7 +163,9 @@ impl ConfigSet {
     #[must_use]
     pub fn config(&self) -> Config {
         match self {
-            ConfigSet::NoiseControl(_) | ConfigSet::Strength(_) => Config::NoiseControl,
+            ConfigSet::NoiseControl(_)
+            | ConfigSet::Strength(_)
+            | ConfigSet::TransparencyType(_) => Config::NoiseControl,
             ConfigSet::EqPreset(_) => Config::EqPreset,
             ConfigSet::LowLatency(_) => Config::LowLatency,
             ConfigSet::AutoNoise(_) => Config::AutoNoise,
@@ -175,6 +179,7 @@ impl ConfigSet {
             ConfigSet::NoiseControl(value) | ConfigSet::EqPreset(value) => vec![value],
             // The mode in use, 1, and its level.
             ConfigSet::Strength(level) => vec![0x01, level],
+            ConfigSet::TransparencyType(level) => vec![0x02, level],
             ConfigSet::LowLatency(on) | ConfigSet::AutoNoise(on) | ConfigSet::AutoAnswer(on) => {
                 vec![u8::from(on)]
             }

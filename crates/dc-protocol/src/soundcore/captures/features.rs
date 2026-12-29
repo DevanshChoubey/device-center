@@ -146,7 +146,7 @@ fn a_state_that_names_another_model_is_not_read() {
 // The codes are those of the captures above and of `issues.rs` (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
 // its state could never be read.
 #[test]
-fn twenty_six_models_must_be_named_by_their_state() {
+fn thirty_one_models_must_be_named_by_their_state() {
     let mut checked: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.layout.body_len > 0 && m.layout.code_in_serial)
@@ -161,16 +161,21 @@ fn twenty_six_models_must_be_named_by_their_state() {
         [0x20, 0x2c],
         [0x30, 0x04],
         [0x30, 0x05],
+        [0x30, 0x27],
         [0x30, 0x28],
         [0x30, 0x29],
+        [0x30, 0x30],
+        [0x30, 0x33],
         [0x30, 0x35],
         [0x30, 0x40],
         [0x30, 0x62],
         [0x33, 0x88],
         [0x38, 0x76],
+        [0x39, 0x33],
         [0x39, 0x36],
         [0x39, 0x39],
         [0x39, 0x44],
+        [0x39, 0x45],
         [0x39, 0x48],
         [0x39, 0x49],
         [0x39, 0x52],

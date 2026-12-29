@@ -199,6 +199,138 @@ const PERSONAL: &[Personal] = &[
     },
 ];
 
+// Fictional states independently laid out from the OpenSCQ30 packet parsers (b9d2bab).
+// These are not captures. Each range is personal or unread; an empty range means that
+// the parser has no personal field besides the serial number.
+struct Synthetic {
+    model: SoundcoreModelId,
+    len: usize,
+    serial: Option<(usize, &'static [u8; 4])>,
+    at: &'static [(usize, usize)],
+}
+
+const SYNTHETIC: &[Synthetic] = &[
+    // A3027: gender and age, then the two eight-band HearID curves and time.
+    Synthetic {
+        model: SoundcoreModelId::LifeQ35,
+        len: 61,
+        serial: Some((44, b"3027")),
+        at: &[(12, 2), (15, 20)],
+    },
+    Synthetic {
+        model: SoundcoreModelId::LifeTunePro,
+        len: 61,
+        serial: Some((44, b"3030")),
+        at: &[(12, 2), (15, 20)],
+    },
+    // A3033 and A3945 have no personal fields apart from the serial.
+    Synthetic {
+        model: SoundcoreModelId::Life2Neo,
+        len: 34,
+        serial: Some((17, b"3033")),
+        at: &[],
+    },
+    Synthetic {
+        model: SoundcoreModelId::LifeNote3s,
+        len: 72,
+        serial: Some((16, b"3945")),
+        at: &[],
+    },
+    // A3933: age, two ten-band curves, their time, and custom curves.
+    Synthetic {
+        model: SoundcoreModelId::LifeNote3,
+        len: 132,
+        serial: Some((16, b"3933")),
+        at: &[(54, 1), (56, 24), (81, 20)],
+    },
+    // A3926: gender, age and the complete basic HearID including timestamp.
+    Synthetic {
+        model: SoundcoreModelId::LifeDot2s,
+        len: 59,
+        serial: None,
+        at: &[(24, 2), (26, 21)],
+    },
+    // A3930: gender, age and custom HearID. Unmapped bytes are all private by default.
+    Synthetic {
+        model: SoundcoreModelId::Liberty2ProPlus,
+        len: 82,
+        serial: None,
+        at: &[(24, 41)],
+    },
+    // A3951: gender, age, basic HearID and custom HearID curves.
+    Synthetic {
+        model: SoundcoreModelId::LibertyAir2Pro,
+        len: 84,
+        serial: None,
+        at: &[(24, 2), (27, 20), (49, 16)],
+    },
+    // A3931 has no HearID; byte 40 is an unread side-tone value and must be removed.
+    Synthetic {
+        model: SoundcoreModelId::LifeDot2Nc,
+        len: 44,
+        serial: None,
+        at: &[(40, 1)],
+    },
+    Synthetic {
+        model: SoundcoreModelId::LifeA2Nc,
+        len: 44,
+        serial: None,
+        at: &[(40, 1)],
+    },
+];
+
+#[test]
+fn synthetic_older_states_mask_private_fields_and_keep_known_readings() {
+    for p in SYNTHETIC {
+        let model = model_of(p.model);
+        let mut body = vec![0; p.len];
+        if let Some((offset, code)) = p.serial {
+            body[offset..offset + 4].copy_from_slice(code);
+            body[offset + 4..offset + 16].fill(PLANTED);
+        }
+        for &(offset, len) in p.at {
+            body[offset..offset + len].fill(PLANTED);
+        }
+        let frame = Frame {
+            command: 0x0101,
+            body,
+        };
+        let got = scrubbed(
+            SoundcoreScrubber::for_model(rules(), model),
+            Direction::DeviceToHost,
+            &frame,
+        );
+        for &(offset, len) in p.at {
+            for at in offset..offset + len {
+                assert_ne!(got[at], PLANTED, "{} byte {at}", model.name);
+            }
+        }
+        if let Some((offset, _)) = p.serial {
+            assert!(
+                got[offset + 4..offset + 16].iter().all(|b| *b != PLANTED),
+                "{} serial",
+                model.name
+            );
+        }
+        assert_eq!(
+            readings(&got, model),
+            readings(&frame.body, model),
+            "{}",
+            model.name
+        );
+        // Without a model, collisions between equal-length layouts may mask extra bytes,
+        // but personal bytes must still never survive.
+        let unknown = scrubbed(scrubber(), Direction::DeviceToHost, &frame);
+        for &(offset, len) in p.at {
+            assert!(
+                unknown[offset..offset + len].iter().all(|b| *b != PLANTED),
+                "{}",
+                model.name
+            );
+        }
+    }
+}
+
 fn model_of(id: SoundcoreModelId) -> &'static SoundcoreModel {
     SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap()
 }
@@ -268,7 +400,7 @@ fn personal_data_is_masked_and_the_readings_stay() {
     }
 }
 
-// Every row with a layout has a capture above, so a new one cannot come without its personal data.
+// Every row with a layout has either a capture or an independently specified synthetic privacy case.
 // The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's.
 #[test]
 fn every_row_with_a_layout_is_checked() {
@@ -276,7 +408,8 @@ fn every_row_with_a_layout_is_checked() {
         assert!(
             model.layout.body_len == 0
                 || model.id == SoundcoreModelId::Liberty5Pro
-                || PERSONAL.iter().any(|p| p.model == model.id),
+                || PERSONAL.iter().any(|p| p.model == model.id)
+                || SYNTHETIC.iter().any(|p| p.model == model.id),
             "{}",
             model.name
         );

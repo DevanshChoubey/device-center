@@ -1,7 +1,7 @@
 // Facts (which models have which levels) from a public reading of the maker's list; no code copied.
 
 //! The level inside a noise control mode: the second byte of setting `0x000B`. How strong noise cancelling is may be changed since the
-//! owner's yes of 2026-12-29 ([`super::guard::is_strength`]); the type of transparency is read and shown.
+//! owner's yes of 2026-12-29 ([`super::guard::is_strength`]); the owner also opened the listed transparency types on 2026-12-29.
 //!
 //! derived-doc, read 2026-12-29: the product list of Xiaomi Earbuds 1.39.0 (`Omega-Destroyer/PairFree` 629c134, `data/xiaomi/products.json`,
 //! GPL-3.0; the line is beside each row): functions 1002 and 1003 are the levels of noise cancelling, 1004 and 1005 those of

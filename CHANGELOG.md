@@ -7,6 +7,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Cambridge Audio Melomania A100 SE, M100 (T100), P100, P100 SE and X100 gain noise control including ANC strength, gaming mode, wear detection and automatic power-off. Optional controls depend on the model and firmware. Changes require two matching reads. The original A100 keeps its existing controls. Not checked on a real device.
+- Eleven Xiaomi and Redmi models can change the type of transparency while transparency is active. The app checks which types the model offers and reads back the result. Not checked on a real device.
+- Soundcore adds ten model readers and noise controls for Life Q35, Life Tune, Life Tune Pro, Liberty Air 2 Pro, Life Dot 2 NC and Life A2 NC. Some devices may not identify themselves. Not checked on a real device.
+
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.

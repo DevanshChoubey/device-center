@@ -819,7 +819,7 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     } else if let Some(o) = &s.oppo {
         oppo(&mut r, o);
     } else if let Some(c) = &s.cambridge {
-        cambridge(&mut r, c);
+        cambridge(&mut r, c, s.model);
     } else if let Some(x) = &s.xiaomi {
         xiaomi(&mut r, x);
     } else if let Some(h) = &s.sennheiser {
@@ -1072,9 +1072,22 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     }
 }
 
-fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
+fn cambridge(r: &mut Readings, c: &CambridgeReadings, model: Option<&str>) {
     r.value("noise_control", &c.noise_control);
     r.setting("mono", &c.mono);
+    if model
+        .and_then(dc_protocol::cambridge::models::connect_caps)
+        .is_none()
+    {
+        return;
+    }
+    r.setting("ambient_mode", &c.ambient_mode);
+    r.setting("game_mode", &c.game_mode);
+    r.setting("wear_detect", &c.wear_detect);
+    r.setting("sleep_mode", &c.sleep_mode);
+    r.setting("loudness", &c.loudness);
+    r.setting("side_tone", &c.side_tone);
+    r.setting("auto_power_off", &c.auto_power_off);
 }
 
 fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {

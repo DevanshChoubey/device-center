@@ -11,7 +11,7 @@ use dc_api::{DeviceSnapshot, Setting, SettingsSupport, WriteOutcome};
 use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use crate::view::device::display_name;
-use crate::view::kit::{Face, Kit, Page, Row, Segment};
+use crate::view::kit::{Face, Kit, Page, Row, Segment, has};
 use crate::view::labels::ModeStatus;
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -50,10 +50,14 @@ enum Shown {
 
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
-    let mono = &s.cambridge.as_ref()?.mono;
+    let r = s.cambridge.as_ref()?;
+    let mono = &r.mono;
     // Another Melomania: named, and nothing of it is read. The page's notice says so.
     if s.settings == SettingsSupport::NotSupported {
         return None;
+    }
+    if has(&r.ambient_mode) {
+        return Some(connect_page(s, r, writes, now));
     }
     let mut k = Kit::new(s, writes, now);
     k.group(NOISE);
@@ -69,6 +73,90 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         say_not_confirmed(&mut page, &display_name(s), mode);
     }
     Some(page)
+}
+
+/// Controls reported by the five Melomania Connect models.
+fn connect_page(
+    s: &DeviceSnapshot,
+    r: &dc_api::cambridge::CambridgeReadings,
+    writes: &Writes,
+    now: &Now,
+) -> Page {
+    let mut k = Kit::new(s, writes, now);
+    k.group(NOISE);
+    k.choice(
+        NOISE,
+        &r.ambient_mode,
+        &[
+            ("Off", 0),
+            ("Noise cancelling: high", 1),
+            ("Transparency: low", 2),
+            ("Noise cancelling: medium", 3),
+            ("Transparency: high", 4),
+            ("Noise cancelling: low", 5),
+            ("Transparency: voice focus", 6),
+        ],
+        |v| ambient_words(*v).to_owned(),
+        |v| Setting::Cambridge(CambridgeSetting::AmbientMode(v)),
+    );
+    k.group("Sound");
+    if has(&r.mono) {
+        k.switch("Mono", &r.mono, |v| {
+            Setting::Cambridge(CambridgeSetting::Mono(v))
+        });
+    }
+    if has(&r.loudness) {
+        k.switch("Dynamic equalizer", &r.loudness, |v| {
+            Setting::Cambridge(CambridgeSetting::Loudness(v))
+        });
+    }
+    if has(&r.side_tone) {
+        k.switch("Hear your voice in calls", &r.side_tone, |v| {
+            Setting::Cambridge(CambridgeSetting::SideTone(v))
+        });
+    }
+    k.group("Controls");
+    k.switch("Game mode", &r.game_mode, |v| {
+        Setting::Cambridge(CambridgeSetting::GameMode(v))
+    });
+    k.switch("In-ear detection", &r.wear_detect, |v| {
+        Setting::Cambridge(CambridgeSetting::WearDetect(v))
+    });
+    if has(&r.sleep_mode) {
+        k.switch("Sleep mode", &r.sleep_mode, |v| {
+            Setting::Cambridge(CambridgeSetting::SleepMode(v))
+        });
+    }
+    k.choice(
+        "Automatic power-off",
+        &r.auto_power_off,
+        &[("Never", 0), ("30 minutes", 1800), ("1 hour", 3600)],
+        |v| power_words(*v),
+        |v| Setting::Cambridge(CambridgeSetting::AutoPowerOff(v)),
+    );
+    k.footnote("Changes are confirmed by the device. These settings have not been tested outside Cambridge Audio's app.");
+    k.finish()
+}
+
+fn ambient_words(v: u8) -> &'static str {
+    match v {
+        0 => "Off",
+        1 => "Noise cancelling: high",
+        2 => "Transparency: low",
+        3 => "Noise cancelling: medium",
+        4 => "Transparency: high",
+        5 => "Noise cancelling: low",
+        6 => "Transparency: voice focus",
+        _ => "Unknown",
+    }
+}
+fn power_words(v: u32) -> String {
+    match v {
+        0 => "Never".to_owned(),
+        1800 => "30 minutes".to_owned(),
+        3600 => "1 hour".to_owned(),
+        _ => format!("{v} seconds"),
+    }
 }
 
 fn to(shown: Shown) -> Setting {

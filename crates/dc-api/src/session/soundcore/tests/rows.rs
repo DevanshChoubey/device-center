@@ -178,7 +178,7 @@ fn opened(name: &str) -> Option<&'static [usize]> {
     const PRESET: usize = 10;
     const CURVE: usize = 11;
     Some(match name {
-        "Space 2" | "Space Q45" => &[],
+        "Space 2" | "Space Q45" | "Life Tune" => &[],
         "Liberty 4" => &[WIND],
         "Liberty 5" => &[GAMING],
         "Liberty 4 Pro" => &[PROMPT, OFF, WIND],

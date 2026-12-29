@@ -251,6 +251,7 @@ const LISTED: &[(SoundcoreModelId, &[u16])] = &[
     ),
     (SoundcoreModelId::LifeP3, &[0x0101, 0x0681, 0x0283]),
     (SoundcoreModelId::LifeQ30, &[0x0101, 0x0681, 0x0281]),
+    (SoundcoreModelId::LifeTune, &[0x0101, 0x0681]),
     (
         SoundcoreModelId::SpaceOnePro,
         &[0x0101, 0x0681, 0x0186, 0x0387],

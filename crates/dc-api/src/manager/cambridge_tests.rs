@@ -47,12 +47,7 @@ fn a_listed_a100_says_what_it_has() {
 fn another_melomania_is_named_and_never_opened() {
     let uuids = [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat();
     let id = dc_core::DeviceId::from_bytes([5; 16]);
-    for (name, parts) in [
-        ("Melomania A100 SE", 3),
-        ("Melomania M100", 3),
-        ("Melomania P100", 1),
-        ("Melomania 1+", 3),
-    ] {
+    for (name, parts) in [("Melomania Touch", 3), ("Melomania 1+", 3)] {
         let k = kind(Some(name), &uuids);
         assert!(matches!(k, Kind::CambridgeOther(_)), "{name}: {k:?}");
         assert!(session_kind(k).is_none());
@@ -67,4 +62,30 @@ fn another_melomania_is_named_and_never_opened() {
         kind(Some("Melomania M100"), &[SPP_UUID, GFPS_UUID]),
         Kind::Gfps(_)
     ));
+}
+
+// derived-doc: Melomania Connect 2.6.0 LocalConfig via PairFree 0ebba78, data/cambridge/devices.json.
+#[test]
+fn connect_requires_the_service_fingerprint_and_keeps_the_canonical_model() {
+    let uuids = [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat();
+    let id = dc_core::DeviceId::from_bytes([5; 16]);
+    for (name, parts) in [
+        ("Melomania A100 SE", 3),
+        ("Melomania M100", 3),
+        ("Melomania P100", 1),
+        ("Melomania P100 SE", 1),
+        ("Melomania X100", 3),
+    ] {
+        let k = kind(Some(name), &uuids);
+        assert!(matches!(k, Kind::CambridgeConnect(_)));
+        assert!(session_kind(k).is_some());
+        let s = k.snapshot(id, None, None);
+        assert_eq!((s.model, s.battery.len()), (Some(name), parts));
+        assert_eq!(s.settings, SettingsSupport::CliOnly);
+        assert!(session_kind(kind(Some(name), &[SPP_UUID])).is_none());
+    }
+    assert_eq!(
+        kind(Some("Melomania T100"), &uuids),
+        kind(Some("Melomania M100"), &uuids)
+    );
 }

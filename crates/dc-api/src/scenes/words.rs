@@ -218,6 +218,15 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::Oppo(s) => oppo(s),
         Setting::Cambridge(CambridgeSetting::Mono(on)) => of("Mono", on_off(*on)),
         Setting::Cambridge(CambridgeSetting::NoiseControl(m)) => of(NOISE, said(m)),
+        Setting::Cambridge(CambridgeSetting::AmbientMode(m)) => of(NOISE, m.to_string()),
+        Setting::Cambridge(CambridgeSetting::GameMode(on)) => of("Game mode", on_off(*on)),
+        Setting::Cambridge(CambridgeSetting::WearDetect(on)) => of("Wear detection", on_off(*on)),
+        Setting::Cambridge(CambridgeSetting::SleepMode(on)) => of("Sleep mode", on_off(*on)),
+        Setting::Cambridge(CambridgeSetting::Loudness(on)) => of("Dynamic equalizer", on_off(*on)),
+        Setting::Cambridge(CambridgeSetting::SideTone(on)) => of("Side tone", on_off(*on)),
+        Setting::Cambridge(CambridgeSetting::AutoPowerOff(seconds)) => {
+            of("Automatic power off", format!("{seconds} seconds"))
+        }
         Setting::Xiaomi(s) => match s {
             XiaomiSetting::NoiseControl(m) => of(NOISE, said(m)),
             XiaomiSetting::EqPreset(p) => of(EQUALIZER, said(p)),

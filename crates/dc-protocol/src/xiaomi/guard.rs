@@ -420,7 +420,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
         opcode: 0xF2,
         config: Some(0x000B),
         // Narrowed on 2026-12-29 by the owner, asked "Should I open noise strength for Xiaomi and Redmi earbuds, leaving out the Redmi
-        // Buds 6 Lite?": "Open noise strength". Only `is_strength` passes; the mode and the type of transparency stay here.
+        // Buds 6 Lite?": "Open noise strength". The owner later opened transparency types 0 to 2 for the eleven listed models.
         name: "SET_CONFIG ANC",
         why: "a Redmi Buds 6 Lite stores the mode and reads it back but does not switch the sound",
     },
@@ -474,12 +474,13 @@ fn config_ids(frame: &Frame) -> Option<Vec<u16>> {
     }
 }
 
-/// The one change of `0x000B` that may go out: how strong noise cancelling is, `04 00 0B 01 level`, with a level some model's list has.
+/// The permitted changes of `0x000B`: a cancelling level or an approved transparency type.
 /// Which model takes which level is checked before (`dc-api`), because a frame does not say its model.
 #[must_use]
 pub fn is_strength(frame: &Frame) -> bool {
     frame.opcode == 0xF2
-        && matches!(frame.payload.as_slice(), [0x04, 0x00, 0x0B, 0x01, level] if *level < STRENGTHS)
+        && (matches!(frame.payload.as_slice(), [0x04, 0x00, 0x0B, 0x01, level] if *level < STRENGTHS)
+            || matches!(frame.payload.as_slice(), [0x04, 0x00, 0x0B, 0x02, level] if *level <= 2))
 }
 
 /// The most steps a model's list has.
@@ -810,10 +811,9 @@ mod tests {
         }
     }
 
-    // The owner, 2026-12-29: "Open noise strength". Every other change of 000B stays closed: another mode, transparency, a level no list
-    // has, a shorter or longer value.
+    // The owner opened cancelling strength and the listed transparency types. Other modes and values remain closed.
     #[test]
-    fn only_the_strength_of_noise_cancelling_passes_with_000b() {
+    fn only_approved_levels_and_transparency_types_pass_with_000b() {
         let mut passed = Vec::new();
         for len in 0..=0xFFu8 {
             let mode = |mode, level| vec![len, 0, 0x0B, mode, level];
@@ -825,7 +825,8 @@ mod tests {
                 }
             }
         }
-        let want: Vec<(u8, u8, u8)> = (0..20).map(|level| (4, 1, level)).collect();
+        let mut want: Vec<(u8, u8, u8)> = (0..20).map(|level| (4, 1, level)).collect();
+        want.extend((0..3).map(|level| (4, 2, level)));
         assert_eq!(passed, want);
         for payload in [
             vec![3, 0, 0x0B, 1],

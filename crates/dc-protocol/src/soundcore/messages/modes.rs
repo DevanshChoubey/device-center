@@ -255,6 +255,11 @@ impl ModesFormat {
         transparency: Some(2),
         ..NOTHING
     };
+    /// The A3951 family headphones: three ANC scenes, with the other bytes carried.
+    pub const A3951_SCENES: Self = Self {
+        transparency: None,
+        ..Self::LIFE_P3
+    };
     /// The Q20i. `OpenSCQ30` reads bytes 1 to 3 as the Life Q30's, `PairFree` (from the vendor's app) as
     /// the Space A40's, so they are carried and not shown.
     pub const Q20I: Self = Self {

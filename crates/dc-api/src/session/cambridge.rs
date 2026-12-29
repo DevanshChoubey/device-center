@@ -46,6 +46,15 @@ pub(crate) async fn run_cambridge(
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
+    let model = state.borrow().model;
+    if let Some(model) =
+        model.filter(|name| dc_protocol::cambridge::models::connect_caps(name).is_some())
+    {
+        return super::cambridge_connect::run_cambridge_connect(
+            link, clock, state, commands, model,
+        )
+        .await;
+    }
     let span = info_span!("session", device = %state.borrow().id.short());
     let session = Session {
         rx: link.rx,

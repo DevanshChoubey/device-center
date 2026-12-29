@@ -219,3 +219,30 @@ fn the_compressed_copy_of_an_absent_channel_is_that_of_the_present_one() {
         assert_eq!(apply(&none, change), Err(EqError::NoChannel));
     }
 }
+
+// derived-upstream: OpenSCQ30 a3951/packets/state_update_packet.rs and the A3951
+// state in PairFree data/soundcore/devices.json. The body is synthetic.
+#[test]
+fn air_2_pro_reads_both_eight_band_channels_and_hear_id() {
+    let mut data = [0u8; 59];
+    data[0..2].copy_from_slice(&0xfefeu16.to_le_bytes());
+    data[2..10].copy_from_slice(&[120, 130, 110, 120, 120, 120, 120, 120]);
+    data[10..18].fill(0xff);
+    let layout = EqLayout::Shown(&EqFormat::LIBERTY_AIR_2_PRO);
+    assert_eq!(
+        layout.decode(&data).unwrap().state(),
+        Ok(EqState::Custom([0, 10, -10, 0, 0, 0, 0, 0]))
+    );
+    data[2..10].fill(0xff);
+    data[10..18].fill(120);
+    assert_eq!(
+        layout.decode(&data).unwrap().state(),
+        Ok(EqState::Custom([0; 8]))
+    );
+    data[20] = 2;
+    assert_eq!(
+        layout.decode(&data).unwrap().state(),
+        Err(EqError::HearIdSwitch(2))
+    );
+    assert!(layout.decode(&data[..20]).is_none());
+}

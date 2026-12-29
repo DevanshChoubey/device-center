@@ -25,7 +25,7 @@ pub(crate) fn maker(kind: Kind) -> &'static str {
         Kind::Bose(_) => "Bose",
         Kind::Gfps(_) => "Google Fast Pair",
         Kind::Oppo { .. } => "OnePlus, OPPO and realme",
-        Kind::Cambridge | Kind::CambridgeOther(_) => "Cambridge Audio",
+        Kind::Cambridge | Kind::CambridgeConnect(_) | Kind::CambridgeOther(_) => "Cambridge Audio",
         Kind::Xiaomi => "Xiaomi and Redmi",
         Kind::Sennheiser | Kind::SennheiserOlder(_) => "Sennheiser",
         Kind::Airpods(_) => "AirPods and Beats",

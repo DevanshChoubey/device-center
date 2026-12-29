@@ -123,7 +123,7 @@ impl NoiseLevel {
         }
     }
 
-    /// The wire byte of a level of noise cancelling; `None` for a type of transparency, which is not changed, and for
+    /// The wire byte of a level or transparency type; `None` for
     /// [`NoiseLevel::Unknown`].
     #[must_use]
     pub fn wire(self) -> Option<u8> {
@@ -132,10 +132,10 @@ impl NoiseLevel {
             NoiseLevel::Light => Some(1),
             NoiseLevel::Deep => Some(2),
             NoiseLevel::Step { step, .. } => step.checked_sub(1),
-            NoiseLevel::Regular
-            | NoiseLevel::Voices
-            | NoiseLevel::Surroundings
-            | NoiseLevel::Unknown(_) => None,
+            NoiseLevel::Regular => Some(0),
+            NoiseLevel::Voices => Some(1),
+            NoiseLevel::Surroundings => Some(2),
+            NoiseLevel::Unknown(_) => None,
         }
     }
 }
@@ -148,6 +148,26 @@ pub fn strengths(model: &XiaomiModel) -> Vec<NoiseLevel> {
     };
     let named = |raw| NoiseLevel::of(model, NoiseControl::NoiseCancelling, raw);
     of.values().into_iter().filter_map(named).collect()
+}
+
+/// The transparency types in Xiaomi Earbuds 1.39.0's product list (PairFree
+/// `data/xiaomi/products.json`, functions 1004 and 1005, commit 629c134).
+#[must_use]
+pub fn transparency_types(model: &XiaomiModel) -> Vec<NoiseLevel> {
+    let count = match model.name {
+        "Redmi Buds 4" | "Redmi Buds 4 Pro" | "Xiaomi Buds 3" | "Xiaomi Buds 3T Pro" => 2,
+        "Redmi Buds 5" | "Redmi Buds 5 Pro" | "Redmi Buds 6" | "Redmi Buds 6 Pro"
+        | "Redmi Buds 8" | "Redmi Buds 8 Pro" | "Xiaomi Buds 4 Pro" => 3,
+        _ => 0,
+    };
+    [
+        NoiseLevel::Regular,
+        NoiseLevel::Voices,
+        NoiseLevel::Surroundings,
+    ]
+    .into_iter()
+    .take(count)
+    .collect()
 }
 
 /// What is said beside the strength of noise cancelling: a real Redmi Buds 6 Lite stored a value and sounded the same (it is not
@@ -427,7 +447,9 @@ pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&
         XiaomiFeature::NoiseControl => !changes.noise_modes.is_empty(),
         XiaomiFeature::EqPreset => !changes.eq_presets.is_empty(),
         XiaomiFeature::LowLatency => changes.low_latency,
-        XiaomiFeature::Strength => !strengths(model).is_empty(),
+        XiaomiFeature::Strength => {
+            !strengths(model).is_empty() || !transparency_types(model).is_empty()
+        }
         XiaomiFeature::AutoNoise => model.auto_noise(),
         XiaomiFeature::AutoAnswer => model.auto_answer(),
         XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),

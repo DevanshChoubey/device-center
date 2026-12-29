@@ -125,6 +125,10 @@ impl Session {
                 };
                 Ok((change, Request::SetMono(on)))
             }
+            _ => Err(ApiError::FeatureNotOnModel {
+                feature: "Connect settings",
+                model: MODEL,
+            }),
         }
     }
 

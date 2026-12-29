@@ -363,6 +363,48 @@ type Pins = &'static [(&'static str, &'static str)];
 /// The entries of [`pinned`].
 const PINNED: &[(SoundcoreModelId, Pins)] = &[
     (
+        SoundcoreModelId::LifeTune,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeQ35,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeTunePro,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LibertyAir2Pro,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeDot2Nc,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeA2Nc,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2026-12-25",
+        )],
+    ),
+    (
         SoundcoreModelId::SpaceOnePro,
         &[(
             "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
@@ -877,7 +919,7 @@ fn a_model_that_is_sent_nothing_says_why() {
     let pro = SOUNDCORE_MODELS.get(1).unwrap();
     assert_eq!(nothing_sent(pro), model_off(pro));
     let new = SoundcoreModel {
-        id: SoundcoreModelId::LifeNote3,
+        id: SoundcoreModelId::C30i,
         ..*SOUNDCORE_MODELS.first().unwrap()
     };
     assert_eq!(
@@ -941,9 +983,25 @@ fn every_entry_says_what_kind_of_source_it_has() {
     assert_eq!(
         official,
         [
+            (SoundcoreModelId::Liberty2ProPlus, 0x0101),
             (SoundcoreModelId::Liberty4, 0x0481),
             (SoundcoreModelId::Liberty4, 0x0681),
+            (SoundcoreModelId::LibertyAir2Pro, 0x0101),
+            (SoundcoreModelId::LibertyAir2Pro, 0x0681),
+            (SoundcoreModelId::Life2Neo, 0x0101),
+            (SoundcoreModelId::LifeA2Nc, 0x0101),
+            (SoundcoreModelId::LifeA2Nc, 0x0681),
+            (SoundcoreModelId::LifeDot2Nc, 0x0101),
+            (SoundcoreModelId::LifeDot2Nc, 0x0681),
+            (SoundcoreModelId::LifeDot2s, 0x0101),
+            (SoundcoreModelId::LifeNote3, 0x0101),
+            (SoundcoreModelId::LifeNote3s, 0x0101),
             (SoundcoreModelId::LifeQ30, 0x0681),
+            (SoundcoreModelId::LifeQ35, 0x0101),
+            (SoundcoreModelId::LifeQ35, 0x0681),
+            (SoundcoreModelId::LifeTune, 0x0681),
+            (SoundcoreModelId::LifeTunePro, 0x0101),
+            (SoundcoreModelId::LifeTunePro, 0x0681),
         ]
     );
 }
@@ -962,5 +1020,28 @@ fn every_model_entry_has_two_sources() {
             assert!(s.second.agrees_id(s.id) && !s.first.is_empty(), "{label}");
             assert!(list.iter().skip(i + 1).all(|o| o.id != s.id), "{label}");
         }
+    }
+}
+
+// PairFree PROTOCOL.md:401-421, 67877f4: the maker's app writes the A3951 family's four-byte block.
+#[test]
+fn a3951_family_only_writes_documented_noise_control() {
+    for id in [
+        SoundcoreModelId::LifeTune,
+        SoundcoreModelId::LifeQ35,
+        SoundcoreModelId::LifeTunePro,
+        SoundcoreModelId::LibertyAir2Pro,
+        SoundcoreModelId::LifeDot2Nc,
+        SoundcoreModelId::LifeA2Nc,
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        assert!(not_tried(model), "{}", model.name);
+        assert!(Request::GetState.frame(model).is_ok(), "{}", model.name);
+        assert!(check_model(model, 0x0681).is_ok(), "{}", model.name);
+        for id in [0x0281, 0x0283, 0x0481, 0x0483, 0x0682] {
+            assert!(check_model(model, id).is_err(), "{} {id:04x}", model.name);
+        }
+        assert_mode_is_taken(model, &[0, 0, 0, 0]);
+        assert!(carried_off(model, &[0, 0, 0, 11]).is_some());
     }
 }

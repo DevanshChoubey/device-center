@@ -4,9 +4,9 @@
 
 use super::{
     Body, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank,
-    carrying, flag, recognised, shown,
+    carrying, flag, shown,
 };
-use crate::soundcore::eq::{EqFormat, HearingWrite};
+use crate::soundcore::eq::{EqFormat, HearIdAt, HearingWrite};
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -293,20 +293,137 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Liberty 2 Pro+.
-pub(in super::super) const LIBERTY_2_PRO_PLUS: SoundcoreModel = recognised(
-    SoundcoreModelId::Liberty2ProPlus,
-    "Liberty 2 Pro+",
-    "Soundcore Liberty 2 Pro+",
-    Series::A,
-    [0x39, 0x30],
-);
+/// Liberty 2 Pro+: Soundcore 2.9.9's A3951 manager and OpenSCQ30's A3930 state layout.
+/// This state has no serial or firmware; it cannot establish the model on its own.
+pub(in super::super) const LIBERTY_2_PRO_PLUS: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Liberty2ProPlus,
+    name: "Liberty 2 Pro+",
+    upstream_name: "Soundcore Liberty 2 Pro+",
+    series: Series::A,
+    code: [0x39, 0x30],
+    body: Body::Earbuds,
+    battery_offset: 0,
+    battery_max: 5,
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 82,
+        other_lens: &[84],
+        firmware_left: None,
+        firmware_right: None,
+        serial: None,
+        code_in_serial: false,
+        personal: Personal::NotMapped,
+        sound_modes: Some((77, &ModesFormat::LIFE_P3)),
+        buttons: Some((65, &ButtonFormat::LIFE_P3)),
+        equalizer: Some(shown(
+            6,
+            &EqFormat {
+                bands: 8,
+                hear_id: Some(HearIdAt {
+                    switch: 20,
+                    kind_and_genre: Some((41, 42)),
+                    ff_is_none: false,
+                }),
+                ..EqFormat::TWO_CHANNELS
+            },
+        )),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[
+        button(Press::Double, Side::Left),
+        button(Press::Long, Side::Left),
+        button(Press::Double, Side::Right),
+        button(Press::Long, Side::Right),
+        button(Press::Single, Side::Left),
+        button(Press::Single, Side::Right),
+    ],
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    tried: None,
+    timing: TIMING,
+};
 
-/// Liberty Air 2 Pro.
-pub(in super::super) const LIBERTY_AIR_2_PRO: SoundcoreModel = recognised(
-    SoundcoreModelId::LibertyAir2Pro,
-    "Liberty Air 2 Pro",
-    "Soundcore Liberty Air 2 Pro",
-    Series::A,
-    [0x39, 0x51],
-);
+/// Liberty Air 2 Pro. Soundcore 2.9.9's A3951 manager and OpenSCQ30 describe the
+/// same state fields. Firmware and serial are in a separate reply. The 88-byte variant
+/// has an alternate battery scale, which this layout does not yet read.
+pub(in super::super) const LIBERTY_AIR_2_PRO: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::LibertyAir2Pro,
+    name: "Liberty Air 2 Pro",
+    upstream_name: "Soundcore Liberty Air 2 Pro",
+    series: Series::A,
+    code: [0x39, 0x51],
+    body: Body::Earbuds,
+    battery_offset: 0,
+    battery_max: 5,
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 84,
+        other_lens: &[86],
+        firmware_left: None,
+        firmware_right: None,
+        serial: None,
+        code_in_serial: false,
+        // Gender, age and the two eight-band HearID curves and their timestamp.
+        personal: Personal::At(&[blank(24, 2, 0xff), blank(27, 20, 0), blank(49, 16, 0)]),
+        sound_modes: Some((77, &ModesFormat::LIFE_Q30)),
+        equalizer: Some(shown(6, &EqFormat::LIBERTY_AIR_2_PRO)),
+        flags: &[
+            flag(Flag::AutoPlayPause, 82, [0x01, 0x81]),
+            flag(Flag::TouchTone, 83, [0x01, 0x83]),
+        ],
+        buttons: Some((65, &ButtonFormat::LIFE_P3)),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[
+        button(Press::Double, Side::Left),
+        button(Press::Long, Side::Left),
+        button(Press::Double, Side::Right),
+        button(Press::Long, Side::Right),
+        button(Press::Single, Side::Left),
+        button(Press::Single, Side::Right),
+    ],
+    unported: &[Unported {
+        feature: Feature::Firmware,
+        reason: "this model gives its firmware version in a reply that this app does not ask for",
+    }],
+    low_battery_firmware: None,
+    silence_check: false,
+    tried: None,
+    timing: TIMING,
+};
+
+#[cfg(test)]
+mod air_2_pro_tests {
+    use super::*;
+    use crate::soundcore::messages::{ModeField, SoundModes};
+
+    // derived-upstream: OpenSCQ30 a3951/packets/state_update_packet.rs and PairFree
+    // data/soundcore/devices.json A3951; official app interpretation in PairFree
+    // docs/soundcore/PROTOCOL.md, A3951 family. This body is synthetic, not a capture.
+    #[test]
+    fn reads_the_a3951_noise_block_after_the_buttons() {
+        let layout = &LIBERTY_AIR_2_PRO.layout;
+        assert_eq!((layout.body_len, layout.other_lens), (84, &[86][..]));
+        assert_eq!(layout.battery, 2);
+        assert_eq!(layout.buttons.map(|(at, _)| at), Some(65));
+        assert!(!layout.code_in_serial);
+        let (at, format) = layout.sound_modes.unwrap();
+        assert_eq!(at, 77);
+        let modes = SoundModes::decode(&[0, 3, 1, 10], format).unwrap();
+        assert!(modes.format.has(ModeField::Ambient));
+        assert!(modes.format.has(ModeField::NcMode));
+        assert!(modes.format.has(ModeField::Transparency));
+        assert!(modes.format.has(ModeField::ManualLevel));
+    }
+}
