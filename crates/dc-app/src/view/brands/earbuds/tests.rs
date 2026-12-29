@@ -198,3 +198,14 @@ fn a_device_without_settings_and_another_brand_have_no_page() {
     s.earbuds = None;
     assert_eq!(page(&s, &Writes::new(), &now()), None);
 }
+
+#[test]
+fn five_modes_have_a_short_word_for_transparency_and_four_the_whole() {
+    let short = |name: &str| {
+        let segments = segments(model_by_name(name).unwrap().offer(What::Noise).unwrap());
+        let one = segments.into_iter().find(|s| s.label == "Transparency");
+        one.unwrap().short
+    };
+    assert_eq!(short("QCY H3 Pro"), Some("Transp."));
+    assert_eq!(short("TOZO AeroSound3"), Some("Transparency"));
+}

@@ -187,11 +187,25 @@ const MODES: [(Choice, Face, &str, &str); 7] = [
     (Choice::Wind, Face::Wind, "Against wind", "Wind"),
 ];
 
+/// A fifth of the strip is too narrow for the whole word.
+const TRANSPARENCY_OF_FIVE: &str = "Transp.";
+
 fn segments(offer: &Offer) -> Vec<Segment<Choice>> {
-    MODES
+    let modes: Vec<_> = MODES
         .iter()
         .filter(|(choice, ..)| offer.byte(*choice).is_some())
-        .map(|(choice, face, label, short)| Segment::new(*face, label, *choice).short(short))
+        .collect();
+    let narrow = modes.len() == 5;
+    modes
+        .into_iter()
+        .map(|(choice, face, label, short)| {
+            let short = if narrow && *choice == Choice::Transparency {
+                TRANSPARENCY_OF_FIVE
+            } else {
+                short
+            };
+            Segment::new(*face, label, *choice).short(short)
+        })
         .collect()
 }
 
