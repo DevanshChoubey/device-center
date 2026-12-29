@@ -12,8 +12,8 @@ use dc_transport::input::{HidError, InputBus, SystemDevice};
 
 use super::talk::Heard;
 use super::{
-    Behind, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
-    SYSTEM_BATTERY, rule,
+    Behind, InputScreen, InputSetting, InputSnapshot, InputState, Known, POLL, POLL_NOT_OURS,
+    POLL_OFF, RESCAN, SYSTEM_BATTERY, rule,
 };
 use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -89,6 +89,7 @@ impl Known {
                 battery_from_system: self.system_battery,
                 known_lit: false,
                 special: self.special,
+                screen: InputScreen::of(interface.model),
                 told_lights: if dc_protocol::input::unread::only_told(interface.model) {
                     super::ToldLights::NotLooked
                 } else {

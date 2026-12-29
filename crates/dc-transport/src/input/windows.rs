@@ -190,10 +190,10 @@ mod bus {
     use dc_transport_windows::hid::{HidCollection, HidFailure, settle};
     use dc_transport_windows::{FeatureLink, ReportLink, hid_collections, next_reports};
 
-    use super::{error, listed};
+    use super::{error, listed, to_open};
     use crate::input::fetch::fetched;
     use crate::input::unread::only_ours;
-    use crate::input::{HidError, InputBus, InputLink, Interface};
+    use crate::input::{HidError, InputBus, InputLink, Interface, is_same_place};
 
     /// The mice and keyboards of a Windows system.
     #[derive(Debug, Clone, Copy, Default)]
@@ -211,12 +211,20 @@ mod bus {
         .map_err(error)
     }
 
-    /// What to open for `interface`, if it is still the one that was found.
-    fn same(interface: &Interface) -> Result<Vec<HidCollection>, HidError> {
+    /// What to open for `interface` in this way, if it is still the one that was found.
+    fn same(interface: &Interface, way: &Model) -> Result<Vec<HidCollection>, HidError> {
+        if !is_same_place(interface.model, way) {
+            return Err(HidError::NotTheListedInterface);
+        }
         let all = plugged()?;
         let there = all.iter().any(|c| c.path == interface.node);
         match listed(&all).into_iter().find(|(i, _)| i == interface) {
-            Some((_, collections)) => Ok(collections),
+            Some((_, collections)) if way == interface.model => Ok(collections),
+            Some(_) => {
+                let main = all.iter().find(|c| c.path == interface.node);
+                main.and_then(|main| to_open(way, main, &all))
+                    .ok_or(HidError::NotTheListedInterface)
+            }
             None if there => Err(HidError::NotTheListedInterface),
             None => Err(HidError::Unplugged),
         }
@@ -228,9 +236,17 @@ mod bus {
         }
 
         fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
-            let collections = same(interface)?;
+            self.open_for(interface, interface.model)
+        }
+
+        fn open_for(
+            &self,
+            interface: &Interface,
+            way: &'static Model,
+        ) -> Result<Box<dyn InputLink>, HidError> {
+            let collections = same(interface, way)?;
             // Opening compares what each path leads to now with what was listed.
-            let open = match interface.model.channel {
+            let open = match way.channel {
                 Channel::Feature(_) | Channel::Numbered(_) => {
                     let main = collections.first().ok_or(HidError::Unplugged)?;
                     Open::Feature(FeatureLink::open(main).map_err(error)?)
@@ -277,7 +293,7 @@ mod bus {
             };
             // A path belongs to one USB device; that it is still the same one, and nothing was put in its place
             // while it was opened, is looked up again before anything is sent.
-            if same(interface)? != collections {
+            if same(interface, way)? != collections {
                 return Err(HidError::NotTheListedInterface);
             }
             Ok(Box::new(Link {

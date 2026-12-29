@@ -25,7 +25,7 @@ use super::listed::{is_the_listed_one, layout};
 use super::unread::only_ours;
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
-use super::{InputBus, InputLink};
+use super::{InputBus, InputLink, is_same_place};
 
 /// The listed interface that `device` is, if it is one.
 fn inspect(device: &RawHid) -> Option<Interface> {
@@ -110,6 +110,17 @@ impl InputBus for MacInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.open_for(interface, interface.model)
+    }
+
+    fn open_for(
+        &self,
+        interface: &Interface,
+        way: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
+        if !is_same_place(interface.model, way) {
+            return Err(HidError::NotTheListedInterface);
+        }
         let entry: u64 = interface.node.parse().map_err(|_| HidError::Unplugged)?;
         // A registry entry never becomes another device, so nothing can change between this and opening it.
         let device = hid_device(entry);
@@ -118,12 +129,21 @@ impl InputBus for MacInput {
         if keys_come_along(interface) {
             return Err(HidError::PermissionDenied);
         }
-        let channel = interface.model.channel;
+        let known = || {
+            let descriptor = device
+                .as_ref()
+                .and_then(|d| descriptor::parse(&d.descriptor));
+            descriptor.is_some_and(|d| is_the_listed_one(way, &d))
+        };
+        if way != interface.model && !known() {
+            return Err(HidError::NotTheListedInterface);
+        }
+        let channel = way.channel;
         // Every mouse of this kind has keys beside its settings, so none came this far.
         if let Channel::Fetched { .. } = channel {
             return Err(HidError::PermissionDenied);
         }
-        let link = HidLink::open(entry, purpose(interface.model)).map_err(problem)?;
+        let link = HidLink::open(entry, purpose(way)).map_err(problem)?;
         Ok(Box::new(Device {
             link,
             model: interface.model,

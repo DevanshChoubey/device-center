@@ -135,6 +135,29 @@ pub trait InputBus: Send {
     /// # Errors
     /// [`HidError`].
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError>;
+
+    /// The same for another kind of report that this interface has: the channel of `way`, an entry of its own for the same device, such as one of
+    /// `dc_protocol::input::screen::ways`. Its descriptor must have that report, too.
+    ///
+    /// # Errors
+    /// [`HidError`]; [`HidError::NotTheListedInterface`] when `way` is of another device or interface.
+    fn open_for(
+        &self,
+        interface: &Interface,
+        way: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
+        if way == interface.model {
+            self.open(interface)
+        } else {
+            Err(HidError::NotTheListedInterface)
+        }
+    }
+}
+
+/// Whether `way` is another way to open the interface of `model`, and no other device or interface.
+fn is_same_place(model: &Model, way: &Model) -> bool {
+    let place = |m: &Model| (m.vendor, m.product, m.interface, m.usage, m.family, m.plug);
+    place(model) == place(way)
 }
 
 /// An open interface. It closes when dropped.

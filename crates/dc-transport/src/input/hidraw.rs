@@ -23,7 +23,7 @@ use super::helper::Helper;
 use super::listed::{answer_with_number, is_the_listed_one, keys_come_along, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
 use super::unread::only_ours;
-use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
+use super::{HidError, InputBus, InputLink, Interface, SystemDevice, is_same_place};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
 /// The mice and keyboards of a Linux system.
@@ -240,6 +240,17 @@ impl InputBus for HidrawInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.open_for(interface, interface.model)
+    }
+
+    fn open_for(
+        &self,
+        interface: &Interface,
+        way: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
+        if !is_same_place(interface.model, way) {
+            return Err(HidError::NotTheListedInterface);
+        }
         if interface.model.plug == Plug::Bluetooth {
             return BluetoothInput::at(&self.sys).open(interface);
         }
@@ -284,6 +295,14 @@ impl InputBus for HidrawInput {
             return Err(HidError::NotTheListedInterface);
         }
         same(self)?;
+        // The kernel sends a report of any length: that the interface has this one is for us to look at.
+        if way != interface.model {
+            let bytes = fs::read(class.join("device/report_descriptor"));
+            let known = bytes.ok().and_then(|b| descriptor::parse(&b));
+            if !known.is_some_and(|d| is_the_listed_one(way, &d)) {
+                return Err(HidError::NotTheListedInterface);
+            }
+        }
         let hid = fs::canonicalize(class.join("device")).ok();
         let usb = hid.as_deref().and_then(|hid| hid.parent()?.parent());
         let version = usb.and_then(|usb| text(usb, "bcdDevice"));
@@ -291,7 +310,7 @@ impl InputBus for HidrawInput {
             file,
             firmware: version.and_then(|v| u16::from_str_radix(&v, 16).ok()),
             model: interface.model,
-            channel: interface.model.channel,
+            channel: way.channel,
             asked: 0,
         }))
     }
@@ -505,6 +524,51 @@ mod tests {
         fs::write(hid.join("report_descriptor"), descriptor).unwrap();
         fs::write(dir.path().join("hidraw0"), "").unwrap();
         dir
+    }
+
+    /// Interface 1 of an Apex Pro Gen 3: `FFC0:0001`, 64 bytes in and out, and a feature report of `length` bytes. derived-upstream: the length and the
+    /// usages, steelmc c3555bcf `apex-oled/README.md` L60-L66; how the reports are put together is made up.
+    fn apex(length: [u8; 2]) -> (tempfile::TempDir, PathBuf) {
+        let [low, high] = length;
+        let descriptor = [
+            0x06, 0xC0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0xF0, 0x81,
+            0x02, 0x95, 0x40, 0x09, 0xF1, 0x91, 0x02, 0x09, 0xF2, 0x96, low, high, 0xB1, 0x02,
+            0xC0,
+        ];
+        let (dir, hid) = logitech(0xC082);
+        fs::write(hid.join("uevent"), "HID_ID=0003:00001038:00001640\n").unwrap();
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        fs::write(hid.parent().unwrap().join("bInterfaceNumber"), "01\n").unwrap();
+        fs::write(dir.path().join("hidraw0"), "").unwrap();
+        fs::write(dir.path().join("class/hidraw/hidraw0/dev"), "0:0\n").unwrap();
+        (dir, hid)
+    }
+
+    #[test]
+    fn an_interface_is_opened_for_another_report_only_when_it_has_that() {
+        let model = find(0x1038, 0x1640).unwrap();
+        let (pictures, own) = dc_protocol::input::screen::ways(model).unwrap();
+        assert_eq!(own, model);
+        for (length, fits) in [([0x82, 0x02], true), ([0x84, 0x02], false)] {
+            let (dir, _) = apex(length);
+            let bus = HidrawInput::at(dir.path(), dir.path());
+            let interface = bus.interfaces().unwrap().remove(0);
+            let ways = [bus.open(&interface), bus.open_for(&interface, own)];
+            assert!(
+                ways.iter().all(Result::is_ok),
+                "{:?}",
+                ways.map(Result::err)
+            );
+            let end = bus.open_for(&interface, pictures);
+            let expected = (!fits).then_some(HidError::NotTheListedInterface);
+            assert_eq!(end.err(), expected, "{length:?}");
+            // The way of another device, and of another interface of this one.
+            for other in [(0x1038, 0x1610), (0x1038, 0x1838)] {
+                let other = find(other.0, other.1).unwrap();
+                let end = bus.open_for(&interface, other);
+                assert_eq!(end.err(), Some(HidError::NotTheListedInterface));
+            }
+        }
     }
 
     // An A7 V2 Ultra by cable: no source shows its interface. It is found, so that a report can.

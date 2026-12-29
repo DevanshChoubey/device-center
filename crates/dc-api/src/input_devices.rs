@@ -70,9 +70,11 @@ pub use macros::{
     MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
     NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
+pub use picture::{Picture, PictureError, SCREEN_DOTS, read_picture};
 #[cfg(feature = "testing")]
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
+pub use screens::{InputScreen, SCREEN_MINUTES, ScreenStage};
 pub use told_lights::{Lights, ToldLights};
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialValue, TrialView, TrialWords,
@@ -106,8 +108,10 @@ mod macros;
 mod made_up;
 mod more;
 mod not_tried;
+mod picture;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod rule;
+mod screens;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
@@ -126,6 +130,7 @@ pub(crate) use known::{kind_of, plugged_id};
 use live::Follow;
 use macro_copies::MacroCopies;
 use macros::MacroOrder;
+use screens::ScreenNotes;
 use settings::{Dialogs, Read};
 use talk::{exchange, hear};
 
@@ -198,6 +203,8 @@ pub struct InputSnapshot {
     pub known_lit: bool,
     /// What is known of Corsair's special mode, in which alone one mouse takes a change ([`Self::about_its_special_mode`]).
     pub special: SpecialMode,
+    /// Its screen, where it has one that can show a picture for a while; `None` for every other device.
+    pub screen: Option<InputScreen>,
     /// Whether its lights can only be told, and never say what they show.
     pub told_lights: ToldLights,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
@@ -300,6 +307,8 @@ struct Begin<'a> {
     dialogs: Dialogs,
     /// The app's data folder, in which one Device Center takes turns with the other from the first question on.
     data_dir: Option<&'a std::path::Path>,
+    /// Where the notes about pictures on screens are: the same folder, but recordings may have only this one.
+    screens_dir: Option<&'a std::path::Path>,
 }
 
 /// The identities of the devices that have several interfaces that look alike.
@@ -397,6 +406,7 @@ impl InputDevices {
             open,
             dialogs: Dialogs::REAL,
             data_dir,
+            screens_dir: data_dir,
         };
         Self::begin(system()?, key, clock, repaint, &begin)
     }
@@ -416,6 +426,28 @@ impl InputDevices {
     ) -> Result<Self, ApiError> {
         let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
         Self::with(recorded(recording)?, key, clock, repaint, true, dialogs)
+    }
+
+    /// As [`Self::replay`] by the clock of the computer, with the notes about pictures on screens in `dir`.
+    ///
+    /// # Errors
+    /// As [`Self::replay`].
+    #[cfg(any(test, feature = "testing"))]
+    pub fn replay_with_screens_in(
+        dir: &std::path::Path,
+        recording: &str,
+        key: [u8; 32],
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
+        let begin = Begin {
+            open: true,
+            dialogs,
+            data_dir: None,
+            screens_dir: Some(dir),
+        };
+        let bus = recorded(recording)?;
+        Self::begin(bus, key, Clock::system(), repaint, &begin)
     }
 
     /// As [`Self::start_passive`], on a recording.
@@ -457,6 +489,7 @@ impl InputDevices {
             open,
             dialogs,
             data_dir: None,
+            screens_dir: None,
         };
         Self::begin(bus, key, clock, repaint, &begin)
     }
@@ -502,6 +535,9 @@ impl InputDevices {
             turn: None,
             visits: begin.data_dir.map_or_else(Notes::default, Notes::within),
             wakes: Wakes::default(),
+            screens: begin
+                .screens_dir
+                .map_or_else(ScreenNotes::default, ScreenNotes::within),
         };
         #[cfg(any(test, feature = "testing"))]
         let (quick, patient) = (talk::QUICK.get(), talk::PATIENT.get());
@@ -748,12 +784,15 @@ struct Worker {
     /// The notes about a special mode that a device was not seen to leave.
     visits: Notes,
     wakes: Wakes,
+    /// The notes about pictures that are on a screen.
+    screens: ScreenNotes,
 }
 
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
             self.end_late_trial();
+            self.end_late_pictures();
             self.look_at_the_clocks();
             self.rescan();
             self.ask_due(false);
@@ -771,8 +810,10 @@ impl Worker {
                     return self.end();
                 }
                 self.end_late_trial();
+                self.end_late_pictures();
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
                 let left = self.trial_left().map_or(left, |trial| trial.min(left));
+                let left = self.picture_left().map_or(left, |due| due.min(left));
                 let wait = self.look_in().map_or(left, |look| look.min(left));
                 match inbox.recv_timeout(wait) {
                     Ok(order) => {
@@ -800,6 +841,7 @@ impl Worker {
 
     fn end(&mut self) {
         self.last_way_back();
+        self.end_pictures();
         self.end_trial();
     }
 
@@ -896,6 +938,7 @@ impl Worker {
                 known.plugged = false;
                 self.shared.forget_sent(known);
                 self.shared.forget_extras(known);
+                Shared::forget_screen(known, &self.screens);
                 known.leave(&InputState::Unplugged, &self.clock);
                 self.shared.publish(known);
                 changed.push(known.interface.model);
@@ -1007,6 +1050,7 @@ impl Worker {
                 known.settle_visit(&*self.bus, &self.clock, &self.shared.stop, &self.visits);
                 known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
                 known.next = known.look_again_in(known.next);
+                known.look_for_picture(&self.screens);
             }
             self.shared.publish(known);
         }
@@ -1091,6 +1135,8 @@ mod tests_rapoo;
 mod tests_razer;
 #[cfg(test)]
 mod tests_scenes;
+#[cfg(test)]
+mod tests_screens;
 #[cfg(test)]
 mod tests_settings;
 #[cfg(test)]

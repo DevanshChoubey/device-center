@@ -1156,6 +1156,7 @@ dependencies = [
  "dc-transport",
  "dc-update",
  "getrandom 0.4.3",
+ "png 0.18.1",
  "proptest",
  "rustix 1.1.6",
  "serde",

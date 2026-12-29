@@ -4,7 +4,7 @@
 use dc_core::{DeviceId, Timestamp};
 
 use super::extras::Wish;
-use super::{Extra, Lights, Sending, SentNote, Shared, Worker};
+use super::{Extra, Lights, Picture, Sending, SentNote, Shared, Worker};
 use crate::ticket::Completer;
 use crate::{ApiError, WriteOutcome};
 
@@ -29,6 +29,12 @@ pub(super) enum More {
         id: DeviceId,
         what: Sending,
         done: Completer<SentNote>,
+    },
+    /// Its screen is to show this for so many minutes; `None`: its own again.
+    Screen {
+        id: DeviceId,
+        picture: Option<(Picture, u16)>,
+        done: Completer<Timestamp>,
     },
     /// Its lights are to show this.
     Tell {
@@ -56,7 +62,7 @@ impl More {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
-            Self::Tell { id, done, .. } => {
+            Self::Screen { id, done, .. } | Self::Tell { id, done, .. } => {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
@@ -86,6 +92,11 @@ impl Worker {
             }
             More::Send { id, what, done } => {
                 let end = self.send_unread(id, what);
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
+            More::Screen { id, picture, done } => {
+                let end = self.serve_screen(id, picture);
                 self.shared.changing().remove(&id);
                 done.complete(end);
             }

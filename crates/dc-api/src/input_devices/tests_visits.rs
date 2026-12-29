@@ -153,6 +153,7 @@ fn started(cable: &Cable, dir: Option<&std::path::Path>) -> Rig {
         open: true,
         dialogs: Dialogs::REAL,
         data_dir: dir,
+        screens_dir: None,
     };
     let clock = Clock::fixed(Timestamp::from_millis(1_797_900_000_000));
     let bus = Box::new(cable.clone());

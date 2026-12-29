@@ -26,6 +26,8 @@ dc-update.workspace = true
 blake3 = { version = "1", default-features = false, features = ["pure"] }
 # The device-id key.
 getrandom = "0.4"
+# A picture for the screen of a keyboard. The app has it already, below its window and its tray icon.
+png = "0.18"
 # `dc_api::desktop`: tray icon, notifications, open at login, the default output and the headset
 # microphone (feature `desktop`). The app turns it on; `dcx` too, for `dcx shortcut`, which uses
 # only the default output and the microphone.

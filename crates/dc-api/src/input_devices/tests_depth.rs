@@ -383,6 +383,7 @@ fn one_that_starts_while_the_other_talks_says_so_and_asks_later() {
         open: true,
         dialogs: Dialogs::REAL,
         data_dir: Some(r.dir.path()),
+        screens_dir: None,
     };
     let dcx = InputDevices::begin(bus, [7; 32], r.clock.clone(), Arc::new(|| {}), &begin).unwrap();
     dcx.listed().wait().unwrap();
@@ -426,6 +427,7 @@ fn several_keyboards_wait_for_the_other_device_center_once() {
         open: true,
         dialogs: Dialogs::REAL,
         data_dir: Some(dir.path()),
+        screens_dir: None,
     };
     let clock = Clock::fixed(Timestamp::from_millis(0));
     let bus = Box::new(Eight(Keyboard::new()));

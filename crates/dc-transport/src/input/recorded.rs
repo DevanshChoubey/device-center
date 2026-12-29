@@ -17,10 +17,10 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use dc_protocol::input::{Frame, find, via};
+use dc_protocol::input::{Frame, Model, find, via};
 use thiserror::Error;
 
-use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
+use super::{HidError, InputBus, InputLink, Interface, SystemDevice, is_same_place};
 use crate::hid::SystemEntry;
 
 /// A line of a recording that cannot be read.
@@ -242,6 +242,18 @@ impl InputBus for RecordedInput {
             Err(HidError::PermissionDenied)
         } else {
             Ok(())
+        }
+    }
+
+    fn open_for(
+        &self,
+        interface: &Interface,
+        way: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
+        if is_same_place(interface.model, way) {
+            self.open(interface)
+        } else {
+            Err(HidError::NotTheListedInterface)
         }
     }
 
