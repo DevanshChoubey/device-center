@@ -5,7 +5,7 @@ use dc_core::input::{
     Colour, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
 };
 
-use super::keychron::{self, More, Reading};
+use super::keychron::{More, Reading};
 use super::{Ask, LightForm, LightValue, Outcome, Question, version};
 use crate::input::Exchange;
 use crate::input::settings::{Dialog, Settings};
@@ -338,7 +338,7 @@ fn value(
 
 impl Dialog for Read {
     fn is_of(&mut self, ids: (u16, u16)) {
-        self.more = keychron::is(ids).then(Reading::default);
+        self.more = Reading::of(ids);
     }
 
     fn next(&mut self) -> Option<Exchange> {

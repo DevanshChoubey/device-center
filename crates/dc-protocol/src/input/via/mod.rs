@@ -73,6 +73,12 @@ pub fn recognise(descriptor: &Descriptor) -> bool {
     descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
 }
 
+/// Whether the keyboard with these ids is known to have settings beside VIA that can be changed.
+#[must_use]
+pub fn has_more(ids: (u16, u16)) -> bool {
+    keychron::is(ids)
+}
+
 /// Whether the rows and columns of the keyboard with these ids are known: without them its keys are not.
 #[must_use]
 pub fn is_listed(ids: (u16, u16)) -> bool {

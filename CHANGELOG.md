@@ -7,7 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
-- Keychron and Lemokey keyboards, with any switches, by cable: polling rate up to 8000 Hz, debounce, and the time until they sleep, where the keyboard says that it has them. Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
 
 ## 0.1.31
 

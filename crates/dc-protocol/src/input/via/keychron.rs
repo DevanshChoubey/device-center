@@ -8,17 +8,18 @@
 //! change is stored at once by the keyboard, so there is nothing to keep afterwards; it is sent once and read again. What a change does not
 //! mean goes back as it was read: the kind of debounce, and the time until the light goes out.
 //!
-//! Only a keyboard whose ids are in our list as one of Keychron or Lemokey is asked: elsewhere `A7` can mean anything.
+//! Not every keyboard is built with all of it. Which one is, the build files of that firmware say (`more.txt`), and only those are asked:
+//! elsewhere `A7` can mean anything.
 
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Limits, Offer};
 
-use super::{Ask, Outcome, Question, is_listed, version};
+use super::{Ask, Outcome, Question, version};
 use crate::input::Exchange;
 use crate::input::settings::{Dialog, Settings};
 
-/// Keychron, and Lemokey.
-const VENDORS: [u16; 2] = [0x3434, 0x362D];
+/// Which keyboard is built with what: `scripts/keychron-more.py`.
+static BUILT: &str = include_str!("more.txt");
 /// The version of these commands that is spoken: `MISC_PROTOCOL_VERSION`.
 const VERSION: [u8; 2] = [2, 0];
 /// The rates, by the number the keyboard has for them.
@@ -34,9 +35,18 @@ const SLEEP: u16 = 60;
 /// What is offered for the second.
 const SLEEPS: [u16; 9] = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400];
 
-/// Whether the keyboard with these ids is asked for them.
+/// What the keyboard with these ids is built with, in the order it is asked for.
+fn built_with((vendor, product): (u16, u16)) -> Vec<Item> {
+    let ids = format!("{vendor:04x} {product:04x} ");
+    let line = BUILT.lines().find_map(|line| line.strip_prefix(&ids));
+    let letters = line.and_then(|l| l.split(' ').next()).unwrap_or_default();
+    let has = |i: &Item| letters.contains(i.letter());
+    Item::ALL.into_iter().filter(has).collect()
+}
+
+/// Whether the keyboard with these ids has any of them.
 pub(super) fn is(ids: (u16, u16)) -> bool {
-    VENDORS.contains(&ids.0) && is_listed(ids)
+    !built_with(ids).is_empty()
 }
 
 /// What is sent after `A7`.
@@ -130,6 +140,15 @@ impl Item {
             Self::Rate => InputField::PollingRate,
             Self::Debounce => InputField::Debounce,
             Self::Sleep => InputField::SleepAfter,
+        }
+    }
+
+    /// Its letter in the list.
+    fn letter(self) -> char {
+        match self {
+            Self::Rate => 'r',
+            Self::Debounce => 'd',
+            Self::Sleep => 's',
         }
     }
 
@@ -262,17 +281,29 @@ fn there(outcome: &Outcome) -> Vec<Item> {
 }
 
 /// Reads all of them, as a part of [`super::Read`].
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Reading {
+    built_with: Vec<Item>,
     left: Vec<Item>,
     said: Vec<(Item, Option<Said>)>,
 }
 
 impl Reading {
+    /// For the keyboard with these ids; `None` when it has none of them.
+    pub(super) fn of(ids: (u16, u16)) -> Option<Self> {
+        let built_with = built_with(ids);
+        (!built_with.is_empty()).then(|| Self {
+            built_with,
+            left: Vec::new(),
+            said: Vec::new(),
+        })
+    }
+
     /// Keeps what came of `ask`, and says what to ask next.
     pub(super) fn after(&mut self, ask: More, outcome: &Outcome) -> Option<More> {
         if ask == More::Which {
             self.left = there(outcome);
+            self.left.retain(|i| self.built_with.contains(i));
             self.left.reverse();
         } else if let Some(item) = Item::ALL.into_iter().find(|i| i.question() == ask) {
             let said = if let Outcome::Values(values) = outcome {
@@ -316,7 +347,7 @@ enum Step {
 pub(in crate::input) struct Change {
     item: Item,
     wanted: InputSetting,
-    /// Whether the keyboard is one of them; nothing is asked before that is known.
+    /// Whether the keyboard is built with it; nothing is asked before that is known.
     ours: bool,
     step: Step,
     question: Option<Question>,
@@ -380,7 +411,7 @@ impl Change {
 
 impl Dialog for Change {
     fn is_of(&mut self, ids: (u16, u16)) {
-        self.ours = is(ids);
+        self.ours = built_with(ids).contains(&self.item);
     }
 
     fn next(&mut self) -> Option<Exchange> {

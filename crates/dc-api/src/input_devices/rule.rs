@@ -128,11 +128,14 @@ impl AccessRule {
     }
 }
 
-/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and the magnetic ones of which every program can ask how
+/// The keyboards for which there is such a rule: those that speak VIA and whose keys or settings Device Center knows, and the magnetic ones of which every program can ask how
 /// deep their keys are. For any other the rule would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
     match interface.model.family {
-        Family::Via => dc_protocol::input::via::is_listed(interface.ids),
+        Family::Via => {
+            let ids = interface.ids;
+            dc_protocol::input::via::is_listed(ids) || dc_protocol::input::via::has_more(ids)
+        }
         Family::Wooting | Family::MchoseHe => true,
         // Those that a release did not open already.
         Family::Razer => !rule_comes_along(interface.model),
@@ -274,6 +277,16 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ATTRS{bInterfaceNumber}==\"01\", ENV
 SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\", ATTRS{idVendor}==\"3434\", ATTRS{idProduct}==\"0230\", TAG+=\"uaccess\"
 ";
         assert_eq!(rule.text().unwrap(), text);
+    }
+
+    // A V1 8K, whose keys are not in the list, and whose polling rate can be changed; and one of which nothing is known.
+    #[test]
+    fn a_keyboard_of_which_only_settings_are_known_has_a_rule_too() {
+        let layout = || Some(with(1, &[RAW]));
+        let v1 = rule(of(&keyboard((0x3434, 0x0F10), layout()), false, false));
+        assert!(v1.text().unwrap().contains("ATTRS{idProduct}==\"0f10\""));
+        let other = of(&keyboard((0x3434, 0xFFFF), layout()), false, false);
+        assert!(!matches!(other, Some(Access::Rule(_))));
     }
 
     #[test]

@@ -26,8 +26,8 @@ struct State {
     ram: [Vec<u8>; 3],
     flash: [Vec<u8>; 3],
     current: usize,
-    /// The number of its polling rate, and whether it keeps another one.
-    rate: u8,
+    /// The minutes until it sleeps, and whether it keeps others.
+    sleep: u8,
     keeps: bool,
 }
 
@@ -57,16 +57,23 @@ impl State {
                 self.codes[usize::from(sent[2]) * PLACES + place(&sent[3..])] =
                     u16::from_be_bytes([sent[5], sent[6]]);
             }
-            // Of what else it can have, it has only the rate.
-            0xA7 => match sent[2] {
-                1 => answer[3..7].copy_from_slice(&[0, 2, 0, 1 << 5]),
-                0x0D => answer[3..6].copy_from_slice(&[0, self.rate, 0x7F]),
-                0x0E => {
-                    self.rate = if self.keeps { sent[3] } else { self.rate };
-                    answer[3] = 0;
+            // Of what else it can have, it is built only with the time until it sleeps. The light goes out after 40 seconds.
+            0xA7 => {
+                let [low, high] = (u16::from(self.sleep) * 60).to_le_bytes();
+                match sent[2] {
+                    1 => answer[3..7].copy_from_slice(&[0, 2, 0, 1 << 4]),
+                    0x0B => answer[3..8].copy_from_slice(&[0, 40, 0, low, high]),
+                    0x0C => {
+                        assert_eq!(sent[3..5], [40, 0]);
+                        let new = u16::from_le_bytes([sent[5], sent[6]]) / 60;
+                        if self.keeps {
+                            self.sleep = u8::try_from(new).unwrap();
+                        }
+                        answer[3] = 0;
+                    }
+                    other => panic!("{other:02X}"),
                 }
-                other => panic!("{other:02X}"),
-            },
+            }
             0xA9 => self.hall(sent[2], &sent[3..], &mut answer[3..]),
             _ => answer[1] = 0xFF,
         }
@@ -164,7 +171,7 @@ impl Rig {
             ram: [profile.clone(), profile.clone(), profile.clone()],
             flash: [profile.clone(), profile.clone(), profile],
             current: 0,
-            rate: 3,
+            sleep: 10,
             keeps: true,
         })));
         let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
@@ -246,22 +253,23 @@ fn nobody_is_known_to_have_tried_it() {
 }
 
 #[test]
-fn the_polling_rate_counts_only_when_the_keyboard_says_so() {
-    for (keeps, number, shown) in [(true, 0, 8000), (false, 3, 1000)] {
+fn the_time_until_it_sleeps_counts_only_when_the_keyboard_says_so() {
+    for (keeps, minutes) in [(true, 30), (false, 10)] {
         let r = Rig::new();
         r.with(|k| k.keeps = keeps);
         r.service.read_settings(r.id).wait().unwrap();
         assert!(r.service.snapshots()[0].settings_not_tried().is_some());
         r.clock.advance(2_000);
-        let done = r.service.set(r.id, InputSetting::PollingRate(8000)).wait();
+        let done = r.service.set(r.id, InputSetting::SleepAfter(1800)).wait();
         assert_eq!(done == DONE, keeps, "{done:?}");
-        assert_eq!(r.with(|k| k.rate), number);
+        assert_eq!(r.with(|k| k.sleep), minutes);
         let settings = r.service.snapshots().remove(0).settings.unwrap();
-        let Some(Reading::Value { value, .. }) = settings.values.get(&InputField::PollingRate)
+        let Some(Reading::Value { value, .. }) = settings.values.get(&InputField::SleepAfter)
         else {
-            panic!("it has a rate");
+            panic!("it sleeps");
         };
-        assert_eq!(value.shown(), &InputSetting::PollingRate(shown));
+        let shown = InputSetting::SleepAfter(u16::from(minutes) * 60);
+        assert_eq!(value.shown(), &shown);
     }
 }
 

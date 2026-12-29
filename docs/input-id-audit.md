@@ -1994,7 +1994,19 @@ Polling rate, debounce, and the time until they sleep on their battery, on Keych
 Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/keychron_raw_hid.c#L171-L232) (GPL-2.0-or-later, branch `2025q3`), and beside it `usb_report_rate.c`,
 `debounce/keychron_debounce.c` and `wireless/wireless.c`. Facts only. The code is in `crates/dc-protocol/src/input/via/keychron.rs`.
 
-Asked are only keyboards of the vendors 3434 and 362D whose ids are in our lists (`via/boards.txt`, `via/keychron.txt`: 304), after they answered the question for the version of VIA. Then the keyboard says which of these it has, and only that is asked for. Older firmware does not know the question and shows none of them.
+**Which keyboards.** That firmware does not build every keyboard with all three. `crates/dc-protocol/src/input/via/more.txt` has the 293 that are built with one of them, each with its ids, what it has, and the folder of that firmware that says so (`keyboards/keychron/…`, `keyboards/lemokey/…`); `scripts/keychron-more.py` made it from
+the build files. All of it is one branch, `2025q3`; a keyboard that only an older branch has is left out. Only the keyboards of this list are asked, and only for what the list says.
+
+| Setting | Built with | Keyboards |
+|---|---|---|
+| Polling rate | `common/usb_report_rate.c` | 14: C100 8K, C1, C2 and C3 Pro 8K, V1, V3 and V6 8K |
+| Debounce | `common/debounce/` | 258: most wired Q and V, the Max and 8K models, K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
+| Sleep | `common/wireless/` | 196: the Max models, the magnetic ones (HE), the K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
+
+125 of the 293 are among the 304 Keychron and Lemokey ids whose keys we know (`via/boards.txt`, `via/keychron.txt`); the other 168 are not in the list of the VIA project. **Left out:** the other 179 of the 304. That branch does not say that they have these commands: K2 to K10 Pro but the K8 Pro, Q1 of the first
+version, and many magnetic ones that only Keychron Launcher has.
+
+After its answer for the version of VIA, the keyboard is asked which of these it has, and what it does not name is not asked for. Older firmware does not know the question and shows none of them.
 
 | Bytes | What | Read back by |
 |---|---|---|

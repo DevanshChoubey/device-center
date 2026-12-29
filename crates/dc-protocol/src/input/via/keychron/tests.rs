@@ -9,7 +9,10 @@ use crate::input::Family;
 use crate::input::guard::{self, Frame, Purpose};
 use crate::input::settings::{self, Dialog, Settings};
 
-/// A Keychron K3 Pro and one of another maker, both in the list of the VIA project; and one that no list has.
+/// A V1 8K, which is built with a rate and a debounce, and a K8 Pro, with a debounce and the time until it sleeps.
+const V1: (u16, u16) = (0x3434, 0x0F10);
+const K8: (u16, u16) = (0x3434, 0x0280);
+/// A K3 Pro, whose firmware has none of it, and one of another maker, both in the list of the VIA project; and one that no list has.
 const K3: (u16, u16) = (0x3434, 0x0230);
 const OTHER: (u16, u16) = (0x320F, 0x5044);
 const UNKNOWN: (u16, u16) = (0x3434, 0xFFFF);
@@ -138,10 +141,12 @@ impl Keyboard {
 
     /// Reads and then changes it: what it says of the setting afterwards, and what was sent with `A7` for that.
     fn set(&mut self, wanted: &InputSetting) -> (Result<InputSetting, ReadError>, Vec<Vec<u8>>) {
-        let known = self.read(K3);
+        let sleeps = matches!(wanted, InputSetting::SleepAfter(_));
+        let ids = if sleeps { K8 } else { V1 };
+        let known = self.read(ids);
         self.asked.clear();
         let dialog = settings::change(&MODEL, 0, &known, wanted).unwrap();
-        let after = self.talk(K3, dialog);
+        let after = self.talk(ids, dialog);
         assert_eq!(after.values.len(), 1);
         (after.values[0].1.clone(), self.asked.clone())
     }
@@ -160,46 +165,81 @@ fn limits(settings: &Settings, field: InputField) -> Option<Limits> {
 
 #[test]
 fn a_keychron_keyboard_says_what_it_has() {
-    let known = Keyboard::new().read(K3);
-    let expected = [
+    let (rate, debounce, sleep) = (
         InputSetting::PollingRate(1000),
         InputSetting::Debounce(5),
         InputSetting::SleepAfter(600),
-    ];
-    assert_eq!(values(&known), expected);
-    // Nobody is known to have changed any of them.
-    assert_eq!(
-        known.not_tried,
-        expected.map(|s| s.field()),
-        "and its light says nothing"
     );
+    for (ids, expected) in [(V1, [rate, debounce.clone()]), (K8, [debounce, sleep])] {
+        let known = Keyboard::new().read(ids);
+        assert_eq!(values(&known), expected);
+        // Nobody is known to have changed any of them.
+        assert_eq!(known.not_tried, expected.map(|s| s.field()));
+    }
     let rates = Limits::Choices(vec![125, 250, 500, 1000, 2000, 4000, 8000]);
+    let known = Keyboard::new().read(V1);
     assert_eq!(limits(&known, InputField::PollingRate), Some(rates));
 }
 
+// This made-up one says of every setting that it has it. What it is not built with is not asked for all the same.
 #[test]
-fn only_what_it_says_it_has_is_asked_for_and_shown() {
+fn only_what_it_is_built_with_and_says_it_has_is_asked_for() {
+    for (ids, asked) in [(V1, [0x0D, 0x05]), (K8, [0x05, 0x0B])] {
+        let mut keyboard = Keyboard::new();
+        keyboard.read(ids);
+        assert_eq!(keyboard.asked, [vec![1], vec![asked[0]], vec![asked[1]]]);
+    }
     let mut keyboard = Keyboard::new();
     keyboard.has = 1 << 2;
-    let known = keyboard.read(K3);
+    let known = keyboard.read(V1);
     assert_eq!(values(&known), [InputSetting::Debounce(5)]);
     assert_eq!(keyboard.asked, [vec![1], vec![5]]);
     // One with a slower chip.
     let mut keyboard = Keyboard::new();
     keyboard.rates = 0b0111_1000;
     let slower = Limits::Choices(vec![125, 250, 500, 1000]);
-    let known = keyboard.read(K3);
+    let known = keyboard.read(V1);
     assert_eq!(limits(&known, InputField::PollingRate), Some(slower));
 }
 
 #[test]
+fn the_list_has_each_keyboard_once_with_the_folder_that_says_so() {
+    let lines = super::BUILT.lines();
+    assert!(super::BUILT.contains("57e682caa0a821e6de1b589e6f983f266151ab02"));
+    let mut last = "";
+    let mut counts = [0; 3];
+    for line in lines.filter(|l| !l.starts_with('#')) {
+        let parts: Vec<_> = line.split(' ').collect();
+        let [vendor, product, letters, folder] = parts[..] else {
+            panic!("{line}");
+        };
+        let (ids, _) = line.split_at(9);
+        assert!(last < ids, "{line}");
+        last = ids;
+        let id = |text| u16::from_str_radix(text, 16).unwrap();
+        let has = super::built_with((id(vendor), id(product)));
+        assert_eq!(has.len(), letters.len(), "{line}");
+        let maker = if id(vendor) == 0x362D {
+            "lemokey/"
+        } else {
+            "keychron/"
+        };
+        assert!(folder.starts_with(maker), "{line}");
+        for (count, item) in counts.iter_mut().zip(super::Item::ALL) {
+            *count += i32::from(has.contains(&item));
+        }
+    }
+    assert_eq!(counts, [14, 258, 196]);
+}
+
+#[test]
 fn no_other_keyboard_is_asked() {
-    for ids in [OTHER, UNKNOWN, (0xFEED, 1)] {
+    for ids in [K3, OTHER, UNKNOWN, (0xFEED, 1)] {
         let mut keyboard = Keyboard::new();
         assert_eq!(values(&keyboard.read(ids)), []);
         assert_eq!(keyboard.asked, Vec::<Vec<u8>>::new(), "{ids:04x?}");
         // Neither is it changed, by what another one said.
-        let known = Keyboard::new().read(K3);
+        let known = Keyboard::new().read(V1);
         let wanted = InputSetting::PollingRate(500);
         let dialog = settings::change(&MODEL, 0, &known, &wanted).unwrap();
         keyboard.talk(ids, dialog);
@@ -212,12 +252,12 @@ fn firmware_that_does_not_know_it_shows_none_of_them() {
     for fault in [Fault::Older, Fault::Echo] {
         let mut keyboard = Keyboard::new();
         keyboard.fault = fault;
-        assert_eq!(values(&keyboard.read(K3)), []);
+        assert_eq!(values(&keyboard.read(V1)), []);
         assert_eq!(keyboard.asked, [vec![1]]);
     }
     let mut keyboard = Keyboard::new();
     keyboard.version = 3;
-    assert_eq!(values(&keyboard.read(K3)), []);
+    assert_eq!(values(&keyboard.read(V1)), []);
     assert_eq!(keyboard.asked, [vec![1]]);
 }
 
@@ -263,12 +303,12 @@ fn a_change_it_does_not_keep_is_not_shown_and_not_sent_twice() {
 
 #[test]
 fn a_keyboard_that_is_gone_is_not_changed_and_shows_no_value() {
-    let known = Keyboard::new().read(K3);
+    let known = Keyboard::new().read(V1);
     let mut keyboard = Keyboard::new();
     keyboard.fault = Fault::Gone;
     let wanted = InputSetting::PollingRate(500);
     let dialog = settings::change(&MODEL, 0, &known, &wanted).unwrap();
-    let after = keyboard.talk(K3, dialog);
+    let after = keyboard.talk(V1, dialog);
     let silent = Err(ReadError::NoReply);
     assert_eq!(after.values, [(InputField::PollingRate, silent)]);
     assert_eq!(keyboard.asked, Vec::<Vec<u8>>::new());
@@ -278,7 +318,8 @@ fn a_keyboard_that_is_gone_is_not_changed_and_shows_no_value() {
 fn values_that_no_such_keyboard_has_are_not_shown() {
     let mut keyboard = Keyboard::new();
     (keyboard.rate, keyboard.debounce, keyboard.sleep) = (7, [7, 5], 59);
-    assert_eq!(values(&keyboard.read(K3)), []);
+    assert_eq!(values(&keyboard.read(V1)), []);
+    assert_eq!(values(&keyboard.read(K8)), []);
 }
 
 // Its kind is "none": any time that is set then does nothing.
@@ -286,7 +327,7 @@ fn values_that_no_such_keyboard_has_are_not_shown() {
 fn a_debounce_that_is_switched_off_is_only_shown() {
     let mut keyboard = Keyboard::new();
     keyboard.debounce = [6, 5];
-    let known = keyboard.read(K3);
+    let known = keyboard.read(V1);
     let mut offers = known.offers.iter();
     let offer = offers.find(|o| o.field == InputField::Debounce).unwrap();
     assert!(offer.read_only.is_some());
