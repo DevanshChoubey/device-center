@@ -335,7 +335,7 @@ impl Magnetic {
         }
         // The keymap dialog can take many reports. Refuse even a one-byte
         // change since the original read before issuing any travel writes.
-        self.fine_before = Some(std::mem::take(&mut self.bytes));
+        self.fine_before = Some((std::mem::take(&mut self.bytes), 0));
         self.read_bytes();
     }
 
@@ -344,6 +344,9 @@ impl Magnetic {
             return self.fail(ReadError::NotReported);
         };
         if Some(matrix) != self.fine {
+            if matches!(self.job, super::Job::Keys) {
+                return self.fail(ReadError::NotReported);
+            }
             return self.refuse_fine(NotChanged::OtherProfile);
         }
         if self.fine_asked.is_none() {
@@ -378,10 +381,14 @@ impl Magnetic {
         }
         let next = index.saturating_add(1);
         if next < self.writes.len() {
-            self.ask(Step::CheckFine(Some(next)), Hall::Profiles);
-        } else {
-            self.read_bytes();
+            // Only this setter may have changed the last verified image.
+            // The next setter could otherwise hide an unintended change.
+            if set.apply(&mut self.bytes).is_err() {
+                return self.fail(ReadError::NotReported);
+            }
+            self.fine_before = Some((std::mem::take(&mut self.bytes), next));
         }
+        self.read_bytes();
     }
 
     pub(super) fn compare_fine(&mut self, matrix: Matrix) {

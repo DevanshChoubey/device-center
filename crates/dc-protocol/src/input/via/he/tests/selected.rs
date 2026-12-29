@@ -601,3 +601,36 @@ fn even_an_unchanged_key_rechecks_the_bytes_and_active_profile_without_saving() 
         assert_eq!(kb.changes(), [] as [u8; 0]);
     }
 }
+
+#[test]
+fn a_profile_switch_during_the_via_read_discards_the_snapshot() {
+    let mut kb = fifth();
+    let dialog = read(&MODEL, 0, kb.ids).unwrap();
+    let outcome = run(&mut kb, dialog, |board, reply| {
+        if reply[1] == 0x11 {
+            board.current = 1;
+        }
+    });
+    assert_eq!(kb.current, 1);
+    assert!(matches!(outcome, KeyOutcome::NotRead(_)));
+    assert!(kb.changes().is_empty());
+}
+
+#[test]
+fn an_echo_without_an_exact_intermediate_profile_stops_before_the_next_key() {
+    for byte in [350, 364, 1190] {
+        let mut kb = fifth();
+        let mut old = back_up(&kb.read()).unwrap();
+        let dialog = selected(&mut old, &[A, D], DepthChange::To(PressDepth(123)));
+        let outcome = run(&mut kb, dialog, |board, reply| {
+            if reply[1..3] == [0xa9, 0x14] {
+                // A at 1.23 mm (1230 << 2). Corrupt A itself, a field of D
+                // the next setter would overwrite, or the last opaque byte.
+                board.ram[0][350..357].copy_from_slice(&[0x38, 0x13, 0, 0, 0, 0, 0]);
+                board.ram[0][byte] ^= 1;
+            }
+        });
+        assert!(matches!(outcome, KeyOutcome::NotConfirmed(_)));
+        assert_eq!(kb.changes(), [0x14]);
+    }
+}

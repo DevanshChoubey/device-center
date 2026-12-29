@@ -24,7 +24,7 @@ fn board(default: u64, press: u64) -> Keyboard {
     Keyboard { profile }
 }
 
-fn read(board: &Keyboard) -> String {
+fn read_map(board: &Keyboard) -> String {
     asks(&[1], &[0, 12])
         + &asks(&[0xa9, 1], &[5])
         + &header()
@@ -37,10 +37,15 @@ fn read(board: &Keyboard) -> String {
         })
 }
 
+fn read(board: &Keyboard) -> String {
+    read_map(board) + &header()
+}
+
 /// First change: command read, backup read, change read, then verify the
 /// profile did not change during the keymap read and compare before storing.
 fn first(was: &Keyboard, setter: &[u8], then: &Keyboard) -> String {
-    read(was).repeat(3)
+    read(was).repeat(2)
+        + &read_map(was)
         + &was.how_keys_react()
         + &header()
         + &asks(setter, &[])

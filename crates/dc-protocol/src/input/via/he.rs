@@ -224,7 +224,7 @@ enum Step {
     Version,
     Profiles,
     FineProfiles,
-    /// Active profile immediately before a setter, or before storage.
+    /// Active profile before a setter, storage or publishing a snapshot.
     CheckFine(Option<usize>),
     Bytes,
     /// The other conversation, about what the keys do.
@@ -246,7 +246,8 @@ pub(in crate::input) struct Magnetic {
     question: Option<Question>,
     head: Option<Head>,
     fine: Option<fine::Matrix>,
-    fine_before: Option<Vec<u8>>,
+    /// Complete expected image and the next setter it authorizes.
+    fine_before: Option<(Vec<u8>, usize)>,
     fine_asked: Option<Vec<u8>>,
     bytes: Vec<u8>,
     /// The profile before the change, and as it should be then.
@@ -451,11 +452,11 @@ impl Magnetic {
             if let Some(matrix) = self.fine {
                 // VIA may already have remapped a key. Complete the preflight
                 // before treating a read as verification of the travel write.
-                if let Some(before) = self.fine_before.take() {
+                if let Some((before, next)) = self.fine_before.take() {
                     if before != self.bytes {
                         return self.fail(ReadError::NotReported);
                     }
-                    return self.ask(Step::CheckFine(Some(0)), Hall::Profiles);
+                    return self.ask(Step::CheckFine(Some(next)), Hall::Profiles);
                 }
                 if self.wrote {
                     return self.compare_fine(matrix);
@@ -512,6 +513,15 @@ impl Magnetic {
                 matrix.tell(self.ids, &board, &self.bytes, reading);
             }
             self.reading = Some(reading.clone());
+        }
+        // A profile can switch while VIA is returning the key map.
+        if whole
+            && matches!(self.job, Job::Keys)
+            && self.fine.is_some_and(fine::Matrix::writes)
+            && self.left() == 0
+        {
+            self.wrote |= changed;
+            return self.ask(Step::CheckFine(None), Hall::Profiles);
         }
         if whole && let Job::Fine(change) = self.job {
             return self.write_fine(Some(change));

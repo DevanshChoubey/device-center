@@ -74,7 +74,7 @@ impl Travel {
 
     /// The exact slot that should be returned after the setter, without
     /// changing the name, checksum, pairs, advanced jobs or any other slot.
-    fn apply(self, expected: &mut [u8]) -> Result<Hall, NotChanged> {
+    pub(super) fn apply(self, expected: &mut [u8]) -> Result<Hall, NotChanged> {
         if Self::of(&self.args()) != Some(self) {
             return Err(NotChanged::NotPossible);
         }
