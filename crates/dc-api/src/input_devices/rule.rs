@@ -2,7 +2,7 @@
 //! installs it, and opens nothing to make it: everything in it is what `sysfs` says.
 //!
 //! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
-//! magnetic keyboard of Wooting, MCHOSE or Razer can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
+//! magnetic keyboard of Wooting, MCHOSE, Razer, Keychron or Lemokey can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
@@ -86,7 +86,8 @@ impl AccessRule {
     /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
     #[must_use]
     pub fn shows_what_is_typed(&self) -> bool {
-        dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
+        dc_protocol::input::via::tells_how_deep((self.vendor, self.product))
+            || dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
     }
 
     /// What the rule costs: the first sentence, and the rest.
@@ -331,6 +332,19 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             false,
         ));
         assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
+    }
+
+    // `A9 30` asks a magnetic keyboard of Keychron or Lemokey how deep a key is: any program with the rule can. A Q1 HE, a K2 HE and a P1 HE; and one with
+    // ordinary switches.
+    #[test]
+    fn a_magnetic_keyboard_with_via_has_that_price_too() {
+        let of = |ids| rule(of(&keyboard(ids, Some(with(1, &[RAW]))), false, false));
+        for ids in [(0x3434, 0x0B10), (0x3434, 0x0E20), (0x362D, 0x0610)] {
+            let magnetic = of(ids);
+            assert!(magnetic.shows_what_is_typed(), "{ids:04X?}");
+            assert!(magnetic.price().0.ends_with("so what you type."));
+        }
+        assert!(!of(LISTED).shows_what_is_typed());
     }
 
     #[test]
