@@ -2031,7 +2031,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
-### The dead zone at the bottom, and letting go (proposed 2026-12-29; approved in words by the coordinator, the pictures still to be seen)
+### The dead zone at the bottom, and letting go (approved 2026-12-29 by the coordinator, under the owner's delegation; but for `try-ends-row` and `try-top*`, proposed the same day)
 
 Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the chosen keys, and `try-let*`. For the magnetic keyboards of MonsGeek, Akko and their relatives.
 
@@ -2040,7 +2040,9 @@ Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the c
   It is shown as the keyboard has it, and the row goes on saying that it is not known for certain from where it counts.
 - **The trial** (`try-let`, `-ask`, `-yes`, `-stuck`) changes the key F and no other. It says that the sources disagree, and that the key may repeat or stay pressed until the old value is back. Its buttons are for the mouse, and the
   old value goes back by itself after 30 seconds. It goes back after a yes, too.
-- **The dead zone at the top** is one more row in "Try it", with the same care, for firmware from 4.00.
+- **A yes while F is still held** leaves nothing behind: the old value goes back first in every case.
+- **The dead zone at the top** is one more row in "Try it" (`try-ends-row`, `try-top`, `-ask`, `-yes`), with the same care, for firmware from 4.00. It can only be felt on a key that would react sooner, so F gets a depth of 0.3 mm together with it. Both old values
+  are saved first, and both go back.
 - **"Put the original back"** and "Put every original back" include all of them.
 
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)

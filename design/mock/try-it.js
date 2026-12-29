@@ -72,8 +72,16 @@ const TRY = (() => {
     ["You have 30 seconds. Without a yes", "You have 30 seconds, and need no key for it. Without a yes"],
     ["Do all keys shine in one colour, blue or red, without changing?", "Did F go on typing until it was nearly all the way up?"],
     ["The device says that it has the new value. Only you can see whether it does what it should.", "Open a place where you can type. Hold F all the way down until it repeats, then let it up slowly. If F stays pressed, choose No with the mouse, or wait."],
-    ["You can now choose a colour on the page of this keyboard.", "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
-  for (const k of ["start", "sending", "ask", "back", "no", "late", "yes", "stuck"]) pages["let" + k] = () => LET.reduce((s, [a, b]) => s.replaceAll(a, b), pages[k]()).replace(/<div class="group-title">Report[\s\S]*$/, "").replace(/<button class="btn[^"]*" data-fx="try:[^"]*">(Try the other number|Save report|Copy report)<\/button>/g, "").replaceAll('data-fx="try:sending:ask:', 'data-fx="try:letsending:letask:').replaceAll('data-fx="try:back:no:', 'data-fx="try:letback:letno:').replaceAll('data-fx="try::', 'data-fx="try::let');
+    ["You can now choose a colour on the page of this keyboard.", "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["one colour. The device", "1.0 mm for F. The device"], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+  /* The dead zone at the top. One can only feel it on a key that would react sooner, so F gets a light touch together with it; both go back. */
+  const TOPZ = [["Try it: colour of the light", "Try it: dead zone at the top"], [T.old, "2.0 mm and a dead zone of 0 mm for F"],
+    ["No harm from it is known on this keyboard or one like it.", "Use the mouse for the buttons here."],
+    [LET[3][0], "By a reading of the maker's app, keyboards with newer firmware have it. In the firmware itself it was found on one other model only, and nobody is known to have tried it."],
+    [LET[4][0], "F is to react at 0.3 mm and to ignore the first 1.0 mm. No other key changes. The key may repeat or stay pressed until the old values are back."],
+    [LET[5][0], LET[5][1]], [LET[6][0], "Did F type nothing at a light touch, and only further down?"],
+    [LET[7][0], "Open a place where you can type. Press F very slowly. Without the dead zone it would type at the lightest touch. If F stays pressed, choose No with the mouse, or wait."],
+    [LET[8][0], "F has its old values again. You can now change this for one key at a time on the page \"Key depth\"."], ["one colour. The device", "0.3 mm and a dead zone of 1.0 mm for F. The device"], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+  for (const [id, WORDS] of [["let", LET], ["top", TOPZ]]) for (const k of ["start", "sending", "ask", "back", "no", "late", "yes", "stuck"]) pages[id + k] = () => WORDS.reduce((s, [a, b]) => s.replaceAll(a, b), pages[k]()).replace(/<div class="group-title">Report[\s\S]*$/, "").replace(/<button class="btn[^"]*" data-fx="try:[^"]*">(Try the other number|Save report|Copy report)<\/button>/g, "").replaceAll('data-fx="try:sending:ask:', `data-fx="try:${id}sending:${id}ask:`).replaceAll('data-fx="try:back:no:', `data-fx="try:${id}back:${id}no:`).replaceAll('data-fx="try::', `data-fx="try::${id}`);
 
   /* A trial that was cut off: on Home and on the page of the device, until it is settled. */
   const crash = () => ({
@@ -83,6 +91,7 @@ const TRY = (() => {
   })[at()] || "";
   /* On the page of the device. */
   const tryRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">It is not certain how to set it on this model. Find out on your keyboard: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`;
+  const endRows = [["Number for letting go", "letstart"], ["Dead zone at the top", "topstart"]].map(([t, to]) => tryRow.replace(T.title, t).replace("try::start", "try::" + to));
   const openRow = `<div class="row noicon"><span class="row-main"><span class="row-title">${T.title}</span><span class="row-sub">Opened by you, for every keyboard of this model with firmware 5.01.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`;
   const closed = `<div class="status-line" role="status">Closed again. The device keeps the value it has.</div>`;
 
@@ -177,7 +186,7 @@ const TRY = (() => {
     if (d.id === MOUSE) return was.replace(/<div class="banner[\s\S]*$/, "").replace(/<div class="group-title">[\s\S]*$/, "") + sendPage();
     if (d.id === VIAL) return was.slice(0, was.indexOf('<div class="group-title">')) + fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true })]) + extra[VIAL]() + `<p class="footnote">Every setting shows what the keyboard last confirmed.</p>`;
     if (d.id === KEYS) { const k = at(), top = was.indexOf('<div class="group-title">'), w = crash() ? was.slice(0, top) + crash() + was.slice(top) : was, c = w.lastIndexOf('<p class="footnote">');
-      return w.slice(0, c) + fgrp(k === "open" ? "Opened by you" : "Not certain on this model", k === "open" ? [openRow] : [k === "close" ? closed : "", tryRow]) + w.slice(c); }
+      return w.slice(0, c) + fgrp(k === "open" ? "Opened by you" : "Not certain on this model", k === "open" ? [openRow] : k === "rowends" ? endRows : [k === "close" ? closed : "", tryRow]) + w.slice(c); }
     if (d.id === SIDE) return put(fgrp("Colours", [link("Colour of each key", "4 changed", "sub:nine-colours")]));
     return extra[d.id] ? put(extra[d.id]()) : was;
   };
@@ -191,7 +200,7 @@ const TRY = (() => {
   const scenes = {
     "Try it": {
       "try-row": ["The row on the page of the keyboard", sc(KEYS, { try: "row", [KEYS + ".light.keys"]: "breathing/none/2" })], "try-start": ["Before it starts", t("start")], "try-none": ["No old value: nothing is tried", t("none")], "try-sending": ["Sending and asking", t("sending")],
-      "try-ask": ["Did it work?", t("ask")], "try-let": ["Letting go of a key: before it starts", t("letstart")], "try-let-ask": ["Letting go of a key: did it work?", t("letask")], "try-let-yes": ["Letting go of a key: yes", t("letyes")], "try-let-stuck": ["Letting go of a key: the old value is not back", t("letstuck")], "try-back": ["Putting it back", t("back")], "try-no": ["No: the old value is back", t("no")], "try-late": ["No answer in 30 seconds", t("late")], "try-other": ["The other number", t("other")],
+      "try-ask": ["Did it work?", t("ask")], "try-let": ["Letting go of a key: before it starts", t("letstart")], "try-let-ask": ["Letting go of a key: did it work?", t("letask")], "try-let-yes": ["Letting go of a key: yes", t("letyes")], "try-let-stuck": ["Letting go of a key: the old value is not back", t("letstuck")], "try-ends-row": ["Two rows: letting go, and the dead zone at the top", sc(KEYS, { try: "rowends", [KEYS + ".light.keys"]: "breathing/none/2" })], "try-top": ["Dead zone at the top: before it starts", t("topstart")], "try-top-ask": ["Dead zone at the top: did it work?", t("topask")], "try-top-yes": ["Dead zone at the top: yes", t("topyes")], "try-back": ["Putting it back", t("back")], "try-no": ["No: the old value is back", t("no")], "try-late": ["No answer in 30 seconds", t("late")], "try-other": ["The other number", t("other")],
       "try-nottaken": ["The keyboard did not take it", t("nottaken")], "try-stuck": ["The old value is not back yet", t("stuck")], "try-yes": ["Yes: open on this keyboard", t("yes")], "try-saved": ["The report is saved", t("saved")],
       "try-open": ["The setting is open", sc(KEYS, { try: "open", [KEYS + ".light.keys"]: "static/2f6bff/2" })], "try-closed": ["Closed again", sc(KEYS, { try: "close" })],
       "try-crash": ["After a crash: Home", sc(KEYS, { try: "crash" }, { view: "home" })], "try-crash-page": ["After a crash: the page of the keyboard", sc(KEYS, { try: "crash" })],
